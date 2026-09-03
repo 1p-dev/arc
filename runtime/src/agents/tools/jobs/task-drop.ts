@@ -1,13 +1,16 @@
-import { TaskDropInput } from "../registry/tool-schemas.js";
+import { authoriseTaskMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
+import {
+  type SessionInputDeliverFn,
+  wakeCoordinatorForTaskEvent,
+} from "../../../jobs/orchestrator/coordinator-wake.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
 import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
-import { getTaggedLogger } from "../../../logging/tagged-log.js";
-import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../../../jobs/orchestrator/coordinator-wake.js";
-import { authoriseTaskMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
-import { clearWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
 import { markWorkerTerminal, workerCancellationRequested } from "../../../jobs/store/worker-ledger.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import { clearWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
+import { TaskDropInput } from "../registry/tool-schemas.js";
 
 const log = getTaggedLogger("task-drop");
 
@@ -28,7 +31,11 @@ const log = getTaggedLogger("task-drop");
  * Unlike task_fail, this does NOT send an operator alert -- a dropped
  * task is an intentional orchestration decision, not an error condition.
  */
-export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, sessionInputDeliver?: SessionInputDeliverFn) {
+export function createTaskDropTool(
+  agentId?: string,
+  ctxSessionKey?: string,
+  sessionInputDeliver?: SessionInputDeliverFn,
+) {
   return {
     name: "task_drop",
     label: "Drop Task",
@@ -50,14 +57,23 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, ses
       const task = tasks.find((t) => t.id === taskId);
       if (!task) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
+          content: [
+            { type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) },
+          ],
         };
       }
 
       const auth = await authoriseTaskMutation(task, ctxSessionKey);
       if (!auth.ok) {
         log.warn(
-          { evt: "task-mutation-refused", tool: "task_drop", job: jobId, task: taskId, session: ctxSessionKey, run: auth.run?.id },
+          {
+            evt: "task-mutation-refused",
+            tool: "task_drop",
+            job: jobId,
+            task: taskId,
+            session: ctxSessionKey,
+            run: auth.run?.id,
+          },
           auth.reason ?? "cross-lane mutation",
         );
         return refusedContent(auth);
@@ -65,19 +81,34 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, ses
 
       if (workerCancellationRequested(ctxSessionKey)) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "worker_cancelled",
-              message: "This worker has a cancellation request recorded; late task_drop ignored.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "worker_cancelled",
+                message: "This worker has a cancellation request recorded; late task_drop ignored.",
+              }),
+            },
+          ],
         };
       }
 
-      if (task.status === "done" || task.status === "failed" || task.status === "dropped" || task.status === "cancelled") {
+      if (
+        task.status === "done" ||
+        task.status === "failed" ||
+        task.status === "dropped" ||
+        task.status === "cancelled"
+      ) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Task is already terminal ("${task.status}"); cannot drop.` }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "invalid_status",
+                message: `Task is already terminal ("${task.status}"); cannot drop.`,
+              }),
+            },
+          ],
         };
       }
 
@@ -86,8 +117,18 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, ses
       task.result = reason;
       await updateTaskFields(jobId, taskId, { status: "dropped", completedAt: task.completedAt, result: reason });
       const reporter = agentId ?? task.assignedTo ?? "unknown";
-      await appendActivity(jobId, buildActivity(jobId, taskId, "dropped", reporter, reason.slice(0, 120), ctxSessionKey));
-      recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "drop", agentId: reporter, message: reason.slice(0, 200) });
+      await appendActivity(
+        jobId,
+        buildActivity(jobId, taskId, "dropped", reporter, reason.slice(0, 120), ctxSessionKey),
+      );
+      recordTaskSession({
+        jobId,
+        taskId,
+        sessionKey: ctxSessionKey,
+        role: "drop",
+        agentId: reporter,
+        message: reason.slice(0, 200),
+      });
       markWorkerTerminal({ workerSessionKey: ctxSessionKey, status: "cancelled", error: reason.slice(0, 500) });
       // Worker is done (dropped) -- stop suppressing its coordinator's run-end announce.
       clearWorkerInFlight(ctxSessionKey);

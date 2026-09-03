@@ -70,34 +70,30 @@ function sanitizeSlackInteractionPayloadValue(value: unknown, key?: string): unk
   return output;
 }
 
-function buildCompactSlackInteractionPayload(
-  payload: Record<string, unknown>,
-): Record<string, unknown> {
+function buildCompactSlackInteractionPayload(payload: Record<string, unknown>): Record<string, unknown> {
   const rawInputs = Array.isArray(payload.inputs) ? payload.inputs : [];
-  const compactInputs = rawInputs
-    .slice(0, SLACK_INTERACTION_COMPACT_INPUTS_MAX_ITEMS)
-    .flatMap((entry) => {
-      if (!entry || typeof entry !== "object") {
-        return [];
-      }
-      const typed = entry as Record<string, unknown>;
-      return [
-        {
-          actionId: typed.actionId,
-          blockId: typed.blockId,
-          actionType: typed.actionType,
-          inputKind: typed.inputKind,
-          selectedValues: typed.selectedValues,
-          selectedLabels: typed.selectedLabels,
-          inputValue: typed.inputValue,
-          inputNumber: typed.inputNumber,
-          selectedDate: typed.selectedDate,
-          selectedTime: typed.selectedTime,
-          selectedDateTime: typed.selectedDateTime,
-          richTextPreview: typed.richTextPreview,
-        },
-      ];
-    });
+  const compactInputs = rawInputs.slice(0, SLACK_INTERACTION_COMPACT_INPUTS_MAX_ITEMS).flatMap((entry) => {
+    if (!entry || typeof entry !== "object") {
+      return [];
+    }
+    const typed = entry as Record<string, unknown>;
+    return [
+      {
+        actionId: typed.actionId,
+        blockId: typed.blockId,
+        actionType: typed.actionType,
+        inputKind: typed.inputKind,
+        selectedValues: typed.selectedValues,
+        selectedLabels: typed.selectedLabels,
+        inputValue: typed.inputValue,
+        inputNumber: typed.inputNumber,
+        selectedDate: typed.selectedDate,
+        selectedTime: typed.selectedTime,
+        selectedDateTime: typed.selectedDateTime,
+        richTextPreview: typed.richTextPreview,
+      },
+    ];
+  });
 
   return {
     interactionType: payload.interactionType,
@@ -131,8 +127,7 @@ function formatSlackInteractionSystemEvent(payload: Record<string, unknown>): st
   const toEventText = (value: Record<string, unknown>): string =>
     `${SLACK_INTERACTION_EVENT_PREFIX}${JSON.stringify(value)}`;
 
-  const sanitizedPayload =
-    (sanitizeSlackInteractionPayloadValue(payload) as Record<string, unknown> | undefined) ?? {};
+  const sanitizedPayload = (sanitizeSlackInteractionPayloadValue(payload) as Record<string, unknown> | undefined) ?? {};
   let eventText = toEventText(sanitizedPayload);
   if (eventText.length <= SLACK_INTERACTION_EVENT_MAX_CHARS) {
     return eventText;

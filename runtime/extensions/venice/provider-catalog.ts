@@ -1,8 +1,4 @@
-import {
-  discoverVeniceModels,
-  type ModelProviderConfig,
-  VENICE_BASE_URL,
-} from "easy/plugin-sdk/provider-models";
+import { discoverVeniceModels, type ModelProviderConfig, VENICE_BASE_URL } from "easy/plugin-sdk/provider-models";
 
 export async function buildVeniceProvider(): Promise<ModelProviderConfig> {
   const models = await discoverVeniceModels();

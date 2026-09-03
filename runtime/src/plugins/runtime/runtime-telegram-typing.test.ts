@@ -23,14 +23,7 @@ describe("createTelegramTypingLease", () => {
 
   it("swallows background pulse failures", async () => {
     const pulse = vi
-      .fn<
-        (params: {
-          to: string;
-          accountId?: string;
-          cfg?: unknown;
-          messageThreadId?: number;
-        }) => Promise<unknown>
-      >()
+      .fn<(params: { to: string; accountId?: string; cfg?: unknown; messageThreadId?: number }) => Promise<unknown>>()
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error("boom"));
 

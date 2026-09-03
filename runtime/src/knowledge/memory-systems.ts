@@ -18,7 +18,6 @@
  * in. This keeps the module testable and SQLite-only.
  */
 
-import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -30,31 +29,26 @@ import {
   statSync,
   writeFileSync,
 } from "fs";
+import { randomUUID } from "node:crypto";
 import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "path";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import {
-  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
-  MEMORY_SPACE_SLUG_RE,
-} from "../memory-spaces/provider.js";
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
-import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
 } from "../easy-db/orchestration-schema.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { truncateForModel } from "../infra/truncate-for-model.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
+import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
+import { deleteLinksForEntity } from "../projects/store.js";
+import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 import {
   MEMORY_SPACE_RECALL_READ_GUIDANCE,
   newMemorySpaceRecallIndex,
   writeContractRequiresEngramCleanup,
 } from "./memory-system-scaffold.js";
-import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
-import { deleteLinksForEntity } from "../projects/store.js";
-import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
-import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
-import { truncateForModel } from "../infra/truncate-for-model.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -203,10 +197,7 @@ export function resolveZones(settings: MemorySystemSettings): MemoryZone[] {
   return settings.zones && settings.zones.length > 0 ? settings.zones : DEFAULT_ZONES;
 }
 
-function zoneForPath(
-  settings: MemorySystemSettings,
-  relPathUnderMemory: string,
-): MemoryZone | null {
+function zoneForPath(settings: MemorySystemSettings, relPathUnderMemory: string): MemoryZone | null {
   const target = normalizeZonePath(relPathUnderMemory.replace(/^[\\/]+/, ""));
   if (!target) return null;
   return (
@@ -221,9 +212,7 @@ function zoneForPath(
             target.startsWith(`${candidate.path}/`)),
       )
       .sort(
-        (left, right) =>
-          (right.path === "*" ? -1 : right.path.length) -
-          (left.path === "*" ? -1 : left.path.length),
+        (left, right) => (right.path === "*" ? -1 : right.path.length) - (left.path === "*" ? -1 : left.path.length),
       )[0] ?? null
   );
 }
@@ -231,10 +220,7 @@ function zoneForPath(
 /** The policy governing a path under memory/. Nested zones are valid, so the
  *  longest exact path prefix wins, then a configured `*` fallback. A `mount`
  *  forces `untouched`. Returns null when no configured zone contains the path. */
-export function zonePolicyForPath(
-  settings: MemorySystemSettings,
-  relPathUnderMemory: string,
-): ZonePolicy | null {
+export function zonePolicyForPath(settings: MemorySystemSettings, relPathUnderMemory: string): ZonePolicy | null {
   const zone = zoneForPath(settings, relPathUnderMemory);
   return zone ? (zone.mount ? "untouched" : zone.policy) : null;
 }
@@ -384,17 +370,14 @@ export function listCategoryDirs(systemRoot: string): string[] {
 }
 
 /** Parse and validate access.json. Returns null + reason if invalid. */
-export function parseAccessJson(
-  raw: string,
-): { ok: true; value: AccessJson } | { ok: false; error: string } {
+export function parseAccessJson(raw: string): { ok: true; value: AccessJson } | { ok: false; error: string } {
   let parsed: any;
   try {
     parsed = JSON.parse(raw);
   } catch (e: any) {
     return { ok: false, error: `invalid JSON: ${e?.message ?? e}` };
   }
-  if (typeof parsed !== "object" || parsed === null)
-    return { ok: false, error: "root must be an object" };
+  if (typeof parsed !== "object" || parsed === null) return { ok: false, error: "root must be an object" };
   const audience = parsed.audience;
   if (audience !== "internal" && audience !== "public") {
     return {
@@ -402,12 +385,9 @@ export function parseAccessJson(
       error: `audience must be "internal" or "public" (got ${JSON.stringify(audience)})`,
     };
   }
-  const owners = Array.isArray(parsed.owners)
-    ? parsed.owners.filter((o: any) => typeof o === "string")
-    : [];
+  const owners = Array.isArray(parsed.owners) ? parsed.owners.filter((o: any) => typeof o === "string") : [];
   const agentsRaw = parsed.agents;
-  if (typeof agentsRaw !== "object" || agentsRaw === null)
-    return { ok: false, error: "agents must be an object" };
+  if (typeof agentsRaw !== "object" || agentsRaw === null) return { ok: false, error: "agents must be an object" };
   if (!agentsRaw["*"]) return { ok: false, error: "agents must include a '*' fallback row" };
   const agents: Record<string, AccessJsonAgentEntry> = {};
   for (const [name, entry] of Object.entries(agentsRaw)) {
@@ -442,8 +422,7 @@ export function readContractFiles(systemRoot: string): {
   const accessRaw = readFileOrNull(accessJsonPath(systemRoot));
   if (!accessRaw) return { readme_md, summary_md, read_md, write_md, access: null };
   const parsed = parseAccessJson(accessRaw);
-  if (!parsed.ok)
-    return { readme_md, summary_md, read_md, write_md, access: null, accessError: parsed.error };
+  if (!parsed.ok) return { readme_md, summary_md, read_md, write_md, access: null, accessError: parsed.error };
   return { readme_md, summary_md, read_md, write_md, access: parsed.value };
 }
 
@@ -515,9 +494,7 @@ export function summaryFromSummaryDocument(summary: string | null): string | nul
 
 function rowFromDb(row: any): MemorySystemRow {
   const ownerAgentId =
-    typeof row.owner_agent_id === "string" && row.owner_agent_id.trim()
-      ? row.owner_agent_id.trim()
-      : null;
+    typeof row.owner_agent_id === "string" && row.owner_agent_id.trim() ? row.owner_agent_id.trim() : null;
   const spaceKind = row.space_kind === "agent" && ownerAgentId ? "agent" : "shared";
   const systemRoot = String(row.system_root);
   let liveSummary: string | null = null;
@@ -552,13 +529,9 @@ function rowFromDb(row: any): MemorySystemRow {
     updated_at: String(row.updated_at),
     last_indexed: row.last_indexed ?? null,
     threshold_files:
-      typeof row.threshold_files === "number"
-        ? row.threshold_files
-        : DEFAULT_SETTINGS.sleep.threshold_files,
+      typeof row.threshold_files === "number" ? row.threshold_files : DEFAULT_SETTINGS.sleep.threshold_files,
     threshold_minutes:
-      typeof row.threshold_minutes === "number"
-        ? row.threshold_minutes
-        : DEFAULT_SETTINGS.sleep.threshold_minutes,
+      typeof row.threshold_minutes === "number" ? row.threshold_minutes : DEFAULT_SETTINGS.sleep.threshold_minutes,
     sleep_enabled: row.sleep_enabled === undefined ? true : !!row.sleep_enabled,
     last_sleep_at: row.last_sleep_at ?? null,
     last_sleep_started_at: row.last_sleep_started_at ?? null,
@@ -690,9 +663,7 @@ function assertMemorySystemPhysicalRootUnique(slug: string, systemRoot: string):
 /** List the canonical one-per-agent primary Memory Spaces. Shared and malformed
  * rows are excluded so callers can safely derive agent-owned relationships. */
 export function listPrimaryAgentMemorySystems(): MemorySystemRow[] {
-  return listMemorySystems().filter(
-    (row) => row.space_kind === "agent" && row.owner_agent_id !== null,
-  );
+  return listMemorySystems().filter((row) => row.space_kind === "agent" && row.owner_agent_id !== null);
 }
 
 /** Resolve one agent's primary Memory Space. The partial unique index makes
@@ -722,9 +693,7 @@ export function getMemorySystem(slug: string): MemorySystemRow | null {
  *  slug conventions ("engram", "<agent>-engram", …). */
 export function findMemorySystemBySystemRoot(systemRoot: string): MemorySystemRow | null {
   const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM memory_systems WHERE system_root = ?")
-    .get(...sqlParams(systemRoot));
+  const row = db.prepare("SELECT * FROM memory_systems WHERE system_root = ?").get(...sqlParams(systemRoot));
   return row ? rowFromDb(row) : null;
 }
 
@@ -753,20 +722,16 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   }
   if (!system_root) throw new Error("system_root is required");
   if (!contractFilesPresent(system_root)) {
-    throw new Error(
-      `contract files missing at ${system_root} (need README.md, READ.md, WRITE.md, access.json)`,
-    );
+    throw new Error(`contract files missing at ${system_root} (need README.md, READ.md, WRITE.md, access.json)`);
   }
   const files = readContractFiles(system_root);
-  if (!files.access)
-    throw new Error(`access.json invalid at ${system_root}: ${files.accessError ?? "unknown"}`);
+  if (!files.access) throw new Error(`access.json invalid at ${system_root}: ${files.accessError ?? "unknown"}`);
 
   const now = new Date().toISOString();
   const purpose = purposeFromReadme(files.readme_md);
   const title = titleFromReadme(files.readme_md);
   const summary =
-    summaryFromSummaryDocument(readOptionalMemorySystemSleepSummary(system_root)) ??
-    summaryFromReadme(files.readme_md);
+    summaryFromSummaryDocument(readOptionalMemorySystemSleepSummary(system_root)) ?? summaryFromReadme(files.readme_md);
   const categories = listCategoryDirs(system_root);
   const settings = readSettings(system_root);
   const db = getDb();
@@ -778,36 +743,23 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
                 FROM memory_systems WHERE slug = ?`)
     .get(...sqlParams(slug)) as any;
   const created_at = existing?.created_at ?? now;
-  const memory_id =
-    typeof existing?.memory_id === "string" && existing.memory_id
-      ? existing.memory_id
-      : randomUUID();
+  const memory_id = typeof existing?.memory_id === "string" && existing.memory_id ? existing.memory_id : randomUUID();
   const previousBindingVersion =
-    Number.isSafeInteger(existing?.binding_version) && existing.binding_version >= 1
-      ? existing.binding_version
-      : 1;
+    Number.isSafeInteger(existing?.binding_version) && existing.binding_version >= 1 ? existing.binding_version : 1;
   const bindingMoved =
-    !!existing &&
-    (existing.workspace_path !== workspace_path || existing.system_root !== system_root);
+    !!existing && (existing.workspace_path !== workspace_path || existing.system_root !== system_root);
   const binding_version = existing ? previousBindingVersion + (bindingMoved ? 1 : 0) : 1;
   // Fold binding + legacy flag: field ABSENT (undefined) = preserve what the
   // row already has; explicit null = clear (the set_fold_project RPC's
   // documented unbind path). A bare re-register (scan sweep, title refresh)
   // must never strip a live binding or demote a legacy engram.
-  const fold_project =
-    input.fold_project === undefined ? (existing?.fold_project ?? null) : input.fold_project;
+  const fold_project = input.fold_project === undefined ? (existing?.fold_project ?? null) : input.fold_project;
   const fold_project_id =
-    input.fold_project_id === undefined
-      ? (existing?.fold_project_id ?? null)
-      : input.fold_project_id;
+    input.fold_project_id === undefined ? (existing?.fold_project_id ?? null) : input.fold_project_id;
   const fold_endpoint_url =
-    input.fold_endpoint_url === undefined
-      ? (existing?.fold_endpoint_url ?? null)
-      : input.fold_endpoint_url;
-  const fold_token_var =
-    input.fold_token_var === undefined ? (existing?.fold_token_var ?? null) : input.fold_token_var;
-  const is_legacy_engram =
-    input.is_legacy_engram === undefined ? !!existing?.is_legacy_engram : input.is_legacy_engram;
+    input.fold_endpoint_url === undefined ? (existing?.fold_endpoint_url ?? null) : input.fold_endpoint_url;
+  const fold_token_var = input.fold_token_var === undefined ? (existing?.fold_token_var ?? null) : input.fold_token_var;
+  const is_legacy_engram = input.is_legacy_engram === undefined ? !!existing?.is_legacy_engram : input.is_legacy_engram;
 
   db.prepare(`
     INSERT INTO memory_systems
@@ -894,11 +846,7 @@ export function deleteMemorySystem(slug: string): boolean {
  * system/changelog.md (or creates it if absent) so changes are auditable.
  * Returns the updated row.
  */
-export function updateAccessJson(
-  slug: string,
-  nextAccess: AccessJson,
-  actor: string,
-): MemorySystemRow {
+export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: string): MemorySystemRow {
   const row = getMemorySystem(slug);
   if (!row) throw new Error(`memory system not found: ${slug}`);
   // Validate the new access.json shape using the same parser
@@ -1025,12 +973,7 @@ function settingsPath(systemRoot: string): string {
 function normalizeZonePath(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const normalized = raw.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-  if (
-    !normalized ||
-    normalized.startsWith("/") ||
-    /^[A-Za-z]:/.test(normalized) ||
-    normalized.includes("\0")
-  ) {
+  if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized) || normalized.includes("\0")) {
     return null;
   }
   const segments = normalized.split("/");
@@ -1077,8 +1020,7 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
     if (
       !path ||
       !ZONE_POLICIES.includes(policy as ZonePolicy) ||
-      (path === "*" &&
-        (policy !== "curated" || Object.prototype.hasOwnProperty.call(value, "mount")))
+      (path === "*" && (policy !== "curated" || Object.prototype.hasOwnProperty.call(value, "mount")))
     ) {
       throw new Error("engram_sleep_zones_invalid");
     }
@@ -1092,11 +1034,7 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
       }
       mount = value.mount.trim();
     }
-    zones.push(
-      mount
-        ? { path, policy: policy as ZonePolicy, mount }
-        : { path, policy: policy as ZonePolicy },
-    );
+    zones.push(mount ? { path, policy: policy as ZonePolicy, mount } : { path, policy: policy as ZonePolicy });
   }
   for (const ancestor of zones) {
     const ancestorUntouched = !!ancestor.mount || ancestor.policy === "untouched";
@@ -1115,9 +1053,7 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
   return zones;
 }
 
-function parseSpaceIdentity(
-  raw: unknown,
-): Pick<MemorySystemSettings, "space_kind" | "owner_agent_id"> {
+function parseSpaceIdentity(raw: unknown): Pick<MemorySystemSettings, "space_kind" | "owner_agent_id"> {
   if (!raw || typeof raw !== "object") {
     return { space_kind: "shared", owner_agent_id: null };
   }
@@ -1146,10 +1082,7 @@ export function readSettings(systemRoot: string): MemorySystemSettings {
           typeof parsed?.sleep?.threshold_minutes === "number"
             ? parsed.sleep.threshold_minutes
             : DEFAULT_SETTINGS.sleep.threshold_minutes,
-        enabled:
-          typeof parsed?.sleep?.enabled === "boolean"
-            ? parsed.sleep.enabled
-            : DEFAULT_SETTINGS.sleep.enabled,
+        enabled: typeof parsed?.sleep?.enabled === "boolean" ? parsed.sleep.enabled : DEFAULT_SETTINGS.sleep.enabled,
       },
       memory_write_skill:
         typeof parsed?.memory_write_skill === "string" && parsed.memory_write_skill.trim()
@@ -1199,10 +1132,7 @@ export function readSettingsForSleep(systemRoot: string): MemorySystemSettings {
         typeof value.sleep?.threshold_minutes === "number"
           ? value.sleep.threshold_minutes
           : DEFAULT_SETTINGS.sleep.threshold_minutes,
-      enabled:
-        typeof value.sleep?.enabled === "boolean"
-          ? value.sleep.enabled
-          : DEFAULT_SETTINGS.sleep.enabled,
+      enabled: typeof value.sleep?.enabled === "boolean" ? value.sleep.enabled : DEFAULT_SETTINGS.sleep.enabled,
     },
     memory_write_skill:
       typeof value.memory_write_skill === "string" && value.memory_write_skill.trim()
@@ -1280,9 +1210,7 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
     .all() as Array<{ agentId: string; localPath: string }>;
 
   const alreadyAssigned = new Set(
-    rows
-      .filter((row) => row.space_kind === "agent" && row.owner_agent_id)
-      .map((row) => row.owner_agent_id as string),
+    rows.filter((row) => row.space_kind === "agent" && row.owner_agent_id).map((row) => row.owner_agent_id as string),
   );
   for (const row of rows) {
     if (row.space_kind !== "agent") continue;
@@ -1316,11 +1244,7 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
         owner_agent_id: uniqueExactAgents[0],
         matched_by: "agent-workspace-root",
       };
-    } else if (
-      uniqueExactAgents.length === 0 &&
-      coreAgent &&
-      row.access_json.owners.includes(coreAgent)
-    ) {
+    } else if (uniqueExactAgents.length === 0 && coreAgent && row.access_json.owners.includes(coreAgent)) {
       candidate = {
         row,
         slug: row.slug,
@@ -1417,11 +1341,7 @@ export function backfillMemoryRecallContracts(): MemoryRecallBackfillReport {
       if (!readPath) throw new Error("engram_sleep_contract_missing:READ.md");
       const read = readFileSync(readPath, "utf8");
       if (!/\bRECALL\.md\b/.test(read)) {
-        writeFileSync(
-          readPath,
-          `${read.trimEnd()}\n\n${MEMORY_SPACE_RECALL_READ_GUIDANCE}\n`,
-          "utf8",
-        );
+        writeFileSync(readPath, `${read.trimEnd()}\n\n${MEMORY_SPACE_RECALL_READ_GUIDANCE}\n`, "utf8");
         files.push("READ.md");
       }
       if (files.length > 0) report.updated.push({ slug: row.slug, files });
@@ -1463,9 +1383,7 @@ export function inboxPath(systemRoot: string): string {
  * directory happens to exist first. Modern Memory Spaces always use
  * memory/inbox. Legacy Engram wrappers prefer engram/inbox, while the oldest
  * legacy shape uses inbox directly under the registered root. */
-export function memorySystemInboxPath(
-  row: Pick<MemorySystemRow, "system_root" | "is_legacy_engram">,
-): string {
+export function memorySystemInboxPath(row: Pick<MemorySystemRow, "system_root" | "is_legacy_engram">): string {
   if (!row.is_legacy_engram) return join(row.system_root, "memory", "inbox");
   const wrapped = join(row.system_root, "engram", "inbox");
   if (existsSync(wrapped)) return wrapped;
@@ -1564,9 +1482,7 @@ export function foldIndexedRoot(systemRoot: string): string {
   return dirname(inboxPath(systemRoot));
 }
 
-export function countInboxFiles(
-  memory: string | Pick<MemorySystemRow, "system_root" | "is_legacy_engram">,
-): number {
+export function countInboxFiles(memory: string | Pick<MemorySystemRow, "system_root" | "is_legacy_engram">): number {
   const p = typeof memory === "string" ? inboxPath(memory) : memorySystemInboxPath(memory);
   if (!isDir(p)) return 0;
   try {
@@ -1657,10 +1573,7 @@ function resolveSafeExistingPath(
   try {
     const physicalRoot = realpathSync(lexicalRoot);
     const physicalCandidate = realpathSync(lexicalCandidate);
-    if (
-      !statSync(physicalRoot).isDirectory() ||
-      !isContainedPath(physicalRoot, physicalCandidate)
-    ) {
+    if (!statSync(physicalRoot).isDirectory() || !isContainedPath(physicalRoot, physicalCandidate)) {
       throw new Error(unsafeCode);
     }
     return physicalCandidate;
@@ -1796,10 +1709,7 @@ function normaliseTargetRelativePath(value: string): string | null {
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
-function targetPathIsExcluded(
-  targetRelativePath: string,
-  excludedRoots: readonly string[],
-): boolean {
+function targetPathIsExcluded(targetRelativePath: string, excludedRoots: readonly string[]): boolean {
   const target = normaliseTargetRelativePath(targetRelativePath);
   if (!target) return false;
   return excludedRoots.some((rootValue) => {
@@ -1809,24 +1719,14 @@ function targetPathIsExcluded(
   });
 }
 
-function targetRelativeMemoryPath(
-  systemRoot: string,
-  memoryRoot: string,
-  memoryRelativePath: string,
-): string {
-  const memoryRootRelative = relative(resolve(systemRoot), resolve(memoryRoot)).replaceAll(
-    "\\",
-    "/",
-  );
+function targetRelativeMemoryPath(systemRoot: string, memoryRoot: string, memoryRelativePath: string): string {
+  const memoryRootRelative = relative(resolve(systemRoot), resolve(memoryRoot)).replaceAll("\\", "/");
   return memoryRootRelative && memoryRootRelative !== "."
     ? `${memoryRootRelative}/${memoryRelativePath}`
     : memoryRelativePath;
 }
 
-function pendingInboxEntries(
-  row: MemorySystemRow,
-  excludedRoots: readonly string[],
-): PendingInboxEntry[] {
+function pendingInboxEntries(row: MemorySystemRow, excludedRoots: readonly string[]): PendingInboxEntry[] {
   const inbox = memorySystemInboxPath(row);
   const inboxRelative = relative(resolve(row.system_root), resolve(inbox)).replaceAll("\\", "/");
   if (targetPathIsExcluded(inboxRelative, excludedRoots)) return [];
@@ -1869,10 +1769,7 @@ function pendingInboxEntries(
  * untouched zones never count. The scheduler uses this both to trigger runs
  * and to skip spawning the agent when there is genuinely nothing to do.
  */
-export function memorySystemPendingWork(
-  row: MemorySystemRow,
-  excludedRoots: readonly string[] = [],
-): PendingWork {
+export function memorySystemPendingWork(row: MemorySystemRow, excludedRoots: readonly string[] = []): PendingWork {
   readMemorySystemSleepContract(row.system_root, "READ.md");
   const writeContract = readMemorySystemSleepContract(row.system_root, "WRITE.md");
   const cleanupDue = writeContractRequiresEngramCleanup(writeContract);
@@ -1895,10 +1792,7 @@ export function memorySystemPendingWork(
       zonePath,
       (file) =>
         zoneForPath(settings, file)?.path === zonePath &&
-        !targetPathIsExcluded(
-          targetRelativeMemoryPath(row.system_root, memRoot, file),
-          excludedRoots,
-        ),
+        !targetPathIsExcluded(targetRelativeMemoryPath(row.system_root, memRoot, file), excludedRoots),
     );
     if (present.length === 0) continue;
     const manifest = readOrganizedManifest(row.system_root, memRoot, zonePath);
@@ -1918,9 +1812,7 @@ export function memorySystemPendingWork(
 export function pendingWorkSnapshot(pending: PendingWork): string[] {
   return [
     ...pending.inboxEntries.map((entry) => `inbox:${entry.name}`),
-    ...pending.organizeOnce.flatMap((zone) =>
-      zone.newFiles.map((name) => `zone:${zone.zone}:${name}`),
-    ),
+    ...pending.organizeOnce.flatMap((zone) => zone.newFiles.map((name) => `zone:${zone.zone}:${name}`)),
     ...(pending.cleanupDue ? [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY] : []),
   ].sort();
 }
@@ -1946,8 +1838,7 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
       // Pick whichever has contract files; prefer the new shape when both exist.
       const parentDir = require("path").dirname(engramRoot);
       const parentIsFoldWrapper = require("path").basename(parentDir) === "fold";
-      const newShapeRoot =
-        parentIsFoldWrapper && contractFilesPresent(parentDir) ? parentDir : null;
+      const newShapeRoot = parentIsFoldWrapper && contractFilesPresent(parentDir) ? parentDir : null;
       const oldShapeRoot = contractFilesPresent(engramRoot) ? engramRoot : null;
       const systemRoot = newShapeRoot ?? oldShapeRoot;
       if (systemRoot) {
@@ -1963,8 +1854,7 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
           let slug = existingForRoot?.slug ?? null;
           if (!slug) {
             const base = require("path").basename(wsPath);
-            const candidates =
-              base === "main" ? ["engram", "main-engram"] : [`${base}-engram`, `${base}-engram-2`];
+            const candidates = base === "main" ? ["engram", "main-engram"] : [`${base}-engram`, `${base}-engram-2`];
             slug =
               candidates.find((c) => {
                 const row = getMemorySystem(c);
@@ -2181,15 +2071,7 @@ export function backfillFoldBinding(): string[] {
     if (!cfg.projectId) continue;
     db.prepare(
       "UPDATE memory_systems SET fold_project_id = ?, fold_endpoint_url = ?, fold_token_var = ?, updated_at = ? WHERE slug = ?",
-    ).run(
-      ...sqlParams(
-        cfg.projectId,
-        cfg.url ?? null,
-        cfg.tokenVar ?? null,
-        new Date().toISOString(),
-        r.slug,
-      ),
-    );
+    ).run(...sqlParams(cfg.projectId, cfg.url ?? null, cfg.tokenVar ?? null, new Date().toISOString(), r.slug));
     updated.push(r.slug);
   }
   return updated;

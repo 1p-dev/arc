@@ -4,10 +4,7 @@ import {
   SYNTHETIC_DEFAULT_MODEL_REF,
   SYNTHETIC_MODEL_CATALOG,
 } from "easy/plugin-sdk/provider-models";
-import {
-  createModelCatalogPresetAppliers,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+import { createModelCatalogPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
 
 export { SYNTHETIC_DEFAULT_MODEL_REF };
 

@@ -103,9 +103,7 @@ export function resolveChannelMessageToolHints(params: {
     return [];
   }
   const cfg = params.cfg ?? ({} as EasyConfig);
-  return (resolve({ cfg, accountId: params.accountId }) ?? [])
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+  return (resolve({ cfg, accountId: params.accountId }) ?? []).map((entry) => entry.trim()).filter(Boolean);
 }
 
 export const __testing = {

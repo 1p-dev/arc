@@ -9,9 +9,7 @@ describe("resolveUserPath", () => {
   });
 
   it("expands tildes and resolves relative paths", () => {
-    expect(resolveUserPath("~/voice-call/config.json")).toBe(
-      path.resolve(os.homedir(), "voice-call/config.json"),
-    );
+    expect(resolveUserPath("~/voice-call/config.json")).toBe(path.resolve(os.homedir(), "voice-call/config.json"));
     expect(resolveUserPath("./voice-call")).toBe(path.resolve("./voice-call"));
   });
 });

@@ -3,11 +3,7 @@ import { createStartAccountContext } from "../../../test/helpers/extensions/star
 import type { PluginRuntime } from "../runtime-api.js";
 import { nostrPlugin } from "./channel.js";
 import { setNostrRuntime } from "./runtime.js";
-import {
-  TEST_RELAY_URL,
-  TEST_RESOLVED_PRIVATE_KEY,
-  buildResolvedNostrAccount,
-} from "./test-fixtures.js";
+import { TEST_RELAY_URL, TEST_RESOLVED_PRIVATE_KEY, buildResolvedNostrAccount } from "./test-fixtures.js";
 
 const mocks = vi.hoisted(() => ({
   normalizePubkey: vi.fn((value: string) => `normalized-${value.toLowerCase()}`),

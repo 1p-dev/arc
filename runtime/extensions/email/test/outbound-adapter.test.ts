@@ -77,10 +77,7 @@ describe("emailOutbound.sendText optional fields", () => {
     const { input } = h.sent[0]!;
     expect(input.to).toEqual([{ address: "a@example.com" }]);
     expect(input.subject).toBe("Quarterly numbers");
-    expect(input.cc).toEqual([
-      { address: "c@example.com" },
-      { address: "c2@example.com", name: "C Two" },
-    ]);
+    expect(input.cc).toEqual([{ address: "c@example.com" }, { address: "c2@example.com", name: "C Two" }]);
     expect(input.bcc).toEqual([{ address: "b@example.com" }]);
     expect(input.body).toBe("Hi there\nbody line");
     expect(input.sessionKey).toBe("agent:main:email:dm:a@example.com");

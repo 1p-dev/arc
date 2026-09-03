@@ -65,12 +65,14 @@ function stripHtmlComments(md: string): string {
 export function parseExamplePrompts(md: string): string[] {
   if (!md) return [];
   const body = stripHtmlComments(stripFrontMatter(md));
-  return body
-    .split(/\n[ \t]*\n/)
-    .map((paragraph) => paragraph.replace(/\s+/g, " ").trim())
-    .filter((paragraph) => paragraph.length > 0)
-    // Drop markdown headings / list-bullet artefacts -- a prompt is prose.
-    .filter((paragraph) => !/^#{1,6}\s/.test(paragraph));
+  return (
+    body
+      .split(/\n[ \t]*\n/)
+      .map((paragraph) => paragraph.replace(/\s+/g, " ").trim())
+      .filter((paragraph) => paragraph.length > 0)
+      // Drop markdown headings / list-bullet artefacts -- a prompt is prose.
+      .filter((paragraph) => !/^#{1,6}\s/.test(paragraph))
+  );
 }
 
 /**

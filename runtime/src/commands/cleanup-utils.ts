@@ -135,10 +135,7 @@ export async function removeStateAndLinkedPaths(
   const removedCredentialDirs = new Set<string>();
   for (const credentialDir of credentialDirs) {
     const resolvedCredentialDir = path.resolve(credentialDir);
-    if (
-      isPathWithin(resolvedCredentialDir, cleanup.stateDir) ||
-      removedCredentialDirs.has(resolvedCredentialDir)
-    ) {
+    if (isPathWithin(resolvedCredentialDir, cleanup.stateDir) || removedCredentialDirs.has(resolvedCredentialDir)) {
       continue;
     }
     removedCredentialDirs.add(resolvedCredentialDir);
@@ -166,9 +163,7 @@ export async function listAgentSessionDirs(stateDir: string): Promise<string[]> 
   const root = path.join(stateDir, "agents");
   try {
     const entries = await fs.readdir(root, { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => path.join(root, entry.name, "sessions"));
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => path.join(root, entry.name, "sessions"));
   } catch {
     return [];
   }

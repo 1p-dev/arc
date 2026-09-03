@@ -22,23 +22,15 @@
  * change.
  */
 
+import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "../../voice/conversation-modes.js";
+import { hasActiveVoiceCall, VOICE_SKILL } from "../../voice/sessions.js";
 import type { PromptConfig } from "../prompt-config/config.js";
 import { getEffectiveSkillsConfig } from "../prompt-config/config.js";
 // These were reached through the plugin's `skills-sync.ts`, which only
 // RE-EXPORTS them from the runtime; the tie was spurious, so they come from
 // the runtime module directly and nothing has to be injected.
-import {
-  discoverProjectSkills,
-  discoverWorkspaceSkills,
-  getSearchIndex,
-} from "./sync.js";
-import { hasActiveVoiceCall, VOICE_SKILL } from "../../voice/sessions.js";
-import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "../../voice/conversation-modes.js";
-import {
-  resolveSkillVisibilityFromInputs,
-  type PromptSkillScope,
-  type ResolvedSkillVisibility,
-} from "./visibility.js";
+import { discoverProjectSkills, discoverWorkspaceSkills, getSearchIndex } from "./sync.js";
+import { resolveSkillVisibilityFromInputs, type PromptSkillScope, type ResolvedSkillVisibility } from "./visibility.js";
 
 export type { PromptSkillScope, ResolvedSkillVisibility };
 
@@ -63,7 +55,9 @@ export async function resolveSkillVisibility(
   try {
     const { isAgentSandboxed } = await import("../sandbox/sandboxed-agents.js");
     isSandbox = isAgentSandboxed(agentId);
-  } catch { /* fall through */ }
+  } catch {
+    /* fall through */
+  }
 
   // A live voice call force-loads the speech skill, derived from the live call
   // registry (the single source of truth for "in voice mode") -- re-checked

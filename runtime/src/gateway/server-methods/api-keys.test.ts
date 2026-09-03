@@ -9,10 +9,7 @@ import { ErrorCodes } from "../protocol/index.js";
 import { apiKeysHandlers } from "./api-keys.js";
 
 vi.mock("../protocol-proxy-inference.js", () => ({
-  listProtocolProxyModels: vi.fn(async () => [
-    { id: "openai/gpt-test" },
-    { id: "anthropic/claude-test" },
-  ]),
+  listProtocolProxyModels: vi.fn(async () => [{ id: "openai/gpt-test" }, { id: "anthropic/claude-test" }]),
 }));
 
 // The auth single-store resolver auto-detects ON from the dev machine's real

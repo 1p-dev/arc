@@ -1,14 +1,7 @@
 import type { EasyConfig } from "../../config/config.js";
-import {
-  resolveAgentMainSessionKey,
-  resolveMainSessionKey,
-} from "../../config/sessions/main-session.js";
+import { resolveAgentMainSessionKey, resolveMainSessionKey } from "../../config/sessions/main-session.js";
 import { callGateway } from "../../gateway/call.js";
-import {
-  isAcpSessionKey,
-  normalizeMainKey,
-  parseAgentSessionKey,
-} from "../../routing/session-key.js";
+import { isAcpSessionKey, normalizeMainKey, parseAgentSessionKey } from "../../routing/session-key.js";
 import { looksLikeSessionId } from "../../sessions/session-id.js";
 
 type GatewayCaller = typeof callGateway;
@@ -44,10 +37,7 @@ export function resolveMainSessionAlias(cfg: EasyConfig) {
  * Resolving requester-relative fixes both: "main" means the requester's own
  * agent's main conversation (or "global" when session scope is global).
  */
-export function resolveMainAliasTargetKey(params: {
-  cfg: EasyConfig;
-  requesterInternalKey?: string;
-}): string {
+export function resolveMainAliasTargetKey(params: { cfg: EasyConfig; requesterInternalKey?: string }): string {
   if ((params.cfg.session?.scope ?? "per-sender") === "global") {
     return "global";
   }
@@ -109,9 +99,7 @@ export async function listSpawnedSessionKeys(params: {
   limit?: number;
 }): Promise<Set<string> | null> {
   const limit =
-    typeof params.limit === "number" && Number.isFinite(params.limit)
-      ? Math.max(1, Math.floor(params.limit))
-      : 500;
+    typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.max(1, Math.floor(params.limit)) : 500;
   try {
     const list = await sessionsResolutionDeps.callGateway<{ sessions: Array<{ key?: unknown }> }>({
       method: "sessions.list",
@@ -168,9 +156,7 @@ export function shouldVerifyRequesterSpawnedSessionVisibility(params: {
   resolvedViaSessionId: boolean;
 }): boolean {
   return (
-    params.restrictToSpawned &&
-    !params.resolvedViaSessionId &&
-    params.requesterSessionKey !== params.targetSessionKey
+    params.restrictToSpawned && !params.resolvedViaSessionId && params.requesterSessionKey !== params.targetSessionKey
   );
 }
 
@@ -285,9 +271,7 @@ async function resolveSessionKeyFromSessionId(params: {
     });
     const key = typeof result?.key === "string" ? result.key.trim() : "";
     if (!key) {
-      throw new Error(
-        `Session not found: ${params.sessionId} (use the full sessionKey from sessions_list)`,
-      );
+      throw new Error(`Session not found: ${params.sessionId} (use the full sessionKey from sessions_list)`);
     }
     return {
       ok: true,
@@ -312,9 +296,7 @@ async function resolveSessionKeyFromSessionId(params: {
     return {
       ok: false,
       status: "error",
-      error:
-        message ||
-        `Session not found: ${params.sessionId} (use the full sessionKey from sessions_list)`,
+      error: message || `Session not found: ${params.sessionId} (use the full sessionKey from sessions_list)`,
     };
   }
 }
@@ -429,15 +411,13 @@ export async function resolveSessionReference(params: {
       return resolvedBySessionId;
     }
   }
-  const raw =
-    rawInput === "current" && params.requesterInternalKey ? params.requesterInternalKey : rawInput;
+  const raw = rawInput === "current" && params.requesterInternalKey ? params.requesterInternalKey : rawInput;
   // The configured mainKey/alias spellings are the same alias family as
   // "main". When requester-relative resolution is on, resolve them locally --
   // the runtime's sessions.resolve would canonicalize the bare mainKey to the
   // DEFAULT agent's main, reproducing the wrong-agent bug for other agents.
   const isMainAliasFamily =
-    raw === "main" ||
-    (params.mainTargetKey !== undefined && (raw === params.mainKey || raw === params.alias));
+    raw === "main" || (params.mainTargetKey !== undefined && (raw === params.mainKey || raw === params.alias));
   if (!isMainAliasFamily && shouldResolveSessionIdInput(raw)) {
     // Prefer key resolution to avoid misclassifying custom keys as sessionIds.
     const resolvedByKey = await resolveSessionKeyFromKey({

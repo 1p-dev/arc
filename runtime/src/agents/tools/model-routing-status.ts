@@ -1,9 +1,6 @@
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 
-export type RoutingUnavailableReason =
-  | "not_in_catalog"
-  | "model_not_found"
-  | "operator_ignored";
+export type RoutingUnavailableReason = "not_in_catalog" | "model_not_found" | "operator_ignored";
 
 export type RoutingUnavailableModel = {
   modelKey: string;
@@ -21,9 +18,7 @@ export type AutomaticRoutingStatus =
 export function modelRoutingKey(provider: string, model: string): string {
   const providerId = provider.trim();
   const modelId = model.trim();
-  return modelId.toLowerCase().startsWith(`${providerId.toLowerCase()}/`)
-    ? modelId
-    : `${providerId}/${modelId}`;
+  return modelId.toLowerCase().startsWith(`${providerId.toLowerCase()}/`) ? modelId : `${providerId}/${modelId}`;
 }
 
 export function indexRoutingUnavailable(
@@ -42,9 +37,7 @@ export function findRoutingUnavailable(
   return rows.find((row) => row.modelKey.toLowerCase() === key);
 }
 
-export function automaticRoutingStatus(
-  reason?: RoutingUnavailableReason,
-): AutomaticRoutingStatus {
+export function automaticRoutingStatus(reason?: RoutingUnavailableReason): AutomaticRoutingStatus {
   return reason
     ? {
         status: "skipped",
@@ -56,10 +49,7 @@ export function automaticRoutingStatus(
 
 export async function readRoutingUnavailableModels(): Promise<RoutingUnavailableModel[]> {
   return withLoopbackGateway(async (client) => {
-    const payload = await client.request<{ unavailable?: RoutingUnavailableModel[] }>(
-      "routing.get",
-      {},
-    );
+    const payload = await client.request<{ unavailable?: RoutingUnavailableModel[] }>("routing.get", {});
     return Array.isArray(payload?.unavailable) ? payload.unavailable : [];
   });
 }

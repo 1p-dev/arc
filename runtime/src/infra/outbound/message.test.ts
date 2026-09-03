@@ -22,13 +22,7 @@ describe("sendMessage", () => {
     }));
     vi.doMock("../../agents/agent-scope.js", () => ({
       resolveDefaultAgentId: () => "main",
-      resolveSessionAgentId: ({
-        sessionKey,
-      }: {
-        sessionKey?: string;
-        config?: unknown;
-        agentId?: string;
-      }) => {
+      resolveSessionAgentId: ({ sessionKey }: { sessionKey?: string; config?: unknown; agentId?: string }) => {
         const match = sessionKey?.match(/^agent:([^:]+)/i);
         return match?.[1] ?? "main";
       },

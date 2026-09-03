@@ -8,10 +8,7 @@ import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { buildProviderMissingAuthMessageWithPlugin } from "../plugins/provider-runtime.js";
 import { resolveOwningPluginIdsForProvider } from "../plugins/providers.js";
-import {
-  normalizeOptionalSecretInput,
-  normalizeSecretInput,
-} from "../utils/normalize-secret-input.js";
+import { normalizeOptionalSecretInput, normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
 import {
@@ -54,10 +51,7 @@ function resolveEnvCredentialMode(source: string): "api-key" | "oauth" | "token"
   return upper.includes("TOKEN") ? "token" : "api-key";
 }
 
-function resolveProviderConfig(
-  cfg: EasyConfig | undefined,
-  provider: string,
-): ModelProviderConfig | undefined {
+function resolveProviderConfig(cfg: EasyConfig | undefined, provider: string): ModelProviderConfig | undefined {
   const providers = cfg?.models?.providers ?? {};
   const direct = providers[provider] as ModelProviderConfig | undefined;
   if (direct) {
@@ -65,9 +59,7 @@ function resolveProviderConfig(
   }
   const normalized = normalizeProviderId(provider);
   if (normalized === provider) {
-    const matched = Object.entries(providers).find(
-      ([key]) => normalizeProviderId(key) === normalized,
-    );
+    const matched = Object.entries(providers).find(([key]) => normalizeProviderId(key) === normalized);
     return matched?.[1];
   }
   return (
@@ -76,14 +68,9 @@ function resolveProviderConfig(
   );
 }
 
-function describeUnresolvedProviderApiKeyRef(
-  cfg: EasyConfig | undefined,
-  provider: string,
-): string | undefined {
+function describeUnresolvedProviderApiKeyRef(cfg: EasyConfig | undefined, provider: string): string | undefined {
   const runtimeSource = getRuntimeConfigSourceSnapshot();
-  const sourceConfig = resolveProviderConfig(runtimeSource ?? undefined, provider)
-    ? (runtimeSource ?? undefined)
-    : cfg;
+  const sourceConfig = resolveProviderConfig(runtimeSource ?? undefined, provider) ? (runtimeSource ?? undefined) : cfg;
   const sourceProvider = resolveProviderConfig(sourceConfig, provider);
   const ref = coerceSecretRef(sourceProvider?.apiKey, sourceConfig?.secrets?.defaults);
   if (!ref) {
@@ -95,10 +82,7 @@ function describeUnresolvedProviderApiKeyRef(
   return `Configured API key secret reference "${ref.source}:${ref.provider}:${ref.id}" is unresolved.`;
 }
 
-export function getCustomProviderApiKey(
-  cfg: EasyConfig | undefined,
-  provider: string,
-): string | undefined {
+export function getCustomProviderApiKey(cfg: EasyConfig | undefined, provider: string): string | undefined {
   const entry = resolveProviderConfig(cfg, provider);
   return normalizeOptionalSecretInput(entry?.apiKey);
 }
@@ -158,11 +142,7 @@ export function hasUsableCustomProviderApiKey(
  * OAuth (stored under "openai-codex") correctly does NOT count as auth for
  * "openai".
  */
-export function hasStaticProviderAuth(params: {
-  provider: string;
-  cfg?: EasyConfig;
-  agentDir?: string;
-}): boolean {
+export function hasStaticProviderAuth(params: { provider: string; cfg?: EasyConfig; agentDir?: string }): boolean {
   if (params.provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
     return true;
   }
@@ -192,10 +172,7 @@ export function hasStaticProviderAuth(params: {
   return listProfilesForProvider(store, params.provider).length > 0;
 }
 
-function resolveProviderAuthOverride(
-  cfg: EasyConfig | undefined,
-  provider: string,
-): ModelProviderAuthMode | undefined {
+function resolveProviderAuthOverride(cfg: EasyConfig | undefined, provider: string): ModelProviderAuthMode | undefined {
   const entry = resolveProviderConfig(cfg, provider);
   const auth = entry?.auth;
   if (auth === "api-key" || auth === "aws-sdk" || auth === "oauth" || auth === "token") {
@@ -222,8 +199,7 @@ function isLocalBaseUrl(baseUrl: string): boolean {
 
 function hasExplicitProviderApiKeyConfig(providerConfig: ModelProviderConfig): boolean {
   return (
-    normalizeOptionalSecretInput(providerConfig.apiKey) !== undefined ||
-    coerceSecretRef(providerConfig.apiKey) !== null
+    normalizeOptionalSecretInput(providerConfig.apiKey) !== undefined || coerceSecretRef(providerConfig.apiKey) !== null
   );
 }
 
@@ -289,11 +265,7 @@ function resolveSyntheticLocalProviderAuth(params: {
   return null;
 }
 
-function resolveEnvSourceLabel(params: {
-  applied: Set<string>;
-  envVars: string[];
-  label: string;
-}): string {
+function resolveEnvSourceLabel(params: { applied: Set<string>; envVars: string[]; label: string }): string {
   const shellApplied = params.envVars.some((envVar) => params.applied.has(envVar));
   const prefix = shellApplied ? "shell env: " : "env: ";
   return `${prefix}${params.label}`;
@@ -480,16 +452,11 @@ export async function resolveApiKeyForProvider(params: {
     }
 
     const customKey = resolveUsableCustomProviderApiKey({ cfg, provider });
-    if (
-      customKey &&
-      (!params.apiKeyOnly || resolveEnvCredentialMode(customKey.source) === "api-key")
-    ) {
+    if (customKey && (!params.apiKeyOnly || resolveEnvCredentialMode(customKey.source) === "api-key")) {
       return { apiKey: customKey.apiKey, source: customKey.source, mode: "api-key" }; // secret-scan-ok
     }
 
-    const syntheticLocalAuth = params.apiKeyOnly
-      ? null
-      : resolveSyntheticLocalProviderAuth({ cfg, provider });
+    const syntheticLocalAuth = params.apiKeyOnly ? null : resolveSyntheticLocalProviderAuth({ cfg, provider });
     if (syntheticLocalAuth) {
       return syntheticLocalAuth;
     }
@@ -527,8 +494,7 @@ export async function resolveApiKeyForProvider(params: {
 
   if (params.allowProviderPlugins !== false) {
     const providerConfig = resolveProviderConfig(cfg, provider);
-    const hasInlineConfiguredModels =
-      Array.isArray(providerConfig?.models) && providerConfig.models.length > 0;
+    const hasInlineConfiguredModels = Array.isArray(providerConfig?.models) && providerConfig.models.length > 0;
     const owningPluginIds = !hasInlineConfiguredModels
       ? resolveOwningPluginIdsForProvider({
           provider,
@@ -598,9 +564,7 @@ export function resolveModelAuthMode(
         .map((id) => authStore.profiles[id]?.type)
         .filter((mode): mode is "api_key" | "oauth" | "token" => Boolean(mode)),
     );
-    const distinct = ["oauth", "token", "api_key"].filter((k) =>
-      modes.has(k as "oauth" | "token" | "api_key"),
-    );
+    const distinct = ["oauth", "token", "api_key"].filter((k) => modes.has(k as "oauth" | "token" | "api_key"));
     if (distinct.length >= 2) {
       return "mixed";
     }

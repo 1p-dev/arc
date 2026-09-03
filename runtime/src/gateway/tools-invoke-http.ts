@@ -15,15 +15,8 @@ import {
 } from "../agents/pi-tools.policy.js";
 import { isToolReachableBySandboxAgent } from "../agents/sandbox/reachability.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
-import {
-  applyToolPolicyPipeline,
-  buildDefaultToolPolicyPipelineSteps,
-} from "../agents/tool-policy-pipeline.js";
-import {
-  collectExplicitAllowlist,
-  mergeAlsoAllowPolicy,
-  resolveToolProfilePolicy,
-} from "../agents/tool-policy.js";
+import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "../agents/tool-policy-pipeline.js";
+import { collectExplicitAllowlist, mergeAlsoAllowPolicy, resolveToolProfilePolicy } from "../agents/tool-policy.js";
 import { ToolInputError } from "../agents/tools/common.js";
 import {
   ACCOUNT_ID_HEADER,
@@ -38,11 +31,7 @@ import { logWarn } from "../logger.js";
 import { isTestDefaultMemorySlotDisabled } from "../plugins/config-state.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
-import {
-  classifySessionKeyShape,
-  isAcpSessionKey,
-  isSubagentSessionKey,
-} from "../routing/session-key.js";
+import { classifySessionKeyShape, isAcpSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "../security/dangerous-tools.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
@@ -69,9 +58,7 @@ function normalizeConfiguredToolNames(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
   }
-  return value.flatMap((entry) =>
-    typeof entry === "string" && entry.trim() ? [entry.trim().toLowerCase()] : [],
-  );
+  return value.flatMap((entry) => (typeof entry === "string" && entry.trim() ? [entry.trim().toLowerCase()] : []));
 }
 
 const MEMORY_TOOL_NAMES = new Set(["memory_search", "memory_get"]);
@@ -100,8 +87,7 @@ function resolveMemoryToolDisableReasons(cfg: ReturnType<typeof loadConfig>): st
   const reasons: string[] = [];
   const plugins = cfg.plugins;
   const slotRaw = plugins?.slots?.memory;
-  const slotDisabled =
-    slotRaw === null || (typeof slotRaw === "string" && slotRaw.trim().toLowerCase() === "none");
+  const slotDisabled = slotRaw === null || (typeof slotRaw === "string" && slotRaw.trim().toLowerCase() === "none");
   const pluginsDisabled = plugins?.enabled === false;
   const defaultDisabled = isTestDefaultMemorySlotDisabled(cfg);
 
@@ -142,10 +128,7 @@ function mergeActionIntoArgsIfSupported(params: {
   // TypeBox schemas are plain objects; many tools define an `action` property.
   const schemaObj = toolSchema as { properties?: Record<string, unknown> } | null;
   const hasAction = Boolean(
-    schemaObj &&
-    typeof schemaObj === "object" &&
-    schemaObj.properties &&
-    "action" in schemaObj.properties,
+    schemaObj && typeof schemaObj === "object" && schemaObj.properties && "action" in schemaObj.properties,
   );
   if (!hasAction) {
     return args;
@@ -187,9 +170,7 @@ function missingRequiredToolArgs(toolSchema: unknown, args: Record<string, unkno
   if (!Array.isArray(required)) {
     return [];
   }
-  return required.filter(
-    (name): name is string => typeof name === "string" && args[name] === undefined,
-  );
+  return required.filter((name): name is string => typeof name === "string" && args[name] === undefined);
 }
 
 function resolveToolInputErrorStatus(err: unknown): number | null {
@@ -280,20 +261,15 @@ export async function handleToolsInvokeHttpRequest(
 
   const argsRaw = body.args;
   const args =
-    argsRaw && typeof argsRaw === "object" && !Array.isArray(argsRaw)
-      ? (argsRaw as Record<string, unknown>)
-      : {};
+    argsRaw && typeof argsRaw === "object" && !Array.isArray(argsRaw) ? (argsRaw as Record<string, unknown>) : {};
 
   const rawSessionKey = resolveSessionKeyFromBody(body);
-  const sessionKey =
-    !rawSessionKey || rawSessionKey === "main" ? resolveMainSessionKey(cfg) : rawSessionKey;
+  const sessionKey = !rawSessionKey || rawSessionKey === "main" ? resolveMainSessionKey(cfg) : rawSessionKey;
 
   // Resolve message channel/account hints (optional headers) for policy
   // inheritance. Names and both spellings come from `canon/wire-headers`.
   const readHeader = wireHeaderReader(req);
-  const messageChannel = normalizeMessageChannel(
-    readWireHeader(readHeader, MESSAGE_CHANNEL_HEADER) ?? "",
-  );
+  const messageChannel = normalizeMessageChannel(readWireHeader(readHeader, MESSAGE_CHANNEL_HEADER) ?? "");
   const accountId = readWireHeader(readHeader, ACCOUNT_ID_HEADER);
   const agentTo = readWireHeader(readHeader, MESSAGE_TO_HEADER);
   const agentThreadId = readWireHeader(readHeader, THREAD_ID_HEADER);
@@ -372,9 +348,7 @@ export async function handleToolsInvokeHttpRequest(
     }
   }
 
-  const authorityEntry = isAcpSessionKey(sessionKey)
-    ? loadSessionEntry(sessionKey).entry
-    : undefined;
+  const authorityEntry = isAcpSessionKey(sessionKey) ? loadSessionEntry(sessionKey).entry : undefined;
   if (!isAuthorizedSessionAgent({ cfg, sessionKey, entry: authorityEntry })) {
     sendJson(res, 403, {
       ok: false,
@@ -409,19 +383,14 @@ export async function handleToolsInvokeHttpRequest(
   const providerProfilePolicy = resolveToolProfilePolicy(providerProfile);
 
   const profilePolicyWithAlsoAllow = mergeAlsoAllowPolicy(profilePolicy, profileAlsoAllow);
-  const providerProfilePolicyWithAlsoAllow = mergeAlsoAllowPolicy(
-    providerProfilePolicy,
-    providerProfileAlsoAllow,
-  );
+  const providerProfilePolicyWithAlsoAllow = mergeAlsoAllowPolicy(providerProfilePolicy, providerProfileAlsoAllow);
   const groupPolicy = resolveGroupToolPolicy({
     config: cfg,
     sessionKey,
     messageProvider: messageChannel ?? undefined,
     accountId: accountId ?? null,
   });
-  const subagentPolicy = isSubagentSessionKey(sessionKey)
-    ? resolveSubagentToolPolicy(cfg)
-    : undefined;
+  const subagentPolicy = isSubagentSessionKey(sessionKey) ? resolveSubagentToolPolicy(cfg) : undefined;
 
   // Build tool list (core + plugin tools). Bind the CALLING agent's workspace:
   // resolveEffectiveToolPolicy already resolved `agentId` from sessionKey, but
@@ -502,16 +471,10 @@ export async function handleToolsInvokeHttpRequest(
   // that enforcement was still denying.
   const gatewayToolsCfg = cfg.gateway?.tools;
   const gatewayToolsAllow = new Set(normalizeConfiguredToolNames(gatewayToolsCfg?.allow));
-  const defaultGatewayDeny: string[] = DEFAULT_GATEWAY_HTTP_TOOL_DENY.filter(
-    (name) => !gatewayToolsAllow.has(name),
-  );
-  const gatewayDenyNames = defaultGatewayDeny.concat(
-    normalizeConfiguredToolNames(gatewayToolsCfg?.deny),
-  );
+  const defaultGatewayDeny: string[] = DEFAULT_GATEWAY_HTTP_TOOL_DENY.filter((name) => !gatewayToolsAllow.has(name));
+  const gatewayDenyNames = defaultGatewayDeny.concat(normalizeConfiguredToolNames(gatewayToolsCfg?.deny));
   const gatewayDenySet = new Set(gatewayDenyNames);
-  const gatewayFiltered = subagentFiltered.filter(
-    (t) => !gatewayDenySet.has(t.name.trim().toLowerCase()),
-  );
+  const gatewayFiltered = subagentFiltered.filter((t) => !gatewayDenySet.has(t.name.trim().toLowerCase()));
 
   const tool = gatewayFiltered.find((t) => t.name === toolName);
   if (!tool) {

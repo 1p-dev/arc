@@ -80,9 +80,7 @@ describe("monitorDiscordProvider", () => {
 
   type ReconcileStartupParams = {
     cfg: EasyConfig;
-    healthProbe?: (
-      params: ReconcileHealthProbeParams,
-    ) => Promise<{ status: string; reason?: string }>;
+    healthProbe?: (params: ReconcileHealthProbeParams) => Promise<{ status: string; reason?: string }>;
   };
 
   const getConstructedEventQueue = (): { listenerTimeout?: number } | undefined => {
@@ -106,9 +104,7 @@ describe("monitorDiscordProvider", () => {
 
   const getHealthProbe = () => {
     expect(reconcileAcpThreadBindingsOnStartupMock).toHaveBeenCalledTimes(1);
-    const firstCall = reconcileAcpThreadBindingsOnStartupMock.mock.calls.at(0) as
-      | [ReconcileStartupParams]
-      | undefined;
+    const firstCall = reconcileAcpThreadBindingsOnStartupMock.mock.calls.at(0) as [ReconcileStartupParams] | undefined;
     const reconcileParams = firstCall?.[0];
     if (!reconcileParams?.healthProbe) {
       throw new Error("healthProbe was not wired into ACP startup reconciliation");
@@ -225,9 +221,7 @@ describe("monitorDiscordProvider", () => {
 
   it("classifies typed ACP session init failures as stale", async () => {
     const { monitorDiscordProvider } = await import("./provider.js");
-    getAcpSessionStatusMock.mockRejectedValue(
-      new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "missing ACP metadata"),
-    );
+    getAcpSessionStatusMock.mockRejectedValue(new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "missing ACP metadata"));
 
     await monitorDiscordProvider({
       config: baseConfig(),
@@ -255,9 +249,7 @@ describe("monitorDiscordProvider", () => {
 
   it("classifies typed non-init ACP errors as uncertain when not stale-running", async () => {
     const { monitorDiscordProvider } = await import("./provider.js");
-    getAcpSessionStatusMock.mockRejectedValue(
-      new AcpRuntimeError("ACP_BACKEND_UNAVAILABLE", "runtime unavailable"),
-    );
+    getAcpSessionStatusMock.mockRejectedValue(new AcpRuntimeError("ACP_BACKEND_UNAVAILABLE", "runtime unavailable"));
 
     await monitorDiscordProvider({
       config: baseConfig(),
@@ -318,9 +310,7 @@ describe("monitorDiscordProvider", () => {
         reason: "status-timeout",
       });
 
-      const firstCall = getAcpSessionStatusMock.mock.calls[0]?.[0] as
-        | { signal?: AbortSignal }
-        | undefined;
+      const firstCall = getAcpSessionStatusMock.mock.calls[0]?.[0] as { signal?: AbortSignal } | undefined;
       if (!firstCall?.signal) {
         throw new Error("ACP status check did not receive an abort signal");
       }
@@ -513,9 +503,7 @@ describe("monitorDiscordProvider", () => {
 
   it("registers plugin commands as native Discord commands", async () => {
     const { monitorDiscordProvider } = await import("./provider.js");
-    listNativeCommandSpecsForConfigMock.mockReturnValue([
-      { name: "cmd", description: "built-in", acceptsArgs: false },
-    ]);
+    listNativeCommandSpecsForConfigMock.mockReturnValue([{ name: "cmd", description: "built-in", acceptsArgs: false }]);
     getPluginCommandSpecsMock.mockReturnValue([
       { name: "cron_jobs", description: "List cron jobs", acceptsArgs: false },
     ]);
@@ -541,9 +529,7 @@ describe("monitorDiscordProvider", () => {
     listNativeCommandSpecsForConfigMock.mockReturnValue([
       { name: "status", description: "Status", acceptsArgs: false },
     ]);
-    getPluginCommandSpecsMock.mockImplementation((provider?: string) =>
-      getPluginCommandSpecs(provider),
-    );
+    getPluginCommandSpecsMock.mockImplementation((provider?: string) => getPluginCommandSpecs(provider));
 
     expect(
       registerPluginCommand("demo-plugin", {
@@ -599,9 +585,7 @@ describe("monitorDiscordProvider", () => {
     expect(clientHandleDeployRequestMock).toHaveBeenCalledTimes(1);
     expect(clientFetchUserMock).toHaveBeenCalledWith("@me");
     expect(monitorLifecycleMock).toHaveBeenCalledTimes(1);
-    expect(runtime.log).toHaveBeenCalledWith(
-      expect.stringContaining("native command deploy skipped"),
-    );
+    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("native command deploy skipped"));
   });
 
   it("configures Carbon native deploy by default", async () => {
@@ -619,9 +603,7 @@ describe("monitorDiscordProvider", () => {
   it("reports connected status on startup and shutdown", async () => {
     const { monitorDiscordProvider } = await import("./provider.js");
     const setStatus = vi.fn();
-    clientGetPluginMock.mockImplementation((name: string) =>
-      name === "gateway" ? { isConnected: true } : undefined,
-    );
+    clientGetPluginMock.mockImplementation((name: string) => (name === "gateway" ? { isConnected: true } : undefined));
 
     await monitorDiscordProvider({
       config: baseConfig(),
@@ -638,9 +620,7 @@ describe("monitorDiscordProvider", () => {
     const runtime = baseRuntime();
     const emitter = new EventEmitter();
     const gateway = { emitter, isConnected: true, reconnectAttempts: 0 };
-    clientGetPluginMock.mockImplementation((name: string) =>
-      name === "gateway" ? gateway : undefined,
-    );
+    clientGetPluginMock.mockImplementation((name: string) => (name === "gateway" ? gateway : undefined));
     clientFetchUserMock.mockImplementationOnce(async () => {
       emitter.emit("debug", "WebSocket connection opened");
       return { id: "bot-1", username: "Molty" };
@@ -659,11 +639,9 @@ describe("monitorDiscordProvider", () => {
     expect(messages.some((msg) => msg.includes("deploy-commands:done"))).toBe(true);
     expect(messages.some((msg) => msg.includes("fetch-bot-identity:start"))).toBe(true);
     expect(messages.some((msg) => msg.includes("fetch-bot-identity:done"))).toBe(true);
-    expect(
-      messages.some(
-        (msg) => msg.includes("gateway-debug") && msg.includes("WebSocket connection opened"),
-      ),
-    ).toBe(true);
+    expect(messages.some((msg) => msg.includes("gateway-debug") && msg.includes("WebSocket connection opened"))).toBe(
+      true,
+    );
   });
 
   it("keeps Discord startup chatter quiet by default", async () => {

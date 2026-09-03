@@ -12,9 +12,7 @@ function readDisplayMetadata(message: unknown): EasyDisplayMetadata | undefined 
     return undefined;
   }
   const value = (message as Record<string, unknown>).openclawDisplay;
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as EasyDisplayMetadata)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as EasyDisplayMetadata) : undefined;
 }
 
 /** Mark an assistant record as model-visible but hidden from user surfaces. */
@@ -48,9 +46,7 @@ export function isHiddenInternalSystemTurnAssistant(message: unknown): boolean {
   const raw = message as Record<string, unknown>;
   const metadata = readDisplayMetadata(message);
   return (
-    raw.role === "assistant" &&
-    metadata?.hidden === true &&
-    metadata.reason === INTERNAL_SYSTEM_TURN_DISPLAY_REASON
+    raw.role === "assistant" && metadata?.hidden === true && metadata.reason === INTERNAL_SYSTEM_TURN_DISPLAY_REASON
   );
 }
 

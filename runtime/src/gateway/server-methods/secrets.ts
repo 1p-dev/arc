@@ -8,9 +8,7 @@ import {
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
-function invalidSecretsResolveField(
-  errors: ErrorObject[] | null | undefined,
-): "commandName" | "targetIds" {
+function invalidSecretsResolveField(errors: ErrorObject[] | null | undefined): "commandName" | "targetIds" {
   for (const issue of errors ?? []) {
     if (
       issue.instancePath === "/commandName" ||
@@ -47,11 +45,7 @@ export function createSecretsHandlers(params: {
     "secrets.resolve": async ({ params: requestParams, respond }) => {
       if (!validateSecretsResolveParams(requestParams)) {
         const field = invalidSecretsResolveField(validateSecretsResolveParams.errors);
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `invalid secrets.resolve params: ${field}`),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `invalid secrets.resolve params: ${field}`));
         return;
       }
       const commandName = requestParams.commandName.trim();
@@ -63,9 +57,7 @@ export function createSecretsHandlers(params: {
         );
         return;
       }
-      const targetIds = requestParams.targetIds
-        .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0);
+      const targetIds = requestParams.targetIds.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
 
       for (const targetId of targetIds) {
         if (!isKnownSecretTargetId(targetId)) {

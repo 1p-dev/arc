@@ -32,10 +32,7 @@ import {
 } from "./contract.js";
 import { webhookSubscriptionCoveredByIngressExpectation } from "./webhook-scope.js";
 
-export function normaliseMessageReceivedEvent(
-  event: unknown,
-  context: unknown,
-): Record<string, unknown> | null {
+export function normaliseMessageReceivedEvent(event: unknown, context: unknown): Record<string, unknown> | null {
   const eventObject = isPlainObject(event) ? event : {};
   const contextObject = isPlainObject(context) ? context : {};
   const metadata = isPlainObject(eventObject.metadata) ? eventObject.metadata : {};
@@ -50,12 +47,7 @@ export function normaliseMessageReceivedEvent(
   );
   if (!channel) return null;
 
-  const text = firstString(
-    eventObject.content,
-    eventObject.text,
-    eventObject.body,
-    eventObject.transcript,
-  );
+  const text = firstString(eventObject.content, eventObject.text, eventObject.body, eventObject.transcript);
   const conversationId = firstString(
     eventObject.conversationId,
     contextObject.conversationId,
@@ -162,11 +154,7 @@ export function assertFlowTriggerActivationReady(params: {
   } catch (error) {
     throw new Error(`activation_readiness_contract_invalid: ${(error as Error).message}`);
   }
-  if (
-    !ingress.some((expectation) =>
-      activationIngressMatchesSubscription(expectation, params.subscription),
-    )
-  ) {
+  if (!ingress.some((expectation) => activationIngressMatchesSubscription(expectation, params.subscription))) {
     throw new Error(
       "activation_readiness_contract_mismatch: the supplied ingress contract does not cover this trigger subscription",
     );
@@ -233,9 +221,7 @@ function activationBuildFreshness(
  * must be approved and active before `emitProviderEvent` dispatches to it, and
  * nothing else in the runtime publishes onto that path at all.
  */
-export function flowTriggerDeclaresInternalEventIngress(
-  subscription: FlowTriggerSubscription,
-): boolean {
+export function flowTriggerDeclaresInternalEventIngress(subscription: FlowTriggerSubscription): boolean {
   const declaration = isPlainObject(subscription.declaration) ? subscription.declaration : {};
   const filter = isPlainObject(declaration.filter) ? declaration.filter : {};
   const type = firstString(subscription.type, declaration.type)?.toLowerCase();
@@ -255,13 +241,8 @@ export function flowTriggerSubscriptionCoveredByIngressContract(
 ): boolean {
   if (expectation.kind === "channel") {
     const eventType = firstString(subscription.declaration.eventType)?.toLowerCase();
-    const filter = isPlainObject(subscription.declaration.filter)
-      ? subscription.declaration.filter
-      : {};
-    if (
-      eventType !== "channel.message" ||
-      firstString(filter.source)?.toLowerCase() !== "channel"
-    ) {
+    const filter = isPlainObject(subscription.declaration.filter) ? subscription.declaration.filter : {};
+    if (eventType !== "channel.message" || firstString(filter.source)?.toLowerCase() !== "channel") {
       return false;
     }
     if (!exactConstraint(filter.channel, expectation.channel, true)) return false;
@@ -278,9 +259,7 @@ export function flowTriggerSubscriptionCoveredByIngressContract(
       return false;
     } else {
       const expectedSenders = new Set(expectation.senderIds.map(canonicalAddressToken));
-      if (
-        allowedSenders.some((senderId) => !expectedSenders.has(canonicalAddressToken(senderId)))
-      ) {
+      if (allowedSenders.some((senderId) => !expectedSenders.has(canonicalAddressToken(senderId)))) {
         return false;
       }
     }
@@ -293,10 +272,8 @@ export function flowTriggerSubscriptionCoveredByIngressContract(
     ) {
       return false;
     }
-    return optionalConstraintIsSubset(
-      firstString(filter.messageType),
-      expectation.messageType,
-      (value) => value.toLowerCase(),
+    return optionalConstraintIsSubset(firstString(filter.messageType), expectation.messageType, (value) =>
+      value.toLowerCase(),
     );
   }
 
@@ -336,10 +313,7 @@ function samePath(left: string, right: string): boolean {
 
 // Exported for unit tests (platform-tests/unit/flowdown-channel-jid-match.test.ts).
 // It is otherwise an internal of dispatchChannelEvent.
-export function channelEventMatches(
-  subscription: FlowTriggerSubscription,
-  message: Record<string, unknown>,
-): boolean {
+export function channelEventMatches(subscription: FlowTriggerSubscription, message: Record<string, unknown>): boolean {
   const filter = isPlainObject(subscription.declaration.filter)
     ? subscription.declaration.filter
     : inferChannelFilterFromTriggerText(subscription.declaration);
@@ -350,12 +324,9 @@ export function channelEventMatches(
   const expectedAccountId = typeof filter.accountId === "string" ? filter.accountId : null;
   const expectedChatId = firstString(filter.chatId, filter.conversationId) ?? null;
   const expectedType = typeof filter.messageType === "string" ? filter.messageType : null;
-  if (expectedChannel && expectedChannel !== "*" && message.channel !== expectedChannel)
-    return false;
-  if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId)
-    return false;
-  if (expectedChatId && expectedChatId !== "*" && !chatIdMatches(expectedChatId, message))
-    return false;
+  if (expectedChannel && expectedChannel !== "*" && message.channel !== expectedChannel) return false;
+  if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId) return false;
+  if (expectedChatId && expectedChatId !== "*" && !chatIdMatches(expectedChatId, message)) return false;
   if (expectedType && expectedType !== "*" && message.messageType !== expectedType) return false;
   if (Array.isArray(filter.from) && filter.from.length > 0 && !filter.from.includes("*")) {
     const allowedRaw = filter.from.filter((entry): entry is string => typeof entry === "string");
@@ -385,11 +356,8 @@ export function channelEventMatches(
   return true;
 }
 
-function inferChannelFilterFromTriggerText(
-  declaration: Record<string, unknown>,
-): Record<string, unknown> {
-  const text =
-    firstString(declaration.eventText, declaration.description, declaration.triggerText) ?? "";
+function inferChannelFilterFromTriggerText(declaration: Record<string, unknown>): Record<string, unknown> {
+  const text = firstString(declaration.eventText, declaration.description, declaration.triggerText) ?? "";
   const lower = text.toLowerCase();
   const channel = inferChannelName(lower);
   if (channel) {
@@ -406,9 +374,7 @@ function inferChannelFilterFromTriggerText(
     /\b(incoming|inbound|new|received|receive[sd]?)\b/.test(lower) &&
     /\b(messages?|texts?|chat|conversation)\b/.test(lower);
   const mentionsExternalChannel =
-    /\b(external\s+channel|channel|chat|conversation|person|people|user|customer|sender)\b/.test(
-      lower,
-    );
+    /\b(external\s+channel|channel|chat|conversation|person|people|user|customer|sender)\b/.test(lower);
   if (mentionsMessageReceipt && mentionsExternalChannel) {
     return { source: "channel", channel: "*", messageType: "text" };
   }
@@ -431,14 +397,7 @@ function inferChannelName(text: string): string | undefined {
  * significant — never get stripped (two distinct mailboxes at the same
  * domain must not collapse into one).
  */
-const MESSAGING_ADDRESS_DOMAINS = new Set([
-  "s.whatsapp.net",
-  "g.us",
-  "c.us",
-  "lid",
-  "broadcast",
-  "newsletter",
-]);
+const MESSAGING_ADDRESS_DOMAINS = new Set(["s.whatsapp.net", "g.us", "c.us", "lid", "broadcast", "newsletter"]);
 
 /**
  * Reduce a channel address (chatId, conversationId or a `from` allowlist entry)
@@ -493,11 +452,8 @@ function chatIdMatches(expected: string, message: Record<string, unknown>): bool
   }
   if (candidates.length === 0) return false;
 
-  const channelPrefix =
-    typeof message.channel === "string" && message.channel ? `${message.channel}:` : null;
-  const expectedBare = expected.includes(":")
-    ? expected.slice(expected.indexOf(":") + 1)
-    : expected;
+  const channelPrefix = typeof message.channel === "string" && message.channel ? `${message.channel}:` : null;
+  const expectedBare = expected.includes(":") ? expected.slice(expected.indexOf(":") + 1) : expected;
   const expectedWithPrefix = channelPrefix ? `${channelPrefix}${expectedBare}` : expected;
   const expectedCanon = canonicalAddressToken(expected);
 
@@ -505,9 +461,7 @@ function chatIdMatches(expected: string, message: Record<string, unknown>): bool
     if (candidate === expected) return true;
     if (candidate === expectedBare) return true;
     if (candidate === expectedWithPrefix) return true;
-    const candidateBare = candidate.includes(":")
-      ? candidate.slice(candidate.indexOf(":") + 1)
-      : candidate;
+    const candidateBare = candidate.includes(":") ? candidate.slice(candidate.indexOf(":") + 1) : candidate;
     if (candidateBare === expectedBare) return true;
     if (expectedCanon && canonicalAddressToken(candidate) === expectedCanon) return true;
   }
@@ -518,11 +472,7 @@ function hasUsableChannelFilter(filter: Record<string, unknown>): boolean {
   if (typeof filter.channel === "string" && filter.channel.trim()) return true;
   if (typeof filter.accountId === "string" && filter.accountId.trim()) return true;
   if (typeof filter.chatId === "string" && filter.chatId.trim()) return true;
-  if (
-    Array.isArray(filter.from) &&
-    filter.from.some((entry) => typeof entry === "string" && entry.trim())
-  )
-    return true;
+  if (Array.isArray(filter.from) && filter.from.some((entry) => typeof entry === "string" && entry.trim())) return true;
   if (typeof filter.text === "string" && filter.text.trim()) return true;
   if (typeof filter.textRegex === "string" && filter.textRegex.trim()) return true;
   return false;

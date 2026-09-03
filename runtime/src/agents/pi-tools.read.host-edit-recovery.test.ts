@@ -74,9 +74,9 @@ describe("host edit post-write recovery", () => {
     await fs.writeFile(filePath, `before ${oldText} after ${newText}`, "utf-8");
 
     const tool = createThrowingHostEditTool(tmpDir);
-    await expect(
-      tool.execute("call-1", { path: filePath, oldText, newText }, undefined),
-    ).rejects.toThrow("Simulated post-write failure");
+    await expect(tool.execute("call-1", { path: filePath, oldText, newText }, undefined)).rejects.toThrow(
+      "Simulated post-write failure",
+    );
   });
 
   it("rethrows when oldText was absent and newText already existed before execution", async () => {
@@ -86,11 +86,7 @@ describe("host edit post-write recovery", () => {
 
     const tool = createThrowingHostEditTool(tmpDir);
     await expect(
-      tool.execute(
-        "call-ambiguous",
-        { path: filePath, oldText: "missing content", newText: "new content" },
-        undefined,
-      ),
+      tool.execute("call-ambiguous", { path: filePath, oldText: "missing content", newText: "new content" }, undefined),
     ).rejects.toThrow("Simulated post-write failure");
   });
 
@@ -103,11 +99,7 @@ describe("host edit post-write recovery", () => {
       await fs.writeFile(filePath, "new heading\nfooter\n", "utf-8");
     });
     await expect(
-      tool.execute(
-        "call-line-endings",
-        { path: filePath, oldText: "old heading", newText: "new heading" },
-        undefined,
-      ),
+      tool.execute("call-line-endings", { path: filePath, oldText: "old heading", newText: "new heading" }, undefined),
     ).rejects.toThrow("Simulated post-write failure");
   });
 

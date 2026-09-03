@@ -13,17 +13,10 @@
  * (tools/load.ts) so the page shows what an agent would actually read.
  */
 
-import {
-  groupSkillNoteSources,
-  readSkillNoteSources,
-  type SkillNoteSourceGroup,
-} from "./notes.js";
-import { resolveActiveProjectId, resolveSkillWithContext } from "./resolution.js";
-import {
-  readProjectSkillNotesAt,
-  type ProjectSkillLibrary,
-} from "../../projects/skills-store.js";
+import { readProjectSkillNotesAt, type ProjectSkillLibrary } from "../../projects/skills-store.js";
 import { listConfiguredAgentWorkspaces } from "../registry/agent-workspace.js";
+import { groupSkillNoteSources, readSkillNoteSources, type SkillNoteSourceGroup } from "./notes.js";
+import { resolveActiveProjectId, resolveSkillWithContext } from "./resolution.js";
 import type { RegisterGatewayMethod, SkillsRpcDeps } from "./rpc.js";
 
 export interface SkillNotesPayload {
@@ -51,10 +44,7 @@ async function resolveNotesAgentId(
 }
 
 /** Register `skills.notes` alongside the rest of the skills RPC family. */
-export function registerSkillNotesRpc(
-  register: RegisterGatewayMethod,
-  deps: SkillsRpcDeps,
-): void {
+export function registerSkillNotesRpc(register: RegisterGatewayMethod, deps: SkillsRpcDeps): void {
   register("skills.notes", async ({ params, respond }) => {
     const { name, workspaceDir, agentId, sessionKey, projectId, scope } = (params ?? {}) as {
       name?: string;

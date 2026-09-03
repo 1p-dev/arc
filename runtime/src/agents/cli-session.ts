@@ -1,10 +1,7 @@
 import type { SessionEntry } from "../config/sessions.js";
 import { normalizeProviderId } from "./model-selection.js";
 
-export function getCliSessionId(
-  entry: SessionEntry | undefined,
-  provider: string,
-): string | undefined {
+export function getCliSessionId(entry: SessionEntry | undefined, provider: string): string | undefined {
   if (!entry) {
     return undefined;
   }

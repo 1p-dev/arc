@@ -62,10 +62,7 @@ function extractFeishuUploadKey(
   return key;
 }
 
-function readHeaderValue(
-  headers: Record<string, unknown> | undefined,
-  name: string,
-): string | undefined {
+function readHeaderValue(headers: Record<string, unknown> | undefined, name: string): string | undefined {
   if (!headers) {
     return undefined;
   }
@@ -115,9 +112,7 @@ function extractFeishuDownloadMetadata(response: unknown): {
     readHeaderValue(headers, "content-type") ??
     (typeof responseAny.contentType === "string" ? responseAny.contentType : undefined) ??
     (typeof responseAny.mime_type === "string" ? responseAny.mime_type : undefined) ??
-    (typeof responseAny.data?.contentType === "string"
-      ? responseAny.data.contentType
-      : undefined) ??
+    (typeof responseAny.data?.contentType === "string" ? responseAny.data.contentType : undefined) ??
     (typeof responseAny.data?.mime_type === "string" ? responseAny.data.mime_type : undefined);
 
   const disposition = readHeaderValue(headers, "content-disposition");
@@ -444,9 +439,7 @@ export async function sendFileFeishu(params: {
 /**
  * Helper to detect file type from extension
  */
-export function detectFileType(
-  fileName: string,
-): "opus" | "mp4" | "pdf" | "doc" | "xls" | "ppt" | "stream" {
+export function detectFileType(fileName: string): "opus" | "mp4" | "pdf" | "doc" | "xls" | "ppt" | "stream" {
   const ext = path.extname(fileName).toLowerCase();
   switch (ext) {
     case ".opus":
@@ -480,19 +473,12 @@ function resolveFeishuOutboundMediaKind(params: { fileName: string; contentType?
   const ext = path.extname(fileName).toLowerCase();
   const mimeKind = mediaKindFromMime(contentType);
 
-  const isImageExt = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico", ".tiff"].includes(
-    ext,
-  );
+  const isImageExt = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico", ".tiff"].includes(ext);
   if (isImageExt || mimeKind === "image") {
     return { msgType: "image" };
   }
 
-  if (
-    ext === ".opus" ||
-    ext === ".ogg" ||
-    contentType === "audio/ogg" ||
-    contentType === "audio/opus"
-  ) {
+  if (ext === ".opus" || ext === ".ogg" || contentType === "audio/ogg" || contentType === "audio/opus") {
     return { fileType: "opus", msgType: "audio" };
   }
 
@@ -508,14 +494,7 @@ function resolveFeishuOutboundMediaKind(params: { fileName: string; contentType?
   const fileType = detectFileType(fileName);
   return {
     fileType,
-    msgType:
-      fileType === "stream"
-        ? "file"
-        : fileType === "opus"
-          ? "audio"
-          : fileType === "mp4"
-            ? "media"
-            : "file",
+    msgType: fileType === "stream" ? "file" : fileType === "opus" ? "audio" : fileType === "mp4" ? "media" : "file",
   };
 }
 
@@ -536,17 +515,8 @@ export async function sendMediaFeishu(params: {
   /** Allowed roots for local path reads; required for local filePath to work. */
   mediaLocalRoots?: readonly string[];
 }): Promise<SendMediaResult> {
-  const {
-    cfg,
-    to,
-    mediaUrl,
-    mediaBuffer,
-    fileName,
-    replyToMessageId,
-    replyInThread,
-    accountId,
-    mediaLocalRoots,
-  } = params;
+  const { cfg, to, mediaUrl, mediaBuffer, fileName, replyToMessageId, replyInThread, accountId, mediaLocalRoots } =
+    params;
   const account = resolveFeishuAccount({ cfg, accountId });
   if (!account.configured) {
     throw new Error(`Feishu account "${account.accountId}" not configured`);

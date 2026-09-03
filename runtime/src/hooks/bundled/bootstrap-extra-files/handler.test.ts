@@ -68,9 +68,7 @@ describe("bootstrap-extra-files hook", () => {
 
     const injected = context.bootstrapFiles.filter((f) => f.name === "AGENTS.md");
     expect(injected).toHaveLength(2);
-    expect(injected.some((f) => f.path.endsWith(path.join("packages", "core", "AGENTS.md")))).toBe(
-      true,
-    );
+    expect(injected.some((f) => f.path.endsWith(path.join("packages", "core", "AGENTS.md")))).toBe(true);
   });
 
   it("re-applies subagent bootstrap allowlist after extras are added", async () => {

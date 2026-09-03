@@ -9,9 +9,7 @@ export type EmbeddedPiRunnerTestWorkspace = {
   workspaceDir: string;
 };
 
-export async function createEmbeddedPiRunnerTestWorkspace(
-  prefix: string,
-): Promise<EmbeddedPiRunnerTestWorkspace> {
+export async function createEmbeddedPiRunnerTestWorkspace(prefix: string): Promise<EmbeddedPiRunnerTestWorkspace> {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   const agentDir = path.join(tempRoot, "agent");
   const workspaceDir = path.join(tempRoot, "workspace");

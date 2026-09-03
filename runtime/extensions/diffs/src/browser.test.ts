@@ -228,9 +228,7 @@ function createMockBrowser(
   return browser;
 }
 
-function createMockPage(options?: {
-  boundingBox?: { x: number; y: number; width: number; height: number };
-}) {
+function createMockPage(options?: { boundingBox?: { x: number; y: number; width: number; height: number } }) {
   const box = options?.boundingBox ?? { x: 40, y: 40, width: 640, height: 240 };
   const screenshot = vi.fn(async ({ path: screenshotPath }: { path: string }) => {
     await fs.writeFile(screenshotPath, Buffer.from("png"));

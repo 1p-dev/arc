@@ -34,8 +34,7 @@ vi.mock("./matrix/actions/verification.js", () => ({
 
 vi.mock("./matrix/actions/devices.js", () => ({
   listMatrixOwnDevices: (...args: unknown[]) => listMatrixOwnDevicesMock(...args),
-  pruneMatrixStaleGatewayDevices: (...args: unknown[]) =>
-    pruneMatrixStaleGatewayDevicesMock(...args),
+  pruneMatrixStaleGatewayDevices: (...args: unknown[]) => pruneMatrixStaleGatewayDevicesMock(...args),
 }));
 
 vi.mock("./matrix/client/logging.js", () => ({
@@ -89,9 +88,7 @@ describe("matrix CLI verification commands", () => {
     vi.clearAllMocks();
     process.exitCode = undefined;
     vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => consoleLogMock(...args));
-    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) =>
-      consoleErrorMock(...args),
-    );
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => consoleErrorMock(...args));
     consoleLogMock.mockReset();
     consoleErrorMock.mockReset();
     matrixSetupValidateInputMock.mockReturnValue(null);
@@ -498,9 +495,7 @@ describe("matrix CLI verification commands", () => {
     expect(matrixRuntimeWriteConfigFileMock).toHaveBeenCalled();
     expect(process.exitCode).toBeUndefined();
     expect(console.log).toHaveBeenCalledWith("Saved matrix account: ops");
-    expect(console.error).toHaveBeenCalledWith(
-      "Matrix device health warning: homeserver unavailable",
-    );
+    expect(console.error).toHaveBeenCalledWith("Matrix device health warning: homeserver unavailable");
   });
 
   it("returns device-health warnings in JSON mode without failing the account add command", async () => {
@@ -619,9 +614,7 @@ describe("matrix CLI verification commands", () => {
     });
 
     expect(process.exitCode).toBe(1);
-    expect(console.log).toHaveBeenCalledWith(
-      expect.stringContaining('"error": "Matrix requires --homeserver"'),
-    );
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"error": "Matrix requires --homeserver"'));
   });
 
   it("keeps zero exit code for successful bootstrap in JSON mode", async () => {
@@ -743,9 +736,7 @@ describe("matrix CLI verification commands", () => {
     expect(console.log).toHaveBeenCalledWith(
       `Recovery key created at: ${formatExpectedLocalTimestamp(recoveryCreatedAt)}`,
     );
-    expect(console.log).toHaveBeenCalledWith(
-      `Verified at: ${formatExpectedLocalTimestamp(verifiedAt)}`,
-    );
+    expect(console.log).toHaveBeenCalledWith(`Verified at: ${formatExpectedLocalTimestamp(verifiedAt)}`);
   });
 
   it("keeps default output concise when verbose is not provided", async () => {

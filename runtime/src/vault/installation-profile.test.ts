@@ -42,12 +42,11 @@ describe("vault installation profile", () => {
     fs.mkdirSync(stateDir, { recursive: true });
     fs.writeFileSync(path.join(stateDir, "sessions.db"), "existing-state", "utf8");
 
-    expect(initializeVaultInstallationProfile({ stateDir, homeDir: path.join(root, "home") }))
-      .toMatchObject({
-        profile: "legacy-compatible",
-        source: "legacy-default",
-        persisted: true,
-      });
+    expect(initializeVaultInstallationProfile({ stateDir, homeDir: path.join(root, "home") })).toMatchObject({
+      profile: "legacy-compatible",
+      source: "legacy-default",
+      persisted: true,
+    });
   });
 
   it("honors an explicit profile only while no marker exists", () => {

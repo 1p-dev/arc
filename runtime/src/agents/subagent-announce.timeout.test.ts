@@ -176,9 +176,7 @@ describe("subagent announce timeout config", () => {
   it("uses 90s timeout by default for direct announce agent call", async () => {
     await runAnnounceFlowForTest("run-default-timeout");
 
-    const directAgentCall = findGatewayCall(
-      (call) => call.method === "agent" && call.expectFinal === true,
-    );
+    const directAgentCall = findGatewayCall((call) => call.method === "agent" && call.expectFinal === true);
     expect(directAgentCall?.timeoutMs).toBe(90_000);
   });
 
@@ -186,9 +184,7 @@ describe("subagent announce timeout config", () => {
     setConfiguredAnnounceTimeout(90_000);
     await runAnnounceFlowForTest("run-config-timeout-agent");
 
-    const directAgentCall = findGatewayCall(
-      (call) => call.method === "agent" && call.expectFinal === true,
-    );
+    const directAgentCall = findGatewayCall((call) => call.method === "agent" && call.expectFinal === true);
     expect(directAgentCall?.timeoutMs).toBe(90_000);
   });
 
@@ -202,9 +198,7 @@ describe("subagent announce timeout config", () => {
       expectsCompletionMessage: true,
     });
 
-    const completionDirectAgentCall = findGatewayCall(
-      (call) => call.method === "agent" && call.expectFinal === true,
-    );
+    const completionDirectAgentCall = findGatewayCall((call) => call.method === "agent" && call.expectFinal === true);
     expect(completionDirectAgentCall?.timeoutMs).toBe(90_000);
   });
 
@@ -235,15 +229,11 @@ describe("subagent announce timeout config", () => {
       await vi.runAllTimersAsync();
       await expect(flow).resolves.toBe(false);
 
-      const directAgentCalls = gatewayCalls.filter(
-        (call) => call.method === "agent" && call.expectFinal === true,
-      );
+      const directAgentCalls = gatewayCalls.filter((call) => call.method === "agent" && call.expectFinal === true);
       // Initial attempt plus the full transient retry ladder.
       expect(directAgentCalls).toHaveLength(4);
       const keys = new Set(
-        directAgentCalls.map(
-          (call) => (call.params as { idempotencyKey?: string })?.idempotencyKey,
-        ),
+        directAgentCalls.map((call) => (call.params as { idempotencyKey?: string })?.idempotencyKey),
       );
       expect(keys.size).toBe(1);
       expect([...keys][0]).toBeTruthy();
@@ -262,9 +252,7 @@ describe("subagent announce timeout config", () => {
     });
 
     expect(didAnnounce).toBe(false);
-    expect(
-      findGatewayCall((call) => call.method === "agent" && call.expectFinal === true),
-    ).toBeUndefined();
+    expect(findGatewayCall((call) => call.method === "agent" && call.expectFinal === true)).toBeUndefined();
   });
 
   it("regression, supports cron announceType without declaration order errors", async () => {
@@ -275,11 +263,8 @@ describe("subagent announce timeout config", () => {
     });
 
     expect(didAnnounce).toBe(true);
-    const directAgentCall = findGatewayCall(
-      (call) => call.method === "agent" && call.expectFinal === true,
-    );
-    const internalEvents =
-      (directAgentCall?.params?.internalEvents as Array<{ announceType?: string }>) ?? [];
+    const directAgentCall = findGatewayCall((call) => call.method === "agent" && call.expectFinal === true);
+    const internalEvents = (directAgentCall?.params?.internalEvents as Array<{ announceType?: string }>) ?? [];
     expect(internalEvents[0]?.announceType).toBe("cron job");
   });
 
@@ -358,8 +343,7 @@ describe("subagent announce timeout config", () => {
     });
 
     const directAgentCall = findFinalDirectAgentCall();
-    const internalEvents =
-      (directAgentCall?.params?.internalEvents as Array<{ result?: string }>) ?? [];
+    const internalEvents = (directAgentCall?.params?.internalEvents as Array<{ result?: string }>) ?? [];
     expect(internalEvents[0]?.result).toContain("3 tool call(s)");
     expect(internalEvents[0]?.result).not.toContain("data");
   });
@@ -409,8 +393,7 @@ describe("subagent announce timeout config", () => {
     });
 
     const directAgentCall = findFinalDirectAgentCall();
-    const internalEvents =
-      (directAgentCall?.params?.internalEvents as Array<{ result?: string }>) ?? [];
+    const internalEvents = (directAgentCall?.params?.internalEvents as Array<{ result?: string }>) ?? [];
     expect(internalEvents[0]?.result).toContain("Read 12 files");
     expect(internalEvents[0]?.result).not.toContain("grep output");
   });
@@ -441,9 +424,7 @@ describe("subagent announce timeout config", () => {
       roundOneReply: undefined,
     });
 
-    expect(
-      findGatewayCall((call) => call.method === "agent" && call.expectFinal === true),
-    ).toBeUndefined();
+    expect(findGatewayCall((call) => call.method === "agent" && call.expectFinal === true)).toBeUndefined();
   });
 
   it("announces a substantive reply that follows an earlier NO_REPLY", async () => {
@@ -477,9 +458,7 @@ describe("subagent announce timeout config", () => {
       roundOneReply: undefined,
     });
 
-    const announce = findGatewayCall(
-      (call) => call.method === "agent" && call.expectFinal === true,
-    );
+    const announce = findGatewayCall((call) => call.method === "agent" && call.expectFinal === true);
     expect(announce).toBeDefined();
     expect(String((announce?.params as { message?: string })?.message ?? "")).toContain(
       "A later substantive summary that should be announced.",

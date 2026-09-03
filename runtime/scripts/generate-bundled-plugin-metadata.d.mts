@@ -15,9 +15,7 @@ export type BundledPluginMetadataEntry = {
   manifest: Record<string, unknown>;
 };
 
-export function collectBundledPluginMetadata(params?: {
-  repoRoot?: string;
-}): BundledPluginMetadataEntry[];
+export function collectBundledPluginMetadata(params?: { repoRoot?: string }): BundledPluginMetadataEntry[];
 
 export function renderBundledPluginMetadataModule(entries: BundledPluginMetadataEntry[]): string;
 

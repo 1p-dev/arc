@@ -56,9 +56,7 @@ describe("linePlugin gateway.startAccount", () => {
       account: createAccount({ token: "token", secret: "   " }),
     });
 
-    await expect(task).rejects.toThrow(
-      'LINE webhook mode requires a non-empty channel secret for account "default".',
-    );
+    await expect(task).rejects.toThrow('LINE webhook mode requires a non-empty channel secret for account "default".');
     expect(monitorLineProvider).not.toHaveBeenCalled();
   });
 

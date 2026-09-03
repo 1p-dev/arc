@@ -12,12 +12,7 @@ import {
   type AgentFileOperation,
   type AgentProtectedPathPolicy,
 } from "../infra/agent-protected-path.js";
-import {
-  SafeOpenError,
-  openFileWithinRoot,
-  readFileWithinRoot,
-  writeFileWithinRoot,
-} from "../infra/fs-safe.js";
+import { SafeOpenError, openFileWithinRoot, readFileWithinRoot, writeFileWithinRoot } from "../infra/fs-safe.js";
 import { trySafeFileURLToPath } from "../infra/local-file-access.js";
 import { detectMime } from "../media/mime.js";
 import { sniffMimeFromBase64 } from "../media/sniff-mime-from-base64.js";
@@ -33,10 +28,10 @@ import {
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
-import { workspaceWriteNotice } from "./workspace-write-notice.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { sanitizeToolResultImages } from "./tool-images.js";
+import { workspaceWriteNotice } from "./workspace-write-notice.js";
 
 export {
   CLAUDE_PARAM_GROUPS,
@@ -79,16 +74,10 @@ function clamp(value: number, min: number, max: number): number {
 
 function resolveAdaptiveReadMaxBytes(options?: EasyReadToolOptions): number {
   const contextWindowTokens = options?.modelContextWindowTokens;
-  if (
-    typeof contextWindowTokens !== "number" ||
-    !Number.isFinite(contextWindowTokens) ||
-    contextWindowTokens <= 0
-  ) {
+  if (typeof contextWindowTokens !== "number" || !Number.isFinite(contextWindowTokens) || contextWindowTokens <= 0) {
     return DEFAULT_READ_PAGE_MAX_BYTES;
   }
-  const fromContext = Math.floor(
-    contextWindowTokens * CHARS_PER_TOKEN_ESTIMATE * ADAPTIVE_READ_CONTEXT_SHARE,
-  );
+  const fromContext = Math.floor(contextWindowTokens * CHARS_PER_TOKEN_ESTIMATE * ADAPTIVE_READ_CONTEXT_SHARE);
   return clamp(fromContext, DEFAULT_READ_PAGE_MAX_BYTES, MAX_ADAPTIVE_READ_MAX_BYTES);
 }
 
@@ -123,19 +112,11 @@ function getToolResultText(result: AgentToolResult<unknown>): string | undefined
   return textBlocks.join("\n");
 }
 
-function withToolResultText(
-  result: AgentToolResult<unknown>,
-  text: string,
-): AgentToolResult<unknown> {
+function withToolResultText(result: AgentToolResult<unknown>, text: string): AgentToolResult<unknown> {
   const content = Array.isArray(result.content) ? result.content : [];
   let replaced = false;
   const nextContent: ToolContentBlock[] = content.map((block) => {
-    if (
-      !replaced &&
-      block &&
-      typeof block === "object" &&
-      (block as { type?: unknown }).type === "text"
-    ) {
+    if (!replaced && block && typeof block === "object" && (block as { type?: unknown }).type === "text") {
       replaced = true;
       return {
         ...(block as TextContentBlock),
@@ -157,9 +138,7 @@ function withToolResultText(
   };
 }
 
-function extractReadTruncationDetails(
-  result: AgentToolResult<unknown>,
-): ReadTruncationDetails | null {
+function extractReadTruncationDetails(result: AgentToolResult<unknown>): ReadTruncationDetails | null {
   const details = (result as { details?: unknown }).details;
   if (!details || typeof details !== "object") {
     return null;
@@ -174,9 +153,7 @@ function extractReadTruncationDetails(
   }
   const outputLinesRaw = record.outputLines;
   const outputLines =
-    typeof outputLinesRaw === "number" && Number.isFinite(outputLinesRaw)
-      ? Math.max(0, Math.floor(outputLinesRaw))
-      : 0;
+    typeof outputLinesRaw === "number" && Number.isFinite(outputLinesRaw) ? Math.max(0, Math.floor(outputLinesRaw)) : 0;
   return {
     truncated: true,
     outputLines,
@@ -188,9 +165,7 @@ function stripReadContinuationNotice(text: string): string {
   return text.replace(READ_CONTINUATION_NOTICE_RE, "");
 }
 
-function stripReadTruncationContentDetails(
-  result: AgentToolResult<unknown>,
-): AgentToolResult<unknown> {
+function stripReadTruncationContentDetails(result: AgentToolResult<unknown>): AgentToolResult<unknown> {
   const details = (result as { details?: unknown }).details;
   if (!details || typeof details !== "object") {
     return result;
@@ -225,17 +200,14 @@ async function executeReadWithAdaptivePaging(params: {
   maxBytes: number;
 }): Promise<AgentToolResult<unknown>> {
   const userLimit = params.args.limit;
-  const hasExplicitLimit =
-    typeof userLimit === "number" && Number.isFinite(userLimit) && userLimit > 0;
+  const hasExplicitLimit = typeof userLimit === "number" && Number.isFinite(userLimit) && userLimit > 0;
   if (hasExplicitLimit) {
     return await params.base.execute(params.toolCallId, params.args, params.signal);
   }
 
   const offsetRaw = params.args.offset;
   let nextOffset =
-    typeof offsetRaw === "number" && Number.isFinite(offsetRaw) && offsetRaw > 0
-      ? Math.floor(offsetRaw)
-      : 1;
+    typeof offsetRaw === "number" && Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 1;
   let firstResult: AgentToolResult<unknown> | null = null;
   let aggregatedText = "";
   let aggregatedBytes = 0;
@@ -400,9 +372,7 @@ async function normalizeReadImageResult(
   }
 
   if (!sniffed.startsWith("image/")) {
-    throw new Error(
-      `read: file looks like ${sniffed} but was treated as ${image.mimeType} (${filePath})`,
-    );
+    throw new Error(`read: file looks like ${sniffed} but was treated as ${image.mimeType} (${filePath})`);
   }
 
   if (sniffed === image.mimeType) {
@@ -499,10 +469,7 @@ function mapContainerPathToWorkspaceRoot(params: {
       if (!fileUrl.hostname || fileUrl.hostname.toLowerCase() === "localhost") {
         const pathname = decodeURIComponent(fileUrl.pathname);
         const normalizedPathname = pathname.replace(/\\/g, "/");
-        if (
-          normalizedPathname === normalizedWorkdir ||
-          normalizedPathname.startsWith(`${normalizedWorkdir}/`)
-        ) {
+        if (normalizedPathname === normalizedWorkdir || normalizedPathname.startsWith(`${normalizedWorkdir}/`)) {
           containerFilePath = pathname;
         }
       }
@@ -546,9 +513,7 @@ export function wrapToolWorkspaceRootGuardWithOptions(
     ...tool,
     execute: async (toolCallId, args, signal, onUpdate) => {
       const normalized = normalizeToolParams(args);
-      const record =
-        normalized ??
-        (args && typeof args === "object" ? (args as Record<string, unknown>) : undefined);
+      const record = normalized ?? (args && typeof args === "object" ? (args as Record<string, unknown>) : undefined);
       const filePath = record?.path;
       if (typeof filePath === "string" && filePath.trim()) {
         const sandboxPath = mapContainerPathToWorkspaceRoot({
@@ -576,10 +541,7 @@ type HostPathPolicyOptions = {
   protectedPathPolicy?: AgentProtectedPathPolicy;
 };
 
-function resolveProtectedPathPolicy(
-  root: string,
-  policy?: AgentProtectedPathPolicy,
-): AgentProtectedPathPolicy {
+function resolveProtectedPathPolicy(root: string, policy?: AgentProtectedPathPolicy): AgentProtectedPathPolicy {
   return policy ?? createAgentProtectedPathPolicy({ capabilityRoots: [root] });
 }
 
@@ -619,10 +581,7 @@ export function createSandboxedEditTool(params: SandboxToolParams) {
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.edit);
 }
 
-export function createHostWorkspaceReadTool(
-  root: string,
-  options?: EasyReadToolOptions & HostPathPolicyOptions,
-) {
+export function createHostWorkspaceReadTool(root: string, options?: EasyReadToolOptions & HostPathPolicyOptions) {
   const protectedPathPolicy = resolveProtectedPathPolicy(root, options?.protectedPathPolicy);
   const base = createReadTool(root, {
     operations: createHostReadOperations(root, {
@@ -672,8 +631,7 @@ export function createHostWorkspaceEditTool(root: string, options?: HostPathPoli
  * (`workspaces/main/...`) is a legitimate path that happens to be missing, and
  * must not collect this advice.
  */
-const WORKSPACE_ID_PATH_RE =
-  /(^|\/)workspaces\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{8,})(?:\/|$)/i;
+const WORKSPACE_ID_PATH_RE = /(^|\/)workspaces\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{8,})(?:\/|$)/i;
 
 const WORKSPACE_ID_PATH_ADVICE =
   "A workspace id is not a directory name, so a path cannot be built from one. " +
@@ -682,16 +640,11 @@ const WORKSPACE_ID_PATH_ADVICE =
 
 /** The advice for a path built from a workspace id, or nothing. */
 export function workspaceIdPathHint(filePath: string): string | undefined {
-  return WORKSPACE_ID_PATH_RE.test(filePath.replace(/\\/g, "/"))
-    ? WORKSPACE_ID_PATH_ADVICE
-    : undefined;
+  return WORKSPACE_ID_PATH_RE.test(filePath.replace(/\\/g, "/")) ? WORKSPACE_ID_PATH_ADVICE : undefined;
 }
 
 /** Add the advice to a failed read, leaving a successful one untouched. */
-function addWorkspaceIdPathHint<T extends { isError?: boolean; content?: unknown }>(
-  result: T,
-  filePath: string,
-): T {
+function addWorkspaceIdPathHint<T extends { isError?: boolean; content?: unknown }>(result: T, filePath: string): T {
   if (!result?.isError) return result;
   const hint = workspaceIdPathHint(filePath);
   if (!hint) return result;
@@ -699,20 +652,14 @@ function addWorkspaceIdPathHint<T extends { isError?: boolean; content?: unknown
   return { ...result, content: [...content, { type: "text" as const, text: hint }] };
 }
 
-export function createEasyReadTool(
-  base: AnyAgentTool,
-  options?: EasyReadToolOptions,
-): AnyAgentTool {
+export function createEasyReadTool(base: AnyAgentTool, options?: EasyReadToolOptions): AnyAgentTool {
   const patched = patchToolSchemaForClaudeCompatibility(base);
   return {
     ...patched,
     prepareArguments: (params: unknown) => prepareNormalizedToolParams(base, params),
     execute: async (toolCallId, params, signal) => {
       const normalized = normalizeToolParams(params) ?? params;
-      const record =
-        normalized && typeof normalized === "object"
-          ? (normalized as Record<string, unknown>)
-          : undefined;
+      const record = normalized && typeof normalized === "object" ? (normalized as Record<string, unknown>) : undefined;
       assertRequiredParams(record, CLAUDE_PARAM_GROUPS.read, base.name);
       const filePath = typeof record?.path === "string" ? String(record.path) : "<unknown>";
       let result;

@@ -109,13 +109,10 @@ describe("closeInterruptedTurnIfNeeded", () => {
     const tail = branch.slice(-3);
     expect(tail[0].type === "message" && tail[0].message.role).toBe("user");
     expect(
-      JSON.stringify(
-        tail[0].type === "message" ? (tail[0].message as { content?: unknown }).content : "",
-      ),
+      JSON.stringify(tail[0].type === "message" ? (tail[0].message as { content?: unknown }).content : ""),
     ).toContain("do it");
     expect(
-      tail[1].type === "message" &&
-        (tail[1].message as unknown as Record<string, unknown>).openclawSystem,
+      tail[1].type === "message" && (tail[1].message as unknown as Record<string, unknown>).openclawSystem,
     ).toBeTruthy();
     expect(tail[2].type === "message" && tail[2].message.role).toBe("assistant");
     expect(leafText(sm)).toBe(INTERRUPTED_TURN_CLOSER_TEXT);

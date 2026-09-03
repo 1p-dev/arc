@@ -164,11 +164,7 @@ describe("ensureAuthProfileStore", () => {
           },
         },
       };
-      fs.writeFileSync(
-        path.join(mainDir, "auth-profiles.json"),
-        `${JSON.stringify(mainStore, null, 2)}\n`,
-        "utf8",
-      );
+      fs.writeFileSync(path.join(mainDir, "auth-profiles.json"), `${JSON.stringify(mainStore, null, 2)}\n`, "utf8");
 
       const agentStore = {
         version: AUTH_STORE_VERSION,
@@ -180,11 +176,7 @@ describe("ensureAuthProfileStore", () => {
           },
         },
       };
-      fs.writeFileSync(
-        path.join(agentDir, "auth-profiles.json"),
-        `${JSON.stringify(agentStore, null, 2)}\n`,
-        "utf8",
-      );
+      fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), `${JSON.stringify(agentStore, null, 2)}\n`, "utf8");
 
       const store = ensureAuthProfileStore(agentDir);
       expect(store.profiles["anthropic:default"]).toMatchObject({
@@ -275,11 +267,7 @@ describe("ensureAuthProfileStore", () => {
             "anthropic:work": testCase.profile,
           },
         };
-        fs.writeFileSync(
-          path.join(agentDir, "auth-profiles.json"),
-          `${JSON.stringify(storeData, null, 2)}\n`,
-          "utf8",
-        );
+        fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), `${JSON.stringify(storeData, null, 2)}\n`, "utf8");
 
         const store = ensureAuthProfileStore(agentDir);
         expect(store.profiles["anthropic:work"], testCase.name).toMatchObject(testCase.expected);
@@ -336,28 +324,21 @@ describe("ensureAuthProfileStore", () => {
           "qwen:not-object": "broken",
         },
       };
-      fs.writeFileSync(
-        path.join(agentDir, "auth-profiles.json"),
-        `${JSON.stringify(invalidStore, null, 2)}\n`,
-        "utf8",
-      );
+      fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), `${JSON.stringify(invalidStore, null, 2)}\n`, "utf8");
 
       const store = ensureAuthProfileStore(agentDir);
       expect(store.profiles).toEqual({});
       expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(warnSpy).toHaveBeenCalledWith(
-        "ignored invalid auth profile entries during store load",
-        {
-          source: "auth-profiles.json",
-          dropped: 3,
-          reasons: {
-            invalid_type: 1,
-            missing_provider: 1,
-            non_object: 1,
-          },
-          keys: ["anthropic:missing-type", "openai:missing-provider", "qwen:not-object"],
+      expect(warnSpy).toHaveBeenCalledWith("ignored invalid auth profile entries during store load", {
+        source: "auth-profiles.json",
+        dropped: 3,
+        reasons: {
+          invalid_type: 1,
+          missing_provider: 1,
+          non_object: 1,
         },
-      );
+        keys: ["anthropic:missing-type", "openai:missing-provider", "qwen:not-object"],
+      });
     } finally {
       warnSpy.mockRestore();
       fs.rmSync(agentDir, { recursive: true, force: true });

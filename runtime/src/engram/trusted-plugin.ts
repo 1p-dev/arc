@@ -1,7 +1,4 @@
-import {
-  getCoreRegistrarIdentity,
-  type PluginInstanceIdentity,
-} from "../plugins/plugin-instance.js";
+import { getCoreRegistrarIdentity, type PluginInstanceIdentity } from "../plugins/plugin-instance.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**

@@ -61,10 +61,7 @@ export async function sendMessageIMessage(
   throw new Error(IMESSAGE_REMOVED_MESSAGE);
 }
 
-export async function probeIMessage(
-  timeoutMs?: number,
-  opts: IMessageProbeOptions = {},
-): Promise<IMessageProbe> {
+export async function probeIMessage(timeoutMs?: number, opts: IMessageProbeOptions = {}): Promise<IMessageProbe> {
   void timeoutMs;
   void opts;
   return { ok: false, error: IMESSAGE_REMOVED_MESSAGE, fatal: true };

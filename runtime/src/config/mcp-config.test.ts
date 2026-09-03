@@ -1,10 +1,6 @@
 import fs from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import {
-  listConfiguredMcpServers,
-  setConfiguredMcpServer,
-  unsetConfiguredMcpServer,
-} from "./mcp-config.js";
+import { listConfiguredMcpServers, setConfiguredMcpServer, unsetConfiguredMcpServer } from "./mcp-config.js";
 import { withTempHomeConfig } from "./test-helpers.js";
 
 describe("config mcp config", () => {

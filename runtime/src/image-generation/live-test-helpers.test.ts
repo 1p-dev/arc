@@ -19,15 +19,11 @@ describe("image-generation live-test helpers", () => {
   it("parses live case filters and treats empty/all as unfiltered", () => {
     expect(parseCaseFilter()).toBeNull();
     expect(parseCaseFilter("all")).toBeNull();
-    expect(parseCaseFilter(" google:flash , openai:default ")).toEqual(
-      new Set(["google:flash", "openai:default"]),
-    );
+    expect(parseCaseFilter(" google:flash , openai:default ")).toEqual(new Set(["google:flash", "openai:default"]));
   });
 
   it("parses provider model overrides by provider id", () => {
-    expect(
-      parseProviderModelMap("openai/gpt-image-1, google/gemini-3.1-flash-image, invalid"),
-    ).toEqual(
+    expect(parseProviderModelMap("openai/gpt-image-1, google/gemini-3.1-flash-image, invalid")).toEqual(
       new Map([
         ["openai", "openai/gpt-image-1"],
         ["google", "google/gemini-3.1-flash-image"],

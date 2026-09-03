@@ -56,9 +56,7 @@ describe("sandbox docker config", () => {
         "/home/user/source:/source:rw",
         "/var/data/myapp:/data:ro",
       ]);
-      expect(res.config.agents?.list?.[0]?.sandbox?.docker?.binds).toEqual([
-        "/home/user/projects:/projects:ro",
-      ]);
+      expect(res.config.agents?.list?.[0]?.sandbox?.docker?.binds).toEqual(["/home/user/projects:/projects:ro"]);
     }
   });
 

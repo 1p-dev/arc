@@ -70,9 +70,7 @@ export function resolveManifestProviderAuthChoice(
   if (!normalized) {
     return undefined;
   }
-  return resolveManifestProviderAuthChoices(params).find(
-    (choice) => choice.choiceId === normalized,
-  );
+  return resolveManifestProviderAuthChoices(params).find((choice) => choice.choiceId === normalized);
 }
 
 export function resolveManifestProviderApiKeyChoice(params: {

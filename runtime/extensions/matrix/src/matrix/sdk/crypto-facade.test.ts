@@ -207,10 +207,7 @@ describe("createMatrixCryptoFacade", () => {
       userId: "@alice:example.org",
     });
 
-    expect(crypto.findVerificationRequestDMInProgress).toHaveBeenCalledWith(
-      "!dm:example.org",
-      "@alice:example.org",
-    );
+    expect(crypto.findVerificationRequestDMInProgress).toHaveBeenCalledWith("!dm:example.org", "@alice:example.org");
     expect(trackVerificationRequest).toHaveBeenCalledWith(request);
     expect(summary?.transactionId).toBe("txn-dm-in-progress");
   });

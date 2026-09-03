@@ -73,8 +73,7 @@ export function resolveMessageSecretScope(params: {
     resolveScopedChannelCandidate(params.fallbackChannel);
 
   const accountId =
-    resolveScopedAccountId(params.accountId) ??
-    resolveScopedAccountId(params.fallbackAccountId ?? undefined);
+    resolveScopedAccountId(params.accountId) ?? resolveScopedAccountId(params.fallbackAccountId ?? undefined);
 
   return {
     ...(channel ? { channel } : {}),

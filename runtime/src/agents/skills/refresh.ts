@@ -117,10 +117,7 @@ export function registerSkillsChangeListener(listener: (event: SkillsChangeEvent
  */
 export function isWorkspaceLocalSkillPath(workspaceDir: string, changedPath: string): boolean {
   const resolved = path.resolve(changedPath);
-  for (const root of [
-    path.join(workspaceDir, "skills"),
-    path.join(workspaceDir, ".agents", "skills"),
-  ]) {
+  for (const root of [path.join(workspaceDir, "skills"), path.join(workspaceDir, ".agents", "skills")]) {
     // Through the canon API: the roots are built from the agent workspace
     // while the changed path arrives from a watcher whose targets also include
     // `<configHome>/skills`, `~/.agents/skills` and configured extra dirs. Raw,
@@ -185,9 +182,7 @@ export function ensureSkillsWatcher(params: { workspaceDir: string; config?: Eas
   const watchEnabled = params.config?.skills?.load?.watch !== false;
   const debounceMsRaw = params.config?.skills?.load?.watchDebounceMs;
   const debounceMs =
-    typeof debounceMsRaw === "number" && Number.isFinite(debounceMsRaw)
-      ? Math.max(0, debounceMsRaw)
-      : 250;
+    typeof debounceMsRaw === "number" && Number.isFinite(debounceMsRaw) ? Math.max(0, debounceMsRaw) : 250;
 
   const existing = watchers.get(workspaceDir);
   if (!watchEnabled) {
@@ -233,9 +228,7 @@ export function ensureSkillsWatcher(params: { workspaceDir: string; config?: Eas
     // workspace-local only if EVERY path in it was; one shared-dir or unknown
     // path escalates the whole burst to a global bump.
     const scope: SkillsBumpScope =
-      changedPath && isWorkspaceLocalSkillPath(workspaceDir, changedPath)
-        ? "workspace-local"
-        : "global";
+      changedPath && isWorkspaceLocalSkillPath(workspaceDir, changedPath) ? "workspace-local" : "global";
     if (state.pendingScope !== "global") {
       state.pendingScope = scope;
     }

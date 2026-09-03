@@ -2,10 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
 import { formatNormalizedAllowFromEntries } from "easy/plugin-sdk/allow-from";
 import { createMessageToolButtonsSchema } from "easy/plugin-sdk/channel-actions";
-import {
-  adaptScopedAccountAccessor,
-  createScopedChannelConfigAdapter,
-} from "easy/plugin-sdk/channel-config-helpers";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
 import type {
   ChannelMessageActionAdapter,
   ChannelMessageActionName,
@@ -16,10 +13,7 @@ import { createRestrictSendersChannelSecurity } from "easy/plugin-sdk/channel-po
 import { createChatChannelPlugin } from "easy/plugin-sdk/core";
 import { createChannelDirectoryAdapter } from "easy/plugin-sdk/directory-runtime";
 import { buildPassiveProbedChannelStatusSummary } from "easy/plugin-sdk/extension-shared";
-import {
-  createComputedAccountStatusAdapter,
-  createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
 import { MattermostConfigSchema } from "./config-schema.js";
 import { resolveMattermostGroupRequireMention } from "./group-mentions.js";
 import {
@@ -29,10 +23,7 @@ import {
   resolveMattermostReplyToMode,
   type ResolvedMattermostAccount,
 } from "./mattermost/accounts.js";
-import {
-  listMattermostDirectoryGroups,
-  listMattermostDirectoryPeers,
-} from "./mattermost/directory.js";
+import { listMattermostDirectoryGroups, listMattermostDirectoryPeers } from "./mattermost/directory.js";
 import { monitorMattermostProvider } from "./mattermost/monitor.js";
 import { probeMattermost } from "./mattermost/probe.js";
 import { addMattermostReaction, removeMattermostReaction } from "./mattermost/reactions.js";
@@ -67,9 +58,7 @@ const mattermostSecurityAdapter = createRestrictSendersChannelSecurity<ResolvedM
 
 function describeMattermostMessageTool({
   cfg,
-}: Parameters<
-  NonNullable<ChannelMessageActionAdapter["describeMessageTool"]>
->[0]): ChannelMessageToolDiscovery {
+}: Parameters<NonNullable<ChannelMessageActionAdapter["describeMessageTool"]>>[0]): ChannelMessageToolDiscovery {
   const enabledAccounts = listMattermostAccountIds(cfg)
     .map((accountId) => resolveMattermostAccount({ cfg, accountId }))
     .filter((account) => account.enabled)
@@ -153,9 +142,7 @@ const mattermostMessageActions: ChannelMessageActionAdapter = {
           throw new Error(result.error);
         }
         return {
-          content: [
-            { type: "text" as const, text: `Removed reaction :${emojiName}: from ${postId}` },
-          ],
+          content: [{ type: "text" as const, text: `Removed reaction :${emojiName}: from ${postId}` }],
           details: {},
         };
       }
@@ -182,11 +169,7 @@ const mattermostMessageActions: ChannelMessageActionAdapter = {
 
     // Send action with optional interactive buttons
     const to =
-      typeof params.to === "string"
-        ? params.to.trim()
-        : typeof params.target === "string"
-          ? params.target.trim()
-          : "";
+      typeof params.to === "string" ? params.to.trim() : typeof params.target === "string" ? params.target.trim() : "";
     if (!to) {
       throw new Error("Mattermost send requires a target (to).");
     }
@@ -197,8 +180,7 @@ const mattermostMessageActions: ChannelMessageActionAdapter = {
     const replyToId = readMattermostReplyToId(params);
     const resolvedAccountId = accountId || undefined;
 
-    const mediaUrl =
-      typeof params.media === "string" ? params.media.trim() || undefined : undefined;
+    const mediaUrl = typeof params.media === "string" ? params.media.trim() || undefined : undefined;
 
     const result = await sendMessageMattermost(to, message, {
       accountId: resolvedAccountId,
@@ -413,21 +395,16 @@ export const mattermostPlugin: ChannelPlugin<ResolvedMattermostAccount> = create
       idLabel: "mattermostUserId",
       message: "OpenClaw: your access has been approved.",
       normalizeAllowEntry: (entry) => normalizeAllowEntry(entry),
-      notify: createLoggedPairingApprovalNotifier(
-        ({ id }) => `[mattermost] User ${id} approved for pairing`,
-      ),
+      notify: createLoggedPairingApprovalNotifier(({ id }) => `[mattermost] User ${id} approved for pairing`),
     },
   },
   threading: {
     scopedAccountReplyToMode: {
-      resolveAccount: (cfg, accountId) =>
-        resolveMattermostAccount({ cfg, accountId: accountId ?? "default" }),
+      resolveAccount: (cfg, accountId) => resolveMattermostAccount({ cfg, accountId: accountId ?? "default" }),
       resolveReplyToMode: (account, chatType) =>
         resolveMattermostReplyToMode(
           account,
-          chatType === "direct" || chatType === "group" || chatType === "channel"
-            ? chatType
-            : "channel",
+          chatType === "direct" || chatType === "group" || chatType === "channel" ? chatType : "channel",
         ),
     },
   },
@@ -443,9 +420,7 @@ export const mattermostPlugin: ChannelPlugin<ResolvedMattermostAccount> = create
         if (!trimmed) {
           return {
             ok: false,
-            error: new Error(
-              "Delivering to Mattermost requires --to <channelId|@username|user:ID|channel:ID>",
-            ),
+            error: new Error("Delivering to Mattermost requires --to <channelId|@username|user:ID|channel:ID>"),
           };
         }
         return { ok: true, to: trimmed };
@@ -459,16 +434,7 @@ export const mattermostPlugin: ChannelPlugin<ResolvedMattermostAccount> = create
           accountId: accountId ?? undefined,
           replyToId: replyToId ?? (threadId != null ? String(threadId) : undefined),
         }),
-      sendMedia: async ({
-        cfg,
-        to,
-        text,
-        mediaUrl,
-        mediaLocalRoots,
-        accountId,
-        replyToId,
-        threadId,
-      }) =>
+      sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, replyToId, threadId }) =>
         await sendMessageMattermost(to, text, {
           cfg,
           accountId: accountId ?? undefined,

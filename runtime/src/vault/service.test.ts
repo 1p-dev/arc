@@ -45,9 +45,7 @@ const operatorContext = (projectId = "project-a"): VaultAuthorizationContext => 
   operator: true,
 });
 
-const workerContext = (
-  overrides: Partial<VaultAuthorizationContext> = {},
-): VaultAuthorizationContext => ({
+const workerContext = (overrides: Partial<VaultAuthorizationContext> = {}): VaultAuthorizationContext => ({
   principalType: "agent",
   principalId: "worker-a",
   agentId: "worker-a",
@@ -59,10 +57,7 @@ const workerContext = (
   ...overrides,
 });
 
-const metadata = (
-  title: string,
-  overrides: Partial<VaultItemMetadata> = {},
-): VaultItemMetadata => ({
+const metadata = (title: string, overrides: Partial<VaultItemMetadata> = {}): VaultItemMetadata => ({
   kind: "api-key",
   title,
   tags: [],
@@ -133,9 +128,7 @@ describe("vault service", () => {
     await expect(service.search(workerContext(), { tags: ["images"] })).resolves.toEqual([
       expect.objectContaining({ id: project.id }),
     ]);
-    await expect(
-      service.search(workerContext(), { query: "Private operator note" }),
-    ).resolves.toEqual([]);
+    await expect(service.search(workerContext(), { query: "Private operator note" })).resolves.toEqual([]);
     await expect(
       service.checkItemAccess(workerContext(), {
         itemId: (await service.search(main, { query: "Private operator note" }))[0]!.id,
@@ -182,9 +175,7 @@ describe("vault service", () => {
       actions: ["discover", "use"],
     });
     expect(globalGrant.projectId).toBeUndefined();
-    await expect(
-      service.search(workerContext(), { query: "Shared everywhere" }),
-    ).resolves.toHaveLength(1);
+    await expect(service.search(workerContext(), { query: "Shared everywhere" })).resolves.toHaveLength(1);
     await expect(
       service.search(workerContext({ projectId: "project-b" }), { query: "Shared everywhere" }),
     ).resolves.toHaveLength(1);
@@ -270,9 +261,7 @@ describe("vault service", () => {
     expect(new Set([...first.items, ...second.items].map((item) => item.id))).toEqual(
       new Set([migrated.id, stripe.id, github.id]),
     );
-    expect(first.items.some((item) => second.items.some((next) => next.id === item.id))).toBe(
-      false,
-    );
+    expect(first.items.some((item) => second.items.some((next) => next.id === item.id))).toBe(false);
   });
 
   it("paginates and searches operator metadata without returning material", async () => {
@@ -306,9 +295,9 @@ describe("vault service", () => {
     expect(first.nextCursor).toBeTruthy();
     expect(second.nextCursor).toBeTruthy();
     expect(third.nextCursor).toBeUndefined();
-    expect(
-      new Set([...first.items, ...second.items, ...third.items].map((item) => item.id)),
-    ).toEqual(new Set(created.map((item) => item.id)));
+    expect(new Set([...first.items, ...second.items, ...third.items].map((item) => item.id))).toEqual(
+      new Set(created.map((item) => item.id)),
+    );
 
     const matching = await service.listItemsPage(operator, { query: "openai api", limit: 10 });
     expect(matching.total).toBe(2);
@@ -384,9 +373,9 @@ describe("vault service", () => {
       principalId: "worker-a",
       actions: ["discover", "use"],
     });
-    await expect(
-      service.getItem(workerContext(), { itemId: item.id, mode: "read" }),
-    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    await expect(service.getItem(workerContext(), { itemId: item.id, mode: "read" })).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
 
     await service.grantItem(main, {
       itemId: item.id,
@@ -421,12 +410,12 @@ describe("vault service", () => {
       }),
     ).rejects.toThrow("secure-note");
 
-    await expect(
-      service.getItem(workerContext(), { itemId: item.id, mode: "read" }),
-    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
-    await expect(
-      service.checkItemAccess(workerContext(), { itemId: item.id, mode: "read" }),
-    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    await expect(service.getItem(workerContext(), { itemId: item.id, mode: "read" })).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(service.checkItemAccess(workerContext(), { itemId: item.id, mode: "read" })).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
   });
 
   it("opens reusable destination-bound sessions and invalidates them immediately", async () => {
@@ -470,22 +459,16 @@ describe("vault service", () => {
       expect.objectContaining({ id: opened.session.id, bindingId: binding.id }),
     ]);
 
-    await expect(
-      service.revokeUseSession(operatorContext(), opened.session.id),
-    ).resolves.toMatchObject({
+    await expect(service.revokeUseSession(operatorContext(), opened.session.id)).resolves.toMatchObject({
       id: opened.session.id,
       bindingId: binding.id,
     });
     await expect(service.listUseSessions(operatorContext())).resolves.toEqual([]);
-    await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(
-      /invalid/i,
-    );
+    await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(/invalid/i);
 
     const afterOperatorRelease = await service.openUseSession(context, { bindingId: binding.id });
     await service.revokeGrant(main, grant.id);
-    await expect(
-      service.authorizeUseSession(afterOperatorRelease.capability, context),
-    ).rejects.toThrow(/invalid/i);
+    await expect(service.authorizeUseSession(afterOperatorRelease.capability, context)).rejects.toThrow(/invalid/i);
   });
 
   it("pins sessions to policy epoch, binding revision and runtime identity", async () => {
@@ -525,9 +508,7 @@ describe("vault service", () => {
       principalId: "worker-b",
       actions: ["discover"],
     });
-    await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(
-      /invalid/i,
-    );
+    await expect(service.authorizeUseSession(opened.capability, context)).rejects.toThrow(/invalid/i);
   });
 
   it("auto-binds an exact use policy when durable use is already granted", async () => {
@@ -620,9 +601,9 @@ describe("vault service", () => {
       reason: "Needed for billing",
     });
     if (requested.status !== "pending") throw new Error("Expected a durable access request");
-    await expect(
-      service.listAccessRequests(operatorContext(), { status: "pending" }),
-    ).resolves.toEqual([expect.objectContaining({ id: requested.request.id })]);
+    await expect(service.listAccessRequests(operatorContext(), { status: "pending" })).resolves.toEqual([
+      expect.objectContaining({ id: requested.request.id }),
+    ]);
     const approved = await service.decideAccessRequest(operatorContext(), requested.request.id, {
       decision: "approve",
       reason: "Approved in the Vault UI",
@@ -633,9 +614,7 @@ describe("vault service", () => {
       principalId: "worker-a",
       projectId: "project-a",
     });
-    await expect(
-      service.checkItemAccess(context, { itemId: item.id, mode: "use" }),
-    ).resolves.toMatchObject({
+    await expect(service.checkItemAccess(context, { itemId: item.id, mode: "use" })).resolves.toMatchObject({
       allowed: true,
     });
     await expect(service.listAccessEvents(operatorContext(), { itemId: item.id })).resolves.toEqual(
@@ -673,13 +652,11 @@ describe("vault service", () => {
       actions: ["discover", "use"],
       expiresAt: Date.now() + 60_000,
     });
-    await expect(
-      service.decideAccessRequest(operatorContext(), unscoped.id, { decision: "approve" }),
-    ).rejects.toThrow("vault_access_request_project_required");
+    await expect(service.decideAccessRequest(operatorContext(), unscoped.id, { decision: "approve" })).rejects.toThrow(
+      "vault_access_request_project_required",
+    );
     expect(
-      store
-        .listGrants(item.id)
-        .filter((grant) => grant.principalId === "worker-a" && grant.principalType === "agent"),
+      store.listGrants(item.id).filter((grant) => grant.principalId === "worker-a" && grant.principalType === "agent"),
     ).toEqual([]);
     await expect(
       service.decideAccessRequest(operatorContext(), unscoped.id, { decision: "deny" }),
@@ -696,9 +673,9 @@ describe("vault service", () => {
       actions: ["discover", "use"],
       expiresAt: Date.now() + 60_000,
     });
-    await expect(
-      service.decideAccessRequest(operatorContext(), divergent.id, { decision: "approve" }),
-    ).rejects.toThrow("vault_access_request_project_mismatch");
+    await expect(service.decideAccessRequest(operatorContext(), divergent.id, { decision: "approve" })).rejects.toThrow(
+      "vault_access_request_project_mismatch",
+    );
     expect(
       store
         .listGrants(item.id)
@@ -727,9 +704,9 @@ describe("vault service", () => {
     });
 
     // While the item is live, all three surfaces agree the worker may use it.
-    await expect(
-      service.checkItemAccess(worker, { itemId: item.id, mode: "use" }),
-    ).resolves.toMatchObject({ allowed: true });
+    await expect(service.checkItemAccess(worker, { itemId: item.id, mode: "use" })).resolves.toMatchObject({
+      allowed: true,
+    });
     await expect(
       service.requestAccess(worker, { itemId: item.id, actions: ["discover", "use"] }),
     ).resolves.toMatchObject({ status: "already-granted" });
@@ -741,9 +718,9 @@ describe("vault service", () => {
 
       // Search hides the expired item and exec refuses to use it ...
       expect((await service.search(worker, {})).map((entry) => entry.id)).not.toContain(item.id);
-      await expect(
-        service.checkItemAccess(worker, { itemId: item.id, mode: "use" }),
-      ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+      await expect(service.checkItemAccess(worker, { itemId: item.id, mode: "use" })).rejects.toBeInstanceOf(
+        VaultAccessDeniedError,
+      );
 
       // ... so the access request must not answer with a grant it cannot honour.
       await expect(
@@ -848,9 +825,9 @@ describe("vault service", () => {
         reason: "Outside the approved task",
       }),
     ).resolves.toMatchObject({ status: "denied", grantId: undefined });
-    await expect(
-      service.checkItemAccess(context, { itemId: item.id, mode: "use" }),
-    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    await expect(service.checkItemAccess(context, { itemId: item.id, mode: "use" })).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
   });
 
   it("invalidates leases on rotation and revocation", async () => {
@@ -875,22 +852,16 @@ describe("vault service", () => {
       metadata: item.metadata,
       material: Buffer.from("version-two"),
     });
-    await expect(service.consumeLease(beforeRotation.lease, workerContext())).rejects.toThrow(
-      /invalid/i,
-    );
+    await expect(service.consumeLease(beforeRotation.lease, workerContext())).rejects.toThrow(/invalid/i);
 
     const beforeRevoke = await service.getItem(workerContext(), { itemId: item.id, mode: "use" });
     if (beforeRevoke.mode !== "use") throw new Error("Expected lease");
     await service.revokeGrant(main, grant.id);
-    await expect(service.consumeLease(beforeRevoke.lease, workerContext())).rejects.toThrow(
-      /invalid/i,
-    );
+    await expect(service.consumeLease(beforeRevoke.lease, workerContext())).rejects.toThrow(/invalid/i);
   });
 
   it("defends the service boundary against sandbox and passthrough callers", async () => {
-    await expect(service.search(workerContext({ sandboxed: true }), {})).rejects.toBeInstanceOf(
-      VaultAccessDeniedError,
-    );
+    await expect(service.search(workerContext({ sandboxed: true }), {})).rejects.toBeInstanceOf(VaultAccessDeniedError);
     await expect(service.search(workerContext({ passthrough: true }), {})).rejects.toBeInstanceOf(
       VaultAccessDeniedError,
     );
@@ -951,9 +922,9 @@ describe("vault service", () => {
       purpose: "provider usage reporting",
     });
 
-    await expect(
-      service.resolveImportedForIntegration(context, "process-env:CLAUDE_AI_SESSION_KEY"),
-    ).resolves.toEqual(Buffer.from("sk-ant-vault-session"));
+    await expect(service.resolveImportedForIntegration(context, "process-env:CLAUDE_AI_SESSION_KEY")).resolves.toEqual(
+      Buffer.from("sk-ant-vault-session"),
+    );
     await expect(
       service.resolveImportedForIntegration(
         { ...context, principalId: "provider:anthropic", consumer: "provider:anthropic" },

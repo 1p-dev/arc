@@ -1,10 +1,7 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { __testing as browserRuntimeTesting } from "../../browser/resource-diagnostics-runtime.js";
-import {
-  resetExecMemoryReservationsForTests,
-  reserveExecMemoryBudget,
-} from "../../infra/resource-exec-budget.js";
+import { resetExecMemoryReservationsForTests, reserveExecMemoryBudget } from "../../infra/resource-exec-budget.js";
 import {
   resetResourceMonitorForTests,
   setResourceMonitorSnapshotForTests,
@@ -108,8 +105,7 @@ function withGateway(gateway: Partial<ResourceSnapshot["gateway"]> = {}): Resour
 }
 
 function readGatewayMemoryPayload(): GatewayMemoryPayload | undefined {
-  return (buildResourceStatusPayload(Date.now()) as { gatewayMemory?: GatewayMemoryPayload })
-    .gatewayMemory;
+  return (buildResourceStatusPayload(Date.now()) as { gatewayMemory?: GatewayMemoryPayload }).gatewayMemory;
 }
 
 describe("resource status gateway memory attribution", () => {
@@ -167,8 +163,7 @@ describe("resource status gateway memory attribution", () => {
       topProcesses: [{ pid: process.pid, ppid: 1, name: "easy-gateway", rssBytes: 2210 * MIB }],
     });
 
-    const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string })
-      .recommendation;
+    const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string }).recommendation;
     expect(recommendation).toContain("Easy itself");
     expect(recommendation).toContain("will not reclaim it");
   });
@@ -177,13 +172,10 @@ describe("resource status gateway memory attribution", () => {
     setResourceMonitorSnapshotForTests({
       ...withGateway(),
       state: "high",
-      topProcesses: [
-        { pid: process.pid + 1, ppid: process.pid, name: "chrome", rssBytes: 1900 * MIB },
-      ],
+      topProcesses: [{ pid: process.pid + 1, ppid: process.pid, name: "chrome", rssBytes: 1900 * MIB }],
     });
 
-    const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string })
-      .recommendation;
+    const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string }).recommendation;
     expect(recommendation).toContain("chrome");
     expect(recommendation).not.toContain("Easy itself");
   });

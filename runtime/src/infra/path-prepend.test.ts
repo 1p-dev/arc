@@ -1,11 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  applyPathPrepend,
-  findPathKey,
-  mergePathPrepend,
-  normalizePathPrepend,
-} from "./path-prepend.js";
+import { applyPathPrepend, findPathKey, mergePathPrepend, normalizePathPrepend } from "./path-prepend.js";
 
 describe("path prepend helpers", () => {
   it("finds the actual PATH key while preserving original casing", () => {
@@ -39,9 +34,9 @@ describe("path prepend helpers", () => {
   });
 
   it("trims existing path entries while preserving order", () => {
-    expect(
-      mergePathPrepend(` /usr/bin ${path.delimiter} ${path.delimiter} /opt/bin `, ["/custom/bin"]),
-    ).toBe(["/custom/bin", "/usr/bin", "/opt/bin"].join(path.delimiter));
+    expect(mergePathPrepend(` /usr/bin ${path.delimiter} ${path.delimiter} /opt/bin `, ["/custom/bin"])).toBe(
+      ["/custom/bin", "/usr/bin", "/opt/bin"].join(path.delimiter),
+    );
   });
 
   it("applies prepends to the discovered PATH key and preserves existing casing", () => {

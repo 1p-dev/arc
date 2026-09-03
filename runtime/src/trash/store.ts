@@ -77,9 +77,7 @@ function normalizeChatSnapshot(
   if (proofParent !== null && typeof proofParent !== "object") {
     throw new Error("trash_chat_parent_invalid");
   }
-  const proofParentKey = proofParent
-    ? requiredText(proofParent.key, "trash_chat_parent_key_invalid")
-    : null;
+  const proofParentKey = proofParent ? requiredText(proofParent.key, "trash_chat_parent_key_invalid") : null;
   const proofParentRelation = proofParent
     ? requiredText(proofParent.relation, "trash_chat_parent_relation_invalid")
     : null;
@@ -96,9 +94,7 @@ function normalizeChatSnapshot(
     !Array.isArray(input.missing) ||
     !Array.isArray(input.probeErrors) ||
     !Array.isArray(input.issues) ||
-    !["complete", "current_absent", "ambiguous", "probe_error"].includes(
-      String(input.lineageStatus),
-    )
+    !["complete", "current_absent", "ambiguous", "probe_error"].includes(String(input.lineageStatus))
   ) {
     throw new Error("trash_chat_proof_invalid");
   }
@@ -129,18 +125,11 @@ function normalizeSnapshot<T extends TrashEntityType>(
 ): TrashSnapshotByType[T] {
   switch (entityType) {
     case CHAT_TRASH_TYPE:
-      return normalizeChatSnapshot(
-        value,
-        entityKey,
-        parentKey,
-        parentRelation,
-      ) as TrashSnapshotByType[T];
+      return normalizeChatSnapshot(value, entityKey, parentKey, parentRelation) as TrashSnapshotByType[T];
   }
 }
 
-function normalizeTrashItem<T extends TrashEntityType>(
-  input: TrashItemInput<T>,
-): NormalizedTrashItem<T> {
+function normalizeTrashItem<T extends TrashEntityType>(input: TrashItemInput<T>): NormalizedTrashItem<T> {
   const entityType = normalizeEntityType(input.entityType) as T;
   const entityKey = requiredText(input.entityKey, "trash_entity_key_required");
   const parentKey = nullableIdentifier(input.parentKey, "trash_parent_key_invalid");
@@ -148,13 +137,7 @@ function normalizeTrashItem<T extends TrashEntityType>(
   if ((parentKey === null) !== (parentRelation === null)) {
     throw new Error("trash_parent_relationship_invalid");
   }
-  const snapshot = normalizeSnapshot(
-    entityType,
-    input.snapshot,
-    entityKey,
-    parentKey,
-    parentRelation,
-  );
+  const snapshot = normalizeSnapshot(entityType, input.snapshot, entityKey, parentKey, parentRelation);
   const snapshotJson = JSON.stringify(snapshot);
   return {
     entityType,
@@ -178,13 +161,7 @@ function parseTrashRow<T extends TrashEntityType>(row: TrashRow): TrashItem<T> {
   } catch (error) {
     throw new Error(`trash_snapshot_invalid:${row.entityKey}`, { cause: error });
   }
-  const snapshot = normalizeSnapshot(
-    entityType,
-    parsed,
-    row.entityKey,
-    row.parentKey,
-    row.parentRelation,
-  );
+  const snapshot = normalizeSnapshot(entityType, parsed, row.entityKey, row.parentKey, row.parentRelation);
   return {
     entityType,
     entityKey: row.entityKey,
@@ -333,9 +310,7 @@ export function importTrashItems(inputs: readonly TrashItemInput[]): TrashImport
 }
 
 /** Stable newest-first page, with entityKey as the deterministic tie-breaker. */
-export function listTrashItems<T extends TrashEntityType>(
-  options: TrashListOptions<T>,
-): TrashItem<T>[] {
+export function listTrashItems<T extends TrashEntityType>(options: TrashListOptions<T>): TrashItem<T>[] {
   const { limit, skip } = normalizePagination(options);
   const where = buildWhere(options);
   const rows = getChatCatalogDb()
@@ -369,10 +344,7 @@ export function isChatGenerationTrashed(sessionKeyValue: string, sessionIdValue:
   );
 }
 
-export function deleteTrashItems(
-  entityTypeValue: TrashEntityType,
-  entityKeyValues: readonly string[],
-): number {
+export function deleteTrashItems(entityTypeValue: TrashEntityType, entityKeyValues: readonly string[]): number {
   const entityType = normalizeEntityType(entityTypeValue);
   const entityKeys = [...new Set(entityKeyValues.map((key) => key.trim()).filter(Boolean))];
   if (entityKeys.length === 0) return 0;

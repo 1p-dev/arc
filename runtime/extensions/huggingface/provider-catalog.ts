@@ -6,9 +6,7 @@ import {
   HUGGINGFACE_MODEL_CATALOG,
 } from "easy/plugin-sdk/provider-models";
 
-export async function buildHuggingfaceProvider(
-  discoveryApiKey?: string,
-): Promise<ModelProviderConfig> {
+export async function buildHuggingfaceProvider(discoveryApiKey?: string): Promise<ModelProviderConfig> {
   const resolvedSecret = discoveryApiKey?.trim() ?? "";
   const models =
     resolvedSecret !== ""

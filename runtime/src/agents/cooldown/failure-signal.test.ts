@@ -5,13 +5,9 @@ import { isCooldownWorthyRateLimit, resolveAuthProfileFailureReason } from "./fa
 describe("isCooldownWorthyRateLimit", () => {
   it("counts a genuine rate limit (carries 'exceeded' / throughput specifics)", () => {
     expect(isCooldownWorthyRateLimit(new Error("Rate limit exceeded"))).toBe(true);
-    expect(isCooldownWorthyRateLimit(new Error("429: 30000 tokens per minute exceeded"))).toBe(
-      true,
-    );
+    expect(isCooldownWorthyRateLimit(new Error("429: 30000 tokens per minute exceeded"))).toBe(true);
     expect(
-      isCooldownWorthyRateLimit(
-        new FailoverError("Rate limit reached for requests", { reason: "rate_limit" }),
-      ),
+      isCooldownWorthyRateLimit(new FailoverError("Rate limit reached for requests", { reason: "rate_limit" })),
     ).toBe(true);
   });
 
@@ -22,18 +18,14 @@ describe("isCooldownWorthyRateLimit", () => {
     expect(isCooldownWorthyRateLimit(new Error("Rate limited"))).toBe(false);
     expect(isCooldownWorthyRateLimit(new Error("rate limit"))).toBe(false);
     expect(
-      isCooldownWorthyRateLimit(
-        new Error("The provider is temporarily limiting requests (not your usage limit)."),
-      ),
+      isCooldownWorthyRateLimit(new Error("The provider is temporarily limiting requests (not your usage limit).")),
     ).toBe(false);
   });
 
   it("does NOT count provider overload (529 / overloaded_error)", () => {
     expect(isCooldownWorthyRateLimit(new Error("Overloaded"))).toBe(false);
     expect(isCooldownWorthyRateLimit({ status: 529, message: "Overloaded" })).toBe(false);
-    expect(isCooldownWorthyRateLimit(new FailoverError("busy", { reason: "overloaded" }))).toBe(
-      false,
-    );
+    expect(isCooldownWorthyRateLimit(new FailoverError("busy", { reason: "overloaded" }))).toBe(false);
   });
 
   it("does NOT count non-rate-limit failures (billing / timeout / auth)", () => {
@@ -61,10 +53,7 @@ describe("resolveAuthProfileFailureReason", () => {
     // still work -- benching would poison same-provider fallback candidates.
     expect(resolveAuthProfileFailureReason("model_not_found")).toBeNull();
     expect(
-      resolveAuthProfileFailureReason(
-        "model_not_found",
-        "The model grok-4.5 is not available in your region.",
-      ),
+      resolveAuthProfileFailureReason("model_not_found", "The model grok-4.5 is not available in your region."),
     ).toBeNull();
   });
 
@@ -84,12 +73,8 @@ describe("resolveAuthProfileFailureReason", () => {
 
   it("DOES bench the profile on a GENUINE usage/rate ceiling", () => {
     // A real account limit (carries an "exceeded"/"reached"/throughput hallmark).
-    expect(resolveAuthProfileFailureReason("rate_limit", "Rate limit reached for requests")).toBe(
-      "rate_limit",
-    );
-    expect(
-      resolveAuthProfileFailureReason("rate_limit", "429: 30000 tokens per minute exceeded"),
-    ).toBe("rate_limit");
+    expect(resolveAuthProfileFailureReason("rate_limit", "Rate limit reached for requests")).toBe("rate_limit");
+    expect(resolveAuthProfileFailureReason("rate_limit", "429: 30000 tokens per minute exceeded")).toBe("rate_limit");
     // No message -> can't prove it's a transient throttle -> treat as a real limit.
     expect(resolveAuthProfileFailureReason("rate_limit")).toBe("rate_limit");
   });

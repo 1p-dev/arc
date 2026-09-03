@@ -50,10 +50,7 @@ const IDEMPOTENCY_TAIL_BYTES = 1024 * 1024;
  *  Reads only the trailing IDEMPOTENCY_TAIL_BYTES of large transcripts (whole
  *  file when smaller) -- safe because dedup only guards same-run duplicates,
  *  which are always recent. Exported for direct testing. */
-export function transcriptHasIdempotencyKey(
-  transcriptPath: string,
-  idempotencyKey: string,
-): boolean {
+export function transcriptHasIdempotencyKey(transcriptPath: string, idempotencyKey: string): boolean {
   try {
     let content: string;
     const size = fs.statSync(transcriptPath).size;
@@ -63,13 +60,7 @@ export function transcriptHasIdempotencyKey(
       const fd = fs.openSync(transcriptPath, "r");
       try {
         const buf = Buffer.allocUnsafe(IDEMPOTENCY_TAIL_BYTES);
-        const bytesRead = fs.readSync(
-          fd,
-          buf,
-          0,
-          IDEMPOTENCY_TAIL_BYTES,
-          size - IDEMPOTENCY_TAIL_BYTES,
-        );
+        const bytesRead = fs.readSync(fd, buf, 0, IDEMPOTENCY_TAIL_BYTES, size - IDEMPOTENCY_TAIL_BYTES);
         content = buf.toString("utf-8", 0, bytesRead);
       } finally {
         fs.closeSync(fd);
@@ -127,10 +118,7 @@ export type AppendSystemEntryToTranscriptParams = Omit<AppendSystemEntryParams, 
   transcriptPath: string;
 };
 
-export type AppendSystemEntryToSessionManagerParams = Omit<
-  AppendSystemEntryParams,
-  "sessionKey"
-> & {
+export type AppendSystemEntryToSessionManagerParams = Omit<AppendSystemEntryParams, "sessionKey"> & {
   sessionManager: SessionManager;
   /** Keep the live agent state aligned with the transcript during an active run. */
   agent?: Agent;
@@ -143,10 +131,7 @@ function findSystemEntryByIdempotencyKey(
   const entries = sessionManager.getEntries();
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index];
-    if (
-      entry.type === "message" &&
-      (entry.message as { idempotencyKey?: unknown }).idempotencyKey === idempotencyKey
-    ) {
+    if (entry.type === "message" && (entry.message as { idempotencyKey?: unknown }).idempotencyKey === idempotencyKey) {
       return { id: entry.id };
     }
   }
@@ -164,10 +149,7 @@ export function appendSystemEntryToSessionManager(
 ): AppendSystemEntryResult {
   try {
     if (params.idempotencyKey) {
-      const existing = findSystemEntryByIdempotencyKey(
-        params.sessionManager,
-        params.idempotencyKey,
-      );
+      const existing = findSystemEntryByIdempotencyKey(params.sessionManager, params.idempotencyKey);
       if (existing) {
         return { ok: true, ...(existing.id ? { messageId: existing.id } : {}) };
       }
@@ -178,9 +160,7 @@ export function appendSystemEntryToSessionManager(
       text: params.text,
       ...(params.severity ? { severity: params.severity } : {}),
       ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
-      ...(params.modelContextLimit !== undefined
-        ? { modelContextLimit: params.modelContextLimit }
-        : {}),
+      ...(params.modelContextLimit !== undefined ? { modelContextLimit: params.modelContextLimit } : {}),
       ...(params.data ? { data: params.data } : {}),
       ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
       ...(params.now !== undefined ? { now: params.now } : {}),
@@ -219,13 +199,8 @@ export function appendSystemEntryToSessionManager(
 
 /** Append through the canonical system-entry shape when the caller already
  * resolved the transcript and must avoid a second session lookup. */
-export function appendSystemEntryToTranscript(
-  params: AppendSystemEntryToTranscriptParams,
-): AppendSystemEntryResult {
-  if (
-    params.idempotencyKey &&
-    transcriptHasIdempotencyKey(params.transcriptPath, params.idempotencyKey)
-  ) {
+export function appendSystemEntryToTranscript(params: AppendSystemEntryToTranscriptParams): AppendSystemEntryResult {
+  if (params.idempotencyKey && transcriptHasIdempotencyKey(params.transcriptPath, params.idempotencyKey)) {
     return { ok: true };
   }
 
@@ -234,9 +209,7 @@ export function appendSystemEntryToTranscript(
     severity: params.severity ?? "info",
     forwardToModel: systemForwardingPolicy(params.type).forwardToModel,
     ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
-    ...(params.modelContextLimit !== undefined
-      ? { modelContextLimit: params.modelContextLimit }
-      : {}),
+    ...(params.modelContextLimit !== undefined ? { modelContextLimit: params.modelContextLimit } : {}),
     ...(params.data ? { data: params.data } : {}),
   };
 
@@ -293,9 +266,7 @@ export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystem
     text: params.text,
     ...(params.severity ? { severity: params.severity } : {}),
     ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
-    ...(params.modelContextLimit !== undefined
-      ? { modelContextLimit: params.modelContextLimit }
-      : {}),
+    ...(params.modelContextLimit !== undefined ? { modelContextLimit: params.modelContextLimit } : {}),
     ...(params.data ? { data: params.data } : {}),
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
@@ -323,9 +294,7 @@ export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystem
  * `appendSystemEntry`, so there is one writer of system entries rather than a
  * twin that drifts.
  */
-export async function appendBootSystemEntry(
-  params: AppendSystemEntryParams,
-): Promise<AppendSystemEntryResult> {
+export async function appendBootSystemEntry(params: AppendSystemEntryParams): Promise<AppendSystemEntryResult> {
   try {
     await ensureMainSessionForBootNotice(params.sessionKey);
   } catch (error) {
@@ -418,9 +387,7 @@ export function appendSystemEntryInSessionLane(
           text: params.text,
           ...(params.severity ? { severity: params.severity } : {}),
           ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
-          ...(params.modelContextLimit !== undefined
-            ? { modelContextLimit: params.modelContextLimit }
-            : {}),
+          ...(params.modelContextLimit !== undefined ? { modelContextLimit: params.modelContextLimit } : {}),
           ...(params.data ? { data: params.data } : {}),
           ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
           ...(params.now !== undefined ? { now: params.now } : {}),

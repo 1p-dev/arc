@@ -113,9 +113,7 @@ describe("feishu directory (config-backed)", () => {
       },
     });
 
-    await expect(listFeishuDirectoryPeersLive({ cfg, fallbackToStatic: false })).rejects.toThrow(
-      "token expired",
-    );
+    await expect(listFeishuDirectoryPeersLive({ cfg, fallbackToStatic: false })).rejects.toThrow("token expired");
   });
 
   it("surfaces live group lookup failures when fallback is disabled", async () => {
@@ -131,8 +129,6 @@ describe("feishu directory (config-backed)", () => {
       },
     });
 
-    await expect(listFeishuDirectoryGroupsLive({ cfg, fallbackToStatic: false })).rejects.toThrow(
-      "forbidden",
-    );
+    await expect(listFeishuDirectoryGroupsLive({ cfg, fallbackToStatic: false })).rejects.toThrow("forbidden");
   });
 });

@@ -5,10 +5,7 @@ import * as mediaStore from "../../media/store.js";
 import * as webMedia from "../../media/web-media.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
-import {
-  createImageGenerateTool,
-  resolveImageGenerationModelConfigForTool,
-} from "./image-generate-tool.js";
+import { createImageGenerateTool, resolveImageGenerationModelConfigForTool } from "./image-generate-tool.js";
 import * as modelConfigHelpers from "./model-config.helpers.js";
 
 function stubImageGenerationProviders() {
@@ -94,9 +91,7 @@ describe("createImageGenerateTool", () => {
 
     const result = await tool.execute("call-unconfigured", { prompt: "a cat" });
     expect(result).toMatchObject({
-      content: [
-        { type: "text", text: expect.stringContaining("Image generation is not configured") },
-      ],
+      content: [{ type: "text", text: expect.stringContaining("Image generation is not configured") }],
       details: { unconfigured: true },
     });
     expect((result.content[0] as { text: string }).text).toContain('action="list"');
@@ -514,9 +509,7 @@ describe("createImageGenerateTool", () => {
       throw new Error("expected image_generate tool");
     }
 
-    await expect(
-      tool.execute("call-bad-aspect", { prompt: "portrait", aspectRatio: "7:5" }),
-    ).rejects.toThrow(
+    await expect(tool.execute("call-bad-aspect", { prompt: "portrait", aspectRatio: "7:5" })).rejects.toThrow(
       "aspectRatio must be one of 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, or 21:9",
     );
   });
@@ -548,12 +541,8 @@ describe("createImageGenerateTool", () => {
     expect(text).toContain("gemini-3.1-flash-image");
     expect(text).toContain("gemini-3.1-flash-lite-image");
     expect(text).toContain("gemini-3-pro-image");
-    expect(text).toContain(
-      "to configure: connect google with the `providers` tool (or Settings -> Providers)",
-    );
-    expect(text).toContain(
-      "to configure: connect openai with the `providers` tool (or Settings -> Providers)",
-    );
+    expect(text).toContain("to configure: connect google with the `providers` tool (or Settings -> Providers)");
+    expect(text).toContain("to configure: connect openai with the `providers` tool (or Settings -> Providers)");
     expect(text).toContain("editing up to 5 refs");
     expect(text).toContain("aspect ratios 1:1, 16:9");
     expect(result).toMatchObject({
@@ -839,9 +828,7 @@ describe("createImageGenerateTool", () => {
     // provider that can actually honor aspectRatio.
     expect(selection.candidates[0]).toBe("google/gemini-3.1-flash-image");
     expect(selection.excluded).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ ref: "openai/gpt-image-1", reason: "unsupported-params" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ ref: "openai/gpt-image-1", reason: "unsupported-params" })]),
     );
   });
 
@@ -865,12 +852,10 @@ describe("createImageGenerateTool", () => {
       },
     });
 
-    const error = await tool
-      .execute("call-blocked", { prompt: "a wide landscape", aspectRatio: "3:2" })
-      .then(
-        () => undefined,
-        (e: unknown) => (e instanceof Error ? e.message : String(e)),
-      );
+    const error = await tool.execute("call-blocked", { prompt: "a wide landscape", aspectRatio: "3:2" }).then(
+      () => undefined,
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    );
 
     expect(error).toBeDefined();
     const text = error ?? "";
@@ -907,9 +892,7 @@ describe("createImageGenerateTool", () => {
     });
 
     expect(result).toMatchObject({
-      content: [
-        { type: "text", text: expect.stringContaining("Image generation is not configured") },
-      ],
+      content: [{ type: "text", text: expect.stringContaining("Image generation is not configured") }],
       details: { unconfigured: true },
     });
     expect((result.content[0] as { text: string }).text).not.toContain("aspectRatio");
@@ -934,12 +917,12 @@ describe("createImageGenerateTool", () => {
       },
     });
 
-    await expect(
-      tool.execute("call-openai-only-aspect", { prompt: "wide", aspectRatio: "3:2" }),
-    ).rejects.toThrow(/openai generate does not support aspectRatio overrides/);
-    await expect(
-      tool.execute("call-openai-only-aspect-2", { prompt: "wide", aspectRatio: "3:2" }),
-    ).rejects.toThrow(/openai supports size \(1024x1024, 1024x1536, 1536x1024\)/);
+    await expect(tool.execute("call-openai-only-aspect", { prompt: "wide", aspectRatio: "3:2" })).rejects.toThrow(
+      /openai generate does not support aspectRatio overrides/,
+    );
+    await expect(tool.execute("call-openai-only-aspect-2", { prompt: "wide", aspectRatio: "3:2" })).rejects.toThrow(
+      /openai supports size \(1024x1024, 1024x1536, 1536x1024\)/,
+    );
     expect(generateImage).not.toHaveBeenCalled();
   });
 
@@ -951,9 +934,7 @@ describe("createImageGenerateTool", () => {
     const keyError = new Error(
       'No API key found for provider "openai". You are authenticated with OpenAI Codex OAuth.',
     );
-    const generateImage = vi
-      .spyOn(imageGenerationRuntime, "generateImage")
-      .mockRejectedValue(keyError);
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockRejectedValue(keyError);
 
     const tool = createImageGenerateTool({
       config: {
@@ -1109,8 +1090,7 @@ describe("createImageGenerateTool", () => {
     expect(generateImage).toHaveBeenCalledTimes(2);
 
     for (const result of [bare, sized]) {
-      const selection = (result.details as { selection: { pinned: boolean; candidates: string[] } })
-        .selection;
+      const selection = (result.details as { selection: { pinned: boolean; candidates: string[] } }).selection;
       expect(selection.pinned).toBe(false);
       expect(selection.candidates[0]).toBe("openai/gpt-image-1");
     }
@@ -1144,12 +1124,12 @@ describe("createImageGenerateTool", () => {
     // The custom connection is keyed; only aspectRatio is unsupported. The
     // old defect class inverted: this must NEVER claim "no provider has a
     // key" / return the unconfigured result.
-    await expect(
-      tool.execute("call-custom-aspect", { prompt: "wide", aspectRatio: "3:2" }),
-    ).rejects.toThrow(/myhost generate does not support aspectRatio overrides/);
-    await expect(
-      tool.execute("call-custom-aspect-2", { prompt: "wide", aspectRatio: "3:2" }),
-    ).rejects.toThrow(/myhost supports size/);
+    await expect(tool.execute("call-custom-aspect", { prompt: "wide", aspectRatio: "3:2" })).rejects.toThrow(
+      /myhost generate does not support aspectRatio overrides/,
+    );
+    await expect(tool.execute("call-custom-aspect-2", { prompt: "wide", aspectRatio: "3:2" })).rejects.toThrow(
+      /myhost supports size/,
+    );
     expect(generateImage).not.toHaveBeenCalled();
   });
 

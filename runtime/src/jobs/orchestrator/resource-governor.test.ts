@@ -140,9 +140,7 @@ describe("governorCheck", () => {
     const decision = { allow: false, reason: "shed" };
     mocks.checkGovernor.mockReturnValue(decision);
 
-    await expect(governorCheck("orchestrator.resume" as never, { agentId: "a" } as never)).resolves.toBe(
-      decision,
-    );
+    await expect(governorCheck("orchestrator.resume" as never, { agentId: "a" } as never)).resolves.toBe(decision);
     expect(mocks.checkGovernor).toHaveBeenCalledWith("orchestrator.resume", { agentId: "a" });
   });
 

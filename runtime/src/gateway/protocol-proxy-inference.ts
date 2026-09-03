@@ -1,11 +1,4 @@
-import type {
-  Api,
-  AssistantMessageEventStream,
-  Context,
-  Model,
-  ProviderStreamOptions,
-} from "@earendil-works/pi-ai";
-import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
+import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import {
@@ -15,11 +8,8 @@ import {
   type ResolvedProviderAuth,
 } from "../agents/model-auth.js";
 import { getBuiltInApiProvider } from "../agents/pi-api-registry.js";
-import {
-  discoverAuthStorage,
-  discoverModels,
-  type DiscoveredModelRegistry,
-} from "../agents/pi-model-discovery.js";
+import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
+import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -31,11 +21,7 @@ export type ProtocolProxyModel = {
   id: string;
   model: Model<Api>;
   apiKey: string;
-  stream: (
-    model: Model<Api>,
-    context: Context,
-    options?: ProviderStreamOptions,
-  ) => AssistantMessageEventStream;
+  stream: (model: Model<Api>, context: Context, options?: ProviderStreamOptions) => AssistantMessageEventStream;
 };
 
 type RawRegistry = Pick<DiscoveredModelRegistry, "find" | "getAll">;
@@ -50,9 +36,7 @@ async function loadRawRegistry(): Promise<RawRegistry> {
 }
 
 function hasImmutableTransport(model: Model<Api>): boolean {
-  return (
-    model.provider !== TEST_HARNESS_PROVIDER_ID && getBuiltInApiProvider(model.api) !== undefined
-  );
+  return model.provider !== TEST_HARNESS_PROVIDER_ID && getBuiltInApiProvider(model.api) !== undefined;
 }
 
 async function resolveApiKeyBackedAuth(params: {
@@ -61,12 +45,7 @@ async function resolveApiKeyBackedAuth(params: {
   agentDir: string;
 }): Promise<ResolvedProviderAuth | undefined> {
   const knownMode = resolveModelAuthMode(params.model.provider, params.cfg);
-  if (
-    knownMode === "oauth" ||
-    knownMode === "token" ||
-    knownMode === "mixed" ||
-    knownMode === "aws-sdk"
-  ) {
+  if (knownMode === "oauth" || knownMode === "token" || knownMode === "mixed" || knownMode === "aws-sdk") {
     return undefined;
   }
   try {
@@ -78,9 +57,7 @@ async function resolveApiKeyBackedAuth(params: {
       apiKeyOnly: true,
     });
     const apiKey = auth.apiKey?.trim();
-    return auth.mode === "api-key" && apiKey && !isNonSecretApiKeyMarker(apiKey)
-      ? { ...auth, apiKey }
-      : undefined;
+    return auth.mode === "api-key" && apiKey && !isNonSecretApiKeyMarker(apiKey) ? { ...auth, apiKey } : undefined;
   } catch {
     return undefined;
   }

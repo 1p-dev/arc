@@ -60,10 +60,7 @@ export function resolveCatalogChannelEntry(raw: string, cfg: EasyConfig | null) 
   });
 }
 
-function findScopedChannelPlugin(
-  snapshot: ChannelPluginSnapshot,
-  channelId: ChannelId,
-): ChannelPlugin | undefined {
+function findScopedChannelPlugin(snapshot: ChannelPluginSnapshot, channelId: ChannelId): ChannelPlugin | undefined {
   return (
     snapshot.channels.find((entry) => entry.plugin.id === channelId)?.plugin ??
     snapshot.channelSetups.find((entry) => entry.plugin.id === channelId)?.plugin

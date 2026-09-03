@@ -28,9 +28,7 @@ function preserveExistingUnansweredBranch(sessionManager: SessionManagerInternal
   // Rewrite once when its first assistant arrives, then restore Pi's method.
   const persistWithoutDuplication = (entry: unknown) => {
     const hasAssistant = sessionManager.fileEntries.some(
-      (candidate) =>
-        candidate.type === "message" &&
-        (candidate as SessionMessageEntry).message?.role === "assistant",
+      (candidate) => candidate.type === "message" && (candidate as SessionMessageEntry).message?.role === "assistant",
     );
     if (!hasAssistant) {
       Reflect.apply(originalPersist, sessionManager, [entry]);

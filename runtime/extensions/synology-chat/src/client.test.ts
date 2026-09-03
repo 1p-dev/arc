@@ -15,8 +15,7 @@ vi.mock("node:http", () => {
 });
 
 // Import after mocks are set up
-const { sendMessage, sendFileUrl, fetchChatUsers, resolveLegacyWebhookNameToChatUserId } =
-  await import("./client.js");
+const { sendMessage, sendFileUrl, fetchChatUsers, resolveLegacyWebhookNameToChatUserId } = await import("./client.js");
 const https = await import("node:https");
 let fakeNowMs = 1_700_000_000_000;
 
@@ -95,31 +94,23 @@ describe("sendFileUrl", () => {
 
   it("returns true on success", async () => {
     mockSuccessResponse();
-    const result = await settleTimers(
-      sendFileUrl("https://nas.example.com/incoming", "https://example.com/file.png"),
-    );
+    const result = await settleTimers(sendFileUrl("https://nas.example.com/incoming", "https://example.com/file.png"));
     expect(result).toBe(true);
   });
 
   it("returns false on failure", async () => {
     mockFailureResponse(500);
-    const result = await settleTimers(
-      sendFileUrl("https://nas.example.com/incoming", "https://example.com/file.png"),
-    );
+    const result = await settleTimers(sendFileUrl("https://nas.example.com/incoming", "https://example.com/file.png"));
     expect(result).toBe(false);
   });
 });
 
 // Helper to mock the user_list API response for fetchChatUsers / resolveLegacyWebhookNameToChatUserId
-function mockUserListResponse(
-  users: Array<{ user_id: number; username: string; nickname: string }>,
-) {
+function mockUserListResponse(users: Array<{ user_id: number; username: string; nickname: string }>) {
   mockUserListResponseImpl(users, false);
 }
 
-function mockUserListResponseOnce(
-  users: Array<{ user_id: number; username: string; nickname: string }>,
-) {
+function mockUserListResponseOnce(users: Array<{ user_id: number; username: string; nickname: string }>) {
   mockUserListResponseImpl(users, true);
 }
 

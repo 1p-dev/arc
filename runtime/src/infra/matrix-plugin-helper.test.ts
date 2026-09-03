@@ -3,10 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTempHome } from "../../test/helpers/temp-home.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  isMatrixLegacyCryptoInspectorAvailable,
-  loadMatrixLegacyCryptoInspector,
-} from "./matrix-plugin-helper.js";
+import { isMatrixLegacyCryptoInspectorAvailable, loadMatrixLegacyCryptoInspector } from "./matrix-plugin-helper.js";
 
 function writeMatrixPluginFixture(rootDir: string, helperBody: string): void {
   fs.mkdirSync(rootDir, { recursive: true });

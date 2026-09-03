@@ -75,10 +75,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
 
   it("does not let a config row resurrect a disabled provider", () => {
     upsertProvider({ id: "kimi", type: "kimi", enabled: false, discovery: false }, "operator");
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     writeRoutingTable({ default: { models: [KIMI, ANTHROPIC] } });
 
     // A bare config row with no credential of any kind. `isConnectedConfigProvider`
@@ -100,10 +97,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
 
   it("does not let an auth profile resurrect a disabled provider", () => {
     upsertProvider({ id: "zai", type: "zai", enabled: false, discovery: false }, "operator");
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     writeRoutingTable({ default: { models: [ZAI, ANTHROPIC] } });
 
     // No config row for zai at all -- the auth profile is the only other signal.
@@ -123,10 +117,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
     // written against the canonical id must still bite an aliased profile,
     // or the switch is defeated by spelling.
     upsertProvider({ id: "kimi", type: "kimi", enabled: false, discovery: false }, "operator");
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     writeRoutingTable({ default: { models: [KIMI, ANTHROPIC] } });
 
     const cfg = {
@@ -141,10 +132,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
 
   it("leaves an ENABLED store provider connected through its config row", () => {
     upsertProvider({ id: "kimi", type: "kimi", enabled: true, discovery: false }, "operator");
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     writeRoutingTable({ default: { models: [KIMI, ANTHROPIC] } });
 
     const cfg = {
@@ -162,10 +150,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
     // explicit `enabled: false` would strand every provider that has never
     // been written to the store -- which on a config-only instance is all of
     // them. No row means no intent, not intent to disable.
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: false, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false }, "operator");
     writeRoutingTable({ default: { models: [ZAI, ANTHROPIC] } });
 
     const cfg = {

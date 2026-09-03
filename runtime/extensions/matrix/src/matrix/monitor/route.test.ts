@@ -32,9 +32,7 @@ function resolveDmRoute(cfg: EasyConfig) {
 describe("resolveMatrixInboundRoute", () => {
   beforeEach(() => {
     sessionBindingTesting.resetSessionBindingAdaptersForTests();
-    setActivePluginRegistry(
-      createTestRegistry([{ pluginId: "matrix", source: "test", plugin: matrixPlugin }]),
-    );
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "matrix", source: "test", plugin: matrixPlugin }]));
   });
 
   it("prefers sender-bound DM routing over DM room fallback bindings", () => {

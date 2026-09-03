@@ -1,14 +1,6 @@
-import {
-  buildUsageErrorSnapshot,
-  buildUsageHttpErrorSnapshot,
-  fetchJson,
-} from "./provider-usage.fetch.shared.js";
+import { buildUsageErrorSnapshot, buildUsageHttpErrorSnapshot, fetchJson } from "./provider-usage.fetch.shared.js";
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
-import type {
-  ProviderUsageBalance,
-  ProviderUsageSnapshot,
-  UsageWindow,
-} from "./provider-usage.types.js";
+import type { ProviderUsageBalance, ProviderUsageSnapshot, UsageWindow } from "./provider-usage.types.js";
 
 const KIMI_CODE_USAGE_URL = "https://api.kimi.com/coding/v1/usages";
 const FIXED_POINT_CENTS = 1_000_000;
@@ -22,10 +14,7 @@ export function resolveKimiCodeUsageEndpoint(configuredBaseUrl?: string): string
   try {
     const url = new URL(candidate);
     const path = url.pathname.replace(/\/+$/, "");
-    if (
-      url.origin.toLowerCase() === "https://api.kimi.com" &&
-      (path === "/coding" || path === "/coding/v1")
-    ) {
+    if (url.origin.toLowerCase() === "https://api.kimi.com" && (path === "/coding" || path === "/coding/v1")) {
       return KIMI_CODE_USAGE_URL;
     }
   } catch {
@@ -127,8 +116,7 @@ function extraUsageBalance(value: unknown): ProviderUsageBalance | undefined {
     return undefined;
   }
   const balanceCents = fixedPointToCents(value.balance.amountLeft) ?? 0;
-  const currency =
-    moneyCurrency(value.monthlyChargeLimit) ?? moneyCurrency(value.monthlyUsed) ?? "USD";
+  const currency = moneyCurrency(value.monthlyChargeLimit) ?? moneyCurrency(value.monthlyUsed) ?? "USD";
   return {
     label: "Extra Usage",
     amount: (balanceCents / 100).toFixed(2),
@@ -166,9 +154,8 @@ function parseKimiCodeUsage(value: unknown): {
 
   const deduped = windows.filter(
     (window, index, entries) =>
-      entries.findIndex(
-        (candidate) => candidate.label === window.label && candidate.resetAt === window.resetAt,
-      ) === index,
+      entries.findIndex((candidate) => candidate.label === window.label && candidate.resetAt === window.resetAt) ===
+      index,
   );
   const balance = extraUsageBalance(value.boosterWallet);
   return { windows: deduped, ...(balance ? { balance } : {}) };

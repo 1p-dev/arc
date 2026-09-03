@@ -8,16 +8,12 @@ import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 
 type WebProviderUnderTest = "brave" | "gemini" | "grok" | "kimi" | "perplexity" | "firecrawl";
 
-const { resolveBundledPluginWebSearchProvidersMock, resolvePluginWebSearchProvidersMock } =
-  vi.hoisted(() => ({
-    resolveBundledPluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
-    resolvePluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
-  }));
+const { resolveBundledPluginWebSearchProvidersMock, resolvePluginWebSearchProvidersMock } = vi.hoisted(() => ({
+  resolveBundledPluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
+  resolvePluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
+}));
 
-const mockedModuleIds = [
-  "../plugins/web-search-providers.js",
-  "../plugins/web-search-providers.runtime.js",
-] as const;
+const mockedModuleIds = ["../plugins/web-search-providers.js", "../plugins/web-search-providers.runtime.js"] as const;
 
 vi.mock("../plugins/web-search-providers.js", () => ({
   resolveBundledPluginWebSearchProviders: resolveBundledPluginWebSearchProvidersMock,
@@ -64,8 +60,7 @@ function createTestProvider(params: {
       providerConfig.apiKey = value;
     },
     getConfiguredCredentialValue: (config) =>
-      (config?.plugins?.entries?.[params.pluginId]?.config as { webSearch?: { apiKey?: unknown } })
-        ?.webSearch?.apiKey,
+      (config?.plugins?.entries?.[params.pluginId]?.config as { webSearch?: { apiKey?: unknown } })?.webSearch?.apiKey,
     setConfiguredCredentialValue: (configTarget, value) => {
       const plugins = (configTarget.plugins ??= {}) as { entries?: Record<string, unknown> };
       const entries = (plugins.entries ??= {});
@@ -291,9 +286,7 @@ describe("secrets runtime snapshot", () => {
     });
 
     expect(snapshot.config.models?.providers?.openai?.apiKey).toBe("sk-env-openai");
-    expect(snapshot.config.models?.providers?.openai?.headers?.Authorization).toBe(
-      "Bearer sk-env-header",
-    );
+    expect(snapshot.config.models?.providers?.openai?.headers?.Authorization).toBe("Bearer sk-env-header");
     expect(snapshot.config.skills?.entries?.["review-pr"]?.apiKey).toBe("sk-skill-ref");
     expect(snapshot.config.skills?.entries?.["review-pr"]?.env).toEqual({
       REVIEW_SERVICE_TOKEN: "review-service-ref",
@@ -335,9 +328,11 @@ describe("secrets runtime snapshot", () => {
       key: "sk-env-openai",
     });
     // After normalization, inline SecretRef string should be promoted to keyRef
-    expect(
-      (snapshot.authStores[0].store.profiles["openai:inline"] as Record<string, unknown>).keyRef,
-    ).toEqual({ source: "env", provider: "default", id: "OPENAI_API_KEY" });
+    expect((snapshot.authStores[0].store.profiles["openai:inline"] as Record<string, unknown>).keyRef).toEqual({
+      source: "env",
+      provider: "default",
+      id: "OPENAI_API_KEY",
+    });
   });
 
   it("resolves sandbox ssh secret refs for active ssh backends", async () => {
@@ -429,10 +424,7 @@ describe("secrets runtime snapshot", () => {
         }),
     });
 
-    const profile = snapshot.authStores[0]?.store.profiles["custom:inline-token"] as Record<
-      string,
-      unknown
-    >;
+    const profile = snapshot.authStores[0]?.store.profiles["custom:inline-token"] as Record<string, unknown>;
     // tokenRef should be set from the inline SecretRef
     expect(profile.tokenRef).toEqual({ source: "env", provider: "default", id: "MY_TOKEN" });
     // token should be resolved to the actual value after activation
@@ -456,10 +448,7 @@ describe("secrets runtime snapshot", () => {
         }),
     });
 
-    const profile = snapshot.authStores[0]?.store.profiles["custom:inline-key"] as Record<
-      string,
-      unknown
-    >;
+    const profile = snapshot.authStores[0]?.store.profiles["custom:inline-key"] as Record<string, unknown>;
     // keyRef should be set from the inline SecretRef
     expect(profile.keyRef).toEqual({ source: "env", provider: "default", id: "MY_KEY" });
     // key should be resolved to the actual value after activation
@@ -487,10 +476,7 @@ describe("secrets runtime snapshot", () => {
         }),
     });
 
-    const profile = snapshot.authStores[0]?.store.profiles["custom:explicit-keyref"] as Record<
-      string,
-      unknown
-    >;
+    const profile = snapshot.authStores[0]?.store.profiles["custom:explicit-keyref"] as Record<string, unknown>;
     expect(profile.keyRef).toEqual({ source: "env", provider: "default", id: "PRIMARY_KEY" });
     activateSecretsRuntimeSnapshot(snapshot);
     expect(profile.key).toBe("primary-key-value");
@@ -667,9 +653,7 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.webTools.search.selectedProviderKeySource).toBe("missing");
     expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toBeUndefined();
     expect(snapshot.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" })]),
     );
   });
 
@@ -876,11 +860,9 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "DISABLED_TELEGRAM_BASE_TOKEN",
     });
-    expect(
-      snapshot.warnings.filter(
-        (warning) => warning.code === "SECRETS_REF_IGNORED_INACTIVE_SURFACE",
-      ),
-    ).toHaveLength(10);
+    expect(snapshot.warnings.filter((warning) => warning.code === "SECRETS_REF_IGNORED_INACTIVE_SURFACE")).toHaveLength(
+      10,
+    );
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining([
         "agents.defaults.memorySearch.remote.apiKey",
@@ -1247,9 +1229,7 @@ describe("secrets runtime snapshot", () => {
     });
 
     expect(snapshot.config.gateway?.remote?.password).toBe("resolved-remote-password");
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "gateway.remote.password",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("gateway.remote.password");
   });
 
   it("treats top-level Zalo botToken refs as active even when tokenFile is configured", async () => {
@@ -1270,9 +1250,7 @@ describe("secrets runtime snapshot", () => {
     });
 
     expect(snapshot.config.channels?.zalo?.botToken).toBe("resolved-zalo-token");
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "channels.zalo.botToken",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("channels.zalo.botToken");
   });
 
   it("treats account-level Zalo botToken refs as active even when tokenFile is configured", async () => {
@@ -1296,12 +1274,8 @@ describe("secrets runtime snapshot", () => {
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.channels?.zalo?.accounts?.work?.botToken).toBe(
-      "resolved-zalo-work-token",
-    );
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "channels.zalo.accounts.work.botToken",
-    );
+    expect(snapshot.config.channels?.zalo?.accounts?.work?.botToken).toBe("resolved-zalo-work-token");
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("channels.zalo.accounts.work.botToken");
   });
 
   it("treats top-level Zalo botToken refs as active for non-default accounts without overrides", async () => {
@@ -1326,9 +1300,7 @@ describe("secrets runtime snapshot", () => {
     });
 
     expect(snapshot.config.channels?.zalo?.botToken).toBe("resolved-zalo-top-level-token");
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "channels.zalo.botToken",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("channels.zalo.botToken");
   });
 
   it("treats channels.zalo.accounts.default.botToken refs as active", async () => {
@@ -1352,12 +1324,8 @@ describe("secrets runtime snapshot", () => {
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.channels?.zalo?.accounts?.default?.botToken).toBe(
-      "resolved-zalo-default-token",
-    );
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "channels.zalo.accounts.default.botToken",
-    );
+    expect(snapshot.config.channels?.zalo?.accounts?.default?.botToken).toBe("resolved-zalo-default-token");
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("channels.zalo.accounts.default.botToken");
   });
 
   it("treats top-level Nextcloud Talk botSecret and apiPassword refs as active when file paths are configured", async () => {
@@ -1381,18 +1349,10 @@ describe("secrets runtime snapshot", () => {
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.channels?.["nextcloud-talk"]?.botSecret).toBe(
-      "resolved-nextcloud-bot-secret",
-    );
-    expect(snapshot.config.channels?.["nextcloud-talk"]?.apiPassword).toBe(
-      "resolved-nextcloud-api-password",
-    );
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "channels.nextcloud-talk.botSecret",
-    );
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "channels.nextcloud-talk.apiPassword",
-    );
+    expect(snapshot.config.channels?.["nextcloud-talk"]?.botSecret).toBe("resolved-nextcloud-bot-secret");
+    expect(snapshot.config.channels?.["nextcloud-talk"]?.apiPassword).toBe("resolved-nextcloud-api-password");
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("channels.nextcloud-talk.botSecret");
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("channels.nextcloud-talk.apiPassword");
   });
 
   it("treats account-level Nextcloud Talk botSecret and apiPassword refs as active when file paths are configured", async () => {
@@ -1461,9 +1421,7 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.config.gateway?.remote?.token).toBe("tailscale-remote-token");
     expect(snapshot.config.gateway?.remote?.password).toBe("tailscale-remote-password");
     expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("gateway.remote.token");
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "gateway.remote.password",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("gateway.remote.password");
   });
 
   it("treats defaults memorySearch ref as inactive when all enabled agents disable memorySearch", async () => {
@@ -1501,9 +1459,7 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "DEFAULT_MEMORY_REMOTE_API_KEY",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "agents.defaults.memorySearch.remote.apiKey",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("agents.defaults.memorySearch.remote.apiKey");
   });
 
   it("degrades (does not throw) when enabled channel surfaces contain unresolved refs", async () => {
@@ -1603,17 +1559,13 @@ describe("secrets runtime snapshot", () => {
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.channels?.telegram?.accounts?.work?.botToken).toBe(
-      "telegram-work-token",
-    );
+    expect(snapshot.config.channels?.telegram?.accounts?.work?.botToken).toBe("telegram-work-token");
     expect(snapshot.config.channels?.telegram?.botToken).toEqual({
       source: "env",
       provider: "default",
       id: "UNUSED_TELEGRAM_BASE_TOKEN",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.telegram.botToken",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.telegram.botToken");
   });
 
   it("treats Telegram account overrides as enabled (and degrades) when account.enabled is omitted", async () => {
@@ -1676,9 +1628,7 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "MISSING_TELEGRAM_WEBHOOK_SECRET",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.telegram.webhookSecret",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.telegram.webhookSecret");
   });
 
   it("treats Telegram top-level botToken refs as inactive when tokenFile is configured", async () => {
@@ -1705,9 +1655,7 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "MISSING_TELEGRAM_BOT_TOKEN",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.telegram.botToken",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.telegram.botToken");
   });
 
   it("treats Telegram account botToken refs as inactive when account tokenFile is configured", async () => {
@@ -1739,9 +1687,7 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "MISSING_TELEGRAM_WORK_BOT_TOKEN",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.telegram.accounts.work.botToken",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.telegram.accounts.work.botToken");
   });
 
   it("treats top-level Telegram botToken refs as active when account botToken is blank", async () => {
@@ -1772,9 +1718,7 @@ describe("secrets runtime snapshot", () => {
 
     expect(snapshot.config.channels?.telegram?.botToken).toBe("telegram-base-token");
     expect(snapshot.config.channels?.telegram?.accounts?.work?.botToken).toBe("");
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "channels.telegram.botToken",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("channels.telegram.botToken");
   });
 
   it("treats IRC account nickserv password refs as inactive when nickserv is disabled", async () => {
@@ -1808,9 +1752,7 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "MISSING_IRC_WORK_NICKSERV_PASSWORD",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.irc.accounts.work.nickserv.password",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.irc.accounts.work.nickserv.password");
   });
 
   it("treats top-level IRC nickserv password refs as inactive when nickserv is disabled", async () => {
@@ -1839,9 +1781,7 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "MISSING_IRC_TOPLEVEL_NICKSERV_PASSWORD",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.irc.nickserv.password",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.irc.nickserv.password");
   });
 
   it("treats Slack signingSecret refs as inactive when mode is socket", async () => {
@@ -1874,9 +1814,7 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "MISSING_SLACK_SIGNING_SECRET",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.slack.signingSecret",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.slack.signingSecret");
   });
 
   it("treats Slack appToken refs as inactive when mode is http", async () => {
@@ -1959,12 +1897,8 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "MISSING_GOOGLECHAT_BASE_SERVICE_ACCOUNT",
     });
-    expect(snapshot.config.channels?.googlechat?.accounts?.work?.serviceAccount).toBe(
-      "work-service-account-json",
-    );
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.googlechat.serviceAccount",
-    );
+    expect(snapshot.config.channels?.googlechat?.accounts?.work?.serviceAccount).toBe("work-service-account-json");
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.googlechat.serviceAccount");
   });
 
   it("degrades when non-default Discord account inherits an unresolved top-level token ref", async () => {
@@ -2056,9 +1990,7 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "MISSING_DISCORD_PLURALKIT_TOKEN",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.discord.pluralkit.token",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.discord.pluralkit.token");
   });
 
   it("treats Discord voice TTS refs as inactive when voice is disabled", async () => {
@@ -2190,23 +2122,19 @@ describe("secrets runtime snapshot", () => {
 
     expect(snapshot.config.channels?.discord?.voice?.tts?.openai?.apiKey).toBe("base-tts-openai");
     expect(snapshot.config.channels?.discord?.pluralkit?.token).toBe("base-pk-token");
-    expect(
-      snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey,
-    ).toBe("enabled-override-tts-openai");
-    expect(
-      snapshot.config.channels?.discord?.accounts?.disabledOverride?.voice?.tts?.openai?.apiKey,
-    ).toEqual({
+    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey).toBe(
+      "enabled-override-tts-openai",
+    );
+    expect(snapshot.config.channels?.discord?.accounts?.disabledOverride?.voice?.tts?.openai?.apiKey).toEqual({
       source: "env",
       provider: "default",
       id: "DISCORD_DISABLED_OVERRIDE_TTS_OPENAI",
     });
-    expect(snapshot.config.channels?.discord?.accounts?.disabledOverride?.pluralkit?.token).toEqual(
-      {
-        source: "env",
-        provider: "default",
-        id: "DISCORD_DISABLED_OVERRIDE_PK_TOKEN",
-      },
-    );
+    expect(snapshot.config.channels?.discord?.accounts?.disabledOverride?.pluralkit?.token).toEqual({
+      source: "env",
+      provider: "default",
+      id: "DISCORD_DISABLED_OVERRIDE_PK_TOKEN",
+    });
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining([
         "channels.discord.accounts.disabledOverride.voice.tts.openai.apiKey",
@@ -2260,17 +2188,15 @@ describe("secrets runtime snapshot", () => {
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(
-      snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey,
-    ).toBe("enabled-only-tts-openai");
+    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey).toBe(
+      "enabled-only-tts-openai",
+    );
     expect(snapshot.config.channels?.discord?.voice?.tts?.openai?.apiKey).toEqual({
       source: "env",
       provider: "default",
       id: "DISCORD_UNUSED_BASE_TTS_OPENAI",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain(
-      "channels.discord.voice.tts.openai.apiKey",
-    );
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.discord.voice.tts.openai.apiKey");
   });
 
   it("degrades when an enabled Discord account override has an unresolved nested ref", async () => {
@@ -2319,9 +2245,7 @@ describe("secrets runtime snapshot", () => {
         path: "channels.discord.accounts.enabledOverride.voice.tts.openai.apiKey",
       }),
     );
-    expect(
-      snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey,
-    ).toBeUndefined();
+    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey).toBeUndefined();
   });
 
   it("does not write inherited auth stores during runtime secret activation", async () => {

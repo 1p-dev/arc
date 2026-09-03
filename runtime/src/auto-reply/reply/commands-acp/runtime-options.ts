@@ -140,9 +140,7 @@ export async function handleAcpStatusAction(
         `lastActivityAt: ${new Date(status.lastActivityAt).toISOString()}`,
         ...(status.lastError ? [`lastError: ${status.lastError}`] : []),
         ...(status.runtimeStatus?.summary ? [`runtime: ${status.runtimeStatus.summary}`] : []),
-        ...(status.runtimeStatus?.details
-          ? [`runtimeDetails: ${JSON.stringify(status.runtimeStatus.details)}`]
-          : []),
+        ...(status.runtimeStatus?.details ? [`runtimeDetails: ${JSON.stringify(status.runtimeStatus.details)}`] : []),
       ];
       return stopWithText(lines.join("\n"));
     },

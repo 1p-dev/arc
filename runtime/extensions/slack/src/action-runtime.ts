@@ -30,13 +30,7 @@ import {
 import { recordSlackThreadParticipation } from "./sent-thread-cache.js";
 import { parseSlackTarget, resolveSlackChannelId } from "./targets.js";
 
-const messagingActions = new Set([
-  "sendMessage",
-  "editMessage",
-  "deleteMessage",
-  "readMessages",
-  "downloadFile",
-]);
+const messagingActions = new Set(["sendMessage", "editMessage", "deleteMessage", "readMessages", "downloadFile"]);
 
 const reactionsActions = new Set(["react", "reactions"]);
 const pinActions = new Set(["pinMessage", "unpinMessage", "listPins"]);
@@ -222,11 +216,7 @@ export async function handleSlackAction(
         if (mediaUrl && blocks) {
           throw new Error("Slack sendMessage does not support blocks with mediaUrl.");
         }
-        const threadTs = resolveThreadTsFromContext(
-          readStringParam(params, "threadTs"),
-          to,
-          context,
-        );
+        const threadTs = resolveThreadTsFromContext(readStringParam(params, "threadTs"), to, context);
         const result = await slackActionRuntime.sendSlackMessage(to, content ?? "", {
           ...writeOpts,
           mediaUrl: mediaUrl ?? undefined,
@@ -236,11 +226,7 @@ export async function handleSlackAction(
         });
 
         if (threadTs && result.channelId && account.accountId) {
-          slackActionRuntime.recordSlackThreadParticipation(
-            account.accountId,
-            result.channelId,
-            threadTs,
-          );
+          slackActionRuntime.recordSlackThreadParticipation(account.accountId, result.channelId, threadTs);
         }
 
         // Keep "first" mode consistent even when the agent explicitly provided
@@ -294,8 +280,7 @@ export async function handleSlackAction(
       case "readMessages": {
         const channelId = resolveChannelId();
         const limitRaw = params.limit;
-        const limit =
-          typeof limitRaw === "number" && Number.isFinite(limitRaw) ? limitRaw : undefined;
+        const limit = typeof limitRaw === "number" && Number.isFinite(limitRaw) ? limitRaw : undefined;
         const before = readStringParam(params, "before");
         const after = readStringParam(params, "after");
         const threadId = readStringParam(params, "threadId");
@@ -307,10 +292,7 @@ export async function handleSlackAction(
           threadId: threadId ?? undefined,
         });
         const messages = result.messages.map((message) =>
-          withNormalizedTimestamp(
-            message as Record<string, unknown>,
-            (message as { ts?: unknown }).ts,
-          ),
+          withNormalizedTimestamp(message as Record<string, unknown>, (message as { ts?: unknown }).ts),
         );
         return jsonResult({ ok: true, messages, hasMore: result.hasMore });
       }
@@ -319,9 +301,7 @@ export async function handleSlackAction(
         const channelTarget = readStringParam(params, "channelId") ?? readStringParam(params, "to");
         const channelId = channelTarget ? resolveSlackChannelId(channelTarget) : undefined;
         const threadId = readStringParam(params, "threadId") ?? readStringParam(params, "replyTo");
-        const maxBytes = account.config?.mediaMaxMb
-          ? account.config.mediaMaxMb * 1024 * 1024
-          : 20 * 1024 * 1024;
+        const maxBytes = account.config?.mediaMaxMb ? account.config.mediaMaxMb * 1024 * 1024 : 20 * 1024 * 1024;
         const downloaded = await slackActionRuntime.downloadSlackFile(fileId, {
           ...readOpts,
           maxBytes,
@@ -378,10 +358,7 @@ export async function handleSlackAction(
       : await slackActionRuntime.listSlackPins(channelId);
     const normalizedPins = pins.map((pin) => {
       const message = pin.message
-        ? withNormalizedTimestamp(
-            pin.message as Record<string, unknown>,
-            (pin.message as { ts?: unknown }).ts,
-          )
+        ? withNormalizedTimestamp(pin.message as Record<string, unknown>, (pin.message as { ts?: unknown }).ts)
         : pin.message;
       return message ? { ...pin, message } : pin;
     });

@@ -216,8 +216,7 @@ export function auditVaultKeyRingPermissions(facts: VaultKeyRingPermissionFacts)
 }
 
 function parseMountedKeyRing(filePath: string): MountedKeyRing {
-  const flags =
-    fs.constants.O_RDONLY | (process.platform === "win32" ? 0 : fs.constants.O_NOFOLLOW);
+  const flags = fs.constants.O_RDONLY | (process.platform === "win32" ? 0 : fs.constants.O_NOFOLLOW);
   const descriptor = fs.openSync(filePath, flags);
   let content: string;
   try {
@@ -317,11 +316,7 @@ export function loadVaultKeyProviderFromEnvironment(
   const vaultEnv = env as NodeJS.ProcessEnv;
   const explicitFilePath = readEasyEnv(vaultEnv, EASY_VAULT_KEY_FILE_ENV);
   const encodedKey = readEasyEnv(vaultEnv, EASY_VAULT_KEY_ENV);
-  if (
-    !explicitFilePath &&
-    encodedKey &&
-    readEasyEnv(vaultEnv, EASY_VAULT_ALLOW_ENV_KEY_ENV) === "1"
-  ) {
+  if (!explicitFilePath && encodedKey && readEasyEnv(vaultEnv, EASY_VAULT_ALLOW_ENV_KEY_ENV) === "1") {
     const keyId = readEasyEnv(vaultEnv, EASY_VAULT_KEY_ID_ENV) || "environment-v1";
     return new StaticVaultKeyProvider({
       activeKeyId: keyId,
@@ -344,10 +339,7 @@ export function loadVaultKeyProviderFromEnvironment(
   return new StaticVaultKeyProvider({
     activeKeyId: keyRing.activeKeyId,
     keys: Object.fromEntries(
-      Object.entries(keyRing.keys).map(([keyId, value]) => [
-        keyId,
-        decodeBase64UrlKey(value, `Vault key ${keyId}`),
-      ]),
+      Object.entries(keyRing.keys).map(([keyId, value]) => [keyId, decodeBase64UrlKey(value, `Vault key ${keyId}`)]),
     ),
     protection: "mounted-file",
     name: "mounted-key-ring",

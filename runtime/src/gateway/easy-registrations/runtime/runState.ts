@@ -23,9 +23,9 @@ import { getOrchestrationDb as getDb, sqlParams } from "../../../easy-db/orchest
 export type StateGetResult = { exists: boolean; value: unknown };
 
 export function getState(runId: string, key: string): StateGetResult {
-  const row = getDb()
-    .prepare("SELECT value FROM flow_run_state WHERE runId = ? AND key = ?")
-    .get(runId, key) as { value?: string } | undefined;
+  const row = getDb().prepare("SELECT value FROM flow_run_state WHERE runId = ? AND key = ?").get(runId, key) as
+    | { value?: string }
+    | undefined;
   if (!row) return { exists: false, value: null };
   try {
     return { exists: true, value: JSON.parse(String(row.value)) };
@@ -55,8 +55,8 @@ export function deleteState(runId: string, key: string): boolean {
 
 /** Inspection helper for diagnostics. Not exposed to artifacts. */
 export function listStateKeys(runId: string): string[] {
-  const rows = getDb()
-    .prepare("SELECT key FROM flow_run_state WHERE runId = ? ORDER BY key")
-    .all(runId) as Array<{ key: string }>;
+  const rows = getDb().prepare("SELECT key FROM flow_run_state WHERE runId = ? ORDER BY key").all(runId) as Array<{
+    key: string;
+  }>;
   return rows.map((r) => r.key);
 }

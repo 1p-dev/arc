@@ -20,10 +20,7 @@ describe("buildLineMessageContext", () => {
     config: {},
   };
 
-  const createMessageEvent = (
-    source: MessageEvent["source"],
-    overrides?: Partial<MessageEvent>,
-  ): MessageEvent =>
+  const createMessageEvent = (source: MessageEvent["source"], overrides?: Partial<MessageEvent>): MessageEvent =>
     ({
       type: "message",
       message: { id: "1", type: "text", text: "hello" },
@@ -36,10 +33,7 @@ describe("buildLineMessageContext", () => {
       ...overrides,
     }) as MessageEvent;
 
-  const createPostbackEvent = (
-    source: PostbackEvent["source"],
-    overrides?: Partial<PostbackEvent>,
-  ): PostbackEvent =>
+  const createPostbackEvent = (source: PostbackEvent["source"], overrides?: Partial<PostbackEvent>): PostbackEvent =>
     ({
       type: "postback",
       postback: { data: "action=select" },
@@ -276,9 +270,7 @@ describe("buildLineMessageContext", () => {
     const first = await buildMissing("missing-1");
     const second = await buildMissing("missing-1");
     const third = await buildMissing("missing-2");
-    expect(first?.route.sessionKey).toMatch(
-      /^agent:main:line:default:direct:unidentified-[0-9a-f-]{36}$/,
-    );
+    expect(first?.route.sessionKey).toMatch(/^agent:main:line:default:direct:unidentified-[0-9a-f-]{36}$/);
     expect(second?.route.sessionKey).not.toBe(first?.route.sessionKey);
     expect(third?.route.sessionKey).not.toBe(first?.route.sessionKey);
     expect(first?.route.sessionKey).not.toContain(":unknown");

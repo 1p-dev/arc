@@ -221,9 +221,7 @@ describe("EmailChannelRuntime — end-to-end", () => {
         stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-outbound-key-")),
       });
       await rt.start();
-      expect(rt.sessionKeyForOutbound("support", "Alice+case@Example.com")).toBe(
-        "central-email-key",
-      );
+      expect(rt.sessionKeyForOutbound("support", "Alice+case@Example.com")).toBe("central-email-key");
       expect(buildAgentSessionKey).toHaveBeenCalledWith({
         agentId: "main",
         channel: "email",

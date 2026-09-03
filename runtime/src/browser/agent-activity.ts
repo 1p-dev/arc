@@ -80,11 +80,7 @@ export function markBrowserAgentConnectionDetached(cdpUrl: string): void {
   cleanupProfile(profile);
 }
 
-export async function withBrowserAgentCall<T>(
-  profile: string,
-  cdpUrl: string,
-  run: () => Promise<T>,
-): Promise<T> {
+export async function withBrowserAgentCall<T>(profile: string, cdpUrl: string, run: () => Promise<T>): Promise<T> {
   const context = agentBrowserCallContext.getStore();
   if (!context) {
     return await run();

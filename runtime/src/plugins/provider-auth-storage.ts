@@ -13,18 +13,9 @@ import { KILOCODE_DEFAULT_MODEL_REF } from "./provider-model-kilocode.js";
 const resolveAuthAgentDir = (agentDir?: string) => agentDir ?? resolveEasyCodingAgentDir();
 
 export { KILOCODE_DEFAULT_MODEL_REF };
-export {
-  buildApiKeyCredential,
-  type ApiKeyStorageOptions,
-  writeOAuthCredentials,
-  type WriteOAuthCredentialsOptions,
-};
+export { buildApiKeyCredential, type ApiKeyStorageOptions, writeOAuthCredentials, type WriteOAuthCredentialsOptions };
 
-export async function setAnthropicApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setAnthropicApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "anthropic:default",
     credential: buildApiKeyCredential("anthropic", key, undefined, options),
@@ -32,11 +23,7 @@ export async function setAnthropicApiKey(
   });
 }
 
-export async function setOpenaiApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setOpenaiApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "openai:default",
     credential: buildApiKeyCredential("openai", key, undefined, options),
@@ -44,11 +31,7 @@ export async function setOpenaiApiKey(
   });
 }
 
-export async function setGeminiApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setGeminiApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "google:default",
     credential: buildApiKeyCredential("google", key, undefined, options),
@@ -70,11 +53,7 @@ export async function setMinimaxApiKey(
   });
 }
 
-export async function setMoonshotApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setMoonshotApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "moonshot:default",
     credential: buildApiKeyCredential("moonshot", key, undefined, options),
@@ -82,11 +61,7 @@ export async function setMoonshotApiKey(
   });
 }
 
-export async function setKimiCodingApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setKimiCodingApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "kimi:default",
     credential: buildApiKeyCredential("kimi", key, undefined, options),
@@ -94,11 +69,7 @@ export async function setKimiCodingApiKey(
   });
 }
 
-export async function setVolcengineApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setVolcengineApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "volcengine:default",
     credential: buildApiKeyCredential("volcengine", key, undefined, options),
@@ -106,11 +77,7 @@ export async function setVolcengineApiKey(
   });
 }
 
-export async function setByteplusApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setByteplusApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "byteplus:default",
     credential: buildApiKeyCredential("byteplus", key, undefined, options),
@@ -118,11 +85,7 @@ export async function setByteplusApiKey(
   });
 }
 
-export async function setSyntheticApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setSyntheticApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "synthetic:default",
     credential: buildApiKeyCredential("synthetic", key, undefined, options),
@@ -130,11 +93,7 @@ export async function setSyntheticApiKey(
   });
 }
 
-export async function setVeniceApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setVeniceApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "venice:default",
     credential: buildApiKeyCredential("venice", key, undefined, options),
@@ -150,11 +109,7 @@ export const TOGETHER_DEFAULT_MODEL_REF = "together/moonshotai/Kimi-K2.5";
 export const LITELLM_DEFAULT_MODEL_REF = "litellm/claude-opus-4-6";
 export const VERCEL_AI_GATEWAY_DEFAULT_MODEL_REF = "vercel-ai-gateway/anthropic/claude-opus-4.6";
 
-export async function setZaiApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setZaiApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "zai:default",
     credential: buildApiKeyCredential("zai", key, undefined, options),
@@ -162,11 +117,7 @@ export async function setZaiApiKey(
   });
 }
 
-export async function setXiaomiApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setXiaomiApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "xiaomi:default",
     credential: buildApiKeyCredential("xiaomi", key, undefined, options),
@@ -174,11 +125,7 @@ export async function setXiaomiApiKey(
   });
 }
 
-export async function setOpenrouterApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setOpenrouterApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   const safeKey = typeof key === "string" && key === "undefined" ? "" : key;
   await upsertAuthProfileVaultBacked({
     profileId: "openrouter:default",
@@ -211,11 +158,7 @@ export async function setCloudflareAiGatewayConfig(
   });
 }
 
-export async function setLitellmApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setLitellmApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "litellm:default",
     credential: buildApiKeyCredential("litellm", key, undefined, options),
@@ -223,11 +166,7 @@ export async function setLitellmApiKey(
   });
 }
 
-export async function setVercelAiGatewayApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setVercelAiGatewayApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "vercel-ai-gateway:default",
     credential: buildApiKeyCredential("vercel-ai-gateway", key, undefined, options),
@@ -235,27 +174,15 @@ export async function setVercelAiGatewayApiKey(
   });
 }
 
-export async function setOpencodeZenApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setOpencodeZenApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await setSharedOpencodeApiKey(key, agentDir, options);
 }
 
-export async function setOpencodeGoApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setOpencodeGoApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await setSharedOpencodeApiKey(key, agentDir, options);
 }
 
-async function setSharedOpencodeApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+async function setSharedOpencodeApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   for (const provider of ["opencode", "opencode-go"] as const) {
     await upsertAuthProfileVaultBacked({
       profileId: `${provider}:default`,
@@ -265,11 +192,7 @@ async function setSharedOpencodeApiKey(
   }
 }
 
-export async function setTogetherApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setTogetherApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "together:default",
     credential: buildApiKeyCredential("together", key, undefined, options),
@@ -277,11 +200,7 @@ export async function setTogetherApiKey(
   });
 }
 
-export async function setHuggingfaceApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setHuggingfaceApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "huggingface:default",
     credential: buildApiKeyCredential("huggingface", key, undefined, options),
@@ -289,11 +208,7 @@ export async function setHuggingfaceApiKey(
   });
 }
 
-export async function setQianfanApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setQianfanApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "qianfan:default",
     credential: buildApiKeyCredential("qianfan", key, undefined, options),
@@ -301,11 +216,7 @@ export async function setQianfanApiKey(
   });
 }
 
-export async function setModelStudioApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setModelStudioApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "modelstudio:default",
     credential: buildApiKeyCredential("modelstudio", key, undefined, options),
@@ -313,11 +224,7 @@ export async function setModelStudioApiKey(
   });
 }
 
-export async function setXaiApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setXaiApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "xai:default",
     credential: buildApiKeyCredential("xai", key, undefined, options),
@@ -325,11 +232,7 @@ export async function setXaiApiKey(
   });
 }
 
-export async function setMistralApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setMistralApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "mistral:default",
     credential: buildApiKeyCredential("mistral", key, undefined, options),
@@ -337,11 +240,7 @@ export async function setMistralApiKey(
   });
 }
 
-export async function setKilocodeApiKey(
-  key: SecretInput,
-  agentDir?: string,
-  options?: ApiKeyStorageOptions,
-) {
+export async function setKilocodeApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "kilocode:default",
     credential: buildApiKeyCredential("kilocode", key, undefined, options),

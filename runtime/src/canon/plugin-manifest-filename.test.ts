@@ -28,10 +28,7 @@ function writeManifest(dir: string, filename: string): string {
 }
 
 function readRepoFile(relativeFromRepoRoot: string): string {
-  return fs.readFileSync(
-    fileURLToPath(new URL(`../../../${relativeFromRepoRoot}`, import.meta.url)),
-    "utf8",
-  );
+  return fs.readFileSync(fileURLToPath(new URL(`../../../${relativeFromRepoRoot}`, import.meta.url)), "utf8");
 }
 
 afterEach(() => {
@@ -47,10 +44,7 @@ describe("canon plugin-manifest-filename: the pair", () => {
   it("is exactly two names, Easy first", () => {
     expect(EASY_PLUGIN_MANIFEST_FILENAME).toBe("easy.plugin.json");
     expect(INHERITED_PLUGIN_MANIFEST_FILENAME).toBe("openclaw.plugin.json");
-    expect(PLUGIN_MANIFEST_FILENAMES).toEqual([
-      EASY_PLUGIN_MANIFEST_FILENAME,
-      INHERITED_PLUGIN_MANIFEST_FILENAME,
-    ]);
+    expect(PLUGIN_MANIFEST_FILENAMES).toEqual([EASY_PLUGIN_MANIFEST_FILENAME, INHERITED_PLUGIN_MANIFEST_FILENAME]);
   });
 
   it("recognises both spellings and nothing else", () => {
@@ -108,9 +102,7 @@ describe("canon plugin-manifest-filename: resolution", () => {
 describe("canon plugin-manifest-filename: source pins on the copies", () => {
   it("the build-script copy carries both spellings, Easy first", () => {
     const source = readRepoFile("runtime/scripts/lib/plugin-manifest-filenames.mjs");
-    expect(source).toContain(
-      `export const EASY_PLUGIN_MANIFEST_FILENAME = "${EASY_PLUGIN_MANIFEST_FILENAME}";`,
-    );
+    expect(source).toContain(`export const EASY_PLUGIN_MANIFEST_FILENAME = "${EASY_PLUGIN_MANIFEST_FILENAME}";`);
     expect(source).toContain(
       `export const INHERITED_PLUGIN_MANIFEST_FILENAME = "${INHERITED_PLUGIN_MANIFEST_FILENAME}";`,
     );

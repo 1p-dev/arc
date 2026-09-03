@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  collectWebSearchProviderBoundaryInventory,
-  main,
-} from "../scripts/check-web-search-provider-boundaries.mjs";
+import { collectWebSearchProviderBoundaryInventory, main } from "../scripts/check-web-search-provider-boundaries.mjs";
 
 const inventoryPromise = collectWebSearchProviderBoundaryInventory();
 const jsonOutputPromise = getJsonOutput();

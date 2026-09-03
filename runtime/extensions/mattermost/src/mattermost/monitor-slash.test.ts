@@ -152,15 +152,11 @@ describe("mattermost monitor slash", () => {
     });
 
     expect(runtime.error).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "slash commands callbackUrl resolved to http://127.0.0.1:18789/slash",
-      ),
+      expect.stringContaining("slash commands callbackUrl resolved to http://127.0.0.1:18789/slash"),
     );
     expect(runtime.error).toHaveBeenCalledWith(
       "mattermost: failed to register slash commands for team team-2: Error: boom",
     );
-    expect(runtime.error).toHaveBeenCalledWith(
-      "mattermost: slash command registration completed with 1 team error(s)",
-    );
+    expect(runtime.error).toHaveBeenCalledWith("mattermost: slash command registration completed with 1 team error(s)");
   });
 });

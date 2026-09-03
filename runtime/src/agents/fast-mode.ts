@@ -8,12 +8,8 @@ export type FastModeState = {
   source: "session" | "agent" | "config" | "default";
 };
 
-export function resolveFastModeParam(
-  extraParams: Record<string, unknown> | undefined,
-): boolean | undefined {
-  return normalizeFastMode(
-    (extraParams?.fastMode ?? extraParams?.fast_mode) as string | boolean | null | undefined,
-  );
+export function resolveFastModeParam(extraParams: Record<string, unknown> | undefined): boolean | undefined {
+  return normalizeFastMode((extraParams?.fastMode ?? extraParams?.fast_mode) as string | boolean | null | undefined);
 }
 
 function resolveConfiguredFastModeRaw(params: {
@@ -31,11 +27,7 @@ export function resolveConfiguredFastMode(params: {
   provider: string;
   model: string;
 }): boolean {
-  return (
-    normalizeFastMode(
-      resolveConfiguredFastModeRaw(params) as string | boolean | null | undefined,
-    ) ?? false
-  );
+  return normalizeFastMode(resolveConfiguredFastModeRaw(params) as string | boolean | null | undefined) ?? false;
 }
 
 export function resolveFastModeState(params: {
@@ -51,9 +43,7 @@ export function resolveFastModeState(params: {
   }
 
   const agentDefault =
-    params.agentId && params.cfg
-      ? resolveAgentConfig(params.cfg, params.agentId)?.fastModeDefault
-      : undefined;
+    params.agentId && params.cfg ? resolveAgentConfig(params.cfg, params.agentId)?.fastModeDefault : undefined;
   if (typeof agentDefault === "boolean") {
     return { enabled: agentDefault, source: "agent" };
   }

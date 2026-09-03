@@ -25,10 +25,7 @@ import { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import type { EasyPluginApi, EasyPluginConfigSchema } from "../plugins/types.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
-import {
-  readStoreAllowFromForDmPolicy,
-  resolveDmGroupAccessWithLists,
-} from "../security/dm-policy-shared.js";
+import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "../security/dm-policy-shared.js";
 import { resolveAllowlistMatchSimple } from "./allow-from.js";
 import { createScopedDmSecurityResolver } from "./channel-config-helpers.js";
 import { createTextPairingAdapter } from "./channel-pairing.js";
@@ -80,15 +77,8 @@ export type {
 export type { EasyConfig } from "../config/config.js";
 export { isSecretRef } from "../config/types.secrets.js";
 export type { GatewayRequestHandlerOptions } from "../gateway/server-methods/types.js";
-export type {
-  ChannelOutboundSessionRoute,
-  ChannelMessagingAdapter,
-} from "../channels/plugins/types.core.js";
-export type {
-  ProviderUsageSnapshot,
-  UsageProviderId,
-  UsageWindow,
-} from "../infra/provider-usage.types.js";
+export type { ChannelOutboundSessionRoute, ChannelMessagingAdapter } from "../channels/plugins/types.core.js";
+export type { ProviderUsageSnapshot, UsageProviderId, UsageWindow } from "../infra/provider-usage.types.js";
 export type { ChannelMessageActionContext } from "../channels/plugins/types.js";
 export type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
 export type { EasyPluginApi } from "../plugins/types.js";
@@ -109,17 +99,9 @@ export {
   deleteAccountFromConfigSection,
   setAccountEnabledInConfigSection,
 } from "../channels/plugins/config-helpers.js";
-export {
-  formatPairingApproveHint,
-  parseOptionalDelimitedEntries,
-} from "../channels/plugins/helpers.js";
+export { formatPairingApproveHint, parseOptionalDelimitedEntries } from "../channels/plugins/helpers.js";
 export { getChatChannelMeta } from "../channels/registry.js";
-export {
-  channelTargetSchema,
-  channelTargetsSchema,
-  optionalStringEnum,
-  stringEnum,
-} from "../agents/schema/typebox.js";
+export { channelTargetSchema, channelTargetsSchema, optionalStringEnum, stringEnum } from "../agents/schema/typebox.js";
 export {
   DEFAULT_SECRET_FILE_MAX_BYTES,
   loadSecretFileSync,
@@ -133,15 +115,8 @@ export type { GatewayBindUrlResult } from "../shared/gateway-bind-url.js";
 export { normalizeAtHashSlug, normalizeHyphenSlug } from "../shared/string-normalization.js";
 
 export { resolveTailnetHostWithRunner } from "../shared/tailscale-status.js";
-export type {
-  TailscaleStatusCommandResult,
-  TailscaleStatusCommandRunner,
-} from "../shared/tailscale-status.js";
-export {
-  buildAgentSessionKey,
-  type RoutePeer,
-  type RoutePeerKind,
-} from "../routing/resolve-route.js";
+export type { TailscaleStatusCommandResult, TailscaleStatusCommandRunner } from "../shared/tailscale-status.js";
+export { buildAgentSessionKey, type RoutePeer, type RoutePeerKind } from "../routing/resolve-route.js";
 export { resolveThreadSessionKeys } from "../routing/session-key.js";
 
 export type ChannelOutboundSessionRouteParams = Parameters<
@@ -225,10 +200,7 @@ type CreateChannelPluginBaseOptions<TResolvedAccount> = {
   groups?: ChannelPlugin<TResolvedAccount>["groups"];
 };
 
-type CreatedChannelPluginBase<TResolvedAccount> = Pick<
-  ChannelPlugin<TResolvedAccount>,
-  "id" | "meta" | "setup"
-> &
+type CreatedChannelPluginBase<TResolvedAccount> = Pick<ChannelPlugin<TResolvedAccount>, "id" | "meta" | "setup"> &
   Partial<
     Pick<
       ChannelPlugin<TResolvedAccount>,
@@ -291,12 +263,7 @@ type ChatChannelPluginBase<TResolvedAccount, Probe, Audit> = Omit<
   ChannelPlugin<TResolvedAccount, Probe, Audit>,
   "security" | "pairing" | "threading" | "outbound"
 > &
-  Partial<
-    Pick<
-      ChannelPlugin<TResolvedAccount, Probe, Audit>,
-      "security" | "pairing" | "threading" | "outbound"
-    >
-  >;
+  Partial<Pick<ChannelPlugin<TResolvedAccount, Probe, Audit>, "security" | "pairing" | "threading" | "outbound">>;
 
 type ChatChannelDmSecurityOptions<TResolvedAccount extends { accountId?: string | null }> = {
   channelKey: string;
@@ -332,10 +299,7 @@ type ChatChannelThreadingReplyModeOptions<TResolvedAccount> =
   | {
       scopedAccountReplyToMode: {
         resolveAccount: (cfg: EasyConfig, accountId?: string | null) => TResolvedAccount;
-        resolveReplyToMode: (
-          account: TResolvedAccount,
-          chatType?: string | null,
-        ) => ReplyToMode | null | undefined;
+        resolveReplyToMode: (account: TResolvedAccount, chatType?: string | null) => ReplyToMode | null | undefined;
         fallback?: ReplyToMode;
       };
     }
@@ -343,19 +307,15 @@ type ChatChannelThreadingReplyModeOptions<TResolvedAccount> =
       resolveReplyToMode: NonNullable<ChannelThreadingAdapter["resolveReplyToMode"]>;
     };
 
-type ChatChannelThreadingOptions<TResolvedAccount> =
-  ChatChannelThreadingReplyModeOptions<TResolvedAccount> &
-    Omit<ChannelThreadingAdapter, "resolveReplyToMode">;
+type ChatChannelThreadingOptions<TResolvedAccount> = ChatChannelThreadingReplyModeOptions<TResolvedAccount> &
+  Omit<ChannelThreadingAdapter, "resolveReplyToMode">;
 
 type ChatChannelAttachedOutboundOptions = {
   base: Omit<ChannelOutboundAdapter, "sendText" | "sendMedia" | "sendPoll">;
   attachedResults: Parameters<typeof createAttachedChannelResultAdapter>[0];
 };
 
-function normaliseChatIngressEntry(
-  value: string | number,
-  normalise?: (raw: string) => string,
-): string {
+function normaliseChatIngressEntry(value: string | number, normalise?: (raw: string) => string): string {
   const raw = String(value).trim();
   return (normalise?.(raw) ?? raw).trim();
 }
@@ -370,10 +330,7 @@ function createChatChannelAdmissionAssessor<TResolvedAccount extends { accountId
     const policy = dm.resolvePolicy(ctx.account) ?? dm.defaultPolicy ?? "pairing";
     const configuredAllowFrom = dm.resolveAllowFrom(ctx.account) ?? [];
     const accountId =
-      ctx.accountId ??
-      dm.resolveFallbackAccountId?.(ctx.account) ??
-      ctx.account.accountId ??
-      DEFAULT_ACCOUNT_ID;
+      ctx.accountId ?? dm.resolveFallbackAccountId?.(ctx.account) ?? ctx.account.accountId ?? DEFAULT_ACCOUNT_ID;
     const storeAllowFrom = await readStoreAllowFromForDmPolicy({
       provider: dm.channelKey,
       accountId,
@@ -398,8 +355,7 @@ function createChatChannelAdmissionAssessor<TResolvedAccount extends { accountId
       isSenderAllowed: (allowFrom) =>
         wildcardContract
           ? allowFrom.length > 0
-          : expectedSenders.length > 0 &&
-            expectedSenders.every((senderId) => senderMatches(senderId, allowFrom)),
+          : expectedSenders.length > 0 && expectedSenders.every((senderId) => senderMatches(senderId, allowFrom)),
     });
     const evidence = {
       senderCount: expectedSenders.length,
@@ -450,10 +406,7 @@ function createChatChannelAdmissionAssessor<TResolvedAccount extends { accountId
 }
 
 function resolveChatChannelSecurity<TResolvedAccount extends { accountId?: string | null }>(
-  security:
-    | ChannelSecurityAdapter<TResolvedAccount>
-    | ChatChannelSecurityOptions<TResolvedAccount>
-    | undefined,
+  security: ChannelSecurityAdapter<TResolvedAccount> | ChatChannelSecurityOptions<TResolvedAccount> | undefined,
 ): ChannelSecurityAdapter<TResolvedAccount> | undefined {
   if (!security) {
     return undefined;
@@ -494,9 +447,7 @@ function resolveChatChannelThreading<TResolvedAccount>(
   if ("topLevelReplyToMode" in threading) {
     resolveReplyToMode = createTopLevelChannelReplyToModeResolver(threading.topLevelReplyToMode);
   } else {
-    resolveReplyToMode = createScopedAccountReplyToModeResolver<TResolvedAccount>(
-      threading.scopedAccountReplyToMode,
-    );
+    resolveReplyToMode = createScopedAccountReplyToModeResolver<TResolvedAccount>(threading.scopedAccountReplyToMode);
   }
 
   return {
@@ -528,9 +479,7 @@ export function createChatChannelPlugin<
   Audit = unknown,
 >(params: {
   base: ChatChannelPluginBase<TResolvedAccount, Probe, Audit>;
-  security?:
-    | ChannelSecurityAdapter<TResolvedAccount>
-    | ChatChannelSecurityOptions<TResolvedAccount>;
+  security?: ChannelSecurityAdapter<TResolvedAccount> | ChatChannelSecurityOptions<TResolvedAccount>;
   pairing?: ChannelPairingAdapter | ChatChannelPairingOptions;
   threading?: ChannelThreadingAdapter | ChatChannelThreadingOptions<TResolvedAccount>;
   outbound?: ChannelOutboundAdapter | ChatChannelAttachedOutboundOptions;

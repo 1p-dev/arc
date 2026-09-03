@@ -112,9 +112,7 @@ type OpenAICompatibleSelfHostedProviderPromptResult = {
   profileId: string;
 };
 
-function buildSelfHostedProviderAuthResult(
-  result: OpenAICompatibleSelfHostedProviderPromptResult,
-): ProviderAuthResult {
+function buildSelfHostedProviderAuthResult(result: OpenAICompatibleSelfHostedProviderPromptResult): ProviderAuthResult {
   return {
     profiles: [
       {
@@ -185,9 +183,7 @@ export async function promptAndConfigureOpenAICompatibleSelfHostedProviderAuth(
   return buildSelfHostedProviderAuthResult(result);
 }
 
-export async function discoverOpenAICompatibleSelfHostedProvider<
-  T extends Record<string, unknown>,
->(params: {
+export async function discoverOpenAICompatibleSelfHostedProvider<T extends Record<string, unknown>>(params: {
   ctx: ProviderDiscoveryContext;
   providerId: string;
   buildProvider: (params: { apiKey?: string }) => Promise<T>;
@@ -241,9 +237,10 @@ export async function configureOpenAICompatibleSelfHostedProviderNonInteractive(
   contextWindow?: number;
   maxTokens?: number;
 }): Promise<EasyConfig | null> {
-  const baseUrl = (
-    normalizeOptionalSecretInput(params.ctx.opts.customBaseUrl) ?? params.defaultBaseUrl
-  ).replace(/\/+$/, "");
+  const baseUrl = (normalizeOptionalSecretInput(params.ctx.opts.customBaseUrl) ?? params.defaultBaseUrl).replace(
+    /\/+$/,
+    "",
+  );
   const modelId = normalizeOptionalSecretInput(params.ctx.opts.customModelId);
   if (!modelId) {
     params.ctx.runtime.error(

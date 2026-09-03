@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  createDirectoryTestRuntime,
-  expectDirectorySurface,
-} from "../../../test/helpers/extensions/directory.ts";
+import { createDirectoryTestRuntime, expectDirectorySurface } from "../../../test/helpers/extensions/directory.ts";
 import type { EasyConfig } from "../runtime-api.js";
 import { googlechatPlugin } from "./channel.js";
 

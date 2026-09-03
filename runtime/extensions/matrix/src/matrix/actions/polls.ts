@@ -1,23 +1,14 @@
-import {
-  buildPollResponseContent,
-  isPollStartType,
-  parsePollStart,
-  type PollStartContent,
-} from "../poll-types.js";
+import { buildPollResponseContent, isPollStartType, parsePollStart, type PollStartContent } from "../poll-types.js";
 import { withResolvedRoomAction } from "./client.js";
 import type { MatrixActionClientOpts } from "./types.js";
 
 function normalizeOptionIndexes(indexes: number[]): number[] {
-  const normalized = indexes
-    .map((index) => Math.trunc(index))
-    .filter((index) => Number.isFinite(index) && index > 0);
+  const normalized = indexes.map((index) => Math.trunc(index)).filter((index) => Number.isFinite(index) && index > 0);
   return Array.from(new Set(normalized));
 }
 
 function normalizeOptionIds(optionIds: string[]): string[] {
-  return Array.from(
-    new Set(optionIds.map((optionId) => optionId.trim()).filter((optionId) => optionId.length > 0)),
-  );
+  return Array.from(new Set(optionIds.map((optionId) => optionId.trim()).filter((optionId) => optionId.length > 0)));
 }
 
 function resolveSelectedAnswerIds(params: {
@@ -55,9 +46,7 @@ function resolveSelectedAnswerIds(params: {
   const labels = answerIds.map((answerId) => {
     const label = answerMap.get(answerId);
     if (!label) {
-      throw new Error(
-        `Matrix poll option id "${answerId}" is not valid for poll ${parsed.question}.`,
-      );
+      throw new Error(`Matrix poll option id "${answerId}" is not valid for poll ${parsed.question}.`);
     }
     return label;
   });
@@ -88,10 +77,7 @@ export async function voteMatrixPoll(
 
     const { answerIds, labels, maxSelections } = resolveSelectedAnswerIds({
       optionIds: [...(opts.optionIds ?? []), ...(opts.optionId ? [opts.optionId] : [])],
-      optionIndexes: [
-        ...(opts.optionIndexes ?? []),
-        ...(opts.optionIndex !== undefined ? [opts.optionIndex] : []),
-      ],
+      optionIndexes: [...(opts.optionIndexes ?? []), ...(opts.optionIndex !== undefined ? [opts.optionIndex] : [])],
       pollContent: pollEvent.content as PollStartContent,
     });
 

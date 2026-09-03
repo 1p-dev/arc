@@ -28,9 +28,7 @@ export function resolveDeclaredCronTaskFailure(text: string | undefined): string
   if (!firstLine?.startsWith(CRON_TASK_FAILURE_PREFIX)) {
     return undefined;
   }
-  return (
-    firstLine.slice(CRON_TASK_FAILURE_PREFIX.length).trim() || "scheduled task reported failure"
-  );
+  return firstLine.slice(CRON_TASK_FAILURE_PREFIX.length).trim() || "scheduled task reported failure";
 }
 
 function resolveRunLevelErrorMessage(error: unknown): string | undefined {
@@ -56,9 +54,7 @@ export function pickSummaryFromOutput(text: string | undefined) {
   return clean.length > limit ? `${truncateUtf16Safe(clean, limit)}…` : clean;
 }
 
-export function pickSummaryFromPayloads(
-  payloads: Array<{ text?: string | undefined; isError?: boolean }>,
-) {
+export function pickSummaryFromPayloads(payloads: Array<{ text?: string | undefined; isError?: boolean }>) {
   for (let i = payloads.length - 1; i >= 0; i--) {
     if (payloads[i]?.isError) {
       continue;
@@ -77,9 +73,7 @@ export function pickSummaryFromPayloads(
   return undefined;
 }
 
-export function pickLastNonEmptyTextFromPayloads(
-  payloads: Array<{ text?: string | undefined; isError?: boolean }>,
-) {
+export function pickLastNonEmptyTextFromPayloads(payloads: Array<{ text?: string | undefined; isError?: boolean }>) {
   for (let i = payloads.length - 1; i >= 0; i--) {
     if (payloads[i]?.isError) {
       continue;
@@ -205,11 +199,7 @@ export function resolveCronPayloadOutcome(params: {
   const declaredTaskFailure = resolveDeclaredCronTaskFailure(outputText);
   const deliveryPayload = pickLastDeliverablePayload(params.payloads);
   const deliveryPayloads =
-    deliveryPayload !== undefined
-      ? [deliveryPayload]
-      : synthesizedText
-        ? [{ text: synthesizedText }]
-        : [];
+    deliveryPayload !== undefined ? [deliveryPayload] : synthesizedText ? [{ text: synthesizedText }] : [];
   const deliveryPayloadHasStructuredContent =
     deliveryPayload?.mediaUrl !== undefined ||
     (deliveryPayload?.mediaUrls?.length ?? 0) > 0 ||

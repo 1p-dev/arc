@@ -32,9 +32,7 @@ describe("browser server-context loopback direct WebSocket profiles", () => {
   });
 
   it("uses an HTTP /json/list base when opening tabs", async () => {
-    const createTargetViaCdp = vi
-      .spyOn(cdpModule, "createTargetViaCdp")
-      .mockResolvedValue({ targetId: "CREATED" });
+    const createTargetViaCdp = vi.spyOn(cdpModule, "createTargetViaCdp").mockResolvedValue({ targetId: "CREATED" });
 
     const fetchMock = vi.fn(async (url: unknown) => {
       const u = String(url);
@@ -109,14 +107,8 @@ describe("browser server-context loopback direct WebSocket profiles", () => {
     await openclaw.focusTab("T1");
     await openclaw.closeTab("T1");
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:18800/json/activate/T1?token=abc",
-      expect.any(Object),
-    );
-    expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:18800/json/close/T1?token=abc",
-      expect.any(Object),
-    );
+    expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:18800/json/activate/T1?token=abc", expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:18800/json/close/T1?token=abc", expect.any(Object));
   });
 
   it("uses an HTTPS /json base for secure direct WebSocket profiles with a /cdp suffix", async () => {

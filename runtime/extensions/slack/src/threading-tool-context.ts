@@ -1,7 +1,4 @@
-import type {
-  ChannelThreadingContext,
-  ChannelThreadingToolContext,
-} from "easy/plugin-sdk/channel-contract";
+import type { ChannelThreadingContext, ChannelThreadingToolContext } from "easy/plugin-sdk/channel-contract";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveSlackAccount, resolveSlackReplyToMode } from "./accounts.js";
 

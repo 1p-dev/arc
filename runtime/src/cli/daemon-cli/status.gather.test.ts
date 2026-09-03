@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
 import type { GatewayRestartSnapshot } from "./restart-health.js";
 
-const callGatewayStatusProbe = vi.fn<
-  (opts?: unknown) => Promise<{ ok: boolean; url?: string; error?: string | null }>
->(async (_opts?: unknown) => ({
-  ok: true,
-  url: "ws://127.0.0.1:19001",
-  error: null,
-}));
+const callGatewayStatusProbe = vi.fn<(opts?: unknown) => Promise<{ ok: boolean; url?: string; error?: string | null }>>(
+  async (_opts?: unknown) => ({
+    ok: true,
+    url: "ws://127.0.0.1:19001",
+    error: null,
+  }),
+);
 const loadGatewayTlsRuntime = vi.fn(async (_cfg?: unknown) => ({
   enabled: true,
   required: true,
@@ -25,14 +25,12 @@ const readLastGatewayErrorLine = vi.fn(async (_env?: NodeJS.ProcessEnv) => null)
 const auditGatewayServiceConfig = vi.fn(async (_opts?: unknown) => undefined);
 const serviceIsLoaded = vi.fn(async (_opts?: unknown) => true);
 const serviceReadRuntime = vi.fn(async (_env?: NodeJS.ProcessEnv) => ({ status: "running" }));
-const inspectGatewayRestart = vi.fn<(opts?: unknown) => Promise<GatewayRestartSnapshot>>(
-  async (_opts?: unknown) => ({
-    runtime: { status: "running", pid: 1234 },
-    portUsage: { port: 19001, status: "busy", listeners: [], hints: [] },
-    healthy: true,
-    staleGatewayPids: [],
-  }),
-);
+const inspectGatewayRestart = vi.fn<(opts?: unknown) => Promise<GatewayRestartSnapshot>>(async (_opts?: unknown) => ({
+  runtime: { status: "running", pid: 1234 },
+  portUsage: { port: 19001, status: "busy", listeners: [], hints: [] },
+  healthy: true,
+  staleGatewayPids: [],
+}));
 const serviceReadCommand = vi.fn<
   (env?: NodeJS.ProcessEnv) => Promise<{
     programArguments: string[];
@@ -45,14 +43,10 @@ const serviceReadCommand = vi.fn<
     EASY_CONFIG_PATH: "/tmp/openclaw-daemon/openclaw.json",
   },
 }));
-const resolveGatewayBindHost = vi.fn(
-  async (_bindMode?: string, _customBindHost?: string) => "0.0.0.0",
-);
+const resolveGatewayBindHost = vi.fn(async (_bindMode?: string, _customBindHost?: string) => "0.0.0.0");
 const pickPrimaryTailnetIPv4 = vi.fn(() => "100.64.0.9");
 const resolveGatewayPort = vi.fn((_cfg?: unknown, _env?: unknown) => 18789);
-const resolveStateDir = vi.fn(
-  (env: NodeJS.ProcessEnv) => env.EASY_STATE_DIR ?? "/tmp/openclaw-cli",
-);
+const resolveStateDir = vi.fn((env: NodeJS.ProcessEnv) => env.EASY_STATE_DIR ?? "/tmp/openclaw-cli");
 const resolveConfigPath = vi.fn((env: NodeJS.ProcessEnv, stateDir: string) => {
   return env.EASY_CONFIG_PATH ?? `${stateDir}/openclaw.json`;
 });

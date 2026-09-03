@@ -33,8 +33,7 @@ beforeEach(async () => {
   vi.doMock("../config/paths.js", () => ({
     resolveGatewayPort: (...args: unknown[]) => resolveGatewayPortMock(...args),
   }));
-  ({ __testing, cleanStaleGatewayProcessesSync, findGatewayPidsOnPortSync } =
-    await import("./restart-stale-pids.js"));
+  ({ __testing, cleanStaleGatewayProcessesSync, findGatewayPidsOnPortSync } = await import("./restart-stale-pids.js"));
   spawnSyncMock.mockReset();
   resolveLsofCommandSyncMock.mockReset();
   resolveGatewayPortMock.mockReset();

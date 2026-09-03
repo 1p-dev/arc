@@ -11,11 +11,7 @@ import {
 } from "../plugins/provider-auth-storage.js";
 import { resolveSecretRefString } from "../secrets/resolve.js";
 import { createVaultSecretRefResolver } from "../vault/runtime.js";
-import {
-  createAuthTestLifecycle,
-  readAuthProfilesForAgent,
-  setupAuthTestEnv,
-} from "./test-wizard-helpers.js";
+import { createAuthTestLifecycle, readAuthProfilesForAgent, setupAuthTestEnv } from "./test-wizard-helpers.js";
 
 // These cases read the PER-AGENT auth store under their temp state dir; the
 // system default now resolves the one canonical HOME-relative store
@@ -96,10 +92,7 @@ describe("onboard auth credentials secret refs", () => {
     await run(env);
   }
 
-  async function readProfile(
-    agentDir: string,
-    profileId: string,
-  ): Promise<AuthProfileEntry | undefined> {
+  async function readProfile(agentDir: string, profileId: string): Promise<AuthProfileEntry | undefined> {
     const parsed = await readAuthProfilesForAgent<{
       profiles?: Record<string, AuthProfileEntry>;
     }>(agentDir);

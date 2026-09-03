@@ -207,11 +207,7 @@ export function reserveEngramHealthAdmission(params: {
     return;
   }
   const claim = requireClaim(params);
-  if (
-    claim.kind !== "health" ||
-    claim.state !== "fresh" ||
-    claim.idempotencyKey !== params.idempotencyKey
-  ) {
+  if (claim.kind !== "health" || claim.state !== "fresh" || claim.idempotencyKey !== params.idempotencyKey) {
     throw new Error(ENGRAM_ADMISSION_REQUIRED_ERROR);
   }
   claim.state = "reserved";
@@ -278,10 +274,7 @@ export async function withEngramRunAdmission<T>(
     throw new Error(ENGRAM_ADMISSION_REQUIRED_ERROR);
   }
   claims.delete(params.capability!);
-  return await executionAdmission.run(
-    { kind: claim.kind, queueId: claim.queueId, sessionKey: claim.sessionKey },
-    run,
-  );
+  return await executionAdmission.run({ kind: claim.kind, queueId: claim.queueId, sessionKey: claim.sessionKey }, run);
 }
 
 export function assertEngramExecutionAdmission(params: {

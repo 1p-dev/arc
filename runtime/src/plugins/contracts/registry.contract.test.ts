@@ -50,9 +50,7 @@ function findMediaUnderstandingProviderIdsForPlugin(pluginId: string) {
 }
 
 function findMediaUnderstandingProviderForPlugin(pluginId: string) {
-  const entry = mediaUnderstandingProviderContractRegistry.find(
-    (candidate) => candidate.pluginId === pluginId,
-  );
+  const entry = mediaUnderstandingProviderContractRegistry.find((candidate) => candidate.pluginId === pluginId);
   if (!entry) {
     throw new Error(`media-understanding provider contract missing for ${pluginId}`);
   }
@@ -67,9 +65,7 @@ function findImageGenerationProviderIdsForPlugin(pluginId: string) {
 }
 
 function findImageGenerationProviderForPlugin(pluginId: string) {
-  const entry = imageGenerationProviderContractRegistry.find(
-    (candidate) => candidate.pluginId === pluginId,
-  );
+  const entry = imageGenerationProviderContractRegistry.find((candidate) => candidate.pluginId === pluginId);
   if (!entry) {
     throw new Error(`image-generation provider contract missing for ${pluginId}`);
   }
@@ -77,9 +73,7 @@ function findImageGenerationProviderForPlugin(pluginId: string) {
 }
 
 function findRegistrationForPlugin(pluginId: string) {
-  const entry = pluginRegistrationContractRegistry.find(
-    (candidate) => candidate.pluginId === pluginId,
-  );
+  const entry = pluginRegistrationContractRegistry.find((candidate) => candidate.pluginId === pluginId);
   if (!entry) {
     throw new Error(`plugin registration contract missing for ${pluginId}`);
   }
@@ -114,9 +108,7 @@ describe("plugin contract registry", () => {
 
   it("covers every bundled provider plugin discovered from manifests", () => {
     const bundledProviderPluginIds = loadPluginManifestRegistry({})
-      .plugins.filter(
-        (plugin) => plugin.origin === "bundled" && ownsConnectableProviderType(plugin.providers),
-      )
+      .plugins.filter((plugin) => plugin.origin === "bundled" && ownsConnectableProviderType(plugin.providers))
       .map((plugin) => plugin.id)
       .toSorted((left, right) => left.localeCompare(right));
 
@@ -148,8 +140,8 @@ describe("plugin contract registry", () => {
     const bundledWebSearchPluginIds = resolveBundledWebSearchPluginIds({});
 
     expect(
-      [...new Set(webSearchProviderContractRegistry.map((entry) => entry.pluginId))].toSorted(
-        (left, right) => left.localeCompare(right),
+      [...new Set(webSearchProviderContractRegistry.map((entry) => entry.pluginId))].toSorted((left, right) =>
+        left.localeCompare(right),
       ),
     ).toEqual(bundledWebSearchPluginIds);
   });
@@ -186,10 +178,7 @@ describe("plugin contract registry", () => {
   it("keeps bundled media-understanding ownership explicit", () => {
     expect(findMediaUnderstandingProviderIdsForPlugin("anthropic")).toEqual(["anthropic"]);
     expect(findMediaUnderstandingProviderIdsForPlugin("google")).toEqual(["google"]);
-    expect(findMediaUnderstandingProviderIdsForPlugin("minimax")).toEqual([
-      "minimax",
-      "minimax-portal",
-    ]);
+    expect(findMediaUnderstandingProviderIdsForPlugin("minimax")).toEqual(["minimax", "minimax-portal"]);
     expect(findMediaUnderstandingProviderIdsForPlugin("mistral")).toEqual(["mistral"]);
     expect(findMediaUnderstandingProviderIdsForPlugin("moonshot")).toEqual(["moonshot"]);
     expect(findMediaUnderstandingProviderIdsForPlugin("openai")).toEqual(["openai"]);
@@ -292,32 +281,16 @@ describe("plugin contract registry", () => {
   });
 
   it("keeps bundled multi-image support explicit", () => {
-    expect(findMediaUnderstandingProviderForPlugin("anthropic").describeImages).toEqual(
-      expect.any(Function),
-    );
-    expect(findMediaUnderstandingProviderForPlugin("google").describeImages).toEqual(
-      expect.any(Function),
-    );
-    expect(findMediaUnderstandingProviderForPlugin("minimax").describeImages).toEqual(
-      expect.any(Function),
-    );
-    expect(findMediaUnderstandingProviderForPlugin("moonshot").describeImages).toEqual(
-      expect.any(Function),
-    );
-    expect(findMediaUnderstandingProviderForPlugin("openai").describeImages).toEqual(
-      expect.any(Function),
-    );
-    expect(findMediaUnderstandingProviderForPlugin("zai").describeImages).toEqual(
-      expect.any(Function),
-    );
+    expect(findMediaUnderstandingProviderForPlugin("anthropic").describeImages).toEqual(expect.any(Function));
+    expect(findMediaUnderstandingProviderForPlugin("google").describeImages).toEqual(expect.any(Function));
+    expect(findMediaUnderstandingProviderForPlugin("minimax").describeImages).toEqual(expect.any(Function));
+    expect(findMediaUnderstandingProviderForPlugin("moonshot").describeImages).toEqual(expect.any(Function));
+    expect(findMediaUnderstandingProviderForPlugin("openai").describeImages).toEqual(expect.any(Function));
+    expect(findMediaUnderstandingProviderForPlugin("zai").describeImages).toEqual(expect.any(Function));
   });
 
   it("keeps bundled image-generation support explicit", () => {
-    expect(findImageGenerationProviderForPlugin("google").generateImage).toEqual(
-      expect.any(Function),
-    );
-    expect(findImageGenerationProviderForPlugin("openai").generateImage).toEqual(
-      expect.any(Function),
-    );
+    expect(findImageGenerationProviderForPlugin("google").generateImage).toEqual(expect.any(Function));
+    expect(findImageGenerationProviderForPlugin("openai").generateImage).toEqual(expect.any(Function));
   });
 });

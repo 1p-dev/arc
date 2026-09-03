@@ -3,10 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTempDir } from "../../test-helpers/temp-dir.js";
-import {
-  buildPinnedWritePlan,
-  SANDBOX_PINNED_MUTATION_PYTHON,
-} from "./fs-bridge-mutation-helper.js";
+import { buildPinnedWritePlan, SANDBOX_PINNED_MUTATION_PYTHON } from "./fs-bridge-mutation-helper.js";
 
 function runMutation(args: string[], input?: string) {
   return spawnSync("python3", ["-c", SANDBOX_PINNED_MUTATION_PYTHON, ...args], {
@@ -54,9 +51,7 @@ describe("sandbox pinned mutation helper", () => {
       const result = runMutation(["write", workspace, "nested/deeper", "note.txt", "1"], "hello");
 
       expect(result.status).toBe(0);
-      await expect(
-        fs.readFile(path.join(workspace, "nested", "deeper", "note.txt"), "utf8"),
-      ).resolves.toBe("hello");
+      await expect(fs.readFile(path.join(workspace, "nested", "deeper", "note.txt"), "utf8")).resolves.toBe("hello");
     });
   });
 
@@ -67,15 +62,10 @@ describe("sandbox pinned mutation helper", () => {
         const workspace = path.join(root, "workspace");
         await fs.mkdir(workspace, { recursive: true });
 
-        const result = runWritePlan(
-          ["write", workspace, "nested/deeper", "note.txt", "1"],
-          "hello",
-        );
+        const result = runWritePlan(["write", workspace, "nested/deeper", "note.txt", "1"], "hello");
 
         expect(result.status).toBe(0);
-        await expect(
-          fs.readFile(path.join(workspace, "nested", "deeper", "note.txt"), "utf8"),
-        ).resolves.toBe("hello");
+        await expect(fs.readFile(path.join(workspace, "nested", "deeper", "note.txt"), "utf8")).resolves.toBe("hello");
       });
     },
   );
@@ -126,42 +116,26 @@ describe("sandbox pinned mutation helper", () => {
 
       expect(result.status).toBe(0);
       await expect(fs.readlink(path.join(workspace, "link.txt"))).rejects.toThrow();
-      await expect(fs.readFile(path.join(outside, "secret.txt"), "utf8")).resolves.toBe(
-        "classified",
-      );
+      await expect(fs.readFile(path.join(outside, "secret.txt"), "utf8")).resolves.toBe("classified");
     });
   });
 
-  it.runIf(process.platform !== "win32")(
-    "rejects symlink destination parents during rename",
-    async () => {
-      await withTempDir({ prefix: "easy-mutation-helper-" }, async (root) => {
-        const workspace = path.join(root, "workspace");
-        const outside = path.join(root, "outside");
-        await fs.mkdir(workspace, { recursive: true });
-        await fs.mkdir(outside, { recursive: true });
-        await fs.writeFile(path.join(workspace, "from.txt"), "payload", "utf8");
-        await fs.symlink(outside, path.join(workspace, "alias"));
+  it.runIf(process.platform !== "win32")("rejects symlink destination parents during rename", async () => {
+    await withTempDir({ prefix: "easy-mutation-helper-" }, async (root) => {
+      const workspace = path.join(root, "workspace");
+      const outside = path.join(root, "outside");
+      await fs.mkdir(workspace, { recursive: true });
+      await fs.mkdir(outside, { recursive: true });
+      await fs.writeFile(path.join(workspace, "from.txt"), "payload", "utf8");
+      await fs.symlink(outside, path.join(workspace, "alias"));
 
-        const result = runMutation([
-          "rename",
-          workspace,
-          "",
-          "from.txt",
-          workspace,
-          "alias",
-          "escape.txt",
-          "1",
-        ]);
+      const result = runMutation(["rename", workspace, "", "from.txt", workspace, "alias", "escape.txt", "1"]);
 
-        expect(result.status).not.toBe(0);
-        await expect(fs.readFile(path.join(workspace, "from.txt"), "utf8")).resolves.toBe(
-          "payload",
-        );
-        await expect(fs.readFile(path.join(outside, "escape.txt"), "utf8")).rejects.toThrow();
-      });
-    },
-  );
+      expect(result.status).not.toBe(0);
+      await expect(fs.readFile(path.join(workspace, "from.txt"), "utf8")).resolves.toBe("payload");
+      await expect(fs.readFile(path.join(outside, "escape.txt"), "utf8")).rejects.toThrow();
+    });
+  });
 
   it.runIf(process.platform !== "win32")(
     "copies directories across different mount roots during rename fallback",
@@ -176,9 +150,7 @@ describe("sandbox pinned mutation helper", () => {
         const result = runMutation(["rename", sourceRoot, "", "dir", destRoot, "", "moved", "1"]);
 
         expect(result.status).toBe(0);
-        await expect(
-          fs.readFile(path.join(destRoot, "moved", "nested", "file.txt"), "utf8"),
-        ).resolves.toBe("payload");
+        await expect(fs.readFile(path.join(destRoot, "moved", "nested", "file.txt"), "utf8")).resolves.toBe("payload");
         await expect(fs.stat(path.join(sourceRoot, "dir"))).rejects.toThrow();
       });
     },

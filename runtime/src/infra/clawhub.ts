@@ -203,10 +203,7 @@ export class ClawHubRequestError extends Error {
 }
 
 function normalizeBaseUrl(baseUrl?: string): string {
-  const envValue =
-    process.env.EASY_CLAWHUB_URL?.trim() ||
-    process.env.CLAWHUB_URL?.trim() ||
-    DEFAULT_CLAWHUB_URL;
+  const envValue = process.env.EASY_CLAWHUB_URL?.trim() || process.env.CLAWHUB_URL?.trim() || DEFAULT_CLAWHUB_URL;
   const value = (baseUrl?.trim() || envValue).replace(/\/+$/, "");
   return value || DEFAULT_CLAWHUB_URL;
 }
@@ -242,23 +239,21 @@ function resolveClawHubConfigPaths(): string[] {
   }
 
   const xdgConfigHome = process.env.XDG_CONFIG_HOME?.trim();
-  const configHome =
-    xdgConfigHome && xdgConfigHome.length > 0 ? xdgConfigHome : path.join(os.homedir(), ".config");
+  const configHome = xdgConfigHome && xdgConfigHome.length > 0 ? xdgConfigHome : path.join(os.homedir(), ".config");
   const xdgPath = path.join(configHome, "clawhub", "config.json");
 
   if (process.platform === "darwin") {
-    return [
-      path.join(os.homedir(), "Library", "Application Support", "clawhub", "config.json"),
-      xdgPath,
-    ];
+    return [path.join(os.homedir(), "Library", "Application Support", "clawhub", "config.json"), xdgPath];
   }
 
   return [xdgPath];
 }
 
 export async function resolveClawHubAuthToken(): Promise<string | undefined> {
-  const [{ ensureAuthProfileStore }, { hasVaultCutoverForProvider, resolveApiKeyForProvider }] =
-    await Promise.all([import("../agents/auth-profiles.js"), import("../agents/model-auth.js")]);
+  const [{ ensureAuthProfileStore }, { hasVaultCutoverForProvider, resolveApiKeyForProvider }] = await Promise.all([
+    import("../agents/auth-profiles.js"),
+    import("../agents/model-auth.js"),
+  ]);
   const authStore = ensureAuthProfileStore(undefined, {
     allowKeychainPrompt: false,
   });
@@ -293,9 +288,7 @@ function parseComparableSemver(version: string | null | undefined): ComparableSe
     return null;
   }
   const normalized = version.trim();
-  const match = /^v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(
-    normalized,
-  );
+  const match = /^v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(normalized);
   if (!match) {
     return null;
   }
@@ -452,19 +445,13 @@ function buildUrl(params: Pick<ClawHubRequestParams, "baseUrl" | "path" | "searc
   return url;
 }
 
-async function clawhubRequest(
-  params: ClawHubRequestParams,
-): Promise<{ response: Response; url: URL }> {
+async function clawhubRequest(params: ClawHubRequestParams): Promise<{ response: Response; url: URL }> {
   const url = buildUrl(params);
   const token = params.token?.trim() || (await resolveClawHubAuthToken());
   const controller = new AbortController();
   const timeout = setTimeout(
     () =>
-      controller.abort(
-        new Error(
-          `ClawHub request timed out after ${params.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS}ms`,
-        ),
-      ),
+      controller.abort(new Error(`ClawHub request timed out after ${params.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS}ms`)),
     params.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
   );
   try {
@@ -557,9 +544,7 @@ export async function fetchClawHubPackageVersion(params: {
 }): Promise<ClawHubPackageVersion> {
   return await fetchJson<ClawHubPackageVersion>({
     baseUrl: params.baseUrl,
-    path: `/api/v1/packages/${encodeURIComponent(params.name)}/versions/${encodeURIComponent(
-      params.version,
-    )}`,
+    path: `/api/v1/packages/${encodeURIComponent(params.name)}/versions/${encodeURIComponent(params.version)}`,
     token: params.token,
     timeoutMs: params.timeoutMs,
     fetchImpl: params.fetchImpl,
@@ -656,11 +641,7 @@ export async function downloadClawHubPackageArchive(params: {
   timeoutMs?: number;
   fetchImpl?: FetchLike;
 }): Promise<ClawHubDownloadResult> {
-  const search = params.version
-    ? { version: params.version }
-    : params.tag
-      ? { tag: params.tag }
-      : undefined;
+  const search = params.version ? { version: params.version } : params.tag ? { tag: params.tag } : undefined;
   const { response, url } = await clawhubRequest({
     baseUrl: params.baseUrl,
     path: `/api/v1/packages/${encodeURIComponent(params.name)}/download`,
@@ -735,20 +716,14 @@ export function isClawHubFamilySkill(detail: ClawHubPackageDetail | ClawHubSkill
   return Boolean(detail.skill);
 }
 
-export function satisfiesPluginApiRange(
-  pluginApiVersion: string,
-  pluginApiRange?: string | null,
-): boolean {
+export function satisfiesPluginApiRange(pluginApiVersion: string, pluginApiRange?: string | null): boolean {
   if (!pluginApiRange) {
     return true;
   }
   return satisfiesSemverRange(pluginApiVersion, pluginApiRange);
 }
 
-export function satisfiesGatewayMinimum(
-  currentVersion: string,
-  minGatewayVersion?: string | null,
-): boolean {
+export function satisfiesGatewayMinimum(currentVersion: string, minGatewayVersion?: string | null): boolean {
   if (!minGatewayVersion) {
     return true;
   }

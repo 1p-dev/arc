@@ -218,9 +218,7 @@ export function escapeMemoryForPrompt(text: string): string {
   return text.replace(/[&<>"']/g, (char) => PROMPT_ESCAPE_MAP[char] ?? char);
 }
 
-export function formatRelevantMemoriesContext(
-  memories: Array<{ category: MemoryCategory; text: string }>,
-): string {
+export function formatRelevantMemoriesContext(memories: Array<{ category: MemoryCategory; text: string }>): string {
   const memoryLines = memories.map(
     (entry, index) => `${index + 1}. [${entry.category}] ${escapeMemoryForPrompt(entry.text)}`,
   );
@@ -323,10 +321,7 @@ export default definePluginEntry({
           }
 
           const text = results
-            .map(
-              (r, i) =>
-                `${i + 1}. [${r.entry.category}] ${r.entry.text} (${(r.score * 100).toFixed(0)}%)`,
-            )
+            .map((r, i) => `${i + 1}. [${r.entry.category}] ${r.entry.text} (${(r.score * 100).toFixed(0)}%)`)
             .join("\n");
 
           // Strip vector data for serialization (typed arrays can't be cloned)
@@ -351,8 +346,7 @@ export default definePluginEntry({
       {
         name: "memory_store",
         label: "Memory Store",
-        description:
-          "Save important information in long-term memory. Use for preferences, facts, decisions.",
+        description: "Save important information in long-term memory. Use for preferences, facts, decisions.",
         parameters: Type.Object({
           text: Type.String({ description: "Information to remember" }),
           importance: Type.Optional(Type.Number({ description: "Importance 0-1 (default: 0.7)" })),
@@ -449,9 +443,7 @@ export default definePluginEntry({
               };
             }
 
-            const list = results
-              .map((r) => `- [${r.entry.id.slice(0, 8)}] ${r.entry.text.slice(0, 60)}...`)
-              .join("\n");
+            const list = results.map((r) => `- [${r.entry.id.slice(0, 8)}] ${r.entry.text.slice(0, 60)}...`).join("\n");
 
             // Strip vector data for serialization
             const sanitizedCandidates = results.map((r) => ({
@@ -608,9 +600,7 @@ export default definePluginEntry({
           }
 
           // Filter for capturable content
-          const toCapture = texts.filter(
-            (text) => text && shouldCapture(text, { maxChars: cfg.captureMaxChars }),
-          );
+          const toCapture = texts.filter((text) => text && shouldCapture(text, { maxChars: cfg.captureMaxChars }));
           if (toCapture.length === 0) {
             return;
           }
@@ -652,9 +642,7 @@ export default definePluginEntry({
     api.registerService({
       id: "memory-lancedb",
       start: () => {
-        api.logger.info(
-          `memory-lancedb: initialized (db: ${resolvedDbPath}, model: ${cfg.embedding.model})`,
-        );
+        api.logger.info(`memory-lancedb: initialized (db: ${resolvedDbPath}, model: ${cfg.embedding.model})`);
       },
       stop: () => {
         api.logger.info("memory-lancedb: stopped");

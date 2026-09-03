@@ -58,9 +58,7 @@ export function createMattermostMonitorResources(params: {
   const channelCache = new Map<string, { value: MattermostChannel | null; expiresAt: number }>();
   const userCache = new Map<string, { value: MattermostUser | null; expiresAt: number }>();
 
-  const resolveMattermostMedia = async (
-    fileIds?: string[] | null,
-  ): Promise<MattermostMediaInfo[]> => {
+  const resolveMattermostMedia = async (fileIds?: string[] | null): Promise<MattermostMediaInfo[]> => {
     const ids = (fileIds ?? []).map((id) => id?.trim()).filter(Boolean);
     if (ids.length === 0) {
       return [];
@@ -146,10 +144,7 @@ export function createMattermostMonitorResources(params: {
     }
   };
 
-  const buildModelPickerProps = (
-    channelId: string,
-    buttons: Array<unknown>,
-  ): Record<string, unknown> | undefined =>
+  const buildModelPickerProps = (channelId: string, buttons: Array<unknown>): Record<string, unknown> | undefined =>
     buildButtonProps({
       callbackUrl,
       accountId,

@@ -5,10 +5,7 @@ import type {
   ConfiguredBindingChannel,
   ConfiguredBindingRecordResolution,
 } from "./binding-types.js";
-import type {
-  ChannelConfiguredBindingConversationRef,
-  ChannelConfiguredBindingMatch,
-} from "./types.adapters.js";
+import type { ChannelConfiguredBindingConversationRef, ChannelConfiguredBindingMatch } from "./types.adapters.js";
 
 export function resolveAccountMatchPriority(match: string | undefined, actual: string): 0 | 1 | 2 {
   const trimmed = (match ?? "").trim();
@@ -81,14 +78,10 @@ export function resolveMatchingConfiguredBinding(params: {
     rule: CompiledConfiguredBinding;
     match: ChannelConfiguredBindingMatch;
   } | null = null;
-  let exactMatch: { rule: CompiledConfiguredBinding; match: ChannelConfiguredBindingMatch } | null =
-    null;
+  let exactMatch: { rule: CompiledConfiguredBinding; match: ChannelConfiguredBindingMatch } | null = null;
 
   for (const rule of params.rules) {
-    const accountMatchPriority = resolveAccountMatchPriority(
-      rule.accountPattern,
-      params.conversation.accountId,
-    );
+    const accountMatchPriority = resolveAccountMatchPriority(rule.accountPattern, params.conversation.accountId);
     if (accountMatchPriority === 0) {
       continue;
     }

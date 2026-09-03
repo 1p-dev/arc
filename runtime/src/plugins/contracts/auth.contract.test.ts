@@ -11,17 +11,12 @@ import type {
 } from "../../wizard/prompts.js";
 import type { EasyPluginApi, ProviderPlugin } from "../types.js";
 
-type LoginOpenAICodexOAuth =
-  (typeof import("easy/plugin-sdk/provider-auth-login"))["loginOpenAICodexOAuth"];
-type LoginQwenPortalOAuth =
-  (typeof import("../../../extensions/qwen-portal-auth/oauth.js"))["loginQwenPortalOAuth"];
-type GithubCopilotLoginCommand =
-  (typeof import("easy/plugin-sdk/provider-auth-login"))["githubCopilotLoginCommand"];
-type CreateVpsAwareHandlers =
-  (typeof import("../provider-oauth-flow.js"))["createVpsAwareOAuthHandlers"];
+type LoginOpenAICodexOAuth = (typeof import("easy/plugin-sdk/provider-auth-login"))["loginOpenAICodexOAuth"];
+type LoginQwenPortalOAuth = (typeof import("../../../extensions/qwen-portal-auth/oauth.js"))["loginQwenPortalOAuth"];
+type GithubCopilotLoginCommand = (typeof import("easy/plugin-sdk/provider-auth-login"))["githubCopilotLoginCommand"];
+type CreateVpsAwareHandlers = (typeof import("../provider-oauth-flow.js"))["createVpsAwareOAuthHandlers"];
 type EnsureAuthProfileStore = typeof import("easy/plugin-sdk/agent-runtime").ensureAuthProfileStore;
-type ListProfilesForProvider =
-  typeof import("easy/plugin-sdk/agent-runtime").listProfilesForProvider;
+type ListProfilesForProvider = typeof import("easy/plugin-sdk/agent-runtime").listProfilesForProvider;
 
 const loginOpenAICodexOAuthMock = vi.hoisted(() => vi.fn<LoginOpenAICodexOAuth>());
 const loginQwenPortalOAuthMock = vi.hoisted(() => vi.fn<LoginQwenPortalOAuth>());
@@ -216,10 +211,7 @@ describe("provider auth contract", () => {
       },
     });
     expect(result?.notes).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining("auto-refresh"),
-        expect.stringContaining("Base URL defaults"),
-      ]),
+      expect.arrayContaining([expect.stringContaining("auto-refresh"), expect.stringContaining("Base URL defaults")]),
     );
   });
 

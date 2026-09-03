@@ -10,8 +10,8 @@ import {
   readConfigFileSnapshotForWrite,
   writeConfigFile,
 } from "../config/config.js";
-import { diffConfigPaths } from "../gateway/config-reload.js";
 import { withTempHome } from "../config/home-env.test-harness.js";
+import { diffConfigPaths } from "../gateway/config-reload.js";
 import {
   activateSecretsRuntimeSnapshot,
   clearSecretsRuntimeSnapshot,
@@ -88,9 +88,7 @@ describe("secrets runtime snapshot integration", () => {
     activateSecretsRuntimeSnapshot(prepared);
 
     expect(loadConfig().models?.providers?.openai?.apiKey).toBe("sk-runtime");
-    expect(
-      ensureAuthProfileStore("/tmp/openclaw-agent-main").profiles["openai:default"],
-    ).toMatchObject({
+    expect(ensureAuthProfileStore("/tmp/openclaw-agent-main").profiles["openai:default"]).toMatchObject({
       type: "api_key",
       key: "sk-runtime",
     });
@@ -190,13 +188,9 @@ describe("secrets runtime snapshot integration", () => {
           }),
         );
       };
-      const configRefresh =
-        vi.fn<
-          (params: {
-            previousSourceConfig: EasyConfig;
-            sourceConfig: EasyConfig;
-          }) => Promise<boolean>
-        >(async () => true);
+      const configRefresh = vi.fn<
+        (params: { previousSourceConfig: EasyConfig; sourceConfig: EasyConfig }) => Promise<boolean>
+      >(async () => true);
       // The handler receives the config as committed, so it also carries the
       // writer's `meta` stamp and the defaults validation filled in. Assert the
       // caller's own change reached the handler rather than pinning the exact
@@ -272,9 +266,7 @@ describe("secrets runtime snapshot integration", () => {
         }),
       );
 
-      await writeConfigFile(
-        structuredClone({ ...loadConfig(), gateway: { auth: { mode: "token" } } }),
-      );
+      await writeConfigFile(structuredClone({ ...loadConfig(), gateway: { auth: { mode: "token" } } }));
 
       const persisted = JSON.parse(await fs.readFile(configPath, "utf-8")) as {
         gateway?: { auth?: { mode?: string } };
@@ -411,9 +403,7 @@ describe("secrets runtime snapshot integration", () => {
           ...loadConfig(),
           gateway: { auth: { mode: "token" } },
         }),
-      ).rejects.toThrow(
-        /runtime snapshot refresh failed: simulated secrets runtime refresh failure/i,
-      );
+      ).rejects.toThrow(/runtime snapshot refresh failed: simulated secrets runtime refresh failure/i);
 
       const activeAfterFailure = getActiveSecretsRuntimeSnapshot();
       expect(activeAfterFailure).not.toBeNull();
@@ -491,8 +481,9 @@ describe("secrets runtime snapshot integration", () => {
       const activeAfterReload = getActiveSecretsRuntimeSnapshot();
       expect(activeAfterReload).not.toBeNull();
       expect(loadConfig().tools?.web?.search?.gemini?.apiKey).toBeUndefined();
-      const activeGoogleWebSearchConfig = activeAfterReload?.sourceConfig.plugins?.entries?.google
-        ?.config as { webSearch?: { apiKey?: unknown } } | undefined;
+      const activeGoogleWebSearchConfig = activeAfterReload?.sourceConfig.plugins?.entries?.google?.config as
+        | { webSearch?: { apiKey?: unknown } }
+        | undefined;
       expect(activeGoogleWebSearchConfig?.webSearch?.apiKey).toEqual({
         source: "env",
         provider: "default",
@@ -500,9 +491,7 @@ describe("secrets runtime snapshot integration", () => {
       });
       expect(getActiveRuntimeWebToolsMetadata()?.search.selectedProvider).toBe("gemini");
       expect(activeAfterReload?.warnings).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" }),
-        ]),
+        expect.arrayContaining([expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" })]),
       );
 
       const persistedConfig = JSON.parse(

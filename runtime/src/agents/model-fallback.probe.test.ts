@@ -30,21 +30,13 @@ type ModelFallbackModule = typeof import("./model-fallback.js");
 type LoggerModule = typeof import("../logging/logger.js");
 type FixtureModule = typeof import("./test-helpers/model-fallback-config-fixture.js");
 
-let mockedEnsureAuthProfileStore: ReturnType<
-  typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>
->;
-let mockedGetSoonestCooldownExpiry: ReturnType<
-  typeof vi.mocked<AuthProfilesModule["getSoonestCooldownExpiry"]>
->;
-let mockedIsProfileInCooldown: ReturnType<
-  typeof vi.mocked<AuthProfilesModule["isProfileInCooldown"]>
->;
+let mockedEnsureAuthProfileStore: ReturnType<typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>>;
+let mockedGetSoonestCooldownExpiry: ReturnType<typeof vi.mocked<AuthProfilesModule["getSoonestCooldownExpiry"]>>;
+let mockedIsProfileInCooldown: ReturnType<typeof vi.mocked<AuthProfilesModule["isProfileInCooldown"]>>;
 let mockedResolveProfilesUnavailableReason: ReturnType<
   typeof vi.mocked<AuthProfilesModule["resolveProfilesUnavailableReason"]>
 >;
-let mockedResolveAuthProfileOrder: ReturnType<
-  typeof vi.mocked<AuthProfilesModule["resolveAuthProfileOrder"]>
->;
+let mockedResolveAuthProfileOrder: ReturnType<typeof vi.mocked<AuthProfilesModule["resolveAuthProfileOrder"]>>;
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let _probeThrottleInternals: ModelFallbackModule["_probeThrottleInternals"];
 let registerLogTransport: LoggerModule["registerLogTransport"];
@@ -65,16 +57,12 @@ async function loadModelFallbackProbeModules() {
   // instance while the code under test reads a fresh one, which hermetically
   // defaults to an empty :memory: store -- the chain then collapses to the
   // built-in default model and every chain assertion fails.
-  const fixtureModule: FixtureModule = await import(
-    "./test-helpers/model-fallback-config-fixture.js"
-  );
+  const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
   makeCfg = fixtureModule.makeModelFallbackCfg;
   mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
   mockedGetSoonestCooldownExpiry = vi.mocked(authProfilesModule.getSoonestCooldownExpiry);
   mockedIsProfileInCooldown = vi.mocked(authProfilesModule.isProfileInCooldown);
-  mockedResolveProfilesUnavailableReason = vi.mocked(
-    authProfilesModule.resolveProfilesUnavailableReason,
-  );
+  mockedResolveProfilesUnavailableReason = vi.mocked(authProfilesModule.resolveProfilesUnavailableReason);
   mockedResolveAuthProfileOrder = vi.mocked(authProfilesModule.resolveAuthProfileOrder);
   runWithModelFallback = modelFallbackModule.runWithModelFallback;
   _probeThrottleInternals = modelFallbackModule._probeThrottleInternals;
@@ -170,10 +158,7 @@ describe("runWithModelFallback – probe logic", () => {
   let realDateNow: () => number;
   const NOW = 1_700_000_000_000;
 
-  const runPrimaryCandidate = (
-    cfg: EasyConfig,
-    run: (provider: string, model: string) => Promise<unknown>,
-  ) =>
+  const runPrimaryCandidate = (cfg: EasyConfig, run: (provider: string, model: string) => Promise<unknown>) =>
     runWithModelFallback({
       cfg,
       provider: "openai",
@@ -309,12 +294,7 @@ describe("runWithModelFallback – probe logic", () => {
     expect(fallbackRun).toHaveBeenNthCalledWith(2, "anthropic", "claude-haiku-3-5");
 
     const decisionPayloads = records
-      .filter(
-        (record) =>
-          record["2"] === "model fallback decision" &&
-          record["1"] &&
-          typeof record["1"] === "object",
-      )
+      .filter((record) => record["2"] === "model fallback decision" && record["1"] && typeof record["1"] === "object")
       .map((record) => record["1"] as Record<string, unknown>);
 
     expect(decisionPayloads).toEqual(
@@ -427,12 +407,8 @@ describe("runWithModelFallback – probe logic", () => {
     const run = vi
       .fn()
       .mockRejectedValueOnce(primaryAbort)
-      .mockRejectedValueOnce(
-        Object.assign(new Error("fallback still rate limited"), { status: 429 }),
-      )
-      .mockRejectedValueOnce(
-        Object.assign(new Error("final fallback still rate limited"), { status: 429 }),
-      );
+      .mockRejectedValueOnce(Object.assign(new Error("fallback still rate limited"), { status: 429 }))
+      .mockRejectedValueOnce(Object.assign(new Error("final fallback still rate limited"), { status: 429 }));
 
     await expect(
       runWithModelFallback({
@@ -485,10 +461,7 @@ describe("runWithModelFallback – probe logic", () => {
   });
 
   it("prunes stale probe throttle entries before checking eligibility", () => {
-    _probeThrottleInternals.lastProbeAttempt.set(
-      "stale",
-      NOW - _probeThrottleInternals.PROBE_STATE_TTL_MS - 1,
-    );
+    _probeThrottleInternals.lastProbeAttempt.set("stale", NOW - _probeThrottleInternals.PROBE_STATE_TTL_MS - 1);
     _probeThrottleInternals.lastProbeAttempt.set("fresh", NOW - 5_000);
 
     expect(_probeThrottleInternals.lastProbeAttempt.has("stale")).toBe(true);
@@ -506,9 +479,7 @@ describe("runWithModelFallback – probe logic", () => {
 
     _probeThrottleInternals.markProbeAttempt(NOW, "freshest");
 
-    expect(_probeThrottleInternals.lastProbeAttempt.size).toBe(
-      _probeThrottleInternals.MAX_PROBE_KEYS,
-    );
+    expect(_probeThrottleInternals.lastProbeAttempt.size).toBe(_probeThrottleInternals.MAX_PROBE_KEYS);
     expect(_probeThrottleInternals.lastProbeAttempt.has("freshest")).toBe(true);
     expect(_probeThrottleInternals.lastProbeAttempt.has("key-255")).toBe(false);
     expect(_probeThrottleInternals.lastProbeAttempt.has("key-0")).toBe(true);

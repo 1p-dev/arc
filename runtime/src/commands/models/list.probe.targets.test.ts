@@ -27,10 +27,7 @@ vi.mock("../../agents/auth-profiles.js", async (importOriginal) => {
     ensureAuthProfileStore: () => mockStore,
     listProfilesForProvider: (_store: AuthProfileStore, provider: string) =>
       Object.entries(mockStore.profiles)
-        .filter(
-          ([, profile]) =>
-            typeof profile.provider === "string" && profile.provider.toLowerCase() === provider,
-        )
+        .filter(([, profile]) => typeof profile.provider === "string" && profile.provider.toLowerCase() === provider)
         .map(([profileId]) => profileId),
     resolveAuthProfileDisplayLabel: ({ profileId }: { profileId: string }) => profileId,
     resolveAuthProfileOrder: resolveAuthProfileOrderMock,

@@ -5,17 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerAvailabilityFaultHook } from "../canon/availability.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
 import { collectModelAvailabilityAnnotations } from "./availability-annotation.js";
-import {
-  closeProvidersStore,
-  setProvidersDbPathForTests,
-  upsertProvider,
-} from "./providers/store.js";
-import {
-  closeRoutingStore,
-  flagModelUnavailable,
-  setModelIgnored,
-  setRoutingDbPathForTests,
-} from "./routing/store.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
+import { closeRoutingStore, flagModelUnavailable, setModelIgnored, setRoutingDbPathForTests } from "./routing/store.js";
 
 const NOW = 1_700_000_000_000;
 
@@ -25,11 +16,7 @@ describe("availability annotation (ruling 23 choosing surfaces)", () => {
   let previousSingleStore: string | undefined;
 
   function writeAuthStore(store: Record<string, unknown>): void {
-    fs.writeFileSync(
-      path.join(agentDir, "auth-profiles.json"),
-      JSON.stringify({ version: 1, ...store }),
-      "utf8",
-    );
+    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, ...store }), "utf8");
   }
 
   beforeEach(() => {
@@ -187,10 +174,7 @@ describe("availability annotation (ruling 23 choosing surfaces)", () => {
   });
 
   it("provider arm (#488): enabled=false reports provider_disabled/operator and governs every other level", () => {
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: false, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false }, "operator");
     const lookup = collectModelAvailabilityAnnotations({ agentDir, now: NOW });
     // The claim is simply true now: the router and the admission gates
     // enforce the same set this reads, so "provider off" IS the state.
@@ -214,10 +198,7 @@ describe("availability annotation (ruling 23 choosing surfaces)", () => {
 
     // Switched back on: the model ignore is the governing intent again, and
     // no flag rides along -- providerIntentOff is retired.
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     const reEnabled = collectModelAvailabilityAnnotations({ agentDir, now: NOW });
     expect(reEnabled("anthropic", "claude-opus-5")).toEqual({
       state: "unavailable",

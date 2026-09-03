@@ -102,11 +102,7 @@ function sweepExpired(now: number): void {
   }
 }
 
-export function markSessionCompacting(
-  sessionKey: string | undefined,
-  compacting: boolean,
-  now = Date.now(),
-): void {
+export function markSessionCompacting(sessionKey: string | undefined, compacting: boolean, now = Date.now()): void {
   // Undefined is a real case: a compaction can run on a session the caller
   // never named. It cannot be routed to a client either, so silently doing
   // nothing is the honest behaviour, not a swallowed error.
@@ -164,9 +160,7 @@ export interface ResolveSessionActivityParams {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 function asString(value: unknown): string | undefined {
@@ -211,9 +205,7 @@ function contentObject(content: unknown): Record<string, unknown> | null {
   return text ? parseJsonObject(text) : null;
 }
 
-function promptFromWaitingToolResult(
-  message: Record<string, unknown>,
-): SessionActivityPrompt | null {
+function promptFromWaitingToolResult(message: Record<string, unknown>): SessionActivityPrompt | null {
   if (message.role !== "toolResult") {
     return null;
   }
@@ -244,9 +236,7 @@ function promptFromWaitingToolResult(
   };
 }
 
-export function deriveWaitingUserPrompt(
-  messages: readonly unknown[] = [],
-): SessionActivityPrompt | null {
+export function deriveWaitingUserPrompt(messages: readonly unknown[] = []): SessionActivityPrompt | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = asRecord(messages[i]);
     if (!message) {

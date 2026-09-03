@@ -62,10 +62,6 @@ describe("buildPlatformServiceStartHints", () => {
         systemdServiceName: "openclaw-gateway",
         windowsTaskName: "OpenClaw Gateway",
       }),
-    ).toEqual([
-      "openclaw gateway install",
-      "openclaw gateway",
-      "systemctl --user start openclaw-gateway.service",
-    ]);
+    ).toEqual(["openclaw gateway install", "openclaw gateway", "systemctl --user start openclaw-gateway.service"]);
   });
 });

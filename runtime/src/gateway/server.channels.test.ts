@@ -3,12 +3,7 @@ import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { createChannelTestPluginBase } from "../test-utils/channel-plugins.js";
 import { setRegistry } from "./server.agent.gateway-server-agent.mocks.js";
 import { createRegistry } from "./server.e2e-registry-helpers.js";
-import {
-  connectOk,
-  installGatewayTestHooks,
-  rpcReq,
-  startServerWithClient,
-} from "./test-helpers.js";
+import { connectOk, installGatewayTestHooks, rpcReq, startServerWithClient } from "./test-helpers.js";
 
 let readConfigFileSnapshot: typeof import("../config/config.js").readConfigFileSnapshot;
 let writeConfigFile: typeof import("../config/config.js").writeConfigFile;
@@ -194,10 +189,7 @@ describe("gateway server channels", () => {
       const res = await rpcReq<{
         channelOrder?: string[];
         channelLabels?: Record<string, string>;
-        channels?: Record<
-          string,
-          { configured?: boolean; available?: boolean; lastError?: string }
-        >;
+        channels?: Record<string, { configured?: boolean; available?: boolean; lastError?: string }>;
       }>(ws, "channels.status", { probe: false, timeoutMs: 2000 });
 
       expect(res.ok).toBe(true);

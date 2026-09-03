@@ -17,9 +17,7 @@ vi.mock("../plugins/runtime/index.js", () => ({
 vi.mock("./agent-project-scope.js", () => ({
   resolveAgentProjectScope: ({ cfg }: { cfg: { agents?: { list?: Array<{ id?: string }> } } }) => ({
     projectId: "default",
-    agentIds: new Set(
-      cfg.agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? ["main"],
-    ),
+    agentIds: new Set(cfg.agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? ["main"]),
   }),
 }));
 

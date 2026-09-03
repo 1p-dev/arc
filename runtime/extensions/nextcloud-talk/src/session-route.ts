@@ -1,12 +1,7 @@
-import {
-  buildChannelOutboundSessionRoute,
-  type ChannelOutboundSessionRouteParams,
-} from "easy/plugin-sdk/core";
+import { buildChannelOutboundSessionRoute, type ChannelOutboundSessionRouteParams } from "easy/plugin-sdk/core";
 import { stripNextcloudTalkTargetPrefix } from "./normalize.js";
 
-export function resolveNextcloudTalkOutboundSessionRoute(
-  params: ChannelOutboundSessionRouteParams,
-) {
+export function resolveNextcloudTalkOutboundSessionRoute(params: ChannelOutboundSessionRouteParams) {
   const roomId = stripNextcloudTalkTargetPrefix(params.target);
   if (!roomId) {
     return null;

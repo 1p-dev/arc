@@ -42,8 +42,7 @@ export const CHANNEL_ID = "email" as const;
 
 type OpenClawConfigLike = { channels?: { email?: EmailChannelConfig } };
 
-const INVALID_ACCOUNT_MESSAGE =
-  "Email account configuration is invalid. Check the account settings, then save again.";
+const INVALID_ACCOUNT_MESSAGE = "Email account configuration is invalid. Check the account settings, then save again.";
 
 function readEmailConfig(cfg: unknown): LenientEmailChannelConfig {
   const raw = (cfg as OpenClawConfigLike | null)?.channels?.email ?? { accounts: {} };
@@ -53,9 +52,7 @@ function readEmailConfig(cfg: unknown): LenientEmailChannelConfig {
   try {
     return parseEmailChannelConfigLenient(raw);
   } catch {
-    throw new Error(
-      "Email channel configuration is invalid. Check the account settings, then save again.",
-    );
+    throw new Error("Email channel configuration is invalid. Check the account settings, then save again.");
   }
 }
 
@@ -127,9 +124,7 @@ const emailSecurity = {
       from: expectation.senderIds.map((address) => ({ address, name: null })),
     });
     const accountAddress = account.address.trim().toLowerCase();
-    const selfLoopSenderCount = accountAddress
-      ? senders.all.filter((address) => address === accountAddress).length
-      : 0;
+    const selfLoopSenderCount = accountAddress ? senders.all.filter((address) => address === accountAddress).length : 0;
     const evidence = {
       senderCount: senders.all.length,
       allowlistEntryCount: allowFrom.length,
@@ -251,9 +246,7 @@ function ensureRuntime(parsed: EmailChannelConfig): EmailChannelRuntime {
       agentIdFor: g.hostBinding?.agentIdFor ?? (() => "main"),
       alerts: g.hostBinding?.alerts ?? new InMemoryAlertEmitter(),
       dispatch: g.hostBinding?.dispatch,
-      stateDir:
-        g.hostBinding?.stateDir ??
-        (g.resolveStateDir ? join(g.resolveStateDir(), "email-channel") : undefined),
+      stateDir: g.hostBinding?.stateDir ?? (g.resolveStateDir ? join(g.resolveStateDir(), "email-channel") : undefined),
     });
   } else {
     g.runtimeSingleton.updateChannelConfig(parsed);

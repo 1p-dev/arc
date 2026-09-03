@@ -18,8 +18,7 @@ vi.mock("ajv", () => ({
           schema &&
           typeof schema === "object" &&
           !Array.isArray(schema) &&
-          (schema as { properties?: Record<string, { type?: string }> }).properties?.foo?.type ===
-            "string"
+          (schema as { properties?: Record<string, { type?: string }> }).properties?.foo?.type === "string"
         ) {
           const ok = typeof (value as { foo?: unknown })?.foo === "string";
           (this as { errors?: Array<{ instancePath: string; message: string }> }).errors = ok
@@ -66,9 +65,7 @@ vi.mock("../api.js", () => ({
     if (["mid", "med", "medium", "thinkharder", "think-harder", "harder"].includes(key)) {
       return "medium";
     }
-    if (
-      ["high", "ultra", "ultrathink", "think-hard", "thinkhardest", "highest", "max"].includes(key)
-    ) {
+    if (["high", "ultra", "ultrathink", "think-hard", "thinkhardest", "highest", "max"].includes(key)) {
       return "high";
     }
     return undefined;
@@ -212,17 +209,13 @@ describe("llm-task tool (json-only)", () => {
 
   it("throws on invalid thinking level", async () => {
     const tool = createLlmTaskTool(fakeApi());
-    await expect(tool.execute("id", { prompt: "x", thinking: "banana" })).rejects.toThrow(
-      /invalid thinking level/i,
-    );
+    await expect(tool.execute("id", { prompt: "x", thinking: "banana" })).rejects.toThrow(/invalid thinking level/i);
     expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
   });
 
   it("throws on unsupported xhigh thinking level", async () => {
     const tool = createLlmTaskTool(fakeApi());
-    await expect(tool.execute("id", { prompt: "x", thinking: "xhigh" })).rejects.toThrow(
-      /only supported/i,
-    );
+    await expect(tool.execute("id", { prompt: "x", thinking: "xhigh" })).rejects.toThrow(/only supported/i);
   });
 
   it("does not pass thinkLevel when thinking is omitted", async () => {
@@ -233,12 +226,10 @@ describe("llm-task tool (json-only)", () => {
 
   it("enforces allowedModels", async () => {
     mockEmbeddedRunJson({ ok: true });
-    const tool = createLlmTaskTool(
-      fakeApi({ pluginConfig: { allowedModels: ["openai-codex/gpt-5.2"] } }),
+    const tool = createLlmTaskTool(fakeApi({ pluginConfig: { allowedModels: ["openai-codex/gpt-5.2"] } }));
+    await expect(tool.execute("id", { prompt: "x", provider: "anthropic", model: "claude-4-sonnet" })).rejects.toThrow(
+      /not allowed/i,
     );
-    await expect(
-      tool.execute("id", { prompt: "x", provider: "anthropic", model: "claude-4-sonnet" }),
-    ).rejects.toThrow(/not allowed/i);
   });
 
   it("disables tools for embedded run", async () => {

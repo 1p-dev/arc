@@ -158,9 +158,11 @@ describe("voice.* as core handlers", () => {
     expect(primeVoiceCall).toHaveBeenCalledOnce();
     expect(primeVoiceCall).toHaveBeenCalledWith(session);
     expect(armVoiceSessionPreparationLease).toHaveBeenCalledWith(session);
-    expect(startVoiceSession).toHaveBeenCalledWith(expect.objectContaining({
-      instanceIdRequired: true,
-    }));
+    expect(startVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instanceIdRequired: true,
+      }),
+    );
   });
 
   it("never returns resolved provider keys to the browser RPC", async () => {
@@ -180,8 +182,6 @@ describe("voice.* as core handlers", () => {
     expect(serialized).not.toContain("tts-provider-secret");
     expect(response?.payload).not.toHaveProperty("runtime");
   });
-
-
 
   it("defers a new-chat prime until the UI has applied its session model", async () => {
     getVoiceSession.mockReturnValueOnce(undefined).mockReturnValueOnce(session);
@@ -212,12 +212,14 @@ describe("voice.* as core handlers", () => {
     getVoiceSession.mockReturnValueOnce(undefined);
     const api = makeApi();
 
-    await expect(api.callStart({
-      voiceModelProvider: "anthropic",
-      voiceModel: "claude-haiku-4-5-20251001",
-      llmProvider: "openai",
-      llmModel: "gpt-5.5",
-    })).resolves.toMatchObject({ ok: true });
+    await expect(
+      api.callStart({
+        voiceModelProvider: "anthropic",
+        voiceModel: "claude-haiku-4-5-20251001",
+        llmProvider: "openai",
+        llmModel: "gpt-5.5",
+      }),
+    ).resolves.toMatchObject({ ok: true });
 
     const input = startVoiceSession.mock.calls[0]?.[0];
     expect(input).not.toHaveProperty("llmProvider");

@@ -4,16 +4,8 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
-import {
-  closeProvidersStore,
-  setProvidersDbPathForTests,
-  upsertProvider,
-} from "../../agents/providers/store.js";
-import {
-  closeRoutingStore,
-  setModelIgnored,
-  setRoutingDbPathForTests,
-} from "../../agents/routing/store.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
+import { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { clearConfigCache } from "../../config/config.js";
 import { createTempHomeEnv } from "../../test-utils/temp-home.js";
 import { modelsHandlers } from "./models.js";
@@ -100,10 +92,7 @@ describe("models.list availability annotation (ruling 23)", () => {
   });
 
   it("carries the provider intent-off flag through the handler (D4 window)", async () => {
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: false, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false }, "operator");
 
     const models = await listModels();
     const anthropic = models.find((m) => m.provider === "anthropic");

@@ -16,13 +16,9 @@ export function isOpenClawManagedMatrixDevice(displayName: string | null | undef
   return displayName?.startsWith(OPENCLAW_DEVICE_NAME_PREFIX) === true;
 }
 
-export function summarizeMatrixDeviceHealth(
-  devices: MatrixManagedDeviceInfo[],
-): MatrixDeviceHealthSummary {
+export function summarizeMatrixDeviceHealth(devices: MatrixManagedDeviceInfo[]): MatrixDeviceHealthSummary {
   const currentDeviceId = devices.find((device) => device.current)?.deviceId ?? null;
-  const openClawDevices = devices.filter((device) =>
-    isOpenClawManagedMatrixDevice(device.displayName),
-  );
+  const openClawDevices = devices.filter((device) => isOpenClawManagedMatrixDevice(device.displayName));
   return {
     currentDeviceId,
     staleOpenClawDevices: openClawDevices.filter((device) => !device.current),

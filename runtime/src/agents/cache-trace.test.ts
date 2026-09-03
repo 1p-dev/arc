@@ -177,15 +177,11 @@ describe("createCacheTrace", () => {
     });
 
     const optionsImages = (
-      ((event.options as { images?: unknown[] } | undefined)?.images ?? []) as Array<
-        Record<string, unknown>
-      >
+      ((event.options as { images?: unknown[] } | undefined)?.images ?? []) as Array<Record<string, unknown>>
     )[0];
     expect(optionsImages?.data).toBe("<redacted>");
     expect(optionsImages?.bytes).toBe(4);
-    expect(optionsImages?.sha256).toBe(
-      crypto.createHash("sha256").update("QUJDRA==").digest("hex"),
-    );
+    expect(optionsImages?.sha256).toBe(crypto.createHash("sha256").update("QUJDRA==").digest("hex"));
 
     const firstMessage = ((event.messages as Array<Record<string, unknown>> | undefined) ?? [])[0];
     expect(firstMessage).not.toHaveProperty("token");
@@ -196,8 +192,8 @@ describe("createCacheTrace", () => {
         label: "preserve-me",
       },
     });
-    const source = (((firstMessage?.content as Array<Record<string, unknown>> | undefined) ?? [])[0]
-      ?.source ?? {}) as Record<string, unknown>;
+    const source = (((firstMessage?.content as Array<Record<string, unknown>> | undefined) ?? [])[0]?.source ??
+      {}) as Record<string, unknown>;
     expect(source.data).toBe("<redacted>");
     expect(source.bytes).toBe(6);
     expect(source.sha256).toBe(crypto.createHash("sha256").update("U0VDUkVU").digest("hex"));

@@ -17,14 +17,9 @@ import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../../utils/m
 import type { OriginatingChannelType } from "../templating.js";
 import type { ReplyPayload } from "../types.js";
 import { normalizeReplyPayload } from "./normalize-reply.js";
-import {
-  formatBtwTextForExternalDelivery,
-  shouldSuppressReasoningPayload,
-} from "./reply-payloads.js";
+import { formatBtwTextForExternalDelivery, shouldSuppressReasoningPayload } from "./reply-payloads.js";
 
-let deliverRuntimePromise: Promise<
-  typeof import("../../infra/outbound/deliver-runtime.js")
-> | null = null;
+let deliverRuntimePromise: Promise<typeof import("../../infra/outbound/deliver-runtime.js")> | null = null;
 
 function loadDeliverRuntime() {
   deliverRuntimePromise ??= import("../../infra/outbound/deliver-runtime.js");
@@ -93,11 +88,10 @@ export async function routeReply(params: RouteReplyParams): Promise<RouteReplyRe
 
   // Debug: `pnpm test src/auto-reply/reply/route-reply.test.ts`
   const responsePrefix = params.sessionKey
-    ? resolveEffectiveMessagesConfig(
-        cfg,
-        resolvedAgentId ?? resolveSessionAgentId({ config: cfg }),
-        { channel: normalizedChannel, accountId },
-      ).responsePrefix
+    ? resolveEffectiveMessagesConfig(cfg, resolvedAgentId ?? resolveSessionAgentId({ config: cfg }), {
+        channel: normalizedChannel,
+        accountId,
+      }).responsePrefix
     : cfg.messages?.responsePrefix === "auto"
       ? undefined
       : cfg.messages?.responsePrefix;
@@ -170,8 +164,7 @@ export async function routeReply(params: RouteReplyParams): Promise<RouteReplyRe
     ((channelId === "slack" || channelId === "mattermost") && threadId != null && threadId !== ""
       ? String(threadId)
       : undefined);
-  const resolvedThreadId =
-    replyTransport?.threadId ?? (channelId === "slack" ? null : (threadId ?? null));
+  const resolvedThreadId = replyTransport?.threadId ?? (channelId === "slack" ? null : (threadId ?? null));
 
   try {
     // Provider docking: this is an execution boundary (we're about to send).

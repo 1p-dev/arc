@@ -11,12 +11,7 @@ function parseTelegramGroupId(value?: string | null) {
     return { chatId: undefined, topicId: undefined };
   }
   const parts = raw.split(":").filter(Boolean);
-  if (
-    parts.length >= 3 &&
-    parts[1] === "topic" &&
-    /^-?\d+$/.test(parts[0]) &&
-    /^\d+$/.test(parts[2])
-  ) {
+  if (parts.length >= 3 && parts[1] === "topic" && /^-?\d+$/.test(parts[0]) && /^\d+$/.test(parts[2])) {
     return { chatId: parts[0], topicId: parts[2] };
   }
   if (parts.length >= 2 && /^-?\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
@@ -37,8 +32,7 @@ function resolveTelegramRequireMention(params: {
   const groupConfig = cfg.channels?.telegram?.groups?.[chatId];
   const groupDefault = cfg.channels?.telegram?.groups?.["*"];
   const topicConfig = topicId && groupConfig?.topics ? groupConfig.topics[topicId] : undefined;
-  const defaultTopicConfig =
-    topicId && groupDefault?.topics ? groupDefault.topics[topicId] : undefined;
+  const defaultTopicConfig = topicId && groupDefault?.topics ? groupDefault.topics[topicId] : undefined;
   if (typeof topicConfig?.requireMention === "boolean") {
     return topicConfig.requireMention;
   }
@@ -54,9 +48,7 @@ function resolveTelegramRequireMention(params: {
   return undefined;
 }
 
-export function resolveTelegramGroupRequireMention(
-  params: ChannelGroupContext,
-): boolean | undefined {
+export function resolveTelegramGroupRequireMention(params: ChannelGroupContext): boolean | undefined {
   const { chatId, topicId } = parseTelegramGroupId(params.groupId);
   const requireMention = resolveTelegramRequireMention({
     cfg: params.cfg,
@@ -74,9 +66,7 @@ export function resolveTelegramGroupRequireMention(
   });
 }
 
-export function resolveTelegramGroupToolPolicy(
-  params: ChannelGroupContext,
-): GroupToolPolicyConfig | undefined {
+export function resolveTelegramGroupToolPolicy(params: ChannelGroupContext): GroupToolPolicyConfig | undefined {
   const { chatId } = parseTelegramGroupId(params.groupId);
   return resolveChannelGroupToolsPolicy({
     cfg: params.cfg,

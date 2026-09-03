@@ -38,12 +38,7 @@ describe("Mattermost model picker", () => {
 
   it("builds the allowed model refs set", () => {
     expect(buildMattermostAllowedModelRefs(data)).toEqual(
-      new Set([
-        "anthropic/claude-opus-4-5",
-        "anthropic/claude-sonnet-4-5",
-        "openai/gpt-4.1",
-        "openai/gpt-5",
-      ]),
+      new Set(["anthropic/claude-opus-4-5", "anthropic/claude-sonnet-4-5", "openai/gpt-4.1", "openai/gpt-5"]),
     );
   });
 

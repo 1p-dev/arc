@@ -15,10 +15,7 @@ function createPluginLogger(): PluginLogger {
   };
 }
 
-function createServiceContext(params: {
-  config: EasyConfig;
-  workspaceDir?: string;
-}): EasyPluginServiceContext {
+function createServiceContext(params: { config: EasyConfig; workspaceDir?: string }): EasyPluginServiceContext {
   return {
     config: params.config,
     workspaceDir: params.workspaceDir,

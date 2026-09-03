@@ -1,3 +1,10 @@
+import {
+  MAIN_EXTRA_TOOLS,
+  COORDINATOR_TOOLS,
+  WORKER_TOOLS,
+  SUPPORT_TOOLS,
+  SANDBOX_BUILTINS,
+} from "./agent-groups-access.js";
 /**
  * Agent tool groups.
  *
@@ -19,13 +26,6 @@
  * config patch.
  */
 import { TOOLS_WORKER_TASK } from "./agent-tool-groups.js";
-import {
-  MAIN_EXTRA_TOOLS,
-  COORDINATOR_TOOLS,
-  WORKER_TOOLS,
-  SUPPORT_TOOLS,
-  SANDBOX_BUILTINS,
-} from "./agent-groups-access.js";
 
 /** Identifier for a named tool group. Extend this union when adding a group. */
 export type ToolGroup =
@@ -76,7 +76,6 @@ type GroupDefinition = {
   notes?: string;
 };
 
-
 // ── Group catalogue ──────────────────────────────────────────────────
 
 const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
@@ -100,8 +99,7 @@ const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
   },
   coder: {
     label: "Coder (legacy)",
-    description:
-      "Deprecated alias for Worker. Kept to avoid churn on existing agents. New agents should use Worker.",
+    description: "Deprecated alias for Worker. Kept to avoid churn on existing agents. New agents should use Worker.",
     profile: "coding",
     alsoAllow: WORKER_TOOLS,
     deny: [],
@@ -118,13 +116,11 @@ const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
   },
   engram: {
     label: "Engram",
-    description:
-      "Reserved Memory Space sleep agent. Easy supplies and clamps its complete native tool surface.",
+    description: "Reserved Memory Space sleep agent. Easy supplies and clamps its complete native tool surface.",
     allow: [],
     alsoAllow: [],
     deny: [],
-    notes:
-      "Pinned to the Engram system agent. Stored overrides and dynamic tools cannot widen it.",
+    notes: "Pinned to the Engram system agent. Stored overrides and dynamic tools cannot widen it.",
   },
   support: {
     label: "Support (public)",
@@ -214,9 +210,7 @@ export function resolveTools(
     : undefined;
   const alsoAllow = def.allow
     ? []
-    : Array.from(new Set<string>([...def.alsoAllow, ...operatorAllow])).filter(
-        (t) => !denySet.has(t),
-      );
+    : Array.from(new Set<string>([...def.alsoAllow, ...operatorAllow])).filter((t) => !denySet.has(t));
 
   exclusiveAllow?.sort();
   alsoAllow.sort();
@@ -258,17 +252,12 @@ export function getGroupTemplate(group: ToolGroup): ResolvedToolConfig {
  * still wins. This keeps the `agent-groups.ts` surface pure (no imports
  * into the dynamic-tools module); the caller passes the names to union in.
  */
-export function applyDynamicTools(
-  resolved: ResolvedToolConfig,
-  dynamicToolNames: string[],
-): ResolvedToolConfig {
+export function applyDynamicTools(resolved: ResolvedToolConfig, dynamicToolNames: string[]): ResolvedToolConfig {
   if (dynamicToolNames.length === 0) return resolved;
   const denySet = new Set(resolved.deny ?? []);
   const exclusiveAllow = resolved.allow ? new Set(resolved.allow) : undefined;
   const alsoAllow = new Set(resolved.alsoAllow ?? []);
-  const sandboxAllow = resolved.sandbox?.tools?.allow
-    ? new Set(resolved.sandbox.tools.allow)
-    : undefined;
+  const sandboxAllow = resolved.sandbox?.tools?.allow ? new Set(resolved.sandbox.tools.allow) : undefined;
   for (const name of dynamicToolNames) {
     if (denySet.has(name)) continue;
     if (exclusiveAllow) {
@@ -281,9 +270,7 @@ export function applyDynamicTools(
   return {
     ...resolved,
     ...(exclusiveAllow ? { allow: Array.from(exclusiveAllow).sort() } : {}),
-    ...(!exclusiveAllow && alsoAllow.size > 0
-      ? { alsoAllow: Array.from(alsoAllow).sort() }
-      : {}),
+    ...(!exclusiveAllow && alsoAllow.size > 0 ? { alsoAllow: Array.from(alsoAllow).sort() } : {}),
     ...(sandboxAllow
       ? {
           sandbox: {

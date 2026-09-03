@@ -1,8 +1,4 @@
-import {
-  monitorIMessageProvider,
-  probeIMessage,
-  sendMessageIMessage,
-} from "../../plugin-sdk/imessage.js";
+import { monitorIMessageProvider, probeIMessage, sendMessageIMessage } from "../../plugin-sdk/imessage.js";
 import type { PluginRuntimeChannel } from "./types-channel.js";
 
 export function createRuntimeIMessage(): PluginRuntimeChannel["imessage"] {

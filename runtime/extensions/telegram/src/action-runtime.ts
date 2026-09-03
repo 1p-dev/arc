@@ -15,10 +15,7 @@ import {
 import { createTelegramActionGate, resolveTelegramPollActionGateState } from "./accounts.js";
 import type { TelegramButtonStyle, TelegramInlineButtons } from "./button-types.js";
 import { resolveTelegramInlineButtons } from "./button-types.js";
-import {
-  resolveTelegramInlineButtonsScope,
-  resolveTelegramTargetChatType,
-} from "./inline-buttons.js";
+import { resolveTelegramInlineButtonsScope, resolveTelegramTargetChatType } from "./inline-buttons.js";
 import { resolveTelegramReactionLevel } from "./reaction-level.js";
 import {
   createForumTopicTelegram,
@@ -69,10 +66,7 @@ const TELEGRAM_ACTION_ALIASES = {
 
 type TelegramActionName = (typeof TELEGRAM_ACTION_ALIASES)[keyof typeof TELEGRAM_ACTION_ALIASES];
 
-function resolveTelegramPollVisibility(params: {
-  pollAnonymous?: boolean;
-  pollPublic?: boolean;
-}): boolean | undefined {
+function resolveTelegramPollVisibility(params: { pollAnonymous?: boolean; pollPublic?: boolean }): boolean | undefined {
   if (params.pollAnonymous && params.pollPublic) {
     throw new Error("pollAnonymous and pollPublic are mutually exclusive");
   }
@@ -85,9 +79,7 @@ function resolveTelegramPollVisibility(params: {
   return undefined;
 }
 
-export function readTelegramButtons(
-  params: Record<string, unknown>,
-): TelegramInlineButtons | undefined {
+export function readTelegramButtons(params: Record<string, unknown>): TelegramInlineButtons | undefined {
   const raw = params.buttons;
   if (raw == null) {
     return undefined;
@@ -104,9 +96,7 @@ export function readTelegramButtons(
         throw new Error(`buttons[${rowIndex}][${buttonIndex}] must be an object`);
       }
       const text =
-        typeof (button as { text?: unknown }).text === "string"
-          ? (button as { text: string }).text.trim()
-          : "";
+        typeof (button as { text?: unknown }).text === "string" ? (button as { text: string }).text.trim() : "";
       const callbackData =
         typeof (button as { callback_data?: unknown }).callback_data === "string"
           ? (button as { callback_data: string }).callback_data.trim()
@@ -115,9 +105,7 @@ export function readTelegramButtons(
         throw new Error(`buttons[${rowIndex}][${buttonIndex}] requires text and callback_data`);
       }
       if (callbackData.length > 64) {
-        throw new Error(
-          `buttons[${rowIndex}][${buttonIndex}] callback_data too long (max 64 chars)`,
-        );
+        throw new Error(`buttons[${rowIndex}][${buttonIndex}] callback_data too long (max 64 chars)`);
       }
       const styleRaw = (button as { style?: unknown }).style;
       const style = typeof styleRaw === "string" ? styleRaw.trim().toLowerCase() : undefined;
@@ -177,11 +165,7 @@ function resolveTelegramButtonsFromParams(params: Record<string, unknown>) {
   });
 }
 
-function readTelegramSendContent(params: {
-  args: Record<string, unknown>;
-  mediaUrl?: string;
-  hasButtons: boolean;
-}) {
+function readTelegramSendContent(params: { args: Record<string, unknown>; mediaUrl?: string; hasButtons: boolean }) {
   const content =
     readStringParam(params.args, "content", { allowEmpty: true }) ??
     readStringParam(params.args, "message", { allowEmpty: true }) ??
@@ -232,8 +216,7 @@ export async function handleTelegramAction(
     }
     const chatId = readTelegramChatId(params);
     const messageId =
-      readNumberParam(params, "messageId", { integer: true }) ??
-      resolveReactionMessageId({ args: params });
+      readNumberParam(params, "messageId", { integer: true }) ?? resolveReactionMessageId({ args: params });
     if (typeof messageId !== "number" || !Number.isFinite(messageId) || messageId <= 0) {
       return jsonResult({
         ok: false,
@@ -254,17 +237,12 @@ export async function handleTelegramAction(
     }
     let reactionResult: Awaited<ReturnType<typeof telegramActionRuntime.reactMessageTelegram>>;
     try {
-      reactionResult = await telegramActionRuntime.reactMessageTelegram(
-        chatId ?? "",
-        messageId ?? 0,
-        emoji ?? "",
-        {
-          cfg,
-          token,
-          remove,
-          accountId: accountId ?? undefined,
-        },
-      );
+      reactionResult = await telegramActionRuntime.reactMessageTelegram(chatId ?? "", messageId ?? 0, emoji ?? "", {
+        cfg,
+        token,
+        remove,
+        accountId: accountId ?? undefined,
+      });
     } catch (err) {
       const isInvalid = String(err).includes("REACTION_INVALID");
       return jsonResult({
@@ -326,9 +304,7 @@ export async function handleTelegramAction(
           throw new Error('Telegram inline buttons are limited to DMs when inlineButtons="dm".');
         }
         if (inlineButtonsScope === "group" && targetType !== "group") {
-          throw new Error(
-            'Telegram inline buttons are limited to groups when inlineButtons="group".',
-          );
+          throw new Error('Telegram inline buttons are limited to groups when inlineButtons="group".');
         }
       }
     }
@@ -338,9 +314,7 @@ export async function handleTelegramAction(
     const quoteText = readStringParam(params, "quoteText");
     const token = resolveTelegramToken(cfg, { accountId }).token;
     if (!token) {
-      throw new Error(
-        "Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.",
-      );
+      throw new Error("Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.");
     }
     const result = await telegramActionRuntime.sendMessageTelegram(to, content, {
       cfg,
@@ -354,10 +328,7 @@ export async function handleTelegramAction(
       quoteText: quoteText ?? undefined,
       asVoice: readBooleanParam(params, "asVoice"),
       silent: readBooleanParam(params, "silent"),
-      forceDocument:
-        readBooleanParam(params, "forceDocument") ??
-        readBooleanParam(params, "asDocument") ??
-        false,
+      forceDocument: readBooleanParam(params, "forceDocument") ?? readBooleanParam(params, "asDocument") ?? false,
     });
     return jsonResult({
       ok: true,
@@ -375,14 +346,10 @@ export async function handleTelegramAction(
       throw new Error("Telegram polls are disabled.");
     }
     const to = readStringParam(params, "to", { required: true });
-    const question =
-      readStringParam(params, "question") ??
-      readStringParam(params, "pollQuestion", { required: true });
+    const question = readStringParam(params, "question") ?? readStringParam(params, "pollQuestion", { required: true });
     const answers =
-      readStringArrayParam(params, "answers") ??
-      readStringArrayParam(params, "pollOption", { required: true });
-    const allowMultiselect =
-      readBooleanParam(params, "allowMultiselect") ?? readBooleanParam(params, "pollMulti");
+      readStringArrayParam(params, "answers") ?? readStringArrayParam(params, "pollOption", { required: true });
+    const allowMultiselect = readBooleanParam(params, "allowMultiselect") ?? readBooleanParam(params, "pollMulti");
     const durationSeconds =
       readNumberParam(params, "durationSeconds", { integer: true }) ??
       readNumberParam(params, "pollDurationSeconds", {
@@ -406,9 +373,7 @@ export async function handleTelegramAction(
     const silent = readBooleanParam(params, "silent");
     const token = resolveTelegramToken(cfg, { accountId }).token;
     if (!token) {
-      throw new Error(
-        "Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.",
-      );
+      throw new Error("Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.");
     }
     const result = await telegramActionRuntime.sendPollTelegram(
       to,
@@ -448,9 +413,7 @@ export async function handleTelegramAction(
     });
     const token = resolveTelegramToken(cfg, { accountId }).token;
     if (!token) {
-      throw new Error(
-        "Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.",
-      );
+      throw new Error("Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.");
     }
     await telegramActionRuntime.deleteMessageTelegram(chatId ?? "", messageId ?? 0, {
       cfg,
@@ -486,21 +449,14 @@ export async function handleTelegramAction(
     }
     const token = resolveTelegramToken(cfg, { accountId }).token;
     if (!token) {
-      throw new Error(
-        "Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.",
-      );
+      throw new Error("Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.");
     }
-    const result = await telegramActionRuntime.editMessageTelegram(
-      chatId ?? "",
-      messageId ?? 0,
-      content,
-      {
-        cfg,
-        token,
-        accountId: accountId ?? undefined,
-        buttons,
-      },
-    );
+    const result = await telegramActionRuntime.editMessageTelegram(chatId ?? "", messageId ?? 0, content, {
+      cfg,
+      token,
+      accountId: accountId ?? undefined,
+      buttons,
+    });
     return jsonResult({
       ok: true,
       messageId: result.messageId,
@@ -510,14 +466,10 @@ export async function handleTelegramAction(
 
   if (action === "sendSticker") {
     if (!isActionEnabled("sticker", false)) {
-      throw new Error(
-        "Telegram sticker actions are disabled. Set channels.telegram.actions.sticker to true.",
-      );
+      throw new Error("Telegram sticker actions are disabled. Set channels.telegram.actions.sticker to true.");
     }
-    const to =
-      readStringParam(params, "to") ?? readStringParam(params, "target", { required: true });
-    const fileId =
-      readStringParam(params, "fileId") ?? readStringArrayParam(params, "stickerId")?.[0];
+    const to = readStringParam(params, "to") ?? readStringParam(params, "target", { required: true });
+    const fileId = readStringParam(params, "fileId") ?? readStringArrayParam(params, "stickerId")?.[0];
     if (!fileId) {
       throw new Error("fileId is required.");
     }
@@ -525,9 +477,7 @@ export async function handleTelegramAction(
     const messageThreadId = readTelegramThreadId(params);
     const token = resolveTelegramToken(cfg, { accountId }).token;
     if (!token) {
-      throw new Error(
-        "Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.",
-      );
+      throw new Error("Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.");
     }
     const result = await telegramActionRuntime.sendStickerTelegram(to, fileId, {
       cfg,
@@ -545,9 +495,7 @@ export async function handleTelegramAction(
 
   if (action === "searchSticker") {
     if (!isActionEnabled("sticker", false)) {
-      throw new Error(
-        "Telegram sticker actions are disabled. Set channels.telegram.actions.sticker to true.",
-      );
+      throw new Error("Telegram sticker actions are disabled. Set channels.telegram.actions.sticker to true.");
     }
     const query = readStringParam(params, "query", { required: true });
     const limit = readNumberParam(params, "limit", { integer: true }) ?? 5;
@@ -579,9 +527,7 @@ export async function handleTelegramAction(
     const iconCustomEmojiId = readStringParam(params, "iconCustomEmojiId");
     const token = resolveTelegramToken(cfg, { accountId }).token;
     if (!token) {
-      throw new Error(
-        "Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.",
-      );
+      throw new Error("Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.");
     }
     const result = await telegramActionRuntime.createForumTopicTelegram(chatId ?? "", name, {
       cfg,
@@ -611,21 +557,15 @@ export async function handleTelegramAction(
     const iconCustomEmojiId = readStringParam(params, "iconCustomEmojiId");
     const token = resolveTelegramToken(cfg, { accountId }).token;
     if (!token) {
-      throw new Error(
-        "Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.",
-      );
+      throw new Error("Telegram bot token missing. Set TELEGRAM_BOT_TOKEN or channels.telegram.botToken.");
     }
-    const result = await telegramActionRuntime.editForumTopicTelegram(
-      chatId ?? "",
-      messageThreadId,
-      {
-        cfg,
-        token,
-        accountId: accountId ?? undefined,
-        name: name ?? undefined,
-        iconCustomEmojiId: iconCustomEmojiId ?? undefined,
-      },
-    );
+    const result = await telegramActionRuntime.editForumTopicTelegram(chatId ?? "", messageThreadId, {
+      cfg,
+      token,
+      accountId: accountId ?? undefined,
+      name: name ?? undefined,
+      iconCustomEmojiId: iconCustomEmojiId ?? undefined,
+    });
     return jsonResult(result);
   }
 

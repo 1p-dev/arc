@@ -7,10 +7,7 @@ import type { ModelProviderConfig } from "../config/types.models.js";
 import { isSecretRef, type SecretInput } from "../config/types.secrets.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { fetchWithTimeout } from "../utils/fetch-timeout.js";
-import {
-  normalizeSecretInput,
-  normalizeOptionalSecretInput,
-} from "../utils/normalize-secret-input.js";
+import { normalizeSecretInput, normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { ensureApiKeyFromEnvOrPrompt } from "./auth-choice.apply-helpers.js";
 import { applyPrimaryModel } from "./model-picker.js";
@@ -227,11 +224,7 @@ function resolveUniqueEndpointId(params: {
   return { providerId: candidate, renamed: true };
 }
 
-function resolveAliasError(params: {
-  raw: string;
-  cfg: EasyConfig;
-  modelRef: string;
-}): string | undefined {
+function resolveAliasError(params: { raw: string; cfg: EasyConfig; modelRef: string }): string | undefined {
   const trimmed = params.raw.trim();
   if (!trimmed) {
     return undefined;
@@ -319,13 +312,8 @@ function resolveVerificationEndpoint(params: {
   modelId: string;
   endpointPath: "chat/completions" | "messages";
 }) {
-  const resolvedUrl = isAzureUrl(params.baseUrl)
-    ? transformAzureUrl(params.baseUrl, params.modelId)
-    : params.baseUrl;
-  const endpointUrl = new URL(
-    params.endpointPath,
-    resolvedUrl.endsWith("/") ? resolvedUrl : `${resolvedUrl}/`,
-  );
+  const resolvedUrl = isAzureUrl(params.baseUrl) ? transformAzureUrl(params.baseUrl, params.modelId) : params.baseUrl;
+  const endpointUrl = new URL(params.endpointPath, resolvedUrl.endsWith("/") ? resolvedUrl : `${resolvedUrl}/`);
   if (isAzureUrl(params.baseUrl)) {
     endpointUrl.searchParams.set("api-version", "2024-10-21");
   }
@@ -362,14 +350,9 @@ async function requestOpenAiVerification(params: {
   modelId: string;
 }): Promise<VerificationResult> {
   const isBaseUrlAzureUrl = isAzureUrl(params.baseUrl);
-  const headers = isBaseUrlAzureUrl
-    ? buildAzureOpenAiHeaders(params.apiKey)
-    : buildOpenAiHeaders(params.apiKey);
+  const headers = isBaseUrlAzureUrl ? buildAzureOpenAiHeaders(params.apiKey) : buildOpenAiHeaders(params.apiKey);
   if (isAzureOpenAiUrl(params.baseUrl)) {
-    const endpoint = new URL(
-      "responses",
-      transformAzureConfigUrl(params.baseUrl).replace(/\/?$/, "/"),
-    ).href;
+    const endpoint = new URL("responses", transformAzureConfigUrl(params.baseUrl).replace(/\/?$/, "/")).href;
     return await requestVerification({
       endpoint,
       headers,
@@ -517,9 +500,7 @@ async function applyCustomApiRetryChoice(params: {
   return { baseUrl, apiKey, resolvedApiKey, modelId };
 }
 
-function resolveProviderApi(
-  compatibility: CustomApiCompatibility,
-): "openai-completions" | "anthropic-messages" {
+function resolveProviderApi(compatibility: CustomApiCompatibility): "openai-completions" | "anthropic-messages" {
   return compatibility === "anthropic" ? "anthropic-messages" : "openai-completions";
 }
 
@@ -529,25 +510,17 @@ function parseCustomApiCompatibility(raw?: string): CustomApiCompatibility {
     return "openai";
   }
   if (compatibilityRaw !== "openai" && compatibilityRaw !== "anthropic") {
-    throw new CustomApiError(
-      "invalid_compatibility",
-      'Invalid --custom-compatibility (use "openai" or "anthropic").',
-    );
+    throw new CustomApiError("invalid_compatibility", 'Invalid --custom-compatibility (use "openai" or "anthropic").');
   }
   return compatibilityRaw;
 }
 
-export function resolveCustomProviderId(
-  params: ResolveCustomProviderIdParams,
-): ResolvedCustomProviderId {
+export function resolveCustomProviderId(params: ResolveCustomProviderIdParams): ResolvedCustomProviderId {
   const providers = params.config.models?.providers ?? {};
   const baseUrl = params.baseUrl.trim();
   const explicitProviderId = params.providerId?.trim();
   if (explicitProviderId && !normalizeEndpointId(explicitProviderId)) {
-    throw new CustomApiError(
-      "invalid_provider_id",
-      "Custom provider ID must include letters, numbers, or hyphens.",
-    );
+    throw new CustomApiError("invalid_provider_id", "Custom provider ID must include letters, numbers, or hyphens.");
   }
   const requestedProviderId = explicitProviderId || buildEndpointIdFromUrl(baseUrl);
   const providerIdResult = resolveUniqueEndpointId({
@@ -584,10 +557,7 @@ export function parseNonInteractiveCustomApiFlags(
   const apiKey = params.apiKey?.trim();
   const providerId = params.providerId?.trim();
   if (providerId && !normalizeEndpointId(providerId)) {
-    throw new CustomApiError(
-      "invalid_provider_id",
-      "Custom provider ID must include letters, numbers, or hyphens.",
-    );
+    throw new CustomApiError("invalid_provider_id", "Custom provider ID must include letters, numbers, or hyphens.");
   }
   return {
     baseUrl,
@@ -607,10 +577,7 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
   }
 
   if (params.compatibility !== "openai" && params.compatibility !== "anthropic") {
-    throw new CustomApiError(
-      "invalid_compatibility",
-      'Custom provider compatibility must be "openai" or "anthropic".',
-    );
+    throw new CustomApiError("invalid_compatibility", 'Custom provider compatibility must be "openai" or "anthropic".');
   }
 
   const modelId = params.modelId.trim();
@@ -651,9 +618,7 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
         name: `${modelId} (Custom Provider)`,
         contextWindow: AZURE_DEFAULT_CONTEXT_WINDOW,
         maxTokens: AZURE_DEFAULT_MAX_TOKENS,
-        input: isLikelyReasoningModel
-          ? (["text", "image"] as Array<"text" | "image">)
-          : (["text"] as ["text"]),
+        input: isLikelyReasoningModel ? (["text", "image"] as Array<"text" | "image">) : (["text"] as ["text"]),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         reasoning: isLikelyReasoningModel,
         compat: { supportsStore: false },
@@ -683,12 +648,9 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
     : [...existingModels, nextModel];
   const { apiKey: existingApiKey, ...existingProviderRest } = existingProvider ?? {};
   const normalizedApiKey =
-    normalizeOptionalProviderApiKey(params.apiKey) ??
-    normalizeOptionalProviderApiKey(existingApiKey);
+    normalizeOptionalProviderApiKey(params.apiKey) ?? normalizeOptionalProviderApiKey(existingApiKey);
 
-  const providerApi = isAzureOpenAi
-    ? ("openai-responses" as const)
-    : resolveProviderApi(params.compatibility);
+  const providerApi = isAzureOpenAi ? ("openai-responses" as const) : resolveProviderApi(params.compatibility);
   const azureHeaders = isAzure && normalizedApiKey ? { "api-key": normalizedApiKey } : undefined;
 
   let config: EasyConfig = {
@@ -793,8 +755,7 @@ export async function promptCustomApiConfig(params: {
 
   let modelId = await promptCustomApiModelId(prompter);
 
-  let compatibility: CustomApiCompatibility | null =
-    compatibilityChoice === "unknown" ? null : compatibilityChoice;
+  let compatibility: CustomApiCompatibility | null = compatibilityChoice === "unknown" ? null : compatibilityChoice;
 
   while (true) {
     let verifiedFromProbe = false;

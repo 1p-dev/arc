@@ -17,9 +17,7 @@ describe("buildDockerExecArgs", () => {
     expect(args).toContain("EASY_PREPEND_PATH=/custom/bin:/usr/local/bin:/usr/bin");
     expect(commandArg).toContain('export PATH="${EASY_PREPEND_PATH}:$PATH"');
     expect(commandArg).toContain("echo hello");
-    expect(commandArg).toBe(
-      'export PATH="${EASY_PREPEND_PATH}:$PATH"; unset EASY_PREPEND_PATH; echo hello',
-    );
+    expect(commandArg).toBe('export PATH="${EASY_PREPEND_PATH}:$PATH"; unset EASY_PREPEND_PATH; echo hello');
   });
 
   it("does not interpolate PATH into the shell command", () => {

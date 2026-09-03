@@ -11,12 +11,9 @@
  * new provider or parameter later, nothing about this tool changes.
  */
 
-import { querySearchIndex, type SearchQueryResult } from "../../search/search-indexer.js";
 import { searchFlows, type SearchableFlow } from "../../flowdown/search.js";
-import {
-  getAgentWorkspaceIdSync,
-  workspaceGetDefault,
-} from "../../workspaces/manager.js";
+import { querySearchIndex, type SearchQueryResult } from "../../search/search-indexer.js";
+import { getAgentWorkspaceIdSync, workspaceGetDefault } from "../../workspaces/manager.js";
 import { toolErrorResult } from "./registry/tool-result.js";
 
 const DEFAULT_TIMEOUT_MS = 2000;
@@ -40,8 +37,7 @@ export function createFilesSearchTool(agentId: string, workspaceDir?: string) {
   return {
     name: "files_search",
     label: "Files Search",
-    description:
-      "Keyword search over files in your workspace. Returns matching paths with short snippets.",
+    description: "Keyword search over files in your workspace. Returns matching paths with short snippets.",
     parameters: {
       type: "object",
       properties: {
@@ -64,21 +60,13 @@ export function createFilesSearchTool(agentId: string, workspaceDir?: string) {
       const p = params as FilesSearchParams;
       const keywords = (p.keywords ?? p.query ?? "").trim();
       if (!keywords) {
-        return toolErrorResult(
-          "missing_keywords",
-          "keywords required",
-          "files_search: error | keywords required",
-        );
+        return toolErrorResult("missing_keywords", "keywords required", "files_search: error | keywords required");
       }
       try {
         return await runSearch(agentId, keywords, workspaceDir, p);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        return toolErrorResult(
-          "search_failed",
-          msg,
-          `files_search: error | ${msg}`,
-        );
+        return toolErrorResult("search_failed", msg, `files_search: error | ${msg}`);
       }
     },
   };
@@ -120,9 +108,7 @@ async function runSearch(
     });
   }
 
-  const settled = await Promise.allSettled(
-    searches.map(({ promise }) => withTimeout(promise, timeoutMs)),
-  );
+  const settled = await Promise.allSettled(searches.map(({ promise }) => withTimeout(promise, timeoutMs)));
 
   const results: Result[] = [];
   const errors: string[] = [];
@@ -133,11 +119,12 @@ async function runSearch(
       results.push(...outcome.value);
     } else {
       const reason = outcome.reason;
-      const msg = reason instanceof TimeoutError
-        ? `timed out (${timeoutMs}ms)`
-        : reason instanceof Error
-          ? reason.message
-          : String(reason);
+      const msg =
+        reason instanceof TimeoutError
+          ? `timed out (${timeoutMs}ms)`
+          : reason instanceof Error
+            ? reason.message
+            : String(reason);
       errors.push(`[${label}] ${msg}`);
     }
   }
@@ -182,11 +169,7 @@ async function searchWorkspaceFiles(
   return out;
 }
 
-async function searchLocalFlows(
-  keywords: string,
-  limit: number,
-  workspaceDir: string,
-): Promise<Result[]> {
+async function searchLocalFlows(keywords: string, limit: number, workspaceDir: string): Promise<Result[]> {
   let globalWorkspacePath: string | undefined;
   try {
     const defaultWs = await workspaceGetDefault();
@@ -194,11 +177,7 @@ async function searchLocalFlows(
   } catch {
     // best-effort
   }
-  const flows = searchFlows(
-    keywords,
-    { agentWorkspacePath: workspaceDir, globalWorkspacePath },
-    limit,
-  );
+  const flows = searchFlows(keywords, { agentWorkspacePath: workspaceDir, globalWorkspacePath }, limit);
   return flows.map((f: SearchableFlow) => {
     const fallback = `(flow with ${f.stepNames.length} steps)`;
     return {

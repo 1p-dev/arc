@@ -98,8 +98,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
   // here, cooldown-aware, so a cooled pin can never jump ahead of a healthy
   // account (closes the order.ts preferred-to-front leak for this path).
   const fullOrder = resolveAuthProfileOrder({ cfg, store, provider });
-  const order =
-    exclude && exclude.size > 0 ? fullOrder.filter((id) => !exclude.has(id)) : fullOrder;
+  const order = exclude && exclude.size > 0 ? fullOrder.filter((id) => !exclude.has(id)) : fullOrder;
 
   if (order.length === 0) {
     return { profileId: undefined, allInCooldown: false, isProbe: false, order };
@@ -118,9 +117,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
   if (available.length > 0) {
     const chosen = available[0];
     const yieldedFromPin =
-      preferredEligible && preferredSource === "user" && preferredProfile !== chosen
-        ? preferredProfile
-        : undefined;
+      preferredEligible && preferredSource === "user" && preferredProfile !== chosen ? preferredProfile : undefined;
     return { profileId: chosen, allInCooldown: false, isProbe: false, yieldedFromPin, order };
   }
 

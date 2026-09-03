@@ -1,14 +1,7 @@
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type {
-  ChannelSetupDmPolicy,
-  ChannelSetupWizard,
-  WizardPrompter,
-} from "easy/plugin-sdk/setup-runtime";
-import {
-  resolveDefaultDiscordSetupAccountId,
-  resolveDiscordSetupAccountConfig,
-} from "./setup-account-state.js";
+import type { ChannelSetupDmPolicy, ChannelSetupWizard, WizardPrompter } from "easy/plugin-sdk/setup-runtime";
+import { resolveDefaultDiscordSetupAccountId, resolveDiscordSetupAccountConfig } from "./setup-account-state.js";
 
 export function parseMentionOrPrefixedId(params: {
   value: string;
@@ -49,9 +42,7 @@ function mergeAllowFromEntries(
   current: Array<string | number> | null | undefined,
   additions: Array<string | number>,
 ): string[] {
-  const merged = [...(current ?? []), ...additions]
-    .map((value) => String(value).trim())
-    .filter(Boolean);
+  const merged = [...(current ?? []), ...additions].map((value) => String(value).trim()).filter(Boolean);
   return [...new Set(merged)];
 }
 
@@ -75,8 +66,7 @@ function patchDiscordChannelConfigForAccount(params: {
       },
     };
   }
-  const accounts =
-    (channelConfig.accounts as Record<string, Record<string, unknown>> | undefined) ?? {};
+  const accounts = (channelConfig.accounts as Record<string, Record<string, unknown>> | undefined) ?? {};
   const accountConfig = accounts[accountId] ?? {};
   return {
     ...params.cfg,
@@ -98,11 +88,7 @@ function patchDiscordChannelConfigForAccount(params: {
   };
 }
 
-export function setSetupChannelEnabled(
-  cfg: EasyConfig,
-  channel: string,
-  enabled: boolean,
-): EasyConfig {
+export function setSetupChannelEnabled(cfg: EasyConfig, channel: string, enabled: boolean): EasyConfig {
   const channelConfig = (cfg.channels?.[channel] as Record<string, unknown> | undefined) ?? {};
   return {
     ...cfg,
@@ -168,9 +154,8 @@ export function createLegacyCompatChannelDmPolicy(params: {
                 allowFrom: [
                   ...new Set(
                     [
-                      ...(((
-                        cfg.channels?.discord as { allowFrom?: Array<string | number> } | undefined
-                      )?.allowFrom ?? []) as Array<string | number>),
+                      ...(((cfg.channels?.discord as { allowFrom?: Array<string | number> } | undefined)?.allowFrom ??
+                        []) as Array<string | number>),
                       "*",
                     ]
                       .map((value) => String(value).trim())
@@ -190,10 +175,7 @@ async function noteChannelLookupFailure(params: {
   label: string;
   error: unknown;
 }) {
-  await params.prompter.note(
-    `Channel lookup failed; keeping entries as typed. ${String(params.error)}`,
-    params.label,
-  );
+  await params.prompter.note(`Channel lookup failed; keeping entries as typed. ${String(params.error)}`, params.label);
 }
 
 export function createAccountScopedAllowFromSection(params: {
@@ -233,15 +215,9 @@ export function createAccountScopedGroupAccessSection<TResolved>(params: {
   currentPolicy: NonNullable<ChannelSetupWizard["groupAccess"]>["currentPolicy"];
   currentEntries: NonNullable<ChannelSetupWizard["groupAccess"]>["currentEntries"];
   updatePrompt: NonNullable<ChannelSetupWizard["groupAccess"]>["updatePrompt"];
-  resolveAllowlist?: NonNullable<
-    NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]
-  >;
+  resolveAllowlist?: NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>;
   fallbackResolved: (entries: string[]) => TResolved;
-  applyAllowlist: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    resolved: TResolved;
-  }) => EasyConfig;
+  applyAllowlist: (params: { cfg: EasyConfig; accountId: string; resolved: TResolved }) => EasyConfig;
 }): NonNullable<ChannelSetupWizard["groupAccess"]> {
   return {
     label: params.label,
@@ -293,12 +269,8 @@ export function createAllowlistSetupWizardProxy<TGroupResolved>(params: {
   loadWizard: () => Promise<ChannelSetupWizard>;
   createBase: (handlers: {
     promptAllowFrom: NonNullable<ChannelSetupDmPolicy["promptAllowFrom"]>;
-    resolveAllowFromEntries: NonNullable<
-      NonNullable<ChannelSetupWizard["allowFrom"]>["resolveEntries"]
-    >;
-    resolveGroupAllowlist: NonNullable<
-      NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>
-    >;
+    resolveAllowFromEntries: NonNullable<NonNullable<ChannelSetupWizard["allowFrom"]>["resolveEntries"]>;
+    resolveGroupAllowlist: NonNullable<NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>>;
   }) => ChannelSetupWizard;
   fallbackResolvedGroupAllowlist: (entries: string[]) => TGroupResolved;
 }) {
@@ -326,9 +298,7 @@ export function createAllowlistSetupWizardProxy<TGroupResolved>(params: {
       const wizard = await params.loadWizard();
       if (!wizard.groupAccess?.resolveAllowlist) {
         return params.fallbackResolvedGroupAllowlist(entries) as Awaited<
-          ReturnType<
-            NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>
-          >
+          ReturnType<NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>>
         >;
       }
       return (await wizard.groupAccess.resolveAllowlist({
@@ -337,9 +307,7 @@ export function createAllowlistSetupWizardProxy<TGroupResolved>(params: {
         credentialValues,
         entries,
         prompter,
-      })) as Awaited<
-        ReturnType<NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>>
-      >;
+      })) as Awaited<ReturnType<NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>>>;
     },
   });
 }
@@ -377,9 +345,7 @@ export async function promptLegacyChannelAllowFromForAccount(params: {
   resolveToken: (accountId: string) => string | null | undefined;
   resolveExisting: (accountId: string, cfg: EasyConfig) => Array<string | number>;
 }): Promise<EasyConfig> {
-  const accountId = normalizeAccountId(
-    params.accountId ?? resolveDefaultDiscordSetupAccountId(params.cfg),
-  );
+  const accountId = normalizeAccountId(params.accountId ?? resolveDefaultDiscordSetupAccountId(params.cfg));
   await params.prompter.note(params.noteLines.join("\n"), params.noteTitle);
   const token = params.resolveToken(accountId);
   const existing = params.resolveExisting(accountId, params.cfg);

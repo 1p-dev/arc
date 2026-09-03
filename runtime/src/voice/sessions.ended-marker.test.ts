@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { appendSystemEntryInSessionLane, beginVoiceRoutingSession, endVoiceRoutingSession } =
-  vi.hoisted(() => ({
-    appendSystemEntryInSessionLane: vi.fn(),
-    beginVoiceRoutingSession: vi.fn(),
-    endVoiceRoutingSession: vi.fn(),
-  }));
+const { appendSystemEntryInSessionLane, beginVoiceRoutingSession, endVoiceRoutingSession } = vi.hoisted(() => ({
+  appendSystemEntryInSessionLane: vi.fn(),
+  beginVoiceRoutingSession: vi.fn(),
+  endVoiceRoutingSession: vi.fn(),
+}));
 
 // Doubled at the modules `sessions.ts` imports, not at a seam: chunk 12 moved
 // this code into the runtime, so a double aimed at `easy/plugin-sdk/*` would
@@ -92,16 +91,20 @@ describe("voice call ended marker", () => {
       sessionKey,
     });
 
-    expect(endVoiceSession({
-      sessionKey,
-      callId: "old-call",
-      instanceId: active.instanceId,
-    })).toBeUndefined();
-    expect(endVoiceSession({
-      sessionKey,
-      callId: active.callId,
-      instanceId: "old-instance",
-    })).toBeUndefined();
+    expect(
+      endVoiceSession({
+        sessionKey,
+        callId: "old-call",
+        instanceId: active.instanceId,
+      }),
+    ).toBeUndefined();
+    expect(
+      endVoiceSession({
+        sessionKey,
+        callId: active.callId,
+        instanceId: "old-instance",
+      }),
+    ).toBeUndefined();
     expect(getVoiceSession({ sessionKey })).toEqual(active);
 
     endVoiceSession({
@@ -120,17 +123,21 @@ describe("voice call ended marker", () => {
       instanceIdRequired: true,
     });
 
-    expect(endVoiceSession({
-      sessionKey,
-      callId: active.callId,
-    })).toBeUndefined();
+    expect(
+      endVoiceSession({
+        sessionKey,
+        callId: active.callId,
+      }),
+    ).toBeUndefined();
     expect(getVoiceSession({ sessionKey })).toEqual(active);
 
-    expect(endVoiceSession({
-      sessionKey,
-      callId: active.callId,
-      instanceId: active.instanceId,
-    })?.instanceId).toBe(active.instanceId);
+    expect(
+      endVoiceSession({
+        sessionKey,
+        callId: active.callId,
+        instanceId: active.instanceId,
+      })?.instanceId,
+    ).toBe(active.instanceId);
   });
 
   it("restores a supplied instance only when no newer record exists", () => {
@@ -150,12 +157,14 @@ describe("voice call ended marker", () => {
       sessionKey,
     });
     expect(reconnect.instanceId).toBe("restored-instance");
-    expect(() => startVoiceSession({
-      agentId: "main",
-      callId: "restored-call",
-      instanceId: "stale-reassertion",
-      sessionKey,
-    })).toThrow("Voice session was replaced by a newer call");
+    expect(() =>
+      startVoiceSession({
+        agentId: "main",
+        callId: "restored-call",
+        instanceId: "stale-reassertion",
+        sessionKey,
+      }),
+    ).toThrow("Voice session was replaced by a newer call");
     expect(getVoiceSession({ sessionKey })?.instanceId).toBe("restored-instance");
     endVoiceSession({ sessionKey });
   });
@@ -172,14 +181,16 @@ describe("voice call ended marker", () => {
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(getVoiceSession({ sessionKey: session.sessionKey })).toBeUndefined();
-    expect(appendSystemEntryInSessionLane).toHaveBeenCalledWith(expect.objectContaining({
-      idempotencyKey: `voice-end:${session.instanceId}`,
-      rollupKey: "voice:call-state",
-      data: expect.objectContaining({
-        instanceId: session.instanceId,
-        callId: session.callId,
+    expect(appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: `voice-end:${session.instanceId}`,
+        rollupKey: "voice:call-state",
+        data: expect.objectContaining({
+          instanceId: session.instanceId,
+          callId: session.callId,
+        }),
       }),
-    }));
+    );
   });
 
   it("keeps an acknowledged prepared call active", async () => {
@@ -190,11 +201,13 @@ describe("voice call ended marker", () => {
     });
     armVoiceSessionPreparationLease(session, 1000);
 
-    expect(acknowledgeVoiceSessionPreparation({
-      sessionKey: session.sessionKey,
-      callId: session.callId,
-      instanceId: session.instanceId,
-    })).toEqual(session);
+    expect(
+      acknowledgeVoiceSessionPreparation({
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        instanceId: session.instanceId,
+      }),
+    ).toEqual(session);
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(getVoiceSession({ sessionKey: session.sessionKey })).toEqual(session);
@@ -210,15 +223,19 @@ describe("voice call ended marker", () => {
     });
     armVoiceSessionPreparationLease(session, 1000);
 
-    expect(acknowledgeVoiceSessionPreparation({
-      sessionKey: session.sessionKey,
-      callId: session.callId,
-    })).toBeUndefined();
-    expect(acknowledgeVoiceSessionPreparation({
-      sessionKey: session.sessionKey,
-      callId: session.callId,
-      instanceId: session.instanceId,
-    })).toEqual(session);
+    expect(
+      acknowledgeVoiceSessionPreparation({
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+      }),
+    ).toBeUndefined();
+    expect(
+      acknowledgeVoiceSessionPreparation({
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        instanceId: session.instanceId,
+      }),
+    ).toEqual(session);
 
     endVoiceSession({
       sessionKey: session.sessionKey,
@@ -231,9 +248,9 @@ describe("voice call ended marker", () => {
 describe("voice call prime", () => {
   it("keeps the gateway runner when a hook-only plugin context registers later", async () => {
     const gatewayRun = vi.fn().mockResolvedValue({ runId: "gateway-prime-run" });
-    const hookOnlyRun = vi.fn().mockRejectedValue(
-      new Error("Plugin runtime subagent methods are only available during a gateway request."),
-    );
+    const hookOnlyRun = vi
+      .fn()
+      .mockRejectedValue(new Error("Plugin runtime subagent methods are only available during a gateway request."));
     configureVoicePrimeRuntime(gatewayRun);
     configureVoicePrimeRuntime(hookOnlyRun);
     const session = startVoiceSession({

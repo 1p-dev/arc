@@ -43,9 +43,7 @@ describe("provider-usage.shared", () => {
   });
 
   it("propagates work errors before timeout", async () => {
-    await expect(withTimeout(Promise.reject(new Error("boom")), 100, "fallback")).rejects.toThrow(
-      "boom",
-    );
+    await expect(withTimeout(Promise.reject(new Error("boom")), 100, "fallback")).rejects.toThrow("boom");
   });
 
   it("returns fallback when timeout wins", async () => {
@@ -74,9 +72,7 @@ describe("provider-usage.shared", () => {
     );
 
     try {
-      expect(resolveLegacyPiAgentAccessToken({ HOME: home }, ["z-ai", "zai"])).toBe(
-        "legacy-zai-key",
-      );
+      expect(resolveLegacyPiAgentAccessToken({ HOME: home }, ["z-ai", "zai"])).toBe("legacy-zai-key");
     } finally {
       await fs.rm(home, { recursive: true, force: true });
     }

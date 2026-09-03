@@ -3,18 +3,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  closeProvidersStore,
-  countProviders,
-  setProvidersDbPathForTests,
-  upsertProvider,
-} from "./providers/store.js";
-import {
-  closeRoutingStore,
-  readRoutingTable,
-  setRoutingDbPathForTests,
-  writeRoutingTable,
-} from "./routing/store.js";
+import { closeProvidersStore, countProviders, setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
+import { closeRoutingStore, readRoutingTable, setRoutingDbPathForTests, writeRoutingTable } from "./routing/store.js";
 
 // #563. Both stores set journal_mode and neither set busy_timeout, so SQLite
 // did not wait for a lock: a write held by another connection made the next
@@ -59,11 +49,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 async function whileWriteLockHeld(file: string, open: () => void): Promise<void> {
   const marker = `${file}.locked`;
-  let child: ChildProcess | null = spawn(
-    process.execPath,
-    ["-e", lockScript(file, marker, HOLD_MS)],
-    { stdio: "ignore" },
-  );
+  let child: ChildProcess | null = spawn(process.execPath, ["-e", lockScript(file, marker, HOLD_MS)], {
+    stdio: "ignore",
+  });
   try {
     const deadline = Date.now() + 10_000;
     while (!fs.existsSync(marker)) {
@@ -121,8 +109,6 @@ describe("store open under a concurrent writer (#563)", () => {
     });
 
     const stored = readRoutingTable().default;
-    expect(stored && "models" in stored ? stored.models : undefined).toEqual([
-      "anthropic/claude-opus-5",
-    ]);
+    expect(stored && "models" in stored ? stored.models : undefined).toEqual(["anthropic/claude-opus-5"]);
   });
 });

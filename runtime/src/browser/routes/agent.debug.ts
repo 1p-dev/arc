@@ -12,10 +12,7 @@ import { DEFAULT_TRACE_DIR } from "./path-output.js";
 import type { BrowserRouteRegistrar } from "./types.js";
 import { toBoolean, toStringOrEmpty } from "./utils.js";
 
-export function registerBrowserAgentDebugRoutes(
-  app: BrowserRouteRegistrar,
-  ctx: BrowserRouteContext,
-) {
+export function registerBrowserAgentDebugRoutes(app: BrowserRouteRegistrar, ctx: BrowserRouteContext) {
   app.get("/console", async (req, res) => {
     const targetId = resolveTargetIdFromQuery(req.query);
     const level = typeof req.query.level === "string" ? req.query.level : "";

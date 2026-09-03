@@ -51,10 +51,8 @@ export async function buildSingleProviderApiKeyCatalog(params: {
   if (normalizedBaseUrls.size > 1) {
     return null;
   }
-  const explicitProvider =
-    matchingProviders.find(([id]) => id === params.providerId)?.[1] ?? matchingProviders[0]?.[1];
-  const explicitBaseUrl =
-    typeof explicitProvider?.baseUrl === "string" ? explicitProvider.baseUrl.trim() : "";
+  const explicitProvider = matchingProviders.find(([id]) => id === params.providerId)?.[1] ?? matchingProviders[0]?.[1];
+  const explicitBaseUrl = typeof explicitProvider?.baseUrl === "string" ? explicitProvider.baseUrl.trim() : "";
 
   return {
     provider: {
@@ -68,9 +66,7 @@ export async function buildSingleProviderApiKeyCatalog(params: {
 export async function buildPairedProviderApiKeyCatalog(params: {
   ctx: ProviderCatalogContext;
   providerId: string;
-  buildProviders: () =>
-    | Record<string, ModelProviderConfig>
-    | Promise<Record<string, ModelProviderConfig>>;
+  buildProviders: () => Record<string, ModelProviderConfig> | Promise<Record<string, ModelProviderConfig>>;
 }): Promise<ProviderCatalogResult> {
   const apiKey = params.ctx.resolveProviderApiKey(params.providerId).apiKey;
   if (!apiKey) {
@@ -79,8 +75,6 @@ export async function buildPairedProviderApiKeyCatalog(params: {
 
   const providers = await params.buildProviders();
   return {
-    providers: Object.fromEntries(
-      Object.entries(providers).map(([id, provider]) => [id, { ...provider, apiKey }]),
-    ),
+    providers: Object.fromEntries(Object.entries(providers).map(([id, provider]) => [id, { ...provider, apiKey }])),
   };
 }

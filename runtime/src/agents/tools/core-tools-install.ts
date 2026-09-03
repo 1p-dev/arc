@@ -1,17 +1,12 @@
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { readRecentLogLines } from "../../logging/recent-log-lines.js";
-import { registerCoreToolFactory } from "../../plugins/core-registrations.js";
-import {
-  createPluginRuntime,
-  getGatewaySessionInputRuntime,
-  getGatewaySubagentRuntime,
-} from "../../plugins/runtime/index.js";
-import { recordPluginTool } from "./registry/catalog.js";
 import { provisionCoreAgentMemory } from "../../agents/memory/core-provision.js";
 import { createSaveMemoryTool } from "../../agents/memory/save-memory.js";
 import { createAgentCreateTool } from "../../agents/registry/create.js";
 import { createSandboxAgentEditTool } from "../../agents/sandbox/tools/agent-edit.js";
-import { createSandboxWorkspaceListTool, createSandboxWorkspaceShareTool, createSandboxWorkspaceUnshareTool } from "../../agents/sandbox/tools/workspace-share.js";
+import {
+  createSandboxWorkspaceListTool,
+  createSandboxWorkspaceShareTool,
+  createSandboxWorkspaceUnshareTool,
+} from "../../agents/sandbox/tools/workspace-share.js";
 import { createSkillsLoadTool } from "../../agents/skills/tools/load-tool.js";
 import { createSkillsSearchTool } from "../../agents/skills/tools/search-tool.js";
 import { bindTeammateSend } from "../../agents/team-chat/teammate-runtime-bindings.js";
@@ -28,12 +23,29 @@ import { createCliMirrorTool } from "../../agents/tools/cli-mirror.js";
 import { createDebugJobTraceTool } from "../../agents/tools/debug-job-trace.js";
 import { createDebugSessionListTool } from "../../agents/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "../../agents/tools/debug-session-read.js";
-import { createToolCreateTool, createToolListTool, createToolReachableTool, createToolRetireTool, createToolSandboxMigrateTool, createToolSecretDeleteTool, createToolSecretListTool, createToolSecretSetTool, createToolTestTool, createToolUpdateTool } from "../../agents/tools/dynamic/tool-create.js";
+import {
+  createToolCreateTool,
+  createToolListTool,
+  createToolReachableTool,
+  createToolRetireTool,
+  createToolSandboxMigrateTool,
+  createToolSecretDeleteTool,
+  createToolSecretListTool,
+  createToolSecretSetTool,
+  createToolTestTool,
+  createToolUpdateTool,
+} from "../../agents/tools/dynamic/tool-create.js";
 import { createEnvInfoTool } from "../../agents/tools/env-info.js";
 import { createFilesSearchTool } from "../../agents/tools/files-search.js";
 import { createListFlowsTool } from "../../agents/tools/flowdown/flow-admin.js";
 import { createFlowCompilationNotesTool } from "../../agents/tools/flowdown/flow-compilation-notes.js";
-import { bindFlowTriggerFire, createFlowTriggersListTool, createFlowTriggersSetStateTool, createFlowTriggersTestFireTool, createFlowTriggersUnregisterFlowTool } from "../../agents/tools/flowdown/flow-triggers.js";
+import {
+  bindFlowTriggerFire,
+  createFlowTriggersListTool,
+  createFlowTriggersSetStateTool,
+  createFlowTriggersTestFireTool,
+  createFlowTriggersUnregisterFlowTool,
+} from "../../agents/tools/flowdown/flow-triggers.js";
 import { createFlowdownCheckCapabilitiesTool } from "../../agents/tools/flowdown/flowdown-check-capabilities.js";
 import { createFlowdownCheckReadinessTool } from "../../agents/tools/flowdown/flowdown-check-readiness.js";
 import { createFlowdownLintTool } from "../../agents/tools/flowdown/flowdown-lint.js";
@@ -67,7 +79,11 @@ import { createTaskRejectPlanTool } from "../../agents/tools/jobs/task-reject-pl
 import { createTaskRetryTool } from "../../agents/tools/jobs/task-retry.js";
 import { createTaskSpawnWorkerTool } from "../../agents/tools/jobs/task-spawn-worker.js";
 import { createTaskSubmitPlanTool } from "../../agents/tools/jobs/task-submit-plan.js";
-import { createWorkerCancelTool, createWorkerListTool, createWorkerStatusTool } from "../../agents/tools/jobs/workers.js";
+import {
+  createWorkerCancelTool,
+  createWorkerListTool,
+  createWorkerStatusTool,
+} from "../../agents/tools/jobs/workers.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
 import { createModelsTool } from "../../agents/tools/models.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
@@ -90,7 +106,11 @@ import { createProjectSkillsAdminTool } from "../../agents/tools/project-skills-
 import { createProjectSkillsTool } from "../../agents/tools/project-skills.js";
 import { createProvidersTool } from "../../agents/tools/providers.js";
 import { createRoutingTool } from "../../agents/tools/routing.js";
-import { createSearchIndexStatusTool, createSearchQueryTool, createSearchReindexTool } from "../../agents/tools/search-index-tools.js";
+import {
+  createSearchIndexStatusTool,
+  createSearchQueryTool,
+  createSearchReindexTool,
+} from "../../agents/tools/search-index-tools.js";
 import { createServeFileTool } from "../../agents/tools/serve-file.js";
 import { createSessionDigestTool } from "../../agents/tools/sessions/session-digest.js";
 import { createSiteAdminTool } from "../../agents/tools/site-admin.js";
@@ -99,6 +119,7 @@ import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUserPromptTool } from "../../agents/tools/user-prompt.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
+import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { createContextConnectionsTool } from "../../context-connections/tool.js";
 import { createEngramStatusTool } from "../../engram/status-tool.js";
 import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
@@ -108,25 +129,71 @@ import { createFoldIndexingTool } from "../../knowledge/fold-runtime/indexing-to
 import { createFoldStatusTool } from "../../knowledge/fold-runtime/status-tool.js";
 import { createFoldSourcesTool } from "../../knowledge/fold-sources/tool.js";
 import { createMemorySystemCreateTool } from "../../knowledge/memory-system-create.js";
-import { createFoldRelocateTool, createMemorySystemAttachFoldTool, createMemorySystemDeleteTool, createMemorySystemGetTool, createMemorySystemListTool, createMemorySystemRegisterTool, createMemorySystemRescanTool, createMemorySystemSettingsGetTool, createMemorySystemSettingsSetTool, createMemorySystemSleepTriggerTool, createMemorySystemUpdateAccessTool } from "../../knowledge/memory-system-manage.js";
+import {
+  createFoldRelocateTool,
+  createMemorySystemAttachFoldTool,
+  createMemorySystemDeleteTool,
+  createMemorySystemGetTool,
+  createMemorySystemListTool,
+  createMemorySystemRegisterTool,
+  createMemorySystemRescanTool,
+  createMemorySystemSettingsGetTool,
+  createMemorySystemSettingsSetTool,
+  createMemorySystemSleepTriggerTool,
+  createMemorySystemUpdateAccessTool,
+} from "../../knowledge/memory-system-manage.js";
 import { createMemorySystemRebuildFoldTool } from "../../knowledge/memory-system-rebuild-fold.js";
-import { createSandboxMemorySearchTool, createSandboxSearchGetFileTool } from "../../knowledge/sandbox-memory-search.js";
+import {
+  createSandboxMemorySearchTool,
+  createSandboxSearchGetFileTool,
+} from "../../knowledge/sandbox-memory-search.js";
+import { readRecentLogLines } from "../../logging/recent-log-lines.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createTaggedLogger } from "../../logging/tagged-log.js";
+import { registerCoreToolFactory } from "../../plugins/core-registrations.js";
+import {
+  createPluginRuntime,
+  getGatewaySessionInputRuntime,
+  getGatewaySubagentRuntime,
+} from "../../plugins/runtime/index.js";
 import { createContextSearchTool } from "../../search/context-search.js";
 import { createAudioSayTool } from "../../voice/audio-say-tool.js";
 import { createVoiceCredentialSaveTool } from "../../voice/setup-tool.js";
 import { workspaceCallerContext } from "../../workspaces/access.js";
-import { createWorkspaceCloudAttachTool, createWorkspaceCloudBrowseTool, createWorkspaceCloudConnectStatusTool, createWorkspaceCloudConnectTool, createWorkspaceCloudDetachTool, createWorkspaceCloudHistoryTool, createWorkspaceCloudMkdirTool, createWorkspaceCloudStatusTool, createWorkspaceCloudSyncTool } from "../../workspaces/cloud-tools.js";
+import {
+  createWorkspaceCloudAttachTool,
+  createWorkspaceCloudBrowseTool,
+  createWorkspaceCloudConnectStatusTool,
+  createWorkspaceCloudConnectTool,
+  createWorkspaceCloudDetachTool,
+  createWorkspaceCloudHistoryTool,
+  createWorkspaceCloudMkdirTool,
+  createWorkspaceCloudStatusTool,
+  createWorkspaceCloudSyncTool,
+} from "../../workspaces/cloud-tools.js";
 import { createWorkspaceCreateTool } from "../../workspaces/create-tool.js";
 import { ensureAgentWorkspaces } from "../../workspaces/manager.js";
-import { createWorkspaceDeleteFileTool, createWorkspaceDeleteTool, createWorkspaceEditFileTool, createWorkspaceGetTool, createWorkspaceListFilesTool, createWorkspaceListTool, createWorkspaceMoveFileTool, createWorkspacePreviewTool, createWorkspaceReadFileTool, createWorkspaceSearchTool, createWorkspaceShowTool, createWorkspaceUpdateTool, createWorkspaceWriteFileTool } from "../../workspaces/tools.js";
-
-import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
+import {
+  createWorkspaceDeleteFileTool,
+  createWorkspaceDeleteTool,
+  createWorkspaceEditFileTool,
+  createWorkspaceGetTool,
+  createWorkspaceListFilesTool,
+  createWorkspaceListTool,
+  createWorkspaceMoveFileTool,
+  createWorkspacePreviewTool,
+  createWorkspaceReadFileTool,
+  createWorkspaceSearchTool,
+  createWorkspaceShowTool,
+  createWorkspaceUpdateTool,
+  createWorkspaceWriteFileTool,
+} from "../../workspaces/tools.js";
 import { refreshSkillIndex as refreshSkillIndexWithRoots } from "../skills/sync.js";
-import { createToolsSearchTool } from "./tools-search.js";
+import { recordPluginTool } from "./registry/catalog.js";
+import { createSkillsRefreshTool } from "./skills-refresh.js";
 import { createToolsListTool } from "./tools-list.js";
 import { createToolsManageTool } from "./tools-manage.js";
-import { createSkillsRefreshTool } from "./skills-refresh.js";
+import { createToolsSearchTool } from "./tools-search.js";
 // The canon's bundled-content root (the chunk 23 roots step): the same answer
 // the plugin's skills-sync shim gives.
 const bundledRoots = () => [resolveEasyBundledContentDir("")];
@@ -203,19 +270,19 @@ export function installCoreAgentTools(): void {
   // The subagent.run binding is retained for job cancellation, worker
   // cancellation and operator-input flows. Task lifecycle wakes use the
   // central session-input delivery service below.
-  const subagentRunForWake = (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
-    api.runtime.subagent.run(params);
+  const subagentRunForWake = (params: {
+    sessionKey: string;
+    message: string;
+    deliver: boolean;
+    idempotencyKey?: string;
+  }) => api.runtime.subagent.run(params);
   const sessionInputForWake = (params: Parameters<typeof api.runtime.sessionInput.deliver>[0]) =>
     api.runtime.sessionInput.deliver(params);
 
   // --- Agent tools ---
-  api.registerTool((ctx: any) =>
-    createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }),
-  );
+  api.registerTool((ctx: any) => createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((_ctx: any) => createJobCloseTool());
-  api.registerTool((ctx: any) =>
-    createJobCancelTool(ctx.sessionKey, subagentRunForWake, sessionInputForWake),
-  );
+  api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake, sessionInputForWake));
   api.registerTool((_ctx: any) => createJobDeleteTool());
   api.registerTool((ctx: any) =>
     createJobCreateTool(
@@ -250,9 +317,7 @@ export function installCoreAgentTools(): void {
   );
   api.registerTool((_ctx: any) => createRunCreateTool());
   api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
-  api.registerTool((_ctx: any) =>
-    createRunCompleteTool((params) => api.runtime.sessionInput.deliver(params)),
-  );
+  api.registerTool((_ctx: any) => createRunCompleteTool((params) => api.runtime.sessionInput.deliver(params)));
   api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId, ctx.sessionKey));
 
   api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
@@ -316,11 +381,7 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx: any) =>
-    createJobProvideInputTool(
-      subagentRunForWake,
-      ctx.workspaceDir,
-      workspaceCallerContext(ctx),
-    ),
+    createJobProvideInputTool(subagentRunForWake, ctx.workspaceDir, workspaceCallerContext(ctx)),
   );
 
   // --- Agent provisioning ---
@@ -361,9 +422,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createSandboxSearchGetFileTool(ctx.agentId));
 
   // --- Sandbox agent notebook (sandboxed agents only; writes to their own SUGGESTIONS.md) ---
-  api.registerTool((ctx: any) =>
-    createSuggestionRecordTool(ctx.agentId, ctx.workspaceDir, ctx.config),
-  );
+  api.registerTool((ctx: any) => createSuggestionRecordTool(ctx.agentId, ctx.workspaceDir, ctx.config));
 
   // --- Sandbox agent editor (owner-only wrapper over group / skills / prompt / knowledge / shares) ---
   api.registerTool((ctx: any) => createSandboxAgentEditTool(ctx.agentId, ctx.config));
@@ -400,53 +459,55 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createProjectListTool());
   api.registerTool((ctx: any) => createProjectGetTool(ctx.sessionKey));
   api.registerTool((ctx: any) => createProjectCurrentTool(ctx.sessionKey));
-  api.registerTool(() => createProjectAdminTool({
-    repairRequiredAgentResources: async (requiredAgentIds) => {
-      const required = new Set(requiredAgentIds);
-      const configured = (((api as any).config?.agents?.list ?? []) as Array<{
-        id?: string;
-        name?: string;
-        workspace?: string;
-        agentDir?: string;
-      }>).filter(
-        (agent): agent is {
-          id: string;
-          name?: string;
-          workspace: string;
-          agentDir?: string;
-        } =>
-          typeof agent.id === "string" &&
-          required.has(agent.id) &&
-          typeof agent.workspace === "string" &&
-          agent.workspace.length > 0,
-      );
-      const workspaces = await ensureAgentWorkspaces(
-        configured.map((agent) => ({
-          id: agent.id,
-          name: agent.name || agent.id,
-          workspace: agent.workspace,
-          agentDir: agent.agentDir,
-        })),
-      );
-      const { ensureFoldAttachedForAgentWorkspaces } = await import(
-        "../../knowledge/fold-manager.js"
-      );
-      const fold = await ensureFoldAttachedForAgentWorkspaces(api.logger, {
-        agentIds: requiredAgentIds,
-      });
-      await provisionCoreAgentMemory(api.logger);
-      const configuredIds = new Set(configured.map((agent) => agent.id));
-      return {
-        ok: true,
-        workspaces,
-        workspaceFold: fold,
-        primaryMemoriesChecked: true,
-        missingConfiguredAgents: requiredAgentIds.filter(
-          (agentId) => !configuredIds.has(agentId),
-        ),
-      };
-    },
-  }));
+  api.registerTool(() =>
+    createProjectAdminTool({
+      repairRequiredAgentResources: async (requiredAgentIds) => {
+        const required = new Set(requiredAgentIds);
+        const configured = (
+          ((api as any).config?.agents?.list ?? []) as Array<{
+            id?: string;
+            name?: string;
+            workspace?: string;
+            agentDir?: string;
+          }>
+        ).filter(
+          (
+            agent,
+          ): agent is {
+            id: string;
+            name?: string;
+            workspace: string;
+            agentDir?: string;
+          } =>
+            typeof agent.id === "string" &&
+            required.has(agent.id) &&
+            typeof agent.workspace === "string" &&
+            agent.workspace.length > 0,
+        );
+        const workspaces = await ensureAgentWorkspaces(
+          configured.map((agent) => ({
+            id: agent.id,
+            name: agent.name || agent.id,
+            workspace: agent.workspace,
+            agentDir: agent.agentDir,
+          })),
+        );
+        const { ensureFoldAttachedForAgentWorkspaces } = await import("../../knowledge/fold-manager.js");
+        const fold = await ensureFoldAttachedForAgentWorkspaces(api.logger, {
+          agentIds: requiredAgentIds,
+        });
+        await provisionCoreAgentMemory(api.logger);
+        const configuredIds = new Set(configured.map((agent) => agent.id));
+        return {
+          ok: true,
+          workspaces,
+          workspaceFold: fold,
+          primaryMemoriesChecked: true,
+          missingConfiguredAgents: requiredAgentIds.filter((agentId) => !configuredIds.has(agentId)),
+        };
+      },
+    }),
+  );
   api.registerTool((ctx: any) => createProjectMembershipTool(ctx.sessionKey));
   api.registerTool((ctx: any) => createContextConnectionsTool(ctx.agentId, ctx.sessionKey));
   api.registerTool(() => createProjectSessionsTool());
@@ -484,9 +545,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createWorkspaceCloudHistoryTool(workspaceCallerContext(ctx)));
 
   // --- Unified context search (non-sandboxed agents only) ---
-  api.registerTool((ctx: any) =>
-    createContextSearchTool(ctx.agentId, ctx.workspaceDir, ctx.sessionKey),
-  );
+  api.registerTool((ctx: any) => createContextSearchTool(ctx.agentId, ctx.workspaceDir, ctx.sessionKey));
 
   // --- files_search: sandbox-safe workspace-local search ---
   // Dedicated tool for customer-facing / sandboxed agents. Only returns
@@ -508,9 +567,7 @@ export function installCoreAgentTools(): void {
   // alias target. Direct agent discovery/loading is intentionally not granted.
   api.registerTool((_ctx: any) => createEnvInfoTool());
   api.registerTool((_ctx: any) => createDebugJobTraceTool());
-  api.registerTool((_ctx: any) =>
-    createLogsQueryTool({ readRecentLines: api.runtime.logging.readRecentLines }),
-  );
+  api.registerTool((_ctx: any) => createLogsQueryTool({ readRecentLines: api.runtime.logging.readRecentLines }));
 
   // CLI mirror: run a command / tail a file, stream output into the session
   // live. Scoped to active agents via TOOLS_ANY_ACTIVE (not sandbox/passthrough).
@@ -554,9 +611,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));
 
   // --- Save memory (step 3 low-friction save) ---
-  api.registerTool((ctx: any) =>
-    createSaveMemoryTool(ctx.workspaceDir, workspaceCallerContext(ctx)),
-  );
+  api.registerTool((ctx: any) => createSaveMemoryTool(ctx.workspaceDir, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createFoldSourcesTool(ctx.agentId, ctx.sessionKey));
   api.registerTool(() => createFoldStatusTool());
   api.registerTool(() => createFoldIndexingTool());
@@ -579,25 +634,18 @@ export function installCoreAgentTools(): void {
   // No cast: the lint needs `runtime.preparedAgentTask`, and an `as never` here
   // is what let the recorder ship without it. The type-check is the guard that
   // notices next time.
-  api.registerTool((ctx: any) => createFlowdownLintTool(
-    ctx.workspaceDir,
-    ctx.agentId,
-    ctx.sessionKey,
-    workspaceCallerContext(ctx),
-    () => api.runtime,
-  ));
-  api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(
-    ctx.workspaceDir,
-    workspaceCallerContext(ctx),
-  ));
-  api.registerTool((ctx: any) => createFlowdownCheckReadinessTool(
-    ctx.workspaceDir,
-    workspaceCallerContext(ctx),
-  ));
-  api.registerTool((ctx: any) => createFlowdownPrepareLocalTestsTool(
-    ctx.workspaceDir,
-    workspaceCallerContext(ctx),
-  ));
+  api.registerTool((ctx: any) =>
+    createFlowdownLintTool(
+      ctx.workspaceDir,
+      ctx.agentId,
+      ctx.sessionKey,
+      workspaceCallerContext(ctx),
+      () => api.runtime,
+    ),
+  );
+  api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(ctx.workspaceDir, workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createFlowdownCheckReadinessTool(ctx.workspaceDir, workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createFlowdownPrepareLocalTestsTool(ctx.workspaceDir, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createFlowdownScanScriptsTool(ctx.workspaceDir));
 
   // --- Flowdown trigger management (the `flow-triggers` toolset) ---
@@ -605,28 +653,13 @@ export function installCoreAgentTools(): void {
   // so it is injected once here rather than imported across the boundary.
   // Module-level state, but the plugin instance is a singleton so it's fine.
   bindFlowTriggerFire(fireCompiledTrigger);
-  api.registerTool((ctx: any) => createFlowTriggersListTool(
-    ctx.workspaceDir,
-    workspaceCallerContext(ctx),
-  ));
-  api.registerTool((ctx: any) => createFlowTriggersUnregisterFlowTool(
-    ctx.workspaceDir,
-    workspaceCallerContext(ctx),
-  ));
-  api.registerTool((ctx: any) => createFlowTriggersSetStateTool(
-    ctx.workspaceDir,
-    workspaceCallerContext(ctx),
-  ));
-  api.registerTool((ctx: any) => createFlowTriggersTestFireTool(
-    ctx.workspaceDir,
-    workspaceCallerContext(ctx),
-  ));
+  api.registerTool((ctx: any) => createFlowTriggersListTool(ctx.workspaceDir, workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createFlowTriggersUnregisterFlowTool(ctx.workspaceDir, workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createFlowTriggersSetStateTool(ctx.workspaceDir, workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) => createFlowTriggersTestFireTool(ctx.workspaceDir, workspaceCallerContext(ctx)));
 
   // --- Flowdown compilation notes (structured writer) ---
-  api.registerTool((ctx: any) => createFlowCompilationNotesTool(
-    ctx.workspaceDir,
-    workspaceCallerContext(ctx),
-  ));
+  api.registerTool((ctx: any) => createFlowCompilationNotesTool(ctx.workspaceDir, workspaceCallerContext(ctx)));
 
   // --- Flowdown v2 runtime ---
   // The old interpreter is intentionally not registered. FLOW.md runs only

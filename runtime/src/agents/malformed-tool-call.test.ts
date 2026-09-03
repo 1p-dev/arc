@@ -6,8 +6,7 @@ describe("detectMalformedToolCall", () => {
     const result = detectMalformedToolCall({
       role: "assistant",
       stopReason: "error",
-      errorMessage:
-        "Expected ',' or '}' after property value in JSON at position 208 (line 1 column 209)",
+      errorMessage: "Expected ',' or '}' after property value in JSON at position 208 (line 1 column 209)",
       content: [
         {
           type: "toolCall",
@@ -17,8 +16,7 @@ describe("detectMalformedToolCall", () => {
             action: "send",
             message: "Quiet server hums,\nmessages cross unseen wires.",
           },
-          partialJson:
-            '{"action":"send","message":"Quiet server hums,\\nmessages cross unseen wires.',
+          partialJson: '{"action":"send","message":"Quiet server hums,\\nmessages cross unseen wires.',
         },
       ],
     });

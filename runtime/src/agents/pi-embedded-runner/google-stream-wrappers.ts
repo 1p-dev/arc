@@ -1,10 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
-import {
-  clampEffortLevel,
-  curatedEffortSpec,
-  type EffortLevel,
-} from "../../catalog/curated-models.js";
+import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 
 function isGemini31Model(modelId: string): boolean {

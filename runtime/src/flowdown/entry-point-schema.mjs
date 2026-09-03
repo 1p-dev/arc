@@ -75,16 +75,24 @@ export function entryPointActualType(value) {
 
 export function entryPointMatchesType(value, type) {
   switch (type) {
-    case "string": return typeof value === "string";
-    case "number": return typeof value === "number" && !Number.isNaN(value);
-    case "integer": return typeof value === "number" && Number.isInteger(value);
-    case "boolean": return typeof value === "boolean";
-    case "array": return Array.isArray(value);
-    case "object": return isPlainObject(value);
-    case "null": return value === null;
+    case "string":
+      return typeof value === "string";
+    case "number":
+      return typeof value === "number" && !Number.isNaN(value);
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return isPlainObject(value);
+    case "null":
+      return value === null;
     // An unknown declared type is not an error: the schema may be newer than
     // this rule, and refusing what we cannot judge would block a valid flow.
-    default: return true;
+    default:
+      return true;
   }
 }
 
@@ -141,15 +149,12 @@ function checkProperty(name, value, propSchema) {
       const seen = new Set(value.map((item) => JSON.stringify(item)));
       if (seen.size !== value.length) errors.push(`field "${name}" must not contain duplicates`);
     }
-    const itemType = isPlainObject(propSchema.items) && typeof propSchema.items.type === "string"
-      ? propSchema.items.type
-      : null;
+    const itemType =
+      isPlainObject(propSchema.items) && typeof propSchema.items.type === "string" ? propSchema.items.type : null;
     if (itemType) {
       for (let i = 0; i < value.length; i += 1) {
         if (!entryPointMatchesType(value[i], itemType)) {
-          errors.push(
-            `field "${name}"[${i}] expected type ${itemType}, got ${entryPointActualType(value[i])}`,
-          );
+          errors.push(`field "${name}"[${i}] expected type ${itemType}, got ${entryPointActualType(value[i])}`);
         }
       }
     }
@@ -180,9 +185,7 @@ export function checkEntryPointInput(input, schema) {
   }
 
   const properties = isPlainObject(schema.properties) ? schema.properties : {};
-  const required = Array.isArray(schema.required)
-    ? schema.required.filter((name) => typeof name === "string")
-    : [];
+  const required = Array.isArray(schema.required) ? schema.required.filter((name) => typeof name === "string") : [];
   const additionalProps = schema.additionalProperties !== false;
   const errors = [];
 

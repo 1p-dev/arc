@@ -233,9 +233,7 @@ describe("Easy Pi API registry", () => {
   });
 
   it("rejects an API without a registered provider", () => {
-    expect(() => stream(testModel("missing-api"), context)).toThrow(
-      "No API provider registered for api: missing-api",
-    );
+    expect(() => stream(testModel("missing-api"), context)).toThrow("No API provider registered for api: missing-api");
   });
 
   it("delegates stream and completion variants to the registered provider", async () => {

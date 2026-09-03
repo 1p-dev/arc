@@ -17,10 +17,7 @@ export function deriveCodexAccountId(accessToken: string): string | undefined {
     return undefined;
   }
   try {
-    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as Record<
-      string,
-      unknown
-    >;
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as Record<string, unknown>;
     const auth = payload["https://api.openai.com/auth"];
     if (auth && typeof auth === "object") {
       const id = (auth as Record<string, unknown>).chatgpt_account_id;

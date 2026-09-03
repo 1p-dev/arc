@@ -1,9 +1,5 @@
 import { PATH_ALIAS_POLICIES } from "../../infra/path-alias-guards.js";
-import type {
-  PathSafetyCheck,
-  PinnedSandboxDirectoryEntry,
-  PinnedSandboxEntry,
-} from "./fs-bridge-path-safety.js";
+import type { PathSafetyCheck, PinnedSandboxDirectoryEntry, PinnedSandboxEntry } from "./fs-bridge-path-safety.js";
 import type { SandboxFsCommandPlan } from "./fs-bridge-shell-command-plans.js";
 
 export const SANDBOX_PINNED_MUTATION_PYTHON = [
@@ -250,20 +246,12 @@ export const SANDBOX_PINNED_MUTATION_PYTHON = [
   "    raise RuntimeError('unknown sandbox mutation operation: ' + operation)",
 ].join("\n");
 
-function buildPinnedMutationPlan(params: {
-  args: string[];
-  checks: PathSafetyCheck[];
-}): SandboxFsCommandPlan {
+function buildPinnedMutationPlan(params: { args: string[]; checks: PathSafetyCheck[] }): SandboxFsCommandPlan {
   return {
     checks: params.checks,
     recheckBeforeCommand: true,
     // Feed the helper source over fd 3 so stdin stays available for write payload bytes.
-    script: [
-      "set -eu",
-      "python3 /dev/fd/3 \"$@\" 3<<'PY'",
-      SANDBOX_PINNED_MUTATION_PYTHON,
-      "PY",
-    ].join("\n"),
+    script: ["set -eu", "python3 /dev/fd/3 \"$@\" 3<<'PY'", SANDBOX_PINNED_MUTATION_PYTHON, "PY"].join("\n"),
     args: params.args,
   };
 }

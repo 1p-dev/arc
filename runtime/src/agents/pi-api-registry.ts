@@ -36,10 +36,7 @@ export type ApiStreamSimpleFunction = (
   options?: SimpleStreamOptions,
 ) => AssistantMessageEventStream;
 
-export interface ApiProvider<
-  TApi extends Api = Api,
-  TOptions extends StreamOptions = StreamOptions,
-> {
+export interface ApiProvider<TApi extends Api = Api, TOptions extends StreamOptions = StreamOptions> {
   api: TApi;
   stream: StreamFunction<TApi, TOptions>;
   streamSimple: StreamFunction<TApi, SimpleStreamOptions>;
@@ -145,9 +142,7 @@ const BUILTIN_API_MAP = new Map<Api, ProviderStreams>(BUILTIN_APIS);
  * extensions can replace or add APIs for agent runs. Public raw inference must
  * not inherit that authority, so it uses these original function references.
  */
-export function getBuiltInApiProvider(
-  api: Api,
-): Pick<ProviderStreams, "stream" | "streamSimple"> | undefined {
+export function getBuiltInApiProvider(api: Api): Pick<ProviderStreams, "stream" | "streamSimple"> | undefined {
   const streams = BUILTIN_API_MAP.get(api);
   return streams ? { stream: streams.stream, streamSimple: streams.streamSimple } : undefined;
 }
@@ -220,9 +215,7 @@ function hasGoogleVertexAdc(env?: Record<string, string>): boolean {
   const credentialsExist = explicitCredentialsPath
     ? existsSync(explicitCredentialsPath)
     : existsSync(join(homedir(), ".config", "gcloud", "application_default_credentials.json"));
-  const hasProject = Boolean(
-    readEnvValue("GOOGLE_CLOUD_PROJECT", env) || readEnvValue("GCLOUD_PROJECT", env),
-  );
+  const hasProject = Boolean(readEnvValue("GOOGLE_CLOUD_PROJECT", env) || readEnvValue("GCLOUD_PROJECT", env));
   const hasLocation = Boolean(readEnvValue("GOOGLE_CLOUD_LOCATION", env));
   return credentialsExist && hasProject && hasLocation;
 }

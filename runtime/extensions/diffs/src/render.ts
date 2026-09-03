@@ -1,11 +1,6 @@
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
-import type {
-  FileContents,
-  FileDiffMetadata,
-  SupportedLanguages,
-  ThemeRegistrationResolved,
-} from "@pierre/diffs";
+import type { FileContents, FileDiffMetadata, SupportedLanguages, ThemeRegistrationResolved } from "@pierre/diffs";
 import { RegisteredCustomThemes, parsePatchFiles } from "@pierre/diffs";
 import { preloadFileDiff, preloadMultiFileDiff } from "@pierre/diffs/ssr";
 import type {
@@ -486,15 +481,10 @@ async function renderPatchDiff(
   };
 }
 
-export async function renderDiffDocument(
-  input: DiffInput,
-  options: DiffRenderOptions,
-): Promise<RenderedDiffDocument> {
+export async function renderDiffDocument(input: DiffInput, options: DiffRenderOptions): Promise<RenderedDiffDocument> {
   const title = buildDiffTitle(input);
   const rendered =
-    input.kind === "before_after"
-      ? await renderBeforeAfterDiff(input, options)
-      : await renderPatchDiff(input, options);
+    input.kind === "before_after" ? await renderBeforeAfterDiff(input, options) : await renderPatchDiff(input, options);
 
   return {
     html: buildHtmlDocument({
@@ -521,10 +511,7 @@ type PreloadedFileDiffResult = Awaited<ReturnType<typeof preloadFileDiff>>;
 type PreloadedMultiFileDiffResult = Awaited<ReturnType<typeof preloadMultiFileDiff>>;
 
 function shouldFallbackToClientHydration(error: unknown): boolean {
-  return (
-    error instanceof TypeError &&
-    error.message.includes('needs an import attribute of "type: json"')
-  );
+  return error instanceof TypeError && error.message.includes('needs an import attribute of "type: json"');
 }
 
 async function preloadFileDiffWithFallback(params: {

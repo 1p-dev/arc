@@ -17,10 +17,7 @@ const resolveProviderCapabilitiesWithPluginMock = vi.fn(
     workspaceDir?: string;
     env?: NodeJS.ProcessEnv;
   }): Partial<ProviderCapabilities> | undefined => {
-    if (
-      params.provider === "workspace-anthropic-proxy" &&
-      params.workspaceDir === "/tmp/workspace-capabilities"
-    ) {
+    if (params.provider === "workspace-anthropic-proxy" && params.workspaceDir === "/tmp/workspace-capabilities") {
       return {
         anthropicToolSchemaMode: "openai-functions",
         anthropicToolChoiceMode: "openai-string-modes",
@@ -38,9 +35,7 @@ import { log } from "./pi-embedded-runner/logger.js";
 // ids (the 4.6 rows these tests used left the catalogue in 269404a3e). Pick a
 // curated anthropic row that carries cache_control runtime defaults and assert
 // against that row's own params.
-const anthropicCachedRow = CURATED.anthropic.find(
-  (row) => row.params && "cache_control" in row.params,
-);
+const anthropicCachedRow = CURATED.anthropic.find((row) => row.params && "cache_control" in row.params);
 if (!anthropicCachedRow) {
   throw new Error("no curated anthropic row with cache_control params; fixture assumption broken");
 }
@@ -68,8 +63,7 @@ beforeEach(() => {
       }
 
       const providerRouting =
-        params.context.extraParams?.provider != null &&
-        typeof params.context.extraParams.provider === "object"
+        params.context.extraParams?.provider != null && typeof params.context.extraParams.provider === "object"
           ? (params.context.extraParams.provider as Record<string, unknown>)
           : undefined;
       let streamFn = params.context.streamFn;
@@ -470,9 +464,7 @@ describe("applyExtraParamsToAgent", () => {
     });
 
     const expected = { type: "ephemeral", ttl: "1h" };
-    expect(
-      (payload.system as Array<{ cache_control?: Record<string, unknown> }>)[0]?.cache_control,
-    ).toEqual(expected);
+    expect((payload.system as Array<{ cache_control?: Record<string, unknown> }>)[0]?.cache_control).toEqual(expected);
     expect(
       (
         payload.messages as Array<{
@@ -480,9 +472,7 @@ describe("applyExtraParamsToAgent", () => {
         }>
       )[0]?.content[0]?.cache_control,
     ).toEqual(expected);
-    expect(
-      (payload.tools as Array<{ cache_control?: Record<string, unknown> }>)[0]?.cache_control,
-    ).toEqual(expected);
+    expect((payload.tools as Array<{ cache_control?: Record<string, unknown> }>)[0]?.cache_control).toEqual(expected);
   });
 
   it("does not inject reasoning when thinkingLevel is off (default) for OpenRouter", () => {
@@ -498,14 +488,7 @@ describe("applyExtraParamsToAgent", () => {
     };
     const agent = { streamFn: baseStreamFn };
 
-    applyExtraParamsToAgent(
-      agent,
-      undefined,
-      "openrouter",
-      "deepseek/deepseek-r1",
-      undefined,
-      "off",
-    );
+    applyExtraParamsToAgent(agent, undefined, "openrouter", "deepseek/deepseek-r1", undefined, "off");
 
     const model = {
       api: "openai-completions",
@@ -603,14 +586,7 @@ describe("applyExtraParamsToAgent", () => {
     };
     const agent = { streamFn: baseStreamFn };
 
-    applyExtraParamsToAgent(
-      agent,
-      undefined,
-      "openrouter",
-      "x-ai/grok-4.1-fast",
-      undefined,
-      "medium",
-    );
+    applyExtraParamsToAgent(agent, undefined, "openrouter", "x-ai/grok-4.1-fast", undefined, "medium");
 
     const model = {
       api: "openai-completions",
@@ -810,14 +786,7 @@ describe("applyExtraParamsToAgent", () => {
     };
     const agent = { streamFn: baseStreamFn };
 
-    applyExtraParamsToAgent(
-      agent,
-      undefined,
-      "siliconflow",
-      "Pro/MiniMaxAI/MiniMax-M2.7",
-      undefined,
-      "off",
-    );
+    applyExtraParamsToAgent(agent, undefined, "siliconflow", "Pro/MiniMaxAI/MiniMax-M2.7", undefined, "off");
 
     const model = {
       api: "openai-completions",
@@ -841,14 +810,7 @@ describe("applyExtraParamsToAgent", () => {
     };
     const agent = { streamFn: baseStreamFn };
 
-    applyExtraParamsToAgent(
-      agent,
-      undefined,
-      "siliconflow",
-      "deepseek-ai/DeepSeek-V3.2",
-      undefined,
-      "off",
-    );
+    applyExtraParamsToAgent(agent, undefined, "siliconflow", "deepseek-ai/DeepSeek-V3.2", undefined, "off");
 
     const model = {
       api: "openai-completions",
@@ -1161,14 +1123,7 @@ describe("applyExtraParamsToAgent", () => {
     };
     const agent = { streamFn: baseStreamFn };
 
-    applyExtraParamsToAgent(
-      agent,
-      undefined,
-      "custom-anthropic-proxy",
-      "proxy-model",
-      undefined,
-      "low",
-    );
+    applyExtraParamsToAgent(agent, undefined, "custom-anthropic-proxy", "proxy-model", undefined, "low");
 
     const model = {
       api: "anthropic-messages",
@@ -1294,9 +1249,8 @@ describe("applyExtraParamsToAgent", () => {
     void agent.streamFn?.(model, context, {});
 
     expect(payloads).toHaveLength(1);
-    const thinkingConfig = (
-      payloads[0]?.config as { thinkingConfig?: Record<string, unknown> } | undefined
-    )?.thinkingConfig;
+    const thinkingConfig = (payloads[0]?.config as { thinkingConfig?: Record<string, unknown> } | undefined)
+      ?.thinkingConfig;
     expect(thinkingConfig).toEqual({
       includeThoughts: true,
       thinkingLevel: "HIGH",
@@ -1725,8 +1679,7 @@ describe("applyExtraParamsToAgent", () => {
     expect(calls[0]?.headers).toEqual({
       "X-Custom": "1",
       // Includes pi-ai default betas (preserved to avoid overwrite) + context1m
-      "anthropic-beta":
-        "fine-grained-tool-streaming-2025-05-14,interleaved-thinking-2025-05-14,context-1m-2025-08-07",
+      "anthropic-beta": "fine-grained-tool-streaming-2025-05-14,interleaved-thinking-2025-05-14,context-1m-2025-08-07",
     });
   });
 
@@ -2513,12 +2466,9 @@ describe("applyExtraParamsToAgent", () => {
           options: {},
         }),
     },
-  ])(
-    "does not force store=true for Codex responses (Codex requires store=false) ($name)",
-    ({ run }) => {
-      expect(run().store).toBe(false);
-    },
-  );
+  ])("does not force store=true for Codex responses (Codex requires store=false) ($name)", ({ run }) => {
+    expect(run().store).toBe(false);
+  });
 
   it("strips prompt cache fields for non-OpenAI openai-responses endpoints", () => {
     const payload = runResponsesPayloadMutationCase({

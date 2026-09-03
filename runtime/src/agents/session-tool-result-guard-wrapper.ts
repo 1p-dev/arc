@@ -8,10 +8,7 @@ import {
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
-import {
-  applyInputProvenanceToUserMessage,
-  type InputProvenance,
-} from "../sessions/input-provenance.js";
+import { applyInputProvenanceToUserMessage, type InputProvenance } from "../sessions/input-provenance.js";
 import { hideAssistantMessageForInternalTurn } from "../sessions/message-display.js";
 import { applyReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import {
@@ -113,9 +110,7 @@ export function guardSessionManager(
         ),
         opts?.teamChat,
       );
-      return opts?.suppressAssistantDisplay
-        ? hideAssistantMessageForInternalTurn(transformed)
-        : transformed;
+      return opts?.suppressAssistantDisplay ? hideAssistantMessageForInternalTurn(transformed) : transformed;
     },
     transformToolResultForPersistence: transform,
     allowSyntheticToolResults: opts?.allowSyntheticToolResults,

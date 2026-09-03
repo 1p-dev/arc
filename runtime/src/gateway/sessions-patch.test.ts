@@ -4,11 +4,7 @@ import * as path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
-import {
-  flagModelUnavailable,
-  setRoutingDbPathForTests,
-  writeRoutingTable,
-} from "../agents/routing/store.js";
+import { flagModelUnavailable, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import {
   beginVoiceRoutingSession,
   resetVoiceRoutingSessionsForTests,
@@ -50,9 +46,7 @@ async function runPatch(params: {
   });
 }
 
-function expectPatchOk(
-  result: Awaited<ReturnType<typeof applySessionsPatchToStore>>,
-): SessionEntry {
+function expectPatchOk(result: Awaited<ReturnType<typeof applySessionsPatchToStore>>): SessionEntry {
   expect(result.ok).toBe(true);
   if (!result.ok) {
     throw new Error(result.error.message);
@@ -60,10 +54,7 @@ function expectPatchOk(
   return result.entry;
 }
 
-function expectPatchError(
-  result: Awaited<ReturnType<typeof applySessionsPatchToStore>>,
-  message: string,
-): void {
+function expectPatchError(result: Awaited<ReturnType<typeof applySessionsPatchToStore>>, message: string): void {
   expect(result.ok).toBe(false);
   if (result.ok) {
     throw new Error(`Expected patch failure containing: ${message}`);
@@ -97,9 +88,7 @@ function makeKimiSubagentCfg(params: {
     agents: {
       defaults: {
         model: { primary: "anthropic/claude-sonnet-4-6" },
-        subagents: params.defaultsSubagentModel
-          ? { model: params.defaultsSubagentModel }
-          : undefined,
+        subagents: params.defaultsSubagentModel ? { model: params.defaultsSubagentModel } : undefined,
         models: {
           "anthropic/claude-sonnet-4-6": { alias: "default" },
         },
@@ -286,9 +275,7 @@ describe("gateway sessions patch", () => {
       await runPatch({
         store,
         patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
-        loadGatewayModelCatalog: async () => [
-          { provider: "openai", id: "gpt-5.2", name: "gpt-5.2" },
-        ],
+        loadGatewayModelCatalog: async () => [{ provider: "openai", id: "gpt-5.2", name: "gpt-5.2" }],
       }),
     );
     expect(entry.providerOverride).toBe("openai");
@@ -318,9 +305,7 @@ describe("gateway sessions patch", () => {
       const result = await runPatch({
         store,
         patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
-        loadGatewayModelCatalog: async () => [
-          { provider: "openai", id: "gpt-5.2", name: "gpt-5.2" },
-        ],
+        loadGatewayModelCatalog: async () => [{ provider: "openai", id: "gpt-5.2", name: "gpt-5.2" }],
       });
       const entry = expectPatchOk(result);
       // Refuses-but-answers, same shape as the provider arm: the pin is NOT
@@ -331,8 +316,7 @@ describe("gateway sessions patch", () => {
       expect(result.ok && result.modelRefused).toMatchObject({
         kind: "MODEL_IGNORED",
         candidate: "openai/gpt-5.2",
-        message:
-          'Model "openai/gpt-5.2" is ignored. Unignore it from the model\'s info panel to use it.',
+        message: 'Model "openai/gpt-5.2" is ignored. Unignore it from the model\'s info panel to use it.',
       });
     } finally {
       setRoutingDbPathForTests(null);
@@ -344,10 +328,7 @@ describe("gateway sessions patch", () => {
     const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "patch-provider-off-"));
     setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
     try {
-      upsertProvider(
-        { id: "openai", type: "openai", enabled: false, discovery: false },
-        "operator",
-      );
+      upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false }, "operator");
       const store: Record<string, SessionEntry> = {
         "agent:main:main": {
           sessionId: "sess",
@@ -359,9 +340,7 @@ describe("gateway sessions patch", () => {
       const result = await runPatch({
         store,
         patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
-        loadGatewayModelCatalog: async () => [
-          { provider: "openai", id: "gpt-5.2", name: "gpt-5.2" },
-        ],
+        loadGatewayModelCatalog: async () => [{ provider: "openai", id: "gpt-5.2", name: "gpt-5.2" }],
       });
       const entry = expectPatchOk(result);
       // Refuses-but-answers: the refusal rides the result, the pin is NOT written.
@@ -370,8 +349,7 @@ describe("gateway sessions patch", () => {
       expect(result.ok && result.modelRefused).toMatchObject({
         kind: "PROVIDER_SWITCHED_OFF",
         candidate: "openai/gpt-5.2",
-        message:
-          'Provider "openai" is switched off. Re-enable it under Settings → Providers to use "openai/gpt-5.2".',
+        message: 'Provider "openai" is switched off. Re-enable it under Settings → Providers to use "openai/gpt-5.2".',
       });
 
       // Switched back on: the same patch is accepted.
@@ -380,9 +358,7 @@ describe("gateway sessions patch", () => {
         await runPatch({
           store,
           patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
-          loadGatewayModelCatalog: async () => [
-            { provider: "openai", id: "gpt-5.2", name: "gpt-5.2" },
-          ],
+          loadGatewayModelCatalog: async () => [{ provider: "openai", id: "gpt-5.2", name: "gpt-5.2" }],
         }),
       );
       expect(accepted.modelOverride).toBe("gpt-5.2");
@@ -401,9 +377,7 @@ describe("gateway sessions patch", () => {
       await runPatch({
         store,
         patch: { key: MAIN_SESSION_KEY, model: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}` },
-        loadGatewayModelCatalog: async () => [
-          { provider: DEFAULT_PROVIDER, id: DEFAULT_MODEL, name: DEFAULT_MODEL },
-        ],
+        loadGatewayModelCatalog: async () => [{ provider: DEFAULT_PROVIDER, id: DEFAULT_MODEL, name: DEFAULT_MODEL }],
       }),
     );
     // Stored as a pin, not flattened to "no override": the default is a
@@ -428,9 +402,7 @@ describe("gateway sessions patch", () => {
       await runPatch({
         store,
         patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
-        loadGatewayModelCatalog: async () => [
-          { provider: "openai", id: "gpt-5.2", name: "gpt-5.2" },
-        ],
+        loadGatewayModelCatalog: async () => [{ provider: "openai", id: "gpt-5.2", name: "gpt-5.2" }],
       }),
     );
 

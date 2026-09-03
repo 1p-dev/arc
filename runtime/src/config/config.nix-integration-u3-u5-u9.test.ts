@@ -92,23 +92,19 @@ describe("Nix integration (U3, U5, U9)", () => {
     // the ambient dependency in both pools.
     it("STATE_DIR defaults to ~/.easy on a fresh home when env not set", async () => {
       await withFreshHome(async (home) => {
-        expect(resolveStateDir(envWith({ EASY_STATE_DIR: undefined }), () => home)).toBe(
-          path.join(home, ".easy"),
-        );
+        expect(resolveStateDir(envWith({ EASY_STATE_DIR: undefined }), () => home)).toBe(path.join(home, ".easy"));
       });
     });
 
     it("STATE_DIR respects EASY_STATE_DIR override", () => {
-      expect(resolveStateDir(envWith({ EASY_STATE_DIR: "/custom/state/dir" }))).toBe(
-        path.resolve("/custom/state/dir"),
-      );
+      expect(resolveStateDir(envWith({ EASY_STATE_DIR: "/custom/state/dir" }))).toBe(path.resolve("/custom/state/dir"));
     });
 
     it("STATE_DIR respects EASY_HOME when state override is unset", () => {
       const customHome = path.join(path.sep, "custom", "home");
-      expect(
-        resolveStateDir(envWith({ EASY_HOME: customHome, EASY_STATE_DIR: undefined })),
-      ).toBe(path.join(path.resolve(customHome), ".easy"));
+      expect(resolveStateDir(envWith({ EASY_HOME: customHome, EASY_STATE_DIR: undefined }))).toBe(
+        path.join(path.resolve(customHome), ".easy"),
+      );
     });
 
     it("CONFIG_PATH defaults to EASY_HOME/.easy/easy.json", () => {
@@ -127,10 +123,7 @@ describe("Nix integration (U3, U5, U9)", () => {
     it("CONFIG_PATH defaults to ~/.easy/easy.json on a fresh home when env not set", async () => {
       await withFreshHome(async (home) => {
         expect(
-          resolveConfigPathCandidate(
-            envWith({ EASY_CONFIG_PATH: undefined, EASY_STATE_DIR: undefined }),
-            () => home,
-          ),
+          resolveConfigPathCandidate(envWith({ EASY_CONFIG_PATH: undefined, EASY_STATE_DIR: undefined }), () => home),
         ).toBe(path.join(home, ".easy", "easy.json"));
       });
     });
@@ -152,11 +145,9 @@ describe("Nix integration (U3, U5, U9)", () => {
     });
 
     it("CONFIG_PATH respects EASY_CONFIG_PATH override", () => {
-      expect(
-        resolveConfigPathCandidate(
-          envWith({ EASY_CONFIG_PATH: "/nix/store/abc/openclaw.json" }),
-        ),
-      ).toBe(path.resolve("/nix/store/abc/openclaw.json"));
+      expect(resolveConfigPathCandidate(envWith({ EASY_CONFIG_PATH: "/nix/store/abc/openclaw.json" }))).toBe(
+        path.resolve("/nix/store/abc/openclaw.json"),
+      );
     });
 
     it("CONFIG_PATH expands ~ in EASY_CONFIG_PATH override", async () => {
@@ -172,9 +163,8 @@ describe("Nix integration (U3, U5, U9)", () => {
 
     it("CONFIG_PATH uses STATE_DIR when only state dir is overridden", () => {
       expect(
-        resolveConfigPathCandidate(
-          envWith({ EASY_STATE_DIR: "/custom/state", EASY_TEST_FAST: "1" }),
-          () => path.join(path.sep, "tmp", "easy-config-home"),
+        resolveConfigPathCandidate(envWith({ EASY_STATE_DIR: "/custom/state", EASY_TEST_FAST: "1" }), () =>
+          path.join(path.sep, "tmp", "easy-config-home"),
         ),
       ).toBe(path.join(path.resolve("/custom/state"), "openclaw.json"));
     });
@@ -245,9 +235,7 @@ describe("Nix integration (U3, U5, U9)", () => {
         expect(cfg.plugins?.load?.paths?.[0]).toBe(path.join(home, "plugins", "demo-plugin"));
         expect(cfg.agents?.defaults?.workspace).toBe(path.join(home, "ws-default"));
         expect(cfg.agents?.list?.[0]?.workspace).toBe(path.join(home, "ws-agent"));
-        expect(cfg.agents?.list?.[0]?.agentDir).toBe(
-          path.join(home, ".openclaw", "agents", "main"),
-        );
+        expect(cfg.agents?.list?.[0]?.agentDir).toBe(path.join(home, ".openclaw", "agents", "main"));
         expect(cfg.agents?.list?.[0]?.sandbox?.workspaceRoot).toBe(path.join(home, "sandbox-root"));
         expect(cfg.channels?.whatsapp?.accounts?.personal?.authDir).toBe(
           path.join(home, ".openclaw", "credentials", "wa-personal"),
@@ -258,27 +246,15 @@ describe("Nix integration (U3, U5, U9)", () => {
 
   describe("U6: gateway port resolution", () => {
     it("uses default when env and config are unset", () => {
-      expect(resolveGatewayPort({}, envWith({ EASY_GATEWAY_PORT: undefined }))).toBe(
-        DEFAULT_GATEWAY_PORT,
-      );
+      expect(resolveGatewayPort({}, envWith({ EASY_GATEWAY_PORT: undefined }))).toBe(DEFAULT_GATEWAY_PORT);
     });
 
     it("prefers EASY_GATEWAY_PORT over config", () => {
-      expect(
-        resolveGatewayPort(
-          { gateway: { port: 19002 } },
-          envWith({ EASY_GATEWAY_PORT: "19001" }),
-        ),
-      ).toBe(19001);
+      expect(resolveGatewayPort({ gateway: { port: 19002 } }, envWith({ EASY_GATEWAY_PORT: "19001" }))).toBe(19001);
     });
 
     it("falls back to config when env is invalid", () => {
-      expect(
-        resolveGatewayPort(
-          { gateway: { port: 19003 } },
-          envWith({ EASY_GATEWAY_PORT: "nope" }),
-        ),
-      ).toBe(19003);
+      expect(resolveGatewayPort({ gateway: { port: 19003 } }, envWith({ EASY_GATEWAY_PORT: "nope" }))).toBe(19003);
     });
   });
 

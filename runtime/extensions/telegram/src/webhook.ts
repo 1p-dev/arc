@@ -28,11 +28,7 @@ const InputFileCtor: typeof grammy.InputFile =
         constructor(public readonly path: string) {}
       } as unknown as typeof grammy.InputFile);
 
-async function listenHttpServer(params: {
-  server: ReturnType<typeof createServer>;
-  port: number;
-  host: string;
-}) {
+async function listenHttpServer(params: { server: ReturnType<typeof createServer>; port: number; host: string }) {
   await new Promise<void>((resolve, reject) => {
     const onError = (err: Error) => {
       params.server.off("error", onError);
@@ -91,10 +87,7 @@ function resolveSingleHeaderValue(header: string | string[] | undefined): string
   return undefined;
 }
 
-function hasValidTelegramWebhookSecret(
-  secretHeader: string | undefined,
-  expectedSecret: string,
-): boolean {
+function hasValidTelegramWebhookSecret(secretHeader: string | undefined, expectedSecret: string): boolean {
   if (typeof secretHeader !== "string") {
     return false;
   }

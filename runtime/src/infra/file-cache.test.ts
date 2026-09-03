@@ -7,10 +7,10 @@
 // and stats are real, and the wrappers only count them, which is the only way
 // to tell a cache hit from a re-read that happened to return the same bytes.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // vi.hoisted, because vi.mock is lifted above every import and the factory runs
 // the first time node:fs/promises is loaded -- earlier than a plain const.

@@ -62,16 +62,7 @@ export const signalOutbound: ChannelOutboundAdapter = {
     }
     return attachChannelToResults("signal", results);
   },
-  sendFormattedMedia: async ({
-    cfg,
-    to,
-    text,
-    mediaUrl,
-    mediaLocalRoots,
-    accountId,
-    deps,
-    abortSignal,
-  }) => {
+  sendFormattedMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps, abortSignal }) => {
     abortSignal?.throwIfAborted();
     const send = resolveSignalSender(deps);
     const maxBytes = resolveSignalMaxBytes({

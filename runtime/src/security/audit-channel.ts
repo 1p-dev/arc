@@ -84,8 +84,7 @@ async function collectInvalidTelegramAllowFromEntries(params: {
   if (!Array.isArray(params.entries)) {
     return;
   }
-  const { isNumericTelegramUserId, normalizeTelegramAllowFromEntry } =
-    await loadAuditChannelTelegramRuntimeModule();
+  const { isNumericTelegramUserId, normalizeTelegramAllowFromEntry } = await loadAuditChannelTelegramRuntimeModule();
   for (const entry of params.entries) {
     const normalized = normalizeTelegramAllowFromEntry(entry);
     if (!normalized || normalized === "*") {
@@ -99,11 +98,7 @@ async function collectInvalidTelegramAllowFromEntries(params: {
 
 function classifyChannelWarningSeverity(message: string): SecurityAuditSeverity {
   const s = message.toLowerCase();
-  if (
-    s.includes("dms: open") ||
-    s.includes('grouppolicy="open"') ||
-    s.includes('dmpolicy="open"')
-  ) {
+  if (s.includes("dms: open") || s.includes('grouppolicy="open"') || s.includes('dmpolicy="open"')) {
     return "critical";
   }
   if (s.includes("allows any") || s.includes("anyone can dm") || s.includes("public")) {
@@ -135,11 +130,7 @@ function dedupeFindings(findings: SecurityAuditFinding[]): SecurityAuditFinding[
   return out;
 }
 
-function hasExplicitProviderAccountConfig(
-  cfg: EasyConfig,
-  provider: string,
-  accountId: string,
-): boolean {
+function hasExplicitProviderAccountConfig(cfg: EasyConfig, provider: string, accountId: string): boolean {
   const channel = cfg.channels?.[provider];
   if (!channel || typeof channel !== "object") {
     return false;
@@ -156,9 +147,7 @@ function formatChannelAccountNote(params: {
   hasExplicitAccountPath: boolean;
   accountId: string;
 }): string {
-  return params.orderedAccountIds.length > 1 || params.hasExplicitAccountPath
-    ? ` (account: ${params.accountId})`
-    : "";
+  return params.orderedAccountIds.length > 1 || params.hasExplicitAccountPath ? ` (account: ${params.accountId})` : "";
 }
 
 export async function collectChannelSecurityFindings(params: {
@@ -169,11 +158,7 @@ export async function collectChannelSecurityFindings(params: {
   const findings: SecurityAuditFinding[] = [];
   const sourceConfig = params.sourceConfig ?? params.cfg;
 
-  const inspectChannelAccount = async (
-    plugin: (typeof params.plugins)[number],
-    cfg: EasyConfig,
-    accountId: string,
-  ) =>
+  const inspectChannelAccount = async (plugin: (typeof params.plugins)[number], cfg: EasyConfig, accountId: string) =>
     plugin.config.inspectAccount?.(cfg, accountId) ??
     (await inspectReadOnlyChannelAccount({
       channelId: plugin.id,
@@ -182,14 +167,9 @@ export async function collectChannelSecurityFindings(params: {
     }));
 
   const asAccountRecord = (value: unknown): Record<string, unknown> | null =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : null;
+    value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
-  const resolveChannelAuditAccount = async (
-    plugin: (typeof params.plugins)[number],
-    accountId: string,
-  ) => {
+  const resolveChannelAuditAccount = async (plugin: (typeof params.plugins)[number], accountId: string) => {
     const diagnostics: string[] = [];
     const sourceInspectedAccount = await inspectChannelAccount(plugin, sourceConfig, accountId);
     const resolvedInspectedAccount = await inspectChannelAccount(plugin, params.cfg, accountId);
@@ -206,9 +186,7 @@ export async function collectChannelSecurityFindings(params: {
       try {
         resolvedAccount = plugin.config.resolveAccount(params.cfg, accountId);
       } catch (error) {
-        diagnostics.push(
-          `${plugin.id}:${accountId}: failed to resolve account (${formatErrorMessage(error)}).`,
-        );
+        diagnostics.push(`${plugin.id}:${accountId}: failed to resolve account (${formatErrorMessage(error)}).`);
       }
     }
     if (!resolvedAccount && sourceInspectedAccount) {
@@ -246,9 +224,7 @@ export async function collectChannelSecurityFindings(params: {
         enabled = plugin.config.isEnabled(account, params.cfg);
       } catch (error) {
         enabled = false;
-        diagnostics.push(
-          `${plugin.id}:${accountId}: failed to evaluate enabled state (${formatErrorMessage(error)}).`,
-        );
+        diagnostics.push(`${plugin.id}:${accountId}: failed to evaluate enabled state (${formatErrorMessage(error)}).`);
       }
     }
 
@@ -350,15 +326,8 @@ export async function collectChannelSecurityFindings(params: {
     const orderedAccountIds = Array.from(new Set([defaultAccountId, ...accountIds]));
 
     for (const accountId of orderedAccountIds) {
-      const hasExplicitAccountPath = hasExplicitProviderAccountConfig(
-        sourceConfig,
-        plugin.id,
-        accountId,
-      );
-      const { account, enabled, configured, diagnostics } = await resolveChannelAuditAccount(
-        plugin,
-        accountId,
-      );
+      const hasExplicitAccountPath = hasExplicitProviderAccountConfig(sourceConfig, plugin.id, accountId);
+      const { account, enabled, configured, diagnostics } = await resolveChannelAuditAccount(plugin, accountId);
       for (const diagnostic of diagnostics) {
         findings.push({
           checkId: `channels.${plugin.id}.account.read_only_resolution`,
@@ -376,8 +345,7 @@ export async function collectChannelSecurityFindings(params: {
         continue;
       }
 
-      const accountConfig = (account as { config?: Record<string, unknown> } | null | undefined)
-        ?.config;
+      const accountConfig = (account as { config?: Record<string, unknown> } | null | undefined)?.config;
       if (isDangerousNameMatchingEnabled(accountConfig)) {
         const accountNote = formatChannelAccountNote({
           orderedAccountIds,
@@ -390,15 +358,13 @@ export async function collectChannelSecurityFindings(params: {
           title: `${plugin.meta.label ?? plugin.id} dangerous name matching is enabled${accountNote}`,
           detail:
             "dangerouslyAllowNameMatching=true re-enables mutable name/email/tag matching for sender authorization. This is a break-glass compatibility mode, not a hardened default.",
-          remediation:
-            "Prefer stable sender IDs in allowlists, then disable dangerouslyAllowNameMatching.",
+          remediation: "Prefer stable sender IDs in allowlists, then disable dangerouslyAllowNameMatching.",
         });
       }
 
       if (
         plugin.id === "synology-chat" &&
-        (account as { dangerouslyAllowNameMatching?: unknown } | null)
-          ?.dangerouslyAllowNameMatching === true
+        (account as { dangerouslyAllowNameMatching?: unknown } | null)?.dangerouslyAllowNameMatching === true
       ) {
         const accountNote = formatChannelAccountNote({
           orderedAccountIds,
@@ -420,14 +386,9 @@ export async function collectChannelSecurityFindings(params: {
         const { isDiscordMutableAllowEntry } = await loadAuditChannelDiscordRuntimeModule();
         const { readChannelAllowFromStore } = await loadAuditChannelAllowFromRuntimeModule();
         const discordCfg =
-          (account as { config?: Record<string, unknown> } | null)?.config ??
-          ({} as Record<string, unknown>);
+          (account as { config?: Record<string, unknown> } | null)?.config ?? ({} as Record<string, unknown>);
         const dangerousNameMatchingEnabled = isDangerousNameMatchingEnabled(discordCfg);
-        const storeAllowFrom = await readChannelAllowFromStore(
-          "discord",
-          process.env,
-          accountId,
-        ).catch(() => []);
+        const storeAllowFrom = await readChannelAllowFromStore("discord", process.env, accountId).catch(() => []);
         const discordNameBasedAllowEntries = new Set<string>();
         const discordPathPrefix =
           orderedAccountIds.length > 1 || hasExplicitAccountPath
@@ -451,8 +412,7 @@ export async function collectChannelSecurityFindings(params: {
           source: "credential store: discord allowFrom",
           isDiscordMutableAllowEntry,
         });
-        const discordGuildEntries =
-          (discordCfg.guilds as Record<string, unknown> | undefined) ?? {};
+        const discordGuildEntries = (discordCfg.guilds as Record<string, unknown> | undefined) ?? {};
         for (const [guildKey, guildValue] of Object.entries(discordGuildEntries)) {
           if (!guildValue || typeof guildValue !== "object") {
             continue;
@@ -468,9 +428,7 @@ export async function collectChannelSecurityFindings(params: {
           if (!channels || typeof channels !== "object") {
             continue;
           }
-          for (const [channelKey, channelValue] of Object.entries(
-            channels as Record<string, unknown>,
-          )) {
+          for (const [channelKey, channelValue] of Object.entries(channels as Record<string, unknown>)) {
             if (!channelValue || typeof channelValue !== "object") {
               continue;
             }
@@ -507,9 +465,7 @@ export async function collectChannelSecurityFindings(params: {
         }
         const nativeEnabled = resolveNativeCommandsEnabled({
           providerId: "discord",
-          providerSetting: coerceNativeSetting(
-            (discordCfg.commands as { native?: unknown } | undefined)?.native,
-          ),
+          providerSetting: coerceNativeSetting((discordCfg.commands as { native?: unknown } | undefined)?.native),
           globalSetting: params.cfg.commands?.native,
         });
         const nativeSkillsEnabled = resolveNativeSkillsEnabled({
@@ -522,8 +478,7 @@ export async function collectChannelSecurityFindings(params: {
         const slashEnabled = nativeEnabled || nativeSkillsEnabled;
         if (slashEnabled) {
           const defaultGroupPolicy = params.cfg.channels?.defaults?.groupPolicy;
-          const groupPolicy =
-            (discordCfg.groupPolicy as string | undefined) ?? defaultGroupPolicy ?? "allowlist";
+          const groupPolicy = (discordCfg.groupPolicy as string | undefined) ?? defaultGroupPolicy ?? "allowlist";
           const guildEntries = discordGuildEntries;
           const guildsConfigured = Object.keys(guildEntries).length > 0;
           const hasAnyUserAllowlist = Object.values(guildEntries).some((guild) => {
@@ -548,16 +503,10 @@ export async function collectChannelSecurityFindings(params: {
           });
           const dmAllowFromRaw = (discordCfg.dm as { allowFrom?: unknown } | undefined)?.allowFrom;
           const dmAllowFrom = Array.isArray(dmAllowFromRaw) ? dmAllowFromRaw : [];
-          const ownerAllowFromConfigured =
-            normalizeAllowFromList([...dmAllowFrom, ...storeAllowFrom]).length > 0;
+          const ownerAllowFromConfigured = normalizeAllowFromList([...dmAllowFrom, ...storeAllowFrom]).length > 0;
 
           const useAccessGroups = params.cfg.commands?.useAccessGroups !== false;
-          if (
-            !useAccessGroups &&
-            groupPolicy !== "disabled" &&
-            guildsConfigured &&
-            !hasAnyUserAllowlist
-          ) {
+          if (!useAccessGroups && groupPolicy !== "disabled" && guildsConfigured && !hasAnyUserAllowlist) {
             findings.push({
               checkId: "channels.discord.commands.native.unrestricted",
               severity: "critical",
@@ -590,8 +539,7 @@ export async function collectChannelSecurityFindings(params: {
       if (plugin.id === "zalouser") {
         const { isZalouserMutableGroupEntry } = await loadAuditChannelZalouserRuntimeModule();
         const zalouserCfg =
-          (account as { config?: Record<string, unknown> } | null)?.config ??
-          ({} as Record<string, unknown>);
+          (account as { config?: Record<string, unknown> } | null)?.config ?? ({} as Record<string, unknown>);
         const dangerousNameMatchingEnabled = isDangerousNameMatchingEnabled(zalouserCfg);
         const zalouserPathPrefix =
           orderedAccountIds.length > 1 || hasExplicitAccountPath
@@ -607,9 +555,7 @@ export async function collectChannelSecurityFindings(params: {
         if (mutableGroupEntries.size > 0) {
           const examples = Array.from(mutableGroupEntries).slice(0, 5);
           const more =
-            mutableGroupEntries.size > examples.length
-              ? ` (+${mutableGroupEntries.size - examples.length} more)`
-              : "";
+            mutableGroupEntries.size > examples.length ? ` (+${mutableGroupEntries.size - examples.length} more)` : "";
           findings.push({
             checkId: "channels.zalouser.groups.mutable_entries",
             severity: dangerousNameMatchingEnabled ? "info" : "warn",
@@ -631,13 +577,11 @@ export async function collectChannelSecurityFindings(params: {
       if (plugin.id === "slack") {
         const { readChannelAllowFromStore } = await loadAuditChannelAllowFromRuntimeModule();
         const slackCfg =
-          (account as { config?: Record<string, unknown>; dm?: Record<string, unknown> } | null)
-            ?.config ?? ({} as Record<string, unknown>);
+          (account as { config?: Record<string, unknown>; dm?: Record<string, unknown> } | null)?.config ??
+          ({} as Record<string, unknown>);
         const nativeEnabled = resolveNativeCommandsEnabled({
           providerId: "slack",
-          providerSetting: coerceNativeSetting(
-            (slackCfg.commands as { native?: unknown } | undefined)?.native,
-          ),
+          providerSetting: coerceNativeSetting((slackCfg.commands as { native?: unknown } | undefined)?.native),
           globalSetting: params.cfg.commands?.native,
         });
         const nativeSkillsEnabled = resolveNativeSkillsEnabled({
@@ -664,26 +608,16 @@ export async function collectChannelSecurityFindings(params: {
             });
           } else {
             const allowFromRaw = (
-              account as
-                | { config?: { allowFrom?: unknown }; dm?: { allowFrom?: unknown } }
-                | null
-                | undefined
+              account as { config?: { allowFrom?: unknown }; dm?: { allowFrom?: unknown } } | null | undefined
             )?.config?.allowFrom;
-            const legacyAllowFromRaw = (
-              account as { dm?: { allowFrom?: unknown } } | null | undefined
-            )?.dm?.allowFrom;
+            const legacyAllowFromRaw = (account as { dm?: { allowFrom?: unknown } } | null | undefined)?.dm?.allowFrom;
             const allowFrom = Array.isArray(allowFromRaw)
               ? allowFromRaw
               : Array.isArray(legacyAllowFromRaw)
                 ? legacyAllowFromRaw
                 : [];
-            const storeAllowFrom = await readChannelAllowFromStore(
-              "slack",
-              process.env,
-              accountId,
-            ).catch(() => []);
-            const ownerAllowFromConfigured =
-              normalizeAllowFromList([...allowFrom, ...storeAllowFrom]).length > 0;
+            const storeAllowFrom = await readChannelAllowFromStore("slack", process.env, accountId).catch(() => []);
+            const ownerAllowFromConfigured = normalizeAllowFromList([...allowFrom, ...storeAllowFrom]).length > 0;
             const channels = (slackCfg.channels as Record<string, unknown> | undefined) ?? {};
             const hasAnyChannelUsersAllowlist = Object.values(channels).some((value) => {
               if (!value || typeof value !== "object") {
@@ -755,34 +689,25 @@ export async function collectChannelSecurityFindings(params: {
       }
 
       const telegramCfg =
-        (account as { config?: Record<string, unknown> } | null)?.config ??
-        ({} as Record<string, unknown>);
+        (account as { config?: Record<string, unknown> } | null)?.config ?? ({} as Record<string, unknown>);
       const defaultGroupPolicy = params.cfg.channels?.defaults?.groupPolicy;
-      const groupPolicy =
-        (telegramCfg.groupPolicy as string | undefined) ?? defaultGroupPolicy ?? "allowlist";
+      const groupPolicy = (telegramCfg.groupPolicy as string | undefined) ?? defaultGroupPolicy ?? "allowlist";
       const groups = telegramCfg.groups as Record<string, unknown> | undefined;
       const groupsConfigured = Boolean(groups) && Object.keys(groups ?? {}).length > 0;
-      const groupAccessPossible =
-        groupPolicy === "open" || (groupPolicy === "allowlist" && groupsConfigured);
+      const groupAccessPossible = groupPolicy === "open" || (groupPolicy === "allowlist" && groupsConfigured);
       if (!groupAccessPossible) {
         continue;
       }
 
       const { readChannelAllowFromStore } = await loadAuditChannelAllowFromRuntimeModule();
-      const storeAllowFrom = await readChannelAllowFromStore(
-        "telegram",
-        process.env,
-        accountId,
-      ).catch(() => []);
+      const storeAllowFrom = await readChannelAllowFromStore("telegram", process.env, accountId).catch(() => []);
       const storeHasWildcard = storeAllowFrom.some((value) => String(value).trim() === "*");
       const invalidTelegramAllowFromEntries = new Set<string>();
       await collectInvalidTelegramAllowFromEntries({
         entries: storeAllowFrom,
         target: invalidTelegramAllowFromEntries,
       });
-      const groupAllowFrom = Array.isArray(telegramCfg.groupAllowFrom)
-        ? telegramCfg.groupAllowFrom
-        : [];
+      const groupAllowFrom = Array.isArray(telegramCfg.groupAllowFrom) ? telegramCfg.groupAllowFrom : [];
       const groupAllowFromHasWildcard = groupAllowFrom.some((v) => String(v).trim() === "*");
       await collectInvalidTelegramAllowFromEntries({
         entries: groupAllowFrom,
@@ -829,8 +754,7 @@ export async function collectChannelSecurityFindings(params: {
         }
       }
 
-      const hasAnySenderAllowlist =
-        storeAllowFrom.length > 0 || groupAllowFrom.length > 0 || anyGroupOverride;
+      const hasAnySenderAllowlist = storeAllowFrom.length > 0 || groupAllowFrom.length > 0 || anyGroupOverride;
 
       if (invalidTelegramAllowFromEntries.size > 0) {
         const examples = Array.from(invalidTelegramAllowFromEntries).slice(0, 5);

@@ -83,10 +83,7 @@ function resolveCommand(command: string): string {
   });
 }
 
-export function shouldSpawnWithShell(params: {
-  resolvedCommand: string;
-  platform: NodeJS.Platform;
-}): boolean {
+export function shouldSpawnWithShell(params: { resolvedCommand: string; platform: NodeJS.Platform }): boolean {
   // SECURITY: never enable `shell` for argv-based execution.
   // `shell` routes through cmd.exe on Windows, which turns untrusted argv values
   // (like chat prompts passed as CLI args) into command-injection primitives.
@@ -234,9 +231,7 @@ export async function runCommandWithTimeout(
       cwd,
       env: resolvedEnv,
       windowsVerbatimArguments: useCmdWrapper ? true : windowsVerbatimArguments,
-      ...(shouldSpawnWithShell({ resolvedCommand, platform: process.platform })
-        ? { shell: true }
-        : {}),
+      ...(shouldSpawnWithShell({ resolvedCommand, platform: process.platform }) ? { shell: true } : {}),
     },
   );
   // Spawn with inherited stdin (TTY) so tools like `pi` stay interactive when needed.
@@ -248,9 +243,7 @@ export async function runCommandWithTimeout(
     let noOutputTimedOut = false;
     let noOutputTimer: NodeJS.Timeout | null = null;
     const shouldTrackOutputTimeout =
-      typeof noOutputTimeoutMs === "number" &&
-      Number.isFinite(noOutputTimeoutMs) &&
-      noOutputTimeoutMs > 0;
+      typeof noOutputTimeoutMs === "number" && Number.isFinite(noOutputTimeoutMs) && noOutputTimeoutMs > 0;
 
     const clearNoOutputTimer = () => {
       if (!noOutputTimer) {
@@ -321,11 +314,7 @@ export async function runCommandWithTimeout(
             ? "signal"
             : "exit";
       const normalizedCode =
-        termination === "timeout" || termination === "no-output-timeout"
-          ? code === 0
-            ? 124
-            : code
-          : code;
+        termination === "timeout" || termination === "no-output-timeout" ? (code === 0 ? 124 : code) : code;
       resolve({
         pid: child.pid ?? undefined,
         stdout,

@@ -90,8 +90,6 @@ describe("inbound-path-policy", () => {
   it("falls back to default iMessage roots", () => {
     const cfg = {} as EasyConfig;
     expect(resolveIMessageAttachmentRoots({ cfg })).toEqual([...DEFAULT_IMESSAGE_ATTACHMENT_ROOTS]);
-    expect(resolveIMessageRemoteAttachmentRoots({ cfg })).toEqual([
-      ...DEFAULT_IMESSAGE_ATTACHMENT_ROOTS,
-    ]);
+    expect(resolveIMessageRemoteAttachmentRoots({ cfg })).toEqual([...DEFAULT_IMESSAGE_ATTACHMENT_ROOTS]);
   });
 });

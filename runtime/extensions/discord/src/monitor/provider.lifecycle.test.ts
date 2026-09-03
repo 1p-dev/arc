@@ -17,9 +17,7 @@ const {
   return {
     attachDiscordGatewayLoggingMock: vi.fn(() => stopGatewayLoggingMock),
     getDiscordGatewayEmitterMock,
-    waitForDiscordGatewayStopMock: vi.fn((_params: WaitForDiscordGatewayStopParams) =>
-      Promise.resolve(),
-    ),
+    waitForDiscordGatewayStopMock: vi.fn((_params: WaitForDiscordGatewayStopParams) => Promise.resolve()),
     registerGatewayMock: vi.fn(),
     unregisterGatewayMock: vi.fn(),
     stopGatewayLoggingMock,
@@ -154,12 +152,11 @@ describe("runDiscordGatewayLifecycle", () => {
 
   it("cleans up thread bindings when exec approvals startup fails", async () => {
     const { runDiscordGatewayLifecycle } = await import("./provider.lifecycle.js");
-    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } =
-      createLifecycleHarness({
-        start: async () => {
-          throw new Error("startup failed");
-        },
-      });
+    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } = createLifecycleHarness({
+      start: async () => {
+        throw new Error("startup failed");
+      },
+    });
 
     await expect(runDiscordGatewayLifecycle(lifecycleParams)).rejects.toThrow("startup failed");
 
@@ -175,12 +172,9 @@ describe("runDiscordGatewayLifecycle", () => {
   it("cleans up when gateway wait fails after startup", async () => {
     const { runDiscordGatewayLifecycle } = await import("./provider.lifecycle.js");
     waitForDiscordGatewayStopMock.mockRejectedValueOnce(new Error("gateway wait failed"));
-    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } =
-      createLifecycleHarness();
+    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } = createLifecycleHarness();
 
-    await expect(runDiscordGatewayLifecycle(lifecycleParams)).rejects.toThrow(
-      "gateway wait failed",
-    );
+    await expect(runDiscordGatewayLifecycle(lifecycleParams)).rejects.toThrow("gateway wait failed");
 
     expectLifecycleCleanup({
       start,
@@ -193,8 +187,7 @@ describe("runDiscordGatewayLifecycle", () => {
 
   it("cleans up after successful gateway wait", async () => {
     const { runDiscordGatewayLifecycle } = await import("./provider.lifecycle.js");
-    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } =
-      createLifecycleHarness();
+    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } = createLifecycleHarness();
 
     await expect(runDiscordGatewayLifecycle(lifecycleParams)).resolves.toBeUndefined();
 
@@ -247,9 +240,7 @@ describe("runDiscordGatewayLifecycle", () => {
       await vi.advanceTimersByTimeAsync(15_000 + 1_000);
       await expect(lifecyclePromise).resolves.toBeUndefined();
 
-      expect(runtimeError).toHaveBeenCalledWith(
-        expect.stringContaining("gateway was not ready after 15000ms"),
-      );
+      expect(runtimeError).toHaveBeenCalledWith(expect.stringContaining("gateway was not ready after 15000ms"));
       expect(gateway.disconnect).toHaveBeenCalledTimes(1);
       expect(gateway.connect).toHaveBeenCalledTimes(1);
       expect(gateway.connect).toHaveBeenCalledWith(false);
@@ -264,8 +255,9 @@ describe("runDiscordGatewayLifecycle", () => {
       const { runDiscordGatewayLifecycle } = await import("./provider.lifecycle.js");
       const { emitter, gateway } = createGatewayHarness();
       getDiscordGatewayEmitterMock.mockReturnValueOnce(emitter);
-      const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } =
-        createLifecycleHarness({ gateway });
+      const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } = createLifecycleHarness({
+        gateway,
+      });
 
       const lifecyclePromise = runDiscordGatewayLifecycle(lifecycleParams);
       lifecyclePromise.catch(() => {});
@@ -291,23 +283,15 @@ describe("runDiscordGatewayLifecycle", () => {
 
   it("handles queued disallowed intents errors without waiting for gateway events", async () => {
     const { runDiscordGatewayLifecycle } = await import("./provider.lifecycle.js");
-    const {
-      lifecycleParams,
-      start,
-      stop,
-      threadStop,
-      runtimeError,
-      releaseEarlyGatewayErrorGuard,
-    } = createLifecycleHarness({
-      pendingGatewayErrors: [new Error("Fatal Gateway error: 4014")],
-      isDisallowedIntentsError: (err) => String(err).includes("4014"),
-    });
+    const { lifecycleParams, start, stop, threadStop, runtimeError, releaseEarlyGatewayErrorGuard } =
+      createLifecycleHarness({
+        pendingGatewayErrors: [new Error("Fatal Gateway error: 4014")],
+        isDisallowedIntentsError: (err) => String(err).includes("4014"),
+      });
 
     await expect(runDiscordGatewayLifecycle(lifecycleParams)).resolves.toBeUndefined();
 
-    expect(runtimeError).toHaveBeenCalledWith(
-      expect.stringContaining("discord: gateway closed with code 4014"),
-    );
+    expect(runtimeError).toHaveBeenCalledWith(expect.stringContaining("discord: gateway closed with code 4014"));
     expectLifecycleCleanup({
       start,
       stop,
@@ -319,14 +303,11 @@ describe("runDiscordGatewayLifecycle", () => {
 
   it("throws queued non-disallowed fatal gateway errors", async () => {
     const { runDiscordGatewayLifecycle } = await import("./provider.lifecycle.js");
-    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } =
-      createLifecycleHarness({
-        pendingGatewayErrors: [new Error("Fatal Gateway error: 4000")],
-      });
+    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } = createLifecycleHarness({
+      pendingGatewayErrors: [new Error("Fatal Gateway error: 4000")],
+    });
 
-    await expect(runDiscordGatewayLifecycle(lifecycleParams)).rejects.toThrow(
-      "Fatal Gateway error: 4000",
-    );
+    await expect(runDiscordGatewayLifecycle(lifecycleParams)).rejects.toThrow("Fatal Gateway error: 4000");
 
     expectLifecycleCleanup({
       start,
@@ -344,17 +325,11 @@ describe("runDiscordGatewayLifecycle", () => {
       const pendingGatewayErrors: unknown[] = [];
       const { emitter, gateway } = createGatewayHarness();
       getDiscordGatewayEmitterMock.mockReturnValueOnce(emitter);
-      const {
-        lifecycleParams,
-        start,
-        stop,
-        threadStop,
-        runtimeError,
-        releaseEarlyGatewayErrorGuard,
-      } = createLifecycleHarness({
-        gateway,
-        pendingGatewayErrors,
-      });
+      const { lifecycleParams, start, stop, threadStop, runtimeError, releaseEarlyGatewayErrorGuard } =
+        createLifecycleHarness({
+          gateway,
+          pendingGatewayErrors,
+        });
 
       setTimeout(() => {
         pendingGatewayErrors.push(new Error("Fatal Gateway error: 4001"));
@@ -520,9 +495,7 @@ describe("runDiscordGatewayLifecycle", () => {
       emitter.emit("debug", "WebSocket connection opened");
       await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
 
-      expect(runtimeLog).not.toHaveBeenCalledWith(
-        expect.stringContaining("reconnect watchdog timeout"),
-      );
+      expect(runtimeLog).not.toHaveBeenCalledWith(expect.stringContaining("reconnect watchdog timeout"));
       resolveWait?.();
       await expect(lifecyclePromise).resolves.toBeUndefined();
     } finally {

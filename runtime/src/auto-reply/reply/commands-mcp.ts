@@ -1,8 +1,4 @@
-import {
-  listConfiguredMcpServers,
-  setConfiguredMcpServer,
-  unsetConfiguredMcpServer,
-} from "../../config/mcp-config.js";
+import { listConfiguredMcpServers, setConfiguredMcpServer, unsetConfiguredMcpServer } from "../../config/mcp-config.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import {
   rejectNonOwnerCommand,
@@ -29,8 +25,7 @@ export const handleMcpCommand: CommandHandler = async (params, allowTextCommands
   if (unauthorized) {
     return unauthorized;
   }
-  const allowInternalReadOnlyShow =
-    mcpCommand.action === "show" && isInternalMessageChannel(params.command.channel);
+  const allowInternalReadOnlyShow = mcpCommand.action === "show" && isInternalMessageChannel(params.command.channel);
   const nonOwner = allowInternalReadOnlyShow ? null : rejectNonOwnerCommand(params, "/mcp");
   if (nonOwner) {
     return nonOwner;

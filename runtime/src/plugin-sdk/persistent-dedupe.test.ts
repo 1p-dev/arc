@@ -13,9 +13,7 @@ async function makeTmpRoot(): Promise<string> {
 }
 
 afterEach(async () => {
-  await Promise.all(
-    tmpRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })),
-  );
+  await Promise.all(tmpRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
 describe("createPersistentDedupe", () => {

@@ -8,11 +8,7 @@ import { withTempHome } from "./test-helpers.js";
 async function writeConfigForTest(home: string, config: unknown): Promise<void> {
   const configDir = path.join(home, ".openclaw");
   await fs.mkdir(configDir, { recursive: true });
-  await fs.writeFile(
-    path.join(configDir, "openclaw.json"),
-    JSON.stringify(config, null, 2),
-    "utf-8",
-  );
+  await fs.writeFile(path.join(configDir, "openclaw.json"), JSON.stringify(config, null, 2), "utf-8");
 }
 
 async function loadConfigForHome(config: unknown) {
@@ -69,9 +65,7 @@ describe("config pruning defaults", () => {
     });
 
     expectAnthropicPruningDefaults(cfg);
-    expect(
-      cfg.agents?.defaults?.models?.["anthropic/claude-opus-4-5"]?.params?.cacheRetention,
-    ).toBeUndefined();
+    expect(cfg.agents?.defaults?.models?.["anthropic/claude-opus-4-5"]?.params?.cacheRetention).toBeUndefined();
   });
 
   it("leaves dated Anthropic primary model params to the provider", async () => {
@@ -109,8 +103,7 @@ describe("config pruning defaults", () => {
     });
 
     expect(
-      cfg.agents?.defaults?.models?.["amazon-bedrock/us.anthropic.claude-opus-4-6-v1"]?.params
-        ?.cacheRetention,
+      cfg.agents?.defaults?.models?.["amazon-bedrock/us.anthropic.claude-opus-4-6-v1"]?.params?.cacheRetention,
     ).toBeUndefined();
   });
 
@@ -129,8 +122,7 @@ describe("config pruning defaults", () => {
     });
 
     expect(
-      cfg.agents?.defaults?.models?.["amazon-bedrock/amazon.nova-micro-v1:0"]?.params
-        ?.cacheRetention,
+      cfg.agents?.defaults?.models?.["amazon-bedrock/amazon.nova-micro-v1:0"]?.params?.cacheRetention,
     ).toBeUndefined();
   });
 
@@ -153,9 +145,7 @@ describe("config pruning defaults", () => {
       },
     });
 
-    expect(
-      cfg.agents?.defaults?.models?.["anthropic/claude-opus-4-8"]?.params?.cacheRetention,
-    ).toBe("none");
+    expect(cfg.agents?.defaults?.models?.["anthropic/claude-opus-4-8"]?.params?.cacheRetention).toBe("none");
   });
 
   it("does not override explicit contextPruning mode", async () => {

@@ -15,10 +15,7 @@ type OAuthPrompt = {
   placeholder?: string;
 };
 
-function parseManualOAuthInput(
-  input: string,
-  expectedState: string,
-): { code: string; state: string } {
+function parseManualOAuthInput(input: string, expectedState: string): { code: string; state: string } {
   const trimmed = String(input ?? "").trim();
   if (!trimmed) {
     throw new Error("Missing OAuth redirect URL or authorization code.");
@@ -27,8 +24,7 @@ function parseManualOAuthInput(
   // Support pasting either:
   // - Full redirect URL (preferred; validates state)
   // - Raw authorization code (legacy/manual copy flows)
-  const looksLikeRedirect =
-    /^https?:\/\//i.test(trimmed) || trimmed.includes("://") || trimmed.includes("?");
+  const looksLikeRedirect = /^https?:\/\//i.test(trimmed) || trimmed.includes("://") || trimmed.includes("?");
   if (!looksLikeRedirect) {
     return { code: trimmed, state: expectedState };
   }

@@ -33,11 +33,7 @@ import type {
   VaultUseRequest,
   VaultUseRequestStatus,
 } from "./types.js";
-import {
-  normalizeVaultUseLimits,
-  normalizeVaultUsePolicy,
-  normalizeVaultUseTimeouts,
-} from "./use-policy.js";
+import { normalizeVaultUseLimits, normalizeVaultUsePolicy, normalizeVaultUseTimeouts } from "./use-policy.js";
 
 const SCHEMA_VERSION = 8;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
@@ -424,9 +420,7 @@ function migrate(db: DatabaseSync): void {
       db.exec("ALTER TABLE vault_items ADD COLUMN policy_epoch INTEGER NOT NULL DEFAULT 1");
     }
     if (!itemColumns.some((column) => column.name === "access_mode")) {
-      db.exec(
-        "ALTER TABLE vault_items ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'owner-managed'",
-      );
+      db.exec("ALTER TABLE vault_items ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'owner-managed'");
     }
     if (!itemColumns.some((column) => column.name === "creator_type")) {
       db.exec("ALTER TABLE vault_items ADD COLUMN creator_type TEXT NOT NULL DEFAULT 'agent'");
@@ -477,17 +471,14 @@ function migrate(db: DatabaseSync): void {
       );
     }
     if (!bindingColumns.some((column) => column.name === "idle_timeout_ms")) {
-      db.exec(
-        "ALTER TABLE vault_use_bindings ADD COLUMN idle_timeout_ms INTEGER NOT NULL DEFAULT 300000",
-      );
+      db.exec("ALTER TABLE vault_use_bindings ADD COLUMN idle_timeout_ms INTEGER NOT NULL DEFAULT 300000");
     }
     if (!bindingColumns.some((column) => column.name === "absolute_timeout_ms")) {
-      db.exec(
-        "ALTER TABLE vault_use_bindings ADD COLUMN absolute_timeout_ms INTEGER NOT NULL DEFAULT 900000",
-      );
+      db.exec("ALTER TABLE vault_use_bindings ADD COLUMN absolute_timeout_ms INTEGER NOT NULL DEFAULT 900000");
     }
-    const accessRequestColumns = db.prepare("PRAGMA table_info(vault_access_requests)").all() as
-      Array<{ name: string }>;
+    const accessRequestColumns = db.prepare("PRAGMA table_info(vault_access_requests)").all() as Array<{
+      name: string;
+    }>;
     if (!accessRequestColumns.some((column) => column.name === "session_key")) {
       // Existing pending requests keep an empty key: there is no way to
       // recover which chat raised them, and inventing a target would resume
@@ -507,9 +498,9 @@ function migrate(db: DatabaseSync): void {
       )
       WHERE project_id = '' AND principal_type IN ('project', 'agent', 'main-agent')
     `);
-    const aclBackfill = db
-      .prepare("SELECT value FROM vault_metadata WHERE key = 'acl_v1_backfilled'")
-      .get() as { value: string } | undefined;
+    const aclBackfill = db.prepare("SELECT value FROM vault_metadata WHERE key = 'acl_v1_backfilled'").get() as
+      | { value: string }
+      | undefined;
     if (!aclBackfill) {
       const existingItems = db.prepare("SELECT id, project_id FROM vault_items").all() as Array<{
         id: string;
@@ -537,9 +528,7 @@ function migrate(db: DatabaseSync): void {
             if (candidate.effect !== "allow") return false;
             try {
               const actions = JSON.parse(candidate.actions_json) as string[];
-              return ["discover", "use", "manage", "share", "delete"].every((action) =>
-                actions.includes(action),
-              );
+              return ["discover", "use", "manage", "share", "delete"].every((action) => actions.includes(action));
             } catch {
               return false;
             }
@@ -722,9 +711,7 @@ export class VaultStore {
   }
 
   countItems(): number {
-    return (
-      this.#db.prepare("SELECT COUNT(*) AS count FROM vault_items").get() as { count: number }
-    ).count;
+    return (this.#db.prepare("SELECT COUNT(*) AS count FROM vault_items").get() as { count: number }).count;
   }
 
   resolveItemId(value: string): string | undefined {
@@ -781,15 +768,9 @@ export class VaultStore {
            WHERE item_id = ?`,
         )
         .run(targetId, target.current_version, target.policy_epoch, now, sourceId);
-      this.#db
-        .prepare("UPDATE vault_use_requests SET item_id = ? WHERE item_id = ?")
-        .run(targetId, sourceId);
-      this.#db
-        .prepare("UPDATE vault_access_requests SET item_id = ? WHERE item_id = ?")
-        .run(targetId, sourceId);
-      this.#db
-        .prepare("UPDATE vault_access_events SET item_id = ? WHERE item_id = ?")
-        .run(targetId, sourceId);
+      this.#db.prepare("UPDATE vault_use_requests SET item_id = ? WHERE item_id = ?").run(targetId, sourceId);
+      this.#db.prepare("UPDATE vault_access_requests SET item_id = ? WHERE item_id = ?").run(targetId, sourceId);
+      this.#db.prepare("UPDATE vault_access_events SET item_id = ? WHERE item_id = ?").run(targetId, sourceId);
       this.#db
         .prepare("UPDATE vault_item_redirects SET target_item_id = ? WHERE target_item_id = ?")
         .run(targetId, sourceId);
@@ -817,17 +798,11 @@ export class VaultStore {
   isMigrationComplete(id: string): boolean {
     const migrationId = this.#migrationId(id);
     return Boolean(
-      this.#db
-        .prepare("SELECT 1 FROM vault_migrations WHERE id = ? AND status = 'complete'")
-        .get(migrationId),
+      this.#db.prepare("SELECT 1 FROM vault_migrations WHERE id = ? AND status = 'complete'").get(migrationId),
     );
   }
 
-  claimMigration(
-    id: string,
-    ownerId: string,
-    staleAfterMs = 15 * 60 * 1000,
-  ): "acquired" | "complete" | "busy" {
+  claimMigration(id: string, ownerId: string, staleAfterMs = 15 * 60 * 1000): "acquired" | "complete" | "busy" {
     const migrationId = this.#migrationId(id);
     const owner = this.#migrationOwner(ownerId);
     const now = this.#now();
@@ -835,9 +810,7 @@ export class VaultStore {
     try {
       const row = this.#db
         .prepare("SELECT status, owner_id, started_at FROM vault_migrations WHERE id = ?")
-        .get(migrationId) as
-        | { status: string; owner_id: string | null; started_at: number | null }
-        | undefined;
+        .get(migrationId) as { status: string; owner_id: string | null; started_at: number | null } | undefined;
       if (row?.status === "complete") {
         this.#db.exec("COMMIT");
         return "complete";
@@ -901,8 +874,7 @@ export class VaultStore {
         activeKeyId: await this.#keyProvider.getActiveKeyId(),
       };
     } catch (error) {
-      const reason =
-        error instanceof VaultIntegrityError ? "integrity_failure" : "key_unwrap_failed";
+      const reason = error instanceof VaultIntegrityError ? "integrity_failure" : "key_unwrap_failed";
       return { state: "locked", itemCount, reason };
     }
   }
@@ -927,10 +899,7 @@ export class VaultStore {
     if (accessMode !== "owner-managed" && accessMode !== "operator-managed") {
       throw new Error("Vault access mode is invalid");
     }
-    const creator = normalizeActor(
-      input.creator ?? { principalType: "agent", principalId: "main" },
-      projectId,
-    );
+    const creator = normalizeActor(input.creator ?? { principalType: "agent", principalId: "main" }, projectId);
     const id = randomUUID();
     const now = this.#now();
     const encrypted = await this.#encryptItem(id, 1, metadata, material);
@@ -991,10 +960,7 @@ export class VaultStore {
     if (!current) {
       throw new Error("Vault item not found");
     }
-    if (
-      input.expectedCurrentVersion !== undefined &&
-      current.currentVersion !== input.expectedCurrentVersion
-    ) {
+    if (input.expectedCurrentVersion !== undefined && current.currentVersion !== input.expectedCurrentVersion) {
       throw new Error("Vault item changed during replacement");
     }
     const metadata = normalizeMetadata(input.metadata);
@@ -1012,13 +978,7 @@ export class VaultStore {
           `UPDATE vault_items SET current_version = ?, updated_at = ?, expires_at = ?
            WHERE id = ? AND current_version = ?`,
         )
-        .run(
-          version,
-          now,
-          input.expiresAt ?? null,
-          itemId,
-          input.expectedCurrentVersion ?? current.currentVersion,
-        );
+        .run(version, now, input.expiresAt ?? null, itemId, input.expectedCurrentVersion ?? current.currentVersion);
       if (result.changes !== 1) {
         throw new Error("Vault item changed during replacement");
       }
@@ -1052,11 +1012,7 @@ export class VaultStore {
     return { ...current, status, updatedAt: now };
   }
 
-  async setItemAccessMode(
-    id: string,
-    accessMode: VaultAccessMode,
-    actor?: VaultActorRef,
-  ): Promise<VaultStoredItem> {
+  async setItemAccessMode(id: string, accessMode: VaultAccessMode, actor?: VaultActorRef): Promise<VaultStoredItem> {
     const current = await this.getItem(id);
     if (!current) throw new Error("Vault item not found");
     if (accessMode !== "owner-managed" && accessMode !== "operator-managed") {
@@ -1068,9 +1024,7 @@ export class VaultStore {
     this.#db.exec("BEGIN IMMEDIATE");
     try {
       const result = this.#db
-        .prepare(
-          "UPDATE vault_items SET access_mode = ?, policy_epoch = policy_epoch + 1, updated_at = ? WHERE id = ?",
-        )
+        .prepare("UPDATE vault_items SET access_mode = ?, policy_epoch = policy_epoch + 1, updated_at = ? WHERE id = ?")
         .run(accessMode, now, itemId);
       if (result.changes !== 1) throw new Error("Vault item not found");
       this.#appendAccessEvent({
@@ -1167,9 +1121,7 @@ export class VaultStore {
     await this.#requireUnlocked();
     const provider = this.#requiredProvider();
     const versionRows = this.#db.prepare("SELECT * FROM vault_versions").all() as VersionRow[];
-    const systemRows = this.#db
-      .prepare("SELECT * FROM vault_system_secrets")
-      .all() as SystemSecretRow[];
+    const systemRows = this.#db.prepare("SELECT * FROM vault_system_secrets").all() as SystemSecretRow[];
     const versionUpdates = await Promise.all(
       versionRows.map(async (row) => ({
         row,
@@ -1276,9 +1228,7 @@ export class VaultStore {
       principalId: input.principalId,
       projectId: input.projectId,
     });
-    const createdBy = normalizeActor(
-      input.createdBy ?? { principalType: "agent", principalId: "main" },
-    );
+    const createdBy = normalizeActor(input.createdBy ?? { principalType: "agent", principalId: "main" });
     const effect = input.effect ?? "allow";
     if (effect !== "allow" && effect !== "deny") {
       throw new Error("Vault grant effect is invalid");
@@ -1338,9 +1288,7 @@ export class VaultStore {
   }
 
   getGrant(id: string): VaultGrant | undefined {
-    const row = this.#db.prepare("SELECT * FROM vault_grants WHERE id = ?").get(id) as
-      | GrantRow
-      | undefined;
+    const row = this.#db.prepare("SELECT * FROM vault_grants WHERE id = ?").get(id) as GrantRow | undefined;
     return row ? this.#grantFromRow(row) : undefined;
   }
 
@@ -1358,8 +1306,7 @@ export class VaultStore {
     if (!grant) return false;
     this.#db.exec("BEGIN IMMEDIATE");
     try {
-      const removed =
-        this.#db.prepare("DELETE FROM vault_grants WHERE id = ?").run(id).changes === 1;
+      const removed = this.#db.prepare("DELETE FROM vault_grants WHERE id = ?").run(id).changes === 1;
       if (removed) {
         this.#appendAccessEvent({
           itemId: grant.itemId,
@@ -1483,9 +1430,9 @@ export class VaultStore {
    * of them.
    */
   getAccessRequestSessionKey(id: string): string | undefined {
-    const row = this.#db
-      .prepare("SELECT session_key FROM vault_access_requests WHERE id = ?")
-      .get(id) as { session_key: string } | undefined;
+    const row = this.#db.prepare("SELECT session_key FROM vault_access_requests WHERE id = ?").get(id) as
+      | { session_key: string }
+      | undefined;
     return row?.session_key?.trim() || undefined;
   }
 
@@ -1684,9 +1631,7 @@ export class VaultStore {
     const limit = Math.max(1, Math.min(Math.trunc(options.limit ?? 200), 1000));
     const rows = options.itemId
       ? (this.#db
-          .prepare(
-            "SELECT * FROM vault_access_events WHERE item_id = ? ORDER BY timestamp DESC, id DESC LIMIT ?",
-          )
+          .prepare("SELECT * FROM vault_access_events WHERE item_id = ? ORDER BY timestamp DESC, id DESC LIMIT ?")
           .all(options.itemId, limit) as AccessEventRow[])
       : (this.#db
           .prepare("SELECT * FROM vault_access_events ORDER BY timestamp DESC, id DESC LIMIT ?")
@@ -1712,9 +1657,7 @@ export class VaultStore {
     const projectId = input.projectId?.trim() || item.project_id || undefined;
     const principalId = input.principalId?.trim() || undefined;
     if (
-      (input.principalType === "agent" ||
-        input.principalType === "project" ||
-        input.principalType === "integration") &&
+      (input.principalType === "agent" || input.principalType === "project" || input.principalType === "integration") &&
       !principalId
     ) {
       throw new Error(`Vault ${input.principalType} use binding requires a principal ID`);
@@ -1734,10 +1677,7 @@ export class VaultStore {
       throw new Error("Vault use binding principal ID is too long");
     }
     const now = this.#now();
-    if (
-      input.expiresAt !== undefined &&
-      (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now)
-    ) {
+    if (input.expiresAt !== undefined && (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now)) {
       throw new Error("Vault use binding expiry must be in the future");
     }
     const policy = normalizeVaultUsePolicy(input.policy);
@@ -1799,9 +1739,7 @@ export class VaultStore {
   }
 
   getUseBinding(id: string): VaultUseBinding | undefined {
-    const row = this.#db.prepare("SELECT * FROM vault_use_bindings WHERE id = ?").get(id) as
-      | UseBindingRow
-      | undefined;
+    const row = this.#db.prepare("SELECT * FROM vault_use_bindings WHERE id = ?").get(id) as UseBindingRow | undefined;
     return row ? this.#bindingFromRow(row) : undefined;
   }
 
@@ -1940,9 +1878,7 @@ export class VaultStore {
 
   getUseRequest(id: string): VaultUseRequest | undefined {
     this.#expireUseRequests();
-    const row = this.#db.prepare("SELECT * FROM vault_use_requests WHERE id = ?").get(id) as
-      | UseRequestRow
-      | undefined;
+    const row = this.#db.prepare("SELECT * FROM vault_use_requests WHERE id = ?").get(id) as UseRequestRow | undefined;
     return row ? this.#requestFromRow(row) : undefined;
   }
 
@@ -2093,9 +2029,7 @@ export class VaultStore {
     if (row?.value) {
       return row.value;
     }
-    const itemCount = (
-      this.#db.prepare("SELECT COUNT(*) AS count FROM vault_items").get() as { count: number }
-    ).count;
+    const itemCount = (this.#db.prepare("SELECT COUNT(*) AS count FROM vault_items").get() as { count: number }).count;
     if (itemCount > 0) {
       throw new VaultIntegrityError("Vault identity is missing");
     }
@@ -2197,9 +2131,7 @@ export class VaultStore {
   }
 
   #getItemRow(id: string): ItemRow | undefined {
-    return this.#db.prepare("SELECT * FROM vault_items WHERE id = ?").get(id) as
-      | ItemRow
-      | undefined;
+    return this.#db.prepare("SELECT * FROM vault_items WHERE id = ?").get(id) as ItemRow | undefined;
   }
 
   #grantFromRow(row: GrantRow): VaultGrant {
@@ -2404,9 +2336,9 @@ export class VaultStore {
     id: string,
     version: number,
   ): Promise<{ metadata: VaultItemMetadata; material: Buffer; fingerprint: string }> {
-    const row = this.#db
-      .prepare("SELECT * FROM vault_versions WHERE item_id = ? AND version = ?")
-      .get(id, version) as VersionRow | undefined;
+    const row = this.#db.prepare("SELECT * FROM vault_versions WHERE item_id = ? AND version = ?").get(id, version) as
+      | VersionRow
+      | undefined;
     if (!row) throw new VaultIntegrityError("Vault item version is missing");
     try {
       const plaintext = await decryptVaultRecord({
@@ -2445,13 +2377,7 @@ export class VaultStore {
     }
   }
 
-  #insertVersion(
-    id: string,
-    version: number,
-    encrypted: EncryptedVaultRecord,
-    fingerprint: string,
-    now: number,
-  ): void {
+  #insertVersion(id: string, version: number, encrypted: EncryptedVaultRecord, fingerprint: string, now: number): void {
     this.#db
       .prepare(
         `INSERT INTO vault_versions
@@ -2475,11 +2401,7 @@ export class VaultStore {
       );
   }
 
-  #storedItem(
-    row: ItemRow,
-    metadata: VaultItemMetadata,
-    materialFingerprint: string,
-  ): VaultStoredItem {
+  #storedItem(row: ItemRow, metadata: VaultItemMetadata, materialFingerprint: string): VaultStoredItem {
     return {
       id: row.id,
       projectId: row.project_id ?? undefined,
@@ -2501,9 +2423,7 @@ export class VaultStore {
   }
 
   #bumpPolicyEpoch(itemId: string): number {
-    const result = this.#db
-      .prepare("UPDATE vault_items SET policy_epoch = policy_epoch + 1 WHERE id = ?")
-      .run(itemId);
+    const result = this.#db.prepare("UPDATE vault_items SET policy_epoch = policy_epoch + 1 WHERE id = ?").run(itemId);
     if (result.changes !== 1) throw new Error("Vault item not found");
     return (
       this.#db.prepare("SELECT policy_epoch FROM vault_items WHERE id = ?").get(itemId) as {
@@ -2530,8 +2450,7 @@ export class VaultStore {
 
   #validateMaterial(value: Uint8Array): Buffer {
     const material = Buffer.from(value);
-    if (material.length > MAX_VAULT_MATERIAL_BYTES)
-      throw new Error("Vault material exceeds the size limit");
+    if (material.length > MAX_VAULT_MATERIAL_BYTES) throw new Error("Vault material exceeds the size limit");
     return material;
   }
 

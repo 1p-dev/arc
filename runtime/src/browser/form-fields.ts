@@ -14,14 +14,10 @@ export function normalizeBrowserFormFieldType(value: unknown): string {
 }
 
 export function normalizeBrowserFormFieldValue(value: unknown): BrowserFormFieldValue | undefined {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
-    ? value
-    : undefined;
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : undefined;
 }
 
-export function normalizeBrowserFormField(
-  record: Record<string, unknown>,
-): BrowserFormField | null {
+export function normalizeBrowserFormField(record: Record<string, unknown>): BrowserFormField | null {
   const ref = normalizeBrowserFormFieldRef(record.ref);
   if (!ref) {
     return null;

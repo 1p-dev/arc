@@ -6,10 +6,7 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { sendJson } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
-import {
-  PROTOCOL_PROXY_ENDPOINTS,
-  type ProtocolProxyEndpoint,
-} from "./protocol-proxy-endpoints.js";
+import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyEndpoint } from "./protocol-proxy-endpoints.js";
 import {
   handleProtocolProxyChatRequest,
   handleProtocolProxyModelsRequest,

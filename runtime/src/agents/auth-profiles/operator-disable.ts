@@ -62,10 +62,7 @@ export async function setOperatorDisable(params: {
 }
 
 /** Re-enable one account. Returns false when no disable was standing. */
-export async function clearOperatorDisable(params: {
-  profileId: string;
-  agentDir?: string;
-}): Promise<boolean> {
+export async function clearOperatorDisable(params: { profileId: string; agentDir?: string }): Promise<boolean> {
   let cleared = false;
   await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,

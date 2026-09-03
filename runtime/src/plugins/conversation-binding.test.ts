@@ -127,12 +127,8 @@ type ConversationBindingModule = typeof import("./conversation-binding.js");
 
 const conversationBindingModuleUrl = new URL("./conversation-binding.ts", import.meta.url).href;
 
-async function importConversationBindingModule(
-  cacheBust: string,
-): Promise<ConversationBindingModule> {
-  return (await import(
-    `${conversationBindingModuleUrl}?t=${cacheBust}`
-  )) as ConversationBindingModule;
+async function importConversationBindingModule(cacheBust: string): Promise<ConversationBindingModule> {
+  return (await import(`${conversationBindingModuleUrl}?t=${cacheBust}`)) as ConversationBindingModule;
 }
 
 function createAdapter(channel: string, accountId: string): SessionBindingAdapter {
@@ -863,8 +859,7 @@ describe("plugin conversation binding approvals", () => {
 
     expect(result).toEqual({
       status: "error",
-      message:
-        "This conversation is already bound by core routing and cannot be claimed by a plugin.",
+      message: "This conversation is already bound by core routing and cannot be claimed by a plugin.",
     });
   });
 

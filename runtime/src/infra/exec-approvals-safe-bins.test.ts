@@ -14,11 +14,7 @@ import {
   normalizeSafeBins,
   resolveSafeBins,
 } from "./exec-approvals.js";
-import {
-  SAFE_BIN_PROFILE_FIXTURES,
-  SAFE_BIN_PROFILES,
-  resolveSafeBinProfiles,
-} from "./exec-safe-bin-policy.js";
+import { SAFE_BIN_PROFILE_FIXTURES, SAFE_BIN_PROFILES, resolveSafeBinProfiles } from "./exec-safe-bin-policy.js";
 
 describe("exec approvals safe bins", () => {
   type SafeBinCase = {
@@ -331,9 +327,7 @@ describe("exec approvals safe bins", () => {
       for (const deniedFlag of fixtureDeniedFlags) {
         expect(compiledDeniedFlags.has(deniedFlag)).toBe(true);
       }
-      expect(Array.from(compiledDeniedFlags).toSorted()).toEqual(
-        [...fixtureDeniedFlags].toSorted(),
-      );
+      expect(Array.from(compiledDeniedFlags).toSorted()).toEqual([...fixtureDeniedFlags].toSorted());
     }
   });
 

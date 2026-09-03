@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  looksLikeUuid,
-  resolveSignalPeerId,
-  resolveSignalRecipient,
-  resolveSignalSender,
-} from "./identity.js";
+import { looksLikeUuid, resolveSignalPeerId, resolveSignalRecipient, resolveSignalSender } from "./identity.js";
 
 describe("looksLikeUuid", () => {
   it("accepts hyphenated UUIDs", () => {

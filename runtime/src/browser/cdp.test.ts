@@ -4,13 +4,7 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { rawDataToString } from "../infra/ws.js";
 import { isWebSocketUrl } from "./cdp.helpers.js";
-import {
-  captureScreenshot,
-  createTargetViaCdp,
-  evaluateJavaScript,
-  normalizeCdpWsUrl,
-  snapshotAria,
-} from "./cdp.js";
+import { captureScreenshot, createTargetViaCdp, evaluateJavaScript, normalizeCdpWsUrl, snapshotAria } from "./cdp.js";
 import { parseHttpUrl } from "./config.js";
 import { BrowserTargetUnresponsiveError } from "./errors.js";
 import { InvalidBrowserNavigationUrlError } from "./navigation-guard.js";
@@ -26,10 +20,7 @@ describe("cdp", () => {
   };
 
   const startWsServerWithMessages = async (
-    onMessage: (
-      msg: { id?: number; method?: string; params?: Record<string, unknown> },
-      socket: WebSocket,
-    ) => void,
+    onMessage: (msg: { id?: number; method?: string; params?: Record<string, unknown> }, socket: WebSocket) => void,
   ) => {
     const wsPort = await startWsServer();
     if (!wsServer) {
@@ -139,9 +130,7 @@ describe("cdp", () => {
       throw new Error("ws server not initialized");
     }
     wsServer.on("headers", (headers, req) => {
-      receivedHeaders = Object.fromEntries(
-        Object.entries(req.headers).map(([k, v]) => [k, String(v)]),
-      );
+      receivedHeaders = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)]));
     });
     wsServer.on("connection", (socket) => {
       socket.on("message", (data) => {
@@ -274,9 +263,7 @@ describe("cdp", () => {
     const wsPort = await startWsServerWithMessages((msg, socket) => {
       if (msg.method === "Runtime.evaluate") {
         // The renderer probe that now precedes every raw page exchange (#625).
-        socket.send(
-          JSON.stringify({ id: msg.id, result: { result: { type: "number", value: 1 } } }),
-        );
+        socket.send(JSON.stringify({ id: msg.id, result: { result: { type: "number", value: 1 } } }));
         return;
       }
       if (msg.method === "Accessibility.enable") {
@@ -340,9 +327,7 @@ describe("cdp", () => {
   it("bounds a page command the renderer stops answering after the probe (#625)", async () => {
     const wsPort = await startWsServerWithMessages((msg, socket) => {
       if (msg.method === "Runtime.evaluate") {
-        socket.send(
-          JSON.stringify({ id: msg.id, result: { result: { type: "number", value: 1 } } }),
-        );
+        socket.send(JSON.stringify({ id: msg.id, result: { result: { type: "number", value: 1 } } }));
       } else if (msg.method === "Page.enable") {
         socket.send(JSON.stringify({ id: msg.id, result: {} }));
       }
@@ -383,10 +368,7 @@ describe("cdp", () => {
   });
 
   it("normalizes loopback websocket URLs for remote CDP hosts", () => {
-    const normalized = normalizeCdpWsUrl(
-      "ws://127.0.0.1:9222/devtools/browser/ABC",
-      "http://example.com:9222",
-    );
+    const normalized = normalizeCdpWsUrl("ws://127.0.0.1:9222/devtools/browser/ABC", "http://example.com:9222");
     expect(normalized).toBe("ws://example.com:9222/devtools/browser/ABC");
   });
 
@@ -407,10 +389,7 @@ describe("cdp", () => {
   });
 
   it("rewrites :: wildcard bind address to remote CDP host", () => {
-    const normalized = normalizeCdpWsUrl(
-      "ws://[::]:3000/devtools/browser/ABC",
-      "http://192.168.1.202:18850",
-    );
+    const normalized = normalizeCdpWsUrl("ws://[::]:3000/devtools/browser/ABC", "http://192.168.1.202:18850");
     expect(normalized).toBe("ws://192.168.1.202:18850/devtools/browser/ABC");
   });
 
@@ -419,9 +398,7 @@ describe("cdp", () => {
       "ws://127.0.0.1:9222/devtools/browser/ABC?session=1&token=ws-token",
       "http://127.0.0.1:9222?token=cdp-token&apiKey=abc",
     );
-    expect(normalized).toBe(
-      "ws://127.0.0.1:9222/devtools/browser/ABC?session=1&token=ws-token&apiKey=abc",
-    );
+    expect(normalized).toBe("ws://127.0.0.1:9222/devtools/browser/ABC?session=1&token=ws-token&apiKey=abc");
   });
 
   it("rewrites wildcard bind addresses to secure remote CDP hosts without clobbering websocket params", () => {

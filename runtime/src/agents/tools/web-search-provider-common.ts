@@ -21,12 +21,7 @@ export type SearchConfigRecord = (NonNullable<EasyConfig["tools"]>["web"] extend
   : never) &
   Record<string, unknown>;
 
-type UnsupportedWebSearchFilterName =
-  | "country"
-  | "language"
-  | "freshness"
-  | "date_after"
-  | "date_before";
+type UnsupportedWebSearchFilterName = "country" | "language" | "freshness" | "date_after" | "date_before";
 
 export const DEFAULT_SEARCH_COUNT = 5;
 export const MAX_SEARCH_COUNT = 10;
@@ -122,9 +117,7 @@ export async function postTrustedWebToolsJson<T>(
         const detail = await readResponseText(response, {
           maxBytes: params.maxErrorBytes ?? 64_000,
         });
-        throw new Error(
-          `${params.errorLabel} API error (${response.status}): ${detail.text || response.statusText}`,
-        );
+        throw new Error(`${params.errorLabel} API error (${response.status}): ${detail.text || response.statusText}`);
       }
       return await parseResponse(response);
     },
@@ -178,9 +171,7 @@ function isValidIsoDate(value: string): boolean {
   }
 
   const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  );
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
 export function isoToPerplexityDate(iso: string): string | undefined {
@@ -206,10 +197,7 @@ export function normalizeToIsoDate(value: string): string | undefined {
   return undefined;
 }
 
-export function normalizeFreshness(
-  value: string | undefined,
-  provider: "brave" | "perplexity",
-): string | undefined {
+export function normalizeFreshness(value: string | undefined, provider: "brave" | "perplexity"): string | undefined {
   if (!value) {
     return undefined;
   }
@@ -244,22 +232,14 @@ export function readCachedSearchPayload(cacheKey: string): Record<string, unknow
 }
 
 export function buildSearchCacheKey(parts: Array<string | number | boolean | undefined>): string {
-  return normalizeCacheKey(
-    parts.map((part) => (part === undefined ? "default" : String(part))).join(":"),
-  );
+  return normalizeCacheKey(parts.map((part) => (part === undefined ? "default" : String(part))).join(":"));
 }
 
-export function writeCachedSearchPayload(
-  cacheKey: string,
-  payload: Record<string, unknown>,
-  ttlMs: number,
-): void {
+export function writeCachedSearchPayload(cacheKey: string, payload: Record<string, unknown>, ttlMs: number): void {
   writeCache(SEARCH_CACHE, cacheKey, payload, ttlMs);
 }
 
-function readUnsupportedSearchFilter(
-  params: Record<string, unknown>,
-): UnsupportedWebSearchFilterName | undefined {
+function readUnsupportedSearchFilter(params: Record<string, unknown>): UnsupportedWebSearchFilterName | undefined {
   for (const name of ["country", "language", "freshness", "date_after", "date_before"] as const) {
     const value = params[name];
     if (typeof value === "string" && value.trim()) {
@@ -301,13 +281,10 @@ export function buildUnsupportedSearchFilterResponse(
   }
 
   const label = describeUnsupportedSearchFilter(unsupported);
-  const supportedLabel =
-    unsupported === "date_after" || unsupported === "date_before" ? "date filtering" : label;
+  const supportedLabel = unsupported === "date_after" || unsupported === "date_before" ? "date filtering" : label;
 
   return {
-    error: unsupported.startsWith("date_")
-      ? "unsupported_date_filter"
-      : `unsupported_${unsupported}`,
+    error: unsupported.startsWith("date_") ? "unsupported_date_filter" : `unsupported_${unsupported}`,
     message: `${label} is not supported by the ${provider} provider. Only Brave and Perplexity support ${supportedLabel}.`,
     docs,
   };

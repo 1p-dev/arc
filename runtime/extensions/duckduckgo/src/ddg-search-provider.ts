@@ -51,8 +51,7 @@ export function createDuckDuckGoWebSearchProvider(): WebSearchProviderPlugin {
       setScopedCredentialValue(searchConfigTarget, "duckduckgo", value),
     applySelectionConfig: (config) => enablePluginInConfig(config, "duckduckgo").config,
     createTool: (ctx) => ({
-      description:
-        "Search the web using DuckDuckGo. Returns titles, URLs, and snippets with no API key required.",
+      description: "Search the web using DuckDuckGo. Returns titles, URLs, and snippets with no API key required.",
       parameters: DuckDuckGoSearchSchema,
       execute: async (args) =>
         await runDuckDuckGoSearch({
@@ -60,11 +59,7 @@ export function createDuckDuckGoWebSearchProvider(): WebSearchProviderPlugin {
           query: readStringParam(args, "query", { required: true }),
           count: readNumberParam(args, "count", { integer: true }),
           region: readStringParam(args, "region"),
-          safeSearch: readStringParam(args, "safeSearch") as
-            | "strict"
-            | "moderate"
-            | "off"
-            | undefined,
+          safeSearch: readStringParam(args, "safeSearch") as "strict" | "moderate" | "off" | undefined,
         }),
     }),
   };

@@ -8,9 +8,7 @@ export type TransportActivityChannelStatusPatch = {
   lastTransportActivityAt: number;
 };
 
-export function createConnectedChannelStatusPatch(
-  at: number = Date.now(),
-): ConnectedChannelStatusPatch {
+export function createConnectedChannelStatusPatch(at: number = Date.now()): ConnectedChannelStatusPatch {
   return {
     connected: true,
     lastConnectedAt: at,
@@ -18,9 +16,7 @@ export function createConnectedChannelStatusPatch(
   };
 }
 
-export function createTransportActivityStatusPatch(
-  at: number = Date.now(),
-): TransportActivityChannelStatusPatch {
+export function createTransportActivityStatusPatch(at: number = Date.now()): TransportActivityChannelStatusPatch {
   return {
     lastTransportActivityAt: at,
   };

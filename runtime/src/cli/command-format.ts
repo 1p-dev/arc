@@ -1,9 +1,4 @@
-import {
-  replaceCliName,
-  replaceCliNamePrefix,
-  resolveCliName,
-  startsWithCliName,
-} from "./cli-name.js";
+import { replaceCliName, replaceCliNamePrefix, resolveCliName, startsWithCliName } from "./cli-name.js";
 import { normalizeProfileName } from "./profile-utils.js";
 
 const PROFILE_FLAG_RE = /(?:^|\s)--profile(?:\s|=|$)/;

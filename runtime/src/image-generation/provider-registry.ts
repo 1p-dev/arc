@@ -24,9 +24,7 @@ function isSafeImageGenerationProviderId(id: string | undefined): id is string {
   return Boolean(id && !UNSAFE_PROVIDER_IDS.has(id));
 }
 
-function resolvePluginImageGenerationProviders(
-  cfg?: EasyConfig,
-): ImageGenerationProviderPlugin[] {
+function resolvePluginImageGenerationProviders(cfg?: EasyConfig): ImageGenerationProviderPlugin[] {
   const active = getActivePluginRegistry();
   const registry =
     (active?.imageGenerationProviders?.length ?? 0) > 0 || getActivePluginRegistryKey() || !cfg
@@ -66,9 +64,7 @@ function buildProviderMaps(cfg?: EasyConfig): {
   return { canonical, aliases };
 }
 
-export function listImageGenerationProviders(
-  cfg?: EasyConfig,
-): ImageGenerationProviderPlugin[] {
+export function listImageGenerationProviders(cfg?: EasyConfig): ImageGenerationProviderPlugin[] {
   return [...buildProviderMaps(cfg).canonical.values()];
 }
 

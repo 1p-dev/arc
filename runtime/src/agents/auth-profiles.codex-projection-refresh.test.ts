@@ -12,8 +12,7 @@ const previousEnv = {
 process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const { provisionCliFromCanonical } = await import("./claude-cli-provision.js");
-const { readCodexCliCredentialsCached, resetCliCredentialCachesForTest } =
-  await import("./cli-credentials.js");
+const { readCodexCliCredentialsCached, resetCliCredentialCachesForTest } = await import("./cli-credentials.js");
 const { refreshOAuthProfileWithLock } = await import("./auth-profiles/profiles.js");
 const { loadAuthProfileStore } = await import("./auth-profiles/store.js");
 const { flushModelProviderCaches } = await import("./model-provider-cache.js");

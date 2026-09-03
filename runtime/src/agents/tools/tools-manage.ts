@@ -21,7 +21,14 @@
  */
 
 import { ENGRAM_AGENT_ID } from "../../agents/policy/system-agents.js";
-import { getDefaultConfig, getDefaultForceLoadedTools, getDefaultHintedTools, inferPromptConfigRoleHint, readPromptConfig, writePromptConfig } from "../../agents/prompt-config/config.js";
+import {
+  getDefaultConfig,
+  getDefaultForceLoadedTools,
+  getDefaultHintedTools,
+  inferPromptConfigRoleHint,
+  readPromptConfig,
+  writePromptConfig,
+} from "../../agents/prompt-config/config.js";
 import type { PromptConfig } from "../../agents/prompt-config/config.js";
 import { getTool } from "./registry/catalog.js";
 import { expandToolset, getToolset, listToolsets } from "./registry/toolsets.js";
@@ -55,8 +62,12 @@ function resolveTargets(
   if (toolset) {
     const set = getToolset(toolset);
     if (!set) {
-      const available = listToolsets().map((t) => t.id).join(", ");
-      return { error: { code: "unknown_toolset", message: `Toolset "${toolset}" not defined. Available: ${available}.` } };
+      const available = listToolsets()
+        .map((t) => t.id)
+        .join(", ");
+      return {
+        error: { code: "unknown_toolset", message: `Toolset "${toolset}" not defined. Available: ${available}.` },
+      };
     }
     return { names: expandToolset(toolset), label: `toolset ${toolset}`, isToolset: true };
   }
@@ -81,11 +92,13 @@ export function createToolsManageTool(workspaceDir?: string, agentId?: string) {
         },
         tool: {
           type: "string",
-          description: "Exact tool name (e.g. 'oc_browser', 'site_admin'). Required for force/hint/remove unless `toolset` is set.",
+          description:
+            "Exact tool name (e.g. 'oc_browser', 'site_admin'). Required for force/hint/remove unless `toolset` is set.",
         },
         toolset: {
           type: "string",
-          description: "Toolset id from tools_list (e.g. 'job-admin', 'workspace-use'). Required for force/hint/remove unless `tool` is set.",
+          description:
+            "Toolset id from tools_list (e.g. 'job-admin', 'workspace-use'). Required for force/hint/remove unless `tool` is set.",
         },
       },
     },
@@ -143,16 +156,8 @@ export function createToolsManageTool(workspaceDir?: string, agentId?: string) {
         // Empty lists mean "use role defaults". Materialise those effective
         // defaults before the first mutation so adding one tool does not
         // replace the agent's discovery kernel with that single tool.
-        const force = new Set(
-          tools.forceLoaded.length > 0
-            ? tools.forceLoaded
-            : getDefaultForceLoadedTools(aid),
-        );
-        const hint = new Set(
-          tools.hinted.length > 0
-            ? tools.hinted
-            : getDefaultHintedTools(aid),
-        );
+        const force = new Set(tools.forceLoaded.length > 0 ? tools.forceLoaded : getDefaultForceLoadedTools(aid));
+        const hint = new Set(tools.hinted.length > 0 ? tools.hinted : getDefaultHintedTools(aid));
 
         if (action === "force") {
           for (const n of targets.names) {

@@ -24,8 +24,6 @@ export { shouldUseTransientCooldownProbeSlot };
  * A null/undefined reason does not preserve the slot, unchanged: in practice an
  * unclassified failure arrives as `unknown`, which canon says consumes it.
  */
-export function shouldPreserveTransientCooldownProbeSlot(
-  reason: FailoverReason | null | undefined,
-): boolean {
+export function shouldPreserveTransientCooldownProbeSlot(reason: FailoverReason | null | undefined): boolean {
   return reason != null && !shouldUseTransientCooldownProbeSlot(reason);
 }

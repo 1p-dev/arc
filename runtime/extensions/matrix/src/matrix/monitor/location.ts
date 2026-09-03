@@ -1,8 +1,4 @@
-import {
-  formatLocationText,
-  toLocationContext,
-  type NormalizedLocation,
-} from "../../runtime-api.js";
+import { formatLocationText, toLocationContext, type NormalizedLocation } from "../../runtime-api.js";
 import type { LocationMessageEventContent } from "../sdk.js";
 import { EventType } from "./types.js";
 
@@ -70,8 +66,7 @@ export function resolveMatrixLocation(params: {
 }): MatrixLocationPayload | null {
   const { eventType, content } = params;
   const isLocation =
-    eventType === EventType.Location ||
-    (eventType === EventType.RoomMessage && content.msgtype === EventType.Location);
+    eventType === EventType.Location || (eventType === EventType.RoomMessage && content.msgtype === EventType.Location);
   if (!isLocation) {
     return null;
   }

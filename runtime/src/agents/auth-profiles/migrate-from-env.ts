@@ -113,9 +113,7 @@ export async function handleMigrateProviderFromEnv(opts: {
       );
       profileId = res?.profileId ?? `${canonical}:default`;
       migrated = true;
-      log.info(
-        `[providers-migrate] stored ${canonical} credential from env into the store (${profileId})`,
-      );
+      log.info(`[providers-migrate] stored ${canonical} credential from env into the store (${profileId})`);
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -126,24 +124,27 @@ export async function handleMigrateProviderFromEnv(opts: {
   //    is harmless -- auth-profiles wins at dispatch.
   let configEnvRemoved = false;
   try {
-    const result = await mutateConfigFile((config: Record<string, any>) => {
-      const vars = config?.env?.vars;
-      if (!vars || typeof vars !== "object") return SKIP_WRITE;
-      let removed = false;
-      for (const name of envVarNames) {
-        if (Object.prototype.hasOwnProperty.call(vars, name)) {
-          delete vars[name];
-          removed = true;
+    const result = await mutateConfigFile(
+      (config: Record<string, any>) => {
+        const vars = config?.env?.vars;
+        if (!vars || typeof vars !== "object") return SKIP_WRITE;
+        let removed = false;
+        for (const name of envVarNames) {
+          if (Object.prototype.hasOwnProperty.call(vars, name)) {
+            delete vars[name];
+            removed = true;
+          }
         }
-      }
-      if (!removed) return SKIP_WRITE;
-      // Drop a now-empty env.vars / env so the config stays clean and schema-valid.
-      if (Object.keys(vars).length === 0) {
-        delete config.env.vars;
-        if (Object.keys(config.env).length === 0) delete config.env;
-      }
-      return true;
-    }, { label: "auth-migrate-from-env" });
+        if (!removed) return SKIP_WRITE;
+        // Drop a now-empty env.vars / env so the config stays clean and schema-valid.
+        if (Object.keys(vars).length === 0) {
+          delete config.env.vars;
+          if (Object.keys(config.env).length === 0) delete config.env;
+        }
+        return true;
+      },
+      { label: "auth-migrate-from-env" },
+    );
     configEnvRemoved = result === true;
   } catch (error) {
     // The credential write already succeeded (auth-profiles wins at dispatch), so

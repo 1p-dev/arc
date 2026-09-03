@@ -26,11 +26,7 @@ function resolveMatrixUserLocalpart(userId: string): string | null {
   return trimmed.slice(1, colonIndex).trim() || null;
 }
 
-function isVisibleMentionLabel(params: {
-  text: string;
-  userId: string;
-  mentionRegexes: RegExp[];
-}): boolean {
+function isVisibleMentionLabel(params: { text: string; userId: string; mentionRegexes: RegExp[] }): boolean {
   const cleaned = extractVisibleMentionText(params.text);
   if (!cleaned) {
     return false;
@@ -39,11 +35,7 @@ function isVisibleMentionLabel(params: {
     return true;
   }
   const localpart = resolveMatrixUserLocalpart(params.userId);
-  const candidates = [
-    params.userId.trim().toLowerCase(),
-    localpart,
-    localpart ? `@${localpart}` : null,
-  ]
+  const candidates = [params.userId.trim().toLowerCase(), localpart, localpart ? `@${localpart}` : null]
     .filter((value): value is string => Boolean(value))
     .map((value) => value.toLowerCase());
   return candidates.includes(cleaned);
@@ -105,15 +97,12 @@ export function resolveMentions(params: {
   mentionRegexes: RegExp[];
 }) {
   const mentions = params.content["m.mentions"];
-  const mentionedUsers = Array.isArray(mentions?.user_ids)
-    ? new Set(mentions.user_ids)
-    : new Set<string>();
+  const mentionedUsers = Array.isArray(mentions?.user_ids) ? new Set(mentions.user_ids) : new Set<string>();
   const textMentioned = getMatrixRuntime().channel.mentions.matchesMentionPatterns(
     params.text ?? "",
     params.mentionRegexes,
   );
-  const visibleRoomMention =
-    hasVisibleRoomMention(params.text) || hasVisibleRoomMention(params.content.formatted_body);
+  const visibleRoomMention = hasVisibleRoomMention(params.text) || hasVisibleRoomMention(params.content.formatted_body);
 
   // Check formatted_body for matrix.to mention links (legacy/alternative mention format)
   const mentionedInFormattedBody = params.userId
@@ -124,13 +113,10 @@ export function resolveMentions(params: {
       })
     : false;
   const metadataBackedUserMention = Boolean(
-    params.userId &&
-    mentionedUsers.has(params.userId) &&
-    (mentionedInFormattedBody || textMentioned),
+    params.userId && mentionedUsers.has(params.userId) && (mentionedInFormattedBody || textMentioned),
   );
   const metadataBackedRoomMention = Boolean(mentions?.room) && visibleRoomMention;
-  const explicitMention =
-    mentionedInFormattedBody || metadataBackedUserMention || metadataBackedRoomMention;
+  const explicitMention = mentionedInFormattedBody || metadataBackedUserMention || metadataBackedRoomMention;
 
   const wasMentioned = explicitMention || textMentioned || visibleRoomMention;
   return { wasMentioned, hasExplicitMention: explicitMention };

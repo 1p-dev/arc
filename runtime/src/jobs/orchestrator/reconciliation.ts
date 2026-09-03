@@ -2,12 +2,7 @@ import type { Run, Task, TaskActivity } from "../../orchestration/types.js";
 
 const IN_FLIGHT_TASK_STATUSES = new Set<Task["status"]>(["claimed", "planning"]);
 const RUNNABLE_TASK_STATUSES = new Set<Task["status"]>(["pending", "approved"]);
-const TERMINAL_TASK_STATUSES = new Set<Task["status"]>([
-  "done",
-  "failed",
-  "dropped",
-  "cancelled",
-]);
+const TERMINAL_TASK_STATUSES = new Set<Task["status"]>(["done", "failed", "dropped", "cancelled"]);
 
 export type OrchestratorResumeTrigger =
   | { kind: "task-reset"; taskId: string }
@@ -45,11 +40,7 @@ export function hasProgressAfter(
   return activities.some((activity) => new Date(activity.timestamp).getTime() > sinceMs);
 }
 
-export function hasSupersedingWork(
-  since: string | undefined,
-  tasks: Task[],
-  activities: TaskActivity[],
-): boolean {
+export function hasSupersedingWork(since: string | undefined, tasks: Task[], activities: TaskActivity[]): boolean {
   return hasInFlightTask(tasks) || hasProgressAfter(since, tasks, activities);
 }
 
@@ -77,23 +68,15 @@ export function resumeTriggerStillApplies(params: {
     case "idle-tasks": {
       const hasRunnableTask = tasks.some((task) => RUNNABLE_TASK_STATUSES.has(task.status));
       if (!hasRunnableTask) return false;
-      return !activities.some(
-        (activity) => now - new Date(activity.timestamp).getTime() < idleThresholdMs,
-      );
+      return !activities.some((activity) => now - new Date(activity.timestamp).getTime() < idleThresholdMs);
     }
     case "pending-runs":
-      return (
-        runs.some((run) => run.status === "pending") &&
-        !runs.some((run) => run.status === "active")
-      );
+      return runs.some((run) => run.status === "pending") && !runs.some((run) => run.status === "active");
     case "stale-active-run": {
       const run = runs.find((entry) => entry.id === trigger.runId);
       if (run?.status !== "active") return false;
       const runTasks = tasks.filter((task) => task.runId === trigger.runId);
-      return (
-        runTasks.length > 0 &&
-        runTasks.every((task) => TERMINAL_TASK_STATUSES.has(task.status))
-      );
+      return runTasks.length > 0 && runTasks.every((task) => TERMINAL_TASK_STATUSES.has(task.status));
     }
     // The counterpart to stale-active-run, which deliberately ignores a run
     // with no tasks at all. Any task now on the board means the coordinator

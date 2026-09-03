@@ -42,10 +42,7 @@ export function normalizeMatrixReactionEmoji(emoji: string): string {
   return normalized;
 }
 
-export function buildMatrixReactionContent(
-  messageId: string,
-  emoji: string,
-): MatrixReactionEventContent {
+export function buildMatrixReactionContent(messageId: string, emoji: string): MatrixReactionEventContent {
   return {
     "m.relates_to": {
       rel_type: MATRIX_ANNOTATION_RELATION_TYPE,
@@ -59,9 +56,7 @@ export function buildMatrixReactionRelationsPath(roomId: string, messageId: stri
   return `/_matrix/client/v1/rooms/${encodeURIComponent(roomId)}/relations/${encodeURIComponent(normalizeMatrixReactionMessageId(messageId))}/${MATRIX_ANNOTATION_RELATION_TYPE}/${MATRIX_REACTION_EVENT_TYPE}`;
 }
 
-export function extractMatrixReactionAnnotation(
-  content: unknown,
-): MatrixReactionAnnotation | undefined {
+export function extractMatrixReactionAnnotation(content: unknown): MatrixReactionAnnotation | undefined {
   if (!content || typeof content !== "object") {
     return undefined;
   }
@@ -77,10 +72,7 @@ export function extractMatrixReactionAnnotation(
   if (!relatesTo || typeof relatesTo !== "object") {
     return undefined;
   }
-  if (
-    typeof relatesTo.rel_type === "string" &&
-    relatesTo.rel_type !== MATRIX_ANNOTATION_RELATION_TYPE
-  ) {
+  if (typeof relatesTo.rel_type === "string" && relatesTo.rel_type !== MATRIX_ANNOTATION_RELATION_TYPE) {
     return undefined;
   }
   const key = typeof relatesTo.key === "string" ? relatesTo.key.trim() : "";

@@ -10,9 +10,9 @@
 // The report emit is deliberately not exercised: it writes a fixed JSON file
 // and starts wind-down timers, and neither belongs in a unit test.
 
-import { beforeEach, describe, expect, it } from "vitest";
 import * as os from "node:os";
 import * as path from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   bootRecord,
   bootRun,
@@ -71,17 +71,21 @@ describe("timing a step", () => {
 
   it("re-throws the step's error and marks the span failed", () => {
     const name = spanName("throws");
-    expect(() => bootTimeSync(name, () => {
-      throw new Error("boom");
-    })).toThrow("boom");
+    expect(() =>
+      bootTimeSync(name, () => {
+        throw new Error("boom");
+      }),
+    ).toThrow("boom");
     expect(done(name)[0]).toContain("status=fail");
   });
 
   it("re-throws from an async step too", async () => {
     const name = spanName("async-throws");
-    await expect(bootTime(name, async () => {
-      throw new Error("boom");
-    })).rejects.toThrow("boom");
+    await expect(
+      bootTime(name, async () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
     expect(done(name)[0]).toContain("status=fail");
   });
 });

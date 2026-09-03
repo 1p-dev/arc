@@ -15,9 +15,7 @@ function discoverSessionBindingChannels() {
   for (const relativePath of sessionBindingAdapterFiles) {
     const filePath = path.resolve(import.meta.dirname, relativePath);
     const source = fs.readFileSync(filePath, "utf8");
-    for (const match of source.matchAll(
-      /registerSessionBindingAdapter\(\{[\s\S]*?channel:\s*"([^"]+)"/g,
-    )) {
+    for (const match of source.matchAll(/registerSessionBindingAdapter\(\{[\s\S]*?channel:\s*"([^"]+)"/g)) {
       channels.add(match[1]);
     }
   }

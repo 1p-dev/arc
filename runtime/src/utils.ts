@@ -290,10 +290,7 @@ export function resolveUserPath(
  * never did. The two agree on every Easy host; closing the gap is a behaviour
  * change on a legacy install, not part of collapsing onto the canon.
  */
-export function resolveConfigDir(
-  env: NodeJS.ProcessEnv = process.env,
-  homedir: () => string = os.homedir,
-): string {
+export function resolveConfigDir(env: NodeJS.ProcessEnv = process.env, homedir: () => string = os.homedir): string {
   const override = readEasyEnv(env, EASY_STATE_DIR_ENV);
   if (override) {
     return resolveUserPath(override, env, homedir);
@@ -354,16 +351,11 @@ export function displayString(input: string): string {
   return shortenHomeInString(input);
 }
 
-export function formatTerminalLink(
-  label: string,
-  url: string,
-  opts?: { fallback?: string; force?: boolean },
-): string {
+export function formatTerminalLink(label: string, url: string, opts?: { fallback?: string; force?: boolean }): string {
   const esc = "\u001b";
   const safeLabel = label.replaceAll(esc, "");
   const safeUrl = url.replaceAll(esc, "");
-  const allow =
-    opts?.force === true ? true : opts?.force === false ? false : Boolean(process.stdout.isTTY);
+  const allow = opts?.force === true ? true : opts?.force === false ? false : Boolean(process.stdout.isTTY);
   if (!allow) {
     return opts?.fallback ?? `${safeLabel} (${safeUrl})`;
   }

@@ -239,9 +239,8 @@ describe("voice surface mirror", () => {
         extraLines: [
           `[Live voice call | Agent: support | Call ID: ${callId} | Transport: pipecat]`,
           "[Speech stack: STT openai/gpt-4o-mini-transcribe (en) | TTS elevenlabs/eleven_flash_v2_5 voice rachel]",
-          ],
-        firstTurnInstruction:
-          "[Your replies are spoken aloud -- follow the voice call speech rules.]",
+        ],
+        firstTurnInstruction: "[Your replies are spoken aloud -- follow the voice call speech rules.]",
         persistent: true,
       });
     } finally {
@@ -327,8 +326,7 @@ describe("voice call marker text", () => {
 
     expect(appendSystemEntryInSessionLane).toHaveBeenCalledWith({
       sessionKey,
-      text:
-        "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
+      text: "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
       type: "mode-change",
       severity: "info",
       rollupKey: "voice:call-state",

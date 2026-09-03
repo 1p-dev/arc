@@ -2,11 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const CHROMIUM_PROCESS_SINGLETON_FILES = [
-  "SingletonSocket",
-  "SingletonCookie",
-  "SingletonLock",
-] as const;
+const CHROMIUM_PROCESS_SINGLETON_FILES = ["SingletonSocket", "SingletonCookie", "SingletonLock"] as const;
 
 export type ChromiumProcessSingletonOwner = {
   hostname: string;
@@ -40,10 +36,7 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
-function readLockTarget(
-  userDataDir: string,
-  fileSystem: ChromiumProcessSingletonFileSystem,
-): string | null {
+function readLockTarget(userDataDir: string, fileSystem: ChromiumProcessSingletonFileSystem): string | null {
   try {
     return fileSystem.readlinkSync(path.join(userDataDir, "SingletonLock"));
   } catch (error) {
@@ -109,16 +102,12 @@ function removeSingletonFilesIfLockMatches(params: {
     }
   }
   if (firstFailure) {
-    throw new Error(
-      `Failed to remove Chromium ${firstFailure.name}: ${String(firstFailure.error)}`,
-    );
+    throw new Error(`Failed to remove Chromium ${firstFailure.name}: ${String(firstFailure.error)}`);
   }
   return true;
 }
 
-export function parseChromiumProcessSingletonLockTarget(
-  lockTarget: string,
-): ChromiumProcessSingletonOwner | null {
+export function parseChromiumProcessSingletonLockTarget(lockTarget: string): ChromiumProcessSingletonOwner | null {
   const delimiterIndex = lockTarget.lastIndexOf("-");
   if (delimiterIndex <= 0 || delimiterIndex === lockTarget.length - 1) {
     return null;
@@ -164,9 +153,7 @@ export function purgeStaleChromiumProcessSingleton(
   if (!reason) {
     return { purged: false };
   }
-  if (
-    !removeSingletonFilesIfLockMatches({ userDataDir, expectedLockTarget: lockTarget, fileSystem })
-  ) {
+  if (!removeSingletonFilesIfLockMatches({ userDataDir, expectedLockTarget: lockTarget, fileSystem })) {
     return { purged: false };
   }
   return { purged: true, reason, owner, lockTarget };

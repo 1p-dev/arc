@@ -36,8 +36,7 @@ vi.mock("../agents/pi-api-registry.js", () => {
 });
 
 vi.mock("../agents/minimax-vlm.js", () => ({
-  isMinimaxVlmProvider: (provider: string) =>
-    provider === "minimax" || provider === "minimax-portal",
+  isMinimaxVlmProvider: (provider: string) => provider === "minimax" || provider === "minimax-portal",
   isMinimaxVlmModel: (provider: string, modelId: string) =>
     (provider === "minimax" || provider === "minimax-portal") && modelId === "MiniMax-VL-01",
   minimaxUnderstandImage: minimaxUnderstandImageMock,
@@ -71,8 +70,7 @@ describe("describeImageWithModel", () => {
       };
     });
     vi.doMock("../agents/minimax-vlm.js", () => ({
-      isMinimaxVlmProvider: (provider: string) =>
-        provider === "minimax" || provider === "minimax-portal",
+      isMinimaxVlmProvider: (provider: string) => provider === "minimax" || provider === "minimax-portal",
       isMinimaxVlmModel: (provider: string, modelId: string) =>
         (provider === "minimax" || provider === "minimax-portal") && modelId === "MiniMax-VL-01",
       minimaxUnderstandImage: minimaxUnderstandImageMock,

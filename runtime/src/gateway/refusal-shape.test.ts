@@ -26,9 +26,7 @@ const dispatch = vi.hoisted(() => ({
 // The second reader's only stand-in. `dispatchGatewayMethod` calls this and
 // reads whatever `respond` was given, which is exactly the seam the fix is on.
 vi.mock("./server-methods.js", () => ({
-  handleGatewayRequest: async (opts: {
-    respond: (ok: boolean, payload?: unknown, error?: unknown) => void;
-  }) => {
+  handleGatewayRequest: async (opts: { respond: (ok: boolean, payload?: unknown, error?: unknown) => void }) => {
     dispatch.respondWith(opts.respond);
   },
 }));
@@ -76,11 +74,7 @@ const sockets: MockWebSocket[] = [];
 vi.mock("ws", () => ({ WebSocket: MockWebSocket }));
 
 import { clearRuns, CLEAR_RUNS_UNSCOPED_MESSAGE } from "../flowdown/store/runs.js";
-import {
-  ErrorCodes,
-  errorShape,
-  resolveGatewayErrorShape,
-} from "./protocol/schema/error-codes.js";
+import { ErrorCodes, errorShape, resolveGatewayErrorShape } from "./protocol/schema/error-codes.js";
 import { workspaceMountActionHandlers } from "./server-methods/workspace-mount-actions.js";
 
 // The client is loaded through the mocked `ws`, so it must not be pulled in
@@ -177,10 +171,10 @@ describe("resolveGatewayErrorShape", () => {
   // round (Endpoints.tsx, Webhooks.tsx, Contacts.tsx) against payloads whose
   // shape each page knows.
   it("prefers the frame's object when a refusal carries both", () => {
-    const resolved = resolveGatewayErrorShape(
-      errorShape(ErrorCodes.UNAVAILABLE, "handler threw"),
-      { error: "ask_failed", message: "the payload's account" },
-    );
+    const resolved = resolveGatewayErrorShape(errorShape(ErrorCodes.UNAVAILABLE, "handler threw"), {
+      error: "ask_failed",
+      message: "the payload's account",
+    });
 
     expect(resolved.message).toBe("handler threw");
     expect(resolved.code).toBe(ErrorCodes.UNAVAILABLE);
@@ -188,9 +182,7 @@ describe("resolveGatewayErrorShape", () => {
 
   it("keeps unknown error as the last resort, and never throws on an odd payload", () => {
     for (const payload of [undefined, null, "a string", [1, 2], {}, { error: "   " }]) {
-      expect(resolveGatewayErrorShape(undefined, payload).message, JSON.stringify(payload)).toBe(
-        "unknown error",
-      );
+      expect(resolveGatewayErrorShape(undefined, payload).message, JSON.stringify(payload)).toBe("unknown error");
     }
   });
 
@@ -200,9 +192,7 @@ describe("resolveGatewayErrorShape", () => {
     expect(resolveGatewayErrorShape(undefined, payload).details).toBe(payload);
     // A frame that carried its own message keeps its own details, so a caller
     // reading `details` does not start seeing a payload where it saw nothing.
-    expect(
-      resolveGatewayErrorShape({ code: "X", message: "m", details: { a: 1 } }, payload).details,
-    ).toEqual({ a: 1 });
+    expect(resolveGatewayErrorShape({ code: "X", message: "m", details: { a: 1 } }, payload).details).toEqual({ a: 1 });
   });
 });
 
@@ -244,9 +234,7 @@ describe("a refused request through the client", () => {
     });
 
     expect(error.message).toBe("unknown method: no.such.method");
-    expect((error as Error & { gatewayCode?: string }).gatewayCode).toBe(
-      ErrorCodes.INVALID_REQUEST,
-    );
+    expect((error as Error & { gatewayCode?: string }).gatewayCode).toBe(ErrorCodes.INVALID_REQUEST);
   });
 });
 

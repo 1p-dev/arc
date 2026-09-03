@@ -19,8 +19,7 @@ let verifyPairingToken: PairingTokenModule["verifyPairingToken"];
 
 beforeEach(async () => {
   vi.resetModules();
-  ({ generatePairingToken, PAIRING_TOKEN_BYTES, verifyPairingToken } =
-    await import("./pairing-token.js"));
+  ({ generatePairingToken, PAIRING_TOKEN_BYTES, verifyPairingToken } = await import("./pairing-token.js"));
 });
 
 describe("generatePairingToken", () => {

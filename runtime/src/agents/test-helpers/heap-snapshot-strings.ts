@@ -13,10 +13,7 @@ import fs from "node:fs";
  * JSON.parse on the whole snapshot, so a multi-hundred-MB test snapshot stays
  * cheap to scan.
  */
-export function countHeapStringNodesByPrefix(
-  snapshotPath: string,
-  prefixes: readonly string[],
-): Map<string, number> {
+export function countHeapStringNodesByPrefix(snapshotPath: string, prefixes: readonly string[]): Map<string, number> {
   const buf = fs.readFileSync(snapshotPath);
 
   const findSection = (name: string, from = 0): number => {

@@ -1,12 +1,7 @@
 import { coerceSecretRef, normalizeSecretInputString } from "../../config/types.secrets.js";
 import type { AuthProfileCredential } from "./types.js";
 
-export type AuthCredentialReasonCode =
-  | "ok"
-  | "missing_credential"
-  | "invalid_expires"
-  | "expired"
-  | "unresolved_ref";
+export type AuthCredentialReasonCode = "ok" | "missing_credential" | "invalid_expires" | "expired" | "unresolved_ref";
 
 export type TokenExpiryState = "missing" | "valid" | "expired" | "invalid_expires";
 
@@ -31,10 +26,10 @@ function hasConfiguredSecretString(value: unknown): boolean {
   return normalizeSecretInputString(value) !== undefined;
 }
 
-export function evaluateStoredCredentialEligibility(params: {
-  credential: AuthProfileCredential;
-  now?: number;
-}): { eligible: boolean; reasonCode: AuthCredentialReasonCode } {
+export function evaluateStoredCredentialEligibility(params: { credential: AuthProfileCredential; now?: number }): {
+  eligible: boolean;
+  reasonCode: AuthCredentialReasonCode;
+} {
   const now = params.now ?? Date.now();
   const credential = params.credential;
 

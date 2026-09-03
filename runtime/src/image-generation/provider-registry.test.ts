@@ -23,8 +23,7 @@ describe("image-generation provider registry", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({ getImageGenerationProvider, listImageGenerationProviders } =
-      await import("./provider-registry.js"));
+    ({ getImageGenerationProvider, listImageGenerationProviders } = await import("./provider-registry.js"));
   });
 
   it("exposes the bundled built-in providers without loading plugins from disk", () => {

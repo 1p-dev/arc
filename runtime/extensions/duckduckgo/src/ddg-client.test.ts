@@ -4,17 +4,13 @@ import { __testing } from "./ddg-client.js";
 describe("duckduckgo html parsing", () => {
   it("decodes direct and redirect urls", () => {
     expect(
-      __testing.decodeDuckDuckGoUrl(
-        "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fsearch%3Fq%3Dclaw",
-      ),
+      __testing.decodeDuckDuckGoUrl("https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fsearch%3Fq%3Dclaw"),
     ).toBe("https://example.com/search?q=claw");
     expect(__testing.decodeDuckDuckGoUrl("https://example.com")).toBe("https://example.com");
   });
 
   it("decodes common html entities", () => {
-    expect(__testing.decodeHtmlEntities("Fish &amp; Chips&nbsp;&hellip; &#39;ok&#39;")).toBe(
-      "Fish & Chips ... 'ok'",
-    );
+    expect(__testing.decodeHtmlEntities("Fish &amp; Chips&nbsp;&hellip; &#39;ok&#39;")).toBe("Fish & Chips ... 'ok'");
   });
 
   it("parses results when href appears before class", () => {

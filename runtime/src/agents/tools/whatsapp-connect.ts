@@ -25,10 +25,10 @@
  * `easy/plugin-sdk/easy-whatsapp-connect`, until chunk 23 moves that registrar.
  */
 
-import * as fs from "fs/promises";
 import * as fsSync from "fs";
-import * as path from "path";
+import * as fs from "fs/promises";
 import { createRequire } from "node:module";
+import * as path from "path";
 import { easyStatePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { resolveCredentialLayout } from "../../config/credential-paths.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
@@ -43,7 +43,6 @@ const _nodeRequire = createRequire(import.meta.url);
 const getConfigPath = (): string => resolveEasyConfigPath();
 const getStateDir = (): string => resolveEasyStateDir();
 const statePath = easyStatePath;
-
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────
 
@@ -101,13 +100,8 @@ interface WaitResult {
 }
 
 interface WhatsAppLoginApi {
-  startWebLoginWithQr(opts: {
-    timeoutMs?: number;
-    force?: boolean;
-  }): Promise<LoginResult>;
-  waitForWebLogin(opts: {
-    timeoutMs?: number;
-  }): Promise<WaitResult>;
+  startWebLoginWithQr(opts: { timeoutMs?: number; force?: boolean }): Promise<LoginResult>;
+  waitForWebLogin(opts: { timeoutMs?: number }): Promise<WaitResult>;
 }
 
 let _waApi: WhatsAppLoginApi | null = null;
@@ -295,7 +289,8 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
               qrMarkdown: `![WhatsApp QR Code](${url})`,
               expiresAt: new Date(entry.expiresAt).toISOString(),
               message: result.message,
-              instructions: "IMPORTANT: You MUST include the qrMarkdown value above verbatim in your response so the QR image renders inline in the chat. The user cannot see tool results directly.",
+              instructions:
+                "IMPORTANT: You MUST include the qrMarkdown value above verbatim in your response so the QR image renders inline in the chat. The user cannot see tool results directly.",
             });
           }
 
@@ -337,10 +332,7 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
             // restart needed afterwards.
             const logout = (
               globalThis as {
-                __g1_logoutChannelAccount?: (
-                  channel: string,
-                  accountId?: string,
-                ) => Promise<{ cleared: boolean }>;
+                __g1_logoutChannelAccount?: (channel: string, accountId?: string) => Promise<{ cleared: boolean }>;
               }
             ).__g1_logoutChannelAccount;
             if (logout) {

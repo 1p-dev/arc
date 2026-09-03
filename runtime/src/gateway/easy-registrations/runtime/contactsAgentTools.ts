@@ -21,13 +21,31 @@
 // pass it. SURFACE.md / CONTACTS.md § 4.
 
 import { randomUUID } from "node:crypto";
-import { addChannel, ContactChannelAddressInUseError, countContacts, createContact, createContactList, deleteChannel, deleteContact, deleteContactList, getChannel, getContact, getContactList, getContactListByName, listAllContacts, listContactLists, listContacts, MAIN_LIST_ID, updateChannel, updateContact, updateContactList } from "../../../flowdown/runtime/contacts.js";
+import {
+  addChannel,
+  ContactChannelAddressInUseError,
+  countContacts,
+  createContact,
+  createContactList,
+  deleteChannel,
+  deleteContact,
+  deleteContactList,
+  getChannel,
+  getContact,
+  getContactList,
+  getContactListByName,
+  listAllContacts,
+  listContactLists,
+  listContacts,
+  MAIN_LIST_ID,
+  updateChannel,
+  updateContact,
+  updateContactList,
+} from "../../../flowdown/runtime/contacts.js";
 import type { ContactKind } from "../../../flowdown/runtime/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 
-type ToolResult =
-  | { status: "ok"; [k: string]: unknown }
-  | { status: "error"; error: string; message: string };
+type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
 
 function ok(data: Record<string, unknown> = {}): ToolResult {
   return { status: "ok", ...data };
@@ -108,29 +126,71 @@ export function createContactsManageTool(workspaceId: string | undefined) {
           description: "The operation to perform.",
         },
         // scope
-        listId: { type: "string", description: "Target contact list id. Defaults to 'list_main' when omitted. Use contact_lists_manage to discover available lists." },
+        listId: {
+          type: "string",
+          description:
+            "Target contact list id. Defaults to 'list_main' when omitted. Use contact_lists_manage to discover available lists.",
+        },
         // contact-shaped fields
-        id: { type: "string", description: "For contact.create: optional stable slug like 'frank'. For *.update/*.delete: the row id." },
+        id: {
+          type: "string",
+          description: "For contact.create: optional stable slug like 'frank'. For *.update/*.delete: the row id.",
+        },
         displayName: { type: "string", description: "Human name (e.g. 'Frank Smith', 'Customer Support')." },
         kind: { type: "string", enum: ["operator", "team", "customer", "external"], description: "Contact category." },
-        isPrimary: { type: "boolean", description: "Mark as the primary contact of its kind for the list (at most one per (list, kind) pair)." },
-        metadata: { type: "object", description: "Free-form notes attached to the contact (e.g. {notes: '...', timezone: '...'})." },
-        tags: { type: "array", items: { type: "string" }, description: "Free-form labels for ad-hoc filtering within a list (e.g. ['VIP','beta'])." },
+        isPrimary: {
+          type: "boolean",
+          description: "Mark as the primary contact of its kind for the list (at most one per (list, kind) pair).",
+        },
+        metadata: {
+          type: "object",
+          description: "Free-form notes attached to the contact (e.g. {notes: '...', timezone: '...'}).",
+        },
+        tags: {
+          type: "array",
+          items: { type: "string" },
+          description: "Free-form labels for ad-hoc filtering within a list (e.g. ['VIP','beta']).",
+        },
         // channel-shaped fields
         contactId: { type: "string", description: "Owning contact id (for channel.add)." },
         channel: { type: "string", description: "Channel id like 'telegram', 'email', 'web', 'slack'." },
         account: { type: "string", description: "Our-side account/bot id (which inbox/bot delivers to this contact)." },
-        address: { type: "string", description: "Channel-specific destination: chat_id, email, 'session:<id>', or 'new' (auto-mint)." },
-        urgencies: { type: "array", items: { type: "string" }, description: "Allowlist of urgencies this channel accepts. Empty = any. Examples: ['normal','critical']." },
+        address: {
+          type: "string",
+          description: "Channel-specific destination: chat_id, email, 'session:<id>', or 'new' (auto-mint).",
+        },
+        urgencies: {
+          type: "array",
+          items: { type: "string" },
+          description: "Allowlist of urgencies this channel accepts. Empty = any. Examples: ['normal','critical'].",
+        },
         priority: { type: "number", description: "Within-urgency ordering. Higher wins." },
-        verified: { type: "boolean", description: "Set true once a test send succeeded; affects UI display, not routing." },
-        notifyVia: { type: "string", description: "Required when address='new'. References another channel row id to notify on auto-mint." },
+        verified: {
+          type: "boolean",
+          description: "Set true once a test send succeeded; affects UI display, not routing.",
+        },
+        notifyVia: {
+          type: "string",
+          description: "Required when address='new'. References another channel row id to notify on auto-mint.",
+        },
         // list-shape filters
         query: { type: "string", description: "For action='list': substring match on displayName." },
-        filterTags: { type: "array", items: { type: "string" }, description: "For action='list': only return contacts that carry ALL of these tags." },
+        filterTags: {
+          type: "array",
+          items: { type: "string" },
+          description: "For action='list': only return contacts that carry ALL of these tags.",
+        },
         limit: { type: "number", description: "For action='list': max rows (default 50, cap 500)." },
-        offset: { type: "number", description: "For action='list': pagination offset (default 0). The result carries `total`, `hasMore`, and `nextOffset` so you can page reliably." },
-        all: { type: "boolean", description: "For action='list': return EVERY matching contact, paging internally (ignores limit/offset). Use to enumerate a whole list." },
+        offset: {
+          type: "number",
+          description:
+            "For action='list': pagination offset (default 0). The result carries `total`, `hasMore`, and `nextOffset` so you can page reliably.",
+        },
+        all: {
+          type: "boolean",
+          description:
+            "For action='list': return EVERY matching contact, paging internally (ignores limit/offset). Use to enumerate a whole list.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
@@ -140,14 +200,22 @@ export function createContactsManageTool(workspaceId: string | undefined) {
       const action = String(params.action ?? "");
       const listId = optString(params.listId) || MAIN_LIST_ID;
       switch (action) {
-        case "contact.create": return doContactCreate(workspaceId, listId, params);
-        case "contact.update": return doContactUpdate(params);
-        case "contact.delete": return doContactDelete(params);
-        case "channel.add":    return doChannelAdd(params);
-        case "channel.update": return doChannelUpdate(params);
-        case "channel.delete": return doChannelDelete(params);
-        case "list":           return doList(listId, params);
-        default:               return err("invalid_action", `Unknown action: ${action}`);
+        case "contact.create":
+          return doContactCreate(workspaceId, listId, params);
+        case "contact.update":
+          return doContactUpdate(params);
+        case "contact.delete":
+          return doContactDelete(params);
+        case "channel.add":
+          return doChannelAdd(params);
+        case "channel.update":
+          return doChannelUpdate(params);
+        case "channel.delete":
+          return doChannelDelete(params);
+        case "list":
+          return doList(listId, params);
+        default:
+          return err("invalid_action", `Unknown action: ${action}`);
       }
     },
   };
@@ -157,10 +225,7 @@ export function createContactsManageTool(workspaceId: string | undefined) {
 // Contact lists tool — separate surface for list CRUD
 // ---------------------------------------------------------------------------
 
-export function createContactListsManageTool(
-  _workspaceId: string | undefined,
-  sessionKey?: string,
-) {
+export function createContactListsManageTool(_workspaceId: string | undefined, sessionKey?: string) {
   return {
     name: "contact_lists_manage",
     label: "Contact Lists",
@@ -178,8 +243,15 @@ export function createContactListsManageTool(
           enum: ["create", "update", "delete", "get", "getByName", "list"],
           description: "The operation to perform.",
         },
-        id: { type: "string", description: "List id. Required for update/delete/get. Optional for create (auto-generated when omitted)." },
-        name: { type: "string", description: "Human-readable list name (e.g. 'Conference 2026 attendees'). Required for create. Unique across lists." },
+        id: {
+          type: "string",
+          description: "List id. Required for update/delete/get. Optional for create (auto-generated when omitted).",
+        },
+        name: {
+          type: "string",
+          description:
+            "Human-readable list name (e.g. 'Conference 2026 attendees'). Required for create. Unique across lists.",
+        },
         description: { type: "string", description: "Optional free-text description of what the list is for." },
       },
     },
@@ -263,7 +335,9 @@ function doContactCreate(workspaceId: string, listId: string, params: Record<str
     return err("not_found", `Contact list '${listId}' not found. Use contact_lists_manage to create it first.`);
   }
   const id = optString(params.id) || `contact_${randomUUID().replace(/-/g, "")}`;
-  const tags = Array.isArray(params.tags) ? (params.tags as unknown[]).filter((t): t is string => typeof t === "string") : [];
+  const tags = Array.isArray(params.tags)
+    ? (params.tags as unknown[]).filter((t): t is string => typeof t === "string")
+    : [];
   try {
     const contact = createContact({
       id,
@@ -362,7 +436,10 @@ function doChannelAdd(params: Record<string, unknown>): ToolResult {
     return ok({ channel: ch });
   } catch (e) {
     if (e instanceof ContactChannelAddressInUseError) {
-      return err("address_in_use", `${e.message}${e.existingContactId ? ` (existing contact: ${e.existingContactId})` : ""}`);
+      return err(
+        "address_in_use",
+        `${e.message}${e.existingContactId ? ` (existing contact: ${e.existingContactId})` : ""}`,
+      );
     }
     return err("db_error", (e as Error).message);
   }
@@ -395,7 +472,10 @@ function doChannelUpdate(params: Record<string, unknown>): ToolResult {
     return ok({ channel: updated });
   } catch (e) {
     if (e instanceof ContactChannelAddressInUseError) {
-      return err("address_in_use", `${e.message}${e.existingContactId ? ` (existing contact: ${e.existingContactId})` : ""}`);
+      return err(
+        "address_in_use",
+        `${e.message}${e.existingContactId ? ` (existing contact: ${e.existingContactId})` : ""}`,
+      );
     }
     return err("db_error", (e as Error).message);
   }
@@ -415,7 +495,7 @@ function doChannelDelete(params: Record<string, unknown>): ToolResult {
 function doList(listId: string, params: Record<string, unknown>): ToolResult {
   const kindRaw = optString(params.kind);
   const kind: ContactKind | undefined =
-    (kindRaw === "operator" || kindRaw === "team" || kindRaw === "customer" || kindRaw === "external")
+    kindRaw === "operator" || kindRaw === "team" || kindRaw === "customer" || kindRaw === "external"
       ? kindRaw
       : undefined;
   const query = optString(params.query) || undefined;

@@ -21,9 +21,7 @@ describe("postJson", () => {
 
   it("parses JSON payload on successful response", async () => {
     remoteHttpMock.mockImplementationOnce(async (params) => {
-      return await params.onResponse(
-        new Response(JSON.stringify({ data: [{ embedding: [1, 2] }] }), { status: 200 }),
-      );
+      return await params.onResponse(new Response(JSON.stringify({ data: [{ embedding: [1, 2] }] }), { status: 200 }));
     });
 
     const result = await postJson({

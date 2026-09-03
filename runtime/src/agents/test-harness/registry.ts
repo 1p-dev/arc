@@ -40,9 +40,7 @@ export function ensureTestHarnessServerStarted(): TestHarnessServerHandle | unde
   globals.port = port;
   handle.server.on("error", (error) => {
     console.warn(
-      `[test-harness] server error on 127.0.0.1:${port}: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `[test-harness] server error on 127.0.0.1:${port}: ${error instanceof Error ? error.message : String(error)}`,
     );
   });
   handle.server.listen(port, "127.0.0.1", () => {
@@ -52,18 +50,14 @@ export function ensureTestHarnessServerStarted(): TestHarnessServerHandle | unde
   return handle;
 }
 
-export function registerTestHarnessProvider(
-  registry: Pick<ModelRegistry, "registerProvider">,
-): boolean {
+export function registerTestHarnessProvider(registry: Pick<ModelRegistry, "registerProvider">): boolean {
   if (!isTestHarnessProviderEnabled()) return false;
   ensureTestHarnessServerStarted();
   registry.registerProvider(TEST_HARNESS_PROVIDER_ID, buildTestHarnessProviderConfig());
   return true;
 }
 
-export function buildTestHarnessProviderConfig(
-  port: number = resolveTestHarnessPort(),
-): ProviderConfigInput {
+export function buildTestHarnessProviderConfig(port: number = resolveTestHarnessPort()): ProviderConfigInput {
   const models = TEST_HARNESS_MODELS.map((model) => ({
     id: model.id,
     name: model.name,

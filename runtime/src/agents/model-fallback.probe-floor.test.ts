@@ -59,9 +59,7 @@ type FailoverModule = typeof import("./failover-error.js");
 type ReporterModule = typeof import("./cooldown/provider-account-failure.js");
 type FixtureModule = typeof import("./test-helpers/model-fallback-config-fixture.js");
 
-let mockedEnsureAuthProfileStore: ReturnType<
-  typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>
->;
+let mockedEnsureAuthProfileStore: ReturnType<typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>>;
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let _probeThrottleInternals: ModelFallbackModule["_probeThrottleInternals"];
 let FailoverError: FailoverModule["FailoverError"];
@@ -125,10 +123,7 @@ function cfg(): EasyConfig {
       defaults: {
         model: {
           primary: `${PRIMARY.provider}/${PRIMARY.model}`,
-          fallbacks: [
-            `${SIBLING.provider}/${SIBLING.model}`,
-            `${HEALTHY.provider}/${HEALTHY.model}`,
-          ],
+          fallbacks: [`${SIBLING.provider}/${SIBLING.model}`, `${HEALTHY.provider}/${HEALTHY.model}`],
         },
       },
     },
@@ -187,9 +182,7 @@ describe("runWithModelFallback – the provider's Retry-After is a probe floor",
     const modelFallbackModule = await import("./model-fallback.js");
     const failoverModule = await import("./failover-error.js");
     const reporterModule = await import("./cooldown/provider-account-failure.js");
-    const fixtureModule: FixtureModule = await import(
-      "./test-helpers/model-fallback-config-fixture.js"
-    );
+    const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
     mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
     runWithModelFallback = modelFallbackModule.runWithModelFallback;
     _probeThrottleInternals = modelFallbackModule._probeThrottleInternals;

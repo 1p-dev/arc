@@ -33,15 +33,11 @@ const isSystemdUserServiceAvailable = vi.hoisted(() => vi.fn(async () => true));
 const readSystemdUserLingerStatus = vi.hoisted(() =>
   vi.fn(async () => ({ user: "test-user", linger: "yes" as const })),
 );
-const resolveSetupSecretInputString = vi.hoisted(() =>
-  vi.fn<() => Promise<string | undefined>>(async () => undefined),
-);
+const resolveSetupSecretInputString = vi.hoisted(() => vi.fn<() => Promise<string | undefined>>(async () => undefined));
 const resolveExistingKey = vi.hoisted(() =>
   vi.fn<(config: EasyConfig, provider: string) => string | undefined>(() => undefined),
 );
-const hasExistingKey = vi.hoisted(() =>
-  vi.fn<(config: EasyConfig, provider: string) => boolean>(() => false),
-);
+const hasExistingKey = vi.hoisted(() => vi.fn<(config: EasyConfig, provider: string) => boolean>(() => false));
 const hasKeyInEnv = vi.hoisted(() =>
   vi.fn<(entry: Pick<PluginWebSearchProviderEntry, "envVars">) => boolean>(() => false),
 );
@@ -170,8 +166,7 @@ function createWebSearchProviderEntry(
 }
 
 function expectFirstOnboardingInstallPlanCallOmitsToken() {
-  const [firstArg] =
-    (buildGatewayInstallPlan.mock.calls.at(0) as [Record<string, unknown>] | undefined) ?? [];
+  const [firstArg] = (buildGatewayInstallPlan.mock.calls.at(0) as [Record<string, unknown>] | undefined) ?? [];
   expect(firstArg).toBeDefined();
   expect(firstArg && "token" in firstArg).toBe(false);
 }
@@ -529,9 +524,7 @@ describe("finalizeSetupWizard", () => {
     });
 
     expect(prompter.note).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "Web search is enabled, so your agent can look things up online when needed.",
-      ),
+      expect.stringContaining("Web search is enabled, so your agent can look things up online when needed."),
       "Web search",
     );
   });

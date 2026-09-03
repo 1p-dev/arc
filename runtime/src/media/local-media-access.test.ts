@@ -81,9 +81,7 @@ describe("cross-agent workspace refusal through a symlinked state directory", ()
     const fixture = createStateFixture({ rootResolvingToStateDir: true });
     vi.stubEnv("EASY_STATE_DIR", fixture.linkedStateDir);
 
-    const error = await refusal(
-      assertLocalMediaAllowed(fixture.crossAgentFile(fixture.linkedStateDir), undefined),
-    );
+    const error = await refusal(assertLocalMediaAllowed(fixture.crossAgentFile(fixture.linkedStateDir), undefined));
 
     expect(error.code).toBe("path-not-allowed");
   });
@@ -94,9 +92,7 @@ describe("cross-agent workspace refusal through a symlinked state directory", ()
     const fixture = createStateFixture({ rootResolvingToStateDir: true });
     vi.stubEnv("EASY_STATE_DIR", fixture.realStateDir);
 
-    const error = await refusal(
-      assertLocalMediaAllowed(fixture.crossAgentFile(fixture.realStateDir), undefined),
-    );
+    const error = await refusal(assertLocalMediaAllowed(fixture.crossAgentFile(fixture.realStateDir), undefined));
 
     expect(error.code).toBe("path-not-allowed");
   });
@@ -107,9 +103,7 @@ describe("cross-agent workspace refusal through a symlinked state directory", ()
     const fixture = createStateFixture({ rootResolvingToStateDir: true });
     vi.stubEnv("EASY_STATE_DIR", fixture.linkedStateDir);
 
-    await expect(
-      assertLocalMediaAllowed(fixture.ownFile(fixture.linkedStateDir), undefined),
-    ).resolves.toBeUndefined();
+    await expect(assertLocalMediaAllowed(fixture.ownFile(fixture.linkedStateDir), undefined)).resolves.toBeUndefined();
   });
 
   runOnPosix("refuses a sibling workspace with the roots in their ordinary shape", async () => {
@@ -119,9 +113,7 @@ describe("cross-agent workspace refusal through a symlinked state directory", ()
     const fixture = createStateFixture();
     vi.stubEnv("EASY_STATE_DIR", fixture.linkedStateDir);
 
-    const error = await refusal(
-      assertLocalMediaAllowed(fixture.crossAgentFile(fixture.linkedStateDir), undefined),
-    );
+    const error = await refusal(assertLocalMediaAllowed(fixture.crossAgentFile(fixture.linkedStateDir), undefined));
 
     expect(error.code).toBe("path-not-allowed");
   });
@@ -133,10 +125,7 @@ describe("cross-agent workspace refusal through a symlinked state directory", ()
     vi.stubEnv("EASY_STATE_DIR", fixture.linkedStateDir);
 
     const error = await refusal(
-      assertLocalMediaAllowed(
-        path.join(fixture.linkedStateDir, "workspace-agentb", "not-there.png"),
-        undefined,
-      ),
+      assertLocalMediaAllowed(path.join(fixture.linkedStateDir, "workspace-agentb", "not-there.png"), undefined),
     );
 
     expect(error.code).toBe("path-not-allowed");
@@ -199,8 +188,6 @@ describe("local media roots", () => {
     // root check rather than be refused as a UNC path.
     const error = await refusal(assertLocalMediaAllowed("\\\\server\\share\\x.png", []));
 
-    expect(error.code).toBe(
-      process.platform === "win32" ? "network-path-not-allowed" : "path-not-allowed",
-    );
+    expect(error.code).toBe(process.platform === "win32" ? "network-path-not-allowed" : "path-not-allowed");
   });
 });

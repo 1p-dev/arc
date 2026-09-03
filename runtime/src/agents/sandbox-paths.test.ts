@@ -205,9 +205,7 @@ describe("resolveSandboxedMediaSource", () => {
       return;
     }
     await withSandboxRoot(async (sandboxDir) => {
-      const outsideDir = await fs.mkdtemp(
-        path.join(process.cwd(), "sandbox-media-outside-missing-"),
-      );
+      const outsideDir = await fs.mkdtemp(path.join(process.cwd(), "sandbox-media-outside-missing-"));
       const linkDir = path.join(sandboxDir, "escape-link");
       await fs.symlink(outsideDir, linkDir);
       try {
@@ -317,12 +315,8 @@ describe("resolveSandboxPath workspace-id hint", () => {
   });
 
   it("keeps the plain message for an ordinary escape", () => {
-    expect(() => resolveSandboxPath({ filePath: "/etc/passwd", cwd: root, root })).toThrow(
-      /escapes sandbox root/,
-    );
-    expect(() => resolveSandboxPath({ filePath: "/etc/passwd", cwd: root, root })).not.toThrow(
-      /workspace id/,
-    );
+    expect(() => resolveSandboxPath({ filePath: "/etc/passwd", cwd: root, root })).toThrow(/escapes sandbox root/);
+    expect(() => resolveSandboxPath({ filePath: "/etc/passwd", cwd: root, root })).not.toThrow(/workspace id/);
   });
 
   it("leaves a path inside the root alone", () => {

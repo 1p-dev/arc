@@ -2,8 +2,8 @@
 //
 // What a preview reports and what an apply is told to do.
 
-import type { EntityType, ManifestProject } from "./manifest.js";
 import type { CollisionResolution } from "./apply.js";
+import type { EntityType, ManifestProject } from "./manifest.js";
 import type { ImportPlan, ProjectMappingProposal } from "./planner.js";
 
 export interface EntityDiff {
@@ -47,4 +47,3 @@ export interface ImportResolution {
   /** Server-generated plan the operator reviewed. Apply rejects target drift. */
   expectedPlan?: ImportPlan;
 }
-

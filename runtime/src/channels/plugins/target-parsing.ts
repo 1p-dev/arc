@@ -10,10 +10,7 @@ export type ParsedChannelExplicitTarget = {
   chatType?: ChatType;
 };
 
-function parseWithPlugin(
-  rawChannel: string,
-  rawTarget: string,
-): ParsedChannelExplicitTarget | null {
+function parseWithPlugin(rawChannel: string, rawTarget: string): ParsedChannelExplicitTarget | null {
   const channel = normalizeChatChannelId(rawChannel) ?? normalizeChannelId(rawChannel);
   if (!channel) {
     return null;
@@ -39,9 +36,6 @@ function parseWithPlugin(
   return getChannelPlugin(channel)?.messaging?.parseExplicitTarget?.({ raw: rawTarget }) ?? null;
 }
 
-export function parseExplicitTargetForChannel(
-  channel: string,
-  rawTarget: string,
-): ParsedChannelExplicitTarget | null {
+export function parseExplicitTargetForChannel(channel: string, rawTarget: string): ParsedChannelExplicitTarget | null {
   return parseWithPlugin(channel, rawTarget);
 }

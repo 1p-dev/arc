@@ -127,10 +127,7 @@ function createRuntimeThatThrowsOnExit() {
   return runtime;
 }
 
-async function withTempConfig(
-  initialConfig: EasyConfig,
-  run: (configPath: string) => Promise<void>,
-): Promise<void> {
+async function withTempConfig(initialConfig: EasyConfig, run: (configPath: string) => Promise<void>): Promise<void> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bind-concurrency-"));
   const configPath = path.join(root, "openclaw.json");
   await fs.writeFile(configPath, `${JSON.stringify(initialConfig, null, 2)}\n`, "utf-8");
@@ -182,9 +179,7 @@ describe("agents binding command concurrency", () => {
       );
       expectOnlyExplicitConflicts(results);
       const expectedChannels = results
-        .flatMap((result, index) =>
-          result.status === "fulfilled" ? [index === 0 ? "telegram" : "discord"] : [],
-        )
+        .flatMap((result, index) => (result.status === "fulfilled" ? [index === 0 ? "telegram" : "discord"] : []))
         .toSorted();
 
       expect(await readBindingChannels(configPath)).toEqual(expectedChannels);
@@ -230,13 +225,9 @@ describe("agents binding command concurrency", () => {
       expect(results[0].status).toBe("fulfilled");
       expect(results[1].status).toBe("fulfilled");
       expect(staleRuntime.exit).toHaveBeenCalledWith(1);
-      expect(staleRuntime.error).toHaveBeenCalledWith(
-        expect.stringMatching(/config.*changed|conflict/iu),
-      );
+      expect(staleRuntime.error).toHaveBeenCalledWith(expect.stringMatching(/config.*changed|conflict/iu));
       expect(staleRuntime.error).toHaveBeenCalledWith(expect.stringMatching(/reload|retry/iu));
-      expect(staleRuntime.log).not.toHaveBeenCalledWith(
-        expect.stringMatching(/updated|added bindings/iu),
-      );
+      expect(staleRuntime.log).not.toHaveBeenCalledWith(expect.stringMatching(/updated|added bindings/iu));
       expect(await readBindingChannels(configPath)).toEqual(["telegram"]);
     });
   });

@@ -5,17 +5,14 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
 import { resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
-import { redactSecrets } from "./redact.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { depId } from "./manifest.js";
-import { sha256Buffer } from "./zip-stream.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+import { redactSecrets } from "./redact.js";
+import { sha256Buffer } from "./zip-stream.js";
 
 // ---------------------------------------------------------------------------
 // Job packer: dump rows from jobs/runs/tasks/activities/messages
@@ -31,16 +28,15 @@ export interface JobBundle {
 
 export function loadJobBundle(jobId: string): JobBundle | null {
   const db = getDb();
-  const job = db
-    .prepare(`SELECT * FROM jobs WHERE id = ?`)
-    .get(...sqlParams(jobId)) as Record<string, unknown> | undefined;
+  const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(...sqlParams(jobId)) as
+    | Record<string, unknown>
+    | undefined;
   if (!job) return null;
-  const runs = db
-    .prepare(`SELECT * FROM runs WHERE jobId = ? ORDER BY "order" ASC`)
-    .all(...sqlParams(jobId)) as Record<string, unknown>[];
-  const tasks = db
-    .prepare(`SELECT * FROM tasks WHERE jobId = ?`)
-    .all(...sqlParams(jobId)) as Record<string, unknown>[];
+  const runs = db.prepare(`SELECT * FROM runs WHERE jobId = ? ORDER BY "order" ASC`).all(...sqlParams(jobId)) as Record<
+    string,
+    unknown
+  >[];
+  const tasks = db.prepare(`SELECT * FROM tasks WHERE jobId = ?`).all(...sqlParams(jobId)) as Record<string, unknown>[];
   const activities = db
     .prepare(`SELECT * FROM activities WHERE jobId = ? ORDER BY timestamp ASC`)
     .all(...sqlParams(jobId)) as Record<string, unknown>[];
@@ -52,9 +48,10 @@ export function loadJobBundle(jobId: string): JobBundle | null {
 
 export function listAllJobs(): ListedEntity[] {
   const db = getDb();
-  const rows = db
-    .prepare(`SELECT id, title FROM jobs ORDER BY createdAt DESC`)
-    .all() as Array<{ id: string; title: string }>;
+  const rows = db.prepare(`SELECT id, title FROM jobs ORDER BY createdAt DESC`).all() as Array<{
+    id: string;
+    title: string;
+  }>;
   return rows.map((r) => ({ id: r.id, name: r.title }));
 }
 
@@ -64,9 +61,9 @@ export const jobPacker: EntityPacker = {
     if (selection === "all") return listAllJobs();
     const db = getDb();
     return selection.map((id) => {
-      const row = db
-        .prepare(`SELECT title FROM jobs WHERE id = ?`)
-        .get(...sqlParams(id)) as { title: string } | undefined;
+      const row = db.prepare(`SELECT title FROM jobs WHERE id = ?`).get(...sqlParams(id)) as
+        | { title: string }
+        | undefined;
       return { id, name: row?.title ?? id };
     });
   },
@@ -132,9 +129,7 @@ export interface WorkspaceRow {
 
 export function loadWorkspace(id: string): WorkspaceRow | null {
   const db = getDb();
-  const row = db
-    .prepare(`SELECT * FROM workspaces WHERE id = ?`)
-    .get(...sqlParams(id)) as WorkspaceRow | undefined;
+  const row = db.prepare(`SELECT * FROM workspaces WHERE id = ?`).get(...sqlParams(id)) as WorkspaceRow | undefined;
   return row ?? null;
 }
 
@@ -143,15 +138,16 @@ export const workspacePacker: EntityPacker = {
   list(selection) {
     const db = getDb();
     if (selection === "all") {
-      const rows = db
-        .prepare(`SELECT id, name FROM workspaces ORDER BY createdAt DESC`)
-        .all() as Array<{ id: string; name: string }>;
+      const rows = db.prepare(`SELECT id, name FROM workspaces ORDER BY createdAt DESC`).all() as Array<{
+        id: string;
+        name: string;
+      }>;
       return rows;
     }
     return selection.map((id) => {
-      const row = db
-        .prepare(`SELECT name FROM workspaces WHERE id = ?`)
-        .get(...sqlParams(id)) as { name: string } | undefined;
+      const row = db.prepare(`SELECT name FROM workspaces WHERE id = ?`).get(...sqlParams(id)) as
+        | { name: string }
+        | undefined;
       return { id, name: row?.name ?? id };
     });
   },
@@ -169,9 +165,7 @@ export const workspacePacker: EntityPacker = {
     // only to read optional files and must never enter the archive.
     const portableMetadata: Record<string, unknown> = { ...ws };
     delete portableMetadata.localPath;
-    const metaPayload = ctx.includeSecrets
-      ? portableMetadata
-      : redactSecrets(portableMetadata);
+    const metaPayload = ctx.includeSecrets ? portableMetadata : redactSecrets(portableMetadata);
     const metaBuf = Buffer.from(JSON.stringify(metaPayload, null, 2), "utf-8");
     const metaPath = `workspaces/${id}/metadata.json`;
     await ctx.writer.append(metaPath, metaBuf);
@@ -207,7 +201,6 @@ export const workspacePacker: EntityPacker = {
 // + workspaces table row for the agent.
 // ---------------------------------------------------------------------------
 
-
 export interface EasyAgentEntry {
   id: string;
   name: string;
@@ -227,9 +220,7 @@ export interface EasyAgentEntry {
 export function readEasyAgents(): EasyAgentEntry[] {
   try {
     const raw = readFileSync(getConfigPath(), "utf-8");
-    const config = composeAgentsIntoConfig(
-      JSON.parse(raw) as Record<string, unknown>,
-    ) as Record<string, unknown>;
+    const config = composeAgentsIntoConfig(JSON.parse(raw) as Record<string, unknown>) as Record<string, unknown>;
     const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
     const list = (agents.list as EasyAgentEntry[] | undefined) ?? [];
     return Array.isArray(list) ? list : [];
@@ -276,9 +267,7 @@ export const agentPacker: EntityPacker = {
     const portableAgent: Record<string, unknown> = { ...agent };
     delete portableAgent.workspace;
     delete portableAgent.agentDir;
-    const entryPayload = ctx.includeSecrets
-      ? portableAgent
-      : redactSecrets(portableAgent);
+    const entryPayload = ctx.includeSecrets ? portableAgent : redactSecrets(portableAgent);
     const entryBuf = Buffer.from(JSON.stringify(entryPayload, null, 2), "utf-8");
     const entryPath = `${base}/config.json`;
     await ctx.writer.append(entryPath, entryBuf);
@@ -315,15 +304,13 @@ export const agentPacker: EntityPacker = {
 
     // 4. Workspaces table row for this agent.
     const db = getDb();
-    const wsRow = db
-      .prepare(`SELECT * FROM workspaces WHERE agentId = ?`)
-      .get(...sqlParams(id)) as Record<string, unknown> | undefined;
+    const wsRow = db.prepare(`SELECT * FROM workspaces WHERE agentId = ?`).get(...sqlParams(id)) as
+      | Record<string, unknown>
+      | undefined;
     if (wsRow) {
       const portableWorkspaceRow = { ...wsRow };
       delete portableWorkspaceRow.localPath;
-      const wsPayload = ctx.includeSecrets
-        ? portableWorkspaceRow
-        : redactSecrets(portableWorkspaceRow);
+      const wsPayload = ctx.includeSecrets ? portableWorkspaceRow : redactSecrets(portableWorkspaceRow);
       const wsBuf = Buffer.from(JSON.stringify(wsPayload, null, 2), "utf-8");
       await ctx.writer.append(`${base}/workspace-row.json`, wsBuf);
     }
@@ -340,4 +327,3 @@ export const agentPacker: EntityPacker = {
     };
   },
 };
-

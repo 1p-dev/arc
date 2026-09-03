@@ -2,11 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../plugins/sdk-alias.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import { captureCacheKey, getLlmInputCache, setLlmInputCapture } from "./capture.js";
 
 /**
@@ -85,9 +81,7 @@ describe("the capture store across the plugin loader's second graph", () => {
   it("is one cache in the other direction too", () => {
     const key = captureCacheKey("ada", "graph-b");
     setLlmInputCapture(key, capture("written in the gateway graph"));
-    expect(pluginGraph.getLlmInputCache().get(key)?.systemPrompt).toBe(
-      "written in the gateway graph",
-    );
+    expect(pluginGraph.getLlmInputCache().get(key)?.systemPrompt).toBe("written in the gateway graph");
   });
 
   it("shares the eviction bound rather than keeping 64 entries per graph", () => {

@@ -74,9 +74,7 @@ describe("runEmbeddedAttempt context engine sessionKey forwarding", () => {
       sessionIdUsed: "embedded-session",
       sessionKey,
       sessionFile: "/tmp/session.jsonl",
-      messagesSnapshot: [
-        { role: "assistant", content: "done", timestamp: 2 } as unknown as AgentMessage,
-      ],
+      messagesSnapshot: [{ role: "assistant", content: "done", timestamp: 2 } as unknown as AgentMessage],
       prePromptMessageCount: 0,
       tokenBudget: 2048,
       runtimeContext: {},
@@ -123,9 +121,9 @@ describe("runEmbeddedAttempt context engine sessionKey forwarding", () => {
 
   it("forwards sessionKey to ingestBatch when afterTurn is absent", async () => {
     const { bootstrap, assemble } = createContextEngineBootstrapAndAssemble();
-    const ingestBatch = vi.fn(
-      async (_params: { sessionKey?: string; messages: AgentMessage[] }) => ({ ingestedCount: 1 }),
-    );
+    const ingestBatch = vi.fn(async (_params: { sessionKey?: string; messages: AgentMessage[] }) => ({
+      ingestedCount: 1,
+    }));
 
     await finalizeAttemptContextEngineTurn({
       contextEngine: createTestContextEngine({
@@ -211,9 +209,7 @@ describe("runEmbeddedAttempt context engine sessionKey forwarding", () => {
       sessionIdUsed: "embedded-session",
       sessionKey,
       sessionFile: "/tmp/session.jsonl",
-      messagesSnapshot: [
-        { role: "assistant", content: "done", timestamp: 2 } as unknown as AgentMessage,
-      ],
+      messagesSnapshot: [{ role: "assistant", content: "done", timestamp: 2 } as unknown as AgentMessage],
       prePromptMessageCount: 0,
       tokenBudget: 2048,
       runtimeContext: {},

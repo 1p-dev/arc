@@ -30,7 +30,9 @@ export interface SavedCredentialMeta {
 
 export class InvalidCredentialNameError extends Error {
   constructor(name: string) {
-    super(`Invalid credential name "${name}". Use letters, digits, dot, dash, underscore (max 128 chars, must start with alphanumeric).`);
+    super(
+      `Invalid credential name "${name}". Use letters, digits, dot, dash, underscore (max 128 chars, must start with alphanumeric).`,
+    );
     this.name = "InvalidCredentialNameError";
   }
 }

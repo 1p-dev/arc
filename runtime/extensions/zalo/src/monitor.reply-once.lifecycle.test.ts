@@ -57,11 +57,9 @@ describe("Zalo reply-once lifecycle", () => {
   });
 
   it("routes one accepted webhook event to one visible reply across duplicate replay", async () => {
-    dispatchReplyWithBufferedBlockDispatcherMock.mockImplementation(
-      async ({ dispatcherOptions }) => {
-        await dispatcherOptions.deliver({ text: "zalo reply once" });
-      },
-    );
+    dispatchReplyWithBufferedBlockDispatcherMock.mockImplementation(async ({ dispatcherOptions }) => {
+      await dispatcherOptions.deliver({ text: "zalo reply once" });
+    });
 
     const { abort, route, run } = await startWebhookLifecycleMonitor({
       account: createLifecycleAccount({
@@ -134,15 +132,13 @@ describe("Zalo reply-once lifecycle", () => {
 
   it("does not emit a second visible reply when replay arrives after a post-send failure", async () => {
     let dispatchAttempts = 0;
-    dispatchReplyWithBufferedBlockDispatcherMock.mockImplementation(
-      async ({ dispatcherOptions }) => {
-        dispatchAttempts += 1;
-        await dispatcherOptions.deliver({ text: "zalo reply after failure" });
-        if (dispatchAttempts === 1) {
-          throw new Error("post-send failure");
-        }
-      },
-    );
+    dispatchReplyWithBufferedBlockDispatcherMock.mockImplementation(async ({ dispatcherOptions }) => {
+      dispatchAttempts += 1;
+      await dispatcherOptions.deliver({ text: "zalo reply after failure" });
+      if (dispatchAttempts === 1) {
+        throw new Error("post-send failure");
+      }
+    });
 
     const { abort, route, run, runtime } = await startWebhookLifecycleMonitor({
       account: createLifecycleAccount({

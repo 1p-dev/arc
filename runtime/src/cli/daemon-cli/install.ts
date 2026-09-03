@@ -1,9 +1,6 @@
 import { resolveNodeStartupTlsEnvironment } from "../../bootstrap/node-startup-env.js";
 import { buildGatewayInstallPlan } from "../../commands/daemon-install-helpers.js";
-import {
-  DEFAULT_GATEWAY_DAEMON_RUNTIME,
-  isGatewayDaemonRuntime,
-} from "../../commands/daemon-runtime.js";
+import { DEFAULT_GATEWAY_DAEMON_RUNTIME, isGatewayDaemonRuntime } from "../../commands/daemon-runtime.js";
 import { resolveGatewayInstallToken } from "../../commands/gateway-install-token.js";
 import { readBestEffortConfig, resolveGatewayPort } from "../../config/config.js";
 import { resolveGatewayService } from "../../daemon/service.js";
@@ -11,11 +8,7 @@ import { isNonFatalSystemdInstallProbeError } from "../../daemon/systemd.js";
 import { defaultRuntime } from "../../runtime.js";
 import { formatCliCommand } from "../command-format.js";
 import { buildDaemonServiceSnapshot, installDaemonServiceAndEmit } from "./response.js";
-import {
-  createDaemonInstallActionContext,
-  failIfNixDaemonInstallMode,
-  parsePort,
-} from "./shared.js";
+import { createDaemonInstallActionContext, failIfNixDaemonInstallMode, parsePort } from "./shared.js";
 import type { DaemonInstallOptions } from "./types.js";
 
 function mergeInstallInvocationEnv(params: {
@@ -92,9 +85,7 @@ export async function runDaemonInstall(opts: DaemonInstallOptions) {
         });
         if (!json) {
           defaultRuntime.log(`Gateway service already ${service.loadedText}.`);
-          defaultRuntime.log(
-            `Reinstall with: ${formatCliCommand("openclaw gateway install --force")}`,
-          );
+          defaultRuntime.log(`Reinstall with: ${formatCliCommand("openclaw gateway install --force")}`);
         }
         return;
       }

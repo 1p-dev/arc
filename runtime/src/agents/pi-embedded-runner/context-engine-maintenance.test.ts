@@ -12,10 +12,8 @@ const rewriteTranscriptEntriesInSessionFileMock = vi.fn(async (_params?: unknown
 }));
 
 vi.mock("./transcript-rewrite.js", () => ({
-  rewriteTranscriptEntriesInSessionManager: (params: unknown) =>
-    rewriteTranscriptEntriesInSessionManagerMock(params),
-  rewriteTranscriptEntriesInSessionFile: (params: unknown) =>
-    rewriteTranscriptEntriesInSessionFileMock(params),
+  rewriteTranscriptEntriesInSessionManager: (params: unknown) => rewriteTranscriptEntriesInSessionManagerMock(params),
+  rewriteTranscriptEntriesInSessionFile: (params: unknown) => rewriteTranscriptEntriesInSessionFileMock(params),
 }));
 
 import {
@@ -41,9 +39,7 @@ describe("buildContextEngineMaintenanceRuntimeContext", () => {
     expect(typeof runtimeContext.rewriteTranscriptEntries).toBe("function");
 
     const result = await runtimeContext.rewriteTranscriptEntries?.({
-      replacements: [
-        { entryId: "entry-1", message: { role: "user", content: "hi", timestamp: 1 } },
-      ],
+      replacements: [{ entryId: "entry-1", message: { role: "user", content: "hi", timestamp: 1 } }],
     });
 
     expect(result).toEqual({
@@ -56,9 +52,7 @@ describe("buildContextEngineMaintenanceRuntimeContext", () => {
       sessionId: "session-1",
       sessionKey: "agent:main:session-1",
       request: {
-        replacements: [
-          { entryId: "entry-1", message: { role: "user", content: "hi", timestamp: 1 } },
-        ],
+        replacements: [{ entryId: "entry-1", message: { role: "user", content: "hi", timestamp: 1 } }],
       },
     });
   });
@@ -75,9 +69,7 @@ describe("buildContextEngineMaintenanceRuntimeContext", () => {
     });
 
     const result = await runtimeContext.rewriteTranscriptEntries?.({
-      replacements: [
-        { entryId: "entry-1", message: { role: "user", content: "hi", timestamp: 1 } },
-      ],
+      replacements: [{ entryId: "entry-1", message: { role: "user", content: "hi", timestamp: 1 } }],
     });
 
     expect(result).toEqual({
@@ -87,9 +79,7 @@ describe("buildContextEngineMaintenanceRuntimeContext", () => {
     });
     expect(rewriteTranscriptEntriesInSessionManagerMock).toHaveBeenCalledWith({
       sessionManager,
-      replacements: [
-        { entryId: "entry-1", message: { role: "user", content: "hi", timestamp: 1 } },
-      ],
+      replacements: [{ entryId: "entry-1", message: { role: "user", content: "hi", timestamp: 1 } }],
     });
     expect(rewriteTranscriptEntriesInSessionFileMock).not.toHaveBeenCalled();
   });
@@ -142,9 +132,7 @@ describe("runContextEngineMaintenance", () => {
       maintain.mock.calls[0]?.[0] as
         | { runtimeContext?: { rewriteTranscriptEntries?: (request: unknown) => Promise<unknown> } }
         | undefined
-    )?.runtimeContext as
-      | { rewriteTranscriptEntries?: (request: unknown) => Promise<unknown> }
-      | undefined;
+    )?.runtimeContext as { rewriteTranscriptEntries?: (request: unknown) => Promise<unknown> } | undefined;
     expect(typeof runtimeContext?.rewriteTranscriptEntries).toBe("function");
   });
 });

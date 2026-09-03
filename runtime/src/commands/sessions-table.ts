@@ -83,10 +83,7 @@ export function resolveSessionDisplayDefaults(cfg: EasyConfig): SessionDisplayDe
 
 export function resolveSessionDisplayModel(
   cfg: EasyConfig,
-  row: Pick<
-    SessionDisplayRow,
-    "key" | "model" | "modelProvider" | "modelOverride" | "providerOverride"
-  >,
+  row: Pick<SessionDisplayRow, "key" | "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   defaults: SessionDisplayDefaults,
 ): string {
   const resolved = resolveSessionModelRef(cfg, row, parseAgentSessionKey(row.key)?.agentId);

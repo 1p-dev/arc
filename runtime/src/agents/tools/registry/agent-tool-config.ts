@@ -76,8 +76,8 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
     if (!group) continue;
     out[agentId] = {
       group,
-      alsoAllow: Array.isArray(v.alsoAllow) ? v.alsoAllow.filter((t) => typeof t === "string") as string[] : [],
-      deny: Array.isArray(v.deny) ? v.deny.filter((t) => typeof t === "string") as string[] : [],
+      alsoAllow: Array.isArray(v.alsoAllow) ? (v.alsoAllow.filter((t) => typeof t === "string") as string[]) : [],
+      deny: Array.isArray(v.deny) ? (v.deny.filter((t) => typeof t === "string") as string[]) : [],
       ...(typeof v.updatedAt === "number" && { updatedAt: v.updatedAt }),
     };
   }

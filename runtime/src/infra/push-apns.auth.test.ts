@@ -38,8 +38,7 @@ describe("push APNs auth and helper coverage", () => {
     const resolved = await resolveApnsAuthConfigFromEnv({
       EASY_APNS_TEAM_ID: "TEAM123",
       EASY_APNS_KEY_ID: "KEY123",
-      EASY_APNS_PRIVATE_KEY_P8:
-        "-----BEGIN PRIVATE KEY-----\\nline-a\\nline-b\\n-----END PRIVATE KEY-----", // pragma: allowlist secret
+      EASY_APNS_PRIVATE_KEY_P8: "-----BEGIN PRIVATE KEY-----\\nline-a\\nline-b\\n-----END PRIVATE KEY-----", // pragma: allowlist secret
       EASY_APNS_PRIVATE_KEY: "ignored",
     } as NodeJS.ProcessEnv);
 
@@ -61,8 +60,7 @@ describe("push APNs auth and helper coverage", () => {
       EASY_APNS_TEAM_ID: "TEAM123",
       EASY_APNS_KEY_ID: "KEY123",
       EASY_APNS_PRIVATE_KEY_P8: "   ",
-      EASY_APNS_PRIVATE_KEY:
-        "-----BEGIN PRIVATE KEY-----\\nline-c\\nline-d\\n-----END PRIVATE KEY-----", // pragma: allowlist secret
+      EASY_APNS_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nline-c\\nline-d\\n-----END PRIVATE KEY-----", // pragma: allowlist secret
     } as NodeJS.ProcessEnv);
 
     expect(resolved).toMatchObject({
@@ -78,11 +76,7 @@ describe("push APNs auth and helper coverage", () => {
   it("reads APNs private keys from EASY_APNS_PRIVATE_KEY_PATH", async () => {
     const dir = await makeTempDir();
     const keyPath = path.join(dir, "apns-key.p8");
-    await fs.writeFile(
-      keyPath,
-      "-----BEGIN PRIVATE KEY-----\\nline-e\\nline-f\\n-----END PRIVATE KEY-----\n",
-      "utf8",
-    );
+    await fs.writeFile(keyPath, "-----BEGIN PRIVATE KEY-----\\nline-e\\nline-f\\n-----END PRIVATE KEY-----\n", "utf8");
 
     const resolved = await resolveApnsAuthConfigFromEnv({
       EASY_APNS_TEAM_ID: "TEAM123",
@@ -117,17 +111,13 @@ describe("push APNs auth and helper coverage", () => {
 
     expect(missingKey.ok).toBe(false);
     if (!missingKey.ok) {
-      expect(missingKey.error).toContain(
-        `failed reading EASY_APNS_PRIVATE_KEY_PATH (${missingPath})`,
-      );
+      expect(missingKey.error).toContain(`failed reading EASY_APNS_PRIVATE_KEY_PATH (${missingPath})`);
     }
   });
 
   it("invalidates only real bad-token APNs failures", () => {
     expect(shouldInvalidateApnsRegistration({ status: 410, reason: "Unregistered" })).toBe(true);
-    expect(shouldInvalidateApnsRegistration({ status: 400, reason: " BadDeviceToken " })).toBe(
-      true,
-    );
+    expect(shouldInvalidateApnsRegistration({ status: 400, reason: " BadDeviceToken " })).toBe(true);
     expect(shouldInvalidateApnsRegistration({ status: 400, reason: "BadTopic" })).toBe(false);
     expect(shouldInvalidateApnsRegistration({ status: 429, reason: "BadDeviceToken" })).toBe(false);
   });

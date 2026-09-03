@@ -1,10 +1,7 @@
 import type { EasyConfig } from "../../config/config.js";
 import type { ConfiguredBindingResolution } from "./binding-types.js";
 import { ensureStatefulTargetBuiltinsRegistered } from "./stateful-target-builtins.js";
-import {
-  getStatefulBindingTargetDriver,
-  resolveStatefulBindingTargetBySessionKey,
-} from "./stateful-target-drivers.js";
+import { getStatefulBindingTargetDriver, resolveStatefulBindingTargetBySessionKey } from "./stateful-target-drivers.js";
 
 export async function ensureConfiguredBindingTargetReady(params: {
   cfg: EasyConfig;

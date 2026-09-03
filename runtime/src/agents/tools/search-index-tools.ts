@@ -2,13 +2,13 @@
  * Search index agent tools -- expose full-text search operations as tools the AI agent can call.
  */
 
+import { getReindexSchedulerStats } from "../../events/init.js";
 import {
   getSearchIndexerStatus,
   querySearchIndex,
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
 } from "../../search/search-indexer.js";
-import { getReindexSchedulerStats } from "../../events/init.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

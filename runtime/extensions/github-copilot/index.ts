@@ -17,8 +17,7 @@ function resolveFirstGithubToken(params: { agentDir?: string; env: NodeJS.Proces
     allowKeychainPrompt: false,
   });
   const hasProfile = listProfilesForProvider(authStore, PROVIDER_ID).length > 0;
-  const envToken =
-    params.env.COPILOT_GITHUB_TOKEN ?? params.env.GH_TOKEN ?? params.env.GITHUB_TOKEN ?? "";
+  const envToken = params.env.COPILOT_GITHUB_TOKEN ?? params.env.GH_TOKEN ?? params.env.GITHUB_TOKEN ?? "";
   const githubToken = envToken.trim();
   if (githubToken || !hasProfile) {
     return { githubToken, hasProfile };
@@ -144,8 +143,7 @@ export default definePluginEntry({
       capabilities: {
         dropThinkingBlockModelHints: ["claude"],
       },
-      supportsXHighThinking: ({ modelId }) =>
-        COPILOT_XHIGH_MODEL_IDS.includes(modelId.trim().toLowerCase() as never),
+      supportsXHighThinking: ({ modelId }) => COPILOT_XHIGH_MODEL_IDS.includes(modelId.trim().toLowerCase() as never),
       prepareRuntimeAuth: async (ctx) => {
         const token = await resolveCopilotApiToken({
           githubToken: ctx.apiKey,
@@ -158,8 +156,7 @@ export default definePluginEntry({
         };
       },
       resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
-      fetchUsageSnapshot: async (ctx) =>
-        await fetchCopilotUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
+      fetchUsageSnapshot: async (ctx) => await fetchCopilotUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
     });
   },
 });

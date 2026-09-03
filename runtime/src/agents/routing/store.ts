@@ -1,16 +1,11 @@
-import { canonicalModelKey } from "../model-key.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
-import type {
-  ModelRoutingConfig,
-  RoutingList,
-  RoutingListRef,
-  RoutingRule,
-} from "../../config/types.model-routing.js";
+import type { ModelRoutingConfig, RoutingList, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { canonicalModelKey } from "../model-key.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
 import { emitRouteEvent } from "./events.js";
 
@@ -123,17 +118,12 @@ function collapseDoubledModelKeys(db: DatabaseSync): void {
     if (canonical === stored) {
       continue;
     }
-    const existing = db
-      .prepare(`SELECT 1 FROM routing_unavailable WHERE model_key = ?`)
-      .get(canonical);
+    const existing = db.prepare(`SELECT 1 FROM routing_unavailable WHERE model_key = ?`).get(canonical);
     if (existing) {
       db.prepare(`DELETE FROM routing_unavailable WHERE model_key = ?`).run(stored);
       continue;
     }
-    db.prepare(`UPDATE routing_unavailable SET model_key = ? WHERE model_key = ?`).run(
-      canonical,
-      stored,
-    );
+    db.prepare(`UPDATE routing_unavailable SET model_key = ? WHERE model_key = ?`).run(canonical, stored);
   }
 }
 
@@ -178,9 +168,9 @@ function migrate(db: DatabaseSync): void {
       created_at INTEGER NOT NULL
     );
   `);
-  const row = db
-    .prepare(`SELECT value_json FROM routing_settings WHERE key = 'schema_version'`)
-    .get() as { value_json: string } | undefined;
+  const row = db.prepare(`SELECT value_json FROM routing_settings WHERE key = 'schema_version'`).get() as
+    | { value_json: string }
+    | undefined;
   const current = row ? Number(JSON.parse(row.value_json)) : 0;
   if (!Number.isFinite(current) || current > SCHEMA_VERSION) {
     // Every migration block below is `current < N`, so a version at or above the
@@ -296,10 +286,9 @@ export function maintainRoutingStore(params?: { liveSessionKeys?: ReadonlySet<st
   }
 
   const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
-  const aged = stmt(
-    s,
-    `DELETE FROM routing_unavailable WHERE reason = 'model_not_found' AND created_at <= ?`,
-  ).run(monthAgo);
+  const aged = stmt(s, `DELETE FROM routing_unavailable WHERE reason = 'model_not_found' AND created_at <= ?`).run(
+    monthAgo,
+  );
   const agedUnavailable = Number(aged.changes ?? 0);
   mutated ||= agedUnavailable > 0;
 
@@ -361,9 +350,7 @@ export function readRoutingTable(): ModelRoutingConfig {
   }
   const rules: RoutingRule[] = [];
   for (const row of s.db
-    .prepare(
-      `SELECT id, enabled, when_json, role, use_json FROM routing_rules ORDER BY position, id`,
-    )
+    .prepare(`SELECT id, enabled, when_json, role, use_json FROM routing_rules ORDER BY position, id`)
     .all() as Array<{
     id: string;
     enabled: number;
@@ -414,9 +401,7 @@ export function writeRoutingTable(table: ModelRoutingConfig): void {
   tx.exec("BEGIN");
   try {
     tx.exec(`DELETE FROM routing_lists; DELETE FROM routing_rules;`);
-    const insertList = tx.prepare(
-      `INSERT INTO routing_lists (id, label, models_json, position) VALUES (?, ?, ?, ?)`,
-    );
+    const insertList = tx.prepare(`INSERT INTO routing_lists (id, label, models_json, position) VALUES (?, ?, ?, ?)`);
     let listPos = 0;
     for (const [id, list] of Object.entries(table.lists ?? {})) {
       insertList.run(id, list.label ?? null, JSON.stringify(list.models), listPos++);
@@ -523,9 +508,9 @@ export function getSessionRoute(sessionKey: string | undefined): RoutingListRef 
   if (!s) {
     return undefined;
   }
-  const row = stmt(s, `SELECT use_json FROM routing_sessions WHERE session_key = ?`).get(
-    sessionKey,
-  ) as { use_json: string } | undefined;
+  const row = stmt(s, `SELECT use_json FROM routing_sessions WHERE session_key = ?`).get(sessionKey) as
+    | { use_json: string }
+    | undefined;
   return parseJson<RoutingListRef>(row?.use_json);
 }
 
@@ -571,10 +556,7 @@ export function sweepSessionRoutingRows(liveSessionKeys: ReadonlySet<string>): n
   return removed;
 }
 
-function sweepSessionRoutingRowsInternal(
-  s: StoreState,
-  liveSessionKeys: ReadonlySet<string>,
-): number {
+function sweepSessionRoutingRowsInternal(s: StoreState, liveSessionKeys: ReadonlySet<string>): number {
   let removed = 0;
   for (const table of ["routing_sessions", "routing_activations"] as const) {
     const rows = stmt(s, `SELECT session_key FROM ${table}`).all() as Array<{
@@ -608,9 +590,9 @@ export function activateRoute(params: {
   if (!s) {
     throw new Error("routing store unavailable");
   }
-  const previous = s.db
-    .prepare(`SELECT owner FROM routing_activations WHERE session_key = ?`)
-    .get(params.sessionKey) as { owner: string } | undefined;
+  const previous = s.db.prepare(`SELECT owner FROM routing_activations WHERE session_key = ?`).get(params.sessionKey) as
+    | { owner: string }
+    | undefined;
   if (previous && previous.owner !== params.owner) {
     emitRouteEvent({
       type: "route.deactivated",
@@ -648,9 +630,9 @@ export function deactivateRoute(params: { sessionKey: string; owner?: string }):
   if (!s) {
     return false;
   }
-  const current = s.db
-    .prepare(`SELECT owner FROM routing_activations WHERE session_key = ?`)
-    .get(params.sessionKey) as { owner: string } | undefined;
+  const current = s.db.prepare(`SELECT owner FROM routing_activations WHERE session_key = ?`).get(params.sessionKey) as
+    | { owner: string }
+    | undefined;
   if (!current || (params.owner && current.owner !== params.owner)) {
     return false;
   }
@@ -675,12 +657,9 @@ export function getRouteActivation(
   if (!s) {
     return undefined;
   }
-  const row = stmt(
-    s,
-    `SELECT use_json, owner, role, expires_at FROM routing_activations WHERE session_key = ?`,
-  ).get(sessionKey) as
-    | { use_json: string; owner: string; role: string | null; expires_at: number }
-    | undefined;
+  const row = stmt(s, `SELECT use_json, owner, role, expires_at FROM routing_activations WHERE session_key = ?`).get(
+    sessionKey,
+  ) as { use_json: string; owner: string; role: string | null; expires_at: number } | undefined;
   if (!row) {
     return undefined;
   }
@@ -714,9 +693,7 @@ export function flagModelUnavailable(row: RoutingUnavailableRow): boolean {
   if (!s) {
     return false;
   }
-  const existing = s.db
-    .prepare(`SELECT model_key FROM routing_unavailable WHERE model_key = ?`)
-    .get(row.modelKey);
+  const existing = s.db.prepare(`SELECT model_key FROM routing_unavailable WHERE model_key = ?`).get(row.modelKey);
   if (existing) {
     return false;
   }
@@ -742,9 +719,7 @@ export function setModelIgnored(modelKey: string, ignored: boolean): boolean {
     throw new Error("routing store unavailable");
   }
   if (!ignored) {
-    const result = s.db
-      .prepare(`DELETE FROM routing_unavailable WHERE model_key = ?`)
-      .run(modelKey);
+    const result = s.db.prepare(`DELETE FROM routing_unavailable WHERE model_key = ?`).run(modelKey);
     if (Number(result.changes ?? 0) === 0) {
       return false;
     }
@@ -752,9 +727,9 @@ export function setModelIgnored(modelKey: string, ignored: boolean): boolean {
     return true;
   }
 
-  const existing = s.db
-    .prepare(`SELECT reason FROM routing_unavailable WHERE model_key = ?`)
-    .get(modelKey) as { reason: RoutingUnavailableRow["reason"] } | undefined;
+  const existing = s.db.prepare(`SELECT reason FROM routing_unavailable WHERE model_key = ?`).get(modelKey) as
+    | { reason: RoutingUnavailableRow["reason"] }
+    | undefined;
   if (existing?.reason === "operator_ignored") {
     return false;
   }
@@ -850,18 +825,14 @@ export function purgeStaleUnavailable(currentCatalogSignature: string): number {
   if (!s) {
     return 0;
   }
-  const before = (
-    s.db.prepare(`SELECT COUNT(*) AS n FROM routing_unavailable`).get() as { n: number }
-  ).n;
+  const before = (s.db.prepare(`SELECT COUNT(*) AS n FROM routing_unavailable`).get() as { n: number }).n;
   s.db
     .prepare(
       `DELETE FROM routing_unavailable
        WHERE reason <> 'operator_ignored' AND catalog_signature <> ?`,
     )
     .run(currentCatalogSignature);
-  const after = (
-    s.db.prepare(`SELECT COUNT(*) AS n FROM routing_unavailable`).get() as { n: number }
-  ).n;
+  const after = (s.db.prepare(`SELECT COUNT(*) AS n FROM routing_unavailable`).get() as { n: number }).n;
   if (before !== after) {
     bump(s);
     // Flags were re-tried (model/provider change): tell live UI surfaces so

@@ -6,10 +6,7 @@ export type QueuedFileWriter = {
   write: (line: string) => void;
 };
 
-export function getQueuedFileWriter(
-  writers: Map<string, QueuedFileWriter>,
-  filePath: string,
-): QueuedFileWriter {
+export function getQueuedFileWriter(writers: Map<string, QueuedFileWriter>, filePath: string): QueuedFileWriter {
   const existing = writers.get(filePath);
   if (existing) {
     return existing;

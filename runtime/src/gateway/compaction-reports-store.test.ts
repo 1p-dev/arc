@@ -65,9 +65,7 @@ function nativeCompactionEntry(params: {
     summary: params.summary ?? "Recovered from the native compaction entry.",
     firstKeptEntryId: "kept-entry",
     tokensBefore: 12_345,
-    ...(params.coveredRange
-      ? { details: { operationId: params.operationId, coveredRange: params.coveredRange } }
-      : {}),
+    ...(params.coveredRange ? { details: { operationId: params.operationId, coveredRange: params.coveredRange } } : {}),
   };
 }
 
@@ -84,14 +82,10 @@ function buildTranscriptFixture(entries: unknown[]): {
     const byteStart = offset;
     const byteLen = Buffer.byteLength(line, "utf8");
     offset += byteLen + 1; // + trailing newline
-    const kind =
-      (entries[index] as { type?: string }).type === "compaction" ? "compaction" : "message";
+    const kind = (entries[index] as { type?: string }).type === "compaction" ? "compaction" : "message";
     return { byteStart, byteLen, kind: kind as "message" | "compaction" };
   });
-  const transcriptPath = path.join(
-    tempDir,
-    `offsets-fixture-${Math.random().toString(36).slice(2)}.jsonl`,
-  );
+  const transcriptPath = path.join(tempDir, `offsets-fixture-${Math.random().toString(36).slice(2)}.jsonl`);
   fs.writeFileSync(transcriptPath, `${lines.join("\n")}\n`, "utf8");
   return { transcriptPath, ranges };
 }
@@ -356,12 +350,8 @@ describe("compaction reports store", () => {
     // session_index's current sessionId ("replacement-session"), so it does
     // not apply to the live key and the report stays visible.
     expect(getCompactionReport(SESSION_KEY, report.operationId)).toEqual(report);
-    expect(listSessionCompactionReports(SESSION_KEY).map((item) => item.operationId)).toEqual([
-      report.operationId,
-    ]);
-    expect(getCompactionReport(catalogueAbsent.sessionKey, catalogueAbsent.operationId)).toEqual(
-      catalogueAbsent,
-    );
+    expect(listSessionCompactionReports(SESSION_KEY).map((item) => item.operationId)).toEqual([report.operationId]);
+    expect(getCompactionReport(catalogueAbsent.sessionKey, catalogueAbsent.operationId)).toEqual(catalogueAbsent);
   });
 
   it("parses a native compaction entry with details into a full-range row, idempotently", () => {
@@ -382,9 +372,7 @@ describe("compaction reports store", () => {
     expect(upsertCompactionReportFromEntry(SESSION_KEY, entry)).toBe(true);
 
     expect(
-      getEasyDb()
-        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
-        .get(SESSION_KEY),
+      getEasyDb().prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?").get(SESSION_KEY),
     ).toEqual({ count: 1 });
     expect(getCompactionReport(SESSION_KEY, "op-a")).toEqual({
       sessionKey: SESSION_KEY,
@@ -426,9 +414,7 @@ describe("compaction reports store", () => {
       report: "Recovered from the native compaction entry.",
       createdAt: "2026-08-02T10:30:00.000Z",
     });
-    expect(listSessionCompactionReports(SESSION_KEY).map((item) => item.operationId)).toEqual([
-      "compaction-op-b",
-    ]);
+    expect(listSessionCompactionReports(SESSION_KEY).map((item) => item.operationId)).toEqual(["compaction-op-b"]);
     expect(getCoveredRangeForEntry(SESSION_KEY, "compaction-op-b")).toBeNull();
   });
 
@@ -451,7 +437,11 @@ describe("compaction reports store", () => {
     const stale = reportRecord({ sessionKey: SESSION_KEY, operationId: "op-stale" });
     upsertCompactionReport(stale);
 
-    const largePadding = { type: "message", id: "large-1", message: { role: "user", content: [{ type: "text", text: "x".repeat(64 * 1024) }] } };
+    const largePadding = {
+      type: "message",
+      id: "large-1",
+      message: { role: "user", content: [{ type: "text", text: "x".repeat(64 * 1024) }] },
+    };
     const compactionEntry = nativeCompactionEntry({
       id: "compaction-op-a",
       operationId: "op-a",
@@ -475,9 +465,7 @@ describe("compaction reports store", () => {
       compactionEntryId: "compaction-op-a",
     });
     expect(
-      getEasyDb()
-        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
-        .get(SESSION_KEY),
+      getEasyDb().prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?").get(SESSION_KEY),
     ).toEqual({ count: 1 });
   });
 
@@ -486,9 +474,7 @@ describe("compaction reports store", () => {
     const kept = reportRecord({ sessionKey: SESSION_KEY, operationId: "op-kept" });
     upsertCompactionReport(kept);
 
-    const { ranges } = buildTranscriptFixture([
-      nativeCompactionEntry({ id: "compaction-op-x", operationId: "op-x" }),
-    ]);
+    const { ranges } = buildTranscriptFixture([nativeCompactionEntry({ id: "compaction-op-x", operationId: "op-x" })]);
     const indexedPath = path.join(tempDir, "indexed.jsonl");
     fs.writeFileSync(indexedPath, "");
     seedOffsetsIndex({

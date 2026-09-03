@@ -19,10 +19,7 @@
 import type { BindingResponse, EasyAdminClient } from "../../../platform/easy-admin/client.js";
 import type { AppUrlBinding } from "./types.js";
 
-async function findBindingId(
-  client: EasyAdminClient,
-  domain: string,
-): Promise<string | undefined> {
+async function findBindingId(client: EasyAdminClient, domain: string): Promise<string | undefined> {
   const bindings = await client.getBindings();
   return bindings.find((binding) => binding.domain === domain)?.id;
 }

@@ -1,10 +1,7 @@
 import "./reply.directive.directive-behavior.e2e-mocks.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  DEFAULT_TEST_MODEL_CATALOG,
-  loadModelCatalog,
-} from "./reply.directive.directive-behavior.e2e-harness.js";
+import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { createTempHomeHarness, makeReplyConfig } from "./reply.test-harness.js";
 
@@ -60,11 +57,7 @@ describe("RawBody directive parsing", () => {
         CommandAuthorized: true,
       };
 
-      const res = await getReplyFromConfig(
-        groupMessageCtx,
-        {},
-        makeReplyConfig(home) as EasyConfig,
-      );
+      const res = await getReplyFromConfig(groupMessageCtx, {}, makeReplyConfig(home) as EasyConfig);
 
       const text = Array.isArray(res) ? res[0]?.text : res?.text;
       expect(text).toBe("ok");
@@ -76,9 +69,7 @@ describe("RawBody directive parsing", () => {
       // Inbound history rides a hidden entry injected just before the clean
       // turn, never the visible prompt body (see get-reply-run.ts).
       const inboundSystemContext = call?.inboundSystemContext ?? "";
-      expect(inboundSystemContext).toContain(
-        "Chat history since last reply (untrusted, for context):",
-      );
+      expect(inboundSystemContext).toContain("Chat history since last reply (untrusted, for context):");
       expect(inboundSystemContext).toContain('"sender": "Peter"');
       expect(inboundSystemContext).toContain('"body": "hello"');
       expect(prompt).toContain("status please");

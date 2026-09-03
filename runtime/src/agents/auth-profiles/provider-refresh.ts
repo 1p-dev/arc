@@ -9,10 +9,7 @@ import { applyOAuthRefreshPostPersistSideEffects } from "./oauth-refresh-post-pe
 import { refreshOAuthProfileWithLock, type RefreshOAuthProfileResult } from "./profiles.js";
 import type { OAuthCredential } from "./types.js";
 
-export type ProviderOAuthRefreshSource =
-  | "manual_refresh"
-  | "proactive_refresh"
-  | "reactive_rescue";
+export type ProviderOAuthRefreshSource = "manual_refresh" | "proactive_refresh" | "reactive_rescue";
 
 export type ProviderOAuthRefreshResult =
   | {

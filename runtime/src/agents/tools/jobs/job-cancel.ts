@@ -39,9 +39,7 @@ export function createJobCancelTool(
     parameters: JobCancelInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, reason } = params as { jobId: string; reason: string };
-      return json(
-        await cancelJob({ jobId, reason, callerSessionKey, subagentRun, cancellationDeliver }),
-      );
+      return json(await cancelJob({ jobId, reason, callerSessionKey, subagentRun, cancellationDeliver }));
     },
   };
 }

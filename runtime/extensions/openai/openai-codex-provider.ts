@@ -27,11 +27,7 @@ import { cloneFirstTemplateModel, isOpenAIApiBaseUrl } from "./shared.js";
 const PROVIDER_ID = "openai-codex";
 const OPENAI_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
 const OPENAI_CODEX_GPT_55_MODEL_ID = "gpt-5.5";
-const OPENAI_CODEX_GPT_55_TEMPLATE_MODEL_IDS = [
-  "gpt-5.4",
-  "gpt-5.3-codex",
-  "gpt-5.2-codex",
-] as const;
+const OPENAI_CODEX_GPT_55_TEMPLATE_MODEL_IDS = ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex"] as const;
 const OPENAI_CODEX_GPT_54_MODEL_ID = "gpt-5.4";
 // ChatGPT Codex backend caps the OAuth path at ~400K tokens (~258K usable after
 // system prompt + tool defs + reply reservation), even though the same model is
@@ -54,10 +50,8 @@ function isOpenAICodexBaseUrl(baseUrl?: string): boolean {
 }
 
 function normalizeCodexTransport(model: ProviderRuntimeModel): ProviderRuntimeModel {
-  const useCodexTransport =
-    !model.baseUrl || isOpenAIApiBaseUrl(model.baseUrl) || isOpenAICodexBaseUrl(model.baseUrl);
-  const api =
-    useCodexTransport && model.api === "openai-responses" ? "openai-codex-responses" : model.api;
+  const useCodexTransport = !model.baseUrl || isOpenAIApiBaseUrl(model.baseUrl) || isOpenAICodexBaseUrl(model.baseUrl);
+  const api = useCodexTransport && model.api === "openai-responses" ? "openai-codex-responses" : model.api;
   const baseUrl =
     api === "openai-codex-responses" && (!model.baseUrl || isOpenAIApiBaseUrl(model.baseUrl))
       ? OPENAI_CODEX_BASE_URL
@@ -72,9 +66,7 @@ function normalizeCodexTransport(model: ProviderRuntimeModel): ProviderRuntimeMo
   };
 }
 
-function resolveCodexForwardCompatModel(
-  ctx: ProviderResolveDynamicModelContext,
-): ProviderRuntimeModel | undefined {
+function resolveCodexForwardCompatModel(ctx: ProviderResolveDynamicModelContext): ProviderRuntimeModel | undefined {
   const trimmedModelId = ctx.modelId.trim();
   const lower = trimmedModelId.toLowerCase();
 
@@ -227,8 +219,7 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
       return normalizeCodexTransport(ctx.model);
     },
     resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
-    fetchUsageSnapshot: async (ctx) =>
-      await fetchCodexUsage(ctx.token, ctx.accountId, ctx.timeoutMs, ctx.fetchFn),
+    fetchUsageSnapshot: async (ctx) => await fetchCodexUsage(ctx.token, ctx.accountId, ctx.timeoutMs, ctx.fetchFn),
     refreshOAuth: async (cred) => await refreshOpenAICodexOAuthCredential(cred),
     // augmentModelCatalog is owned by the agency-agent plugin
     // (plugin/src/openai-codex-catalog.ts).

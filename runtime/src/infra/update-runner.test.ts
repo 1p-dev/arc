@@ -174,19 +174,11 @@ describe("runGatewayUpdate", () => {
 
   async function seedGlobalPackageRoot(pkgRoot: string, version = "1.0.0") {
     await fs.mkdir(pkgRoot, { recursive: true });
-    await fs.writeFile(
-      path.join(pkgRoot, "package.json"),
-      JSON.stringify({ name: "openclaw", version }),
-      "utf-8",
-    );
+    await fs.writeFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw", version }), "utf-8");
   }
 
   async function writeGlobalPackageVersion(pkgRoot: string, version = "2.0.0") {
-    await fs.writeFile(
-      path.join(pkgRoot, "package.json"),
-      JSON.stringify({ name: "openclaw", version }),
-      "utf-8",
-    );
+    await fs.writeFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw", version }), "utf-8");
   }
 
   async function createGlobalPackageFixture(rootDir: string) {
@@ -203,8 +195,7 @@ describe("runGatewayUpdate", () => {
     onOmitOptionalInstall?: () => Promise<CommandResult>;
   }) {
     const baseInstallKey = "npm i -g openclaw@latest --no-fund --no-audit --loglevel=error";
-    const omitOptionalInstallKey =
-      "npm i -g openclaw@latest --omit=optional --no-fund --no-audit --loglevel=error";
+    const omitOptionalInstallKey = "npm i -g openclaw@latest --omit=optional --no-fund --no-audit --loglevel=error";
 
     return async (argv: string[]): Promise<CommandResult> => {
       const key = argv.join(" ");
@@ -221,9 +212,7 @@ describe("runGatewayUpdate", () => {
         return (await params.onBaseInstall?.()) ?? { stdout: "ok", stderr: "", code: 0 };
       }
       if (key === omitOptionalInstallKey) {
-        return (
-          (await params.onOmitOptionalInstall?.()) ?? { stdout: "", stderr: "not found", code: 1 }
-        );
+        return (await params.onOmitOptionalInstall?.()) ?? { stdout: "", stderr: "not found", code: 1 };
       }
       return { stdout: "", stderr: "", code: 0 };
     };
@@ -368,9 +357,7 @@ describe("runGatewayUpdate", () => {
       if (key === "npm run ui:build") {
         return { stdout: "", stderr: "", code: 0 };
       }
-      if (
-        key === `${process.execPath} ${path.join(tempDir, "openclaw.mjs")} doctor --non-interactive`
-      ) {
+      if (key === `${process.execPath} ${path.join(tempDir, "openclaw.mjs")} doctor --non-interactive`) {
         return { stdout: "", stderr: "", code: 0 };
       }
       return { stdout: "", stderr: "", code: 0 };
@@ -448,9 +435,7 @@ describe("runGatewayUpdate", () => {
       if (key === "pnpm ui:build") {
         return { stdout: "", stderr: "", code: 0 };
       }
-      if (
-        key === `${process.execPath} ${path.join(tempDir, "openclaw.mjs")} doctor --non-interactive`
-      ) {
+      if (key === `${process.execPath} ${path.join(tempDir, "openclaw.mjs")} doctor --non-interactive`) {
         return { stdout: "", stderr: "", code: 0 };
       }
       return { stdout: "", stderr: "", code: 0 };
@@ -587,16 +572,13 @@ describe("runGatewayUpdate", () => {
 
   it("updates global npm installs from the GitHub main package spec", async () => {
     const { calls, result } = await runNpmGlobalUpdateCase({
-      expectedInstallCommand:
-        "npm i -g github:openclaw/openclaw#main --no-fund --no-audit --loglevel=error",
+      expectedInstallCommand: "npm i -g github:openclaw/openclaw#main --no-fund --no-audit --loglevel=error",
       tag: "main",
     });
 
     expect(result.status).toBe("ok");
     expect(result.mode).toBe("npm");
-    expect(calls).toContain(
-      "npm i -g github:openclaw/openclaw#main --no-fund --no-audit --loglevel=error",
-    );
+    expect(calls).toContain("npm i -g github:openclaw/openclaw#main --no-fund --no-audit --loglevel=error");
   });
 
   it("falls back to global npm update when git is missing from PATH", async () => {
@@ -668,31 +650,14 @@ describe("runGatewayUpdate", () => {
     expect(firstAttempt).toBe(false);
     expect(result.status).toBe("ok");
     expect(result.mode).toBe("npm");
-    expect(result.steps.map((s) => s.name)).toEqual([
-      "global update",
-      "global update (omit optional)",
-    ]);
+    expect(result.steps.map((s) => s.name)).toEqual(["global update", "global update (omit optional)"]);
   });
 
   it("prepends portable Git PATH for global Windows npm updates", async () => {
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     const localAppData = path.join(tempDir, "local-app-data");
-    const portableGitMingw = path.join(
-      localAppData,
-      "OpenClaw",
-      "deps",
-      "portable-git",
-      "mingw64",
-      "bin",
-    );
-    const portableGitUsr = path.join(
-      localAppData,
-      "OpenClaw",
-      "deps",
-      "portable-git",
-      "usr",
-      "bin",
-    );
+    const portableGitMingw = path.join(localAppData, "OpenClaw", "deps", "portable-git", "mingw64", "bin");
+    const portableGitUsr = path.join(localAppData, "OpenClaw", "deps", "portable-git", "usr", "bin");
     await fs.mkdir(portableGitMingw, { recursive: true });
     await fs.mkdir(portableGitUsr, { recursive: true });
 
@@ -716,10 +681,7 @@ describe("runGatewayUpdate", () => {
     platformSpy.mockRestore();
 
     const mergedPath = installEnv?.Path ?? installEnv?.PATH ?? "";
-    expect(mergedPath.split(path.delimiter).slice(0, 2)).toEqual([
-      portableGitMingw,
-      portableGitUsr,
-    ]);
+    expect(mergedPath.split(path.delimiter).slice(0, 2)).toEqual([portableGitMingw, portableGitUsr]);
     expect(installEnv?.NPM_CONFIG_SCRIPT_SHELL).toBe("cmd.exe");
     expect(installEnv?.NODE_LLAMA_CPP_SKIP_DOWNLOAD).toBe("1");
   });
@@ -735,13 +697,10 @@ describe("runGatewayUpdate", () => {
       onInstall: async () => writeGlobalPackageVersion(pkgRoot),
     });
 
-    await withEnvAsync(
-      { EASY_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/openclaw-next.tgz" },
-      async () => {
-        const result = await runWithCommand(runCommand, { cwd: pkgRoot });
-        expect(result.status).toBe("ok");
-      },
-    );
+    await withEnvAsync({ EASY_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/openclaw-next.tgz" }, async () => {
+      const result = await runWithCommand(runCommand, { cwd: pkgRoot });
+      expect(result.status).toBe("ok");
+    });
 
     expect(calls).toContain(expectedInstallCommand);
   });
@@ -749,9 +708,7 @@ describe("runGatewayUpdate", () => {
   it("updates global bun installs when detected", async () => {
     const bunInstall = path.join(tempDir, "bun-install");
     await withEnvAsync({ BUN_INSTALL: bunInstall }, async () => {
-      const { pkgRoot } = await createGlobalPackageFixture(
-        path.join(bunInstall, "install", "global"),
-      );
+      const { pkgRoot } = await createGlobalPackageFixture(path.join(bunInstall, "install", "global"));
 
       const { calls, runCommand } = createGlobalInstallHarness({
         pkgRoot,

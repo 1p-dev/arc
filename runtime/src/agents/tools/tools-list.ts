@@ -16,7 +16,12 @@
  * session-only promotion.
  */
 
-import { getDefaultConfig, getEffectiveToolsConfig, inferPromptConfigRoleHint, readPromptConfig } from "../../agents/prompt-config/config.js";
+import {
+  getDefaultConfig,
+  getEffectiveToolsConfig,
+  inferPromptConfigRoleHint,
+  readPromptConfig,
+} from "../../agents/prompt-config/config.js";
 import type { PromptConfig } from "../../agents/prompt-config/config.js";
 import { getLoadedTools } from "../../agents/tools/policy/session-loaded-tools.js";
 import { listToolsets } from "./registry/toolsets.js";
@@ -46,13 +51,12 @@ export function createToolsListTool(workspaceDir?: string, agentId?: string, reg
         const sessionKey = ctx?.sessionKey || registrationSessionKey || "";
 
         const current: PromptConfig = ws
-          ? ((await readPromptConfig(ws)) ??
-            getDefaultConfig(inferPromptConfigRoleHint({ agentId: aid })))
+          ? ((await readPromptConfig(ws)) ?? getDefaultConfig(inferPromptConfigRoleHint({ agentId: aid })))
           : getDefaultConfig(inferPromptConfigRoleHint({ agentId: aid }));
 
         const configured = current.tools ?? { forceLoaded: [], hinted: [] };
         const effective = getEffectiveToolsConfig(current, aid, false);
-        const promoted = (aid && sessionKey) ? getLoadedTools(aid, sessionKey).slice().sort() : [];
+        const promoted = aid && sessionKey ? getLoadedTools(aid, sessionKey).slice().sort() : [];
 
         const toolsets = listToolsets().map((t) => ({
           id: t.id,

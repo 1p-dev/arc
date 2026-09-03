@@ -8,9 +8,17 @@
 //
 // SURFACE.md § 3 lists these under "rt.contacts.find / get".
 
-import type { EasyPluginApi } from "../../../plugins/types.js";
+import {
+  countContacts,
+  findChannelByAddress,
+  getContact,
+  getPrimaryContact,
+  listAllContacts,
+  listContactRefs,
+  listContacts,
+} from "../../../flowdown/runtime/contacts.js";
 import type { ContactKind } from "../../../flowdown/runtime/types.js";
-import { countContacts, findChannelByAddress, getContact, getPrimaryContact, listAllContacts, listContactRefs, listContacts } from "../../../flowdown/runtime/contacts.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 
 export function registerContactsVerbs(api: EasyPluginApi): void {
@@ -88,9 +96,7 @@ export function registerContactsVerbs(api: EasyPluginApi): void {
     const account = typeof params.account === "string" ? params.account : undefined;
     const listId = typeof params.listId === "string" ? params.listId : undefined;
     const hit = findChannelByAddress({ channel, address, account: account ?? null, listId });
-    return hit
-      ? { contact: hit.contact, channel: hit.channel }
-      : { contact: null, channel: null };
+    return hit ? { contact: hit.contact, channel: hit.channel } : { contact: null, channel: null };
   });
 }
 

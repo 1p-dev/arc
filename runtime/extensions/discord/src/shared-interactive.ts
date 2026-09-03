@@ -2,9 +2,7 @@ import { reduceInteractiveReply } from "easy/plugin-sdk/interactive-runtime";
 import type { InteractiveButtonStyle, InteractiveReply } from "easy/plugin-sdk/interactive-runtime";
 import type { DiscordComponentButtonStyle, DiscordComponentMessageSpec } from "./components.js";
 
-function resolveDiscordInteractiveButtonStyle(
-  style?: InteractiveButtonStyle,
-): DiscordComponentButtonStyle | undefined {
+function resolveDiscordInteractiveButtonStyle(style?: InteractiveButtonStyle): DiscordComponentButtonStyle | undefined {
   return style ?? "secondary";
 }
 
@@ -28,20 +26,14 @@ export function buildDiscordInteractiveComponents(
         if (block.buttons.length === 0) {
           return state;
         }
-        for (
-          let index = 0;
-          index < block.buttons.length;
-          index += DISCORD_INTERACTIVE_BUTTON_ROW_SIZE
-        ) {
+        for (let index = 0; index < block.buttons.length; index += DISCORD_INTERACTIVE_BUTTON_ROW_SIZE) {
           state.push({
             type: "actions",
-            buttons: block.buttons
-              .slice(index, index + DISCORD_INTERACTIVE_BUTTON_ROW_SIZE)
-              .map((button) => ({
-                label: button.label,
-                style: resolveDiscordInteractiveButtonStyle(button.style),
-                callbackData: button.value,
-              })),
+            buttons: block.buttons.slice(index, index + DISCORD_INTERACTIVE_BUTTON_ROW_SIZE).map((button) => ({
+              label: button.label,
+              style: resolveDiscordInteractiveButtonStyle(button.style),
+              callbackData: button.value,
+            })),
           });
         }
         return state;

@@ -40,9 +40,7 @@ function normalizeQuery(value?: string | null): string {
 }
 
 function resolveMatrixDirectoryLimit(limit?: number | null): number {
-  return typeof limit === "number" && Number.isFinite(limit) && limit > 0
-    ? Math.max(1, Math.floor(limit))
-    : 20;
+  return typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? Math.max(1, Math.floor(limit)) : 20;
 }
 
 function createMatrixDirectoryClient(auth: MatrixResolvedAuth): MatrixAuthedHttpClient {
@@ -68,11 +66,7 @@ async function resolveMatrixDirectoryContext(params: MatrixDirectoryLiveParams):
   };
 }
 
-function createGroupDirectoryEntry(params: {
-  id: string;
-  name: string;
-  handle?: string;
-}): ChannelDirectoryEntry {
+function createGroupDirectoryEntry(params: { id: string; name: string; handle?: string }): ChannelDirectoryEntry {
   return {
     kind: "group",
     id: params.id,
@@ -135,10 +129,7 @@ export async function listMatrixDirectoryPeersLive(
     .filter(Boolean) as ChannelDirectoryEntry[];
 }
 
-async function resolveMatrixRoomAlias(
-  client: MatrixAuthedHttpClient,
-  alias: string,
-): Promise<string | null> {
+async function resolveMatrixRoomAlias(client: MatrixAuthedHttpClient, alias: string): Promise<string | null> {
   try {
     const res = await requestMatrixJson<MatrixAliasLookup>(client, {
       method: "GET",
@@ -150,10 +141,7 @@ async function resolveMatrixRoomAlias(
   }
 }
 
-async function fetchMatrixRoomName(
-  client: MatrixAuthedHttpClient,
-  roomId: string,
-): Promise<string | null> {
+async function fetchMatrixRoomName(client: MatrixAuthedHttpClient, roomId: string): Promise<string | null> {
   try {
     const res = await requestMatrixJson<MatrixRoomNameState>(client, {
       method: "GET",

@@ -61,11 +61,7 @@ export class VaultLeaseStore {
     if (!Number.isSafeInteger(input.ttlMs) || input.ttlMs < 1 || input.ttlMs > this.#maxTtlMs) {
       throw new Error(`Vault lease TTL must be between 1 and ${this.#maxTtlMs} milliseconds`);
     }
-    if (
-      !Number.isSafeInteger(input.maxUses) ||
-      input.maxUses < 1 ||
-      input.maxUses > this.#maxUses
-    ) {
+    if (!Number.isSafeInteger(input.maxUses) || input.maxUses < 1 || input.maxUses > this.#maxUses) {
       throw new Error(`Vault lease use count must be between 1 and ${this.#maxUses}`);
     }
     const normalized: VaultLeaseMintInput = {

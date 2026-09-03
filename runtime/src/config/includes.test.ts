@@ -46,10 +46,7 @@ function resolve(obj: unknown, files: Record<string, unknown> = {}, basePath = D
   return resolveConfigIncludes(obj, basePath, createMockResolver(files));
 }
 
-function expectResolveIncludeError(
-  run: () => unknown,
-  expectedPattern?: RegExp,
-): ConfigIncludeError {
+function expectResolveIncludeError(run: () => unknown, expectedPattern?: RegExp): ConfigIncludeError {
   let thrown: unknown;
   try {
     run();
@@ -159,10 +156,7 @@ describe("resolveConfigIncludes", () => {
     for (const testCase of cases) {
       const files = { [configPath(testCase.includeFile)]: testCase.included };
       const obj = { $include: `./${testCase.includeFile}`, extra: true };
-      expectResolveIncludeError(
-        () => resolve(obj, files),
-        /Sibling keys require included content to be an object/,
-      );
+      expectResolveIncludeError(() => resolve(obj, files), /Sibling keys require included content to be an object/);
     }
   });
 
@@ -283,10 +277,7 @@ describe("resolveConfigIncludes", () => {
       };
     }
     failFiles[configPath("fail10.json")] = { done: true };
-    expectResolveIncludeError(
-      () => resolve({ $include: "./fail0.json" }, failFiles),
-      /Maximum include depth/,
-    );
+    expectResolveIncludeError(() => resolve({ $include: "./fail0.json" }, failFiles), /Maximum include depth/);
   });
 
   it("handles relative paths and nested-include override ordering", () => {
@@ -419,9 +410,7 @@ describe("real-world config patterns", () => {
   });
 });
 describe("security: path traversal protection (CWE-22)", () => {
-  function expectRejectedTraversalPaths(
-    cases: ReadonlyArray<{ includePath: string; expectEscapesMessage: boolean }>,
-  ) {
+  function expectRejectedTraversalPaths(cases: ReadonlyArray<{ includePath: string; expectEscapesMessage: boolean }>) {
     for (const testCase of cases) {
       const obj = { $include: testCase.includePath };
       expect(() => resolve(obj, {}), testCase.includePath).toThrow(ConfigIncludeError);
@@ -522,13 +511,9 @@ describe("security: path traversal protection (CWE-22)", () => {
         } catch (err) {
           expect(err, testCase.includePath).toBeInstanceOf(ConfigIncludeError);
           expect(err, testCase.includePath).toHaveProperty("name", "ConfigIncludeError");
-          expect((err as ConfigIncludeError).includePath, testCase.includePath).toBe(
-            testCase.includePath,
-          );
+          expect((err as ConfigIncludeError).includePath, testCase.includePath).toBe(testCase.includePath);
           for (const messagePart of testCase.expectedMessageIncludes) {
-            expect((err as Error).message, `${testCase.includePath}: ${messagePart}`).toContain(
-              messagePart,
-            );
+            expect((err as Error).message, `${testCase.includePath}: ${messagePart}`).toContain(messagePart);
           }
         }
       }
@@ -665,10 +650,7 @@ describe("security: path traversal protection (CWE-22)", () => {
         }
 
         expect(() =>
-          resolveConfigIncludes(
-            { $include: "./extra.json5" },
-            path.join(configDir, "openclaw.json"),
-          ),
+          resolveConfigIncludes({ $include: "./extra.json5" }, path.join(configDir, "openclaw.json")),
         ).toThrow(/security checks|hardlink/i);
       } finally {
         await fs.rm(tempRoot, { recursive: true, force: true });
@@ -684,9 +666,9 @@ describe("security: path traversal protection (CWE-22)", () => {
         const payload = "a".repeat(MAX_INCLUDE_FILE_BYTES + 1);
         await fs.writeFile(includePath, `{"blob":"${payload}"}`, "utf-8");
 
-        expect(() =>
-          resolveConfigIncludes({ $include: "./big.json5" }, path.join(configDir, "openclaw.json")),
-        ).toThrow(/security checks|max/i);
+        expect(() => resolveConfigIncludes({ $include: "./big.json5" }, path.join(configDir, "openclaw.json"))).toThrow(
+          /security checks|max/i,
+        );
       } finally {
         await fs.rm(tempRoot, { recursive: true, force: true });
       }

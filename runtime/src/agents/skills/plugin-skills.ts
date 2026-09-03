@@ -12,10 +12,7 @@ import { isPathInsideWithRealpath } from "../../security/scan-paths.js";
 
 const log = createSubsystemLogger("skills");
 
-export function resolvePluginSkillDirs(params: {
-  workspaceDir: string | undefined;
-  config?: EasyConfig;
-}): string[] {
+export function resolvePluginSkillDirs(params: { workspaceDir: string | undefined; config?: EasyConfig }): string[] {
   const workspaceDir = (params.workspaceDir ?? "").trim();
   if (!workspaceDir) {
     return [];

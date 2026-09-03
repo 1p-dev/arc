@@ -2,18 +2,12 @@ import { Container, Separator, TextDisplay } from "@buape/carbon";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChannelPlugin } from "../../channels/plugins/types.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
-import {
-  createChannelTestPluginBase,
-  createTestRegistry,
-} from "../../test-utils/channel-plugins.js";
+import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { getChannelMessageAdapter } from "./channel-adapters.js";
 
 class TestDiscordUiContainer extends Container {}
 
-const discordCrossContextPlugin: Pick<
-  ChannelPlugin,
-  "id" | "meta" | "capabilities" | "config" | "messaging"
-> = {
+const discordCrossContextPlugin: Pick<ChannelPlugin, "id" | "meta" | "capabilities" | "config" | "messaging"> = {
   ...createChannelTestPluginBase({ id: "discord" }),
   messaging: {
     buildCrossContextComponents: ({ originLabel, message, cfg, accountId }) => {
@@ -34,9 +28,7 @@ const discordCrossContextPlugin: Pick<
 describe("getChannelMessageAdapter", () => {
   beforeEach(() => {
     setActivePluginRegistry(
-      createTestRegistry([
-        { pluginId: "discord", plugin: discordCrossContextPlugin, source: "test" },
-      ]),
+      createTestRegistry([{ pluginId: "discord", plugin: discordCrossContextPlugin, source: "test" }]),
     );
   });
 
@@ -62,11 +54,7 @@ describe("getChannelMessageAdapter", () => {
 
     expect(components).toHaveLength(1);
     expect(container).toBeInstanceOf(TestDiscordUiContainer);
-    expect(container?.components).toEqual([
-      expect.any(TextDisplay),
-      expect.any(Separator),
-      expect.any(TextDisplay),
-    ]);
+    expect(container?.components).toEqual([expect.any(TextDisplay), expect.any(Separator), expect.any(TextDisplay)]);
   });
 
   it("omits the message body block when the cross-context message is blank", () => {

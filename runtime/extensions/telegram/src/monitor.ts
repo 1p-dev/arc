@@ -10,10 +10,7 @@ import { resolveTelegramAccount } from "./accounts.js";
 import { resolveTelegramAllowedUpdates } from "./allowed-updates.js";
 import { TelegramExecApprovalHandler } from "./exec-approvals-handler.js";
 import { resolveTelegramTransport } from "./fetch.js";
-import {
-  isRecoverableTelegramNetworkError,
-  isTelegramPollingNetworkError,
-} from "./network-errors.js";
+import { isRecoverableTelegramNetworkError, isTelegramPollingNetworkError } from "./network-errors.js";
 import { TelegramPollingSession } from "./polling-session.js";
 import type { TelegramPollingStatusSink } from "./polling-status.js";
 import { makeProxyFetch } from "./proxy.js";
@@ -96,9 +93,7 @@ export async function monitorTelegramProvider(opts: MonitorTelegramOpts = {}) {
       pollingSession?.markForceRestarted();
       pollingSession?.abortActiveFetch();
       void activeRunner.stop().catch(() => {});
-      log(
-        `[telegram] Restarting polling after unhandled network error: ${formatErrorMessage(err)}`,
-      );
+      log(`[telegram] Restarting polling after unhandled network error: ${formatErrorMessage(err)}`);
       return true;
     }
 
@@ -116,8 +111,7 @@ export async function monitorTelegramProvider(opts: MonitorTelegramOpts = {}) {
       throw new Error(formatTelegramTokenMissingMessage(account.accountId));
     }
 
-    const proxyFetch =
-      opts.proxyFetch ?? (account.config.proxy ? makeProxyFetch(account.config.proxy) : undefined);
+    const proxyFetch = opts.proxyFetch ?? (account.config.proxy ? makeProxyFetch(account.config.proxy) : undefined);
 
     execApprovalsHandler = new TelegramExecApprovalHandler({
       token,
@@ -155,9 +149,7 @@ export async function monitorTelegramProvider(opts: MonitorTelegramOpts = {}) {
           botToken: token,
         });
       } catch (err) {
-        (opts.runtime?.error ?? console.error)(
-          `telegram: failed to persist update offset: ${String(err)}`,
-        );
+        (opts.runtime?.error ?? console.error)(`telegram: failed to persist update offset: ${String(err)}`);
       }
     };
 

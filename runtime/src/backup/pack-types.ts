@@ -53,10 +53,7 @@ export interface EntityPacker {
   readonly type: EntityType;
   /** Enumerate entities for this type. `"all"` returns everything. May be
    *  async (flows enumerate from disk). */
-  list(
-    selection: "all" | string[],
-    context?: ListContext,
-  ): ListedEntity[] | Promise<ListedEntity[]>;
+  list(selection: "all" | string[], context?: ListContext): ListedEntity[] | Promise<ListedEntity[]>;
   /** Compute direct dependency ids for the given entity (type-prefixed). */
   deps(id: string, context?: ListContext): string[] | Promise<string[]>;
   /**
@@ -67,4 +64,3 @@ export interface EntityPacker {
    */
   pack(id: string, ctx: PackContext): Promise<ManifestEntity>;
 }
-

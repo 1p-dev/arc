@@ -18,15 +18,9 @@ export const LEGACY_VIEWER_READY_DATASET_KEY = "openclawDiffsReady";
 export const VIEWER_ERROR_DATASET_KEY = "easyDiffsError";
 export const LEGACY_VIEWER_ERROR_DATASET_KEY = "openclawDiffsError";
 
-export const ACCEPTED_VIEWER_READY_DATASET_KEYS = [
-  VIEWER_READY_DATASET_KEY,
-  LEGACY_VIEWER_READY_DATASET_KEY,
-] as const;
+export const ACCEPTED_VIEWER_READY_DATASET_KEYS = [VIEWER_READY_DATASET_KEY, LEGACY_VIEWER_READY_DATASET_KEY] as const;
 
-export const ACCEPTED_VIEWER_ERROR_DATASET_KEYS = [
-  VIEWER_ERROR_DATASET_KEY,
-  LEGACY_VIEWER_ERROR_DATASET_KEY,
-] as const;
+export const ACCEPTED_VIEWER_ERROR_DATASET_KEYS = [VIEWER_ERROR_DATASET_KEY, LEGACY_VIEWER_ERROR_DATASET_KEY] as const;
 
 /** Has the viewer reported itself hydrated, under either key? */
 export function isViewerReadyDataset(dataset: Record<string, string | undefined>): boolean {

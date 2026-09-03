@@ -39,11 +39,7 @@ export type ExecApprovalIdLookupResult =
 export class ExecApprovalManager {
   private pending = new Map<string, PendingEntry>();
 
-  create(
-    request: ExecApprovalRequestPayload,
-    timeoutMs: number,
-    id?: string | null,
-  ): ExecApprovalRecord {
+  create(request: ExecApprovalRequestPayload, timeoutMs: number, id?: string | null): ExecApprovalRecord {
     const now = Date.now();
     const resolvedId = id && id.trim().length > 0 ? id.trim() : randomUUID();
     const record: ExecApprovalRecord = {
@@ -94,10 +90,7 @@ export class ExecApprovalManager {
   /**
    * @deprecated Use register() instead for explicit separation of registration and waiting.
    */
-  async waitForDecision(
-    record: ExecApprovalRecord,
-    timeoutMs: number,
-  ): Promise<ExecApprovalDecision | null> {
+  async waitForDecision(record: ExecApprovalRecord, timeoutMs: number): Promise<ExecApprovalDecision | null> {
     return this.register(record, timeoutMs);
   }
 
@@ -196,9 +189,7 @@ export class ExecApprovalManager {
 
     const exact = this.pending.get(normalized);
     if (exact) {
-      return exact.record.resolvedAtMs === undefined
-        ? { kind: "exact", id: normalized }
-        : { kind: "none" };
+      return exact.record.resolvedAtMs === undefined ? { kind: "exact", id: normalized } : { kind: "none" };
     }
 
     const lowerPrefix = normalized.toLowerCase();

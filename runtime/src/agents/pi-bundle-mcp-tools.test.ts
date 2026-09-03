@@ -7,12 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createBundleMcpToolRuntime } from "./pi-bundle-mcp-tools.js";
 
 const require = createRequire(import.meta.url);
-const SDK_SERVER_MCP_PATH = pathToFileURL(
-  require.resolve("@modelcontextprotocol/sdk/server/mcp.js"),
-).href;
-const SDK_SERVER_STDIO_PATH = pathToFileURL(
-  require.resolve("@modelcontextprotocol/sdk/server/stdio.js"),
-).href;
+const SDK_SERVER_MCP_PATH = pathToFileURL(require.resolve("@modelcontextprotocol/sdk/server/mcp.js")).href;
+const SDK_SERVER_STDIO_PATH = pathToFileURL(require.resolve("@modelcontextprotocol/sdk/server/stdio.js")).href;
 
 const tempDirs: string[] = [];
 
@@ -46,10 +42,7 @@ await server.connect(new StdioServerTransport());
   );
 }
 
-async function writeClaudeBundle(params: {
-  pluginRoot: string;
-  serverScriptPath: string;
-}): Promise<void> {
+async function writeClaudeBundle(params: { pluginRoot: string; serverScriptPath: string }): Promise<void> {
   await fs.mkdir(path.join(params.pluginRoot, ".claude-plugin"), { recursive: true });
   await fs.writeFile(
     path.join(params.pluginRoot, ".claude-plugin", "plugin.json"),
@@ -78,9 +71,7 @@ async function writeClaudeBundle(params: {
 }
 
 afterEach(async () => {
-  await Promise.all(
-    tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-  );
+  await Promise.all(tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
 describe("createBundleMcpToolRuntime", () => {
@@ -168,12 +159,7 @@ describe("createBundleMcpToolRuntime", () => {
 
     try {
       expect(runtime.tools.map((tool) => tool.name)).toEqual(["bundle_probe"]);
-      const result = await runtime.tools[0].execute(
-        "call-configured-probe",
-        {},
-        undefined,
-        undefined,
-      );
+      const result = await runtime.tools[0].execute("call-configured-probe", {}, undefined, undefined);
       expect(result.content[0]).toMatchObject({
         type: "text",
         text: "FROM-CONFIG",

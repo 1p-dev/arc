@@ -131,9 +131,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
         project: updateProject(projectId, {
           name: typeof params.name === "string" ? params.name : undefined,
           description:
-            params.description === null || typeof params.description === "string"
-              ? params.description
-              : undefined,
+            params.description === null || typeof params.description === "string" ? params.description : undefined,
           avatar: editableAvatar(params.avatar),
         }),
       });
@@ -185,9 +183,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
     const projectId = text(params.projectId);
     if (!projectId) return fail(respond, new Error("project_id_required"));
     try {
-      const entityType = params.entityType === undefined
-        ? undefined
-        : assertProjectEntityType(params.entityType);
+      const entityType = params.entityType === undefined ? undefined : assertProjectEntityType(params.entityType);
       respond(true, { links: listLinksForProject(projectId, entityType) });
     } catch (error) {
       fail(respond, error, projectId);
@@ -213,10 +209,9 @@ export const projectsHandlers: GatewayRequestHandlers = {
     if (!entityId) return fail(respond, new Error("project_entity_id_required"));
     try {
       respond(true, {
-        projectIds: listProjectsForEntity(
-          assertProjectEntityType(params.entityType),
-          entityId,
-        ).map((project) => project.id),
+        projectIds: listProjectsForEntity(assertProjectEntityType(params.entityType), entityId).map(
+          (project) => project.id,
+        ),
       });
     } catch (error) {
       fail(respond, error);
@@ -256,10 +251,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
       const entityIds = Array.isArray(params.entityIds)
         ? params.entityIds.filter((value): value is string => typeof value === "string")
         : [];
-      const linked = reconcileProjectEntityIds(
-        assertDirectProjectMembershipEntityType(params.entityType),
-        entityIds,
-      );
+      const linked = reconcileProjectEntityIds(assertDirectProjectMembershipEntityType(params.entityType), entityIds);
       respond(true, { ok: true, linked });
     } catch (error) {
       fail(respond, error);

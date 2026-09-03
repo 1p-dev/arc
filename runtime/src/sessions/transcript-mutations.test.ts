@@ -87,12 +87,9 @@ function appendAllEntryTypes(sessionManager: SessionManager): string[] {
   const thinkingChangeId = sessionManager.appendThinkingLevelChange("high");
   const modelSnapshotId = sessionManager.appendCustomEntry("model-snapshot", {});
   const thinkingSnapshotId = sessionManager.appendCustomEntry("thinking-snapshot", {});
-  const customMessageId = sessionManager.appendCustomMessageEntry(
-    "openclaw.mid_turn_message",
-    "internal",
-    false,
-    { displayText: "Visible" },
-  );
+  const customMessageId = sessionManager.appendCustomMessageEntry("openclaw.mid_turn_message", "internal", false, {
+    displayText: "Visible",
+  });
   const customId = sessionManager.appendCustomEntry("openclaw.other", {});
   const sessionInfoId = sessionManager.appendSessionInfo("Mutation test");
   const labelId = sessionManager.appendLabelChange(messageId, "start");
@@ -221,9 +218,7 @@ describe("session transcript mutation certificates", () => {
       }
 
       const appendedBytes = transcript.subarray(certificate.byteStart, certificate.byteEnd);
-      expect(createHash("sha256").update(appendedBytes).digest("hex")).toBe(
-        certificate.appendSha256,
-      );
+      expect(createHash("sha256").update(appendedBytes).digest("hex")).toBe(certificate.appendSha256);
       const parsed = JSON.parse(appendedBytes.toString("utf8")) as {
         id?: string;
         type?: string;
@@ -411,9 +406,7 @@ describe("session transcript mutation certificates", () => {
       expect(getSessionTranscriptMutationGeneration(hotPath)).toBe(1);
     }
 
-    const evictions = mutations.filter(
-      (mutation) => mutation.kind === "invalidate" && mutation.reason === "evicted",
-    );
+    const evictions = mutations.filter((mutation) => mutation.kind === "invalidate" && mutation.reason === "evicted");
     expect(evictions.some((mutation) => mutation.path === path.resolve(hotPath))).toBe(false);
     const evictedColdPaths = new Set(
       evictions
@@ -422,12 +415,8 @@ describe("session transcript mutation certificates", () => {
     );
     expect(evictedColdPaths.size).toBeGreaterThan(0);
     expect(evictedColdPaths.has(path.resolve(firstColdPath))).toBe(true);
-    expect(coldCount - evictedColdPaths.size).toBeLessThanOrEqual(
-      MAX_SESSION_TRANSCRIPT_MUTATION_PATHS - 1,
-    );
-    expect(getSessionTranscriptMutationCursor(firstColdPath).lineage).not.toBe(
-      firstColdCursor?.lineage,
-    );
+    expect(coldCount - evictedColdPaths.size).toBeLessThanOrEqual(MAX_SESSION_TRANSCRIPT_MUTATION_PATHS - 1);
+    expect(getSessionTranscriptMutationCursor(firstColdPath).lineage).not.toBe(firstColdCursor?.lineage);
     expect(getSessionTranscriptMutationGeneration(hotPath)).toBe(1);
   });
 });

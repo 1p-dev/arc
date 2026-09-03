@@ -24,7 +24,6 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
-
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
@@ -115,18 +114,14 @@ describe("conversation TODOs across the plugin loader's second graph", () => {
     ]);
     const read = todoService.view(sessionKey);
     expect(read.revision).toBe(written.revision);
-    expect(read.items).toEqual([
-      { id: written.items[0]!.id, text: "Written by the tool", status: "in_progress" },
-    ]);
+    expect(read.items).toEqual([{ id: written.items[0]!.id, text: "Written by the tool", status: "in_progress" }]);
   });
 
   it("reads back, in the plugin graph, the list core wrote", async () => {
     const sessionKey = "agent:main:web:two-graphs-b";
     await seedSession(sessionKey, "sid-two-graphs-b");
 
-    const written = await todoService.edit(sessionKey, [
-      { text: "Written by the gateway", status: "completed" },
-    ]);
+    const written = await todoService.edit(sessionKey, [{ text: "Written by the gateway", status: "completed" }]);
     const read = pluginGraph.todoService.view(sessionKey);
     expect(read.revision).toBe(written.revision);
     expect(read.items[0]?.text).toBe("Written by the gateway");

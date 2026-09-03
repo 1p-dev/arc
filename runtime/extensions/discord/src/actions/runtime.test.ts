@@ -3,14 +3,8 @@ import type { EasyConfig } from "../../../../src/config/config.js";
 import type { DiscordActionConfig } from "../../../../src/config/types.discord.js";
 import { discordGuildActionRuntime, handleDiscordGuildAction } from "./runtime.guild.js";
 import { handleDiscordAction } from "./runtime.js";
-import {
-  discordMessagingActionRuntime,
-  handleDiscordMessagingAction,
-} from "./runtime.messaging.js";
-import {
-  discordModerationActionRuntime,
-  handleDiscordModerationAction,
-} from "./runtime.moderation.js";
+import { discordMessagingActionRuntime, handleDiscordMessagingAction } from "./runtime.messaging.js";
+import { discordModerationActionRuntime, handleDiscordModerationAction } from "./runtime.moderation.js";
 
 const originalDiscordMessagingActionRuntime = { ...discordMessagingActionRuntime };
 const originalDiscordGuildActionRuntime = { ...discordGuildActionRuntime };
@@ -88,17 +82,9 @@ const moderationEnabled = (key: keyof DiscordActionConfig) => key === "moderatio
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(
-    discordMessagingActionRuntime,
-    originalDiscordMessagingActionRuntime,
-    discordSendMocks,
-  );
+  Object.assign(discordMessagingActionRuntime, originalDiscordMessagingActionRuntime, discordSendMocks);
   Object.assign(discordGuildActionRuntime, originalDiscordGuildActionRuntime, discordSendMocks);
-  Object.assign(
-    discordModerationActionRuntime,
-    originalDiscordModerationActionRuntime,
-    discordSendMocks,
-  );
+  Object.assign(discordModerationActionRuntime, originalDiscordModerationActionRuntime, discordSendMocks);
 });
 
 describe("handleDiscordMessagingAction", () => {
@@ -213,15 +199,9 @@ describe("handleDiscordMessagingAction", () => {
   });
 
   it("adds normalized timestamps to readMessages payloads", async () => {
-    readMessagesDiscord.mockResolvedValueOnce([
-      { id: "1", timestamp: "2026-01-15T10:00:00.000Z" },
-    ] as never);
+    readMessagesDiscord.mockResolvedValueOnce([{ id: "1", timestamp: "2026-01-15T10:00:00.000Z" }] as never);
 
-    const result = await handleDiscordMessagingAction(
-      "readMessages",
-      { channelId: "C1" },
-      enableAllActions,
-    );
+    const result = await handleDiscordMessagingAction("readMessages", { channelId: "C1" }, enableAllActions);
     const payload = result.details as {
       messages: Array<{ timestampMs?: number; timestampUtc?: string }>;
     };
@@ -239,13 +219,7 @@ describe("handleDiscordMessagingAction", () => {
         },
       },
     } as EasyConfig;
-    await handleDiscordMessagingAction(
-      "readMessages",
-      { channelId: "C1" },
-      enableAllActions,
-      {},
-      cfg,
-    );
+    await handleDiscordMessagingAction("readMessages", { channelId: "C1" }, enableAllActions, {}, cfg);
     expect(readMessagesDiscord).toHaveBeenCalledWith("C1", expect.any(Object), { cfg });
   });
 
@@ -288,11 +262,7 @@ describe("handleDiscordMessagingAction", () => {
   it("adds normalized timestamps to listPins payloads", async () => {
     listPinsDiscord.mockResolvedValueOnce([{ id: "1", timestamp: "2026-01-15T12:00:00.000Z" }]);
 
-    const result = await handleDiscordMessagingAction(
-      "listPins",
-      { channelId: "C1" },
-      enableAllActions,
-    );
+    const result = await handleDiscordMessagingAction("listPins", { channelId: "C1" }, enableAllActions);
     const payload = result.details as {
       pins: Array<{ timestampMs?: number; timestampUtc?: string }>;
     };
@@ -319,9 +289,7 @@ describe("handleDiscordMessagingAction", () => {
 
     const expectedMs = Date.parse("2026-01-15T13:00:00.000Z");
     expect(payload.results?.messages?.[0]?.[0]?.timestampMs).toBe(expectedMs);
-    expect(payload.results?.messages?.[0]?.[0]?.timestampUtc).toBe(
-      new Date(expectedMs).toISOString(),
-    );
+    expect(payload.results?.messages?.[0]?.[0]?.timestampUtc).toBe(new Date(expectedMs).toISOString());
   });
 
   it("sends voice messages from a local file path", async () => {
@@ -495,11 +463,7 @@ describe("handleDiscordGuildAction - channel management", () => {
   });
 
   it("forwards accountId for channelList", async () => {
-    await handleDiscordGuildAction(
-      "channelList",
-      { guildId: "G1", accountId: "ops" },
-      channelInfoEnabled,
-    );
+    await handleDiscordGuildAction("channelList", { guildId: "G1", accountId: "ops" }, channelInfoEnabled);
     expect(listGuildChannelsDiscord).toHaveBeenCalledWith("G1", { accountId: "ops" });
   });
 
@@ -624,11 +588,7 @@ describe("handleDiscordGuildAction - channel management", () => {
   });
 
   it("creates a category with type=4", async () => {
-    await handleDiscordGuildAction(
-      "categoryCreate",
-      { guildId: "G1", name: "My Category" },
-      channelsEnabled,
-    );
+    await handleDiscordGuildAction("categoryCreate", { guildId: "G1", name: "My Category" }, channelsEnabled);
     expect(createChannelDiscord).toHaveBeenCalledWith({
       guildId: "G1",
       name: "My Category",
@@ -638,11 +598,7 @@ describe("handleDiscordGuildAction - channel management", () => {
   });
 
   it("edits a category", async () => {
-    await handleDiscordGuildAction(
-      "categoryEdit",
-      { categoryId: "CAT1", name: "Renamed Category" },
-      channelsEnabled,
-    );
+    await handleDiscordGuildAction("categoryEdit", { categoryId: "CAT1", name: "Renamed Category" }, channelsEnabled);
     expect(editChannelDiscord).toHaveBeenCalledWith({
       channelId: "CAT1",
       name: "Renamed Category",
@@ -695,11 +651,7 @@ describe("handleDiscordGuildAction - channel management", () => {
   });
 
   it("removes channel permissions", async () => {
-    await handleDiscordGuildAction(
-      "channelPermissionRemove",
-      { channelId: "C1", targetId: "R1" },
-      channelsEnabled,
-    );
+    await handleDiscordGuildAction("channelPermissionRemove", { channelId: "C1", targetId: "R1" }, channelsEnabled);
     expect(removeChannelPermissionDiscord).toHaveBeenCalledWith("C1", "R1");
   });
 });
@@ -743,10 +695,9 @@ describe("handleDiscordAction per-account gating", () => {
       { action: "timeout", guildId: "G1", userId: "U1", durationMinutes: 5, accountId: "ops" },
       cfg,
     );
-    expect(timeoutMemberDiscord).toHaveBeenCalledWith(
-      expect.objectContaining({ guildId: "G1", userId: "U1" }),
-      { accountId: "ops" },
-    );
+    expect(timeoutMemberDiscord).toHaveBeenCalledWith(expect.objectContaining({ guildId: "G1", userId: "U1" }), {
+      accountId: "ops",
+    });
   });
 
   it("blocks moderation when account omits it", async () => {
@@ -781,10 +732,7 @@ describe("handleDiscordAction per-account gating", () => {
       },
     } as EasyConfig;
 
-    await handleDiscordAction(
-      { action: "kick", guildId: "G1", userId: "U1", accountId: "ops" },
-      cfg,
-    );
+    await handleDiscordAction({ action: "kick", guildId: "G1", userId: "U1", accountId: "ops" }, cfg);
     expect(kickMemberDiscord).toHaveBeenCalled();
   });
 
@@ -801,10 +749,7 @@ describe("handleDiscordAction per-account gating", () => {
     } as EasyConfig;
 
     await expect(
-      handleDiscordAction(
-        { action: "channelCreate", guildId: "G1", name: "alerts", accountId: "ops" },
-        cfg,
-      ),
+      handleDiscordAction({ action: "channelCreate", guildId: "G1", name: "alerts", accountId: "ops" }, cfg),
     ).rejects.toThrow(/channel management is disabled/i);
   });
 
@@ -823,14 +768,10 @@ describe("handleDiscordAction per-account gating", () => {
       },
     } as EasyConfig;
 
-    await handleDiscordAction(
-      { action: "channelCreate", guildId: "G1", name: "alerts", accountId: "ops" },
-      cfg,
-    );
+    await handleDiscordAction({ action: "channelCreate", guildId: "G1", name: "alerts", accountId: "ops" }, cfg);
 
-    expect(createChannelDiscord).toHaveBeenCalledWith(
-      expect.objectContaining({ guildId: "G1", name: "alerts" }),
-      { accountId: "ops" },
-    );
+    expect(createChannelDiscord).toHaveBeenCalledWith(expect.objectContaining({ guildId: "G1", name: "alerts" }), {
+      accountId: "ops",
+    });
   });
 });

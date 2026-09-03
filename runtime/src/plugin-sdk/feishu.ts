@@ -79,10 +79,7 @@ export {
   createDefaultChannelRuntimeState,
 } from "./status-helpers.js";
 export { withTempDownloadPath } from "./temp-path.js";
-export {
-  buildFeishuConversationId,
-  parseFeishuConversationId,
-} from "../../extensions/feishu/api.js";
+export { buildFeishuConversationId, parseFeishuConversationId } from "../../extensions/feishu/api.js";
 export {
   createWebhookAnomalyTracker,
   createFixedWindowRateLimiter,

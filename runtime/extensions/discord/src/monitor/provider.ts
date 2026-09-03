@@ -152,9 +152,7 @@ function resolveThreadBindingsEnabledForTesting(params: {
   sessionEnabledRaw: unknown;
 }): boolean {
   return (
-    normalizeBooleanForTesting(params.channelEnabledRaw) ??
-    normalizeBooleanForTesting(params.sessionEnabledRaw) ??
-    true
+    normalizeBooleanForTesting(params.channelEnabledRaw) ?? normalizeBooleanForTesting(params.sessionEnabledRaw) ?? true
   );
 }
 
@@ -168,9 +166,7 @@ function appendPluginCommandSpecs(params: {
   runtime: RuntimeEnv;
 }): NativeCommandSpec[] {
   const merged = [...params.commandSpecs];
-  const existingNames = new Set(
-    merged.map((spec) => spec.name.trim().toLowerCase()).filter(Boolean),
-  );
+  const existingNames = new Set(merged.map((spec) => spec.name.trim().toLowerCase()).filter(Boolean));
   for (const pluginCommand of getPluginCommandSpecs("discord")) {
     const normalizedName = pluginCommand.name.trim().toLowerCase();
     if (!normalizedName) {
@@ -178,9 +174,7 @@ function appendPluginCommandSpecs(params: {
     }
     if (existingNames.has(normalizedName)) {
       params.runtime.error?.(
-        danger(
-          `discord: plugin command "/${normalizedName}" duplicates an existing native command. Skipping.`,
-        ),
+        danger(`discord: plugin command "/${normalizedName}" duplicates an existing native command. Skipping.`),
       );
       continue;
     }
@@ -198,10 +192,7 @@ const DISCORD_ACP_STATUS_PROBE_TIMEOUT_MS = 8_000;
 const DISCORD_ACP_STALE_RUNNING_ACTIVITY_MS = 2 * 60 * 1000;
 
 function isLegacyMissingSessionError(message: string): boolean {
-  return (
-    message.includes("Session is not ACP-enabled") ||
-    message.includes("ACP session metadata missing")
-  );
+  return message.includes("Session is not ACP-enabled") || message.includes("ACP session metadata missing");
 }
 
 function classifyAcpStatusProbeError(params: {
@@ -246,10 +237,7 @@ async function probeDiscordAcpBindingHealth(params: {
 
   let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
   const timeoutPromise = new Promise<{ kind: "timeout" }>((resolve) => {
-    timeoutTimer = setTimeout(
-      () => resolve({ kind: "timeout" }),
-      DISCORD_ACP_STATUS_PROBE_TIMEOUT_MS,
-    );
+    timeoutTimer = setTimeout(() => resolve({ kind: "timeout" }), DISCORD_ACP_STATUS_PROBE_TIMEOUT_MS);
     timeoutTimer.unref?.();
   });
   const result = await Promise.race([statusPromise, timeoutPromise]);
@@ -263,8 +251,7 @@ async function probeDiscordAcpBindingHealth(params: {
     params.storedState === "running" && Number.isFinite(params.lastActivityAt)
       ? Date.now() - Math.max(0, Math.floor(params.lastActivityAt ?? 0))
       : 0;
-  const isStaleRunning =
-    params.storedState === "running" && runningForMs >= DISCORD_ACP_STALE_RUNNING_ACTIVITY_MS;
+  const isStaleRunning = params.storedState === "running" && runningForMs >= DISCORD_ACP_STALE_RUNNING_ACTIVITY_MS;
 
   if (result.kind === "timeout") {
     return isStaleRunning
@@ -313,10 +300,7 @@ async function deployDiscordCommands(params: {
   const previousQueueRequests = restClient.options?.queueRequests;
   restClient.put = async (path: string, data?: unknown, query?: unknown) => {
     const startedAt = Date.now();
-    const body =
-      data && typeof data === "object" && "body" in data
-        ? (data as { body?: unknown }).body
-        : undefined;
+    const body = data && typeof data === "object" && "body" in data ? (data as { body?: unknown }).body : undefined;
     const commandCount = Array.isArray(body) ? body.length : undefined;
     const bodyBytes =
       body === undefined
@@ -385,9 +369,7 @@ async function deployDiscordCommands(params: {
     }
   } catch (err) {
     const details = formatDiscordDeployErrorDetails(err);
-    params.runtime.error?.(
-      danger(`discord: failed to deploy native commands: ${formatErrorMessage(err)}${details}`),
-    );
+    params.runtime.error?.(danger(`discord: failed to deploy native commands: ${formatErrorMessage(err)}${details}`));
   } finally {
     if (restClient.options) {
       restClient.options.queueRequests = previousQueueRequests;
@@ -400,8 +382,7 @@ function formatDiscordStartupGatewayState(gateway?: GatewayPlugin): string {
   if (!gateway) {
     return "gateway=missing";
   }
-  const reconnectAttempts = (gateway as unknown as { reconnectAttempts?: unknown })
-    .reconnectAttempts;
+  const reconnectAttempts = (gateway as unknown as { reconnectAttempts?: unknown }).reconnectAttempts;
   return `gatewayConnected=${gateway.isConnected ? "true" : "false"} reconnectAttempts=${typeof reconnectAttempts === "number" ? reconnectAttempts : "na"}`;
 }
 
@@ -443,8 +424,7 @@ function formatDiscordDeployErrorDetails(err: unknown): string {
     try {
       bodyText = JSON.stringify(rawBody);
     } catch {
-      bodyText =
-        typeof rawBody === "string" ? rawBody : inspect(rawBody, { depth: 3, breakLength: 120 });
+      bodyText = typeof rawBody === "string" ? rawBody : inspect(rawBody, { depth: 3, breakLength: 120 });
     }
     if (bodyText) {
       const maxLen = 800;
@@ -472,8 +452,7 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
     cfg,
     accountId: opts.accountId,
   });
-  const token =
-    normalizeDiscordToken(opts.token ?? undefined, "channels.discord.token") ?? account.token;
+  const token = normalizeDiscordToken(opts.token ?? undefined, "channels.discord.token") ?? account.token;
   if (!token) {
     throw new Error(
       `Discord bot token missing for account "${account.accountId}" (set discord.accounts.${account.accountId}.token or DISCORD_BOT_TOKEN for default).`,
@@ -484,8 +463,7 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
 
   const rawDiscordCfg = account.config;
   const discordRootThreadBindings = cfg.channels?.discord?.threadBindings;
-  const discordAccountThreadBindings =
-    cfg.channels?.discord?.accounts?.[account.accountId]?.threadBindings;
+  const discordAccountThreadBindings = cfg.channels?.discord?.accounts?.[account.accountId]?.threadBindings;
   const discordRestFetch = resolveDiscordRestFetch(rawDiscordCfg.proxy, runtime);
   const dmConfig = rawDiscordCfg.dm;
   let guildEntries = rawDiscordCfg.guilds;
@@ -496,8 +474,7 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
     groupPolicy: rawDiscordCfg.groupPolicy,
     defaultGroupPolicy,
   });
-  const discordCfg =
-    rawDiscordCfg.groupPolicy === groupPolicy ? rawDiscordCfg : { ...rawDiscordCfg, groupPolicy };
+  const discordCfg = rawDiscordCfg.groupPolicy === groupPolicy ? rawDiscordCfg : { ...rawDiscordCfg, groupPolicy };
   warnMissingProviderGroupPolicyFallbackOnce({
     providerMissingFallbackApplied,
     providerKey: "discord",
@@ -518,15 +495,12 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
   const dmEnabled = dmConfig?.enabled ?? true;
   const dmPolicy = discordCfg.dmPolicy ?? dmConfig?.policy ?? "pairing";
   const discordProviderSessionRuntime = await loadDiscordProviderSessionRuntime();
-  const threadBindingIdleTimeoutMs =
-    discordProviderSessionRuntime.resolveThreadBindingIdleTimeoutMs({
-      channelIdleHoursRaw:
-        discordAccountThreadBindings?.idleHours ?? discordRootThreadBindings?.idleHours,
-      sessionIdleHoursRaw: cfg.session?.threadBindings?.idleHours,
-    });
+  const threadBindingIdleTimeoutMs = discordProviderSessionRuntime.resolveThreadBindingIdleTimeoutMs({
+    channelIdleHoursRaw: discordAccountThreadBindings?.idleHours ?? discordRootThreadBindings?.idleHours,
+    sessionIdleHoursRaw: cfg.session?.threadBindings?.idleHours,
+  });
   const threadBindingMaxAgeMs = discordProviderSessionRuntime.resolveThreadBindingMaxAgeMs({
-    channelMaxAgeHoursRaw:
-      discordAccountThreadBindings?.maxAgeHours ?? discordRootThreadBindings?.maxAgeHours,
+    channelMaxAgeHoursRaw: discordAccountThreadBindings?.maxAgeHours ?? discordRootThreadBindings?.maxAgeHours,
     sessionMaxAgeHoursRaw: cfg.session?.threadBindings?.maxAgeHours,
   });
   const threadBindingsEnabled = discordProviderSessionRuntime.resolveThreadBindingsEnabled({
@@ -605,11 +579,8 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
   });
 
   const maxDiscordCommands = 100;
-  let skillCommands =
-    nativeEnabled && nativeSkillsEnabled ? listSkillCommandsForAgents({ cfg }) : [];
-  let commandSpecs = nativeEnabled
-    ? listNativeCommandSpecsForConfig(cfg, { skillCommands, provider: "discord" })
-    : [];
+  let skillCommands = nativeEnabled && nativeSkillsEnabled ? listSkillCommandsForAgents({ cfg }) : [];
+  let commandSpecs = nativeEnabled ? listNativeCommandSpecsForConfig(cfg, { skillCommands, provider: "discord" }) : [];
   if (nativeEnabled) {
     commandSpecs = appendPluginCommandSpecs({ commandSpecs, runtime });
   }
@@ -619,17 +590,11 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
     commandSpecs = listNativeCommandSpecsForConfig(cfg, { skillCommands: [], provider: "discord" });
     commandSpecs = appendPluginCommandSpecs({ commandSpecs, runtime });
     runtime.log?.(
-      warn(
-        `discord: ${initialCommandCount} commands exceeds limit; removing per-skill commands and keeping /skill.`,
-      ),
+      warn(`discord: ${initialCommandCount} commands exceeds limit; removing per-skill commands and keeping /skill.`),
     );
   }
   if (nativeEnabled && commandSpecs.length > maxDiscordCommands) {
-    runtime.log?.(
-      warn(
-        `discord: ${commandSpecs.length} commands exceeds limit; some commands may fail to deploy.`,
-      ),
-    );
+    runtime.log?.(warn(`discord: ${commandSpecs.length} commands exceeds limit; some commands may fail to deploy.`));
   }
   const voiceManagerRef: { current: DiscordVoiceManager | null } = { current: null };
   const threadBindings = threadBindingsEnabled
@@ -790,9 +755,7 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
       }
     }
 
-    const clientPlugins: Plugin[] = [
-      createDiscordGatewayPlugin({ discordConfig: discordCfg, runtime }),
-    ];
+    const clientPlugins: Plugin[] = [createDiscordGatewayPlugin({ discordConfig: discordCfg, runtime })];
     if (voiceEnabled) {
       clientPlugins.push(new VoicePlugin());
     }
@@ -870,10 +833,7 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
     });
 
     const logger = createSubsystemLogger("discord/monitor");
-    const guildHistories = new Map<
-      string,
-      import("easy/plugin-sdk/reply-history").HistoryEntry[]
-    >();
+    const guildHistories = new Map<string, import("easy/plugin-sdk/reply-history").HistoryEntry[]>();
     let botUserId: string | undefined;
     let botUserName: string | undefined;
     let voiceManager: DiscordVoiceManager | null = null;
@@ -1001,26 +961,16 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
       onEvent: trackInboundEvent,
     };
     registerDiscordListener(client.listeners, new DiscordReactionListener(reactionListenerOptions));
-    registerDiscordListener(
-      client.listeners,
-      new DiscordReactionRemoveListener(reactionListenerOptions),
-    );
+    registerDiscordListener(client.listeners, new DiscordReactionRemoveListener(reactionListenerOptions));
 
-    registerDiscordListener(
-      client.listeners,
-      new DiscordThreadUpdateListener(cfg, account.accountId, logger),
-    );
+    registerDiscordListener(client.listeners, new DiscordThreadUpdateListener(cfg, account.accountId, logger));
 
     if (discordCfg.intents?.presence) {
-      registerDiscordListener(
-        client.listeners,
-        new DiscordPresenceListener({ logger, accountId: account.accountId }),
-      );
+      registerDiscordListener(client.listeners, new DiscordPresenceListener({ logger, accountId: account.accountId }));
       runtime.log?.("discord: GuildPresences intent enabled — presence listener registered");
     }
 
-    const botIdentity =
-      botUserId && botUserName ? `${botUserId} (${botUserName})` : (botUserId ?? botUserName ?? "");
+    const botIdentity = botUserId && botUserName ? `${botUserId} (${botUserName})` : (botUserId ?? botUserName ?? "");
     runtime.log?.(
       formatDiscordStartupStatusMessage({
         gatewayReady: lifecycleGateway?.isConnected === true,
@@ -1062,11 +1012,7 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
   }
 }
 
-async function clearDiscordNativeCommands(params: {
-  client: Client;
-  applicationId: string;
-  runtime: RuntimeEnv;
-}) {
+async function clearDiscordNativeCommands(params: { client: Client; applicationId: string; runtime: RuntimeEnv }) {
   try {
     await params.client.rest.put(Routes.applicationCommands(params.applicationId), {
       body: [],

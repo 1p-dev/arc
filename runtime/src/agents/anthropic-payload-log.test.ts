@@ -37,10 +37,11 @@ describe("createAnthropicPayloadLogger", () => {
     await wrapped?.({ api: "anthropic-messages" } as never, { messages: [] } as never, {});
 
     const event = JSON.parse(lines[0]?.trim() ?? "{}") as Record<string, unknown>;
-    const message = ((event.payload as { messages?: unknown[] } | undefined)?.messages ??
-      []) as Array<Record<string, unknown>>;
-    const source = (((message[0]?.content as Array<Record<string, unknown>> | undefined) ?? [])[0]
-      ?.source ?? {}) as Record<string, unknown>;
+    const message = ((event.payload as { messages?: unknown[] } | undefined)?.messages ?? []) as Array<
+      Record<string, unknown>
+    >;
+    const source = (((message[0]?.content as Array<Record<string, unknown>> | undefined) ?? [])[0]?.source ??
+      {}) as Record<string, unknown>;
     expect(source.data).toBe("<redacted>");
     expect(source.bytes).toBe(4);
     expect(source.sha256).toBe(crypto.createHash("sha256").update("QUJDRA==").digest("hex"));

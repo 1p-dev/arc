@@ -1,10 +1,7 @@
 import { spawn } from "node:child_process";
 import type { Writable } from "node:stream";
-import {
-  setFlowRuntimeCredentialExecutor,
-  type FlowRuntimeCredentialExecutorInput,
-} from "./flowRuntimeGateway.js";
 import { deleteGateIfIdle, GateQueueFullError, GateSkippedError, getGate } from "../../infra/request-gate.js";
+import { setFlowRuntimeCredentialExecutor, type FlowRuntimeCredentialExecutorInput } from "./flowRuntimeGateway.js";
 
 const RUNTIME_UID_MIN = 22_000;
 const RUNTIME_UID_MAX = 29_999;
@@ -83,21 +80,15 @@ function requiredConcurrency(value: number): number {
 function safeHelperFailure(value: Buffer): SafeFlowCredentialError {
   const message = value.toString("utf8").trim();
   if (message === "vault use session limit has been reached") {
-    return new SafeFlowCredentialError(
-      "Flowdown credential request exceeded its approved Vault request or rate limit",
-    );
+    return new SafeFlowCredentialError("Flowdown credential request exceeded its approved Vault request or rate limit");
   }
   if (message === "vault use session is invalid or revoked") {
-    return new SafeFlowCredentialError(
-      "Flowdown credential session is invalid, expired or revoked",
-    );
+    return new SafeFlowCredentialError("Flowdown credential session is invalid, expired or revoked");
   }
   if (SAFE_BROKER_MESSAGES.has(message)) {
     return new SafeFlowCredentialError(`Flowdown credential request was denied: ${message}`);
   }
-  return new SafeFlowCredentialError(
-    "Flowdown credential request failed in the isolated vault helper",
-  );
+  return new SafeFlowCredentialError("Flowdown credential request failed in the isolated vault helper");
 }
 
 function requiredRuntimeUid(runtimeIdentity: string): number {
@@ -110,10 +101,7 @@ function requiredRuntimeUid(runtimeIdentity: string): number {
 }
 
 function requiredRequest(value: Record<string, unknown>): PreparedRequest {
-  const method =
-    typeof value.method === "string" && value.method.trim()
-      ? value.method.trim().toUpperCase()
-      : "GET";
+  const method = typeof value.method === "string" && value.method.trim() ? value.method.trim().toUpperCase() : "GET";
   if (!/^[A-Z]{1,16}$/u.test(method)) {
     throw new Error("Flowdown credential HTTP method is invalid");
   }
@@ -181,10 +169,7 @@ function requiredHeaders(value: unknown): Array<{ name: string; value: string }>
   return headers;
 }
 
-function serialiseBody(
-  value: unknown,
-  headers: Array<{ name: string; value: string }>,
-): Buffer | undefined {
+function serialiseBody(value: unknown, headers: Array<{ name: string; value: string }>): Buffer | undefined {
   if (value === undefined) return undefined;
   let body: Buffer;
   if (typeof value === "string") {
@@ -211,12 +196,7 @@ function serialiseBody(
   return body;
 }
 
-function appendBounded(
-  chunks: Buffer[],
-  chunk: Buffer,
-  currentBytes: number,
-  maxBytes: number,
-): number {
+function appendBounded(chunks: Buffer[], chunk: Buffer, currentBytes: number, maxBytes: number): number {
   const nextBytes = currentBytes + chunk.byteLength;
   if (nextBytes > maxBytes) throw new Error("isolated helper output exceeded its limit");
   chunks.push(Buffer.from(chunk));
@@ -370,20 +350,15 @@ async function executeFlowRuntimeCredentialRequestNow(
     }
   });
 
-  const completion = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-    (resolve, reject) => {
-      child.once("error", reject);
-      child.once("close", (code, signal) => resolve({ code, signal }));
-    },
-  );
+  const completion = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
   const timer = setTimeout(() => child.kill("SIGKILL"), request.timeoutMs + HELPER_GRACE_MS);
   timer.unref?.();
 
   try {
-    await Promise.all([
-      writePipe(child.stdin, request.body),
-      writePipe(capabilityPipe, capability),
-    ]);
+    await Promise.all([writePipe(child.stdin, request.body), writePipe(capabilityPipe, capability)]);
     const result = await completion;
     if (outputError) throw outputError;
     if (result.code !== 0 || result.signal) {

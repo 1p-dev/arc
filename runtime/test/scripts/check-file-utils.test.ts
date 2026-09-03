@@ -2,12 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  collectFilesSync,
-  isCodeFile,
-  relativeToCwd,
-  toPosixPath,
-} from "../../scripts/check-file-utils.js";
+import { collectFilesSync, isCodeFile, relativeToCwd, toPosixPath } from "../../scripts/check-file-utils.js";
 
 const tempDirs: string[] = [];
 

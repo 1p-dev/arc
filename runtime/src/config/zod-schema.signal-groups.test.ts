@@ -57,9 +57,7 @@ describe("signal groups schema", () => {
 
     expect(res.ok).toBe(false);
     if (!res.ok) {
-      expect(res.issues.some((issue) => issue.path.startsWith("channels.signal.groups"))).toBe(
-        true,
-      );
+      expect(res.issues.some((issue) => issue.path.startsWith("channels.signal.groups"))).toBe(true);
     }
   });
 });

@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { SessionEntry as PiSessionEntry, SessionHeader } from "@earendil-works/pi-coding-agent/core/session-manager";
+import type {
+  SessionEntry as PiSessionEntry,
+  SessionHeader,
+} from "@earendil-works/pi-coding-agent/core/session-manager";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import {
   resolveDefaultSessionStorePath,
@@ -171,9 +174,7 @@ export async function buildExportSessionReply(params: HandleCommandsParams): Pro
   const defaultFileName = `openclaw-session-${entry.sessionId.slice(0, 8)}-${timestamp}.html`;
   const outputPath = args.outputPath
     ? path.resolve(
-        args.outputPath.startsWith("~")
-          ? args.outputPath.replace("~", process.env.HOME ?? "")
-          : args.outputPath,
+        args.outputPath.startsWith("~") ? args.outputPath.replace("~", process.env.HOME ?? "") : args.outputPath,
       )
     : path.join(params.workspaceDir, defaultFileName);
 

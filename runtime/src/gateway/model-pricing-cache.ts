@@ -45,12 +45,7 @@ const PROVIDER_ALIAS_TO_OPENROUTER: Record<string, string> = {
   xai: "x-ai",
   zai: "z-ai",
 };
-const WRAPPER_PROVIDERS = new Set([
-  "cloudflare-ai-gateway",
-  "kilocode",
-  "openrouter",
-  "vercel-ai-gateway",
-]);
+const WRAPPER_PROVIDERS = new Set(["cloudflare-ai-gateway", "kilocode", "openrouter", "vercel-ai-gateway"]);
 
 const log = createSubsystemLogger("gateway").child("model-pricing");
 
@@ -310,9 +305,7 @@ export function collectConfiguredModelPricingRefs(config: EasyConfig): ModelRef[
   return Array.from(refs.values());
 }
 
-async function fetchOpenRouterPricingCatalog(
-  fetchImpl: typeof fetch,
-): Promise<Map<string, OpenRouterPricingEntry>> {
+async function fetchOpenRouterPricingCatalog(fetchImpl: typeof fetch): Promise<Map<string, OpenRouterPricingEntry>> {
   const response = await fetchImpl(OPENROUTER_MODELS_URL, {
     headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -421,10 +414,7 @@ export async function refreshGatewayModelPricingCache(params: {
   }
 }
 
-export function startGatewayModelPricingRefresh(params: {
-  config: EasyConfig;
-  fetchImpl?: typeof fetch;
-}): () => void {
+export function startGatewayModelPricingRefresh(params: { config: EasyConfig; fetchImpl?: typeof fetch }): () => void {
   void refreshGatewayModelPricingCache(params).catch((error: unknown) => {
     log.warn(`pricing bootstrap failed: ${String(error)}`);
   });

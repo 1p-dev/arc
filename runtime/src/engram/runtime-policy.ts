@@ -99,17 +99,10 @@ export function resolveSystemEntryToolDisable(params: {
   inputDataKind: unknown;
   admission: object | undefined;
 }): true | undefined {
-  if (
-    !params.inputType ||
-    params.inputType === "gateway-restart" ||
-    isAdmittedEngramNativeToolTurn(params)
-  ) {
+  if (!params.inputType || params.inputType === "gateway-restart" || isAdmittedEngramNativeToolTurn(params)) {
     return undefined;
   }
-  if (
-    !isEngramAgentId(params.agentId) &&
-    ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.has(params.inputType)
-  ) {
+  if (!isEngramAgentId(params.agentId) && ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.has(params.inputType)) {
     return undefined;
   }
   return true;
@@ -130,10 +123,7 @@ export function resolveGenericPluginHookRunner<T>(params: {
 /** Load configured runtime plugins only for ordinary agents. Engram's provider
  * is registered at runtime boot, so loading plugins inside a memory run would
  * add side effects without supplying any permitted runtime surface. */
-export function ensureRuntimePluginsLoadedForAgent(params: {
-  agentId: string | undefined;
-  load: () => void;
-}): boolean {
+export function ensureRuntimePluginsLoadedForAgent(params: { agentId: string | undefined; load: () => void }): boolean {
   if (isEngramAgentId(params.agentId)) return false;
   params.load();
   return true;
@@ -164,9 +154,7 @@ export function clampEngramTools<T extends { name: string }>(params: {
     else available.set(tool.name, tool);
   }
   if (duplicates.size > 0) {
-    throw new Error(
-      `${ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR}:duplicate:${[...duplicates].join(",")}`,
-    );
+    throw new Error(`${ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR}:duplicate:${[...duplicates].join(",")}`);
   }
   const missing = allowedNames.filter((name) => !available.has(name));
   if (missing.length > 0) {

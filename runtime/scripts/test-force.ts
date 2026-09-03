@@ -10,11 +10,7 @@ function killGatewayListeners(port: number): PortProcess[] {
   try {
     const killed = forceFreePort(port);
     if (killed.length > 0) {
-      console.log(
-        `freed port ${port}; terminated: ${killed
-          .map((p) => `${p.command} (pid ${p.pid})`)
-          .join(", ")}`,
-      );
+      console.log(`freed port ${port}; terminated: ${killed.map((p) => `${p.command} (pid ${p.pid})`).join(", ")}`);
     } else {
       console.log(`port ${port} already free`);
     }
@@ -27,8 +23,7 @@ function killGatewayListeners(port: number): PortProcess[] {
 
 function runTests() {
   const isolatedLock =
-    process.env.OPENCLAW_GATEWAY_LOCK ??
-    path.join(os.tmpdir(), `openclaw-gateway.lock.test.${Date.now()}`);
+    process.env.OPENCLAW_GATEWAY_LOCK ?? path.join(os.tmpdir(), `openclaw-gateway.lock.test.${Date.now()}`);
   const result = spawnSync("pnpm", ["vitest", "run"], {
     stdio: "inherit",
     env: {

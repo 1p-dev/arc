@@ -1,17 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { PluginRegistry } from "../../plugins/registry.js";
 import { coreHttpRoutes } from "../../plugins/core-registrations.js";
+import type { PluginRegistry } from "../../plugins/registry.js";
 import { resolveActivePluginHttpRouteRegistry } from "../../plugins/runtime.js";
 import { withPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import { PROTOCOL_VERSION } from "../protocol/index.js";
 import type { GatewayRequestOptions } from "../server-methods/types.js";
-import {
-  resolvePluginRoutePathContext,
-  type PluginRoutePathContext,
-} from "./plugins-http/path-context.js";
+import { resolvePluginRoutePathContext, type PluginRoutePathContext } from "./plugins-http/path-context.js";
 import { matchedPluginRoutesRequireGatewayAuth } from "./plugins-http/route-auth.js";
 import { findMatchingPluginHttpRoutes } from "./plugins-http/route-match.js";
 
@@ -20,10 +17,7 @@ export {
   resolvePluginRoutePathContext,
   type PluginRoutePathContext,
 } from "./plugins-http/path-context.js";
-export {
-  findRegisteredPluginHttpRoute,
-  isRegisteredPluginHttpRoutePath,
-} from "./plugins-http/route-match.js";
+export { findRegisteredPluginHttpRoute, isRegisteredPluginHttpRoutePath } from "./plugins-http/route-match.js";
 export { shouldEnforceGatewayAuthForPluginPath } from "./plugins-http/route-auth.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;

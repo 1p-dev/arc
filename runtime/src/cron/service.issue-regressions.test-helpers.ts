@@ -158,8 +158,7 @@ export async function startCronForStore(params: {
 }) {
   const enqueueSystemEvent =
     params.enqueueSystemEvent ?? (vi.fn() as unknown as CronServiceOptions["enqueueSystemEvent"]);
-  const requestSentryNow =
-    params.requestSentryNow ?? (vi.fn() as unknown as CronServiceOptions["requestSentryNow"]);
+  const requestSentryNow = params.requestSentryNow ?? (vi.fn() as unknown as CronServiceOptions["requestSentryNow"]);
   const runIsolatedAgentJob = params.runIsolatedAgentJob ?? createDefaultIsolatedRunner();
 
   const { CronService } = await import("./service.js");

@@ -73,12 +73,7 @@ describe("before_agent_start hook merger", () => {
 
   it("higher-priority plugin wins for modelOverride", async () => {
     addBeforeAgentStartHook(registry, "low-priority", () => ({ modelOverride: "gpt-5.4" }), 1);
-    addBeforeAgentStartHook(
-      registry,
-      "high-priority",
-      () => ({ modelOverride: "llama3.3:8b" }),
-      10,
-    );
+    addBeforeAgentStartHook(registry, "high-priority", () => ({ modelOverride: "llama3.3:8b" }), 10);
 
     const runner = createHookRunner(registry);
     const result = await runner.runBeforeAgentStart({ prompt: "PII prompt" }, stubCtx);
@@ -93,12 +88,7 @@ describe("before_agent_start hook merger", () => {
       () => ({ modelOverride: "llama3.3:8b", providerOverride: "ollama" }),
       10,
     );
-    addBeforeAgentStartHook(
-      registry,
-      "low-priority",
-      () => ({ prependContext: "some context" }),
-      1,
-    );
+    addBeforeAgentStartHook(registry, "low-priority", () => ({ prependContext: "some context" }), 1);
 
     const runner = createHookRunner(registry);
     const result = await runner.runBeforeAgentStart({ prompt: "hello" }, stubCtx);

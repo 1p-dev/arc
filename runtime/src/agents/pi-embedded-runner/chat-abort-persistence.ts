@@ -27,10 +27,7 @@ const PERSISTED_ABORT_KEYS_KEY = Symbol.for("openclaw.persistedChatAbortKeys");
 const PENDING_ABORT_TTL_MS = 15 * 60_000;
 
 function pendingStore(): Map<string, PendingChatAbortPersistence> {
-  return resolveGlobalSingleton(
-    PENDING_ABORT_PERSISTENCE_KEY,
-    () => new Map<string, PendingChatAbortPersistence>(),
-  );
+  return resolveGlobalSingleton(PENDING_ABORT_PERSISTENCE_KEY, () => new Map<string, PendingChatAbortPersistence>());
 }
 
 function persistedKeys(): Map<string, number> {
@@ -60,9 +57,7 @@ function pruneExpiredPendingAborts(now = Date.now()): void {
  * unwinding, preserving the transcript parent chain without reopening or
  * rereading the transcript on the runtime event loop.
  */
-export function queuePendingChatAbortPersistence(
-  params: Omit<PendingChatAbortPersistence, "queuedAt">,
-): void {
+export function queuePendingChatAbortPersistence(params: Omit<PendingChatAbortPersistence, "queuedAt">): void {
   const runId = params.runId.trim();
   const sessionId = params.sessionId.trim();
   const sessionKey = params.sessionKey.trim();
@@ -181,11 +176,7 @@ export function persistPendingChatAbortToSessionManager(params: {
     pendingStore().delete(runId);
     return true;
   } catch (error) {
-    log.warn(
-      `chat.abort live transcript append failed: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+    log.warn(`chat.abort live transcript append failed: ${error instanceof Error ? error.message : String(error)}`);
     return false;
   }
 }

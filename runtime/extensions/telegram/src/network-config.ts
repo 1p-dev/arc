@@ -3,8 +3,7 @@ import type { TelegramNetworkConfig } from "easy/plugin-sdk/config-runtime";
 import { isTruthyEnvValue } from "easy/plugin-sdk/infra-runtime";
 import { isWSL2Sync } from "easy/plugin-sdk/infra-runtime";
 
-export const TELEGRAM_DISABLE_AUTO_SELECT_FAMILY_ENV =
-  "OPENCLAW_TELEGRAM_DISABLE_AUTO_SELECT_FAMILY";
+export const TELEGRAM_DISABLE_AUTO_SELECT_FAMILY_ENV = "OPENCLAW_TELEGRAM_DISABLE_AUTO_SELECT_FAMILY";
 export const TELEGRAM_ENABLE_AUTO_SELECT_FAMILY_ENV = "OPENCLAW_TELEGRAM_ENABLE_AUTO_SELECT_FAMILY";
 export const TELEGRAM_DNS_RESULT_ORDER_ENV = "OPENCLAW_TELEGRAM_DNS_RESULT_ORDER";
 
@@ -35,9 +34,7 @@ export function resolveTelegramAutoSelectFamilyDecision(params?: {
 }): TelegramAutoSelectFamilyDecision {
   const env = params?.env ?? process.env;
   const nodeMajor =
-    typeof params?.nodeMajor === "number"
-      ? params.nodeMajor
-      : Number(process.versions.node.split(".")[0]);
+    typeof params?.nodeMajor === "number" ? params.nodeMajor : Number(process.versions.node.split(".")[0]);
 
   if (isTruthyEnvValue(env[TELEGRAM_ENABLE_AUTO_SELECT_FAMILY_ENV])) {
     return { value: true, source: `env:${TELEGRAM_ENABLE_AUTO_SELECT_FAMILY_ENV}` };
@@ -75,9 +72,7 @@ export function resolveTelegramDnsResultOrderDecision(params?: {
 }): TelegramDnsResultOrderDecision {
   const env = params?.env ?? process.env;
   const nodeMajor =
-    typeof params?.nodeMajor === "number"
-      ? params.nodeMajor
-      : Number(process.versions.node.split(".")[0]);
+    typeof params?.nodeMajor === "number" ? params.nodeMajor : Number(process.versions.node.split(".")[0]);
 
   // Check environment variable
   const envValue = env[TELEGRAM_DNS_RESULT_ORDER_ENV]?.trim().toLowerCase();

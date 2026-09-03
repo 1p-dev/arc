@@ -1,16 +1,8 @@
-import {
-  normalizeGatewayTokenInput,
-  randomToken,
-  validateGatewayPasswordInput,
-} from "../commands/onboard-helpers.js";
+import { normalizeGatewayTokenInput, randomToken, validateGatewayPasswordInput } from "../commands/onboard-helpers.js";
 import type { GatewayAuthChoice, SecretInputMode } from "../commands/onboard-types.js";
 import type { GatewayBindMode, GatewayTailscaleMode, EasyConfig } from "../config/config.js";
 import { ensureControlUiAllowedOriginsForNonLoopbackBind } from "../config/gateway-control-ui-origins.js";
-import {
-  normalizeSecretInputString,
-  resolveSecretInputRef,
-  type SecretInput,
-} from "../config/types.secrets.js";
+import { normalizeSecretInputString, resolveSecretInputRef, type SecretInput } from "../config/types.secrets.js";
 import {
   maybeAddTailnetOriginToControlUiAllowedOrigins,
   TAILSCALE_DOCS_LINES,
@@ -25,11 +17,7 @@ import type { RuntimeEnv } from "../runtime.js";
 import { validateIPv4AddressInput } from "../shared/net/ipv4.js";
 import type { WizardPrompter } from "./prompts.js";
 import { resolveSetupSecretInputString } from "./setup.secret-input.js";
-import type {
-  GatewayWizardSettings,
-  QuickstartGatewayDefaults,
-  WizardFlow,
-} from "./setup.types.js";
+import type { GatewayWizardSettings, QuickstartGatewayDefaults, WizardFlow } from "./setup.types.js";
 
 type ConfigureGatewayOptions = {
   flow: WizardFlow;
@@ -47,9 +35,7 @@ type ConfigureGatewayResult = {
   settings: GatewayWizardSettings;
 };
 
-export async function configureGatewayForSetup(
-  opts: ConfigureGatewayOptions,
-): Promise<ConfigureGatewayResult> {
+export async function configureGatewayForSetup(opts: ConfigureGatewayOptions): Promise<ConfigureGatewayResult> {
   const { flow, localPort, quickstartGateway, prompter } = opts;
   let { nextConfig } = opts;
 
@@ -203,17 +189,13 @@ export async function configureGatewayForSetup(
       }
     } else if (flow === "quickstart") {
       gatewayToken =
-        (quickstartTokenString ?? normalizeGatewayTokenInput(process.env.EASY_GATEWAY_TOKEN)) ||
-        randomToken();
+        (quickstartTokenString ?? normalizeGatewayTokenInput(process.env.EASY_GATEWAY_TOKEN)) || randomToken();
       gatewayTokenInput = gatewayToken;
     } else {
       const tokenInput = await prompter.text({
         message: "Gateway token (blank to generate)",
         placeholder: "Needed for multi-machine or non-loopback access",
-        initialValue:
-          quickstartTokenString ??
-          normalizeGatewayTokenInput(process.env.EASY_GATEWAY_TOKEN) ??
-          "",
+        initialValue: quickstartTokenString ?? normalizeGatewayTokenInput(process.env.EASY_GATEWAY_TOKEN) ?? "",
       });
       gatewayToken = normalizeGatewayTokenInput(tokenInput) || randomToken();
       gatewayTokenInput = gatewayToken;

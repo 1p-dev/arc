@@ -8,9 +8,7 @@ export function classifyPortListener(listener: PortListener, port: number): Port
   }
   if (raw.includes("ssh")) {
     const portToken = String(port);
-    const tunnelPattern = new RegExp(
-      `-(l|r)\\s*${portToken}\\b|-(l|r)${portToken}\\b|:${portToken}\\b`,
-    );
+    const tunnelPattern = new RegExp(`-(l|r)\\s*${portToken}\\b|-(l|r)${portToken}\\b|:${portToken}\\b`);
     if (!raw || tunnelPattern.test(raw)) {
       return "ssh";
     }
@@ -31,9 +29,7 @@ export function buildPortHints(listeners: PortListener[], port: number): string[
     );
   }
   if (kinds.has("ssh")) {
-    hints.push(
-      "SSH tunnel already bound to this port. Close the tunnel or use a different local port in -L.",
-    );
+    hints.push("SSH tunnel already bound to this port. Close the tunnel or use a different local port in -L.");
   }
   if (kinds.has("unknown")) {
     hints.push("Another process is listening on this port.");

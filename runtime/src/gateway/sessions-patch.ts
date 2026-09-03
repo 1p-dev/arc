@@ -30,20 +30,12 @@ import {
   parseAgentSessionKey,
 } from "../routing/session-key.js";
 import { applyVerboseOverride, parseVerboseOverride } from "../sessions/level-overrides.js";
-import {
-  assertSessionFitsCandidateModel,
-  type ModelFitRefusal,
-} from "../sessions/model-fit-check.js";
+import { assertSessionFitsCandidateModel, type ModelFitRefusal } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
-import {
-  ErrorCodes,
-  type ErrorShape,
-  errorShape,
-  type SessionsPatchParams,
-} from "./protocol/index.js";
+import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {
   return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, message) };
@@ -166,9 +158,7 @@ export async function applySessionsPatchToStore(params: {
         const existingChildren = Array.isArray(existing?.childSessionKeys)
           ? existing.childSessionKeys.filter((k): k is string => typeof k === "string")
           : [];
-        next.childSessionKeys = existingChildren.includes(trimmed)
-          ? existingChildren
-          : [...existingChildren, trimmed];
+        next.childSessionKeys = existingChildren.includes(trimmed) ? existingChildren : [...existingChildren, trimmed];
       }
     }
   }
@@ -310,9 +300,7 @@ export async function applySessionsPatchToStore(params: {
       if (!normalized) {
         const hintProvider = existing?.providerOverride?.trim() || resolvedDefault.provider;
         const hintModel = existing?.modelOverride?.trim() || resolvedDefault.model;
-        return invalid(
-          `invalid thinkingLevel (use ${formatThinkingLevels(hintProvider, hintModel, "|")})`,
-        );
+        return invalid(`invalid thinkingLevel (use ${formatThinkingLevels(hintProvider, hintModel, "|")})`);
       }
       next.thinkingLevel = normalized;
     }
@@ -510,17 +498,10 @@ export async function applySessionsPatchToStore(params: {
           (entry) => entry.provider === resolved.ref.provider && entry.id === resolved.ref.model,
         );
         const currentProvider =
-          existing.modelProvider?.trim() ||
-          existing.providerOverride?.trim() ||
-          resolvedDefault.provider;
+          existing.modelProvider?.trim() || existing.providerOverride?.trim() || resolvedDefault.provider;
         const currentModel =
-          existing.model?.trim() ||
-          existing.modelOverride?.trim() ||
-          subagentModelHint ||
-          resolvedDefault.model;
-        const currentEntry = catalog.find(
-          (entry) => entry.provider === currentProvider && entry.id === currentModel,
-        );
+          existing.model?.trim() || existing.modelOverride?.trim() || subagentModelHint || resolvedDefault.model;
+        const currentEntry = catalog.find((entry) => entry.provider === currentProvider && entry.id === currentModel);
         const fit = assertSessionFitsCandidateModel({
           entry: existing,
           candidateProvider: resolved.ref.provider,

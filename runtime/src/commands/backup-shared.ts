@@ -175,9 +175,7 @@ export async function resolveBackupPlanFromDisk(
 
   const rawCandidates: Array<Pick<BackupAssetCandidate, "kind" | "sourcePath">> = [
     { kind: "state", sourcePath: path.resolve(stateDir) },
-    ...(cleanupPlan.configInsideState
-      ? []
-      : [{ kind: "config" as const, sourcePath: path.resolve(configPath) }]),
+    ...(cleanupPlan.configInsideState ? [] : [{ kind: "config" as const, sourcePath: path.resolve(configPath) }]),
     ...credentialLayout.allCredentialDirs.map((sourcePath) => ({
       kind: "credentials" as const,
       sourcePath,
@@ -226,9 +224,7 @@ export async function resolveBackupPlanFromDisk(
       continue;
     }
 
-    const coveredBy = included.find((asset) =>
-      isPathWithin(candidate.canonicalPath, asset.sourcePath),
-    );
+    const coveredBy = included.find((asset) => isPathWithin(candidate.canonicalPath, asset.sourcePath));
     if (coveredBy) {
       skipped.push({
         kind: candidate.kind,

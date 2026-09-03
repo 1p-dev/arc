@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunRecord } from "../process/supervisor/types.js";
-import {
-  attributeProcessesToRuns,
-  readGatewayMemory,
-  updateRecentPressurePeak,
-} from "./resource-monitor.js";
+import { attributeProcessesToRuns, readGatewayMemory, updateRecentPressurePeak } from "./resource-monitor.js";
 
 describe("gateway memory reading", () => {
   it("splits resident memory into heap, off-heap and V8's ceiling", () => {

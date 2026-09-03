@@ -6,8 +6,8 @@
  */
 
 import { concatOptionalTextSegments } from "../shared/text/join-segments.js";
-import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
 import { coreOwnsPluginId } from "./core-registrations.js";
+import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
 import type { PluginRegistry } from "./registry.js";
 import type {
   PluginHookAfterCompactionEvent,
@@ -162,9 +162,7 @@ function getHooksForNameAndPluginInstance<K extends PluginHookName>(
   hookName: K,
   pluginInstance: PluginInstanceIdentity,
 ): PluginHookRegistration<K>[] {
-  return getHooksForName(registry, hookName).filter(
-    (hook) => hook.pluginInstance === pluginInstance,
-  );
+  return getHooksForName(registry, hookName).filter((hook) => hook.pluginInstance === pluginInstance);
 }
 
 function getHooksForNameAndPlugin<K extends PluginHookName>(
@@ -221,8 +219,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
   const logger = options.logger;
   const catchErrors = options.catchErrors ?? true;
   const coreHooks = options.coreHooks ?? (() => []);
-  const hooksFor = <K extends PluginHookName>(hookName: K) =>
-    getHooksForName(registry, hookName, coreHooks());
+  const hooksFor = <K extends PluginHookName>(hookName: K) => getHooksForName(registry, hookName, coreHooks());
 
   const mergeBeforeModelResolve = (
     acc: PluginHookBeforeModelResolveResult | undefined,
@@ -295,14 +292,8 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     return next;
   };
 
-  const handleHookError = (params: {
-    hookName: PluginHookName;
-    pluginId: string;
-    error: unknown;
-  }): never | void => {
-    const msg = `[hooks] ${params.hookName} handler from ${params.pluginId} failed: ${String(
-      params.error,
-    )}`;
+  const handleHookError = (params: { hookName: PluginHookName; pluginId: string; error: unknown }): never | void => {
+    const msg = `[hooks] ${params.hookName} handler from ${params.pluginId} failed: ${String(params.error)}`;
     if (catchErrors) {
       logger?.error(msg);
       return;
@@ -364,9 +355,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
 
     for (const hook of hooks) {
       try {
-        const handlerResult = await (
-          hook.handler as (event: unknown, ctx: unknown) => Promise<TResult>
-        )(event, ctx);
+        const handlerResult = await (hook.handler as (event: unknown, ctx: unknown) => Promise<TResult>)(event, ctx);
 
         if (handlerResult !== undefined && handlerResult !== null) {
           if (mergeResults && result !== undefined) {
@@ -401,10 +390,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     return await runClaimingHooksList(hooks, hookName, event, ctx);
   }
 
-  async function runClaimingHookForPlugin<
-    K extends PluginHookName,
-    TResult extends { handled: boolean },
-  >(
+  async function runClaimingHookForPlugin<K extends PluginHookName, TResult extends { handled: boolean }>(
     hookName: K,
     pluginId: string,
     event: Parameters<NonNullable<PluginHookRegistration<K>["handler"]>>[0],
@@ -415,17 +401,12 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
       return undefined;
     }
 
-    logger?.debug?.(
-      `[hooks] running ${hookName} for ${pluginId} (${hooks.length} handlers, targeted)`,
-    );
+    logger?.debug?.(`[hooks] running ${hookName} for ${pluginId} (${hooks.length} handlers, targeted)`);
 
     return await runClaimingHooksList(hooks, hookName, event, ctx);
   }
 
-  async function runClaimingHooksList<
-    K extends PluginHookName,
-    TResult extends { handled: boolean },
-  >(
+  async function runClaimingHooksList<K extends PluginHookName, TResult extends { handled: boolean }>(
     hooks: Array<PluginHookRegistration<K> & { pluginId: string }>,
     hookName: K,
     event: Parameters<NonNullable<PluginHookRegistration<K>["handler"]>>[0],
@@ -433,9 +414,10 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
   ): Promise<TResult | undefined> {
     for (const hook of hooks) {
       try {
-        const handlerResult = await (
-          hook.handler as (event: unknown, ctx: unknown) => Promise<TResult | void>
-        )(event, ctx);
+        const handlerResult = await (hook.handler as (event: unknown, ctx: unknown) => Promise<TResult | void>)(
+          event,
+          ctx,
+        );
         if (handlerResult?.handled) {
           return handlerResult;
         }
@@ -447,10 +429,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     return undefined;
   }
 
-  async function runClaimingHookForPluginOutcome<
-    K extends PluginHookName,
-    TResult extends { handled: boolean },
-  >(
+  async function runClaimingHookForPluginOutcome<K extends PluginHookName, TResult extends { handled: boolean }>(
     hookName: K,
     pluginId: string,
     event: Parameters<NonNullable<PluginHookRegistration<K>["handler"]>>[0],
@@ -474,9 +453,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
         .filter((hook) => hook.hookName === hookName)
         .toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
     } else {
-      const pluginLoaded = registry.plugins.some(
-        (plugin) => plugin.id === pluginId && plugin.status === "loaded",
-      );
+      const pluginLoaded = registry.plugins.some((plugin) => plugin.id === pluginId && plugin.status === "loaded");
       if (!pluginLoaded) {
         return { status: "missing_plugin" };
       }
@@ -486,16 +463,15 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
       return { status: "no_handler" };
     }
 
-    logger?.debug?.(
-      `[hooks] running ${hookName} for ${pluginId} (${hooks.length} handlers, targeted outcome)`,
-    );
+    logger?.debug?.(`[hooks] running ${hookName} for ${pluginId} (${hooks.length} handlers, targeted outcome)`);
 
     let firstError: string | null = null;
     for (const hook of hooks) {
       try {
-        const handlerResult = await (
-          hook.handler as (event: unknown, ctx: unknown) => Promise<TResult | void>
-        )(event, ctx);
+        const handlerResult = await (hook.handler as (event: unknown, ctx: unknown) => Promise<TResult | void>)(
+          event,
+          ctx,
+        );
         if (handlerResult?.handled) {
           return { status: "handled", result: handlerResult };
         }
@@ -558,8 +534,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     ctx: PluginHookAgentContext,
   ): Promise<PluginHookBeforePromptBuildResult | undefined> {
     const pluginLoaded = registry.plugins.some(
-      (plugin) =>
-        plugin.status === "loaded" && getPluginInstanceIdentity(plugin) === pluginInstance,
+      (plugin) => plugin.status === "loaded" && getPluginInstanceIdentity(plugin) === pluginInstance,
     );
     if (!pluginLoaded) return undefined;
 
@@ -610,10 +585,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Allows plugins to analyze completed conversations.
    * Runs in parallel (fire-and-forget).
    */
-  async function runAgentEnd(
-    event: PluginHookAgentEndEvent,
-    ctx: PluginHookAgentContext,
-  ): Promise<void> {
+  async function runAgentEnd(event: PluginHookAgentEndEvent, ctx: PluginHookAgentContext): Promise<void> {
     return runVoidHook("agent_end", event, ctx);
   }
 
@@ -648,10 +620,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
   /**
    * Run after_compaction hook.
    */
-  async function runAfterCompaction(
-    event: PluginHookAfterCompactionEvent,
-    ctx: PluginHookAgentContext,
-  ): Promise<void> {
+  async function runAfterCompaction(event: PluginHookAfterCompactionEvent, ctx: PluginHookAgentContext): Promise<void> {
     return runVoidHook("after_compaction", event, ctx);
   }
 
@@ -660,10 +629,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Fired when /new or /reset clears a session, before messages are lost.
    * Runs in parallel (fire-and-forget).
    */
-  async function runBeforeReset(
-    event: PluginHookBeforeResetEvent,
-    ctx: PluginHookAgentContext,
-  ): Promise<void> {
+  async function runBeforeReset(event: PluginHookBeforeResetEvent, ctx: PluginHookAgentContext): Promise<void> {
     return runVoidHook("before_reset", event, ctx);
   }
 
@@ -679,11 +645,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     event: PluginHookInboundClaimEvent,
     ctx: PluginHookInboundClaimContext,
   ): Promise<PluginHookInboundClaimResult | undefined> {
-    return runClaimingHook<"inbound_claim", PluginHookInboundClaimResult>(
-      "inbound_claim",
-      event,
-      ctx,
-    );
+    return runClaimingHook<"inbound_claim", PluginHookInboundClaimResult>("inbound_claim", event, ctx);
   }
 
   async function runInboundClaimForPlugin(
@@ -747,10 +709,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Run message_sent hook.
    * Runs in parallel (fire-and-forget).
    */
-  async function runMessageSent(
-    event: PluginHookMessageSentEvent,
-    ctx: PluginHookMessageContext,
-  ): Promise<void> {
+  async function runMessageSent(event: PluginHookMessageSentEvent, ctx: PluginHookMessageContext): Promise<void> {
     return runVoidHook("message_sent", event, ctx);
   }
 
@@ -783,10 +742,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Run after_tool_call hook.
    * Runs in parallel (fire-and-forget).
    */
-  async function runAfterToolCall(
-    event: PluginHookAfterToolCallEvent,
-    ctx: PluginHookToolContext,
-  ): Promise<void> {
+  async function runAfterToolCall(event: PluginHookAfterToolCallEvent, ctx: PluginHookToolContext): Promise<void> {
     return runVoidHook("after_tool_call", event, ctx);
   }
 
@@ -934,10 +890,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Run session_start hook.
    * Runs in parallel (fire-and-forget).
    */
-  async function runSessionStart(
-    event: PluginHookSessionStartEvent,
-    ctx: PluginHookSessionContext,
-  ): Promise<void> {
+  async function runSessionStart(event: PluginHookSessionStartEvent, ctx: PluginHookSessionContext): Promise<void> {
     return runVoidHook("session_start", event, ctx);
   }
 
@@ -945,10 +898,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Run session_end hook.
    * Runs in parallel (fire-and-forget).
    */
-  async function runSessionEnd(
-    event: PluginHookSessionEndEvent,
-    ctx: PluginHookSessionContext,
-  ): Promise<void> {
+  async function runSessionEnd(event: PluginHookSessionEndEvent, ctx: PluginHookSessionContext): Promise<void> {
     return runVoidHook("session_end", event, ctx);
   }
 
@@ -999,10 +949,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Run subagent_ended hook.
    * Runs in parallel (fire-and-forget).
    */
-  async function runSubagentEnded(
-    event: PluginHookSubagentEndedEvent,
-    ctx: PluginHookSubagentContext,
-  ): Promise<void> {
+  async function runSubagentEnded(event: PluginHookSubagentEndedEvent, ctx: PluginHookSubagentContext): Promise<void> {
     return runVoidHook("subagent_ended", event, ctx);
   }
 
@@ -1014,10 +961,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Run gateway_start hook.
    * Runs in parallel (fire-and-forget).
    */
-  async function runGatewayStart(
-    event: PluginHookGatewayStartEvent,
-    ctx: PluginHookGatewayContext,
-  ): Promise<void> {
+  async function runGatewayStart(event: PluginHookGatewayStartEvent, ctx: PluginHookGatewayContext): Promise<void> {
     return runVoidHook("gateway_start", event, ctx);
   }
 
@@ -1025,10 +969,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
    * Run gateway_stop hook.
    * Runs in parallel (fire-and-forget).
    */
-  async function runGatewayStop(
-    event: PluginHookGatewayStopEvent,
-    ctx: PluginHookGatewayContext,
-  ): Promise<void> {
+  async function runGatewayStop(event: PluginHookGatewayStopEvent, ctx: PluginHookGatewayContext): Promise<void> {
     return runVoidHook("gateway_stop", event, ctx);
   }
 

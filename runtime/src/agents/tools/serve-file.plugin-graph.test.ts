@@ -24,7 +24,6 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import { getServedFile, listServedFiles, removeServedFile, serveFilePath } from "./serve-file.js";
 

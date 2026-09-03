@@ -46,10 +46,7 @@ export function unbracket(messageId: string): string {
   return trimmed;
 }
 
-export function buildOutboundHeaders(
-  ctx: OutboundThreadContext,
-  fromDomain: string,
-): OutboundThreadHeaders {
+export function buildOutboundHeaders(ctx: OutboundThreadContext, fromDomain: string): OutboundThreadHeaders {
   const headers: OutboundThreadHeaders = {
     "Message-ID": generateMessageId(fromDomain),
   };

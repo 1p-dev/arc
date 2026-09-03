@@ -5,9 +5,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/config.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
+import { resetVaultInstallationProfileCacheForTests } from "../vault/installation-profile.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { resolveCanonicalAuthStorePath } from "./auth-profiles/paths.js";
-import { resetVaultInstallationProfileCacheForTests } from "../vault/installation-profile.js";
 import { resolveCuratedProviderGates } from "./pi-model-discovery.js";
 
 // Fake values throughout: these must never look like a real key.
@@ -104,9 +104,7 @@ describe("curated gate: the cloud-ollama key source order", () => {
     // A cutover credential resolves to the vault marker, so the config key is
     // never reached. Pinning the marker rather than "not the config key" keeps
     // this honest about which mechanism does the refusing.
-    expect(resolveCuratedProviderGates(withCutover.agentDir).cloudOllamaApiKey).toBe(
-      "easy-vault-auth",
-    );
+    expect(resolveCuratedProviderGates(withCutover.agentDir).cloudOllamaApiKey).toBe("easy-vault-auth");
   });
 
   // The guard's OWN live branch. A cutover credential whose conversion is

@@ -4,10 +4,7 @@ import {
   createEmptyChannelResult,
 } from "easy/plugin-sdk/channel-send-result";
 import { resolveOutboundSendDep } from "easy/plugin-sdk/outbound-runtime";
-import {
-  resolveSendableOutboundReplyParts,
-  sendTextMediaPayload,
-} from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts, sendTextMediaPayload } from "easy/plugin-sdk/reply-payload";
 import { chunkText } from "easy/plugin-sdk/reply-runtime";
 import { shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
 import { resolveWhatsAppOutboundTarget } from "./runtime-api.js";
@@ -23,8 +20,7 @@ export const whatsappOutbound: ChannelOutboundAdapter = {
   chunkerMode: "text",
   textChunkLimit: 4000,
   pollMaxOptions: 12,
-  resolveTarget: ({ to, allowFrom, mode }) =>
-    resolveWhatsAppOutboundTarget({ to, allowFrom, mode }),
+  resolveTarget: ({ to, allowFrom, mode }) => resolveWhatsAppOutboundTarget({ to, allowFrom, mode }),
   sendPayload: async (ctx) => {
     const text = trimLeadingWhitespace(ctx.payload.text);
     const hasMedia = resolveSendableOutboundReplyParts(ctx.payload).hasMedia;
@@ -60,16 +56,7 @@ export const whatsappOutbound: ChannelOutboundAdapter = {
         gifPlayback,
       });
     },
-    sendMedia: async ({
-      cfg,
-      to,
-      text,
-      mediaUrl,
-      mediaLocalRoots,
-      accountId,
-      deps,
-      gifPlayback,
-    }) => {
+    sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps, gifPlayback }) => {
       const normalizedText = trimLeadingWhitespace(text);
       const send =
         resolveOutboundSendDep<typeof import("./send.js").sendMessageWhatsApp>(deps, "whatsapp") ??

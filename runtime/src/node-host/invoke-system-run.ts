@@ -14,15 +14,9 @@ import {
   type ExecSecurity,
 } from "../infra/exec-approvals.js";
 import type { ExecHostRequest, ExecHostResponse, ExecHostRunResult } from "../infra/exec-host.js";
-import {
-  describeInterpreterInlineEval,
-  detectInterpreterInlineEvalArgv,
-} from "../infra/exec-inline-eval.js";
+import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
-import {
-  inspectHostExecEnvOverrides,
-  sanitizeSystemRunEnvOverrides,
-} from "../infra/host-env-security.js";
+import { inspectHostExecEnvOverrides, sanitizeSystemRunEnvOverrides } from "../infra/host-env-security.js";
 import { normalizeSystemRunApprovalPlan } from "../infra/system-run-approval-binding.js";
 import { resolveSystemRunCommandRequest } from "../infra/system-run-command.js";
 import { logWarn } from "../logger.js";
@@ -107,10 +101,8 @@ type SystemRunPolicyPhase = SystemRunParsePhase & {
 };
 
 const safeBinTrustedDirWarningCache = new Set<string>();
-const APPROVAL_CWD_DRIFT_DENIED_MESSAGE =
-  "SYSTEM_RUN_DENIED: approval cwd changed before execution";
-const APPROVAL_SCRIPT_OPERAND_BINDING_DENIED_MESSAGE =
-  "SYSTEM_RUN_DENIED: approval missing script operand binding";
+const APPROVAL_CWD_DRIFT_DENIED_MESSAGE = "SYSTEM_RUN_DENIED: approval cwd changed before execution";
+const APPROVAL_SCRIPT_OPERAND_BINDING_DENIED_MESSAGE = "SYSTEM_RUN_DENIED: approval missing script operand binding";
 const APPROVAL_SCRIPT_OPERAND_DRIFT_DENIED_MESSAGE =
   "SYSTEM_RUN_DENIED: approval script operand changed before execution";
 
@@ -164,10 +156,7 @@ export type HandleSystemRunInvokeOptions = {
 };
 
 async function sendSystemRunDenied(
-  opts: Pick<
-    HandleSystemRunInvokeOptions,
-    "client" | "sendNodeEvent" | "buildExecEventPayload" | "sendInvokeResult"
-  >,
+  opts: Pick<HandleSystemRunInvokeOptions, "client" | "sendNodeEvent" | "buildExecEventPayload" | "sendInvokeResult">,
   execution: SystemRunExecutionContext,
   params: {
     reason: SystemRunDeniedReason;
@@ -214,9 +203,7 @@ async function sendSystemRunCompleted(
 export { formatSystemRunAllowlistMissMessage } from "./exec-policy.js";
 export { buildSystemRunApprovalPlan } from "./invoke-system-run-plan.js";
 
-async function parseSystemRunPhase(
-  opts: HandleSystemRunInvokeOptions,
-): Promise<SystemRunParsePhase | null> {
+async function parseSystemRunPhase(opts: HandleSystemRunInvokeOptions): Promise<SystemRunParsePhase | null> {
   const command = resolveSystemRunCommandRequest({
     command: opts.params.command,
     rawCommand: opts.params.rawCommand,
@@ -239,9 +226,7 @@ async function parseSystemRunPhase(
   const shellPayload = command.shellPayload;
   const commandText = command.commandText;
   const approvalPlan =
-    opts.params.systemRunPlan === undefined
-      ? null
-      : normalizeSystemRunApprovalPlan(opts.params.systemRunPlan);
+    opts.params.systemRunPlan === undefined ? null : normalizeSystemRunApprovalPlan(opts.params.systemRunPlan);
   if (opts.params.systemRunPlan !== undefined && !approvalPlan) {
     await opts.sendInvokeResult({
       ok: false,
@@ -263,9 +248,7 @@ async function parseSystemRunPhase(
   ) {
     const details: string[] = [];
     if (envOverrideDiagnostics.rejectedOverrideBlockedKeys.length > 0) {
-      details.push(
-        `blocked override keys: ${envOverrideDiagnostics.rejectedOverrideBlockedKeys.join(", ")}`,
-      );
+      details.push(`blocked override keys: ${envOverrideDiagnostics.rejectedOverrideBlockedKeys.join(", ")}`);
     }
     if (envOverrideDiagnostics.rejectedOverrideInvalidKeys.length > 0) {
       details.push(
@@ -311,12 +294,8 @@ async function evaluateSystemRunPolicyPhase(
   parsed: SystemRunParsePhase,
 ): Promise<SystemRunPolicyPhase | null> {
   const cfg = loadConfig();
-  const agentExec = parsed.agentId
-    ? resolveAgentConfig(cfg, parsed.agentId)?.tools?.exec
-    : undefined;
-  const configuredSecurity = opts.resolveExecSecurity(
-    agentExec?.security ?? cfg.tools?.exec?.security,
-  );
+  const agentExec = parsed.agentId ? resolveAgentConfig(cfg, parsed.agentId)?.tools?.exec : undefined;
+  const configuredSecurity = opts.resolveExecSecurity(agentExec?.security ?? cfg.tools?.exec?.security);
   const configuredAsk = opts.resolveExecAsk(agentExec?.ask ?? cfg.tools?.exec?.ask);
   const approvals = resolveExecApprovals(parsed.agentId, {
     security: configuredSecurity,
@@ -344,13 +323,10 @@ async function evaluateSystemRunPolicyPhase(
     skillBins: bins,
     autoAllowSkills,
   });
-  const strictInlineEval =
-    agentExec?.strictInlineEval === true || cfg.tools?.exec?.strictInlineEval === true;
+  const strictInlineEval = agentExec?.strictInlineEval === true || cfg.tools?.exec?.strictInlineEval === true;
   const inlineEvalHit = strictInlineEval
     ? (segments
-        .map((segment) =>
-          detectInterpreterInlineEvalArgv(segment.resolution?.effectiveArgv ?? segment.argv),
-        )
+        .map((segment) => detectInterpreterInlineEvalArgv(segment.resolution?.effectiveArgv ?? segment.argv))
         .find((entry) => entry !== null) ?? null)
     : null;
   const isWindows = process.platform === "win32";
@@ -450,14 +426,8 @@ async function evaluateSystemRunPolicyPhase(
   };
 }
 
-async function executeSystemRunPhase(
-  opts: HandleSystemRunInvokeOptions,
-  phase: SystemRunPolicyPhase,
-): Promise<void> {
-  if (
-    phase.approvedCwdSnapshot &&
-    !revalidateApprovedCwdSnapshot({ snapshot: phase.approvedCwdSnapshot })
-  ) {
+async function executeSystemRunPhase(opts: HandleSystemRunInvokeOptions, phase: SystemRunPolicyPhase): Promise<void> {
+  if (phase.approvedCwdSnapshot && !revalidateApprovedCwdSnapshot({ snapshot: phase.approvedCwdSnapshot })) {
     logWarn(`security: system.run approval cwd drift blocked (runId=${phase.runId})`);
     await sendSystemRunDenied(opts, phase.execution, {
       reason: "approval-required",

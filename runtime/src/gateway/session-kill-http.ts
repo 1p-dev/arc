@@ -8,18 +8,11 @@ import { getSubagentRunByChildSessionKey } from "../agents/subagent-registry.js"
 import { REQUESTER_SESSION_KEY_HEADER, readWireHeader } from "../canon/wire-headers.js";
 import { loadConfig } from "../config/config.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
-import {
-  authorizeHttpGatewayConnect,
-  isLocalDirectRequest,
-  type ResolvedGatewayAuth,
-} from "./auth.js";
+import { authorizeHttpGatewayConnect, isLocalDirectRequest, type ResolvedGatewayAuth } from "./auth.js";
 import { sendGatewayAuthFailure, sendJson, sendMethodNotAllowed } from "./http-common.js";
 import { getBearerToken, wireHeaderReader } from "./http-utils.js";
 import { ADMIN_SCOPE, WRITE_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
-import {
-  ENGRAM_SESSION_READ_ONLY_ERROR,
-  isReservedEngramSession,
-} from "./server-methods/reserved-engram-session.js";
+import { ENGRAM_SESSION_READ_ONLY_ERROR, isReservedEngramSession } from "./server-methods/reserved-engram-session.js";
 import { loadSessionEntry } from "./session-utils.js";
 
 function canBearerTokenKillSessions(token: string | undefined, authOk: boolean): boolean {

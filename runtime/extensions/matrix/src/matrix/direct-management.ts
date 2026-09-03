@@ -1,8 +1,4 @@
-import {
-  isStrictDirectMembership,
-  isStrictDirectRoom,
-  readJoinedMatrixMembers,
-} from "./direct-room.js";
+import { isStrictDirectMembership, isStrictDirectRoom, readJoinedMatrixMembers } from "./direct-room.js";
 import type { MatrixClient } from "./sdk.js";
 import { EventType, type MatrixDirectAccountData } from "./send/types.js";
 import { isMatrixQualifiedUserId } from "./target-ids.js";
@@ -217,8 +213,7 @@ export async function repairMatrixDirectRooms(params: {
     roomId: activeRoomId,
   });
   const changed =
-    JSON.stringify(directContentAfter[remoteUserId] ?? []) !==
-    JSON.stringify(directContentBefore[remoteUserId] ?? []);
+    JSON.stringify(directContentAfter[remoteUserId] ?? []) !== JSON.stringify(directContentBefore[remoteUserId] ?? []);
   if (changed) {
     await persistMatrixDirectRoomMapping({
       client: params.client,

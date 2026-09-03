@@ -11,11 +11,11 @@
 // channel.ts adapter assembles those from live config in step 5; tests can
 // provide mocks directly.
 
-import { renderBody } from "./render.js";
-import { bracket, buildOutboundHeaders, unbracket } from "./threading.js";
-import type { ResolvedEmailAccount } from "../types.js";
-import type { SmtpSendResult, SmtpTransport } from "./smtp-adapter.js";
 import type { ThreadStore } from "../thread-store.js";
+import type { ResolvedEmailAccount } from "../types.js";
+import { renderBody } from "./render.js";
+import type { SmtpSendResult, SmtpTransport } from "./smtp-adapter.js";
+import { bracket, buildOutboundHeaders, unbracket } from "./threading.js";
 
 export type OutboundSendInput = {
   /** Canonical session key, e.g. agent:main:email:thread:<root>. */
@@ -46,10 +46,7 @@ export type OutboundSendOutcome = {
   smtp: SmtpSendResult;
 };
 
-export async function sendEmail(
-  ctx: OutboundSendContext,
-  msg: OutboundSendInput,
-): Promise<OutboundSendOutcome> {
+export async function sendEmail(ctx: OutboundSendContext, msg: OutboundSendInput): Promise<OutboundSendOutcome> {
   if (msg.to.length === 0) {
     throw new Error("sendEmail: at least one recipient in `to` required");
   }

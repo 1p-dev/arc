@@ -3,11 +3,7 @@ import {
   type ReplyPrefixContextBundle,
   type ReplyPrefixOptions,
 } from "../channels/reply-prefix.js";
-import {
-  createTypingCallbacks,
-  type CreateTypingCallbacksParams,
-  type TypingCallbacks,
-} from "../channels/typing.js";
+import { createTypingCallbacks, type CreateTypingCallbacksParams, type TypingCallbacks } from "../channels/typing.js";
 
 export type ReplyPrefixContext = ReplyPrefixContextBundle["prefixContext"];
 export type { ReplyPrefixContextBundle, ReplyPrefixOptions };

@@ -12,11 +12,7 @@ import type { ChannelChoice } from "./onboard-types.js";
 type ChannelSetupWizardAdapterPatch = Partial<
   Pick<
     ChannelSetupWizardAdapter,
-    | "afterConfigWritten"
-    | "configure"
-    | "configureInteractive"
-    | "configureWhenConfigured"
-    | "getStatus"
+    "afterConfigWritten" | "configure" | "configureInteractive" | "configureWhenConfigured" | "getStatus"
   >
 >;
 
@@ -35,9 +31,7 @@ type PatchedSetupAdapterFields = {
  * one must opt in via `extraChannelPlugins` rather than reaching for the
  * catalog/install path, which prompts on stdin.
  */
-export function setDefaultChannelPluginRegistryForTests(
-  extraChannelPlugins: readonly unknown[] = [],
-): void {
+export function setDefaultChannelPluginRegistryForTests(extraChannelPlugins: readonly unknown[] = []): void {
   setMatrixRuntime({
     state: {
       resolveStateDir: (_env, homeDir) => (homeDir ?? (() => "/tmp"))(),

@@ -10,9 +10,7 @@ import {
   withWindowsEnv,
   writeGatewayScript,
 } from "./test-helpers/schtasks-fixtures.js";
-const findVerifiedGatewayListenerPidsOnPortSync = vi.hoisted(() =>
-  vi.fn<(port: number) => number[]>(() => []),
-);
+const findVerifiedGatewayListenerPidsOnPortSync = vi.hoisted(() => vi.fn<(port: number) => number[]>(() => []));
 const timeState = vi.hoisted(() => ({ now: 0 }));
 const sleepMock = vi.hoisted(() =>
   vi.fn(async (ms: number) => {
@@ -21,8 +19,7 @@ const sleepMock = vi.hoisted(() =>
 );
 
 vi.mock("../infra/gateway-processes.js", () => ({
-  findVerifiedGatewayListenerPidsOnPortSync: (port: number) =>
-    findVerifiedGatewayListenerPidsOnPortSync(port),
+  findVerifiedGatewayListenerPidsOnPortSync: (port: number) => findVerifiedGatewayListenerPidsOnPortSync(port),
 }));
 vi.mock("../utils.js", async () => {
   const actual = await vi.importActual<typeof import("../utils.js")>("../utils.js");
@@ -112,9 +109,7 @@ describe("Scheduled Task stop/restart cleanup", () => {
     await withPreparedGatewayTask(async ({ env, stdout }) => {
       pushSuccessfulSchtasksResponses(3);
       findVerifiedGatewayListenerPidsOnPortSync.mockReturnValue([4242]);
-      inspectPortUsage
-        .mockResolvedValueOnce(busyPortUsage(4242))
-        .mockResolvedValueOnce(freePortUsage());
+      inspectPortUsage.mockResolvedValueOnce(busyPortUsage(4242)).mockResolvedValueOnce(freePortUsage());
 
       await stopScheduledTask({ env, stdout });
 
@@ -132,9 +127,7 @@ describe("Scheduled Task stop/restart cleanup", () => {
       for (let i = 0; i < 20; i += 1) {
         inspectPortUsage.mockResolvedValueOnce(busyPortUsage(4242));
       }
-      inspectPortUsage
-        .mockResolvedValueOnce(busyPortUsage(5252))
-        .mockResolvedValueOnce(freePortUsage());
+      inspectPortUsage.mockResolvedValueOnce(busyPortUsage(5252)).mockResolvedValueOnce(freePortUsage());
 
       await stopScheduledTask({ env, stdout });
 
@@ -172,9 +165,7 @@ describe("Scheduled Task stop/restart cleanup", () => {
     await withPreparedGatewayTask(async ({ env, stdout }) => {
       pushSuccessfulSchtasksResponses(4);
       findVerifiedGatewayListenerPidsOnPortSync.mockReturnValue([5151]);
-      inspectPortUsage
-        .mockResolvedValueOnce(busyPortUsage(5151))
-        .mockResolvedValueOnce(freePortUsage());
+      inspectPortUsage.mockResolvedValueOnce(busyPortUsage(5151)).mockResolvedValueOnce(freePortUsage());
 
       await expect(restartScheduledTask({ env, stdout })).resolves.toEqual({
         outcome: "completed",

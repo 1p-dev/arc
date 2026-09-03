@@ -1,6 +1,17 @@
-import * as nodePath from "node:path";
 import * as fs from "node:fs/promises";
-
+import * as nodePath from "node:path";
+import type { Workspace } from "../orchestration/types.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { resolveWorkspaceBase } from "../workspaces/files.js";
+import {
+  ensureDefaultWorkspace,
+  ensureNamedWorkspaceForLocalPath,
+  workspaceDelete,
+  workspaceFindByLocalPath,
+  workspaceGet,
+  workspaceList,
+} from "../workspaces/manager.js";
+import { onProjectsChanged } from "./events.js";
 import {
   DEFAULT_PROJECT_ID,
   assertProjectId,
@@ -16,19 +27,7 @@ import {
   type Project,
   type ProjectAvatar,
 } from "./store.js";
-import { onProjectsChanged } from "./events.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isStandaloneProjectWorkspaceId } from "./workspace-scope.js";
-import type { Workspace } from "../orchestration/types.js";
-import { resolveWorkspaceBase } from "../workspaces/files.js";
-import {
-  ensureDefaultWorkspace,
-  ensureNamedWorkspaceForLocalPath,
-  workspaceDelete,
-  workspaceFindByLocalPath,
-  workspaceGet,
-  workspaceList,
-} from "../workspaces/manager.js";
 
 export type ProjectSetupCreateInput = {
   name: string;
@@ -118,9 +117,7 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
   const relativePath = nodePath.relative(rootValue, targetValue);
   return (
     relativePath === "" ||
-    (!nodePath.isAbsolute(relativePath) &&
-      relativePath !== ".." &&
-      !relativePath.startsWith(`..${nodePath.sep}`))
+    (!nodePath.isAbsolute(relativePath) && relativePath !== ".." && !relativePath.startsWith(`..${nodePath.sep}`))
   );
 }
 
@@ -221,9 +218,7 @@ export async function resolveProjectDefaultWorkspace(projectValue: string): Prom
   return workspace;
 }
 
-async function provisionMissingProjectDefaultWorkspace(
-  project: Project,
-): Promise<ProjectSetupResult> {
+async function provisionMissingProjectDefaultWorkspace(project: Project): Promise<ProjectSetupResult> {
   if (project.defaultWorkspaceId) {
     return {
       project,
@@ -312,9 +307,7 @@ async function provisionMissingProjectDefaultWorkspace(
  * Ensure one Project has a valid default Workspace. Existing non-null choices
  * are validated and preserved; only a missing choice is provisioned.
  */
-export async function ensureProjectDefaultWorkspace(
-  projectValue: string,
-): Promise<ProjectSetupResult> {
+export async function ensureProjectDefaultWorkspace(projectValue: string): Promise<ProjectSetupResult> {
   const projectId = resolveProjectIdByIdOrName(projectValue);
   const current = setupLocks.get(projectId);
   if (current) return current;
@@ -332,9 +325,7 @@ export async function ensureProjectDefaultWorkspace(
 }
 
 /** Create a Project and compensate fully if its mandatory Workspace cannot be provisioned. */
-export async function createProvisionedProject(
-  input: ProjectSetupCreateInput,
-): Promise<ProjectSetupResult> {
+export async function createProvisionedProject(input: ProjectSetupCreateInput): Promise<ProjectSetupResult> {
   const project = createProjectForProvisioning(input);
   let canonicalPathExistedBefore: boolean | null = null;
   try {
@@ -396,11 +387,7 @@ export function registerProjectDefaultWorkspaceReconciler(
 ): () => void {
   return onProjectsChanged((event) => {
     const projectId = event.projectId;
-    if (
-      event.action !== "create" ||
-      !projectId ||
-      setupState.createDepth > 0
-    ) return;
+    if (event.action !== "create" || !projectId || setupState.createDepth > 0) return;
     void ensureProjectDefaultWorkspace(projectId).catch((error) => {
       options.onFailure?.(projectId, error);
     });

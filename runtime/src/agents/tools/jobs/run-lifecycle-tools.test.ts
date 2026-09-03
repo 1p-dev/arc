@@ -1,3 +1,6 @@
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
 /**
  * The four job/run tools that had no test at all:
  * `job_list`, `run_create`, `run_start` and `job_workspace_repair`.
@@ -15,10 +18,6 @@
  * difference between fixing a broken link and inventing one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as nodeFs from "node:fs";
-import * as nodeOs from "node:os";
-import * as nodePath from "node:path";
-
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
@@ -26,9 +25,9 @@ import {
 } from "../../../easy-db/orchestration-store.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { createJobListTool } from "./job-list.js";
+import { createJobWorkspaceRepairTool } from "./job-workspace-repair.js";
 import { createRunCreateTool } from "./run-create.js";
 import { createRunStartTool } from "./run-start.js";
-import { createJobWorkspaceRepairTool } from "./job-workspace-repair.js";
 
 const JOB = "job-run-tools";
 
@@ -72,9 +71,9 @@ describe("job_list", () => {
   it("summarises each job without dumping its runs or tasks", async () => {
     seedJob();
     const result = await createJobListTool().execute();
-    const [summary] = JSON.parse(
-      (result as { content: Array<{ text: string }> }).content[0]!.text,
-    ) as Array<Record<string, unknown>>;
+    const [summary] = JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text) as Array<
+      Record<string, unknown>
+    >;
 
     expect(summary).toEqual({
       id: JOB,
@@ -290,9 +289,7 @@ describe("job_workspace_repair", () => {
   });
 
   it("refuses a non-local workspace rather than guessing", async () => {
-    seedJob(JOB, "active", [
-      { provider: "gdrive", uri: "gdrive://abc", label: "remote", workspaceId: "ws-dead" },
-    ]);
+    seedJob(JOB, "active", [{ provider: "gdrive", uri: "gdrive://abc", label: "remote", workspaceId: "ws-dead" }]);
     const payload = body(await createJobWorkspaceRepairTool().execute("id", { jobId: JOB }));
     expect(payload).toMatchObject({ status: "errors", errors: 1 });
     expect(JSON.stringify(payload.details)).toContain("cannot auto-repair");

@@ -29,9 +29,7 @@ export async function runModelDirectiveText(
         ...options.defaults,
       },
       {
-        ...(options.includeSessionStore === false
-          ? {}
-          : { session: { store: sessionStorePath(home) } }),
+        ...(options.includeSessionStore === false ? {} : { session: { store: sessionStorePath(home) } }),
         ...options.extra,
       },
     ),

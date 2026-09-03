@@ -46,10 +46,7 @@ function sseEvent(name: string, data: Record<string, unknown>): string {
  * non-streaming relay sends: the whole object on `content_block_start` and no
  * `input_json_delta` at all.
  */
-function buildClient(params: {
-  delivery: "delta" | "inline";
-  args: Record<string, unknown>;
-}): AnthropicClient {
+function buildClient(params: { delivery: "delta" | "inline"; args: Record<string, unknown> }): AnthropicClient {
   const inline = params.delivery === "inline";
   const body =
     sseEvent("message_start", {
@@ -103,10 +100,7 @@ function buildClient(params: {
   } as unknown as AnthropicClient;
 }
 
-async function runToolCall(params: {
-  delivery: "delta" | "inline";
-  args: Record<string, unknown>;
-}) {
+async function runToolCall(params: { delivery: "delta" | "inline"; args: Record<string, unknown> }) {
   return streamAnthropic(
     buildModel(),
     { messages: [{ role: "user", content: "test", timestamp: Date.now() }] },
@@ -115,27 +109,20 @@ async function runToolCall(params: {
 }
 
 describe("pi-ai Anthropic inline tool arguments", () => {
-  it.each(["delta" as const, "inline" as const])(
-    "preserves tool arguments delivered as %s",
-    async (delivery) => {
-      const args = { path: "README.md", limit: 10 };
-      const result = await runToolCall({ delivery, args });
+  it.each(["delta" as const, "inline" as const])("preserves tool arguments delivered as %s", async (delivery) => {
+    const args = { path: "README.md", limit: 10 };
+    const result = await runToolCall({ delivery, args });
 
-      expect(result.content).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ type: "toolCall", name: "read", arguments: args }),
-        ]),
-      );
-    },
-  );
+    expect(result.content).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: "toolCall", name: "read", arguments: args })]),
+    );
+  });
 
   it("still reports genuinely parameterless calls as empty", async () => {
     const result = await runToolCall({ delivery: "inline", args: {} });
 
     expect(result.content).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: "toolCall", name: "read", arguments: {} }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ type: "toolCall", name: "read", arguments: {} })]),
     );
   });
 

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildAiSnapshotFromChromeMcpSnapshot,
-  flattenChromeMcpSnapshotToAriaNodes,
-} from "./chrome-mcp.snapshot.js";
+import { buildAiSnapshotFromChromeMcpSnapshot, flattenChromeMcpSnapshotToAriaNodes } from "./chrome-mcp.snapshot.js";
 
 const snapshot = {
   id: "root",

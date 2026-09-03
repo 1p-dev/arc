@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { transcriptHasIdempotencyKey } from "./system-entry.js";
 
 // The idempotency check now reads only the trailing 1 MB of large transcripts
@@ -64,8 +64,6 @@ describe("transcriptHasIdempotencyKey", () => {
   });
 
   it("returns false for a missing transcript file", () => {
-    expect(transcriptHasIdempotencyKey(path.join(os.tmpdir(), "nope-does-not-exist.jsonl"), "k")).toBe(
-      false,
-    );
+    expect(transcriptHasIdempotencyKey(path.join(os.tmpdir(), "nope-does-not-exist.jsonl"), "k")).toBe(false);
   });
 });

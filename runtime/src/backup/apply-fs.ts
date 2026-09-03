@@ -4,6 +4,7 @@
 // refusing a path that escapes its root, and the merge that records an undo
 // so a failed import can be rolled back.
 
+import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
@@ -15,12 +16,11 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { removeFlowBuildArtifactDirectory } from "../flowdown/builds/artifacts.js";
 import { resolveWorkspaceBase } from "../workspaces/files.js";
-import type { EntityType } from "./manifest.js";
 import type { ApplyContext } from "./apply-types.js";
+import type { EntityType } from "./manifest.js";
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -72,10 +72,11 @@ export function mappedId(ctx: ApplyContext, type: EntityType, sourceId: unknown)
 }
 
 export function portableWorkspacePath(meta: Record<string, unknown>, targetId: string): string {
-  const slug = String(meta.slug ?? meta.name ?? "workspace")
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "workspace";
+  const slug =
+    String(meta.slug ?? meta.name ?? "workspace")
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "workspace";
   const suffix = targetId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8) || "imported";
   return assertUnder(resolveWorkspaceBase(), `${slug}-${suffix}`);
 }
@@ -103,11 +104,7 @@ export function listFilesRel(root: string): string[] {
  * can roll the directory back if a later entity fails. When `ctx.fsUndo` is
  * absent the snapshot is skipped and this behaves like a plain merge copy.
  */
-export function mergeDirWithUndo(
-  ctx: ApplyContext,
-  destDir: string,
-  srcDir: string,
-): void {
+export function mergeDirWithUndo(ctx: ApplyContext, destDir: string, srcDir: string): void {
   if (!ctx.fsUndo) {
     mkdirSync(destDir, { recursive: true });
     copyTreeInto(srcDir, destDir);
@@ -167,4 +164,3 @@ export function mergeDirWithUndo(
   }
   copyTreeInto(srcDir, destDir);
 }
-

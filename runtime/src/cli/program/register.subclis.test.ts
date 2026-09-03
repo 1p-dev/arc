@@ -186,9 +186,9 @@ describe("registerSubCliCommands", () => {
     });
     expect(pluginCliModule.registerPluginCliCommands).not.toHaveBeenCalled();
     expect(registerPairingCli).toHaveBeenCalledOnce();
-    expect(
-      pluginRegistryModule.ensurePluginRegistryLoaded.mock.invocationCallOrder[0],
-    ).toBeLessThan(registerPairingCli.mock.invocationCallOrder[0]);
+    expect(pluginRegistryModule.ensurePluginRegistryLoaded.mock.invocationCallOrder[0]).toBeLessThan(
+      registerPairingCli.mock.invocationCallOrder[0],
+    );
     expect(program.commands.map((command) => command.name())).toContain("pairing");
 
     await program.parseAsync(["pairing", "list"], { from: "user" });

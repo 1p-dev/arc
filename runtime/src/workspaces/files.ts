@@ -1,7 +1,7 @@
-import * as fs from "fs/promises";
-import * as fsSync from "fs";
-import * as path from "path";
 import { createHash } from "crypto";
+import * as fsSync from "fs";
+import * as fs from "fs/promises";
+import * as path from "path";
 import { resolveEasyWorkspaceBase } from "../canon/paths.js";
 import type { Workspace, WorkspaceRef } from "../orchestration/types.js";
 
@@ -30,10 +30,7 @@ const MAX_UPLOAD_FILE_SIZE = 1_000_000_000; // 1GB
  * they reach the model anyway, so this limit is already an order of magnitude
  * more than survives the trip. It bounds the allocation, not the answer.
  */
-export const WORKSPACE_TOOL_INLINE_BYTE_LIMIT = readByteLimitEnv(
-  "WORKSPACE_TOOL_INLINE_BYTE_LIMIT",
-  4 * 1024 * 1024,
-);
+export const WORKSPACE_TOOL_INLINE_BYTE_LIMIT = readByteLimitEnv("WORKSPACE_TOOL_INLINE_BYTE_LIMIT", 4 * 1024 * 1024);
 
 /** Bytes of a too-large file returned as a preview alongside its reference. */
 const OVERSIZE_PREVIEW_BYTES = 4_096;
@@ -175,16 +172,10 @@ function isMissingPathError(error: unknown): boolean {
 
 function physicalPathIsWithin(root: string, target: string): boolean {
   const relative = path.relative(root, target);
-  return (
-    relative === "" ||
-    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  );
+  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
-async function realpathOrNearestExistingAncestor(
-  target: string,
-  allowMissing: boolean,
-): Promise<string> {
+async function realpathOrNearestExistingAncestor(target: string, allowMissing: boolean): Promise<string> {
   let candidate = target;
   while (true) {
     try {
@@ -211,11 +202,7 @@ async function realpathOrNearestExistingAncestor(
   }
 }
 
-async function assertNoSymbolicLinkComponents(
-  root: string,
-  target: string,
-  allowMissing: boolean,
-): Promise<void> {
+async function assertNoSymbolicLinkComponents(root: string, target: string, allowMissing: boolean): Promise<void> {
   const relative = path.relative(root, target);
   if (!relative) return;
   let current = root;
@@ -258,11 +245,7 @@ function realpathOrNearestExistingAncestorSync(target: string, allowMissing: boo
   }
 }
 
-function assertNoSymbolicLinkComponentsSync(
-  root: string,
-  target: string,
-  allowMissing: boolean,
-): void {
+function assertNoSymbolicLinkComponentsSync(root: string, target: string, allowMissing: boolean): void {
   const relative = path.relative(root, target);
   if (!relative) return;
   let current = root;
@@ -320,10 +303,7 @@ function assertWorkspacePathPhysicallyContainedSync(
       throw new Error("invalid_workspace_path");
     }
   }
-  const targetReal = realpathOrNearestExistingAncestorSync(
-    resolved.abs,
-    options.allowMissing === true,
-  );
+  const targetReal = realpathOrNearestExistingAncestorSync(resolved.abs, options.allowMissing === true);
   if (!physicalPathIsWithin(rootReal, targetReal)) {
     throw new Error("invalid_workspace_path");
   }
@@ -341,17 +321,10 @@ export async function assertWorkspacePathPhysicallyContained(
 ): Promise<void> {
   const resolved = resolveWorkspacePath(ref, relativePath);
   if (options.rejectSymlinks) {
-    await assertNoSymbolicLinkComponents(
-      resolved.root,
-      resolved.abs,
-      options.allowMissing === true,
-    );
+    await assertNoSymbolicLinkComponents(resolved.root, resolved.abs, options.allowMissing === true);
   }
   const rootReal = await fs.realpath(resolved.root);
-  const targetReal = await realpathOrNearestExistingAncestor(
-    resolved.abs,
-    options.allowMissing === true,
-  );
+  const targetReal = await realpathOrNearestExistingAncestor(resolved.abs, options.allowMissing === true);
   if (!physicalPathIsWithin(rootReal, targetReal)) {
     throw new Error("invalid_workspace_path");
   }
@@ -399,11 +372,7 @@ export type WorkspaceTreeInspection = {
   };
 };
 
-function boundedWorkspaceInspectionLimit(
-  value: number | undefined,
-  fallback: number,
-  hardMaximum: number,
-): number {
+function boundedWorkspaceInspectionLimit(value: number | undefined, fallback: number, hardMaximum: number): number {
   if (value === undefined) return fallback;
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new Error("invalid_workspace_inspection_limit");
@@ -541,9 +510,7 @@ export async function inspectWorkspaceTree(
 
       counts.entries += 1;
 
-      const entryRelative = frame.relative
-        ? path.posix.join(frame.relative, dirent.name)
-        : dirent.name;
+      const entryRelative = frame.relative ? path.posix.join(frame.relative, dirent.name) : dirent.name;
       const entryAbs = path.join(frame.abs, dirent.name);
 
       const countDirentKind = (): void => {
@@ -745,9 +712,7 @@ export async function listWorkspaceDirectory(
   for (const dirent of dirents) {
     if (!includeHidden && dirent.name.startsWith(".")) continue;
 
-    const childRel = relative
-      ? path.posix.join(relative.replaceAll("\\", "/"), dirent.name)
-      : dirent.name;
+    const childRel = relative ? path.posix.join(relative.replaceAll("\\", "/"), dirent.name) : dirent.name;
     const childAbs = path.resolve(abs, dirent.name);
 
     if (options.enforcePhysicalContainment) {
@@ -807,8 +772,7 @@ export async function searchWorkspace(
   options: WorkspaceTraversalOptions = {},
 ): Promise<{ root: string; path: string; query: string; hits: WorkspaceSearchHit[] }> {
   const trimmedQuery = query.trim();
-  if (!trimmedQuery)
-    return { root: ref.uri, path: normaliseRelativePath(relativePath), query: "", hits: [] };
+  if (!trimmedQuery) return { root: ref.uri, path: normaliseRelativePath(relativePath), query: "", hits: [] };
 
   if (options.enforcePhysicalContainment) {
     await assertWorkspacePathPhysicallyContained(ref, relativePath);
@@ -1106,19 +1070,11 @@ function writeSourceByteLength(source: WorkspaceWriteSource): number {
  * Commit a write source to `abs`. Kept synchronous so it can sit inside the
  * assert-then-write window the beforeCommit path relies on.
  */
-function commitWriteSourceSync(
-  abs: string,
-  source: WorkspaceWriteSource,
-  overwrite: boolean,
-): void {
+function commitWriteSourceSync(abs: string, source: WorkspaceWriteSource, overwrite: boolean): void {
   if (source.kind === "file") {
     // copyFileSync streams kernel-side: O(1) memory in this process regardless
     // of file size. The excl mode maps onto the same EEXIST contract below.
-    fsSync.copyFileSync(
-      source.sourcePath,
-      abs,
-      overwrite ? 0 : fsSync.constants.COPYFILE_EXCL,
-    );
+    fsSync.copyFileSync(source.sourcePath, abs, overwrite ? 0 : fsSync.constants.COPYFILE_EXCL);
     return;
   }
   const payload = source.kind === "text" ? source.text : source.buffer;
@@ -1230,13 +1186,7 @@ export async function writeWorkspaceFileFromBuffer(
   overwrite = true,
   beforeCommit?: WorkspaceMutationBeforeCommit,
 ): Promise<WorkspaceFileWriteResult> {
-  return writeWorkspaceFileFromRaw(
-    ref,
-    relativePath,
-    { kind: "buffer", buffer: raw },
-    overwrite,
-    beforeCommit,
-  );
+  return writeWorkspaceFileFromRaw(ref, relativePath, { kind: "buffer", buffer: raw }, overwrite, beforeCommit);
 }
 
 /**
@@ -1253,13 +1203,7 @@ export async function writeWorkspaceFileFromText(
   overwrite = true,
   beforeCommit?: WorkspaceMutationBeforeCommit,
 ): Promise<WorkspaceFileWriteResult> {
-  return writeWorkspaceFileFromRaw(
-    ref,
-    relativePath,
-    { kind: "text", text },
-    overwrite,
-    beforeCommit,
-  );
+  return writeWorkspaceFileFromRaw(ref, relativePath, { kind: "text", text }, overwrite, beforeCommit);
 }
 
 /**
@@ -1275,13 +1219,7 @@ export async function writeWorkspaceFileFromPath(
   overwrite = true,
   beforeCommit?: WorkspaceMutationBeforeCommit,
 ): Promise<WorkspaceFileWriteResult> {
-  return writeWorkspaceFileFromRaw(
-    ref,
-    relativePath,
-    { kind: "file", sourcePath },
-    overwrite,
-    beforeCommit,
-  );
+  return writeWorkspaceFileFromRaw(ref, relativePath, { kind: "file", sourcePath }, overwrite, beforeCommit);
 }
 
 type ExistingUploadTarget = "missing" | "identical" | "different";
@@ -1332,10 +1270,7 @@ async function uploadTargetPathIdentity(
   return "same";
 }
 
-async function compareExistingUploadTarget(
-  sourcePath: string,
-  targetPath: string,
-): Promise<ExistingUploadTarget> {
+async function compareExistingUploadTarget(sourcePath: string, targetPath: string): Promise<ExistingUploadTarget> {
   let targetPathStat;
   try {
     targetPathStat = await fs.lstat(targetPath);
@@ -1345,8 +1280,7 @@ async function compareExistingUploadTarget(
   }
   if (!targetPathStat.isFile() || targetPathStat.isSymbolicLink()) return "different";
 
-  const noFollowFlag =
-    typeof fsSync.constants.O_NOFOLLOW === "number" ? fsSync.constants.O_NOFOLLOW : 0;
+  const noFollowFlag = typeof fsSync.constants.O_NOFOLLOW === "number" ? fsSync.constants.O_NOFOLLOW : 0;
   const readFlags = fsSync.constants.O_RDONLY | noFollowFlag;
   const sourceHandle = await fs.open(sourcePath, readFlags);
   let targetHandle;
@@ -1359,10 +1293,7 @@ async function compareExistingUploadTarget(
     throw error;
   }
   try {
-    const [sourceStat, targetStat] = await Promise.all([
-      sourceHandle.stat(),
-      targetHandle.stat(),
-    ]);
+    const [sourceStat, targetStat] = await Promise.all([sourceHandle.stat(), targetHandle.stat()]);
     if (!sourceStat.isFile() || !targetStat.isFile() || sourceStat.size !== targetStat.size) {
       return "different";
     }
@@ -1382,9 +1313,7 @@ async function compareExistingUploadTarget(
       ]);
       if (
         sourceRead.bytesRead !== targetRead.bytesRead ||
-        !sourceBuffer
-          .subarray(0, sourceRead.bytesRead)
-          .equals(targetBuffer.subarray(0, targetRead.bytesRead))
+        !sourceBuffer.subarray(0, sourceRead.bytesRead).equals(targetBuffer.subarray(0, targetRead.bytesRead))
       ) {
         return "different";
       }
@@ -1400,14 +1329,8 @@ async function compareExistingUploadTarget(
 }
 
 function workspaceUploadCommitTempPath(targetPath: string, sourcePath: string): string {
-  const sourceKey = createHash("sha256")
-    .update(path.resolve(sourcePath))
-    .digest("hex")
-    .slice(0, 16);
-  return path.join(
-    path.dirname(targetPath),
-    `.${path.basename(targetPath)}.${sourceKey}.uploading`,
-  );
+  const sourceKey = createHash("sha256").update(path.resolve(sourcePath)).digest("hex").slice(0, 16);
+  return path.join(path.dirname(targetPath), `.${path.basename(targetPath)}.${sourceKey}.uploading`);
 }
 
 /** Prepare complete bytes beside the destination without exposing them there. */
@@ -1418,10 +1341,7 @@ async function prepareWorkspaceUploadCommitFile(
 ): Promise<UploadFileIdentity> {
   const existing = await compareExistingUploadTarget(sourcePath, temporaryPath);
   if (existing === "identical") {
-    const [currentSource, temporary] = await Promise.all([
-      fs.lstat(sourcePath),
-      fs.lstat(temporaryPath),
-    ]);
+    const [currentSource, temporary] = await Promise.all([fs.lstat(sourcePath), fs.lstat(temporaryPath)]);
     if (!sameUploadFileIdentity(currentSource, expectedSource)) {
       throw new Error("workspace_upload_commit_mismatch");
     }
@@ -1430,10 +1350,7 @@ async function prepareWorkspaceUploadCommitFile(
   if (existing === "different") await fs.rm(temporaryPath, { force: true });
 
   await fs.copyFile(sourcePath, temporaryPath, fsSync.constants.COPYFILE_EXCL);
-  const [currentSource, temporary] = await Promise.all([
-    fs.lstat(sourcePath),
-    fs.lstat(temporaryPath),
-  ]);
+  const [currentSource, temporary] = await Promise.all([fs.lstat(sourcePath), fs.lstat(temporaryPath)]);
   if (
     !currentSource.isFile() ||
     currentSource.isSymbolicLink() ||
@@ -1489,16 +1406,9 @@ function resolveWorkspaceUploadCommitTargetSync(
   return path.join(parent.identity.realPath, path.basename(target.abs));
 }
 
-function assertPreparedWorkspaceUploadCommitFileSync(
-  temporaryPath: string,
-  expected: UploadFileIdentity,
-): void {
+function assertPreparedWorkspaceUploadCommitFileSync(temporaryPath: string, expected: UploadFileIdentity): void {
   const current = fsSync.lstatSync(temporaryPath);
-  if (
-    !current.isFile() ||
-    current.isSymbolicLink() ||
-    !sameUploadFileIdentity(expected, current)
-  ) {
+  if (!current.isFile() || current.isSymbolicLink() || !sameUploadFileIdentity(expected, current)) {
     throw new Error("workspace_upload_commit_mismatch");
   }
 }
@@ -1546,12 +1456,7 @@ export async function writeWorkspaceFileFromLocalPath(
   try {
     const existing = await compareExistingUploadTarget(sourcePath, guardedTargetPath);
     if (existing === "identical") {
-      const commitTargetPath = resolveWorkspaceUploadCommitTargetSync(
-        ref,
-        relativePath,
-        expectedRoot,
-        expectedParent,
-      );
+      const commitTargetPath = resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
       const stat = fsSync.statSync(commitTargetPath);
       return {
         root,
@@ -1566,25 +1471,12 @@ export async function writeWorkspaceFileFromLocalPath(
     }
 
     resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
-    prepared = await prepareWorkspaceUploadCommitFile(
-      sourcePath,
-      temporaryPath,
-      sourceStat,
-    );
+    prepared = await prepareWorkspaceUploadCommitFile(sourcePath, temporaryPath, sourceStat);
     await beforeCommit?.();
-    const commitTargetPath = resolveWorkspaceUploadCommitTargetSync(
-      ref,
-      relativePath,
-      expectedRoot,
-      expectedParent,
-    );
+    const commitTargetPath = resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
     assertPreparedWorkspaceUploadCommitFileSync(temporaryPath, prepared);
     if (!overwrite) {
-      const publication = await publishWorkspaceUploadMissingOnly(
-        sourcePath,
-        temporaryPath,
-        commitTargetPath,
-      );
+      const publication = await publishWorkspaceUploadMissingOnly(sourcePath, temporaryPath, commitTargetPath);
       if (publication === "published") {
         const publicationStat = fsSync.lstatSync(temporaryPath);
         const targetStat = fsSync.lstatSync(commitTargetPath);
@@ -1611,12 +1503,7 @@ export async function writeWorkspaceFileFromLocalPath(
         throw new Error("workspace_upload_commit_mismatch");
       }
     }
-    const finalTargetPath = resolveWorkspaceUploadCommitTargetSync(
-      ref,
-      relativePath,
-      expectedRoot,
-      expectedParent,
-    );
+    const finalTargetPath = resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
     const stat = fsSync.statSync(finalTargetPath);
     return {
       root,
@@ -1651,10 +1538,7 @@ export async function deleteWorkspacePath(ref: WorkspaceRef, relativePath: strin
 
 function resolvedPathIsWithin(root: string, target: string): boolean {
   const relative = path.relative(root, target);
-  return (
-    relative === "" ||
-    (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`))
-  );
+  return relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`));
 }
 
 async function resolveSafeExistingWorkspaceFile(
@@ -1707,10 +1591,7 @@ function directoryIdentitySync(abs: string): WorkspaceDirectoryIdentity {
   return { realPath, device: stat.dev, inode: stat.ino };
 }
 
-function sameDirectoryIdentity(
-  expected: WorkspaceDirectoryIdentity,
-  actual: WorkspaceDirectoryIdentity,
-): boolean {
+function sameDirectoryIdentity(expected: WorkspaceDirectoryIdentity, actual: WorkspaceDirectoryIdentity): boolean {
   return (
     physicalPathsEqual(expected.realPath, actual.realPath) &&
     expected.device === actual.device &&
@@ -1792,10 +1673,7 @@ export async function createWorkspaceDirectory(
     rejectSymlinks: true,
   });
   const parentRelative = path.dirname(target.relative);
-  const parent = await resolveSafeExistingWorkspaceDirectory(
-    ref,
-    parentRelative === "." ? undefined : parentRelative,
-  );
+  const parent = await resolveSafeExistingWorkspaceDirectory(ref, parentRelative === "." ? undefined : parentRelative);
   assertWorkspacePathMissingSync(target.abs);
   const expectedRoot = workspacePhysicalRootIdentity(target.root);
   const expectedParent = parent.identity;
@@ -1980,17 +1858,12 @@ export async function moveWorkspacePath(
   const destFile = path.join(destAbs, path.basename(srcAbs));
   if (!destFile.startsWith(root)) throw new Error("invalid_destination");
   // Prevent moving into own subtree
-  if (destFile.startsWith(srcAbs + path.sep) || destFile === srcAbs)
-    throw new Error("invalid_destination");
+  if (destFile.startsWith(srcAbs + path.sep) || destFile === srcAbs) throw new Error("invalid_destination");
   try {
     await fs.stat(destFile);
     throw new Error("name_exists");
   } catch (err) {
-    if (
-      err instanceof Error &&
-      (err.message === "name_exists" || err.message === "invalid_destination")
-    )
-      throw err;
+    if (err instanceof Error && (err.message === "name_exists" || err.message === "invalid_destination")) throw err;
   }
   await fs.rename(srcAbs, destFile);
   const destRel = path.relative(root, destFile).replace(/\\/g, "/");
@@ -2015,11 +1888,7 @@ export async function copyWorkspacePath(
     await fs.stat(destFile);
     throw new Error("name_exists");
   } catch (err) {
-    if (
-      err instanceof Error &&
-      (err.message === "name_exists" || err.message === "invalid_destination")
-    )
-      throw err;
+    if (err instanceof Error && (err.message === "name_exists" || err.message === "invalid_destination")) throw err;
   }
   await fs.cp(srcAbs, destFile, { recursive: true });
   const destRel = path.relative(destRoot, destFile).replace(/\\/g, "/");
@@ -2042,18 +1911,13 @@ export async function crossMoveWorkspacePath(
   if (!destFile.startsWith(destRoot)) throw new Error("invalid_destination");
   // Prevent moving into own subtree (same workspace only)
   if (srcRoot === destRoot) {
-    if (destFile.startsWith(srcAbs + path.sep) || destFile === srcAbs)
-      throw new Error("invalid_destination");
+    if (destFile.startsWith(srcAbs + path.sep) || destFile === srcAbs) throw new Error("invalid_destination");
   }
   try {
     await fs.stat(destFile);
     throw new Error("name_exists");
   } catch (err) {
-    if (
-      err instanceof Error &&
-      (err.message === "name_exists" || err.message === "invalid_destination")
-    )
-      throw err;
+    if (err instanceof Error && (err.message === "name_exists" || err.message === "invalid_destination")) throw err;
   }
   try {
     await fs.rename(srcAbs, destFile);
@@ -2066,10 +1930,7 @@ export async function crossMoveWorkspacePath(
   return { path: destRel };
 }
 
-export async function mkdirWorkspace(
-  ref: WorkspaceRef,
-  relativePath: string,
-): Promise<{ root: string; path: string }> {
+export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): Promise<{ root: string; path: string }> {
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
   try {
     await fs.stat(abs);

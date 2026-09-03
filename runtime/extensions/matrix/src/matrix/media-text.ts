@@ -17,17 +17,11 @@ function resolveMatrixMediaKind(msgtype: string | undefined): MatrixMessageAttac
   return MATRIX_MEDIA_KINDS[msgtype ?? ""] ?? null;
 }
 
-function resolveMatrixMediaLabel(
-  kind: MatrixMessageAttachmentKind | undefined,
-  fallback = "media",
-): string {
+function resolveMatrixMediaLabel(kind: MatrixMessageAttachmentKind | undefined, fallback = "media"): string {
   return `${kind ?? fallback} attachment`;
 }
 
-function formatMatrixAttachmentMarker(params: {
-  kind?: MatrixMessageAttachmentKind;
-  unavailable?: boolean;
-}): string {
+function formatMatrixAttachmentMarker(params: { kind?: MatrixMessageAttachmentKind; unavailable?: boolean }): string {
   const label = resolveMatrixMediaLabel(params.kind);
   return params.unavailable ? `[matrix ${label} unavailable]` : `[matrix ${label}]`;
 }

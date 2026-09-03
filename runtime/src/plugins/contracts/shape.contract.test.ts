@@ -178,10 +178,7 @@ describe("plugin shape compatibility matrix", () => {
 
     expect(inspect[0]?.usesLegacyBeforeAgentStart).toBe(true);
     expect(inspect[1]?.capabilities.map((entry) => entry.kind)).toEqual(["text-inference"]);
-    expect(inspect[2]?.capabilities.map((entry) => entry.kind)).toEqual([
-      "text-inference",
-      "web-search",
-    ]);
+    expect(inspect[2]?.capabilities.map((entry) => entry.kind)).toEqual(["text-inference", "web-search"]);
     expect(inspect[3]?.capabilities.map((entry) => entry.kind)).toEqual(["channel"]);
   });
 });

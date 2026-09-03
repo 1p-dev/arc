@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  computeBackoffMs,
-  isEntryEligibleForRecoveryRetry,
-  isPermanentDeliveryError,
-} from "./delivery-queue.js";
+import { computeBackoffMs, isEntryEligibleForRecoveryRetry, isPermanentDeliveryError } from "./delivery-queue.js";
 
 describe("delivery-queue policy", () => {
   describe("isPermanentDeliveryError", () => {
@@ -20,15 +16,12 @@ describe("delivery-queue policy", () => {
       expect(isPermanentDeliveryError(msg)).toBe(true);
     });
 
-    it.each([
-      "network down",
-      "ETIMEDOUT",
-      "socket hang up",
-      "rate limited",
-      "500 Internal Server Error",
-    ])("returns false for transient error: %s", (msg) => {
-      expect(isPermanentDeliveryError(msg)).toBe(false);
-    });
+    it.each(["network down", "ETIMEDOUT", "socket hang up", "rate limited", "500 Internal Server Error"])(
+      "returns false for transient error: %s",
+      (msg) => {
+        expect(isPermanentDeliveryError(msg)).toBe(false);
+      },
+    );
   });
 
   describe("computeBackoffMs", () => {
@@ -43,9 +36,7 @@ describe("delivery-queue policy", () => {
       ] as const;
 
       for (const testCase of cases) {
-        expect(computeBackoffMs(testCase.retryCount), String(testCase.retryCount)).toBe(
-          testCase.expected,
-        );
+        expect(computeBackoffMs(testCase.retryCount), String(testCase.retryCount)).toBe(testCase.expected);
       }
     });
   });

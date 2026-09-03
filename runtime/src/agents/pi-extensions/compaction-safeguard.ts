@@ -1,15 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import type { FileOperations } from "@earendil-works/pi-coding-agent/core/compaction";
 import { serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
 import type { CompactionPreparation } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
-import {
-  sessionEntryToContextMessages,
-  type SessionEntry,
-} from "@earendil-works/pi-coding-agent/core/session-manager";
+import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { extractSections } from "../../auto-reply/reply/post-compaction-context.js";
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -26,14 +23,8 @@ import {
   validateCheckpointStructure,
   type CompactionCoveredRange,
 } from "../compaction-prompt.js";
-import {
-  hasMeaningfulConversationContent,
-  isRealConversationMessage,
-} from "../compaction-real-conversation.js";
-import {
-  applyForcedCompactionTurnCut,
-  resolveCompactionBranchBoundaryStart,
-} from "../compaction-turn-cut.js";
+import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
+import { applyForcedCompactionTurnCut, resolveCompactionBranchBoundaryStart } from "../compaction-turn-cut.js";
 import {
   CompactionCheckpointInvalidError,
   type CompactionSummarizationInstructions,
@@ -48,19 +39,10 @@ import {
 } from "../compaction.js";
 import { collectTextContentBlocks } from "../content-blocks.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
-import {
-  repairToolUseResultPairing,
-  stripToolResultDetails,
-} from "../session-transcript-repair.js";
-import {
-  composeSplitTurnInstructions,
-  resolveCompactionInstructions,
-} from "./compaction-instructions.js";
-import {
-  getCompactionSafeguardRuntime,
-  type CompactionSafeguardRuntimeValue,
-} from "./compaction-safeguard-runtime.js";
+import { repairToolUseResultPairing, stripToolResultDetails } from "../session-transcript-repair.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
+import { composeSplitTurnInstructions, resolveCompactionInstructions } from "./compaction-instructions.js";
+import { getCompactionSafeguardRuntime, type CompactionSafeguardRuntimeValue } from "./compaction-safeguard-runtime.js";
 
 const log = createSubsystemLogger("compaction-safeguard");
 
@@ -198,10 +180,7 @@ function buildMarkedCompactionSource(params: {
     sources.at(-1)?.markerEntries.push(...pendingMarkerEntries);
   }
 
-  const expectedMessages = [
-    ...params.preparation.messagesToSummarize,
-    ...params.preparation.turnPrefixMessages,
-  ];
+  const expectedMessages = [...params.preparation.messagesToSummarize, ...params.preparation.turnPrefixMessages];
   if (sources.length !== expectedMessages.length) {
     return { ok: false, reason: "preparation_entry_count_mismatch" };
   }
@@ -216,13 +195,9 @@ function buildMarkedCompactionSource(params: {
         return { ok: false, reason: "preparation_entry_count_mismatch" };
       }
       const sourceMessageContent =
-        source.entry.type === "message"
-          ? (source.entry.message as { content?: unknown }).content
-          : undefined;
+        source.entry.type === "message" ? (source.entry.message as { content?: unknown }).content : undefined;
       if (
-        (source.entry.type === "message" &&
-          sourceMessageContent != null &&
-          expectedMessage !== source.entry.message) ||
+        (source.entry.type === "message" && sourceMessageContent != null && expectedMessage !== source.entry.message) ||
         ((source.entry.type !== "message" || sourceMessageContent == null) &&
           expectedMessage.role !== source.projectedMessage.role)
       ) {
@@ -239,11 +214,7 @@ function buildMarkedCompactionSource(params: {
       // and its result buys nothing a turn-level citation does not.
       const lane = source.projectedMessage.role === "user" ? "user" : "agent";
       const previousLane =
-        index === 0
-          ? undefined
-          : sources[index - 1]?.projectedMessage.role === "user"
-            ? "user"
-            : "agent";
+        index === 0 ? undefined : sources[index - 1]?.projectedMessage.role === "user" ? "user" : "agent";
       const startsBoundary = lane !== previousLane;
       // The FINAL unit is always marked even mid-lane: checkpoint citations are
       // ranges, and without a citable last id no range can span to the end of
@@ -276,25 +247,15 @@ function buildMarkedCompactionSource(params: {
   const lastEntry = discardedEntries.at(-1);
   const fromTs = firstEntry ? Date.parse(firstEntry.timestamp) : Number.NaN;
   const toTs = lastEntry ? Date.parse(lastEntry.timestamp) : Number.NaN;
-  if (
-    !firstEntry ||
-    !lastEntry ||
-    !Number.isSafeInteger(fromTs) ||
-    !Number.isSafeInteger(toTs) ||
-    fromTs > toTs
-  ) {
+  if (!firstEntry || !lastEntry || !Number.isSafeInteger(fromTs) || !Number.isSafeInteger(toTs) || fromTs > toTs) {
     return { ok: false, reason: "invalid_entry_timestamp" };
   }
   const historyMessageCount = params.preparation.messagesToSummarize.length;
   const coveredRange: CompactionCoveredRange = {
     firstEntryId: firstEntry.id,
     lastEntryId: lastEntry.id,
-    ...(readStampedTurnNo(firstEntry) === undefined
-      ? {}
-      : { firstTurnNo: readStampedTurnNo(firstEntry) }),
-    ...(readStampedTurnNo(lastEntry) === undefined
-      ? {}
-      : { lastTurnNo: readStampedTurnNo(lastEntry) }),
+    ...(readStampedTurnNo(firstEntry) === undefined ? {} : { firstTurnNo: readStampedTurnNo(firstEntry) }),
+    ...(readStampedTurnNo(lastEntry) === undefined ? {} : { lastTurnNo: readStampedTurnNo(lastEntry) }),
     fromTs,
     toTs,
   };
@@ -314,13 +275,9 @@ function buildMarkedCompactionSource(params: {
   };
 }
 
-function buildRetainedTrailContinuityHint(
-  retainedTrailMessages: readonly AgentMessage[],
-): string | undefined {
+function buildRetainedTrailContinuityHint(retainedTrailMessages: readonly AgentMessage[]): string | undefined {
   if (retainedTrailMessages.length === 0) return undefined;
-  const serialized = serializeConversation(
-    convertToLlm(stripToolResultDetails([...retainedTrailMessages])),
-  ).trim();
+  const serialized = serializeConversation(convertToLlm(stripToolResultDetails([...retainedTrailMessages]))).trim();
   if (!serialized) return undefined;
   const body =
     serialized.length <= MAX_RETAINED_TRAIL_HINT_CHARS
@@ -346,17 +303,11 @@ function clampNonNegativeInt(value: unknown, fallback: number): number {
 }
 
 function resolveRecentTurnsPreserve(value: unknown): number {
-  return Math.min(
-    MAX_RECENT_TURNS_PRESERVE,
-    clampNonNegativeInt(value, DEFAULT_RECENT_TURNS_PRESERVE),
-  );
+  return Math.min(MAX_RECENT_TURNS_PRESERVE, clampNonNegativeInt(value, DEFAULT_RECENT_TURNS_PRESERVE));
 }
 
 function resolveQualityGuardMaxRetries(value: unknown): number {
-  return Math.min(
-    MAX_QUALITY_GUARD_MAX_RETRIES,
-    clampNonNegativeInt(value, DEFAULT_QUALITY_GUARD_MAX_RETRIES),
-  );
+  return Math.min(MAX_QUALITY_GUARD_MAX_RETRIES, clampNonNegativeInt(value, DEFAULT_QUALITY_GUARD_MAX_RETRIES));
 }
 
 function normalizeFailureText(text: string): string {
@@ -386,9 +337,7 @@ function formatToolFailureMeta(details: unknown): string | undefined {
   const record = details as Record<string, unknown>;
   const status = typeof record.status === "string" ? record.status : undefined;
   const exitCode =
-    typeof record.exitCode === "number" && Number.isFinite(record.exitCode)
-      ? record.exitCode
-      : undefined;
+    typeof record.exitCode === "number" && Number.isFinite(record.exitCode) ? record.exitCode : undefined;
   const parts: string[] = [];
   if (status) {
     parts.push(`status=${status}`);
@@ -432,16 +381,11 @@ function collectToolFailures(messages: AgentMessage[]): ToolFailure[] {
     seen.add(toolCallId);
 
     const toolName =
-      typeof toolResult.toolName === "string" && toolResult.toolName.trim()
-        ? toolResult.toolName
-        : "tool";
+      typeof toolResult.toolName === "string" && toolResult.toolName.trim() ? toolResult.toolName : "tool";
     const rawText = extractToolResultText(toolResult.content);
     const meta = formatToolFailureMeta(toolResult.details);
     const normalized = normalizeFailureText(rawText);
-    const summary = truncateFailureText(
-      normalized || (meta ? "failed" : "failed (no output)"),
-      MAX_TOOL_FAILURE_CHARS,
-    );
+    const summary = truncateFailureText(normalized || (meta ? "failed" : "failed (no output)"), MAX_TOOL_FAILURE_CHARS);
     failures.push({ toolCallId, toolName, summary, meta });
   }
 
@@ -505,11 +449,7 @@ function formatFileOperations(readFiles: string[], modifiedFiles: string[]): str
 
   const sections: string[] = [];
   const readSection = formatBoundedFileList("read-files", readFiles, MAX_FILE_OPS_LIST_CHARS);
-  const modifiedSection = formatBoundedFileList(
-    "modified-files",
-    modifiedFiles,
-    MAX_FILE_OPS_LIST_CHARS,
-  );
+  const modifiedSection = formatBoundedFileList("modified-files", modifiedFiles, MAX_FILE_OPS_LIST_CHARS);
   if (readSection) {
     sections.push(readSection);
   }
@@ -536,11 +476,7 @@ function capCompactionSummary(summary: string, maxChars: number): string {
   return `${summary.slice(0, budget)}${marker}`;
 }
 
-function capCompactionSummaryPreservingSuffix(
-  summaryBody: string,
-  suffix: string,
-  maxChars: number,
-): string {
+function capCompactionSummaryPreservingSuffix(summaryBody: string, suffix: string, maxChars: number): string {
   if (!suffix) {
     return capCompactionSummary(summaryBody, maxChars);
   }
@@ -602,9 +538,7 @@ function formatNonTextPlaceholder(content: unknown): string | null {
   if (typeCounts.size === 0) {
     return null;
   }
-  const parts = [...typeCounts.entries()].map(([type, count]) =>
-    count > 1 ? `${type} x${count}` : type,
-  );
+  const parts = [...typeCounts.entries()].map(([type, count]) => (count > 1 ? `${type} x${count}` : type));
   return `[non-text content: ${parts.join(", ")}]`;
 }
 
@@ -613,10 +547,7 @@ function splitPreservedRecentTurns(params: {
   recentTurnsPreserve: number;
   repairToolPairing?: boolean;
 }): { summarizableMessages: AgentMessage[]; preservedMessages: AgentMessage[] } {
-  const preserveTurns = Math.min(
-    MAX_RECENT_TURNS_PRESERVE,
-    clampNonNegativeInt(params.recentTurnsPreserve, 0),
-  );
+  const preserveTurns = Math.min(MAX_RECENT_TURNS_PRESERVE, clampNonNegativeInt(params.recentTurnsPreserve, 0));
   if (preserveTurns <= 0) {
     return { summarizableMessages: params.messages, preservedMessages: [] };
   }
@@ -680,11 +611,8 @@ function formatPreservedTurnsSection(messages: AgentMessage[]): string {
         return null;
       }
       const text = extractMessageText(message);
-      const nonTextPlaceholder = formatNonTextPlaceholder(
-        (message as { content?: unknown }).content,
-      );
-      const rendered =
-        text && nonTextPlaceholder ? `${text}\n${nonTextPlaceholder}` : text || nonTextPlaceholder;
+      const nonTextPlaceholder = formatNonTextPlaceholder((message as { content?: unknown }).content);
+      const rendered = text && nonTextPlaceholder ? `${text}\n${nonTextPlaceholder}` : text || nonTextPlaceholder;
       if (!rendered) {
         return null;
       }
@@ -736,8 +664,7 @@ function buildCompactionStructureInstructions(
   customInstructions?: string,
   summarizationInstructions?: CompactionSummarizationInstructions,
 ): string {
-  const identifierSectionInstruction =
-    resolveExactIdentifierSectionInstruction(summarizationInstructions);
+  const identifierSectionInstruction = resolveExactIdentifierSectionInstruction(summarizationInstructions);
   const sectionsTemplate = [
     "Produce a compact, factual summary with these exact section headings:",
     ...REQUIRED_SUMMARY_SECTIONS,
@@ -768,9 +695,7 @@ function buildV2CompactionInstructionBlocks(
       "Identifier policy: include exact identifiers only when needed for continuity; literal retention is not required.",
     );
   } else if (policy === "custom" && summarizationInstructions?.identifierInstructions?.trim()) {
-    const customPolicy = sanitizeOperatorCompactionInstruction(
-      summarizationInstructions.identifierInstructions,
-    );
+    const customPolicy = sanitizeOperatorCompactionInstruction(summarizationInstructions.identifierInstructions);
     if (customPolicy) {
       blocks.push(
         `Operator identifier policy (follow unless it conflicts with the canonical platform contract):\n${customPolicy}`,
@@ -801,10 +726,7 @@ function sanitizeOperatorCompactionInstruction(value: string): string {
     .join("\n")
     .trim();
   if (!normalized) return "";
-  return normalized
-    .slice(0, MAX_UNTRUSTED_INSTRUCTION_CHARS)
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  return normalized.slice(0, MAX_UNTRUSTED_INSTRUCTION_CHARS).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 function normalizedSummaryLines(summary: string): string[] {
@@ -903,10 +825,7 @@ function assembleFinalCheckpoint(params: {
   };
   const sections = params.deterministicSections
     .filter((section) => section.content.trim())
-    .toSorted(
-      (left, right) =>
-        DETERMINISTIC_SECTION_PRIORITY[left.kind] - DETERMINISTIC_SECTION_PRIORITY[right.kind],
-    );
+    .toSorted((left, right) => DETERMINISTIC_SECTION_PRIORITY[left.kind] - DETERMINISTIC_SECTION_PRIORITY[right.kind]);
   if (!validateCheckpointStructure(params.checkpoint).safeToDiscard) return null;
   const finalCheckpoint = appendSummarySection(params.checkpoint, renderSuffix(sections));
   return { checkpoint: finalCheckpoint, partial: false };
@@ -982,10 +901,7 @@ function hasAskOverlap(summary: string, latestAsk: string | null): boolean {
   if (!latestAsk) {
     return true;
   }
-  const askTokens = Array.from(new Set(tokenizeAskOverlapText(latestAsk))).slice(
-    0,
-    MAX_ASK_OVERLAP_TOKENS,
-  );
+  const askTokens = Array.from(new Set(tokenizeAskOverlapText(latestAsk))).slice(0, MAX_ASK_OVERLAP_TOKENS);
   if (askTokens.length === 0) {
     return true;
   }
@@ -1028,9 +944,7 @@ function auditSummaryQuality(params: {
   }
   const enforceIdentifiers = (params.identifierPolicy ?? "strict") === "strict";
   if (enforceIdentifiers) {
-    const missingIdentifiers = params.identifiers.filter(
-      (id) => !summaryIncludesIdentifier(params.summary, id),
-    );
+    const missingIdentifiers = params.identifiers.filter((id) => !summaryIncludesIdentifier(params.summary, id));
     if (missingIdentifiers.length > 0) {
       reasons.push(`missing_identifiers:${missingIdentifiers.slice(0, 3).join(",")}`);
     }
@@ -1147,10 +1061,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
 
     // Model resolution: ctx.model is undefined in compact.ts workflow (extensionRunner.initialize() is never called).
     // Fall back to runtime.model which is explicitly passed when building extension paths.
-    const customInstructions = resolveCompactionInstructions(
-      eventInstructions,
-      runtime?.customInstructions,
-    );
+    const customInstructions = resolveCompactionInstructions(eventInstructions, runtime?.customInstructions);
     const summarizationInstructions = {
       identifierPolicy: runtime?.identifierPolicy,
       identifierInstructions: runtime?.identifierInstructions,
@@ -1174,9 +1085,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
     const apiKey = auth.ok ? auth.apiKey : undefined;
     if (!apiKey) {
-      log.warn(
-        "Compaction safeguard: no API key available; cancelling compaction to preserve history.",
-      );
+      log.warn("Compaction safeguard: no API key available; cancelling compaction to preserve history.");
       return { cancel: true };
     }
 
@@ -1193,10 +1102,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         log.warn("Compaction safeguard: missing active operation id; retaining history.");
         return { cancel: true };
       }
-      const originalMessages = [
-        ...preparation.messagesToSummarize,
-        ...preparation.turnPrefixMessages,
-      ];
+      const originalMessages = [...preparation.messagesToSummarize, ...preparation.turnPrefixMessages];
       const latestUserAsk = extractLatestUserAsk(originalMessages);
       const identifierSeedText = originalMessages
         .slice(-10)
@@ -1220,14 +1126,9 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       messagesToSummarize = preparation.messagesToSummarize;
       const managedTurnPrefixMessages = preparation.turnPrefixMessages;
       const operationCoveredRange = markedSource.source.coveredRange;
-      const retainedTrailContinuityHint = buildRetainedTrailContinuityHint(
-        markedSource.source.retainedTrailMessages,
-      );
+      const retainedTrailContinuityHint = buildRetainedTrailContinuityHint(markedSource.source.retainedTrailMessages);
       const qualityGuardEnabled = runtime?.qualityGuardEnabled ?? false;
-      const instructionBlocks = buildV2CompactionInstructionBlocks(
-        customInstructions,
-        summarizationInstructions,
-      );
+      const instructionBlocks = buildV2CompactionInstructionBlocks(customInstructions, summarizationInstructions);
       const summaryInstructions = runtime?.reportInstructions
         ? sanitizeOperatorCompactionInstruction(runtime.reportInstructions)
         : undefined;
@@ -1303,8 +1204,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       warnIfCompactionArtifactExceedsSoftTarget({
         artifact: "checkpoint",
         text: summary,
-        targetTokens:
-          runtime?.checkpointOutputAllowanceTokens ?? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+        targetTokens: runtime?.checkpointOutputAllowanceTokens ?? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
       });
       if (qualityGuardEnabled) {
         const guardedQuality = auditSummaryQuality({
@@ -1333,15 +1233,11 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof CompactionCheckpointInvalidError) {
-        log.warn(
-          `Compaction outcome=${error.outcome}; cancelling compaction to preserve history: ${message}`,
-        );
+        log.warn(`Compaction outcome=${error.outcome}; cancelling compaction to preserve history: ${message}`);
       } else if (error instanceof Error && error.name === "AbortError") {
         log.warn(`Compaction cancelled; preserving history: ${message}`);
       } else {
-        log.warn(
-          `Compaction outcome=compaction_failed; cancelling to preserve history: ${message}`,
-        );
+        log.warn(`Compaction outcome=compaction_failed; cancelling to preserve history: ${message}`);
       }
       return { cancel: true };
     }

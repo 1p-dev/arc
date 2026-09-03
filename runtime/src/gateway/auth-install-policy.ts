@@ -4,9 +4,7 @@ import { hasConfiguredSecretInput } from "../config/types.secrets.js";
 
 type GatewayInstallAuthMode = NonNullable<NonNullable<EasyConfig["gateway"]>["auth"]>["mode"];
 
-function hasExplicitGatewayInstallAuthMode(
-  mode: GatewayInstallAuthMode | undefined,
-): boolean | undefined {
+function hasExplicitGatewayInstallAuthMode(mode: GatewayInstallAuthMode | undefined): boolean | undefined {
   if (mode === "token") {
     return true;
   }
@@ -20,21 +18,14 @@ function hasConfiguredGatewayPasswordForInstall(cfg: EasyConfig): boolean {
   return hasConfiguredSecretInput(cfg.gateway?.auth?.password, cfg.secrets?.defaults);
 }
 
-function hasDurableGatewayPasswordEnvForInstall(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv,
-): boolean {
+function hasDurableGatewayPasswordEnvForInstall(cfg: EasyConfig, env: NodeJS.ProcessEnv): boolean {
   const durableServiceEnv = collectDurableServiceEnvVars({ env, config: cfg });
   return Boolean(
-    durableServiceEnv.EASY_GATEWAY_PASSWORD?.trim() ||
-    durableServiceEnv.CLAWDBOT_GATEWAY_PASSWORD?.trim(),
+    durableServiceEnv.EASY_GATEWAY_PASSWORD?.trim() || durableServiceEnv.CLAWDBOT_GATEWAY_PASSWORD?.trim(),
   );
 }
 
-export function shouldRequireGatewayTokenForInstall(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv,
-): boolean {
+export function shouldRequireGatewayTokenForInstall(cfg: EasyConfig, env: NodeJS.ProcessEnv): boolean {
   const explicitModeDecision = hasExplicitGatewayInstallAuthMode(cfg.gateway?.auth?.mode);
   if (explicitModeDecision !== undefined) {
     return explicitModeDecision;

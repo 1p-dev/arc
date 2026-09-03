@@ -23,10 +23,7 @@
  * one rung by ruling R4. This is the templates-shaped face of it.
  */
 
-import {
-  easyBundledContentDirCandidates,
-  resolveEasyBundledContentDir,
-} from "./bundled-content-dir.js";
+import { easyBundledContentDirCandidates, resolveEasyBundledContentDir } from "./bundled-content-dir.js";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -39,10 +36,7 @@ export const BUNDLED_TEMPLATES_DIRNAME = "templates";
  *
  * Exported so the layout can be pinned without a real install.
  */
-export function easyBundledTemplatesDirCandidates(
-  packageRoot: string | null,
-  env: Env = process.env,
-): string[] {
+export function easyBundledTemplatesDirCandidates(packageRoot: string | null, env: Env = process.env): string[] {
   return easyBundledContentDirCandidates(packageRoot, BUNDLED_TEMPLATES_DIRNAME, env);
 }
 

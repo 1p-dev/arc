@@ -36,21 +36,12 @@ export function resolveUsageProviderId(provider?: string | null): UsageProviderI
     return undefined;
   }
   const normalized = normalizeProviderId(provider);
-  return usageProviders.includes(normalized as UsageProviderId)
-    ? (normalized as UsageProviderId)
-    : undefined;
+  return usageProviders.includes(normalized as UsageProviderId) ? (normalized as UsageProviderId) : undefined;
 }
 
-export const ignoredErrors = new Set([
-  "No credentials",
-  "No token",
-  "No API key",
-  "Not logged in",
-  "No auth",
-]);
+export const ignoredErrors = new Set(["No credentials", "No token", "No API key", "Not logged in", "No auth"]);
 
-export const clampPercent = (value: number) =>
-  Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+export const clampPercent = (value: number) => Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
 
 export const withTimeout = async <T>(work: Promise<T>, ms: number, fallback: T): Promise<T> => {
   let timeout: NodeJS.Timeout | undefined;
@@ -68,24 +59,13 @@ export const withTimeout = async <T>(work: Promise<T>, ms: number, fallback: T):
   }
 };
 
-export function resolveLegacyPiAgentAccessToken(
-  env: NodeJS.ProcessEnv,
-  providerIds: string[],
-): string | undefined {
+export function resolveLegacyPiAgentAccessToken(env: NodeJS.ProcessEnv, providerIds: string[]): string | undefined {
   try {
-    const authPath = path.join(
-      resolveRequiredHomeDir(env, os.homedir),
-      ".pi",
-      "agent",
-      "auth.json",
-    );
+    const authPath = path.join(resolveRequiredHomeDir(env, os.homedir), ".pi", "agent", "auth.json");
     if (!fs.existsSync(authPath)) {
       return undefined;
     }
-    const parsed = JSON.parse(fs.readFileSync(authPath, "utf8")) as Record<
-      string,
-      { access?: string }
-    >;
+    const parsed = JSON.parse(fs.readFileSync(authPath, "utf8")) as Record<string, { access?: string }>;
     for (const providerId of providerIds) {
       const token = parsed[providerId]?.access;
       if (typeof token === "string" && token.trim()) {

@@ -6,9 +6,7 @@ describe("loadTestRunnerBehavior", () => {
     const behavior = loadTestRunnerBehavior();
     const files = behavior.channels.isolated.map((entry) => entry.file);
 
-    expect(files).toContain(
-      "extensions/discord/src/monitor/message-handler.preflight.acp-bindings.test.ts",
-    );
+    expect(files).toContain("extensions/discord/src/monitor/message-handler.preflight.acp-bindings.test.ts");
   });
 
   it("loads channel isolated prefixes from the behavior manifest", () => {

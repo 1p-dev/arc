@@ -173,9 +173,7 @@ function extractSpokenTextFromPayloads(payloads: VoiceResponsePayload[]): string
  * Generate a voice response using the embedded Pi agent with full tool support.
  * Uses the same agent infrastructure as messaging for consistent behavior.
  */
-export async function generateVoiceResponse(
-  params: VoiceResponseParams,
-): Promise<VoiceResponseResult> {
+export async function generateVoiceResponse(params: VoiceResponseParams): Promise<VoiceResponseResult> {
   const { voiceConfig, callId, from, transcript, userMessage, coreConfig, agentRuntime } = params;
 
   if (!coreConfig) {
@@ -198,10 +196,7 @@ export async function generateVoiceResponse(
 
   // Load or create the session entry as point ops -- no whole-map load/save.
   const now = Date.now();
-  let sessionEntry: SessionEntry | undefined = agentRuntime.session.getSessionEntry(
-    storePath,
-    sessionKey,
-  );
+  let sessionEntry: SessionEntry | undefined = agentRuntime.session.getSessionEntry(storePath, sessionKey);
 
   if (!sessionEntry) {
     sessionEntry = {
@@ -221,11 +216,9 @@ export async function generateVoiceResponse(
   });
 
   // Resolve model from config
-  const modelRef =
-    voiceConfig.responseModel || `${agentRuntime.defaults.provider}/${agentRuntime.defaults.model}`;
+  const modelRef = voiceConfig.responseModel || `${agentRuntime.defaults.provider}/${agentRuntime.defaults.model}`;
   const slashIndex = modelRef.indexOf("/");
-  const provider =
-    slashIndex === -1 ? agentRuntime.defaults.provider : modelRef.slice(0, slashIndex);
+  const provider = slashIndex === -1 ? agentRuntime.defaults.provider : modelRef.slice(0, slashIndex);
   const model = slashIndex === -1 ? modelRef : modelRef.slice(slashIndex + 1);
 
   // Resolve thinking level

@@ -16,10 +16,7 @@ function summarizeInstallFailure(message: string): string | undefined {
   return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned;
 }
 
-function formatSkillHint(skill: {
-  description?: string;
-  install: Array<{ label: string }>;
-}): string {
+function formatSkillHint(skill: { description?: string; install: Array<{ label: string }> }): string {
   const desc = skill.description?.trim();
   const installLabel = skill.install[0]?.label?.trim();
   const combined = desc && installLabel ? `${desc} — ${installLabel}` : desc || installLabel;
@@ -30,11 +27,7 @@ function formatSkillHint(skill: {
   return combined.length > maxLen ? `${combined.slice(0, maxLen - 1)}…` : combined;
 }
 
-function upsertSkillEntry(
-  cfg: EasyConfig,
-  skillKey: string,
-  patch: { apiKey?: string },
-): EasyConfig {
+function upsertSkillEntry(cfg: EasyConfig, skillKey: string, patch: { apiKey?: string }): EasyConfig {
   const entries = { ...cfg.skills?.entries };
   const existing = (entries[skillKey] as { apiKey?: string } | undefined) ?? {};
   entries[skillKey] = { ...existing, ...patch };
@@ -55,9 +48,7 @@ export async function setupSkills(
 ): Promise<EasyConfig> {
   const report = buildWorkspaceSkillStatus(workspaceDir, { config: cfg });
   const eligible = report.skills.filter((s) => s.eligible);
-  const unsupportedOs = report.skills.filter(
-    (s) => !s.disabled && !s.blockedByAllowlist && s.missing.os.length > 0,
-  );
+  const unsupportedOs = report.skills.filter((s) => !s.disabled && !s.blockedByAllowlist && s.missing.os.length > 0);
   const missing = report.skills.filter(
     (s) => !s.eligible && !s.disabled && !s.blockedByAllowlist && s.missing.os.length === 0,
   );
@@ -81,9 +72,7 @@ export async function setupSkills(
     return cfg;
   }
 
-  const installable = missing.filter(
-    (skill) => skill.install.length > 0 && skill.missing.bins.length > 0,
-  );
+  const installable = missing.filter((skill) => skill.install.length > 0 && skill.missing.bins.length > 0);
   let next: EasyConfig = cfg;
   if (installable.length > 0) {
     const toInstall = await prompter.multiselect({
@@ -191,9 +180,7 @@ export async function setupSkills(
       } else if (result.stdout) {
         runtime.log(result.stdout.trim());
       }
-      runtime.log(
-        `Tip: run \`${formatCliCommand("openclaw skills list")}\` to review skills + requirements.`,
-      );
+      runtime.log(`Tip: run \`${formatCliCommand("openclaw skills list")}\` to review skills + requirements.`);
       runtime.log("Docs: https://docs.openclaw.ai/skills");
     }
   }

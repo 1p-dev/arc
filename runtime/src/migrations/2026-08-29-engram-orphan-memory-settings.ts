@@ -44,12 +44,8 @@ export const ENGRAM_ORPHAN_MEMORY_SETTINGS_ID = "2026-08-29-engram-orphan-memory
 /** Registered Memory Space slugs, or null when the registry cannot be read. */
 function readRegisteredSlugs(): readonly string[] | null {
   try {
-    const rows = getOrchestrationDb()
-      .prepare("SELECT slug FROM memory_systems")
-      .all() as Array<{ slug: unknown }>;
-    return rows
-      .map((row) => (typeof row.slug === "string" ? row.slug.trim() : ""))
-      .filter((slug) => slug.length > 0);
+    const rows = getOrchestrationDb().prepare("SELECT slug FROM memory_systems").all() as Array<{ slug: unknown }>;
+    return rows.map((row) => (typeof row.slug === "string" ? row.slug.trim() : "")).filter((slug) => slug.length > 0);
   } catch {
     return null;
   }
@@ -59,9 +55,7 @@ function settingsSlugs(db: DatabaseSync): string[] {
   const rows = db.prepare("SELECT slug FROM engram_memory_settings").all() as Array<{
     slug: unknown;
   }>;
-  return rows
-    .map((row) => (typeof row.slug === "string" ? row.slug.trim() : ""))
-    .filter((slug) => slug.length > 0);
+  return rows.map((row) => (typeof row.slug === "string" ? row.slug.trim() : "")).filter((slug) => slug.length > 0);
 }
 
 /**

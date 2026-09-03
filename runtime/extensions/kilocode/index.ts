@@ -1,8 +1,5 @@
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
-import {
-  createKilocodeWrapper,
-  isProxyReasoningUnsupported,
-} from "easy/plugin-sdk/provider-stream";
+import { createKilocodeWrapper, isProxyReasoningUnsupported } from "easy/plugin-sdk/provider-stream";
 import { applyKilocodeConfig, KILOCODE_DEFAULT_MODEL_REF } from "./onboard.js";
 import { buildKilocodeProviderWithDiscovery } from "./provider-catalog.js";
 
@@ -37,9 +34,7 @@ export default defineSingleProviderPluginEntry({
     },
     wrapStreamFn: (ctx) => {
       const thinkingLevel =
-        ctx.modelId === "kilo/auto" || isProxyReasoningUnsupported(ctx.modelId)
-          ? undefined
-          : ctx.thinkingLevel;
+        ctx.modelId === "kilo/auto" || isProxyReasoningUnsupported(ctx.modelId) ? undefined : ctx.thinkingLevel;
       return createKilocodeWrapper(ctx.streamFn, thinkingLevel);
     },
     isCacheTtlEligible: (ctx) => ctx.modelId.startsWith("anthropic/"),

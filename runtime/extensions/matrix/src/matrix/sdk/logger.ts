@@ -40,11 +40,7 @@ function formatMessage(module: string, messageOrObject: unknown[]): string {
 }
 
 export class ConsoleLogger {
-  private emit(
-    level: "debug" | "info" | "warn" | "error",
-    module: string,
-    ...messageOrObject: unknown[]
-  ): void {
+  private emit(level: "debug" | "info" | "warn" | "error", module: string, ...messageOrObject: unknown[]): void {
     const runtimeLogger = resolveRuntimeLogger(module);
     const message = formatMessage(module, messageOrObject);
     if (runtimeLogger) {

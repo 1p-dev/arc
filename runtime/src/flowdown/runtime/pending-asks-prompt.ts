@@ -83,7 +83,9 @@ function renderAskBlock(ask: PendingAsk): string {
   if (ask.hardDeadline) {
     lines.push(`    Hard deadline: ${ask.hardDeadline}`);
   }
-  lines.push(`    Tools: complete_ask({correlationId, payload}), fail_ask({correlationId, reason}), touch({correlationId}), extend({correlationId, addMs})`);
+  lines.push(
+    `    Tools: complete_ask({correlationId, payload}), fail_ask({correlationId, reason}), touch({correlationId}), extend({correlationId, addMs})`,
+  );
   lines.push("");
   return lines.join("\n");
 }

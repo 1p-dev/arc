@@ -1,18 +1,13 @@
-import { getChatCatalogDb as getDb } from "./store.js";
-
 import { sqlParams } from "../easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
-import {
-  CHAT_TRASH_TYPE,
-  reconcileChatMissingFromRuntime,
-  trashChatRestore,
-} from "../trash/chat-trash.js";
 import {
   getProject,
   getSessionProjectId,
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
+import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
+import { getChatCatalogDb as getDb } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -127,16 +122,38 @@ export type SessionIndexListOptions = {
 };
 
 const SLIM_COLUMNS = [
-  "sessionKey", "sessionId", "agentId", "projectId", "title", "isPinned", "unread", "unreadAgentCount", "pinLabel",
-  "kind", "model", "lastText", "lastTextAt", "updatedAt", "createdAt",
+  "sessionKey",
+  "sessionId",
+  "agentId",
+  "projectId",
+  "title",
+  "isPinned",
+  "unread",
+  "unreadAgentCount",
+  "pinLabel",
+  "kind",
+  "model",
+  "lastText",
+  "lastTextAt",
+  "updatedAt",
+  "createdAt",
 ] as const;
 
 // The recent-chats sidebar renders only the title (sessionTitle uses
 // title/pinLabel/key -- never the preview) plus the pin marker, and groups by
 // lastTextAt/updatedAt. So it needs none of lastText/model/createdAt/sessionId.
 export const MICRO_COLUMNS = [
-  "sessionKey", "agentId", "projectId", "title", "isPinned", "unread", "unreadAgentCount", "pinLabel",
-  "kind", "lastTextAt", "updatedAt",
+  "sessionKey",
+  "agentId",
+  "projectId",
+  "title",
+  "isPinned",
+  "unread",
+  "unreadAgentCount",
+  "pinLabel",
+  "kind",
+  "lastTextAt",
+  "updatedAt",
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -148,9 +165,7 @@ function now(): string {
 }
 
 function normalizeTokenCount(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : 0;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
 /** Placeholder title for voice-call sessions until the caller actually says something. */
@@ -164,8 +179,7 @@ const VOICE_PLACEHOLDER_TITLE = "Voice call";
  * They are stored as user-role messages but are not operator content, so they
  * must never become a session's title or its first/last text preview.
  */
-const SYNTHETIC_MARKER_RE =
-  /^\s*(?:\[Team Chat Message\]\s*:\s*)?\[\[(?:oc|e):/i;
+const SYNTHETIC_MARKER_RE = /^\s*(?:\[Team Chat Message\]\s*:\s*)?\[\[(?:oc|e):/i;
 
 function isSyntheticRuntimeText(text: string): boolean {
   return SYNTHETIC_MARKER_RE.test(text);
@@ -271,8 +285,7 @@ function extractTitleFromMetadata(text: string): string | null {
   if (!jsonMatch) return null;
   try {
     const meta = JSON.parse(jsonMatch[1]);
-    const candidate =
-      meta.group_subject?.trim() || meta.conversation_label?.trim() || null;
+    const candidate = meta.group_subject?.trim() || meta.conversation_label?.trim() || null;
     if (candidate && !isBadTitle(candidate)) return candidate.slice(0, 200);
   } catch {
     // Not valid JSON; ignore.
@@ -344,9 +357,7 @@ const ATTACHMENT_MANIFEST_OPENER_RE = /<chat-attachments>[\s\S]*$/;
  * title of raw JSON.
  */
 function stripAttachmentManifest(text: string): string {
-  return text
-    .replace(ATTACHMENT_MANIFEST_RE, " ")
-    .replace(ATTACHMENT_MANIFEST_OPENER_RE, " ");
+  return text.replace(ATTACHMENT_MANIFEST_RE, " ").replace(ATTACHMENT_MANIFEST_OPENER_RE, " ");
 }
 
 /**
@@ -421,9 +432,7 @@ export function sessionIndexOnStart(params: {
   const ts = now();
   const agentId = params.agentId || deriveAgentId(params.sessionKey);
   const usageSchemaVersion =
-    params.easySessionVersion === SESSION_USAGE_SCHEMA_VERSION
-      ? SESSION_USAGE_SCHEMA_VERSION
-      : 0;
+    params.easySessionVersion === SESSION_USAGE_SCHEMA_VERSION ? SESSION_USAGE_SCHEMA_VERSION : 0;
   const resetUsageSegmentSql =
     `session_index.sessionId <> excluded.sessionId OR ` +
     `(session_index.usageSchemaVersion <> ${SESSION_USAGE_SCHEMA_VERSION} ` +
@@ -460,14 +469,7 @@ export function sessionIndexOnStart(params: {
        sinceCompactionTurnCount = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.sinceCompactionTurnCount END,
        updatedAt = excluded.updatedAt,
        deletedAt = NULL`,
-  ).run(...sqlParams(
-    params.sessionKey,
-    params.sessionId,
-    agentId,
-    usageSchemaVersion,
-    ts,
-    ts,
-  ));
+  ).run(...sqlParams(params.sessionKey, params.sessionId, agentId, usageSchemaVersion, ts, ts));
   return initialTitle;
 }
 
@@ -506,9 +508,9 @@ export function sessionIndexOnMessage(params: {
   // counters but leave firstText/lastText/title to real content, however many
   // messages later it arrives.
   if (params.internal || isSyntheticRuntimeText(text)) {
-    db.prepare(
-      `UPDATE session_index SET messageCount = messageCount + 1, updatedAt = ? WHERE sessionKey = ?`,
-    ).run(...sqlParams(ts, sessionKey));
+    db.prepare(`UPDATE session_index SET messageCount = messageCount + 1, updatedAt = ? WHERE sessionKey = ?`).run(
+      ...sqlParams(ts, sessionKey),
+    );
     return null;
   }
 
@@ -516,9 +518,9 @@ export function sessionIndexOnMessage(params: {
   // and must never surface as a chat's name.
   const snippet = takeLines(titleTextFromMessage(text), 4);
 
-  const existing = db.prepare(
-    "SELECT firstText, title, titleSource FROM session_index WHERE sessionKey = ?",
-  ).get(...sqlParams(sessionKey)) as
+  const existing = db
+    .prepare("SELECT firstText, title, titleSource FROM session_index WHERE sessionKey = ?")
+    .get(...sqlParams(sessionKey)) as
     | { firstText: string | null; title: string | null; titleSource: string | null }
     | undefined;
 
@@ -533,10 +535,8 @@ export function sessionIndexOnMessage(params: {
   // title is never replaced even if it trips isBadTitle (e.g. a numeric name).
   // Prefer metadata (group_subject / conversation_label) over first-line text.
   const titleCandidate =
-    params.role === "user" &&
-    existing?.titleSource !== "user" &&
-    isBadTitle(existing?.title)
-      ? (extractTitleFromMetadata(text) || deriveTitleFromText(text))
+    params.role === "user" && existing?.titleSource !== "user" && isBadTitle(existing?.title)
+      ? extractTitleFromMetadata(text) || deriveTitleFromText(text)
       : null;
 
   // The candidate is returned to the hook for a provenance-guarded sessions.db
@@ -581,11 +581,13 @@ export function sessionIndexOnMessage(params: {
 /** Mark one session read without changing its activity timestamp or ordering. */
 export function sessionIndexMarkRead(sessionKey: string): boolean {
   if (!sessionKey) return false;
-  const result = getDb().prepare(
-    `UPDATE session_index
+  const result = getDb()
+    .prepare(
+      `UPDATE session_index
      SET unread = 0, unreadAgentCount = 0
      WHERE sessionKey = ? AND (unread = 1 OR unreadAgentCount > 0)`,
-  ).run(...sqlParams(sessionKey));
+    )
+    .run(...sqlParams(sessionKey));
   return result.changes > 0;
 }
 
@@ -594,16 +596,11 @@ export function sessionIndexMarkRead(sessionKey: string): boolean {
  * Trashed and archived chats are left alone so the number the operator confirms
  * is the number they can actually see. `dryRun` answers "how many would this
  * clear" for that confirmation without writing. */
-export function sessionIndexMarkAllRead(opts?: {
-  projectId?: string;
-  agentId?: string;
-  dryRun?: boolean;
-}): { count: number; sessionKeys: string[] } {
-  const conditions: string[] = [
-    "(unread = 1 OR unreadAgentCount > 0)",
-    "isArchived = 0",
-    ACTIVE_SESSION_INDEX_WHERE,
-  ];
+export function sessionIndexMarkAllRead(opts?: { projectId?: string; agentId?: string; dryRun?: boolean }): {
+  count: number;
+  sessionKeys: string[];
+} {
+  const conditions: string[] = ["(unread = 1 OR unreadAgentCount > 0)", "isArchived = 0", ACTIVE_SESSION_INDEX_WHERE];
   const bindings: unknown[] = [];
   if (opts?.projectId) {
     conditions.push("projectId = ?");
@@ -614,24 +611,20 @@ export function sessionIndexMarkAllRead(opts?: {
     bindings.push(opts.agentId);
   }
   const where = conditions.join(" AND ");
-  const rows = getDb().prepare(
-    `SELECT sessionKey FROM session_index WHERE ${where}`,
-  ).all(...sqlParams(...bindings)) as Array<{ sessionKey: string }>;
+  const rows = getDb()
+    .prepare(`SELECT sessionKey FROM session_index WHERE ${where}`)
+    .all(...sqlParams(...bindings)) as Array<{ sessionKey: string }>;
   const sessionKeys = rows.map((row) => String(row.sessionKey));
   if (opts?.dryRun) return { count: sessionKeys.length, sessionKeys: [] };
   if (sessionKeys.length === 0) return { count: 0, sessionKeys: [] };
-  getDb().prepare(
-    `UPDATE session_index SET unread = 0, unreadAgentCount = 0 WHERE ${where}`,
-  ).run(...sqlParams(...bindings));
+  getDb()
+    .prepare(`UPDATE session_index SET unread = 0, unreadAgentCount = 0 WHERE ${where}`)
+    .run(...sqlParams(...bindings));
   return { count: sessionKeys.length, sessionKeys };
 }
 
 /** Called on session_end -- updates duration and final message count. */
-export function sessionIndexOnEnd(params: {
-  sessionKey: string;
-  messageCount?: number;
-  durationMs?: number;
-}): void {
+export function sessionIndexOnEnd(params: { sessionKey: string; messageCount?: number; durationMs?: number }): void {
   if (!params.sessionKey) return;
   const db = getDb();
   const ts = now();
@@ -641,25 +634,15 @@ export function sessionIndexOnEnd(params: {
        durationMs   = COALESCE(?, session_index.durationMs),
        updatedAt    = ?
      WHERE sessionKey = ?`,
-  ).run(...sqlParams(
-    params.messageCount ?? null,
-    params.durationMs ?? null,
-    ts,
-    params.sessionKey,
-  ));
+  ).run(...sqlParams(params.messageCount ?? null, params.durationMs ?? null, ts, params.sessionKey));
 }
 
 /** Register the copied conversation content of a newly-created fork. */
-export function sessionIndexOnFork(params: {
-  sessionKey: string;
-  messageCount: number;
-}): void {
+export function sessionIndexOnFork(params: { sessionKey: string; messageCount: number }): void {
   if (!params.sessionKey) return;
   const db = getDb();
   const ts = now();
-  const messageCount = Number.isFinite(params.messageCount)
-    ? Math.max(0, Math.floor(params.messageCount))
-    : 0;
+  const messageCount = Number.isFinite(params.messageCount) ? Math.max(0, Math.floor(params.messageCount)) : 0;
 
   // The fork already contains conversation history, but no before_message_write
   // event runs while those records are copied. Seed both its eligibility for
@@ -676,11 +659,7 @@ export function sessionIndexOnFork(params: {
 }
 
 /** Sync pin state into the index. */
-export function sessionIndexSetPinned(
-  sessionKey: string,
-  isPinned: boolean,
-  label?: string,
-): void {
+export function sessionIndexSetPinned(sessionKey: string, isPinned: boolean, label?: string): void {
   const db = getDb();
   const ts = now();
   const agentId = deriveAgentId(sessionKey);
@@ -694,16 +673,13 @@ export function sessionIndexSetPinned(
        deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
-  db.prepare(
-    `UPDATE session_index SET isPinned = ?, pinLabel = ? WHERE sessionKey = ?`,
-  ).run(...sqlParams(isPinned ? 1 : 0, label ?? null, sessionKey));
+  db.prepare(`UPDATE session_index SET isPinned = ?, pinLabel = ? WHERE sessionKey = ?`).run(
+    ...sqlParams(isPinned ? 1 : 0, label ?? null, sessionKey),
+  );
 }
 
 /** Hide or restore chats in sidebar queries without changing their transcripts. */
-export function sessionIndexSetArchivedMany(
-  sessionKeyValues: string[],
-  isArchived: boolean,
-): string[] {
+export function sessionIndexSetArchivedMany(sessionKeyValues: string[], isArchived: boolean): string[] {
   const sessionKeys = [...new Set(sessionKeyValues.map((value) => value.trim()).filter(Boolean))];
   if (sessionKeys.length === 0) throw new Error("session_keys_required");
   const db = getDb();
@@ -718,13 +694,7 @@ export function sessionIndexSetArchivedMany(
   db.exec("BEGIN IMMEDIATE");
   try {
     for (const sessionKey of sessionKeys) {
-      upsert.run(...sqlParams(
-        sessionKey,
-        deriveAgentId(sessionKey),
-        ts,
-        ts,
-        isArchived ? 1 : 0,
-      ));
+      upsert.run(...sqlParams(sessionKey, deriveAgentId(sessionKey), ts, ts, isArchived ? 1 : 0));
     }
     db.exec("COMMIT");
   } catch (error) {
@@ -771,9 +741,7 @@ export function sessionIndexSetProjectIds(
        agentId = COALESCE(session_index.agentId, excluded.agentId),
        projectId = excluded.projectId`,
   );
-  const updateTrashProject = db.prepare(
-    "UPDATE trash_index SET projectId = ? WHERE entityType = ? AND entityKey = ?",
-  );
+  const updateTrashProject = db.prepare("UPDATE trash_index SET projectId = ? WHERE entityType = ? AND entityKey = ?");
   db.exec("BEGIN IMMEDIATE");
   try {
     for (const sessionKey of sessionKeys) {
@@ -821,15 +789,14 @@ export type SessionProjectMirrorReconcileResult = {
  */
 export function sessionIndexReconcileProjectMirror(): SessionProjectMirrorReconcileResult {
   const db = getDb();
-  const rows = db
-    .prepare("SELECT sessionKey, projectId FROM session_index")
-    .all() as Array<{ sessionKey: string; projectId: string }>;
+  const rows = db.prepare("SELECT sessionKey, projectId FROM session_index").all() as Array<{
+    sessionKey: string;
+    projectId: string;
+  }>;
   if (rows.length === 0) return { scanned: 0, updated: 0 };
 
   const authoritative = getSessionProjectIds(rows.map((row) => row.sessionKey));
-  const mismatches = rows.filter(
-    (row) => (authoritative.get(row.sessionKey) ?? DEFAULT_PROJECT_ID) !== row.projectId,
-  );
+  const mismatches = rows.filter((row) => (authoritative.get(row.sessionKey) ?? DEFAULT_PROJECT_ID) !== row.projectId);
   if (mismatches.length === 0) return { scanned: rows.length, updated: 0 };
 
   const update = db.prepare(
@@ -837,9 +804,7 @@ export function sessionIndexReconcileProjectMirror(): SessionProjectMirrorReconc
         SET projectId = ?
       WHERE sessionKey = ? AND projectId = ?`,
   );
-  const updateTrash = db.prepare(
-    "UPDATE trash_index SET projectId = ? WHERE entityType = ? AND entityKey = ?",
-  );
+  const updateTrash = db.prepare("UPDATE trash_index SET projectId = ? WHERE entityType = ? AND entityKey = ?");
   let updated = 0;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -862,12 +827,11 @@ export function sessionIndexReassignProject(projectIdValue: string): number {
   const db = getDb();
   db.exec("BEGIN IMMEDIATE");
   try {
-    const updated = Number(db.prepare(
-      "UPDATE session_index SET projectId = ? WHERE projectId = ?",
-    ).run(DEFAULT_PROJECT_ID, projectId).changes ?? 0);
-    db.prepare(
-      "UPDATE trash_index SET projectId = ? WHERE projectId = ?",
-    ).run(DEFAULT_PROJECT_ID, projectId);
+    const updated = Number(
+      db.prepare("UPDATE session_index SET projectId = ? WHERE projectId = ?").run(DEFAULT_PROJECT_ID, projectId)
+        .changes ?? 0,
+    );
+    db.prepare("UPDATE trash_index SET projectId = ? WHERE projectId = ?").run(DEFAULT_PROJECT_ID, projectId);
     db.exec("COMMIT");
     return updated;
   } catch (error) {
@@ -879,8 +843,9 @@ export function sessionIndexReassignProject(projectIdValue: string): number {
 export function sessionIndexProjectMembershipSet(projectIdValue: string): Set<string> {
   const projectId = projectIdValue.trim();
   if (!projectId) throw new Error("project_id_required");
-  const rows = getDb().prepare(
-    `SELECT sessionKey FROM session_index
+  const rows = getDb()
+    .prepare(
+      `SELECT sessionKey FROM session_index
       WHERE projectId = ?
         AND deletedAt IS NULL
         AND NOT EXISTS (
@@ -890,7 +855,8 @@ export function sessionIndexProjectMembershipSet(projectIdValue: string): Set<st
              AND trash_index.snapshotVersion = 1
              AND json_extract(trash_index.snapshotJson, '$.currentSessionId') = session_index.sessionId
         )`,
-  ).all(projectId) as Array<{ sessionKey: string }>;
+    )
+    .all(projectId) as Array<{ sessionKey: string }>;
   return new Set(rows.map((row) => row.sessionKey));
 }
 
@@ -902,9 +868,9 @@ export function sessionIndexRestore(sessionKey: string): boolean {
 /** Update model on a session. */
 export function sessionIndexSetModel(sessionKey: string, model: string): void {
   const db = getDb();
-  db.prepare(
-    "UPDATE session_index SET model = ?, updatedAt = ? WHERE sessionKey = ?",
-  ).run(...sqlParams(model, now(), sessionKey));
+  db.prepare("UPDATE session_index SET model = ?, updatedAt = ? WHERE sessionKey = ?").run(
+    ...sqlParams(model, now(), sessionKey),
+  );
 }
 
 /**
@@ -966,20 +932,16 @@ export function sessionIndexSetLastTurnPromptTokens(sessionKey: string, tokens: 
 
 /** Reset the detailed usage segment after compaction. Legacy rows keep their
  * unsupported counters but still receive a valid post-compaction prompt size. */
-export function sessionIndexOnCompaction(
-  sessionKey: string,
-  lastTurnPromptTokens?: number,
-): boolean {
+export function sessionIndexOnCompaction(sessionKey: string, lastTurnPromptTokens?: number): boolean {
   if (!sessionKey) return false;
   const hasPromptTokens =
-    typeof lastTurnPromptTokens === "number" &&
-    Number.isFinite(lastTurnPromptTokens) &&
-    lastTurnPromptTokens >= 0;
+    typeof lastTurnPromptTokens === "number" && Number.isFinite(lastTurnPromptTokens) && lastTurnPromptTokens >= 0;
   const promptTokens = hasPromptTokens ? Math.floor(lastTurnPromptTokens) : 0; // secret-scan-ok -- numeric usage count
   const db = getDb();
   const result = hasPromptTokens
-    ? db.prepare(
-      `UPDATE session_index SET
+    ? db
+        .prepare(
+          `UPDATE session_index SET
          lastTurnPromptTokens = ?,
          contextProjectionSource = 'compaction',
          lastTurnInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnInputTokens END,
@@ -993,9 +955,11 @@ export function sessionIndexOnCompaction(
          sinceCompactionTurnCount = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionTurnCount END,
          updatedAt = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(promptTokens, now(), sessionKey))
-    : db.prepare(
-      `UPDATE session_index SET
+        )
+        .run(...sqlParams(promptTokens, now(), sessionKey))
+    : db
+        .prepare(
+          `UPDATE session_index SET
          contextProjectionSource = NULL,
          lastTurnInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnInputTokens END,
          lastTurnOutputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnOutputTokens END,
@@ -1008,7 +972,8 @@ export function sessionIndexOnCompaction(
          sinceCompactionTurnCount = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionTurnCount END,
          updatedAt = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(now(), sessionKey));
+        )
+        .run(...sqlParams(now(), sessionKey));
   return Number(result.changes) > 0;
 }
 
@@ -1025,10 +990,7 @@ export function sessionIndexOnCompaction(
  * first, so a write before that is a harmless no-op rather than resurrecting
  * a soft-deleted session.
  */
-export function sessionIndexSetCurrentPreview(
-  sessionKey: string,
-  preview: Record<string, unknown> | null,
-): void {
+export function sessionIndexSetCurrentPreview(sessionKey: string, preview: Record<string, unknown> | null): void {
   if (!sessionKey) return;
   const db = getDb();
   const hasTarget =
@@ -1040,9 +1002,9 @@ export function sessionIndexSetCurrentPreview(
       // by kind so a fresh load can offer to re-open it.
       preview.kind === "forge");
   const json = hasTarget ? JSON.stringify(preview) : null;
-  db.prepare(
-    "UPDATE session_index SET currentPreview = ?, updatedAt = ? WHERE sessionKey = ?",
-  ).run(...sqlParams(json, now(), sessionKey));
+  db.prepare("UPDATE session_index SET currentPreview = ?, updatedAt = ? WHERE sessionKey = ?").run(
+    ...sqlParams(json, now(), sessionKey),
+  );
 }
 
 /** Update kind on a session. Creates the row first if needed. */
@@ -1103,20 +1065,14 @@ export function sessionIndexAddTokens(params: {
   const cacheRead = normalizeTokenCount(params.cacheRead);
   const cacheWrite = normalizeTokenCount(params.cacheWrite);
   const lastTurnPromptTokens = normalizeTokenCount(params.lastTurnPromptTokens); // secret-scan-ok -- numeric usage count
-  const lastTurnInput =
-    params.lastTurnInput !== undefined ? normalizeTokenCount(params.lastTurnInput) : input;
+  const lastTurnInput = params.lastTurnInput !== undefined ? normalizeTokenCount(params.lastTurnInput) : input;
   // Falls back to the summed output only for runtimes that predate the
   // last-call figure; newer ones supply the final sub-call's completion.
-  const lastTurnOutput =
-    params.lastTurnOutput !== undefined ? normalizeTokenCount(params.lastTurnOutput) : output;
+  const lastTurnOutput = params.lastTurnOutput !== undefined ? normalizeTokenCount(params.lastTurnOutput) : output;
   const lastTurnCacheRead =
-    params.lastTurnCacheRead !== undefined
-      ? normalizeTokenCount(params.lastTurnCacheRead)
-      : cacheRead;
+    params.lastTurnCacheRead !== undefined ? normalizeTokenCount(params.lastTurnCacheRead) : cacheRead;
   const lastTurnCacheWrite =
-    params.lastTurnCacheWrite !== undefined
-      ? normalizeTokenCount(params.lastTurnCacheWrite)
-      : cacheWrite;
+    params.lastTurnCacheWrite !== undefined ? normalizeTokenCount(params.lastTurnCacheWrite) : cacheWrite;
   if (input + output + cacheRead + cacheWrite + lastTurnPromptTokens === 0) return false;
   // Ensure the row exists without letting a stale event resurrect another generation.
   db.prepare(
@@ -1128,8 +1084,9 @@ export function sessionIndexAddTokens(params: {
      WHERE session_index.sessionId = excluded.sessionId`,
   ).run(...sqlParams(sessionKey, sessionId, agentId, ts, ts));
 
-  const result = db.prepare(
-    `UPDATE session_index SET
+  const result = db
+    .prepare(
+      `UPDATE session_index SET
        inputTokens = inputTokens + ?,
        outputTokens = outputTokens + ?, -- secret-scan-ok: numeric usage count
        totalTokens = totalTokens + ? + ?,
@@ -1146,25 +1103,28 @@ export function sessionIndexAddTokens(params: {
        sinceCompactionTurnCount = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN sinceCompactionTurnCount + 1 ELSE sinceCompactionTurnCount END,
        updatedAt = ?
      WHERE sessionKey = ? AND sessionId = ?`,
-  ).run(...sqlParams(
-    input,
-    output,
-    input,
-    output,
-    lastTurnPromptTokens,
-    lastTurnPromptTokens,
-    lastTurnInput,
-    lastTurnOutput,
-    lastTurnCacheRead,
-    lastTurnCacheWrite,
-    input,
-    output,
-    cacheRead,
-    cacheWrite,
-    ts,
-    sessionKey,
-    sessionId,
-  ));
+    )
+    .run(
+      ...sqlParams(
+        input,
+        output,
+        input,
+        output,
+        lastTurnPromptTokens,
+        lastTurnPromptTokens,
+        lastTurnInput,
+        lastTurnOutput,
+        lastTurnCacheRead,
+        lastTurnCacheWrite,
+        input,
+        output,
+        cacheRead,
+        cacheWrite,
+        ts,
+        sessionKey,
+        sessionId,
+      ),
+    );
   return Number(result.changes) > 0;
 }
 
@@ -1179,28 +1139,16 @@ function escapeSessionKeyLikeFragment(fragment: string): string {
 function appendSessionKeyVisibilityCondition(
   conditions: string[],
   bindings: unknown[],
-  opts?: Pick<
-    SessionIndexListOptions,
-    "excludeSessionKeyContains" | "allowSessionKeyContains"
-  >,
+  opts?: Pick<SessionIndexListOptions, "excludeSessionKeyContains" | "allowSessionKeyContains">,
 ): void {
-  const excluded = (opts?.excludeSessionKeyContains ?? [])
-    .map((value) => value.trim())
-    .filter(Boolean);
+  const excluded = (opts?.excludeSessionKeyContains ?? []).map((value) => value.trim()).filter(Boolean);
   if (excluded.length === 0) return;
 
-  const allowed = (opts?.allowSessionKeyContains ?? [])
-    .map((value) => value.trim())
-    .filter(Boolean);
+  const allowed = (opts?.allowSessionKeyContains ?? []).map((value) => value.trim()).filter(Boolean);
   const excludedSql = excluded.map(() => "sessionKey LIKE ? ESCAPE '\\'").join(" OR ");
   const allowedSql = allowed.map(() => "sessionKey LIKE ? ESCAPE '\\'").join(" OR ");
-  conditions.push(
-    allowedSql ? `(NOT (${excludedSql}) OR (${allowedSql}))` : `NOT (${excludedSql})`,
-  );
-  bindings.push(
-    ...excluded.map(escapeSessionKeyLikeFragment),
-    ...allowed.map(escapeSessionKeyLikeFragment),
-  );
+  conditions.push(allowedSql ? `(NOT (${excludedSql}) OR (${allowedSql}))` : `NOT (${excludedSql})`);
+  bindings.push(...excluded.map(escapeSessionKeyLikeFragment), ...allowed.map(escapeSessionKeyLikeFragment));
 }
 
 const SESSION_INDEX_KEY_BATCH_SIZE = 400;
@@ -1267,9 +1215,7 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     bindings.push(opts.projectId);
   }
   appendExactSessionKeysCondition(conditions, bindings, opts?.sessionKeys);
-  const excludeAgentIds = (opts?.excludeAgentIds ?? [])
-    .map((v) => v.trim())
-    .filter(Boolean);
+  const excludeAgentIds = (opts?.excludeAgentIds ?? []).map((v) => v.trim()).filter(Boolean);
   if (excludeAgentIds.length > 0) {
     const placeholders = excludeAgentIds.map(() => "?").join(",");
     conditions.push(`agentId NOT IN (${placeholders})`);
@@ -1293,19 +1239,16 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-  const orderCol = opts?.orderBy === "createdAt" ? "createdAt" : opts?.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt";
+  const orderCol =
+    opts?.orderBy === "createdAt" ? "createdAt" : opts?.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt";
   const orderDir = opts?.order === "asc" ? "ASC" : "DESC";
   const limit = Math.min(Math.max(1, opts?.limit ?? 100), 500);
   const offset = Math.max(0, opts?.offset ?? 0);
 
-  const cols = opts?.micro
-    ? MICRO_COLUMNS.join(", ")
-    : opts?.slim
-      ? SLIM_COLUMNS.join(", ")
-      : "*";
-  const rows = db.prepare(
-    `SELECT ${cols} FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`,
-  ).all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
+  const cols = opts?.micro ? MICRO_COLUMNS.join(", ") : opts?.slim ? SLIM_COLUMNS.join(", ") : "*";
+  const rows = db
+    .prepare(`SELECT ${cols} FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`)
+    .all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
 
   return rows.map(rowToSessionIndex);
 }
@@ -1313,18 +1256,18 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
 /** Get a single session by key. */
 export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
   const db = getDb();
-  const row = db.prepare(
-    "SELECT * FROM session_index WHERE sessionKey = ?",
-  ).get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined;
+  const row = db.prepare("SELECT * FROM session_index WHERE sessionKey = ?").get(...sqlParams(sessionKey)) as
+    | Record<string, unknown>
+    | undefined;
   return row ? rowToSessionIndex(row) : null;
 }
 
 /** O(1) engagement lookup; never scans the session transcript. */
 export function sessionIndexGetLastExternalUserAt(sessionKey: string): string | null {
   if (!sessionKey) return null;
-  const row = getDb().prepare(
-    "SELECT lastExternalUserAt FROM session_index WHERE sessionKey = ?",
-  ).get(...sqlParams(sessionKey)) as { lastExternalUserAt?: unknown } | undefined;
+  const row = getDb()
+    .prepare("SELECT lastExternalUserAt FROM session_index WHERE sessionKey = ?")
+    .get(...sqlParams(sessionKey)) as { lastExternalUserAt?: unknown } | undefined;
   const value = row?.lastExternalUserAt;
   if (typeof value !== "string" || !value.trim() || !Number.isFinite(Date.parse(value))) {
     return null;
@@ -1335,8 +1278,9 @@ export function sessionIndexGetLastExternalUserAt(sessionKey: string): string | 
 /** Read only the fields needed by the context/usage RPC and agent tool. */
 export function sessionIndexGetUsage(sessionKey: string): SessionIndexUsageRow | null {
   if (!sessionKey) return null;
-  const row = getDb().prepare(
-    `SELECT
+  const row = getDb()
+    .prepare(
+      `SELECT
        sessionId,
        inputTokens,
        lastTurnPromptTokens,
@@ -1353,15 +1297,15 @@ export function sessionIndexGetUsage(sessionKey: string): SessionIndexUsageRow |
        sinceCompactionTurnCount
      FROM session_index
      WHERE sessionKey = ?`,
-  ).get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined;
+    )
+    .get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined;
   if (!row) return null;
   return {
     sessionId: row.sessionId != null ? String(row.sessionId) : "",
     inputTokens: normalizeTokenCount(row.inputTokens), // secret-scan-ok -- numeric usage count
     lastTurnPromptTokens: normalizeTokenCount(row.lastTurnPromptTokens), // secret-scan-ok -- numeric usage count
     contextProjectionSource:
-      row.contextProjectionSource === "transcript-path" ||
-      row.contextProjectionSource === "compaction"
+      row.contextProjectionSource === "transcript-path" || row.contextProjectionSource === "compaction"
         ? row.contextProjectionSource
         : null,
     usageSchemaVersion: normalizeTokenCount(row.usageSchemaVersion),
@@ -1391,16 +1335,31 @@ export function sessionIndexCountsByKeys(keys: string[]): Record<string, number>
   const clean = cleanSessionIndexKeys(keys);
   if (clean.length === 0) return {};
   const placeholders = clean.map(() => "?").join(",");
-  const rows = db.prepare(
-    `SELECT sessionKey, messageCount FROM session_index WHERE sessionKey IN (${placeholders})`,
-  ).all(...sqlParams(...clean)) as { sessionKey: string; messageCount: number }[];
+  const rows = db
+    .prepare(`SELECT sessionKey, messageCount FROM session_index WHERE sessionKey IN (${placeholders})`)
+    .all(...sqlParams(...clean)) as { sessionKey: string; messageCount: number }[];
   const out: Record<string, number> = {};
   for (const row of rows) out[row.sessionKey] = Number(row.messageCount ?? 0);
   return out;
 }
 
 /** Count sessions matching filter. */
-export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "sessionKeys" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "isArchived" | "unread" | "includeDeleted" | "onlyDeleted">): number {
+export function sessionIndexCount(
+  opts?: Pick<
+    SessionIndexListOptions,
+    | "agentId"
+    | "projectId"
+    | "sessionKeys"
+    | "excludeAgentIds"
+    | "excludeSessionKeyContains"
+    | "allowSessionKeyContains"
+    | "isPinned"
+    | "isArchived"
+    | "unread"
+    | "includeDeleted"
+    | "onlyDeleted"
+  >,
+): number {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
@@ -1415,9 +1374,7 @@ export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId"
     bindings.push(opts.projectId);
   }
   appendExactSessionKeysCondition(conditions, bindings, opts?.sessionKeys);
-  const excludeAgentIds = (opts?.excludeAgentIds ?? [])
-    .map((v) => v.trim())
-    .filter(Boolean);
+  const excludeAgentIds = (opts?.excludeAgentIds ?? []).map((v) => v.trim()).filter(Boolean);
   if (excludeAgentIds.length > 0) {
     const placeholders = excludeAgentIds.map(() => "?").join(",");
     conditions.push(`agentId NOT IN (${placeholders})`);
@@ -1437,9 +1394,9 @@ export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId"
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-  const row = db.prepare(
-    `SELECT COUNT(*) as cnt FROM session_index ${where}`,
-  ).get(...sqlParams(...bindings)) as { cnt: number } | undefined;
+  const row = db.prepare(`SELECT COUNT(*) as cnt FROM session_index ${where}`).get(...sqlParams(...bindings)) as
+    | { cnt: number }
+    | undefined;
   return Number(row?.cnt ?? 0);
 }
 
@@ -1462,41 +1419,53 @@ export type SessionIndexStats = {
 
 export function sessionIndexStats(): SessionIndexStats {
   const db = getDb();
-  const total = Number(
-    (db.prepare("SELECT COUNT(*) as cnt FROM session_index").get() as any)?.cnt ?? 0,
-  );
+  const total = Number((db.prepare("SELECT COUNT(*) as cnt FROM session_index").get() as any)?.cnt ?? 0);
   const active = Number(
-    (db.prepare(`SELECT COUNT(*) as cnt FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`).get() as any)?.cnt ?? 0,
+    (db.prepare(`SELECT COUNT(*) as cnt FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`).get() as any)?.cnt ??
+      0,
   );
   const deleted = total - active;
   const pinned = Number(
-    (db.prepare(`SELECT COUNT(*) as cnt FROM session_index WHERE isPinned = 1 AND ${ACTIVE_SESSION_INDEX_WHERE}`).get() as any)?.cnt ?? 0,
+    (
+      db
+        .prepare(`SELECT COUNT(*) as cnt FROM session_index WHERE isPinned = 1 AND ${ACTIVE_SESSION_INDEX_WHERE}`)
+        .get() as any
+    )?.cnt ?? 0,
   );
-  const tokenSums = db.prepare(
-    `SELECT COALESCE(SUM(inputTokens), 0) as inp, COALESCE(SUM(outputTokens), 0) as outp, COALESCE(SUM(totalTokens), 0) as tot FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`,
-  ).get() as { inp: number; outp: number; tot: number } | undefined;
+  const tokenSums = db
+    .prepare(
+      `SELECT COALESCE(SUM(inputTokens), 0) as inp, COALESCE(SUM(outputTokens), 0) as outp, COALESCE(SUM(totalTokens), 0) as tot FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`,
+    )
+    .get() as { inp: number; outp: number; tot: number } | undefined;
 
-  const oldest = db.prepare(
-    `SELECT MIN(createdAt) as v FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`,
-  ).get() as { v: string | null } | undefined;
-  const newest = db.prepare(
-    `SELECT MAX(updatedAt) as v FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`,
-  ).get() as { v: string | null } | undefined;
+  const oldest = db
+    .prepare(`SELECT MIN(createdAt) as v FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`)
+    .get() as { v: string | null } | undefined;
+  const newest = db
+    .prepare(`SELECT MAX(updatedAt) as v FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE}`)
+    .get() as { v: string | null } | undefined;
 
-  const agentRows = db.prepare(
-    `SELECT agentId, COUNT(*) as cnt FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE} AND agentId IS NOT NULL GROUP BY agentId ORDER BY cnt DESC`,
-  ).all() as Array<{ agentId: string; cnt: number }>;
+  const agentRows = db
+    .prepare(
+      `SELECT agentId, COUNT(*) as cnt FROM session_index WHERE ${ACTIVE_SESSION_INDEX_WHERE} AND agentId IS NOT NULL GROUP BY agentId ORDER BY cnt DESC`,
+    )
+    .all() as Array<{ agentId: string; cnt: number }>;
   const byAgent: Record<string, number> = {};
   for (const row of agentRows) {
     byAgent[row.agentId] = Number(row.cnt);
   }
 
   return {
-    total, active, deleted, pinned,
+    total,
+    active,
+    deleted,
+    pinned,
     totalInputTokens: Number(tokenSums?.inp ?? 0),
     totalOutputTokens: Number(tokenSums?.outp ?? 0),
     totalTokens: Number(tokenSums?.tot ?? 0),
-    byAgent, oldestAt: oldest?.v ?? null, newestAt: newest?.v ?? null,
+    byAgent,
+    oldestAt: oldest?.v ?? null,
+    newestAt: newest?.v ?? null,
   };
 }
 
@@ -1524,16 +1493,19 @@ export function sessionIndexUsage(windowHours = 5): SessionUsageResult {
   const db = getDb();
   const since = new Date(Date.now() - windowHours * 3600_000).toISOString();
 
-  const totals = db.prepare(
-    `SELECT COALESCE(SUM(inputTokens), 0) as inp,
+  const totals = db
+    .prepare(
+      `SELECT COALESCE(SUM(inputTokens), 0) as inp,
             COALESCE(SUM(outputTokens), 0) as outp,
             COALESCE(SUM(totalTokens), 0) as tot
      FROM session_index
      WHERE ${ACTIVE_SESSION_INDEX_WHERE} AND updatedAt >= ?`,
-  ).get(since) as { inp: number; outp: number; tot: number } | undefined;
+    )
+    .get(since) as { inp: number; outp: number; tot: number } | undefined;
 
-  const rows = db.prepare(
-    `SELECT COALESCE(model, 'unknown') as model,
+  const rows = db
+    .prepare(
+      `SELECT COALESCE(model, 'unknown') as model,
             COALESCE(SUM(inputTokens), 0) as inp,
             COALESCE(SUM(outputTokens), 0) as outp,
             COALESCE(SUM(totalTokens), 0) as tot,
@@ -1542,7 +1514,8 @@ export function sessionIndexUsage(windowHours = 5): SessionUsageResult {
      WHERE ${ACTIVE_SESSION_INDEX_WHERE} AND updatedAt >= ? AND totalTokens > 0
      GROUP BY model
      ORDER BY tot DESC`,
-  ).all(since) as Array<{ model: string; inp: number; outp: number; tot: number; cnt: number }>;
+    )
+    .all(since) as Array<{ model: string; inp: number; outp: number; tot: number; cnt: number }>;
 
   return {
     windowHours,
@@ -1579,10 +1552,7 @@ export type ProviderUsageWindow = { hours: number; totalTokens: number; sessionC
  * Returns the windows in the same order as `windowsHours`, each a flat
  * `{ hours, totalTokens, sessionCount }` so the RPC payload is unchanged.
  */
-export function sessionIndexUsageWindows(
-  windowsHours: number[],
-  providerContains?: string,
-): ProviderUsageWindow[] {
+export function sessionIndexUsageWindows(windowsHours: number[], providerContains?: string): ProviderUsageWindow[] {
   const db = getDb();
   const hoursList = windowsHours.filter((h) => typeof h === "number" && h > 0);
   const needle = providerContains?.trim().toLowerCase();
@@ -1649,9 +1619,9 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   for (let i = 0; i < allKeys.length; i += 500) {
     const batch = allKeys.slice(i, i + 500);
     const placeholders = batch.map(() => "?").join(",");
-    const rows = db.prepare(
-      `SELECT sessionKey FROM session_index WHERE sessionKey IN (${placeholders})`,
-    ).all(...sqlParams(...batch)) as Array<{ sessionKey: string }>;
+    const rows = db
+      .prepare(`SELECT sessionKey FROM session_index WHERE sessionKey IN (${placeholders})`)
+      .all(...sqlParams(...batch)) as Array<{ sessionKey: string }>;
     for (const row of rows) existingKeys.add(row.sessionKey);
   }
 
@@ -1678,23 +1648,29 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
     // numeric or key-shaped user title must be copied exactly.
     const title = entry.title ?? null;
     const createdAt = entry.updatedAt ?? ts;
-    stmt.run(...sqlParams(
-      entry.sessionKey,
-      entry.sessionId,
-      entry.agentId || deriveAgentId(entry.sessionKey),
-      title,
-      title ? (entry.titleSource ?? null) : null,
-      entry.kind ?? null,
-      entry.model ?? null,
-      entry.firstText ?? null,
-      entry.firstText ? (entry.updatedAt ?? ts) : null,
-      entry.lastText ?? null,
-      entry.lastText ? (entry.updatedAt ?? ts) : null,
-      entry.messageCount ?? 0,
-      createdAt,
-      entry.updatedAt ?? ts,
-    ));
-    if (existingKeys.has(entry.sessionKey)) { updated++; } else { created++; }
+    stmt.run(
+      ...sqlParams(
+        entry.sessionKey,
+        entry.sessionId,
+        entry.agentId || deriveAgentId(entry.sessionKey),
+        title,
+        title ? (entry.titleSource ?? null) : null,
+        entry.kind ?? null,
+        entry.model ?? null,
+        entry.firstText ?? null,
+        entry.firstText ? (entry.updatedAt ?? ts) : null,
+        entry.lastText ?? null,
+        entry.lastText ? (entry.updatedAt ?? ts) : null,
+        entry.messageCount ?? 0,
+        createdAt,
+        entry.updatedAt ?? ts,
+      ),
+    );
+    if (existingKeys.has(entry.sessionKey)) {
+      updated++;
+    } else {
+      created++;
+    }
   }
 
   // The index does not author titles. A bulk rebuild copies sessions.db
@@ -1722,11 +1698,9 @@ export function sessionIndexRepairSessionIds(entries: SessionIndexSessionIdRepai
   let missing = 0;
   for (const entry of entries) {
     if (!entry.sessionKey || !entry.sessionId) continue;
-    const result = stmt.run(...sqlParams(
-      entry.sessionId,
-      entry.agentId ?? null,
-      entry.sessionKey,
-    )) as { changes?: number };
+    const result = stmt.run(...sqlParams(entry.sessionId, entry.agentId ?? null, entry.sessionKey)) as {
+      changes?: number;
+    };
     if (Number(result.changes ?? 0) > 0) updated++;
     else missing++;
   }
@@ -1747,8 +1721,9 @@ export function sessionIndexReconcile(agentId: string, liveKeys: Set<string>): n
   const db = getDb();
 
   // Fetch all active (non-deleted) rows for this agent.
-  const rows = db.prepare(
-    `SELECT sessionKey FROM session_index
+  const rows = db
+    .prepare(
+      `SELECT sessionKey FROM session_index
       WHERE agentId = ?
         AND deletedAt IS NULL
         AND NOT EXISTS (
@@ -1758,14 +1733,12 @@ export function sessionIndexReconcile(agentId: string, liveKeys: Set<string>): n
              AND trash_index.snapshotVersion = 1
              AND json_extract(trash_index.snapshotJson, '$.currentSessionId') = session_index.sessionId
         )`,
-  ).all(...sqlParams(agentId)) as Array<{ sessionKey: string }>;
+    )
+    .all(...sqlParams(agentId)) as Array<{ sessionKey: string }>;
 
   let deleted = 0;
   for (const row of rows) {
-    if (
-      !liveKeys.has(row.sessionKey)
-      && reconcileChatMissingFromRuntime(row.sessionKey) === "removed_absent"
-    ) {
+    if (!liveKeys.has(row.sessionKey) && reconcileChatMissingFromRuntime(row.sessionKey) === "removed_absent") {
       deleted++;
     }
   }
@@ -1793,14 +1766,15 @@ export function sessionIndexSearch(query: string, opts?: SessionIndexListOptions
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-  const orderCol = opts?.orderBy === "createdAt" ? "createdAt" : opts?.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt";
+  const orderCol =
+    opts?.orderBy === "createdAt" ? "createdAt" : opts?.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt";
   const orderDir = opts?.order === "asc" ? "ASC" : "DESC";
   const limit = Math.min(Math.max(1, opts?.limit ?? 50), 200);
   const offset = Math.max(0, opts?.offset ?? 0);
 
-  const rows = db.prepare(
-    `SELECT * FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`,
-  ).all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
+  const rows = db
+    .prepare(`SELECT * FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`)
+    .all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
 
   return rows.map(rowToSessionIndex);
 }

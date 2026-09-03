@@ -96,12 +96,7 @@ function exists(filePath: string) {
   }
 }
 
-function execText(
-  command: string,
-  args: string[],
-  timeoutMs = 1200,
-  maxBuffer = 1024 * 1024,
-): string | null {
+function execText(command: string, args: string[], timeoutMs = 1200, maxBuffer = 1024 * 1024): string | null {
   try {
     const output = execFileSync(command, args, {
       timeout: timeoutMs,
@@ -128,12 +123,7 @@ function inferKindFromIdentifier(identifier: string): BrowserExecutable["kind"] 
   if (id.includes("canary")) {
     return "canary";
   }
-  if (
-    id.includes("opera") ||
-    id.includes("vivaldi") ||
-    id.includes("yandex") ||
-    id.includes("thebrowser")
-  ) {
+  if (id.includes("opera") || id.includes("vivaldi") || id.includes("yandex") || id.includes("thebrowser")) {
     return "chromium";
   }
   return "chrome";
@@ -178,19 +168,12 @@ function detectDefaultChromiumExecutableMac(): BrowserExecutable | null {
     return null;
   }
 
-  const appPathRaw = execText("/usr/bin/osascript", [
-    "-e",
-    `POSIX path of (path to application id "${bundleId}")`,
-  ]);
+  const appPathRaw = execText("/usr/bin/osascript", ["-e", `POSIX path of (path to application id "${bundleId}")`]);
   if (!appPathRaw) {
     return null;
   }
   const appPath = appPathRaw.trim().replace(/\/$/, "");
-  const exeName = execText("/usr/bin/defaults", [
-    "read",
-    path.join(appPath, "Contents", "Info"),
-    "CFBundleExecutable",
-  ]);
+  const exeName = execText("/usr/bin/defaults", ["read", path.join(appPath, "Contents", "Info"), "CFBundleExecutable"]);
   if (!exeName) {
     return null;
   }
@@ -288,8 +271,7 @@ function detectDefaultChromiumExecutableLinux(): BrowserExecutable | null {
 
 function detectDefaultChromiumExecutableWindows(): BrowserExecutable | null {
   const progId = readWindowsProgId();
-  const command =
-    (progId ? readWindowsCommandForProgId(progId) : null) || readWindowsCommandForProgId("http");
+  const command = (progId ? readWindowsCommandForProgId(progId) : null) || readWindowsCommandForProgId("http");
   if (!command) {
     return null;
   }
@@ -414,10 +396,7 @@ function readWindowsProgId(): string | null {
 }
 
 function readWindowsCommandForProgId(progId: string): string | null {
-  const key =
-    progId === "http"
-      ? "HKCR\\http\\shell\\open\\command"
-      : `HKCR\\${progId}\\shell\\open\\command`;
+  const key = progId === "http" ? "HKCR\\http\\shell\\open\\command" : `HKCR\\${progId}\\shell\\open\\command`;
   const output = execText("reg", ["query", key, "/ve"]);
   if (!output) {
     return null;
@@ -460,9 +439,7 @@ function findFirstChromeExecutable(candidates: string[]): BrowserExecutable | nu
     if (exists(candidate)) {
       return {
         kind:
-          candidate.toLowerCase().includes("sxs") || candidate.toLowerCase().includes("canary")
-            ? "canary"
-            : "chrome",
+          candidate.toLowerCase().includes("sxs") || candidate.toLowerCase().includes("canary") ? "canary" : "chrome",
         path: candidate,
       };
     }
@@ -495,10 +472,7 @@ export function findChromeExecutableMac(): BrowserExecutable | null {
     },
     {
       kind: "edge",
-      path: path.join(
-        os.homedir(),
-        "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-      ),
+      path: path.join(os.homedir(), "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
     },
     {
       kind: "chromium",
@@ -514,10 +488,7 @@ export function findChromeExecutableMac(): BrowserExecutable | null {
     },
     {
       kind: "canary",
-      path: path.join(
-        os.homedir(),
-        "Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-      ),
+      path: path.join(os.homedir(), "Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"),
     },
   ];
 
@@ -529,10 +500,7 @@ export function findGoogleChromeExecutableMac(): BrowserExecutable | null {
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     path.join(os.homedir(), "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
     "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-    path.join(
-      os.homedir(),
-      "Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-    ),
+    path.join(os.homedir(), "Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"),
   ]);
 }
 
@@ -654,9 +622,7 @@ export function findGoogleChromeExecutableWindows(): BrowserExecutable | null {
   return findFirstChromeExecutable(candidates);
 }
 
-export function resolveGoogleChromeExecutableForPlatform(
-  platform: NodeJS.Platform,
-): BrowserExecutable | null {
+export function resolveGoogleChromeExecutableForPlatform(platform: NodeJS.Platform): BrowserExecutable | null {
   if (platform === "darwin") {
     return findGoogleChromeExecutableMac();
   }

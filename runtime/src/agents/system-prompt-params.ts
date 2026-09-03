@@ -2,12 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { EasyConfig } from "../config/config.js";
 import { findGitRoot } from "../infra/git-root.js";
-import {
-  formatUserTime,
-  resolveUserTimeFormat,
-  resolveUserTimezone,
-  type ResolvedTimeFormat,
-} from "./date-time.js";
+import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone, type ResolvedTimeFormat } from "./date-time.js";
 
 export type RuntimeInfoInput = {
   agentId?: string;
@@ -59,11 +54,7 @@ export function buildSystemPromptParams(params: {
   };
 }
 
-function resolveRepoRoot(params: {
-  config?: EasyConfig;
-  workspaceDir?: string;
-  cwd?: string;
-}): string | undefined {
+function resolveRepoRoot(params: { config?: EasyConfig; workspaceDir?: string; cwd?: string }): string | undefined {
   const configured = params.config?.agents?.defaults?.repoRoot?.trim();
   if (configured) {
     try {
@@ -76,9 +67,7 @@ function resolveRepoRoot(params: {
       // ignore invalid config path
     }
   }
-  const candidates = [params.workspaceDir, params.cwd]
-    .map((value) => value?.trim())
-    .filter(Boolean) as string[];
+  const candidates = [params.workspaceDir, params.cwd].map((value) => value?.trim()).filter(Boolean) as string[];
   const seen = new Set<string>();
   for (const candidate of candidates) {
     const resolved = path.resolve(candidate);

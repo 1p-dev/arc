@@ -9,10 +9,7 @@ export function isValidTimeZone(tz: string): boolean {
 
 export function formatLocalIsoWithOffset(now: Date, timeZone?: string): string {
   const explicit = timeZone ?? process.env.TZ;
-  const tz =
-    explicit && isValidTimeZone(explicit)
-      ? explicit
-      : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = explicit && isValidTimeZone(explicit) ? explicit : Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const fmt = new Intl.DateTimeFormat("en", {
     timeZone: tz,

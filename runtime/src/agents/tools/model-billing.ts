@@ -23,13 +23,7 @@
 import * as fs from "node:fs";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 
-const ALWAYS_SUBSCRIPTION = new Set([
-  "openai-codex",
-  "cloud-ollama",
-  "kimi",
-  "kimi-code",
-  "kimi-coding",
-]);
+const ALWAYS_SUBSCRIPTION = new Set(["openai-codex", "cloud-ollama", "kimi", "kimi-code", "kimi-coding"]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 
 type StoredCredentialShape = { type?: unknown; provider?: unknown };

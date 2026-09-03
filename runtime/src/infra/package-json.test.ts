@@ -27,11 +27,7 @@ describe("package-json helpers", () => {
       await expect(readPackageVersion(root)).resolves.toBeNull();
       await expect(readPackageName(root)).resolves.toBeNull();
 
-      await fs.writeFile(
-        path.join(root, "package.json"),
-        JSON.stringify({ version: 123, name: "   " }),
-        "utf8",
-      );
+      await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ version: 123, name: "   " }), "utf8");
       await expect(readPackageVersion(root)).resolves.toBeNull();
       await expect(readPackageName(root)).resolves.toBeNull();
 

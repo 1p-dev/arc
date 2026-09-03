@@ -50,9 +50,7 @@ describe("applyPatch protected paths", () => {
 *** End Patch`;
 
     for (const patchText of [addPatch, updatePatch, deletePatch]) {
-      await expect(
-        applyPatch(patchText, { cwd: workspaceDir, workspaceOnly: false }),
-      ).rejects.toThrow(/protected/i);
+      await expect(applyPatch(patchText, { cwd: workspaceDir, workspaceOnly: false })).rejects.toThrow(/protected/i);
     }
 
     await expect(fs.readFile(vaultPath, "utf8")).resolves.toBe("before\n");
@@ -81,12 +79,12 @@ describe("applyPatch protected paths", () => {
 +stolen
 *** End Patch`;
 
-    await expect(
-      applyPatch(protectedDestination, { cwd: workspaceDir, workspaceOnly: false }),
-    ).rejects.toThrow(/protected/i);
-    await expect(
-      applyPatch(protectedSource, { cwd: workspaceDir, workspaceOnly: false }),
-    ).rejects.toThrow(/protected/i);
+    await expect(applyPatch(protectedDestination, { cwd: workspaceDir, workspaceOnly: false })).rejects.toThrow(
+      /protected/i,
+    );
+    await expect(applyPatch(protectedSource, { cwd: workspaceDir, workspaceOnly: false })).rejects.toThrow(
+      /protected/i,
+    );
 
     await expect(fs.readFile(sourcePath, "utf8")).resolves.toBe("before\n");
     await expect(fs.readFile(vaultPath, "utf8")).resolves.toBe("vault\n");

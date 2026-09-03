@@ -12,11 +12,7 @@ import { resolveStorePath } from "../config/sessions/paths.js";
 import { resolveFailureDestination, sendFailureNotificationAnnounce } from "../cron/delivery.js";
 import { runCronIsolatedAgentTurn } from "../cron/isolated-agent.js";
 import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
-import {
-  appendCronRunLog,
-  resolveCronRunLogPath,
-  resolveCronRunLogPruneOptions,
-} from "../cron/run-log.js";
+import { appendCronRunLog, resolveCronRunLogPath, resolveCronRunLogPruneOptions } from "../cron/run-log.js";
 import { CronService } from "../cron/service.js";
 import { resolveCronStorePath } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
@@ -175,14 +171,12 @@ export function buildGatewayCronService(params: {
 
   const resolveCronAgent = (requested?: string | null) => {
     const runtimeConfig = loadConfig();
-    const normalized =
-      typeof requested === "string" && requested.trim() ? normalizeAgentId(requested) : undefined;
+    const normalized = typeof requested === "string" && requested.trim() ? normalizeAgentId(requested) : undefined;
     const hasAgent =
       normalized !== undefined &&
       Array.isArray(runtimeConfig.agents?.list) &&
       runtimeConfig.agents.list.some(
-        (entry) =>
-          entry && typeof entry.id === "string" && normalizeAgentId(entry.id) === normalized,
+        (entry) => entry && typeof entry.id === "string" && normalizeAgentId(entry.id) === normalized,
       );
     const agentId = hasAgent ? normalized : resolveDefaultAgentId(runtimeConfig);
     return { agentId, cfg: runtimeConfig };
@@ -227,9 +221,7 @@ export function buildGatewayCronService(params: {
     const requestedAgentId = opts?.agentId ? resolveCronAgent(opts.agentId).agentId : undefined;
     const derivedAgentId =
       requestedAgentId ??
-      (opts?.sessionKey
-        ? normalizeAgentId(resolveAgentIdFromSessionKey(opts.sessionKey))
-        : undefined);
+      (opts?.sessionKey ? normalizeAgentId(resolveAgentIdFromSessionKey(opts.sessionKey)) : undefined);
     const agentId = derivedAgentId || undefined;
     const sessionKey =
       opts?.sessionKey && agentId
@@ -261,11 +253,7 @@ export function buildGatewayCronService(params: {
     defaultAgentId,
     isAgentIdAllowed: (agentId) => {
       const runtimeConfig = loadConfig();
-      return (
-        agentId !== FALLBACK_AGENT_ID &&
-        !isEngramAgentId(agentId) &&
-        isRegisteredAgentId(runtimeConfig, agentId)
-      );
+      return agentId !== FALLBACK_AGENT_ID && !isEngramAgentId(agentId) && isRegisteredAgentId(runtimeConfig, agentId);
     },
     resolveSessionStorePath,
     sessionStorePath,
@@ -301,11 +289,9 @@ export function buildGatewayCronService(params: {
       const agentEntry =
         Array.isArray(runtimeConfig.agents?.list) &&
         runtimeConfig.agents.list.find(
-          (entry) =>
-            entry && typeof entry.id === "string" && normalizeAgentId(entry.id) === agentId,
+          (entry) => entry && typeof entry.id === "string" && normalizeAgentId(entry.id) === agentId,
         );
-      const agentHeartbeat =
-        agentEntry && typeof agentEntry === "object" ? agentEntry.sentry : undefined;
+      const agentHeartbeat = agentEntry && typeof agentEntry === "object" ? agentEntry.sentry : undefined;
       const baseHeartbeat = {
         ...runtimeConfig.agents?.defaults?.sentry,
         ...agentHeartbeat,
@@ -366,10 +352,7 @@ export function buildGatewayCronService(params: {
 
       // Webhook mode requires a URL - fail closed if missing
       if (mode === "webhook" && !to) {
-        cronLogger.warn(
-          { jobId: job.id },
-          "cron: failure alert webhook mode requires URL, skipping",
-        );
+        cronLogger.warn({ jobId: job.id }, "cron: failure alert webhook mode requires URL, skipping");
         return;
       }
 

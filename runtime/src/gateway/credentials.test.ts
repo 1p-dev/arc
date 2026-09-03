@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  resolveGatewayCredentialsFromConfig,
-  resolveGatewayCredentialsFromValues,
-} from "./credentials.js";
+import { resolveGatewayCredentialsFromConfig, resolveGatewayCredentialsFromValues } from "./credentials.js";
 
 function cfg(input: Partial<EasyConfig>): EasyConfig {
   return input as EasyConfig;
@@ -37,9 +34,7 @@ function expectEnvGatewayCredentials(resolved: { token?: string; password?: stri
   });
 }
 
-function resolveRemoteModeWithRemoteCredentials(
-  overrides: Partial<Omit<ResolveFromConfigInput, "cfg" | "env">> = {},
-) {
+function resolveRemoteModeWithRemoteCredentials(overrides: Partial<Omit<ResolveFromConfigInput, "cfg" | "env">> = {}) {
   return resolveGatewayCredentialsFor(
     {
       mode: "remote",

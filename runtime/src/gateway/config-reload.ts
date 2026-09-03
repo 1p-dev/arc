@@ -121,10 +121,7 @@ export function startGatewayConfigReloader(opts: {
   const schedule = () => {
     scheduleAfter(settings.debounceMs);
   };
-  const queueRestart = async (
-    plan: GatewayReloadPlan,
-    nextConfig: EasyConfig,
-  ): Promise<boolean> => {
+  const queueRestart = async (plan: GatewayReloadPlan, nextConfig: EasyConfig): Promise<boolean> => {
     if (restartQueued) {
       return true;
     }
@@ -211,11 +208,7 @@ export function startGatewayConfigReloader(opts: {
     }
     if (plan.restartGateway) {
       if (nextSettings.mode === "hot") {
-        opts.log.warn(
-          `config reload requires gateway restart; hot mode ignoring (${plan.restartReasons.join(
-            ", ",
-          )})`,
-        );
+        opts.log.warn(`config reload requires gateway restart; hot mode ignoring (${plan.restartReasons.join(", ")})`);
         commitSnapshot();
         return true;
       }
@@ -253,11 +246,7 @@ export function startGatewayConfigReloader(opts: {
       // Diff the channel maps as objects so adding the first configured channel
       // produces `channels.<id>` rather than the unrouteable parent path
       // `channels`. The planner can then select the owning channel plugin.
-      const changedPaths = diffConfigPaths(
-        currentConfig.channels ?? {},
-        sourceConfig.channels ?? {},
-        "channels",
-      );
+      const changedPaths = diffConfigPaths(currentConfig.channels ?? {}, sourceConfig.channels ?? {}, "channels");
       if (changedPaths.length === 0) {
         return true;
       }

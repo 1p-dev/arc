@@ -10,8 +10,7 @@ import { getAgentProfile } from "../registry/profiles.js";
 
 export const VAULT_USE_HELP = {
   skill: "vault-router",
-  instruction:
-    "Load vault-router for candidate selection, easy-vault command use, permission and migration guidance.",
+  instruction: "Load vault-router for candidate selection, easy-vault command use, permission and migration guidance.",
 } as const;
 
 export function vaultReviewPath(requestId: string): string {
@@ -63,11 +62,7 @@ export function vaultReviewUrl(requestId: string): string {
   }
 }
 
-export function compactDisplayText(
-  value: string | undefined,
-  fallback: string,
-  maxLength = 120,
-): string {
+export function compactDisplayText(value: string | undefined, fallback: string, maxLength = 120): string {
   const normalized = value?.replace(/\s+/gu, " ").trim();
   return normalized ? normalized.slice(0, maxLength) : fallback;
 }
@@ -82,10 +77,7 @@ export function agentDisplayName(context: VaultToolContext, agentId: string): st
   return compactDisplayText(configured ?? getAgentProfile(agentId)?.name, agentId);
 }
 
-export function projectDisplayName(
-  projectId: string | undefined,
-  currentProjectId: string | undefined,
-): string {
+export function projectDisplayName(projectId: string | undefined, currentProjectId: string | undefined): string {
   if (!projectId || projectId === currentProjectId) return "the current project";
   const projectName = getProject(projectId)?.name;
   return projectName

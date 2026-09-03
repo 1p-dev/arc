@@ -24,8 +24,7 @@ import {
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
 } from "./store.js";
-import {
-} from "./types.js";
+import {} from "./types.js";
 import type { EngramRuntimeAdapter, EngramTargetBinding } from "./types.js";
 
 vi.mock("../easy-db/database.js", () => ({
@@ -104,9 +103,7 @@ function seedSpaces(db: DatabaseSync, slugs: readonly string[]): void {
     })),
     db,
   );
-  const markEstablished = db.prepare(
-    "UPDATE engram_memory_settings SET initial_cleanup_pending = 0 WHERE slug = ?",
-  );
+  const markEstablished = db.prepare("UPDATE engram_memory_settings SET initial_cleanup_pending = 0 WHERE slug = ?");
   for (const slug of slugs) markEstablished.run(slug);
 }
 
@@ -130,9 +127,7 @@ function targetBinding(slug: string): EngramTargetBinding {
 
 function createAdapter(
   inspectPending: EngramRuntimeAdapter["inspectPending"],
-  injectHealthCheck: EngramRuntimeAdapter["injectHealthCheck"] = vi
-    .fn()
-    .mockResolvedValue({ inputId: "health:1" }),
+  injectHealthCheck: EngramRuntimeAdapter["injectHealthCheck"] = vi.fn().mockResolvedValue({ inputId: "health:1" }),
   memorySlugs: readonly string[] = [],
   sessionActivityAt: EngramRuntimeAdapter["sessionActivityAt"] = vi.fn(async () => Date.now()),
 ): EngramRuntimeAdapter {
@@ -490,9 +485,7 @@ describe("Engram coordinator safety loop", () => {
     await expect(coordinator.assertOperationActive(admittedBeforeExpiry.id)).rejects.toThrow(
       "engram_operation_lease_revoked",
     );
-    await expect(coordinator.checkpointSleep({ caller })).rejects.toThrow(
-      "engram_active_target_not_found",
-    );
+    await expect(coordinator.checkpointSleep({ caller })).rejects.toThrow("engram_active_target_not_found");
     await expect(coordinator.completeSleep({ caller })).resolves.toMatchObject({
       status: "rejected",
       message: expect.stringContaining("No active coordinator-owned Engram target"),
@@ -520,12 +513,7 @@ describe("Engram coordinator safety loop", () => {
     const kick = vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
     };
     internal.started = true;
     internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
@@ -597,12 +585,7 @@ describe("Engram coordinator safety loop", () => {
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
     };
     internal.started = true;
     internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
@@ -740,9 +723,7 @@ describe("Engram coordinator safety loop", () => {
     const result = await coordinator.completeSleep({
       caller: { agentId: "engram", sessionKey: run.sessionKey },
       toolCallId: `complete-${slug}`,
-      ...(testCase.cleanupCompleted === undefined
-        ? {}
-        : { cleanupCompleted: testCase.cleanupCompleted }),
+      ...(testCase.cleanupCompleted === undefined ? {} : { cleanupCompleted: testCase.cleanupCompleted }),
     });
 
     expect(result.status).toBe(testCase.status);
@@ -780,12 +761,7 @@ describe("Engram coordinator safety loop", () => {
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
     };
     internal.started = true;
     internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
@@ -859,12 +835,7 @@ describe("Engram coordinator safety loop", () => {
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
     };
     internal.started = true;
     internal.watchRun(first.id, first.sessionKey, first.agentRunId, adapter);
@@ -935,12 +906,7 @@ describe("Engram coordinator safety loop", () => {
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
     };
     internal.started = true;
     internal.watchRun(first.id, first.sessionKey, first.agentRunId, adapter);
@@ -1046,9 +1012,7 @@ describe("Engram coordinator safety loop", () => {
       db,
     );
     expect(sameSlug).toMatchObject({ id: first.id, status: "running" });
-    expect(
-      listEngramQueue({}, db).items.filter((item) => item.slug === "legal-memory"),
-    ).toHaveLength(1);
+    expect(listEngramQueue({}, db).items.filter((item) => item.slug === "legal-memory")).toHaveLength(1);
     expect(internal.hasAcceptedGlobalFaultIntent()).toBe(false);
     await expect(internal.resolveDispatchState()).resolves.toMatchObject({
       pause: { paused: false },
@@ -1103,10 +1067,7 @@ describe("Engram coordinator safety loop", () => {
       cooldownUntil: null,
     });
     expect(abortAll).toHaveBeenCalledTimes(1);
-    expect(abortAll).toHaveBeenCalledWith(
-      LOCAL_PERMANENT_FAILURE.reason,
-      new Set([first.sessionKey]),
-    );
+    expect(abortAll).toHaveBeenCalledWith(LOCAL_PERMANENT_FAILURE.reason, new Set([first.sessionKey]));
     expect(notifyOperator).toHaveBeenCalledWith({
       kind: "memory_fault",
       slug: "legal-memory",
@@ -1140,9 +1101,7 @@ describe("Engram coordinator safety loop", () => {
       pendingKeys: [`inbox:${slug}.md`],
       hasZoneWork: false,
     }));
-    adapter.resolveTargetBinding = vi.fn((slug) =>
-      slug === "legal-memory" ? moved : targetBinding(slug),
-    );
+    adapter.resolveTargetBinding = vi.fn((slug) => (slug === "legal-memory" ? moved : targetBinding(slug)));
     const abortAll = vi.fn();
     const notifyOperator = vi.fn();
     const coordinator = new EngramCoordinator({
@@ -1265,10 +1224,9 @@ describe("Engram coordinator safety loop", () => {
         }),
         testCase.name,
       ).resolves.toMatchObject({ status: "faulted" });
-      await expect(
-        coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId }),
-        testCase.name,
-      ).resolves.toBe(true);
+      await expect(coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId }), testCase.name).resolves.toBe(
+        true,
+      );
 
       expect(getEngramRun(first.id, db)?.status, testCase.name).toBe("failed");
       expect(getEngramRun(sibling.id, db)?.status, testCase.name).toBe("cancelled");
@@ -1279,9 +1237,7 @@ describe("Engram coordinator safety loop", () => {
       expect(getEngramMemorySettings("first-memory", db)?.sleepEnabled, testCase.name).toBe(true);
       expect(getEngramMemorySettings("sibling-memory", db)?.sleepEnabled, testCase.name).toBe(true);
       expect(abortAll, testCase.name).toHaveBeenCalledTimes(1);
-      const globalNotice = notifyOperator.mock.calls.find(
-        ([notice]) => notice.kind === "global_fault",
-      )?.[0];
+      const globalNotice = notifyOperator.mock.calls.find(([notice]) => notice.kind === "global_fault")?.[0];
       expect(globalNotice, testCase.name).toBeDefined();
       if (testCase.preservesClassification) {
         expect(globalNotice, testCase.name).toMatchObject({ failure: testCase.failure });
@@ -1322,24 +1278,24 @@ describe("Engram coordinator safety loop", () => {
         failure: LOCAL_PERMANENT_FAILURE,
       }),
     ).resolves.toMatchObject({ status: "rejected" });
-    await expect(
-      coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-b" }),
-    ).resolves.toBe(false);
+    await expect(coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-b" })).resolves.toBe(
+      false,
+    );
     await expect(coordinator.settlePersistedSleepCompletion(caller)).resolves.toBe(false);
     expect(getEngramRun(run.id, db)?.status).toBe("running");
 
     coordinator.endOperation(lease.id);
     await expect(accepted).resolves.toMatchObject({ status: "faulted" });
     await expect(coordinator.settlePersistedSleepCompletion(caller)).resolves.toBe(false);
-    await expect(
-      coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-b" }),
-    ).resolves.toBe(false);
+    await expect(coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-b" })).resolves.toBe(
+      false,
+    );
     expect(getEngramRun(run.id, db)?.status).toBe("running");
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
 
-    await expect(
-      coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-a" }),
-    ).resolves.toBe(true);
+    await expect(coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-a" })).resolves.toBe(
+      true,
+    );
     expect(getEngramRun(run.id, db)?.status).toBe("faulted");
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
   });
@@ -1402,11 +1358,7 @@ describe("Engram coordinator safety loop", () => {
       consecutiveFailures: 1,
       cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
     });
-    expect(abortAll).toHaveBeenNthCalledWith(
-      1,
-      LOCAL_PERMANENT_FAILURE.reason,
-      new Set([first.sessionKey]),
-    );
+    expect(abortAll).toHaveBeenNthCalledWith(1, LOCAL_PERMANENT_FAILURE.reason, new Set([first.sessionKey]));
     expect(abortAll).toHaveBeenNthCalledWith(
       2,
       "Engram could not confirm termination of a locally faulted session: target abort failed",
@@ -1515,12 +1467,7 @@ describe("Engram coordinator safety loop", () => {
     if (!active.sessionKey || !active.agentRunId) throw new Error("test run was not launched");
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
       dispatchAvailable(): Promise<void>;
     };
     internal.started = true;
@@ -1687,9 +1634,7 @@ describe("Engram coordinator safety loop", () => {
     await expect(coordinator.assertOperationActive(lease.id)).resolves.toBeUndefined();
     coordinator.updateSettings({ enabled: false });
 
-    await expect(coordinator.assertOperationActive(lease.id)).rejects.toThrow(
-      "engram_operation_lease_revoked",
-    );
+    await expect(coordinator.assertOperationActive(lease.id)).rejects.toThrow("engram_operation_lease_revoked");
     expect(internal.operationLeases.has(lease.id)).toBe(true);
     coordinator.endOperation(lease.id);
     expect(internal.operationLeases.has(lease.id)).toBe(false);
@@ -1764,12 +1709,7 @@ describe("Engram coordinator safety loop", () => {
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
     };
     internal.started = true;
     internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
@@ -1832,12 +1772,7 @@ describe("Engram coordinator safety loop", () => {
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
     };
     internal.started = true;
     internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
@@ -1883,12 +1818,7 @@ describe("Engram coordinator safety loop", () => {
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
     };
     internal.started = true;
     internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
@@ -1945,12 +1875,7 @@ describe("Engram coordinator safety loop", () => {
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
-      watchRun(
-        queueId: string,
-        sessionKey: string,
-        agentRunId: string,
-        runtime: EngramRuntimeAdapter,
-      ): void;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
     };
     internal.started = true;
     internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
@@ -2065,9 +1990,7 @@ describe("Engram coordinator safety loop", () => {
     });
 
     vi.setSystemTime(BASE_TIME + 10 * 60_000);
-    await (
-      coordinator as unknown as { superviseHealth(now: number): Promise<void> }
-    ).superviseHealth(Date.now());
+    await (coordinator as unknown as { superviseHealth(now: number): Promise<void> }).superviseHealth(Date.now());
     expect(injectHealthCheck).toHaveBeenCalledTimes(1);
 
     const checkpoint = await coordinator.checkpointSleep({
@@ -2087,25 +2010,19 @@ describe("Engram coordinator safety loop", () => {
     });
 
     vi.setSystemTime(BASE_TIME + 20 * 60_000);
-    await (
-      coordinator as unknown as { superviseHealth(now: number): Promise<void> }
-    ).superviseHealth(Date.now());
+    await (coordinator as unknown as { superviseHealth(now: number): Promise<void> }).superviseHealth(Date.now());
     expect(injectHealthCheck).toHaveBeenCalledTimes(2);
 
     // Unanswered at 25 minutes but only fifteen minutes silent: left alone.
     vi.setSystemTime(BASE_TIME + 25 * 60_000);
-    await (
-      coordinator as unknown as { superviseHealth(now: number): Promise<void> }
-    ).superviseHealth(Date.now());
+    await (coordinator as unknown as { superviseHealth(now: number): Promise<void> }).superviseHealth(Date.now());
     expect(abortAll).not.toHaveBeenCalled();
     expect(getEngramRun(run.id, db)?.status).toBe("running");
 
     // Thirty minutes silent at the 40-minute deadline: faulted.
     for (const minute of [30, 35, 40]) {
       vi.setSystemTime(BASE_TIME + minute * 60_000);
-      await (
-        coordinator as unknown as { superviseHealth(now: number): Promise<void> }
-      ).superviseHealth(Date.now());
+      await (coordinator as unknown as { superviseHealth(now: number): Promise<void> }).superviseHealth(Date.now());
     }
     expect(abortAll).toHaveBeenCalledTimes(1);
     expect(getEngramRun(run.id, db)?.status).toBe("timed_out");
@@ -2122,9 +2039,7 @@ describe("Engram coordinator safety loop", () => {
   async function tickUntil(coordinator: EngramCoordinator, from: number, until: number) {
     for (let at = from; at <= until; at += TICK_MS) {
       vi.setSystemTime(at);
-      await (
-        coordinator as unknown as { superviseHealth(now: number): Promise<void> }
-      ).superviseHealth(Date.now());
+      await (coordinator as unknown as { superviseHealth(now: number): Promise<void> }).superviseHealth(Date.now());
     }
   }
   const deadlineOf = (db: DatabaseSync, id: string) =>
@@ -2269,9 +2184,9 @@ describe("Engram coordinator safety loop", () => {
         })),
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    db.prepare(
-      "UPDATE engram_queue SET next_health_check_at = NULL, health_check_deadline = NULL WHERE id = ?",
-    ).run(run.id);
+    db.prepare("UPDATE engram_queue SET next_health_check_at = NULL, health_check_deadline = NULL WHERE id = ?").run(
+      run.id,
+    );
 
     await expect(
       coordinator.checkpointSleep({ caller: { agentId: "engram", sessionKey: run.sessionKey } }),
@@ -2300,9 +2215,9 @@ describe("Engram coordinator safety loop", () => {
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
 
     vi.setSystemTime(BASE_TIME + 10 * 60_000);
-    const supervision = (
-      coordinator as unknown as { superviseHealth(now: number): Promise<void> }
-    ).superviseHealth(Date.now());
+    const supervision = (coordinator as unknown as { superviseHealth(now: number): Promise<void> }).superviseHealth(
+      Date.now(),
+    );
     await flushMicrotasks();
     expect(injectHealthCheck).toHaveBeenCalledTimes(1);
 
@@ -2628,9 +2543,7 @@ describe("Engram coordinator safety loop", () => {
     const db = createDb();
     const slug = "upgraded-memory";
     seedSpaces(db, [slug]);
-    db.prepare("UPDATE engram_memory_settings SET initial_cleanup_pending = 1 WHERE slug = ?").run(
-      slug,
-    );
+    db.prepare("UPDATE engram_memory_settings SET initial_cleanup_pending = 1 WHERE slug = ?").run(slug);
     const adapter = createAdapter(
       () => ({
         hasWork: false,
@@ -2647,9 +2560,7 @@ describe("Engram coordinator safety loop", () => {
 
     await internal.scanAndQueue(BASE_TIME);
 
-    expect(listEngramQueue({}, db).items).toEqual([
-      expect.objectContaining({ slug, status: "queued" }),
-    ]);
+    expect(listEngramQueue({}, db).items).toEqual([expect.objectContaining({ slug, status: "queued" })]);
   });
 
   it("maintains the structural baseline before pending inspection without waking an empty space", async () => {
@@ -2733,13 +2644,7 @@ describe("Engram coordinator safety loop", () => {
 
   it("bounds baseline backfill work per inventory scan", async () => {
     const db = createDb();
-    const slugs = [
-      "baseline-batch-a",
-      "baseline-batch-b",
-      "baseline-batch-c",
-      "baseline-batch-d",
-      "baseline-batch-e",
-    ];
+    const slugs = ["baseline-batch-a", "baseline-batch-b", "baseline-batch-c", "baseline-batch-d", "baseline-batch-e"];
     seedSpaces(db, slugs);
     const inspectPending = vi.fn(() => ({
       hasWork: false,
@@ -2771,9 +2676,7 @@ describe("Engram coordinator safety loop", () => {
     adapter.maintainBaseline = vi.fn(async () => baselineResult(slug));
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
 
-    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(
-      BASE_TIME,
-    );
+    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
 
     expect(adapter.maintainBaseline).toHaveBeenCalledWith(slug, {
       id: `memory:${slug}`,
@@ -2814,9 +2717,7 @@ describe("Engram coordinator safety loop", () => {
       notifyOperator,
     });
 
-    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(
-      BASE_TIME,
-    );
+    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
 
     expect(inspectPending).not.toHaveBeenCalledWith("legal-memory");
     expect(inspectPending).toHaveBeenCalledWith("travel-memory");
@@ -2837,9 +2738,7 @@ describe("Engram coordinator safety loop", () => {
     const db = createDb();
     const slug = "launch-cleanup-memory";
     seedSpaces(db, [slug]);
-    db.prepare("UPDATE engram_memory_settings SET initial_cleanup_pending = 1 WHERE slug = ?").run(
-      slug,
-    );
+    db.prepare("UPDATE engram_memory_settings SET initial_cleanup_pending = 1 WHERE slug = ?").run(slug);
     const adapter = createAdapter(() => ({
       hasWork: false,
       inboxFiles: 0,
@@ -3155,9 +3054,7 @@ describe("Engram coordinator safety loop", () => {
       notifyOperator,
     });
 
-    await expect(coordinator.trigger("legal-memory")).rejects.toThrow(
-      "pending-work scan failed during manual trigger",
-    );
+    await expect(coordinator.trigger("legal-memory")).rejects.toThrow("pending-work scan failed during manual trigger");
 
     expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
       sleepEnabled: true,
@@ -3192,10 +3089,7 @@ describe("Engram coordinator safety loop", () => {
       getRuntimeAdapter: () => adapter,
       notifyOperator,
     });
-    const queued = enqueueEngram(
-      { slug: "legal-memory", triggerKind: "manual", reason: "manual", priority: 100 },
-      db,
-    );
+    const queued = enqueueEngram({ slug: "legal-memory", triggerKind: "manual", reason: "manual", priority: 100 }, db);
     const claimed = claimNextEngram(1, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
     if (!claimed || claimed.id !== queued.id) throw new Error("test claim failed");
     const internal = coordinator as unknown as {
@@ -3260,9 +3154,7 @@ describe("Engram coordinator safety loop", () => {
     const legal = startStoredRun({ coordinator, db, slug: "legal-memory" }).run;
     const travel = startStoredRun({ coordinator, db, slug: "travel-memory" }).run;
 
-    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(
-      BASE_TIME,
-    );
+    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
 
     expect(getEngramRun(legal.id, db)?.status).toBe("faulted");
     expect(getEngramRun(travel.id, db)?.status).toBe("failed");
@@ -3275,11 +3167,7 @@ describe("Engram coordinator safety loop", () => {
       consecutiveFailures: 1,
       cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
     });
-    expect(abortAll).toHaveBeenNthCalledWith(
-      1,
-      LOCAL_PERMANENT_FAILURE.reason,
-      new Set([legal.sessionKey]),
-    );
+    expect(abortAll).toHaveBeenNthCalledWith(1, LOCAL_PERMANENT_FAILURE.reason, new Set([legal.sessionKey]));
     expect(abortAll).toHaveBeenNthCalledWith(
       2,
       "Engram could not safely isolate a permanent Memory Space preflight fault: target abort failed",
@@ -3309,16 +3197,11 @@ describe("Engram coordinator safety loop", () => {
       abortAllEngramSessions: abortAll,
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    const travel = enqueueEngram(
-      { slug: "travel-memory", triggerKind: "automatic", reason: "files", priority: 1 },
-      db,
-    );
+    const travel = enqueueEngram({ slug: "travel-memory", triggerKind: "automatic", reason: "files", priority: 1 }, db);
 
-    expect(coordinator.updateMemorySettings("legal-memory", { sleepEnabled: false })).toMatchObject(
-      {
-        sleepEnabled: false,
-      },
-    );
+    expect(coordinator.updateMemorySettings("legal-memory", { sleepEnabled: false })).toMatchObject({
+      sleepEnabled: false,
+    });
 
     expect(abortAll).toHaveBeenCalledWith(
       "Sleep was switched off for this Memory Space by an operator.",
@@ -3357,9 +3240,7 @@ describe("Engram coordinator safety loop", () => {
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
 
-    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(
-      BASE_TIME,
-    );
+    await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
 
     expect(abortAll).toHaveBeenCalledWith(
       "The target Memory Space disappeared from the registry during its active Engram run.",
@@ -3367,8 +3248,7 @@ describe("Engram coordinator safety loop", () => {
     expect(getEngramRun(run.id, db)?.status).toBe("failed");
     expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
       lastStartedAt: new Date(BASE_TIME).toISOString(),
-      faultReason:
-        "The target Memory Space disappeared from the registry during its active Engram run.",
+      faultReason: "The target Memory Space disappeared from the registry during its active Engram run.",
     });
     expect(getEngramMemorySettings("travel-memory", db)).not.toBeNull();
     expect(getEngramCoordinatorSettings(db)).toMatchObject({
@@ -3402,10 +3282,7 @@ describe("Engram coordinator safety loop", () => {
     expect(getEngramMemorySettings("existing-memory", db)).not.toBeNull();
     expect(listMemorySpaces).toHaveBeenCalledTimes(1);
 
-    enqueueEngram(
-      { slug: "fresh-memory", triggerKind: "manual", reason: "manual", priority: 100 },
-      db,
-    );
+    enqueueEngram({ slug: "fresh-memory", triggerKind: "manual", reason: "manual", priority: 100 }, db);
     await expect(coordinator.getMemoryStates(["fresh-memory"])).resolves.toEqual([
       expect.objectContaining({
         queue: expect.objectContaining({ status: "queued", sessionKey: null }),
@@ -3512,9 +3389,7 @@ describe("Engram coordinator safety loop", () => {
     await flushMicrotasks();
 
     expect(abortAll).toHaveBeenCalledTimes(2);
-    expect(listEngramQueue({}, db).items).not.toContainEqual(
-      expect.objectContaining({ id: launching.id }),
-    );
+    expect(listEngramQueue({}, db).items).not.toContainEqual(expect.objectContaining({ id: launching.id }));
     expect(listEngramQueue({}, db).items.every((item) => item.status === "queued")).toBe(true);
     expect(getEngramRun(`engram-cancel:${launching.id}`, db)?.status).toBe("cancelled");
     expect(getEngramCoordinatorSettings(db).consecutiveFailures).toBe(0);
@@ -3613,9 +3488,7 @@ describe("Engram coordinator safety loop", () => {
     await flushMicrotasks();
 
     expect(abortAll).toHaveBeenCalledTimes(2);
-    expect(listEngramQueue({}, db).items).not.toContainEqual(
-      expect.objectContaining({ id: launching.id }),
-    );
+    expect(listEngramQueue({}, db).items).not.toContainEqual(expect.objectContaining({ id: launching.id }));
     expect(getEngramRun(`engram-launch:${launching.id}`, db)?.status).toBe("failed");
     expect(getEngramCoordinatorSettings(db)).toMatchObject({
       consecutiveFailures: 1,
@@ -3628,10 +3501,7 @@ describe("Engram coordinator safety loop", () => {
     seedSpaces(db, ["legal-memory", "travel-memory"]);
     const preparedIds: string[] = [];
     for (const slug of ["legal-memory", "travel-memory"]) {
-      const queued = enqueueEngram(
-        { slug, triggerKind: "automatic", reason: "files", priority: 1 },
-        db,
-      );
+      const queued = enqueueEngram({ slug, triggerKind: "automatic", reason: "files", priority: 1 }, db);
       const claimed = claimNextEngram(8, "previous-owner", 60_000, BASE_TIME, db)!;
       expect(claimed.id).toBe(queued.id);
       prepareEngramLaunch(
@@ -3680,10 +3550,7 @@ describe("Engram coordinator safety loop", () => {
 
   it("cancels and reports queued rows beyond the first two hundred", async () => {
     const db = createDb();
-    const slugs = Array.from(
-      { length: 205 },
-      (_, index) => `space-${String(index).padStart(3, "0")}`,
-    );
+    const slugs = Array.from({ length: 205 }, (_, index) => `space-${String(index).padStart(3, "0")}`);
     seedSpaces(db, slugs);
     let lowestPriorityId = "";
     for (const [priority, slug] of slugs.entries()) {

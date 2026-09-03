@@ -16,11 +16,7 @@ function readIfExists(filePath) {
 }
 
 function normalizeProviderAuthEnvVars(providerAuthEnvVars) {
-  if (
-    !providerAuthEnvVars ||
-    typeof providerAuthEnvVars !== "object" ||
-    Array.isArray(providerAuthEnvVars)
-  ) {
+  if (!providerAuthEnvVars || typeof providerAuthEnvVars !== "object" || Array.isArray(providerAuthEnvVars)) {
     return [];
   }
 
@@ -58,24 +54,18 @@ export function collectBundledProviderAuthEnvVars(params = {}) {
     }
 
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-    for (const [providerId, envVars] of normalizeProviderAuthEnvVars(
-      manifest.providerAuthEnvVars,
-    )) {
+    for (const [providerId, envVars] of normalizeProviderAuthEnvVars(manifest.providerAuthEnvVars)) {
       entries.set(providerId, envVars);
     }
   }
 
-  return Object.fromEntries(
-    [...entries.entries()].toSorted(([left], [right]) => left.localeCompare(right)),
-  );
+  return Object.fromEntries([...entries.entries()].toSorted(([left], [right]) => left.localeCompare(right)));
 }
 
 export function renderBundledProviderAuthEnvVarModule(entries) {
   const renderedEntries = Object.entries(entries)
     .map(([providerId, envVars]) => {
-      const renderedKey = /^[$A-Z_a-z][\w$]*$/u.test(providerId)
-        ? providerId
-        : JSON.stringify(providerId);
+      const renderedKey = /^[$A-Z_a-z][\w$]*$/u.test(providerId) ? providerId : JSON.stringify(providerId);
       const renderedEnvVars = envVars.map((value) => JSON.stringify(value)).join(", ");
       return `  ${renderedKey}: [${renderedEnvVars}],`;
     })
@@ -91,9 +81,7 @@ ${renderedEntries}
 export function writeBundledProviderAuthEnvVarModule(params = {}) {
   const repoRoot = path.resolve(params.repoRoot ?? process.cwd());
   const outputPath = path.resolve(repoRoot, params.outputPath ?? DEFAULT_OUTPUT_PATH);
-  const next = renderBundledProviderAuthEnvVarModule(
-    collectBundledProviderAuthEnvVars({ repoRoot }),
-  );
+  const next = renderBundledProviderAuthEnvVarModule(collectBundledProviderAuthEnvVars({ repoRoot }));
   const current = readIfExists(outputPath);
   const changed = current !== next;
 
@@ -124,9 +112,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       );
       process.exitCode = 1;
     } else {
-      console.log(
-        `[bundled-provider-auth-env-vars] wrote ${path.relative(process.cwd(), result.outputPath)}`,
-      );
+      console.log(`[bundled-provider-auth-env-vars] wrote ${path.relative(process.cwd(), result.outputPath)}`);
     }
   }
 }

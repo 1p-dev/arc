@@ -96,8 +96,7 @@ export const FlowStepInput = {
     },
     branchId: {
       type: "string",
-      description:
-        "For 'branch': which branch was taken (from the branches map in the step briefing).",
+      description: "For 'branch': which branch was taken (from the branches map in the step briefing).",
     },
     reason: {
       type: "string",
@@ -252,8 +251,7 @@ async function handleStart(
   // `workspaceId` (id or slug) overrides — so the loop can be driven from a
   // context without an agent workspace (cross-workspace, or a test harness),
   // mirroring flow_runs_start's workspaceId param.
-  const explicitWorkspaceId =
-    typeof params.workspaceId === "string" ? params.workspaceId.trim() : "";
+  const explicitWorkspaceId = typeof params.workspaceId === "string" ? params.workspaceId.trim() : "";
   let workspace = explicitWorkspaceId
     ? await workspaceGet(explicitWorkspaceId)
     : await workspaceFindByLocalPath(workspaceDir);
@@ -437,9 +435,7 @@ function handleFail(params: Record<string, unknown>) {
       step: currentStep.name,
       failure: reason,
       flowErrorHandler: run.flow.onFlowError,
-      guidance:
-        "No step-level ON ERROR. The flow-level error handler applies. " +
-        "Follow its instructions.",
+      guidance: "No step-level ON ERROR. The flow-level error handler applies. " + "Follow its instructions.",
       results: run.stepResults,
     });
   }
@@ -508,14 +504,11 @@ function buildStepBriefing(run: InlineRun, opts: { forceFull?: boolean } = {}) {
   const totalSteps = run.flow.steps.length;
   const stepNumber = run.currentStepIndex + 1;
   const branches = buildBranchMap(step);
-  const nextStep =
-    run.currentStepIndex + 1 < totalSteps ? run.flow.steps[run.currentStepIndex + 1] : null;
+  const nextStep = run.currentStepIndex + 1 < totalSteps ? run.flow.steps[run.currentStepIndex + 1] : null;
 
   const prior = run.stepShows[step.name];
   const stale =
-    !prior ||
-    run.turn - prior.lastFullTurn >= RESHOW_AFTER_STEPS ||
-    Date.now() - prior.lastFullAt >= RESHOW_AFTER_MS;
+    !prior || run.turn - prior.lastFullTurn >= RESHOW_AFTER_STEPS || Date.now() - prior.lastFullAt >= RESHOW_AFTER_MS;
   const showFull = opts.forceFull || stale;
 
   run.stepShows[step.name] = {
@@ -543,9 +536,7 @@ function buildStepBriefing(run: InlineRun, opts: { forceFull?: boolean } = {}) {
 
   // FULL: first reach of a step, or a re-anchor after enough has happened.
   const onError =
-    step.keywords.ON_ERROR.length > 0
-      ? step.keywords.ON_ERROR.map((k) => k.handler ?? k.text).join("\n")
-      : null;
+    step.keywords.ON_ERROR.length > 0 ? step.keywords.ON_ERROR.map((k) => k.handler ?? k.text).join("\n") : null;
 
   const briefing: Record<string, unknown> = {
     runId: run.id,
@@ -616,10 +607,7 @@ function buildScopeGuidance(
 
 function formatBranches(branches: FlowBranchInfo[]) {
   return Object.fromEntries(
-    branches.map((b) => [
-      b.id,
-      b.kind === "ELSE" ? "ELSE (default)" : `${b.kind}: ${b.condition ?? ""}`,
-    ]),
+    branches.map((b) => [b.id, b.kind === "ELSE" ? "ELSE (default)" : `${b.kind}: ${b.condition ?? ""}`]),
   );
 }
 
@@ -667,11 +655,7 @@ function checkStepForEscalation(step: FlowStep): string | null {
 // Thin wrapper over the shared stepper core (flowdown/lib/stepper). Kept on the
 // InlineRun shape for the inline tool + its unit test; the conductor backbone calls
 // resolveNextIndex directly with its persisted position.
-export function resolveNext(
-  run: InlineRun,
-  currentStep: FlowStep,
-  branchId?: string,
-): number | null {
+export function resolveNext(run: InlineRun, currentStep: FlowStep, branchId?: string): number | null {
   return resolveNextIndex(run.flow.steps, run.currentStepIndex, currentStep, branchId);
 }
 

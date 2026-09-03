@@ -4,22 +4,12 @@ import { parseDurationMs } from "../cli/parse-duration.js";
 import { ToolsSchema } from "./zod-schema.agent-runtime.js";
 import { AgentsSchema, AudioSchema, BindingsSchema, BroadcastSchema } from "./zod-schema.agents.js";
 import { ApprovalsSchema } from "./zod-schema.approvals.js";
-import {
-  HexColorSchema,
-  ModelsConfigSchema,
-  SecretInputSchema,
-  SecretsConfigSchema,
-} from "./zod-schema.core.js";
+import { HexColorSchema, ModelsConfigSchema, SecretInputSchema, SecretsConfigSchema } from "./zod-schema.core.js";
 import { HookMappingSchema, HooksGmailSchema, InternalHooksSchema } from "./zod-schema.hooks.js";
 import { PluginInstallRecordShape } from "./zod-schema.installs.js";
 import { ChannelsSchema } from "./zod-schema.providers.js";
 import { sensitive } from "./zod-schema.sensitive.js";
-import {
-  CommandsSchema,
-  MessagesSchema,
-  SessionSchema,
-  SessionSendPolicySchema,
-} from "./zod-schema.session.js";
+import { CommandsSchema, MessagesSchema, SessionSchema, SessionSendPolicySchema } from "./zod-schema.session.js";
 
 const BrowserSnapshotDefaultsSchema = z
   .object({
@@ -314,9 +304,7 @@ export const EasySchema = z
         file: z.string().optional(),
         maxFileBytes: z.number().int().positive().optional(),
         consoleLevel: LoggingLevelSchema.optional(),
-        consoleStyle: z
-          .union([z.literal("pretty"), z.literal("compact"), z.literal("json")])
-          .optional(),
+        consoleStyle: z.union([z.literal("pretty"), z.literal("compact"), z.literal("json")]).optional(),
         redactSensitive: z.union([z.literal("off"), z.literal("tools")]).optional(),
         redactPatterns: z.array(z.string()).optional(),
       })
@@ -326,9 +314,7 @@ export const EasySchema = z
       .object({
         banner: z
           .object({
-            taglineMode: z
-              .union([z.literal("random"), z.literal("default"), z.literal("off")])
-              .optional(),
+            taglineMode: z.union([z.literal("random"), z.literal("default"), z.literal("off")]).optional(),
           })
           .strict()
           .optional(),
@@ -384,27 +370,20 @@ export const EasySchema = z
           .optional(),
         profiles: z
           .record(
-            z
-              .string()
-              .regex(/^[a-z0-9-]+$/, "Profile names must be alphanumeric with hyphens only"),
+            z.string().regex(/^[a-z0-9-]+$/, "Profile names must be alphanumeric with hyphens only"),
             z
               .object({
                 cdpPort: z.number().int().min(1).max(65535).optional(),
                 cdpUrl: z.string().optional(),
                 userDataDir: z.string().optional(),
-                driver: z
-                  .union([z.literal("openclaw"), z.literal("clawd"), z.literal("existing-session")])
-                  .optional(),
+                driver: z.union([z.literal("openclaw"), z.literal("clawd"), z.literal("existing-session")]).optional(),
                 attachOnly: z.boolean().optional(),
                 color: HexColorSchema,
               })
               .strict()
-              .refine(
-                (value) => value.driver === "existing-session" || value.cdpPort || value.cdpUrl,
-                {
-                  message: "Profile must set cdpPort or cdpUrl",
-                },
-              )
+              .refine((value) => value.driver === "existing-session" || value.cdpPort || value.cdpUrl, {
+                message: "Profile must set cdpPort or cdpUrl",
+              })
               .refine((value) => value.driver === "existing-session" || !value.userDataDir, {
                 message: 'Profile userDataDir is only supported with driver="existing-session"',
               }),
@@ -475,12 +454,7 @@ export const EasySchema = z
             repeatSuppression: z.boolean().optional(),
             deliveryMode: z.union([z.literal("live"), z.literal("final_only")]).optional(),
             hiddenBoundarySeparator: z
-              .union([
-                z.literal("none"),
-                z.literal("space"),
-                z.literal("newline"),
-                z.literal("paragraph"),
-              ])
+              .union([z.literal("none"), z.literal("space"), z.literal("newline"), z.literal("paragraph")])
               .optional(),
             maxOutputChars: z.number().int().positive().optional(),
             maxSessionUpdateChars: z.number().int().positive().optional(),
@@ -709,20 +683,14 @@ export const EasySchema = z
             });
           }
         }
-        if (
-          val.exec?.maxMemoryMiB !== undefined &&
-          (val.exec.minMemoryMiB ?? 384) > val.exec.maxMemoryMiB
-        ) {
+        if (val.exec?.maxMemoryMiB !== undefined && (val.exec.minMemoryMiB ?? 384) > val.exec.maxMemoryMiB) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ["exec"],
             message: "exec minMemoryMiB must not exceed maxMemoryMiB",
           });
         }
-        if (
-          val.exec &&
-          (val.exec.memoryFraction ?? 0.4) > (val.exec.aggregateMemoryFraction ?? 0.5)
-        ) {
+        if (val.exec && (val.exec.memoryFraction ?? 0.4) > (val.exec.aggregateMemoryFraction ?? 0.5)) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ["exec"],
@@ -824,12 +792,7 @@ export const EasySchema = z
         auth: z
           .object({
             mode: z
-              .union([
-                z.literal("none"),
-                z.literal("token"),
-                z.literal("password"),
-                z.literal("trusted-proxy"),
-              ])
+              .union([z.literal("none"), z.literal("token"), z.literal("password"), z.literal("trusted-proxy")])
               .optional(),
             token: SecretInputSchema.optional().register(sensitive),
             password: SecretInputSchema.optional().register(sensitive),
@@ -887,14 +850,7 @@ export const EasySchema = z
           .optional(),
         reload: z
           .object({
-            mode: z
-              .union([
-                z.literal("off"),
-                z.literal("restart"),
-                z.literal("hot"),
-                z.literal("hybrid"),
-              ])
-              .optional(),
+            mode: z.union([z.literal("off"), z.literal("restart"), z.literal("hot"), z.literal("hybrid")]).optional(),
             debounceMs: z.number().int().min(0).optional(),
             deferralTimeoutMs: z.number().int().min(0).optional(),
           })
@@ -990,9 +946,7 @@ export const EasySchema = z
           .object({
             browser: z
               .object({
-                mode: z
-                  .union([z.literal("auto"), z.literal("manual"), z.literal("off")])
-                  .optional(),
+                mode: z.union([z.literal("auto"), z.literal("manual"), z.literal("off")]).optional(),
                 node: z.string().optional(),
               })
               .strict()
@@ -1036,9 +990,7 @@ export const EasySchema = z
         install: z
           .object({
             preferBrew: z.boolean().optional(),
-            nodeManager: z
-              .union([z.literal("npm"), z.literal("pnpm"), z.literal("yarn"), z.literal("bun")])
-              .optional(),
+            nodeManager: z.union([z.literal("npm"), z.literal("pnpm"), z.literal("yarn"), z.literal("bun")]).optional(),
           })
           .strict()
           .optional(),

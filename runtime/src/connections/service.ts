@@ -48,11 +48,7 @@ function connectionRef(value: ConnectionRef): ConnectionRef {
   };
 }
 
-function agentContext(
-  caller: ConnectionCallerContext,
-  consumer: string,
-  purpose: string,
-): VaultAuthorizationContext {
+function agentContext(caller: ConnectionCallerContext, consumer: string, purpose: string): VaultAuthorizationContext {
   const agentId = caller.agentId?.trim();
   const sessionKey = caller.sessionKey?.trim();
   if (!agentId || !sessionKey) {
@@ -208,11 +204,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         access: params.access,
         transport: params.transport,
       });
-      const discovery = agentContext(
-        params.caller,
-        "connections",
-        "resolve a connected account for approved use",
-      );
+      const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
       const vault = dependencies.service ?? (await getVaultService());
       const access = await discoverConnectionItem({
         vault,
@@ -222,9 +214,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         context: discovery,
       });
       if (!adapter.acceptsConnectionItem(access.item)) {
-        throw new Error(
-          `connection '${ref.id}' is not an active ${adapter.manifest.label} account`,
-        );
+        throw new Error(`connection '${ref.id}' is not an active ${adapter.manifest.label} account`);
       }
       await adapter.authorizeUse?.({
         item: access.item,
@@ -247,8 +237,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       };
     },
     googleWorkspaceDriveReadiness: async (params) => await googleWorkspace.driveReadiness(params),
-    googleWorkspaceDriveCredentials: async (params) =>
-      await googleWorkspace.driveCredentials(params),
+    googleWorkspaceDriveCredentials: async (params) => await googleWorkspace.driveCredentials(params),
   };
 
   return {
@@ -260,10 +249,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         return false;
       }
     },
-    async oauthCallback(
-      adapter: string,
-      input: ConnectionOAuthCallbackInput,
-    ): Promise<ConnectionOAuthCallbackResult> {
+    async oauthCallback(adapter: string, input: ConnectionOAuthCallbackInput): Promise<ConnectionOAuthCallbackResult> {
       return await get(adapter).oauthCallback(input);
     },
   };

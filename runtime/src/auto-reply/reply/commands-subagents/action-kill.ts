@@ -1,7 +1,4 @@
-import {
-  killAllControlledSubagentRuns,
-  killControlledSubagentRun,
-} from "../../../agents/subagent-control.js";
+import { killAllControlledSubagentRuns, killControlledSubagentRun } from "../../../agents/subagent-control.js";
 import type { CommandHandlerResult } from "../commands-types.js";
 import { formatRunLabel } from "../subagents-utils.js";
 import {
@@ -12,15 +9,11 @@ import {
   stopWithText,
 } from "./shared.js";
 
-export async function handleSubagentsKillAction(
-  ctx: SubagentsCommandContext,
-): Promise<CommandHandlerResult> {
+export async function handleSubagentsKillAction(ctx: SubagentsCommandContext): Promise<CommandHandlerResult> {
   const { params, handledPrefix, requesterKey, runs, restTokens } = ctx;
   const target = restTokens[0];
   if (!target) {
-    return stopWithText(
-      handledPrefix === COMMAND ? "Usage: /subagents kill <id|#|all>" : "Usage: /kill <id|#|all>",
-    );
+    return stopWithText(handledPrefix === COMMAND ? "Usage: /subagents kill <id|#|all>" : "Usage: /kill <id|#|all>");
   }
 
   if (target === "all" || target === "*") {

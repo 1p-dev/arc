@@ -1,13 +1,13 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
-import { isFailedAssistantMessage } from "../../session-transcript-repair.js";
 import {
   buildSystemEntryMessage,
   normalizeSystemEntryMeta,
   type SystemEntryAgentMessage,
 } from "../../../sessions/system-entry.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
+import { isFailedAssistantMessage } from "../../session-transcript-repair.js";
 
 function formatModelRef(provider: string, model: string): string {
   return [provider.trim(), model.trim()].filter(Boolean).join("/");
@@ -64,8 +64,7 @@ function hasActionableCurrentTurn(params: {
     }
   }
   return records.some(
-    (message, index) =>
-      index >= segmentStart && index !== fallbackIndex && isActionableTurnInput(message),
+    (message, index) => index >= segmentStart && index !== fallbackIndex && isActionableTurnInput(message),
   );
 }
 
@@ -176,11 +175,7 @@ function buildFallbackTransitionSystemEntry(params: {
       runId: params.runId,
       attempt: transition.attempt,
     },
-    idempotencyKey: nextFallbackIdempotencyKey(
-      params.sessionManager,
-      params.runId,
-      params.reservedEntries,
-    ),
+    idempotencyKey: nextFallbackIdempotencyKey(params.sessionManager, params.runId, params.reservedEntries),
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
 }
@@ -221,14 +216,11 @@ export function stageFallbackTransitionSystemEntriesForPrompt(params: {
       .getEntries()
       .filter((entry) => entry.type === "message")
       .map((entry) => entry.message)
-      .findLast((message) =>
-        matchesFallbackTransition({ message, transition, runId: params.runId }),
-      ) as SystemEntryAgentMessage | undefined;
+      .findLast((message) => matchesFallbackTransition({ message, transition, runId: params.runId })) as
+      | SystemEntryAgentMessage
+      | undefined;
     if (transcriptMatch) {
-      params.session.agent.state.messages = [
-        ...params.session.agent.state.messages,
-        transcriptMatch,
-      ];
+      params.session.agent.state.messages = [...params.session.agent.state.messages, transcriptMatch];
       resolvedEntries.push(transcriptMatch);
       continue;
     }
@@ -277,9 +269,9 @@ export function appendFallbackTransitionSystemEntry(params: {
     .getEntries()
     .filter((entry) => entry.type === "message")
     .map((entry) => entry.message)
-    .findLast((message) =>
-      matchesFallbackTransition({ message, transition, runId: params.runId }),
-    ) as SystemEntryAgentMessage | undefined;
+    .findLast((message) => matchesFallbackTransition({ message, transition, runId: params.runId })) as
+    | SystemEntryAgentMessage
+    | undefined;
   if (transcriptMatch) {
     // A compaction can omit the existing entry from the reconstructed model
     // context. Re-add it in memory without writing a duplicate transcript card.
@@ -420,10 +412,7 @@ export function prepareGuardedFallbackContinuation(params: {
 }
 
 /** Continue an already-persisted turn without appending another user prompt. */
-export async function continueFailedTurn(
-  session: AgentSession,
-  fallbackEntryIdempotencyKey?: string,
-): Promise<void> {
+export async function continueFailedTurn(session: AgentSession, fallbackEntryIdempotencyKey?: string): Promise<void> {
   stripTrailingFailedAssistantMessages(session);
   const messages = session.agent.state.messages;
   // History sanitization removes openclawSystem before the provider seam but

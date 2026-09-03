@@ -23,22 +23,25 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-
+import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/operator-preflight.js";
+import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";
+import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
 import { resolveJobOperatorSession } from "../../../jobs/model/operator-address.js";
-
 import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { listActivities } from "../../../jobs/store/activities.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import type {
+  FlowdownCompileWorkflow,
+  FlowdownCompileWorkflowRequest,
+  FlowdownEmergentInputEvidence,
+  Job,
+} from "../../../orchestration/types.js";
 import { listProjectsForEntity } from "../../../projects/store.js";
-import { JobCreateInput } from "../registry/tool-schemas.js";
-import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest, FlowdownEmergentInputEvidence, Job } from "../../../orchestration/types.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
-import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
-import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";
-import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/operator-preflight.js";
+import { JobCreateInput } from "../registry/tool-schemas.js";
 
 /**
  * Has the sealed source or review drifted from what is on disk?
@@ -57,15 +60,12 @@ function inspectSealDrift(job: Job): { sourceHash: string; reviewHash: string } 
   if (workflow?.kind !== "flowdown-compile") return null;
   let current: ReturnType<typeof inspectFlowdownOperatorPreflight>;
   try {
-    current = inspectFlowdownOperatorPreflight(
-      workflow.flowPath,
-      fs.readFileSync(workflow.flowPath, "utf8"),
-    );
+    current = inspectFlowdownOperatorPreflight(workflow.flowPath, fs.readFileSync(workflow.flowPath, "utf8"));
   } catch {
     return null;
   }
-  const drifted = current.sourceHash !== workflow.verification.sourceHash
-    || current.reviewHash !== workflow.verification.reviewHash;
+  const drifted =
+    current.sourceHash !== workflow.verification.sourceHash || current.reviewHash !== workflow.verification.reviewHash;
   return drifted ? { sourceHash: current.sourceHash, reviewHash: current.reviewHash } : null;
 }
 
@@ -111,18 +111,14 @@ export const JobRequestInputInput = {
       properties: {
         activityId: {
           type: "string",
-          description:
-            "The activityId returned by task_log in this active Flowdown coordinator run.",
+          description: "The activityId returned by task_log in this active Flowdown coordinator run.",
         },
       },
     },
   },
 } as const;
 
-export function createJobRequestInputTool(
-  subagentRun?: SubagentRunFn,
-  caller: JobRequestInputCaller = {},
-) {
+export function createJobRequestInputTool(subagentRun?: SubagentRunFn, caller: JobRequestInputCaller = {}) {
   return {
     name: "job_request_input",
     label: "Request Operator Input",
@@ -206,10 +202,7 @@ export function createJobRequestInputTool(
         );
       }
       const { job, callingSession } = transition;
-      log.info(
-        { evt: "job-pending-review", job: jobId, calling: callingSession ?? "(none)" },
-        summary,
-      );
+      log.info({ evt: "job-pending-review", job: jobId, calling: callingSession ?? "(none)" }, summary);
 
       // Deliver the report to the calling thread. Best-effort: the durable
       // pendingReview state is the source of truth even if delivery fails.
@@ -307,11 +300,11 @@ export function createJobProvideInputTool(
         if (workflow) {
           const currentWorkflow = job.team.config.workflow;
           if (
-            currentWorkflow?.kind !== "flowdown-compile"
-            || !pending.emergentEvidence
-            || (currentWorkflow.operation ?? "compile") !== "compile"
-            || (workflow.operation ?? "compile") !== "compile"
-            || workflow.baseBuildId
+            currentWorkflow?.kind !== "flowdown-compile" ||
+            !pending.emergentEvidence ||
+            (currentWorkflow.operation ?? "compile") !== "compile" ||
+            (workflow.operation ?? "compile") !== "compile" ||
+            workflow.baseBuildId
           ) {
             return { error: "flowdown_workflow_refresh_invalid" as const };
           }
@@ -333,10 +326,9 @@ export function createJobProvideInputTool(
             };
           }
           if (
-            path.resolve(currentWorkflow.flowPath) !== path.resolve(verification.workflow.flowPath)
-            || (currentWorkflow.workspaceId ?? "") !== (verification.workflow.workspaceId ?? "")
-            || currentWorkflow.verification.complexity.mode
-              !== verification.workflow.verification.complexity.mode
+            path.resolve(currentWorkflow.flowPath) !== path.resolve(verification.workflow.flowPath) ||
+            (currentWorkflow.workspaceId ?? "") !== (verification.workflow.workspaceId ?? "") ||
+            currentWorkflow.verification.complexity.mode !== verification.workflow.verification.complexity.mode
           ) {
             return { error: "flowdown_workflow_refresh_scope_changed" as const };
           }
@@ -413,9 +405,8 @@ export function createJobProvideInputTool(
         }
         if (transition.error === "flowdown_seal_drifted") {
           const { drift, job: j } = transition;
-          const sealed = j.team.config.workflow?.kind === "flowdown-compile"
-            ? j.team.config.workflow.verification
-            : null;
+          const sealed =
+            j.team.config.workflow?.kind === "flowdown-compile" ? j.team.config.workflow.verification : null;
           return err(
             "flowdown_seal_drifted",
             "FLOW.md or REVIEW.md has changed since this job was sealed, so an answer alone would resume the coordinator against a stale seal and lock its plan. Re-run flowdown_check_capabilities and attach the fresh workflow to this same call.",
@@ -471,10 +462,12 @@ function ok(data: Record<string, unknown>) {
 }
 function err(code: string, message: string, state?: Record<string, unknown>) {
   return {
-    content: [{
-      type: "text",
-      text: JSON.stringify({ status: "error", error: code, message, ...(state ?? {}) }),
-    }],
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({ status: "error", error: code, message, ...(state ?? {}) }),
+      },
+    ],
   };
 }
 
@@ -495,19 +488,15 @@ async function verifyFlowdownEmergentInputEvidence(params: {
   const callerSessionKey = params.caller.sessionKey?.trim();
   const callerAgentId = params.caller.agentId?.trim();
   if (
-    params.job.status !== "active"
-    || !callerSessionKey
-    || (callerAgentId && callerAgentId !== params.job.team.coordinator.agentId)
+    params.job.status !== "active" ||
+    !callerSessionKey ||
+    (callerAgentId && callerAgentId !== params.job.team.coordinator.agentId)
   ) {
     return { ok: false, error: "flowdown_coordinator_required" };
   }
 
   const runs = await listRuns(params.job.id);
-  const activeRun = runs.find(
-    (run) =>
-      run.status === "active"
-      && run.coordinatorSessionKey === callerSessionKey,
-  );
+  const activeRun = runs.find((run) => run.status === "active" && run.coordinatorSessionKey === callerSessionKey);
   if (!activeRun) {
     return { ok: false, error: "flowdown_coordinator_required" };
   }
@@ -521,29 +510,22 @@ async function verifyFlowdownEmergentInputEvidence(params: {
     return { ok: false, error: "flowdown_emergent_evidence_required" };
   }
 
-  const [activities, tasks] = await Promise.all([
-    listActivities(params.job.id),
-    listTasks(params.job.id),
-  ]);
+  const [activities, tasks] = await Promise.all([listActivities(params.job.id), listTasks(params.job.id)]);
   const activity = activities.find((entry) => entry.id === activityId);
-  const task = activity
-    ? tasks.find((entry) => entry.id === activity.taskId)
-    : undefined;
-  const verifiedAt = Date.parse(
-    params.job.team.config.workflow?.verification.verifiedAt ?? "",
-  );
+  const task = activity ? tasks.find((entry) => entry.id === activity.taskId) : undefined;
+  const verifiedAt = Date.parse(params.job.team.config.workflow?.verification.verifiedAt ?? "");
   const activityAt = Date.parse(activity?.timestamp ?? "");
   if (
-    !activity
-    || activity.kind !== "log"
-    || activity.sessionKey !== callerSessionKey
-    || (callerAgentId && activity.agent !== callerAgentId)
-    || !activity.message?.trim()
-    || !task
-    || task.runId !== activeRun.id
-    || !Number.isFinite(verifiedAt)
-    || !Number.isFinite(activityAt)
-    || activityAt < verifiedAt
+    !activity ||
+    activity.kind !== "log" ||
+    activity.sessionKey !== callerSessionKey ||
+    (callerAgentId && activity.agent !== callerAgentId) ||
+    !activity.message?.trim() ||
+    !task ||
+    task.runId !== activeRun.id ||
+    !Number.isFinite(verifiedAt) ||
+    !Number.isFinite(activityAt) ||
+    activityAt < verifiedAt
   ) {
     return { ok: false, error: "flowdown_emergent_evidence_invalid" };
   }

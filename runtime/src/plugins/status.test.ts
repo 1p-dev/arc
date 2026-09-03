@@ -231,9 +231,7 @@ describe("buildPluginStatusReport", () => {
       allowedModels: ["openai/gpt-5.4"],
       hasAllowedModelsConfig: true,
     });
-    expect(inspect?.diagnostics).toEqual([
-      { level: "warn", pluginId: "google", message: "watch this surface" },
-    ]);
+    expect(inspect?.diagnostics).toEqual([{ level: "warn", pluginId: "google", message: "watch this surface" }]);
   });
 
   it("builds inspect reports for every loaded plugin", () => {
@@ -329,10 +327,7 @@ describe("buildPluginStatusReport", () => {
     expect(inspect.map((entry) => entry.plugin.id)).toEqual(["lca", "microsoft"]);
     expect(inspect.map((entry) => entry.shape)).toEqual(["hook-only", "hybrid-capability"]);
     expect(inspect[0]?.usesLegacyBeforeAgentStart).toBe(true);
-    expect(inspect[1]?.capabilities.map((entry) => entry.kind)).toEqual([
-      "text-inference",
-      "web-search",
-    ]);
+    expect(inspect[1]?.capabilities.map((entry) => entry.kind)).toEqual(["text-inference", "web-search"]);
   });
 
   it("builds compatibility warnings for legacy compatibility paths", () => {

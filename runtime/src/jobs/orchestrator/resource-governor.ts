@@ -11,13 +11,9 @@
 // matter -- a governor that cannot answer must never be why a job stops -- are
 // the try/catch below, and they are unchanged.
 
-import { getTurnBudgetSnapshot } from "../../process/turn-budget.js";
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
-import type {
-  GovernorCheckContext,
-  GovernorChoke,
-  GovernorGateDecision,
-} from "../../infra/resource-governor.js";
+import type { GovernorCheckContext, GovernorChoke, GovernorGateDecision } from "../../infra/resource-governor.js";
+import { getTurnBudgetSnapshot } from "../../process/turn-budget.js";
 import { readCachedDiskSafeguardStatus } from "./disk-safeguard.js";
 
 /**
@@ -63,11 +59,7 @@ export async function governorHoldsRecovery(): Promise<boolean> {
       // Fail open to the governor checks below, never to a throw.
     }
     const status = getResourceGovernorStatus();
-    return (
-      status.enabled &&
-      status.mode === "enforce" &&
-      (status.posture === "shed" || status.posture === "halt")
-    );
+    return status.enabled && status.mode === "enforce" && (status.posture === "shed" || status.posture === "halt");
   } catch {
     return false;
   }

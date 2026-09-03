@@ -64,9 +64,4 @@ export {
 // memory wording, so disk alerts ride an export they never import.
 // Feature-detect at runtime: older gateways ship this subpath without it.
 export { onResourceDiskAlert, type ResourceDiskAlertEvent } from "../infra/resource-monitor.js";
-export type {
-  DiskMountSample,
-  DiskSafeguardStatus,
-  DiskSnapshot,
-  DiskUsageEntry,
-} from "../infra/resource-disk.js";
+export type { DiskMountSample, DiskSafeguardStatus, DiskSnapshot, DiskUsageEntry } from "../infra/resource-disk.js";

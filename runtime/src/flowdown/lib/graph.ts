@@ -148,8 +148,7 @@ function checkBranchCoverage(lines: EnrichedLine[], baseIndent: number): boolean
     const l = lines[i];
     if (l.indent > baseIndent + 1) continue;
     if (/^ELSE\s+IF\s/i.test(l.trimmed)) branchStarts.push({ idx: i, type: "ELSE_IF" });
-    else if (/^ELSE\b/i.test(l.trimmed) && !/^ELSE\s+IF/i.test(l.trimmed))
-      branchStarts.push({ idx: i, type: "ELSE" });
+    else if (/^ELSE\b/i.test(l.trimmed) && !/^ELSE\s+IF/i.test(l.trimmed)) branchStarts.push({ idx: i, type: "ELSE" });
     else if (/^IF\s/i.test(l.trimmed)) branchStarts.push({ idx: i, type: "IF" });
   }
 

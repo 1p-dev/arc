@@ -40,9 +40,7 @@ export async function readOAuthErrorCode(response: Response): Promise<string | u
     }
     const payload = parsed as Record<string, unknown>;
     const nested =
-      payload.error && typeof payload.error === "object"
-        ? (payload.error as Record<string, unknown>)
-        : undefined;
+      payload.error && typeof payload.error === "object" ? (payload.error as Record<string, unknown>) : undefined;
     for (const candidate of [
       typeof payload.error === "string" ? payload.error : undefined,
       nested?.code,

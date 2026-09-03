@@ -8,15 +8,10 @@ import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/ses
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { shouldHandleTextCommands } from "../commands-registry.js";
 import { resolveBoundAcpThreadSessionKey } from "./commands-acp/targets.js";
-import type {
-  CommandHandler,
-  CommandHandlerResult,
-  HandleCommandsParams,
-} from "./commands-types.js";
+import type { CommandHandler, CommandHandlerResult, HandleCommandsParams } from "./commands-types.js";
 
 let routeReplyRuntimePromise: Promise<typeof import("./route-reply.runtime.js")> | null = null;
-let commandHandlersRuntimePromise: Promise<typeof import("./commands-handlers.runtime.js")> | null =
-  null;
+let commandHandlersRuntimePromise: Promise<typeof import("./commands-handlers.runtime.js")> | null = null;
 
 function loadRouteReplyRuntime() {
   routeReplyRuntimePromise ??= import("./route-reply.runtime.js");
@@ -160,9 +155,7 @@ export async function handleCommands(params: HandleCommandsParams): Promise<Comm
   const resetMatch = params.command.commandBodyNormalized.match(/^\/(new|reset)(?:\s|$)/);
   const resetRequested = Boolean(resetMatch);
   if (resetRequested && !params.command.isAuthorizedSender) {
-    logVerbose(
-      `Ignoring /reset from unauthorized sender: ${params.command.senderId || "<unknown>"}`,
-    );
+    logVerbose(`Ignoring /reset from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
 
@@ -170,14 +163,10 @@ export async function handleCommands(params: HandleCommandsParams): Promise<Comm
   if (resetRequested && params.command.isAuthorizedSender) {
     const commandAction: ResetCommandAction = resetMatch?.[1] === "reset" ? "reset" : "new";
     const resetTail =
-      resetMatch != null
-        ? params.command.commandBodyNormalized.slice(resetMatch[0].length).trimStart()
-        : "";
+      resetMatch != null ? params.command.commandBodyNormalized.slice(resetMatch[0].length).trimStart() : "";
     const boundAcpSessionKey = resolveBoundAcpThreadSessionKey(params);
     const boundAcpKey =
-      boundAcpSessionKey && isAcpSessionKey(boundAcpSessionKey)
-        ? boundAcpSessionKey.trim()
-        : undefined;
+      boundAcpSessionKey && isAcpSessionKey(boundAcpSessionKey) ? boundAcpSessionKey.trim() : undefined;
     if (boundAcpKey) {
       const resetResult = await resetConfiguredBindingTargetInPlace({
         cfg: params.cfg,
@@ -185,27 +174,17 @@ export async function handleCommands(params: HandleCommandsParams): Promise<Comm
         reason: commandAction,
       });
       if (!resetResult.ok && !resetResult.skipped) {
-        logVerbose(
-          `acp reset-in-place failed for ${boundAcpKey}: ${resetResult.error ?? "unknown error"}`,
-        );
+        logVerbose(`acp reset-in-place failed for ${boundAcpKey}: ${resetResult.error ?? "unknown error"}`);
       }
       if (resetResult.ok) {
         const hookSessionEntry =
           boundAcpKey === params.sessionKey
             ? params.sessionEntry
-            : resolveSessionEntryForHookSessionKey(
-                params.sessionStore,
-                boundAcpKey,
-                params.storePath,
-              );
+            : resolveSessionEntryForHookSessionKey(params.sessionStore, boundAcpKey, params.storePath);
         const hookPreviousSessionEntry =
           boundAcpKey === params.sessionKey
             ? params.previousSessionEntry
-            : resolveSessionEntryForHookSessionKey(
-                params.sessionStore,
-                boundAcpKey,
-                params.storePath,
-              );
+            : resolveSessionEntryForHookSessionKey(params.sessionStore, boundAcpKey, params.storePath);
         await emitResetCommandHooks({
           action: commandAction,
           ctx: params.ctx,

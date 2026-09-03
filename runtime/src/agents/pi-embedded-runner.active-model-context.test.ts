@@ -1,9 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  clearAgentRunContext,
-  getAgentRunContext,
-  registerAgentRunContext,
-} from "../infra/agent-events.js";
+import { clearAgentRunContext, getAgentRunContext, registerAgentRunContext } from "../infra/agent-events.js";
 import {
   installRefusingFetch,
   loadEmbeddedRunner,
@@ -57,9 +53,7 @@ const writeUsableStore = async (agentDir: string, opts?: { allDead?: boolean }) 
       version: 1,
       profiles: {
         "openai:p1": opts?.allDead ? unusable : usable,
-        "openai:p2": opts?.allDead
-          ? unusable
-          : { type: "api_key", provider: "openai", key: "sk-2" },
+        "openai:p2": opts?.allDead ? unusable : { type: "api_key", provider: "openai", key: "sk-2" },
       },
       usageStats: { "openai:p1": { lastUsed: 1 }, "openai:p2": { lastUsed: 2 } },
     }),

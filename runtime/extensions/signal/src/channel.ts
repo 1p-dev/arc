@@ -9,12 +9,7 @@ import { buildOutboundBaseSessionKey, type RoutePeer } from "easy/plugin-sdk/rou
 import { createComputedAccountStatusAdapter } from "easy/plugin-sdk/status-helpers";
 import { resolveSignalAccount, type ResolvedSignalAccount } from "./accounts.js";
 import { markdownToSignalTextChunks } from "./format.js";
-import {
-  looksLikeUuid,
-  resolveSignalPeerId,
-  resolveSignalRecipient,
-  resolveSignalSender,
-} from "./identity.js";
+import { looksLikeUuid, resolveSignalPeerId, resolveSignalRecipient, resolveSignalSender } from "./identity.js";
 import { signalMessageActions } from "./message-actions.js";
 import type { SignalProbe } from "./probe.js";
 import {
@@ -31,12 +26,7 @@ import {
 } from "./runtime-api.js";
 import { getSignalRuntime } from "./runtime.js";
 import { signalSetupAdapter } from "./setup-core.js";
-import {
-  signalConfigAdapter,
-  createSignalPluginBase,
-  signalSecurityAdapter,
-  signalSetupWizard,
-} from "./shared.js";
+import { signalConfigAdapter, createSignalPluginBase, signalSecurityAdapter, signalSetupWizard } from "./shared.js";
 type SignalSendFn = ReturnType<typeof getSignalRuntime>["channel"]["signal"]["sendMessageSignal"];
 
 function resolveSignalSendContext(params: {
@@ -45,8 +35,7 @@ function resolveSignalSendContext(params: {
   deps?: { [channelId: string]: unknown };
 }) {
   const send =
-    resolveOutboundSendDep<SignalSendFn>(params.deps, "signal") ??
-    getSignalRuntime().channel.signal.sendMessageSignal;
+    resolveOutboundSendDep<SignalSendFn>(params.deps, "signal") ?? getSignalRuntime().channel.signal.sendMessageSignal;
   const maxBytes = resolveChannelMediaMaxBytes({
     cfg: params.cfg,
     resolveChannelLimitMb: ({ cfg, accountId }) =>
@@ -156,9 +145,7 @@ function resolveSignalOutboundSessionRoute(params: {
     return null;
   }
 
-  const uuidCandidate = recipient.toLowerCase().startsWith("uuid:")
-    ? recipient.slice("uuid:".length)
-    : recipient;
+  const uuidCandidate = recipient.toLowerCase().startsWith("uuid:") ? recipient.slice("uuid:".length) : recipient;
   const sender = resolveSignalSender({
     sourceUuid: looksLikeUuid(uuidCandidate) ? uuidCandidate : null,
     sourceNumber: looksLikeUuid(uuidCandidate) ? null : recipient,
@@ -264,107 +251,107 @@ async function sendFormattedSignalMedia(ctx: {
   return attachChannelToResult("signal", result);
 }
 
-export const signalPlugin: ChannelPlugin<ResolvedSignalAccount, SignalProbe> =
-  createChatChannelPlugin({
-    base: {
-      ...createSignalPluginBase({
-        setupWizard: signalSetupWizard,
-        setup: signalSetupAdapter,
-      }),
-      actions: signalMessageActions,
-      allowlist: buildDmGroupAccountAllowlistAdapter({
-        channelId: "signal",
-        resolveAccount: resolveSignalAccount,
-        normalize: ({ cfg, accountId, values }) =>
-          signalConfigAdapter.formatAllowFrom!({ cfg, accountId, allowFrom: values }),
-        resolveDmAllowFrom: (account) => account.config.allowFrom,
-        resolveGroupAllowFrom: (account) => account.config.groupAllowFrom,
-        resolveDmPolicy: (account) => account.config.dmPolicy,
-        resolveGroupPolicy: (account) => account.config.groupPolicy,
-      }),
-      messaging: {
-        normalizeTarget: normalizeSignalMessagingTarget,
-        parseExplicitTarget: ({ raw }) => parseSignalExplicitTarget(raw),
-        inferTargetChatType: ({ to }) => inferSignalTargetChatType(to),
-        resolveOutboundSessionRoute: (params) => resolveSignalOutboundSessionRoute(params),
-        targetResolver: {
-          looksLikeId: looksLikeSignalTargetId,
-          hint: "<E.164|uuid:ID|group:ID|signal:group:ID|signal:+E.164>",
-        },
+export const signalPlugin: ChannelPlugin<ResolvedSignalAccount, SignalProbe> = createChatChannelPlugin({
+  base: {
+    ...createSignalPluginBase({
+      setupWizard: signalSetupWizard,
+      setup: signalSetupAdapter,
+    }),
+    actions: signalMessageActions,
+    allowlist: buildDmGroupAccountAllowlistAdapter({
+      channelId: "signal",
+      resolveAccount: resolveSignalAccount,
+      normalize: ({ cfg, accountId, values }) =>
+        signalConfigAdapter.formatAllowFrom!({ cfg, accountId, allowFrom: values }),
+      resolveDmAllowFrom: (account) => account.config.allowFrom,
+      resolveGroupAllowFrom: (account) => account.config.groupAllowFrom,
+      resolveDmPolicy: (account) => account.config.dmPolicy,
+      resolveGroupPolicy: (account) => account.config.groupPolicy,
+    }),
+    messaging: {
+      normalizeTarget: normalizeSignalMessagingTarget,
+      parseExplicitTarget: ({ raw }) => parseSignalExplicitTarget(raw),
+      inferTargetChatType: ({ to }) => inferSignalTargetChatType(to),
+      resolveOutboundSessionRoute: (params) => resolveSignalOutboundSessionRoute(params),
+      targetResolver: {
+        looksLikeId: looksLikeSignalTargetId,
+        hint: "<E.164|uuid:ID|group:ID|signal:group:ID|signal:+E.164>",
       },
-      status: createComputedAccountStatusAdapter<ResolvedSignalAccount, SignalProbe>({
-        defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID),
-        collectStatusIssues: (accounts) => collectStatusIssuesFromLastError("signal", accounts),
-        buildChannelSummary: ({ snapshot }) =>
-          buildBaseChannelStatusSummary(snapshot, {
-            baseUrl: snapshot.baseUrl ?? null,
-            probe: snapshot.probe,
-            lastProbeAt: snapshot.lastProbeAt ?? null,
-          }),
-        probeAccount: async ({ account, timeoutMs }) => {
-          const baseUrl = account.baseUrl;
-          return await getSignalRuntime().channel.signal.probeSignal(baseUrl, timeoutMs);
-        },
-        formatCapabilitiesProbe: ({ probe }) =>
-          (probe as SignalProbe | undefined)?.version
-            ? [{ text: `Signal daemon: ${(probe as SignalProbe).version}` }]
-            : [],
-        resolveAccountSnapshot: ({ account }) => ({
-          accountId: account.accountId,
-          name: account.name,
-          enabled: account.enabled,
-          configured: account.configured,
-          extra: {
-            baseUrl: account.baseUrl,
-          },
+    },
+    status: createComputedAccountStatusAdapter<ResolvedSignalAccount, SignalProbe>({
+      defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID),
+      collectStatusIssues: (accounts) => collectStatusIssuesFromLastError("signal", accounts),
+      buildChannelSummary: ({ snapshot }) =>
+        buildBaseChannelStatusSummary(snapshot, {
+          baseUrl: snapshot.baseUrl ?? null,
+          probe: snapshot.probe,
+          lastProbeAt: snapshot.lastProbeAt ?? null,
         }),
+      probeAccount: async ({ account, timeoutMs }) => {
+        const baseUrl = account.baseUrl;
+        return await getSignalRuntime().channel.signal.probeSignal(baseUrl, timeoutMs);
+      },
+      formatCapabilitiesProbe: ({ probe }) =>
+        (probe as SignalProbe | undefined)?.version
+          ? [{ text: `Signal daemon: ${(probe as SignalProbe).version}` }]
+          : [],
+      resolveAccountSnapshot: ({ account }) => ({
+        accountId: account.accountId,
+        name: account.name,
+        enabled: account.enabled,
+        configured: account.configured,
+        extra: {
+          baseUrl: account.baseUrl,
+        },
       }),
-      gateway: {
-        startAccount: async (ctx) => {
-          const account = ctx.account;
-          ctx.setStatus({
-            accountId: account.accountId,
-            baseUrl: account.baseUrl,
-          });
-          ctx.log?.info(`[${account.accountId}] starting provider (${account.baseUrl})`);
-          // Lazy import: the monitor pulls the reply pipeline; avoid ESM init cycles.
-          return getSignalRuntime().channel.signal.monitorSignalProvider({
-            accountId: account.accountId,
-            config: ctx.cfg,
-            runtime: ctx.runtime,
-            abortSignal: ctx.abortSignal,
-            mediaMaxMb: account.config.mediaMaxMb,
-          });
-        },
+    }),
+    gateway: {
+      startAccount: async (ctx) => {
+        const account = ctx.account;
+        ctx.setStatus({
+          accountId: account.accountId,
+          baseUrl: account.baseUrl,
+        });
+        ctx.log?.info(`[${account.accountId}] starting provider (${account.baseUrl})`);
+        // Lazy import: the monitor pulls the reply pipeline; avoid ESM init cycles.
+        return getSignalRuntime().channel.signal.monitorSignalProvider({
+          accountId: account.accountId,
+          config: ctx.cfg,
+          runtime: ctx.runtime,
+          abortSignal: ctx.abortSignal,
+          mediaMaxMb: account.config.mediaMaxMb,
+        });
       },
     },
-    pairing: {
-      text: {
-        idLabel: "signalNumber",
-        message: PAIRING_APPROVED_MESSAGE,
-        normalizeAllowEntry: createPairingPrefixStripper(/^signal:/i),
-        notify: async ({ id, message }) => {
-          await getSignalRuntime().channel.signal.sendMessageSignal(id, message);
-        },
+  },
+  pairing: {
+    text: {
+      idLabel: "signalNumber",
+      message: PAIRING_APPROVED_MESSAGE,
+      normalizeAllowEntry: createPairingPrefixStripper(/^signal:/i),
+      notify: async ({ id, message }) => {
+        await getSignalRuntime().channel.signal.sendMessageSignal(id, message);
       },
     },
-    security: signalSecurityAdapter,
-    outbound: {
-      base: {
-        deliveryMode: "direct",
-        chunker: (text, limit) => getSignalRuntime().channel.text.chunkText(text, limit),
-        chunkerMode: "text",
-        textChunkLimit: 4000,
-        sendFormattedText: async ({ cfg, to, text, accountId, deps, abortSignal }) =>
-          await sendFormattedSignalText({
-            cfg,
-            to,
-            text,
-            accountId,
-            deps,
-            abortSignal,
-          }),
-        sendFormattedMedia: async ({
+  },
+  security: signalSecurityAdapter,
+  outbound: {
+    base: {
+      deliveryMode: "direct",
+      chunker: (text, limit) => getSignalRuntime().channel.text.chunkText(text, limit),
+      chunkerMode: "text",
+      textChunkLimit: 4000,
+      sendFormattedText: async ({ cfg, to, text, accountId, deps, abortSignal }) =>
+        await sendFormattedSignalText({
+          cfg,
+          to,
+          text,
+          accountId,
+          deps,
+          abortSignal,
+        }),
+      sendFormattedMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps, abortSignal }) =>
+        await sendFormattedSignalMedia({
           cfg,
           to,
           text,
@@ -373,38 +360,28 @@ export const signalPlugin: ChannelPlugin<ResolvedSignalAccount, SignalProbe> =
           accountId,
           deps,
           abortSignal,
-        }) =>
-          await sendFormattedSignalMedia({
-            cfg,
-            to,
-            text,
-            mediaUrl,
-            mediaLocalRoots,
-            accountId,
-            deps,
-            abortSignal,
-          }),
-      },
-      attachedResults: {
-        channel: "signal",
-        sendText: async ({ cfg, to, text, accountId, deps }) =>
-          await sendSignalOutbound({
-            cfg,
-            to,
-            text,
-            accountId: accountId ?? undefined,
-            deps,
-          }),
-        sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps }) =>
-          await sendSignalOutbound({
-            cfg,
-            to,
-            text,
-            mediaUrl,
-            mediaLocalRoots,
-            accountId: accountId ?? undefined,
-            deps,
-          }),
-      },
+        }),
     },
-  });
+    attachedResults: {
+      channel: "signal",
+      sendText: async ({ cfg, to, text, accountId, deps }) =>
+        await sendSignalOutbound({
+          cfg,
+          to,
+          text,
+          accountId: accountId ?? undefined,
+          deps,
+        }),
+      sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps }) =>
+        await sendSignalOutbound({
+          cfg,
+          to,
+          text,
+          mediaUrl,
+          mediaLocalRoots,
+          accountId: accountId ?? undefined,
+          deps,
+        }),
+    },
+  },
+});

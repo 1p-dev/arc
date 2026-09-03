@@ -20,9 +20,7 @@ const routeState = vi.hoisted(() => ({
 }));
 
 const chromeMcpMocks = vi.hoisted(() => ({
-  evaluateChromeMcpScript: vi.fn(
-    async (_params: { profileName: string; targetId: string; fn: string }) => true,
-  ),
+  evaluateChromeMcpScript: vi.fn(async (_params: { profileName: string; targetId: string; fn: string }) => true),
   navigateChromeMcpPage: vi.fn(async ({ url }: { url: string }) => ({ url })),
   takeChromeMcpScreenshot: vi.fn(async () => Buffer.from("png")),
   takeChromeMcpSnapshot: vi.fn(async () => ({
@@ -233,8 +231,7 @@ describe("existing-session browser routes", () => {
   it("supports glob URL waits for existing-session profiles", async () => {
     chromeMcpMocks.evaluateChromeMcpScript.mockReset();
     chromeMcpMocks.evaluateChromeMcpScript.mockImplementation(
-      async ({ fn }: { fn: string }) =>
-        (fn === "() => window.location.href" ? "https://example.com/" : true) as never,
+      async ({ fn }: { fn: string }) => (fn === "() => window.location.href" ? "https://example.com/" : true) as never,
     );
 
     const handler = getActPostHandler();

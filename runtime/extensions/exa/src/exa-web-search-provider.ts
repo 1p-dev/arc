@@ -73,9 +73,7 @@ function normalizeExaFreshness(value: string | undefined): ExaFreshness | undefi
     return undefined;
   }
   const trimmed = value.trim().toLowerCase();
-  return EXA_FRESHNESS_VALUES.includes(trimmed as ExaFreshness)
-    ? (trimmed as ExaFreshness)
-    : undefined;
+  return EXA_FRESHNESS_VALUES.includes(trimmed as ExaFreshness) ? (trimmed as ExaFreshness) : undefined;
 }
 
 function optionalStringEnum<T extends readonly string[]>(values: T, description: string) {
@@ -95,8 +93,7 @@ function resolveExaConfig(searchConfig?: SearchConfigRecord): ExaConfig {
 
 function resolveExaApiKey(exa?: ExaConfig): string | undefined {
   return (
-    readConfiguredSecretString(exa?.apiKey, "tools.web.search.exa.apiKey") ??
-    readProviderEnvValue(["EXA_API_KEY"])
+    readConfiguredSecretString(exa?.apiKey, "tools.web.search.exa.apiKey") ?? readProviderEnvValue(["EXA_API_KEY"])
   );
 }
 
@@ -130,9 +127,7 @@ function invalidContentsPayload(message: string) {
 }
 
 function isErrorPayload(value: unknown): value is { error: string; message: string; docs: string } {
-  return Boolean(
-    value && typeof value === "object" && "error" in value && "message" in value && "docs" in value,
-  );
+  return Boolean(value && typeof value === "object" && "error" in value && "message" in value && "docs" in value);
 }
 
 function resolveExaSearchCount(value: unknown, fallback: number): number {
@@ -150,9 +145,7 @@ function parseExaContents(
     return { value: undefined };
   }
   if (!rawContents || typeof rawContents !== "object" || Array.isArray(rawContents)) {
-    return invalidContentsPayload(
-      "contents must be an object with optional text, highlights, and summary fields.",
-    );
+    return invalidContentsPayload("contents must be an object with optional text, highlights, and summary fields.");
   }
 
   const raw = rawContents as Record<string, unknown>;
@@ -167,9 +160,7 @@ function parseExaContents(
 
   const parsed: ExaContentsArgs = {};
 
-  const parseText = (
-    value: unknown,
-  ): ExaTextContentsOption | { error: string; message: string; docs: string } => {
+  const parseText = (value: unknown): ExaTextContentsOption | { error: string; message: string; docs: string } => {
     if (typeof value === "boolean") {
       return value;
     }
@@ -179,18 +170,14 @@ function parseExaContents(
     const obj = value as Record<string, unknown>;
     for (const key of Object.keys(obj)) {
       if (key !== "maxCharacters") {
-        return invalidContentsPayload(
-          `contents.text has unknown field "${key}". Only "maxCharacters" is allowed.`,
-        );
+        return invalidContentsPayload(`contents.text has unknown field "${key}". Only "maxCharacters" is allowed.`);
       }
     }
     if ("maxCharacters" in obj && parsePositiveInteger(obj.maxCharacters) === undefined) {
       return invalidContentsPayload("contents.text.maxCharacters must be a positive integer.");
     }
     return {
-      ...(parsePositiveInteger(obj.maxCharacters)
-        ? { maxCharacters: parsePositiveInteger(obj.maxCharacters) }
-        : {}),
+      ...(parsePositiveInteger(obj.maxCharacters) ? { maxCharacters: parsePositiveInteger(obj.maxCharacters) } : {}),
     };
   };
 
@@ -213,29 +200,21 @@ function parseExaContents(
       }
     }
     if ("maxCharacters" in obj && parsePositiveInteger(obj.maxCharacters) === undefined) {
-      return invalidContentsPayload(
-        "contents.highlights.maxCharacters must be a positive integer.",
-      );
+      return invalidContentsPayload("contents.highlights.maxCharacters must be a positive integer.");
     }
     if ("numSentences" in obj && parsePositiveInteger(obj.numSentences) === undefined) {
       return invalidContentsPayload("contents.highlights.numSentences must be a positive integer.");
     }
     if ("highlightsPerUrl" in obj && parsePositiveInteger(obj.highlightsPerUrl) === undefined) {
-      return invalidContentsPayload(
-        "contents.highlights.highlightsPerUrl must be a positive integer.",
-      );
+      return invalidContentsPayload("contents.highlights.highlightsPerUrl must be a positive integer.");
     }
     if ("query" in obj && typeof obj.query !== "string") {
       return invalidContentsPayload("contents.highlights.query must be a string.");
     }
     return {
-      ...(parsePositiveInteger(obj.maxCharacters)
-        ? { maxCharacters: parsePositiveInteger(obj.maxCharacters) }
-        : {}),
+      ...(parsePositiveInteger(obj.maxCharacters) ? { maxCharacters: parsePositiveInteger(obj.maxCharacters) } : {}),
       ...(typeof obj.query === "string" ? { query: obj.query } : {}),
-      ...(parsePositiveInteger(obj.numSentences)
-        ? { numSentences: parsePositiveInteger(obj.numSentences) }
-        : {}),
+      ...(parsePositiveInteger(obj.numSentences) ? { numSentences: parsePositiveInteger(obj.numSentences) } : {}),
       ...(parsePositiveInteger(obj.highlightsPerUrl)
         ? { highlightsPerUrl: parsePositiveInteger(obj.highlightsPerUrl) }
         : {}),
@@ -254,9 +233,7 @@ function parseExaContents(
     const obj = value as Record<string, unknown>;
     for (const key of Object.keys(obj)) {
       if (key !== "query") {
-        return invalidContentsPayload(
-          `contents.summary has unknown field "${key}". Only "query" is allowed.`,
-        );
+        return invalidContentsPayload(`contents.summary has unknown field "${key}". Only "query" is allowed.`);
       }
     }
     if ("query" in obj && typeof obj.query !== "string") {
@@ -317,9 +294,7 @@ function resolveFreshnessStartDate(freshness: ExaFreshness): string {
     const currentDay = now.getUTCDate();
     now.setUTCDate(1);
     now.setUTCMonth(now.getUTCMonth() - 1);
-    const lastDayOfTargetMonth = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0),
-    ).getUTCDate();
+    const lastDayOfTargetMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
     now.setUTCDate(Math.min(currentDay, lastDayOfTargetMonth));
     return now.toISOString();
   }
@@ -394,10 +369,7 @@ function createExaSchema() {
           maximum: EXA_MAX_SEARCH_COUNT,
         }),
       ),
-      freshness: optionalStringEnum(
-        EXA_FRESHNESS_VALUES,
-        'Filter by time: "day", "week", "month", or "year".',
-      ),
+      freshness: optionalStringEnum(EXA_FRESHNESS_VALUES, 'Filter by time: "day", "week", "month", or "year".'),
       date_after: Type.Optional(
         Type.String({
           description: "Only results published after this date (YYYY-MM-DD).",
@@ -449,9 +421,7 @@ function missingExaKeyPayload() {
   };
 }
 
-function createExaToolDefinition(
-  searchConfig?: SearchConfigRecord,
-): WebSearchProviderToolDefinition {
+function createExaToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   return {
     description:
       "Search the web using Exa AI. Supports neural or keyword search, publication date filters, and optional highlights or text extraction.",
@@ -469,10 +439,7 @@ function createExaToolDefinition(
       const type: ExaSearchType = EXA_SEARCH_TYPES.includes(rawType as ExaSearchType)
         ? (rawType as ExaSearchType)
         : "auto";
-      const count =
-        readNumberParam(params, "count", { integer: true }) ??
-        searchConfig?.maxResults ??
-        undefined;
+      const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
       const rawFreshness = readStringParam(params, "freshness");
       const freshness = normalizeExaFreshness(rawFreshness);
       if (rawFreshness && !freshness) {
@@ -488,8 +455,7 @@ function createExaToolDefinition(
       if (freshness && (rawDateAfter || rawDateBefore)) {
         return {
           error: "conflicting_time_filters",
-          message:
-            "freshness cannot be combined with date_after or date_before. Use one time-filter mode.",
+          message: "freshness cannot be combined with date_after or date_before. Use one time-filter mode.",
           docs: "https://docs.openclaw.ai/tools/web",
         };
       }
@@ -525,9 +491,7 @@ function createExaToolDefinition(
         return parsedContents;
       }
       const contents =
-        parsedContents.value && Object.keys(parsedContents.value).length > 0
-          ? parsedContents.value
-          : undefined;
+        parsedContents.value && Object.keys(parsedContents.value).length > 0 ? parsedContents.value : undefined;
 
       const cacheKey = buildSearchCacheKey([
         "exa",
@@ -581,9 +545,7 @@ function createExaToolDefinition(
               )
             : [];
           const published =
-            typeof entry.publishedDate === "string" && entry.publishedDate
-              ? entry.publishedDate
-              : undefined;
+            typeof entry.publishedDate === "string" && entry.publishedDate ? entry.publishedDate : undefined;
           return {
             title: title ? wrapWebContent(title, "web_search") : "",
             url,
@@ -616,10 +578,8 @@ export function createExaWebSearchProvider(): WebSearchProviderPlugin {
     credentialPath: "plugins.entries.exa.config.webSearch.apiKey",
     inactiveSecretPaths: ["plugins.entries.exa.config.webSearch.apiKey"],
     getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "exa"),
-    setCredentialValue: (searchConfigTarget, value) =>
-      setScopedCredentialValue(searchConfigTarget, "exa", value),
-    getConfiguredCredentialValue: (config) =>
-      resolveProviderWebSearchPluginConfig(config, "exa")?.apiKey,
+    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "exa", value),
+    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "exa")?.apiKey,
     setConfiguredCredentialValue: (configTarget, value) => {
       setProviderWebSearchPluginConfigValue(configTarget, "exa", "apiKey", value);
     },

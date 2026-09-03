@@ -89,9 +89,7 @@ const ensureControlUiAssetsBuilt = vi.hoisted(() => vi.fn(async () => ({ ok: tru
 const runTui = vi.hoisted(() => vi.fn(async (_options: unknown) => {}));
 const setupWizardShellCompletion = vi.hoisted(() => vi.fn(async () => {}));
 const probeGatewayReachable = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
-const buildPluginCompatibilityNotices = vi.hoisted(() =>
-  vi.fn((): PluginCompatibilityNotice[] => []),
-);
+const buildPluginCompatibilityNotices = vi.hoisted(() => vi.fn((): PluginCompatibilityNotice[] => []));
 const formatPluginCompatibilityNotice = vi.hoisted(() =>
   vi.fn((notice: PluginCompatibilityNotice) => `${notice.pluginId} ${notice.message}`),
 );
@@ -320,10 +318,7 @@ describe("runSetupWizard", () => {
     expect(runTui).not.toHaveBeenCalled();
   });
 
-  async function runTuiHatchTest(params: {
-    writeBootstrapFile: boolean;
-    expectedMessage: string | undefined;
-  }) {
+  async function runTuiHatchTest(params: { writeBootstrapFile: boolean; expectedMessage: string | undefined }) {
     runTui.mockClear();
 
     const workspaceDir = await makeCaseDir("workspace-");

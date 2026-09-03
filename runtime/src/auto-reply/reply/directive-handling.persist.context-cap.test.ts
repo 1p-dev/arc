@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../../agents/context-cache.js";
-import { _routerInternals } from "../../agents/routing/router.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
+import { _routerInternals } from "../../agents/routing/router.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { parseInlineDirectives } from "./directive-handling.js";

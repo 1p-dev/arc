@@ -82,9 +82,7 @@ function makeResolvedDelivery(): Extract<DeliveryTargetResolution, { ok: true }>
 }
 
 function makeWithRunSession() {
-  return (
-    result: Omit<RunCronAgentTurnResult, "sessionId" | "sessionKey">,
-  ): RunCronAgentTurnResult => ({
+  return (result: Omit<RunCronAgentTurnResult, "sessionId" | "sessionKey">): RunCronAgentTurnResult => ({
     ...result,
     sessionId: "test-session-id",
     sessionKey: "test-session-key",
@@ -231,9 +229,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
         payloads: [{ text: "Detailed child result, everything finished successfully." }],
       }),
     );
-    expect(deliverOutboundPayloads).toHaveBeenCalledWith(
-      expect.objectContaining({ skipQueue: true }),
-    );
+    expect(deliverOutboundPayloads).toHaveBeenCalledWith(expect.objectContaining({ skipQueue: true }));
   });
 
   it("normal text delivery sends exactly once and sets deliveryAttempted=true", async () => {
@@ -463,9 +459,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
     await dispatchCronDelivery(params);
 
     expect(deliverOutboundPayloads).toHaveBeenCalledTimes(1);
-    expect(deliverOutboundPayloads).toHaveBeenCalledWith(
-      expect.objectContaining({ skipQueue: true }),
-    );
+    expect(deliverOutboundPayloads).toHaveBeenCalledWith(expect.objectContaining({ skipQueue: true }));
   });
 
   it("transient retry delivers exactly once with skipQueue on both attempts", async () => {

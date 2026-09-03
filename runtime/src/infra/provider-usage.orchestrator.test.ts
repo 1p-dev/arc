@@ -38,19 +38,16 @@ function deferred<T>() {
 }
 
 describe("ProviderUsageOrchestrator", () => {
-  it.each(["kimi", "moonshot"] as const)(
-    "uses a five-minute, single-flight policy for %s",
-    (provider) => {
-      expect(PROVIDER_USAGE_POLICIES[provider]).toEqual({
-        enabled: true,
-        scheduled: true,
-        concurrency: 1,
-        minimumIntervalMs: 5 * minute,
-        normalIntervalMs: 5 * minute,
-        rateLimitBackoffMs: 5 * minute,
-      });
-    },
-  );
+  it.each(["kimi", "moonshot"] as const)("uses a five-minute, single-flight policy for %s", (provider) => {
+    expect(PROVIDER_USAGE_POLICIES[provider]).toEqual({
+      enabled: true,
+      scheduled: true,
+      concurrency: 1,
+      minimumIntervalMs: 5 * minute,
+      normalIntervalMs: 5 * minute,
+      rateLimitBackoffMs: 5 * minute,
+    });
+  });
 
   // A background refresh is not awaited by `load` once an account has any
   // observation, so let the in-flight read settle before reading state back.
@@ -128,16 +125,12 @@ describe("ProviderUsageOrchestrator", () => {
     const orchestrator = new ProviderUsageOrchestrator();
     const first = anthropic("anthropic:first");
     const second = anthropic("anthropic:second");
-    const read = vi.fn(async (auth: ProviderAuth) =>
-      snapshot(auth, auth.profileId === first.profileId ? 10 : 80),
-    );
+    const read = vi.fn(async (auth: ProviderAuth) => snapshot(auth, auth.profileId === first.profileId ? 10 : 80));
 
     const summary = await orchestrator.load({ auths: [first, second], now: start, read });
 
     expect(read).toHaveBeenCalledTimes(2);
-    expect(
-      summary.providers.map((provider) => [provider.profileId, provider.windows[0]?.usedPercent]),
-    ).toEqual([
+    expect(summary.providers.map((provider) => [provider.profileId, provider.windows[0]?.usedPercent])).toEqual([
       ["anthropic:first", 10],
       ["anthropic:second", 80],
     ]);
@@ -175,9 +168,7 @@ describe("ProviderUsageOrchestrator", () => {
       { provider: "openai-codex", accountId: "one", token: "token-one" },
       { provider: "openai-codex", accountId: "two", token: "token-two" },
     ];
-    const read = vi.fn(async (auth: ProviderAuth) =>
-      snapshot(auth, auth.accountId === "one" ? 1 : 2),
-    );
+    const read = vi.fn(async (auth: ProviderAuth) => snapshot(auth, auth.accountId === "one" ? 1 : 2));
 
     const summary = await orchestrator.load({ auths, now: start, read });
 

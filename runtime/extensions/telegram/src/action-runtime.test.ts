@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../../src/config/config.js";
 import { captureEnv } from "../../../test/helpers/extensions/env.js";
-import {
-  handleTelegramAction,
-  readTelegramButtons,
-  telegramActionRuntime,
-} from "./action-runtime.js";
+import { handleTelegramAction, readTelegramButtons, telegramActionRuntime } from "./action-runtime.js";
 
 const originalTelegramActionRuntime = { ...telegramActionRuntime };
 const reactMessageTelegram = vi.fn(async () => ({ ok: true }));
@@ -229,11 +225,7 @@ describe("handleTelegramAction", () => {
       },
       cfg,
     );
-    expect(sendStickerTelegram).toHaveBeenCalledWith(
-      "123",
-      "sticker",
-      expect.objectContaining({ token: "tok" }),
-    );
+    expect(sendStickerTelegram).toHaveBeenCalledWith("123", "sticker", expect.objectContaining({ token: "tok" }));
   });
 
   it("accepts shared sticker action aliases", async () => {
@@ -281,24 +273,21 @@ describe("handleTelegramAction", () => {
     );
   });
 
-  it.each(["off", "ack"] as const)(
-    "soft-fails reactions when reactionLevel is %s",
-    async (level) => {
-      const result = await handleTelegramAction(
-        {
-          action: "react",
-          chatId: "123",
-          messageId: "456",
-          emoji: "✅",
-        },
-        reactionConfig(level),
-      );
-      expect(result.details).toMatchObject({
-        ok: false,
-        reason: "disabled",
-      });
-    },
-  );
+  it.each(["off", "ack"] as const)("soft-fails reactions when reactionLevel is %s", async (level) => {
+    const result = await handleTelegramAction(
+      {
+        action: "react",
+        chatId: "123",
+        messageId: "456",
+        emoji: "✅",
+      },
+      reactionConfig(level),
+    );
+    expect(result.details).toMatchObject({
+      ok: false,
+      reason: "disabled",
+    });
+  });
 
   it("soft-fails when reactions are disabled via actions.reactions", async () => {
     const cfg = {
@@ -486,17 +475,15 @@ describe("handleTelegramAction", () => {
       name: "react",
       params: { action: "react", chatId: "123", messageId: 456, emoji: "✅" },
       cfg: reactionConfig("minimal"),
-      assertCall: (
-        readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>,
-      ) => readCallOpts(reactMessageTelegram.mock.calls as unknown[][], 3),
+      assertCall: (readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>) =>
+        readCallOpts(reactMessageTelegram.mock.calls as unknown[][], 3),
     },
     {
       name: "sendMessage",
       params: { action: "sendMessage", to: "123", content: "hello" },
       cfg: telegramConfig(),
-      assertCall: (
-        readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>,
-      ) => readCallOpts(sendMessageTelegram.mock.calls as unknown[][], 2),
+      assertCall: (readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>) =>
+        readCallOpts(sendMessageTelegram.mock.calls as unknown[][], 2),
     },
     {
       name: "poll",
@@ -507,49 +494,43 @@ describe("handleTelegramAction", () => {
         answers: ["A", "B"],
       },
       cfg: telegramConfig(),
-      assertCall: (
-        readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>,
-      ) => readCallOpts(sendPollTelegram.mock.calls as unknown[][], 2),
+      assertCall: (readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>) =>
+        readCallOpts(sendPollTelegram.mock.calls as unknown[][], 2),
     },
     {
       name: "deleteMessage",
       params: { action: "deleteMessage", chatId: "123", messageId: 1 },
       cfg: telegramConfig(),
-      assertCall: (
-        readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>,
-      ) => readCallOpts(deleteMessageTelegram.mock.calls as unknown[][], 2),
+      assertCall: (readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>) =>
+        readCallOpts(deleteMessageTelegram.mock.calls as unknown[][], 2),
     },
     {
       name: "editMessage",
       params: { action: "editMessage", chatId: "123", messageId: 1, content: "updated" },
       cfg: telegramConfig(),
-      assertCall: (
-        readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>,
-      ) => readCallOpts(editMessageTelegram.mock.calls as unknown[][], 3),
+      assertCall: (readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>) =>
+        readCallOpts(editMessageTelegram.mock.calls as unknown[][], 3),
     },
     {
       name: "sendSticker",
       params: { action: "sendSticker", to: "123", fileId: "sticker-1" },
       cfg: telegramConfig({ actions: { sticker: true } }),
-      assertCall: (
-        readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>,
-      ) => readCallOpts(sendStickerTelegram.mock.calls as unknown[][], 2),
+      assertCall: (readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>) =>
+        readCallOpts(sendStickerTelegram.mock.calls as unknown[][], 2),
     },
     {
       name: "createForumTopic",
       params: { action: "createForumTopic", chatId: "123", name: "Topic" },
       cfg: telegramConfig({ actions: { createForumTopic: true } }),
-      assertCall: (
-        readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>,
-      ) => readCallOpts(createForumTopicTelegram.mock.calls as unknown[][], 2),
+      assertCall: (readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>) =>
+        readCallOpts(createForumTopicTelegram.mock.calls as unknown[][], 2),
     },
     {
       name: "editForumTopic",
       params: { action: "editForumTopic", chatId: "123", messageThreadId: 42, name: "New" },
       cfg: telegramConfig({ actions: { editForumTopic: true } }),
-      assertCall: (
-        readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>,
-      ) => readCallOpts(editForumTopicTelegram.mock.calls as unknown[][], 2),
+      assertCall: (readCallOpts: (calls: unknown[][], argIndex: number) => Record<string, unknown>) =>
+        readCallOpts(editForumTopicTelegram.mock.calls as unknown[][], 2),
     },
   ])("forwards resolved cfg for $name action", async ({ params, cfg, assertCall }) => {
     const readCallOpts = (calls: unknown[][], argIndex: number): Record<string, unknown> => {
@@ -681,11 +662,7 @@ describe("handleTelegramAction", () => {
       },
       cfg,
     );
-    expect(deleteMessageTelegram).toHaveBeenCalledWith(
-      "123",
-      456,
-      expect.objectContaining({ token: "tok" }),
-    );
+    expect(deleteMessageTelegram).toHaveBeenCalledWith("123", 456, expect.objectContaining({ token: "tok" }));
   });
 
   it("respects deleteMessage gating", async () => {
@@ -871,10 +848,7 @@ describe("readTelegramButtons", () => {
 
 describe("handleTelegramAction per-account gating", () => {
   function accountTelegramConfig(params: {
-    accounts: Record<
-      string,
-      { botToken: string; actions?: { sticker?: boolean; reactions?: boolean } }
-    >;
+    accounts: Record<string, { botToken: string; actions?: { sticker?: boolean; reactions?: boolean } }>;
     topLevelBotToken?: string;
     topLevelActions?: { reactions?: boolean };
   }): EasyConfig {
@@ -890,10 +864,7 @@ describe("handleTelegramAction per-account gating", () => {
   }
 
   async function expectAccountStickerSend(cfg: EasyConfig, accountId = "media") {
-    await handleTelegramAction(
-      { action: "sendSticker", to: "123", fileId: "sticker-id", accountId },
-      cfg,
-    );
+    await handleTelegramAction({ action: "sendSticker", to: "123", fileId: "sticker-id", accountId }, cfg);
     expect(sendStickerTelegram).toHaveBeenCalledWith(
       "123",
       "sticker-id",
@@ -922,10 +893,7 @@ describe("handleTelegramAction per-account gating", () => {
     } as EasyConfig;
 
     await expect(
-      handleTelegramAction(
-        { action: "sendSticker", to: "123", fileId: "sticker-id", accountId: "chat" },
-        cfg,
-      ),
+      handleTelegramAction({ action: "sendSticker", to: "123", fileId: "sticker-id", accountId: "chat" }, cfg),
     ).rejects.toThrow(/sticker actions are disabled/i);
   });
 

@@ -47,12 +47,7 @@ async function deliverSynologyChatReply(params: {
   if (!text) {
     return;
   }
-  await sendMessage(
-    params.account.incomingUrl,
-    text,
-    params.sendUserId,
-    params.account.allowInsecureSsl,
-  );
+  await sendMessage(params.account.incomingUrl, text, params.sendUserId, params.account.allowInsecureSsl);
 }
 
 export async function dispatchSynologyChatInboundTurn(params: {

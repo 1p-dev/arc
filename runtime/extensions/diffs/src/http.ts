@@ -67,12 +67,7 @@ export function createDiffsHttpHandler(params: {
     const pathParts = parsed.pathname.split("/").filter(Boolean);
     const id = pathParts[3];
     const token = pathParts[4];
-    if (
-      !id ||
-      !token ||
-      !DIFF_ARTIFACT_ID_PATTERN.test(id) ||
-      !DIFF_ARTIFACT_TOKEN_PATTERN.test(token)
-    ) {
+    if (!id || !token || !DIFF_ARTIFACT_ID_PATTERN.test(id) || !DIFF_ARTIFACT_TOKEN_PATTERN.test(token)) {
       recordRemoteFailure(viewerFailureLimiter, access);
       respondText(res, 404, "Diff not found");
       return true;

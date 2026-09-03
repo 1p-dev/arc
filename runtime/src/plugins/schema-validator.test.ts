@@ -52,21 +52,7 @@ describe("schema validator", () => {
   });
 
   it("truncates long allowed-value hints", () => {
-    const values = [
-      "v1",
-      "v2",
-      "v3",
-      "v4",
-      "v5",
-      "v6",
-      "v7",
-      "v8",
-      "v9",
-      "v10",
-      "v11",
-      "v12",
-      "v13",
-    ];
+    const values = ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13"];
     const res = validateJsonSchemaValue({
       cacheKey: "schema-validator.test.enum.truncate",
       schema: {
@@ -87,20 +73,7 @@ describe("schema validator", () => {
       const issue = res.errors.find((entry) => entry.path === "mode");
       expect(issue?.message).toContain("(allowed:");
       expect(issue?.message).toContain("... (+1 more)");
-      expect(issue?.allowedValues).toEqual([
-        "v1",
-        "v2",
-        "v3",
-        "v4",
-        "v5",
-        "v6",
-        "v7",
-        "v8",
-        "v9",
-        "v10",
-        "v11",
-        "v12",
-      ]);
+      expect(issue?.allowedValues).toEqual(["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12"]);
       expect(issue?.allowedValuesHiddenCount).toBe(1);
     }
   });

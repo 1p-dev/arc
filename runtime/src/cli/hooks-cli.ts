@@ -2,11 +2,7 @@ import type { Command } from "commander";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { EasyConfig } from "../config/config.js";
 import { loadConfig, writeConfigFile } from "../config/io.js";
-import {
-  buildWorkspaceHookStatus,
-  type HookStatusEntry,
-  type HookStatusReport,
-} from "../hooks/hooks-status.js";
+import { buildWorkspaceHookStatus, type HookStatusEntry, type HookStatusReport } from "../hooks/hooks-status.js";
 import { resolveHookEntries } from "../hooks/policy.js";
 import type { HookEntry } from "../hooks/types.js";
 import { loadWorkspaceHookEntries } from "../hooks/workspace.js";
@@ -139,9 +135,7 @@ function formatHookMissingSummary(hook: HookStatusEntry): string {
 }
 
 function exitHooksCliWithError(err: unknown): never {
-  defaultRuntime.error(
-    `${theme.error("Error:")} ${err instanceof Error ? err.message : String(err)}`,
-  );
+  defaultRuntime.error(`${theme.error("Error:")} ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 }
 
@@ -223,9 +217,7 @@ export function formatHooksList(report: HookStatusReport, opts: HooksListOptions
   }
 
   const lines: string[] = [];
-  lines.push(
-    `${theme.heading("Hooks")} ${theme.muted(`(${eligible.length}/${hooks.length} ready)`)}`,
-  );
+  lines.push(`${theme.heading("Hooks")} ${theme.muted(`(${eligible.length}/${hooks.length} ready)`)}`);
   lines.push(
     renderTable({
       width: tableWidth,
@@ -239,11 +231,7 @@ export function formatHooksList(report: HookStatusReport, opts: HooksListOptions
 /**
  * Format detailed info for a single hook
  */
-export function formatHookInfo(
-  report: HookStatusReport,
-  hookName: string,
-  opts: HookInfoOptions,
-): string {
+export function formatHookInfo(report: HookStatusReport, hookName: string, opts: HookInfoOptions): string {
   const hook = report.hooks.find((h) => h.name === hookName || h.hookKey === hookName);
 
   if (!hook) {
@@ -427,9 +415,7 @@ export async function enableHook(hookName: string): Promise<void> {
   });
 
   await writeConfigFile(nextConfig);
-  defaultRuntime.log(
-    `${theme.success("✓")} Enabled hook: ${hook.emoji ?? "🔗"} ${theme.command(hookName)}`,
-  );
+  defaultRuntime.log(`${theme.success("✓")} Enabled hook: ${hook.emoji ?? "🔗"} ${theme.command(hookName)}`);
 }
 
 export async function disableHook(hookName: string): Promise<void> {
@@ -438,9 +424,7 @@ export async function disableHook(hookName: string): Promise<void> {
   const nextConfig = buildConfigWithHookEnabled({ config, hookName, enabled: false });
 
   await writeConfigFile(nextConfig);
-  defaultRuntime.log(
-    `${theme.warn("⏸")} Disabled hook: ${hook.emoji ?? "🔗"} ${theme.command(hookName)}`,
-  );
+  defaultRuntime.log(`${theme.warn("⏸")} Disabled hook: ${hook.emoji ?? "🔗"} ${theme.command(hookName)}`);
 }
 
 export function registerHooksCli(program: Command): void {
@@ -449,8 +433,7 @@ export function registerHooksCli(program: Command): void {
     .description("Manage internal agent hooks")
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/hooks", "docs.openclaw.ai/cli/hooks")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/hooks", "docs.openclaw.ai/cli/hooks")}\n`,
     );
 
   hooks
@@ -516,9 +499,7 @@ export function registerHooksCli(program: Command): void {
     .option("-l, --link", "Link a local path instead of copying", false)
     .option("--pin", "Record npm installs as exact resolved <name>@<version>", false)
     .action(async (raw: string, opts: { link?: boolean; pin?: boolean }) => {
-      defaultRuntime.log(
-        theme.warn("`openclaw hooks install` is deprecated; use `openclaw plugins install`."),
-      );
+      defaultRuntime.log(theme.warn("`openclaw hooks install` is deprecated; use `openclaw plugins install`."));
       await runPluginInstallCommand({ raw, opts });
     });
 
@@ -529,9 +510,7 @@ export function registerHooksCli(program: Command): void {
     .option("--all", "Update all tracked hooks", false)
     .option("--dry-run", "Show what would change without writing", false)
     .action(async (id: string | undefined, opts: HooksUpdateOptions) => {
-      defaultRuntime.log(
-        theme.warn("`openclaw hooks update` is deprecated; use `openclaw plugins update`."),
-      );
+      defaultRuntime.log(theme.warn("`openclaw hooks update` is deprecated; use `openclaw plugins update`."));
       await runPluginUpdateCommand({ id, opts });
     });
 

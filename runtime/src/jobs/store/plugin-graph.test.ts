@@ -4,14 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import {
-  closeOrchestrationDb,
-  setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../plugins/sdk-alias.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import { getJob, saveJob } from "./jobs.js";
 import { insertTask, listTasks } from "./tasks.js";
 
@@ -31,10 +25,7 @@ import { insertTask, listTasks } from "./tasks.js";
  * writes through each, reading back through the other.
  */
 
-type PluginSdkJobs = 
-  typeof import("../../jobs/store/jobs.js") &
-  typeof import("../../jobs/store/tasks.js")
-;
+type PluginSdkJobs = typeof import("../../jobs/store/jobs.js") & typeof import("../../jobs/store/tasks.js");
 
 const T = "2026-08-29T00:00:00.000Z";
 
@@ -55,10 +46,14 @@ describe("the jobs store across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = Object.assign(
-    {},
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "jobs.ts"))) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "tasks.ts"))) as object,
-  ) as PluginSdkJobs;
+      {},
+      (await jiti.import(
+        join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "jobs.ts"),
+      )) as object,
+      (await jiti.import(
+        join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "tasks.ts"),
+      )) as object,
+    ) as PluginSdkJobs;
   });
 
   beforeEach(() => {
@@ -146,8 +141,6 @@ describe("the jobs store across plugin loader module graphs", () => {
     // claim -- the row it reads is the row the plugin graph wrote.
     const [task] = await listTasks("j1");
     expect(task.status).toBe("claimed");
-    expect(
-      await pluginGraph.claimTaskConditional("j1", "t1", { assignedTo: "other", claimedAt: T }),
-    ).toBe(false);
+    expect(await pluginGraph.claimTaskConditional("j1", "t1", { assignedTo: "other", claimedAt: T })).toBe(false);
   });
 });

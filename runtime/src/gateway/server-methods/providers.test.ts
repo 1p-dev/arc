@@ -18,9 +18,10 @@ import { providerConnectErrorShape, providersHandlers, resolveUpsertEnabled } fr
 const flushModelProviderCaches = vi.hoisted(() => vi.fn(() => ({ cleared: [], failed: [] })));
 const authProfiles = vi.hoisted(() => ({
   deleteForProvider: vi.fn(
-    async (): Promise<
-      { status: "updated"; removedProfiles: string[] } | { status: "store_unavailable" }
-    > => ({ status: "updated", removedProfiles: [] }),
+    async (): Promise<{ status: "updated"; removedProfiles: string[] } | { status: "store_unavailable" }> => ({
+      status: "updated",
+      removedProfiles: [],
+    }),
   ),
 }));
 
@@ -205,9 +206,7 @@ describe("providers.* handlers", () => {
     const { respond, run } = call("providers.test", { provider: { id: "x", type: "anthropic" } });
     await run();
     expect(ok(respond)?.[0]).toBe(true);
-    const payload = ok(respond)?.[1] as
-      | { result?: { reachable: boolean; error?: string } }
-      | undefined;
+    const payload = ok(respond)?.[1] as { result?: { reachable: boolean; error?: string } } | undefined;
     expect(payload?.result?.reachable).toBe(false);
     expect(payload?.result?.error).toMatch(/no operator endpoint/);
   });
@@ -222,9 +221,7 @@ describe("providers.* handlers", () => {
     }).run();
     const probe = call("providers.test", { id: "m5" });
     await probe.run();
-    const payload = ok(probe.respond)?.[1] as
-      | { result?: { reachable: boolean; modelCount?: number } }
-      | undefined;
+    const payload = ok(probe.respond)?.[1] as { result?: { reachable: boolean; modelCount?: number } } | undefined;
     expect(payload?.result).toMatchObject({ reachable: true, modelCount: 1 });
   });
 
@@ -332,9 +329,7 @@ describe("providers.* handlers", () => {
       message: "wrong surface",
       details: { safeToDiscardCredentialRef: true },
     });
-    expect(
-      providerConnectErrorShape(new KimiCredentialValidationUnavailableError("probe unavailable")),
-    ).toEqual({
+    expect(providerConnectErrorShape(new KimiCredentialValidationUnavailableError("probe unavailable"))).toEqual({
       code: ErrorCodes.UNAVAILABLE,
       message: "probe unavailable",
       details: { safeToDiscardCredentialRef: true },

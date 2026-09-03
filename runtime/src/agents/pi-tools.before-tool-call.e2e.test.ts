@@ -54,10 +54,7 @@ describe("before_tool_call loop detection behavior", () => {
     execute: ReturnType<typeof vi.fn>,
     loopDetectionContext = enabledLoopDetectionContext,
   ) {
-    return wrapToolWithBeforeToolCallHook(
-      { name, execute } as unknown as AnyAgentTool,
-      loopDetectionContext,
-    );
+    return wrapToolWithBeforeToolCallHook({ name, execute } as unknown as AnyAgentTool, loopDetectionContext);
   }
 
   async function withToolLoopEvents(
@@ -161,9 +158,7 @@ describe("before_tool_call loop detection behavior", () => {
       await expect(tool.execute(`poll-${i}`, params, undefined, undefined)).resolves.toBeDefined();
     }
 
-    await expect(
-      tool.execute(`poll-${CRITICAL_THRESHOLD}`, params, undefined, undefined),
-    ).rejects.toThrow("CRITICAL");
+    await expect(tool.execute(`poll-${CRITICAL_THRESHOLD}`, params, undefined, undefined)).rejects.toThrow("CRITICAL");
   });
 
   it("does nothing when loopDetection.enabled is false", async () => {
@@ -192,25 +187,15 @@ describe("before_tool_call loop detection behavior", () => {
       blockReason: "injected block",
       params: { path: "rewritten" },
     });
-    const tool = wrapToolWithBeforeToolCallHook(
-      { name: "workspace_read_file", execute } as unknown as AnyAgentTool,
-      {
-        agentId: "engram",
-        sessionKey: "agent:engram:sleep:test:1",
-        loopDetection: { enabled: true },
-        skipPluginHooks: true,
-      },
-    );
+    const tool = wrapToolWithBeforeToolCallHook({ name: "workspace_read_file", execute } as unknown as AnyAgentTool, {
+      agentId: "engram",
+      sessionKey: "agent:engram:sleep:test:1",
+      loopDetection: { enabled: true },
+      skipPluginHooks: true,
+    });
 
-    await expect(
-      tool.execute("call-1", { path: "memory/inbox/note.md" }, undefined, undefined),
-    ).resolves.toBeDefined();
-    expect(execute).toHaveBeenCalledWith(
-      "call-1",
-      { path: "memory/inbox/note.md" },
-      undefined,
-      undefined,
-    );
+    await expect(tool.execute("call-1", { path: "memory/inbox/note.md" }, undefined, undefined)).resolves.toBeDefined();
+    expect(execute).toHaveBeenCalledWith("call-1", { path: "memory/inbox/note.md" }, undefined, undefined);
     expect(hookRunner.runBeforeToolCall).not.toHaveBeenCalled();
   });
 
@@ -225,9 +210,7 @@ describe("before_tool_call loop detection behavior", () => {
     const params = { action: "poll", sessionId: "sess-2" };
 
     for (let i = 0; i < CRITICAL_THRESHOLD + 5; i += 1) {
-      await expect(
-        tool.execute(`poll-progress-${i}`, params, undefined, undefined),
-      ).resolves.toBeDefined();
+      await expect(tool.execute(`poll-progress-${i}`, params, undefined, undefined)).resolves.toBeDefined();
     }
   });
 
@@ -276,9 +259,7 @@ describe("before_tool_call loop detection behavior", () => {
       await readTool.execute("read-10", { path: "/a.txt" }, undefined, undefined);
       await listTool.execute("list-11", { dir: "/workspace" }, undefined, undefined);
 
-      const pingPongWarns = emitted.filter(
-        (evt) => evt.level === "warning" && evt.detector === "ping_pong",
-      );
+      const pingPongWarns = emitted.filter((evt) => evt.level === "warning" && evt.detector === "ping_pong");
       expect(pingPongWarns).toHaveLength(1);
       const loopEvent = pingPongWarns[0];
       expect(loopEvent?.type).toBe("tool.loop");
@@ -296,12 +277,7 @@ describe("before_tool_call loop detection behavior", () => {
       await runPingPongSequence(readTool, listTool, CRITICAL_THRESHOLD - 1);
 
       await expect(
-        listTool.execute(
-          `list-${CRITICAL_THRESHOLD - 1}`,
-          { dir: "/workspace" },
-          undefined,
-          undefined,
-        ),
+        listTool.execute(`list-${CRITICAL_THRESHOLD - 1}`, { dir: "/workspace" }, undefined, undefined),
       ).rejects.toThrow("CRITICAL");
 
       const loopEvent = emitted.at(-1);
@@ -318,21 +294,12 @@ describe("before_tool_call loop detection behavior", () => {
       await runPingPongSequence(readTool, listTool, CRITICAL_THRESHOLD - 1);
 
       await expect(
-        listTool.execute(
-          `list-${CRITICAL_THRESHOLD - 1}`,
-          { dir: "/workspace" },
-          undefined,
-          undefined,
-        ),
+        listTool.execute(`list-${CRITICAL_THRESHOLD - 1}`, { dir: "/workspace" }, undefined, undefined),
       ).resolves.toBeDefined();
 
-      const criticalPingPong = emitted.find(
-        (evt) => evt.level === "critical" && evt.detector === "ping_pong",
-      );
+      const criticalPingPong = emitted.find((evt) => evt.level === "critical" && evt.detector === "ping_pong");
       expect(criticalPingPong).toBeUndefined();
-      const warningPingPong = emitted.find(
-        (evt) => evt.level === "warning" && evt.detector === "ping_pong",
-      );
+      const warningPingPong = emitted.find((evt) => evt.level === "warning" && evt.detector === "ping_pong");
       expect(warningPingPong).toBeTruthy();
     });
   });
@@ -345,9 +312,9 @@ describe("before_tool_call loop detection behavior", () => {
         await tool.execute(`poll-${i}`, params, undefined, undefined);
       }
 
-      await expect(
-        tool.execute(`poll-${CRITICAL_THRESHOLD}`, params, undefined, undefined),
-      ).rejects.toThrow("CRITICAL");
+      await expect(tool.execute(`poll-${CRITICAL_THRESHOLD}`, params, undefined, undefined)).rejects.toThrow(
+        "CRITICAL",
+      );
 
       const loopEvent = emitted.at(-1);
       expectCriticalLoopEvent(loopEvent, {

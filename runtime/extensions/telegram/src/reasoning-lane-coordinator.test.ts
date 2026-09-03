@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { quoteTelegramReasoning, splitTelegramReasoningText } from "./reasoning-lane-coordinator.js";
 import { markdownToTelegramHtml } from "./format.js";
+import { quoteTelegramReasoning, splitTelegramReasoningText } from "./reasoning-lane-coordinator.js";
 
 describe("splitTelegramReasoningText", () => {
   it("splits real tagged reasoning and answer", () => {
@@ -35,15 +35,11 @@ describe("quoteTelegramReasoning", () => {
   });
 
   it("quotes every body line of multi-line reasoning", () => {
-    expect(quoteTelegramReasoning("Reasoning:\n_first_\n_second_")).toBe(
-      "Reasoning:\n> _first_\n> _second_",
-    );
+    expect(quoteTelegramReasoning("Reasoning:\n_first_\n_second_")).toBe("Reasoning:\n> _first_\n> _second_");
   });
 
   it("keeps blank body lines inside the quote as bare '>'", () => {
-    expect(quoteTelegramReasoning("Reasoning:\n_first_\n\n_second_")).toBe(
-      "Reasoning:\n> _first_\n>\n> _second_",
-    );
+    expect(quoteTelegramReasoning("Reasoning:\n_first_\n\n_second_")).toBe("Reasoning:\n> _first_\n>\n> _second_");
   });
 
   it("is idempotent on already-quoted reasoning", () => {

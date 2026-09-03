@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  deletePathStrict,
-  getPath,
-  setPathCreateStrict,
-  setPathExistingStrict,
-} from "./path-utils.js";
+import { deletePathStrict, getPath, setPathCreateStrict, setPathExistingStrict } from "./path-utils.js";
 
 function asConfig(value: unknown): EasyConfig {
   return value as EasyConfig;
@@ -40,11 +35,7 @@ describe("secrets path utils", () => {
   it("setPathExistingStrict throws when path does not already exist", () => {
     const config = createAgentListConfig();
     expect(() =>
-      setPathExistingStrict(
-        config,
-        ["agents", "list", "0", "memorySearch", "remote", "apiKey"],
-        "x",
-      ),
+      setPathExistingStrict(config, ["agents", "list", "0", "memorySearch", "remote", "apiKey"], "x"),
     ).toThrow(/Path segment does not exist/);
   });
 

@@ -7,9 +7,7 @@
  * Split out of `context-search.ts` on 2026-08-30. Bodies verbatim.
  */
 
-import {
-  foldProjectSlugFromProvider,
-} from "./context-search-format.js";
+import { foldProjectSlugFromProvider } from "./context-search-format.js";
 import {
   DEFAULT_SESSION_RESULTS_PER_CHAT,
   FOLD_RESULT_TARGET,
@@ -66,9 +64,7 @@ export function mergeQueryMatches(
       existing.score = match.score;
     }
   }
-  return byAngle.size > 0
-    ? [...byAngle.values()].sort((left, right) => left.angle - right.angle)
-    : undefined;
+  return byAngle.size > 0 ? [...byAngle.values()].sort((left, right) => left.angle - right.angle) : undefined;
 }
 
 /**
@@ -84,20 +80,12 @@ export function mergeSameFileResults(winner: UnifiedResult, loser: UnifiedResult
   const adoptLoserSpan = !winnerRange && !!loserRange;
   const sections = mergeSections(winner.sections, loser.sections);
   const queryMatches = mergeQueryMatches(winner.queryMatches, loser.queryMatches);
-  if (
-    winnerRange &&
-    loserRange &&
-    loserRange !== winnerRange &&
-    !sections.some((s) => s.range === loserRange)
-  ) {
+  if (winnerRange && loserRange && loserRange !== winnerRange && !sections.some((s) => s.range === loserRange)) {
     sections.push({ range: loserRange, score: loser.score });
   }
   return {
     ...winner,
-    provider:
-      winner.provider !== loser.provider
-        ? `${winner.provider}+${loser.provider}`
-        : winner.provider,
+    provider: winner.provider !== loser.provider ? `${winner.provider}+${loser.provider}` : winner.provider,
     // A rangeless winner adopts the loser's ranged path (and its structured
     // line facts) so the span isn't lost.
     ...(adoptLoserSpan
@@ -108,8 +96,7 @@ export function mergeSameFileResults(winner: UnifiedResult, loser: UnifiedResult
           ...(loser.lineEnd != null ? { lineEnd: loser.lineEnd } : {}),
         }
       : { path: winner.path }),
-    snippet:
-      winner.snippet.length >= loser.snippet.length ? winner.snippet : loser.snippet,
+    snippet: winner.snippet.length >= loser.snippet.length ? winner.snippet : loser.snippet,
     ...(sections.length > 0 ? { sections } : {}),
     ...(queryMatches ? { queryMatches } : {}),
   };
@@ -163,10 +150,7 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
             const queryMatches = mergeQueryMatches(r.queryMatches, dup.queryMatches);
             r = {
               ...r,
-              provider:
-                dup.provider !== r.provider
-                  ? `${r.provider}+${dup.provider}`
-                  : r.provider,
+              provider: dup.provider !== r.provider ? `${r.provider}+${dup.provider}` : r.provider,
               ...(queryMatches ? { queryMatches } : {}),
             };
             snippetSeen.set(snippetKey, r);
@@ -198,10 +182,7 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
       // survive on the kept result.
       const existingScore = existing.score ?? -1;
       const newScore = r.score ?? -1;
-      const merged =
-        newScore > existingScore
-          ? mergeSameFileResults(r, existing)
-          : mergeSameFileResults(existing, r);
+      const merged = newScore > existingScore ? mergeSameFileResults(r, existing) : mergeSameFileResults(existing, r);
       seenKeyByResult.delete(existing);
       store(normPath, merged);
     }
@@ -212,9 +193,7 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
 
 /** Round-robin query buckets before canonical deduplication. This preserves
  * angle fairness whilst emitting one row for a result found by both queries. */
-export function aggregateQueryBuckets(
-  buckets: ReadonlyArray<ReadonlyArray<UnifiedResult>>,
-): UnifiedResult[] {
+export function aggregateQueryBuckets(buckets: ReadonlyArray<ReadonlyArray<UnifiedResult>>): UnifiedResult[] {
   const tagged: UnifiedResult[] = [];
   const maxLength = Math.max(0, ...buckets.map((bucket) => bucket.length));
   for (let rank = 0; rank < maxLength; rank++) {
@@ -233,10 +212,9 @@ export function aggregateQueryBuckets(
 }
 
 export function bestResultScore(result: UnifiedResult): number | null {
-  const scores = [
-    result.score,
-    ...(result.queryMatches ?? []).map((match) => match.score),
-  ].filter((score): score is number => score != null && Number.isFinite(score));
+  const scores = [result.score, ...(result.queryMatches ?? []).map((match) => match.score)].filter(
+    (score): score is number => score != null && Number.isFinite(score),
+  );
   return scores.length > 0 ? Math.max(...scores) : null;
 }
 
@@ -257,24 +235,22 @@ export function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResu
     weakFoldResults.push({ result, score, index });
   });
 
-  const weakBudget = Math.min(
-    FOLD_WEAK_RESULT_LIMIT,
-    Math.max(0, FOLD_RESULT_TARGET - protectedFoldResults.length),
-  );
+  const weakBudget = Math.min(FOLD_WEAK_RESULT_LIMIT, Math.max(0, FOLD_RESULT_TARGET - protectedFoldResults.length));
   if (weakFoldResults.length <= weakBudget) return results;
 
   const keptWeak = new Set(
     weakFoldResults
-      .sort((left, right) =>
-        right.score - left.score ||
-        (right.result.queryMatches?.length ?? 0) - (left.result.queryMatches?.length ?? 0) ||
-        left.index - right.index)
+      .sort(
+        (left, right) =>
+          right.score - left.score ||
+          (right.result.queryMatches?.length ?? 0) - (left.result.queryMatches?.length ?? 0) ||
+          left.index - right.index,
+      )
       .slice(0, weakBudget)
       .map(({ result }) => result),
   );
   const weakResults = new Set(weakFoldResults.map(({ result }) => result));
-  return results.filter((result) =>
-    !weakResults.has(result) || keptWeak.has(result));
+  return results.filter((result) => !weakResults.has(result) || keptWeak.has(result));
 }
 
 // ---------------------------------------------------------------------------
@@ -297,10 +273,7 @@ export function capSessionResultsPerChat(results: UnifiedResult[]): UnifiedResul
  * best matches without consuming more result slots. Any unused top-level
  * capacity is then shared round-robin as extra matches, up to the hard
  * per-chat ceiling. */
-export function allocateGroupedSessionResults(
-  results: UnifiedResult[],
-  limit: number,
-): UnifiedResult[] {
+export function allocateGroupedSessionResults(results: UnifiedResult[], limit: number): UnifiedResult[] {
   const topLevelLimit = Math.max(0, Math.floor(limit));
   if (topLevelLimit === 0) return [];
 

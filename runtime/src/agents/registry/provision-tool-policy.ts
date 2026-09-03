@@ -9,18 +9,16 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { easyStatePath, easyWorkspaceDir, resolveEasyConfigPath } from "../../canon/paths.js";
-import {
-} from "./agent-workspace.js";
-import {
-  type AgentRole,
-} from "./agent-workspace-bootstrap.js";
-import {
-} from "../prompt-config/config.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
+// The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
+import { writeAgentProfile } from "../agent-registry.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import {} from "../prompt-config/config.js";
+import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import {
   applyDynamicTools,
   resolveTools,
@@ -29,12 +27,9 @@ import {
   type ToolGroup,
 } from "../tools/policy/agent-groups.js";
 import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
-import { getTaggedLogger } from "../../logging/tagged-log.js";
-import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
+import { type AgentRole } from "./agent-workspace-bootstrap.js";
+import {} from "./agent-workspace.js";
 import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
-import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-// The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
-import { writeAgentProfile } from "../agent-registry.js";
 import type { ProvisionLogger } from "./provision-types.js";
 
 const TOOLS_LOAD_NAME = "tools_load";
@@ -58,12 +53,7 @@ export const WORKER_PLUGIN_TOOLS = (() => {
  * set on every boot, broadening its surface to things like
  * workspace_delete / oc_sessions_spawn.
  */
-const KNOWN_AGENT_ROLES: ReadonlySet<string> = new Set<AgentRole>([
-  "worker",
-  "coordinator",
-  "engram",
-  "passthrough",
-]);
+const KNOWN_AGENT_ROLES: ReadonlySet<string> = new Set<AgentRole>(["worker", "coordinator", "engram", "passthrough"]);
 
 /**
  * Agents whose unrecognised role has already been logged this process. One
@@ -148,9 +138,7 @@ export function resolveAgentTools(
   }
   const stored = getAgentToolConfig(agentId);
   const group: ToolGroup = stored?.group ?? defaultGroupForRole(role, isDefault, false, agentId);
-  const overrides = stored
-    ? { alsoAllow: stored.alsoAllow, deny: stored.deny }
-    : undefined;
+  const overrides = stored ? { alsoAllow: stored.alsoAllow, deny: stored.deny } : undefined;
   const base = resolveTools(group, overrides);
   const dynamicNames = listToolsForAgent(agentId, group);
   return applyDynamicTools(base, dynamicNames);
@@ -174,11 +162,7 @@ export function resolveAgentTools(
  * is the most restrictive thing they can express; losing it silently at boot
  * is the worst direction for that mistake to go.
  */
-export function isRetainedAgentToolPolicy(
-  tools: ResolvedToolConfig,
-  agentId: string,
-  isSandbox: boolean,
-): boolean {
+export function isRetainedAgentToolPolicy(tools: ResolvedToolConfig, agentId: string, isSandbox: boolean): boolean {
   // `support` is the one template that emits a bare `allow`, and a non-sandboxed
   // agent can be carrying one left over from when it WAS sandboxed. That is a
   // resolved policy, not an authored one, so it stays sweepable; otherwise
@@ -200,13 +184,7 @@ export function ensureOrdinaryAgentRuntimeTools(
   agentId: string,
   isSandbox: boolean,
 ): ResolvedToolConfig {
-  if (
-    !agentId ||
-    isSandbox ||
-    agentId === "passthrough" ||
-    agentId === ENGRAM_AGENT_ID ||
-    tools.deny?.includes("*")
-  ) {
+  if (!agentId || isSandbox || agentId === "passthrough" || agentId === ENGRAM_AGENT_ID || tools.deny?.includes("*")) {
     return tools;
   }
 

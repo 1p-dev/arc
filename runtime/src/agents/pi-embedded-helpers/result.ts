@@ -29,11 +29,7 @@ export function didAgentRunAnswerSuccessfully(result: EmbeddedRunOutcomeLike): b
   return !(
     result.payloads?.length &&
     result.payloads.every(
-      (payload) =>
-        typeof payload === "object" &&
-        payload !== null &&
-        "isError" in payload &&
-        payload.isError === true,
+      (payload) => typeof payload === "object" && payload !== null && "isError" in payload && payload.isError === true,
     )
   );
 }

@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  clearStartupDegraded,
-  getStartupDegradedState,
-  markStartupDegraded,
-} from "./startup-degraded.js";
+import { clearStartupDegraded, getStartupDegradedState, markStartupDegraded } from "./startup-degraded.js";
 
 describe("startup-degraded registry", () => {
   beforeEach(() => {

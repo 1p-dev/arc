@@ -176,10 +176,7 @@ export function resetSkillCatalogForTest(): void {
  * workspace source on first sight (an agent created after boot), refreshing
  * only that one root. Never scans on the turn path beyond that first sight.
  */
-export async function catalogWorkspaceSkillFileByDir(
-  workspaceDir: string,
-  skillName: string,
-): Promise<string | null> {
+export async function catalogWorkspaceSkillFileByDir(workspaceDir: string, skillName: string): Promise<string | null> {
   const catalog = await ensureSkillCatalog();
   const agentId = path.basename(path.resolve(workspaceDir));
   const ref = { kind: "workspace" as const, agentId };
@@ -196,10 +193,7 @@ export async function catalogWorkspaceSkillFileByDir(
 }
 
 /** Pure lookup passthroughs for later phases (search, hints, notes). */
-export async function catalogResolve(
-  skillName: string,
-  ctx: ResolveContext,
-): Promise<CatalogEntry | null> {
+export async function catalogResolve(skillName: string, ctx: ResolveContext): Promise<CatalogEntry | null> {
   const catalog = await ensureSkillCatalog();
   return catalog.resolve(skillName, ctx);
 }

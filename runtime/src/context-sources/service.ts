@@ -10,7 +10,23 @@
  * so context_search can query remote/hosted Fold instances directly.
  */
 
+import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { emitContextConnectionsUpdated } from "../infra/domain-events/publishers.js";
+import {
+  ContextProjectRelation,
+  ContextSourceMemoryBinding,
+  ContextSourceWorkspaceBinding,
+} from "../knowledge/context-source-resolver.js";
+import { FoldClient, getFoldBaseUrl, getFoldClient, type FoldProject } from "../knowledge/fold-client.js";
+import { resolveFoldEndpointCredential } from "../knowledge/fold-endpoint-credentials.js";
+import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
+import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
+import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
+import { resolveProjectResourceAccess, type EffectiveProjectResourceConnection } from "../projects/resource-access.js";
+import { DEFAULT_PROJECT_ID, listProjectsForEntity, projectMembershipSet } from "../projects/store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { listSharesForAgent } from "../workspaces/sandbox.js";
 import {
   deleteFoldSource,
   getFoldSource,
@@ -25,53 +41,6 @@ import {
   type ProjectFoldSource,
   upsertFoldSource,
 } from "./store.js";
-
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
-import {
-  emitContextConnectionsUpdated,
-} from "../infra/domain-events/publishers.js";
-import {
-  FoldClient,
-  getFoldBaseUrl,
-  getFoldClient,
-  type FoldProject,
-} from "../knowledge/fold-client.js";
-import {
-  resolveFoldEndpointCredential,
-} from "../knowledge/fold-endpoint-credentials.js";
-import {
-  foldIndexedRoot,
-  listMemorySystems,
-} from "../knowledge/memory-systems.js";
-import {
-  DEFAULT_PROJECT_ID,
-  listProjectsForEntity,
-  projectMembershipSet,
-} from "../projects/store.js";
-import {
-  isAgentSandboxed,
-} from "../agents/sandbox/sandboxed-agents.js";
-import { listSharesForAgent } from "../workspaces/sandbox.js";
-import {
-  resolveMemorySystemAccess,
-  type MemorySystemScopePolicy,
-} from "../knowledge/memory-system-access.js";
-import {
-  memorySystemScopePolicy,
-  resolveMemorySystemScopePolicies,
-} from "../knowledge/memory-system-access-store.js";
-import {
-  resolveProjectResourceAccess,
-  type EffectiveProjectResourceConnection,
-} from "../projects/resource-access.js";
-import {
-  ContextProjectRelation,
-  ContextSourceMemoryBinding,
-  ContextSourceWorkspaceBinding,
-} from "../knowledge/context-source-resolver.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -95,16 +64,13 @@ export type ContextSource = {
 /** Resolve the durable Fold project identity from its first-class column.
  * Legacy config remains a read-only fallback for rows created before easy.db
  * gained the dedicated identity fields. */
-export function sourceFoldProjectId(
-  source: { config: unknown; foldProjectId?: unknown },
-): string | null {
-  const firstClass = typeof source.foldProjectId === "string"
-    ? source.foldProjectId.trim()
-    : "";
+export function sourceFoldProjectId(source: { config: unknown; foldProjectId?: unknown }): string | null {
+  const firstClass = typeof source.foldProjectId === "string" ? source.foldProjectId.trim() : "";
   if (firstClass) return firstClass;
-  const legacy = source.config && typeof source.config === "object"
-    ? (source.config as Partial<FoldSourceConfig>).projectId
-    : undefined;
+  const legacy =
+    source.config && typeof source.config === "object"
+      ? (source.config as Partial<FoldSourceConfig>).projectId
+      : undefined;
   return typeof legacy === "string" && legacy.trim() ? legacy.trim() : null;
 }
 
@@ -268,33 +234,24 @@ const legacyImportState = resolveGlobalSingleton<{ db: ReturnType<typeof getDb> 
 );
 
 function legacyTableExists(db: ReturnType<typeof getDb>, table: string): boolean {
-  return !!db
-    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
-    .get(table);
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
 }
 
 function readLegacySources(db: ReturnType<typeof getDb>): ContextSource[] {
   if (!legacyTableExists(db, "context_sources")) return [];
-  const rows = db
-    .prepare("SELECT * FROM context_sources ORDER BY type, name")
-    .all() as Record<string, unknown>[];
+  const rows = db.prepare("SELECT * FROM context_sources ORDER BY type, name").all() as Record<string, unknown>[];
   return rows.map(rowToSource);
 }
 
 function readLegacyDefaults(db: ReturnType<typeof getDb>): AgentContextDefault[] {
   if (!legacyTableExists(db, "agent_context_defaults")) return [];
   const rows = db
-    .prepare(
-      "SELECT * FROM agent_context_defaults WHERE included = 1 ORDER BY agentId, priority DESC, sourceId",
-    )
+    .prepare("SELECT * FROM agent_context_defaults WHERE included = 1 ORDER BY agentId, priority DESC, sourceId")
     .all() as Record<string, unknown>[];
   return rows.map(rowToDefault);
 }
 
-function legacyResourceSourceIds(
-  db: ReturnType<typeof getDb>,
-  sources: readonly ContextSource[],
-): Set<string> {
+function legacyResourceSourceIds(db: ReturnType<typeof getDb>, sources: readonly ContextSource[]): Set<string> {
   const ids = new Set<string>();
   const byFoldProjectId = new Map<string, string>();
   const sourceIds = new Set(sources.map((source) => source.id));
@@ -318,9 +275,7 @@ function legacyResourceSourceIds(
 
   try {
     const workspaces = db
-      .prepare(
-        "SELECT foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''",
-      )
+      .prepare("SELECT foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
       .all() as Array<{ foldProjectId: string }>;
     for (const workspace of workspaces) {
       const sourceId = byFoldProjectId.get(workspace.foldProjectId);
@@ -386,13 +341,11 @@ export function ensureContextSourceStoreReady(): void {
   legacyImportState.db = legacyDb;
 }
 
-export type LegacyOrphanContextSourceRepair = ReturnType<
-  typeof repairLegacyOrphanFoldSourceImports
-> & { candidateSourceCount: number };
+export type LegacyOrphanContextSourceRepair = ReturnType<typeof repairLegacyOrphanFoldSourceImports> & {
+  candidateSourceCount: number;
+};
 
-function legacyOrphanDefaultSourceIds(
-  legacyDb: ReturnType<typeof getDb>,
-): Set<string> {
+function legacyOrphanDefaultSourceIds(legacyDb: ReturnType<typeof getDb>): Set<string> {
   const legacySources = readLegacySources(legacyDb).filter((source) => source.type === "fold");
   const defaults = readLegacyDefaults(legacyDb);
   const resourceSourceIds = legacyResourceSourceIds(legacyDb, legacySources);
@@ -417,9 +370,7 @@ function legacyOrphanDefaultSourceIds(
   return new Set(
     [...orphanDefaultSourceIds].filter(
       (sourceId) =>
-        currentSourceIds.has(sourceId) &&
-        !activeDefaultSourceIds.has(sourceId) &&
-        !resourceSourceIds.has(sourceId),
+        currentSourceIds.has(sourceId) && !activeDefaultSourceIds.has(sourceId) && !resourceSourceIds.has(sourceId),
     ),
   );
 }
@@ -439,18 +390,16 @@ export function repairOrphanedLegacyContextSourceImports(): LegacyOrphanContextS
   };
 }
 
-export type DeletedAgentLegacyContextCleanup = ReturnType<
-  typeof repairLegacyOrphanFoldSourceImports
-> & { legacyDefaultCount: number };
+export type DeletedAgentLegacyContextCleanup = ReturnType<typeof repairLegacyOrphanFoldSourceImports> & {
+  legacyDefaultCount: number;
+};
 
 /**
  * Retire a deleted agent's legacy defaults after its central project
  * membership has been removed. Repairing Easy's imported Default edge comes
  * first; if that fails, the legacy rows remain as evidence for the boot retry.
  */
-export function cleanupDeletedAgentLegacyContextDefaults(
-  agentId: string,
-): DeletedAgentLegacyContextCleanup {
+export function cleanupDeletedAgentLegacyContextDefaults(agentId: string): DeletedAgentLegacyContextCleanup {
   const legacyDb = getDb();
   if (!legacyTableExists(legacyDb, "agent_context_defaults")) {
     return { legacyDefaultCount: 0, ...repairLegacyOrphanFoldSourceImports([]) };
@@ -460,9 +409,7 @@ export function cleanupDeletedAgentLegacyContextDefaults(
       .filter((entry) => entry.agentId === agentId)
       .map((entry) => entry.sourceId),
   );
-  const candidates = [...legacyOrphanDefaultSourceIds(legacyDb)].filter((sourceId) =>
-    agentSourceIds.has(sourceId),
-  );
+  const candidates = [...legacyOrphanDefaultSourceIds(legacyDb)].filter((sourceId) => agentSourceIds.has(sourceId));
   const repair = repairLegacyOrphanFoldSourceImports(candidates);
   const legacyDefaultCount = Number(
     legacyDb.prepare("DELETE FROM agent_context_defaults WHERE agentId = ?").run(agentId).changes,
@@ -569,8 +516,11 @@ export function getAgentMemorySystemSourceIds(agentId: string, projectId?: strin
   }
   if (systems.length === 0) return [];
   let policies: ReadonlyMap<string, MemorySystemScopePolicy> | undefined;
-  try { policies = resolveMemorySystemScopePolicies(projectId); }
-  catch { policies = undefined; }
+  try {
+    policies = resolveMemorySystemScopePolicies(projectId);
+  } catch {
+    policies = undefined;
+  }
   const sources = listSources();
   const out: string[] = [];
   for (const sys of systems) {
@@ -605,9 +555,7 @@ export function getContextSourceResourceBindings(
 }
 
 /** Classify source IDs owned by a Memory Space or Workspace once for custom-source management. */
-export function getContextSourceResourceSourceIds(
-  sources: ContextSource[] = listSources(),
-): ReadonlySet<string> {
+export function getContextSourceResourceSourceIds(sources: ContextSource[] = listSources()): ReadonlySet<string> {
   const bindings = getContextSourceResourceBindings("main", undefined, sources);
   return new Set([
     ...bindings.memories.map((binding) => binding.sourceId),
@@ -647,15 +595,16 @@ export function getContextSourceResourceSnapshot(
       access: system.access_json,
       policy,
     });
-    const priority = access.scope === "primary"
-      ? 0
-      : access.scope === "global"
-        ? 1
-        : access.scope === "project"
-          ? 2
-          : access.scope === "legacy"
-            ? 3
-            : 4;
+    const priority =
+      access.scope === "primary"
+        ? 0
+        : access.scope === "global"
+          ? 1
+          : access.scope === "project"
+            ? 2
+            : access.scope === "legacy"
+              ? 3
+              : 4;
     memories.push({
       sourceId,
       memoryId: system.slug,
@@ -683,9 +632,7 @@ export function getContextSourceResourceSnapshot(
     // workspace is an explicit sandbox_workspace_shares row -- project and
     // global connections never apply, and shares are read-only.
     const jailed = isAgentSandboxed(agentId);
-    const jailShareIds = jailed
-      ? new Set(listSharesForAgent(agentId).map((share) => share.workspaceId))
-      : undefined;
+    const jailShareIds = jailed ? new Set(listSharesForAgent(agentId).map((share) => share.workspaceId)) : undefined;
     const rows = getDb()
       .prepare(
         "SELECT id, foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != '' ORDER BY id",
@@ -835,12 +782,8 @@ export function getAgentFoldStatus(agentId: string): AgentFoldStatus {
   try {
     const db = getDb();
     const row = db
-      .prepare(
-        "SELECT id, name, slug, foldProjectId FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1",
-      )
-      .get(...sqlParams(agentId)) as
-      | { id?: string; name?: string; slug?: string; foldProjectId?: string }
-      | undefined;
+      .prepare("SELECT id, name, slug, foldProjectId FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1")
+      .get(...sqlParams(agentId)) as { id?: string; name?: string; slug?: string; foldProjectId?: string } | undefined;
     if (!row?.id) return { kind: "no_agent_workspace" };
 
     const workspaceId = row.id;
@@ -917,9 +860,7 @@ export function buildSourceAgentIndex(): Map<string, { agentId: string; workspac
 // Sync -- discover sources from all Fold endpoints
 // ---------------------------------------------------------------------------
 
-async function syncFromEndpoint(
-  endpoint: FoldEndpoint,
-): Promise<number> {
+async function syncFromEndpoint(endpoint: FoldEndpoint): Promise<number> {
   const credential = await resolveFoldEndpointCredential(endpoint);
   if (!credential) return 0;
 
@@ -952,10 +893,7 @@ async function syncFromEndpoint(
   return synced;
 }
 
-function sourceCataloguesMatch(
-  before: readonly ContextSource[],
-  after: readonly ContextSource[],
-): boolean {
+function sourceCataloguesMatch(before: readonly ContextSource[], after: readonly ContextSource[]): boolean {
   if (before.length !== after.length) return false;
   const beforeById = new Map(before.map((source) => [source.id, source]));
   for (const source of after) {
@@ -981,9 +919,7 @@ export async function syncSources(): Promise<{
   let synced = 0;
 
   // Sync from all endpoints in parallel
-  const results = await Promise.allSettled(
-    endpoints.map((ep) => syncFromEndpoint(ep)),
-  );
+  const results = await Promise.allSettled(endpoints.map((ep) => syncFromEndpoint(ep)));
 
   for (const r of results) {
     if (r.status === "fulfilled") synced += r.value;
@@ -1012,16 +948,18 @@ export async function ensureSourcesSynced(): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 function rowToSource(row: Record<string, unknown>): ContextSource {
-  const endpointUrl = typeof row.endpointUrl === "string"
-    ? row.endpointUrl
-    : typeof row.endpoint_url === "string"
-      ? row.endpoint_url
-      : undefined;
-  const foldProjectId = typeof row.foldProjectId === "string"
-    ? row.foldProjectId
-    : typeof row.fold_project_id === "string"
-      ? row.fold_project_id
-      : undefined;
+  const endpointUrl =
+    typeof row.endpointUrl === "string"
+      ? row.endpointUrl
+      : typeof row.endpoint_url === "string"
+        ? row.endpoint_url
+        : undefined;
+  const foldProjectId =
+    typeof row.foldProjectId === "string"
+      ? row.foldProjectId
+      : typeof row.fold_project_id === "string"
+        ? row.fold_project_id
+        : undefined;
   return {
     id: row.id as string,
     type: row.type as "fold",
@@ -1030,7 +968,7 @@ function rowToSource(row: Record<string, unknown>): ContextSource {
     config: JSON.parse((row.config as string) || "{}"),
     ...(endpointUrl ? { endpointUrl } : {}),
     ...(foldProjectId ? { foldProjectId } : {}),
-    ...((row.isManual === 1 || row.is_manual === 1) ? { isManual: true } : {}),
+    ...(row.isManual === 1 || row.is_manual === 1 ? { isManual: true } : {}),
     createdAt: row.createdAt as string,
     updatedAt: row.updatedAt as string,
   };
@@ -1041,8 +979,7 @@ function rowToDefault(row: Record<string, unknown>): AgentContextDefault {
     agentId: row.agentId as string,
     sourceId: row.sourceId as string,
     included: (row.included as number) === 1,
-    maxResults:
-      row.maxResults != null ? (row.maxResults as number) : null,
+    maxResults: row.maxResults != null ? (row.maxResults as number) : null,
     priority: (row.priority as number) ?? 0,
   };
 }

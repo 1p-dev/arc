@@ -3,10 +3,7 @@ import { slackOutbound } from "../../../../test/channel-outbounds.js";
 import type { ReplyPayload } from "../../../auto-reply/types.js";
 import { primeChannelOutboundSendMock } from "../contracts/suites.js";
 
-function createHarness(params: {
-  payload: ReplyPayload;
-  sendResults?: Array<{ messageId: string }>;
-}) {
+function createHarness(params: { payload: ReplyPayload; sendResults?: Array<{ messageId: string }> }) {
   const sendSlack = vi.fn();
   primeChannelOutboundSendMock(
     sendSlack,

@@ -188,11 +188,7 @@ async function connectApprovedNode(params: {
 }
 
 async function getConnectedNodeId(ws: WebSocket): Promise<string> {
-  const nodes = await rpcReq<{ nodes?: Array<{ nodeId: string; connected?: boolean }> }>(
-    ws,
-    "node.list",
-    {},
-  );
+  const nodes = await rpcReq<{ nodes?: Array<{ nodeId: string; connected?: boolean }> }>(ws, "node.list", {});
   expect(nodes.ok).toBe(true);
   const nodeId = nodes.payload?.nodes?.find((node) => node.connected)?.nodeId ?? "";
   expect(nodeId).toBeTruthy();

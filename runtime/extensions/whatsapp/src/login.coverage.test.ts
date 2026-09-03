@@ -2,12 +2,7 @@ import { rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loginWeb } from "./login.js";
-import {
-  createWaSocket,
-  formatError,
-  waitForCredsSaveQueueWithTimeout,
-  waitForWaConnection,
-} from "./session.js";
+import { createWaSocket, formatError, waitForCredsSaveQueueWithTimeout, waitForWaConnection } from "./session.js";
 
 const rmMock = vi.spyOn(fs, "rm");
 const testState = vi.hoisted(() => ({
@@ -132,9 +127,7 @@ describe("loginWeb coverage", () => {
       output: { statusCode: 401 },
     });
 
-    await expect(loginWeb(false, waitForWaConnectionMock as never)).rejects.toThrow(
-      /cache cleared/i,
-    );
+    await expect(loginWeb(false, waitForWaConnectionMock as never)).rejects.toThrow(/cache cleared/i);
     expect(rmMock).toHaveBeenCalledWith(testState.authDir, {
       recursive: true,
       force: true,
@@ -143,9 +136,7 @@ describe("loginWeb coverage", () => {
 
   it("formats and rethrows generic errors", async () => {
     waitForWaConnectionMock.mockRejectedValueOnce(new Error("boom"));
-    await expect(loginWeb(false, waitForWaConnectionMock as never)).rejects.toThrow(
-      "formatted:Error: boom",
-    );
+    await expect(loginWeb(false, waitForWaConnectionMock as never)).rejects.toThrow("formatted:Error: boom");
     expect(formatErrorMock).toHaveBeenCalled();
   });
 });

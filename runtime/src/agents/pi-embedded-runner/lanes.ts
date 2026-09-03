@@ -37,10 +37,7 @@ export function resolveEmbeddedSessionLane(key: string) {
  * turn slot, and the cron turn's own inner operations arrive as "nested"
  * requests, which stay exempt below.
  */
-export function turnClassForRun(
-  requestedLane: string | undefined,
-  globalLane: string,
-): TurnClass | null {
+export function turnClassForRun(requestedLane: string | undefined, globalLane: string): TurnClass | null {
   if (requestedLane?.trim() === CommandLane.Cron) {
     return "background";
   }

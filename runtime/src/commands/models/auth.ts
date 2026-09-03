@@ -1,15 +1,5 @@
-import {
-  cancel,
-  confirm as clackConfirm,
-  isCancel,
-  select as clackSelect,
-  text as clackText,
-} from "@clack/prompts";
-import {
-  resolveAgentDir,
-  resolveAgentWorkspaceDir,
-  resolveDefaultAgentId,
-} from "../../agents/agent-scope.js";
+import { cancel, confirm as clackConfirm, isCancel, select as clackSelect, text as clackText } from "@clack/prompts";
+import { resolveAgentDir, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import {
   clearAuthProfileCooldown,
   listProfilesForProvider,
@@ -23,28 +13,16 @@ import { formatCliCommand } from "../../cli/command-format.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { EasyConfig } from "../../config/config.js";
 import { logConfigUpdated } from "../../config/logging.js";
-import {
-  applyAuthProfileConfig,
-  storeProviderAuthProfile,
-} from "../../plugins/provider-auth-helpers.js";
+import { applyAuthProfileConfig, storeProviderAuthProfile } from "../../plugins/provider-auth-helpers.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
-import type {
-  ProviderAuthMethod,
-  ProviderAuthResult,
-  ProviderPlugin,
-} from "../../plugins/types.js";
+import type { ProviderAuthMethod, ProviderAuthResult, ProviderPlugin } from "../../plugins/types.js";
 import type { RuntimeEnv } from "../../runtime.js";
 import { stylePromptHint, stylePromptMessage } from "../../terminal/prompt-style.js";
 import { createClackPrompter } from "../../wizard/clack-prompter.js";
 import { isRemoteEnvironment } from "../oauth-env.js";
 import { createVpsAwareOAuthHandlers } from "../oauth-flow.js";
 import { openUrl } from "../onboard-helpers.js";
-import {
-  applyDefaultModel,
-  mergeConfigPatch,
-  pickAuthMethod,
-  resolveProviderMatch,
-} from "../provider-auth-helpers.js";
+import { applyDefaultModel, mergeConfigPatch, pickAuthMethod, resolveProviderMatch } from "../provider-auth-helpers.js";
 import { loadValidConfigOrThrow, updateConfig } from "./shared.js";
 
 function guardCancel<T>(value: T | symbol): T {
@@ -107,8 +85,7 @@ async function resolveModelsAuthContext(): Promise<ResolvedModelsAuthContext> {
   const config = await loadValidConfigOrThrow();
   const defaultAgentId = resolveDefaultAgentId(config);
   const agentDir = resolveAgentDir(config, defaultAgentId);
-  const workspaceDir =
-    resolveAgentWorkspaceDir(config, defaultAgentId) ?? resolveDefaultAgentWorkspaceDir();
+  const workspaceDir = resolveAgentWorkspaceDir(config, defaultAgentId) ?? resolveDefaultAgentWorkspaceDir();
   const providers = resolvePluginProviders({
     config,
     workspaceDir,
@@ -118,10 +95,7 @@ async function resolveModelsAuthContext(): Promise<ResolvedModelsAuthContext> {
   return { config, agentDir, workspaceDir, providers };
 }
 
-function resolveRequestedProviderOrThrow(
-  providers: ProviderPlugin[],
-  rawProvider?: string,
-): ProviderPlugin | null {
+function resolveRequestedProviderOrThrow(providers: ProviderPlugin[], rawProvider?: string): ProviderPlugin | null {
   const requested = rawProvider?.trim();
   if (!requested) {
     return null;
@@ -140,10 +114,7 @@ function resolveRequestedProviderOrThrow(
   );
 }
 
-function resolveTokenMethodOrThrow(
-  provider: ProviderPlugin,
-  rawMethod?: string,
-): ProviderAuthMethod | null {
+function resolveTokenMethodOrThrow(provider: ProviderPlugin, rawMethod?: string): ProviderAuthMethod | null {
   const tokenMethods = listTokenAuthMethods(provider);
   if (rawMethod?.trim()) {
     const matched = pickAuthMethod(provider, rawMethod);
@@ -308,10 +279,7 @@ async function runProviderAuthMethod(params: {
   });
 }
 
-export async function modelsAuthSetupTokenCommand(
-  opts: { provider?: string; yes?: boolean },
-  runtime: RuntimeEnv,
-) {
+export async function modelsAuthSetupTokenCommand(opts: { provider?: string; yes?: boolean }, runtime: RuntimeEnv) {
   if (!process.stdin.isTTY) {
     throw new Error("setup-token requires an interactive TTY.");
   }
@@ -432,8 +400,7 @@ export async function modelsAuthAddCommand(_opts: Record<string, never>, runtime
         )
       : provider;
 
-  const providerPlugin =
-    provider === "custom" ? null : resolveRequestedProviderOrThrow(tokenProviders, providerId);
+  const providerPlugin = provider === "custom" ? null : resolveRequestedProviderOrThrow(tokenProviders, providerId);
   if (providerPlugin) {
     const tokenMethods = listTokenAuthMethods(providerPlugin);
     const methodId =
@@ -553,9 +520,7 @@ export async function modelsAuthLoginCommand(opts: LoginOptions, runtime: Runtim
   const prompter = createClackPrompter();
   const authProviders = listProvidersWithAuthMethods(providers);
   if (authProviders.length === 0) {
-    throw new Error(
-      `No provider plugins found. Install one via \`${formatCliCommand("openclaw plugins install")}\`.`,
-    );
+    throw new Error(`No provider plugins found. Install one via \`${formatCliCommand("openclaw plugins install")}\`.`);
   }
 
   const requestedProvider = resolveRequestedLoginProviderOrThrow(authProviders, opts.provider);

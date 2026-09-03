@@ -106,11 +106,7 @@ export function listThinkingLevelLabels(provider?: string | null, model?: string
   return listThinkingLevelLabelsFallback(provider, model);
 }
 
-export function formatThinkingLevels(
-  provider?: string | null,
-  model?: string | null,
-  separator = ", ",
-): string {
+export function formatThinkingLevels(provider?: string | null, model?: string | null, separator = ", "): string {
   return supportsXHighThinking(provider, model)
     ? listThinkingLevelLabels(provider, model).join(separator)
     : formatThinkingLevelsFallback(provider, model, separator);
@@ -124,11 +120,11 @@ export function formatThinkingLevels(
  * inherited levels. Generalizes the old xhigh-only downgrade to every level
  * (incl. "max", and e.g. "off" on always-on models).
  */
-export function reconcileThinkLevel(params: {
+export function reconcileThinkLevel(params: { level: ThinkLevel; provider?: string | null; model?: string | null }): {
   level: ThinkLevel;
-  provider?: string | null;
-  model?: string | null;
-}): { level: ThinkLevel; changed: boolean; allowed: ThinkLevel[] } {
+  changed: boolean;
+  allowed: ThinkLevel[];
+} {
   const allowed = listThinkingLevels(params.provider, params.model);
   if (allowed.includes(params.level)) {
     return { level: params.level, changed: false, allowed };
@@ -151,9 +147,7 @@ export function resolveThinkingDefaultForModel(params: {
   catalog?: ThinkingCatalogEntry[];
 }): ThinkLevel {
   const normalizedProvider = normalizeProviderId(params.provider);
-  const candidate = params.catalog?.find(
-    (entry) => entry.provider === params.provider && entry.id === params.model,
-  );
+  const candidate = params.catalog?.find((entry) => entry.provider === params.provider && entry.id === params.model);
   const pluginDecision = resolveActiveProviderDefaultThinkingLevel({
     provider: normalizedProvider,
     context: {

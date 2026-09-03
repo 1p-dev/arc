@@ -1,11 +1,5 @@
 import * as zcaJsRuntime from "zca-js";
-import {
-  LoginQRCallbackEventType,
-  Reactions,
-  TextStyle,
-  ThreadType,
-  type Style,
-} from "./zca-constants.js";
+import { LoginQRCallbackEventType, Reactions, TextStyle, ThreadType, type Style } from "./zca-constants.js";
 
 const zcaJs = zcaJsRuntime as unknown as {
   Zalo: unknown;
@@ -226,11 +220,7 @@ export type API = {
       type: number;
     },
   ): Promise<unknown>;
-  sendDeliveredEvent(
-    isSeen: boolean,
-    messages: DeliveryEventMessages,
-    type?: number,
-  ): Promise<unknown>;
+  sendDeliveredEvent(isSeen: boolean, messages: DeliveryEventMessages, type?: number): Promise<unknown>;
   sendSeenEvent(messages: DeliveryEventMessages, type?: number): Promise<unknown>;
 };
 

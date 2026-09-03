@@ -81,17 +81,11 @@ describe("isProviderStatedUsageCooldownActive", () => {
   it("needs BOTH an active window and a provider-stated reason", () => {
     const future = NOW + 60_000;
     expect(
-      isProviderStatedUsageCooldownActive(
-        { usageCooldownUntil: future, usageCooldownReason: "weekly-limit" },
-        NOW,
-      ),
+      isProviderStatedUsageCooldownActive({ usageCooldownUntil: future, usageCooldownReason: "weekly-limit" }, NOW),
     ).toBe(true);
     // Right reason, window already reset.
     expect(
-      isProviderStatedUsageCooldownActive(
-        { usageCooldownUntil: NOW - 1, usageCooldownReason: "weekly-limit" },
-        NOW,
-      ),
+      isProviderStatedUsageCooldownActive({ usageCooldownUntil: NOW - 1, usageCooldownReason: "weekly-limit" }, NOW),
     ).toBe(false);
     // Active window, inferred reason.
     expect(

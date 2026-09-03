@@ -20,8 +20,8 @@ import {
   type FlowProviderEvent,
   type FlowProviderRun,
 } from "../store/provider-registry.js";
-import { listProviderSupervisorRuns } from "./provider-supervisor.js";
 import type { FlowTriggerSubscription } from "../store/trigger-registry.js";
+import { listProviderSupervisorRuns } from "./provider-supervisor.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -80,7 +80,8 @@ export async function buildProviderApprovalSummary(providerId: string): Promise<
           id: "channel-adapter",
           label: "Channel adapter",
           severity: "pass",
-          message: "Channel-adapter providers are approved by their presence in openclaw.json. Edit the channel config to enable or disable.",
+          message:
+            "Channel-adapter providers are approved by their presence in openclaw.json. Edit the channel config to enable or disable.",
         },
       ],
       matchingFlows,
@@ -103,10 +104,8 @@ export async function buildProviderApprovalSummary(providerId: string): Promise<
   const hasBuildReport = nodeFs.existsSync(nodePath.join(providerDir, "build-report.md"));
   const recentRuns = listProviderSupervisorRuns({ providerId, limit: 10 });
   const recentEvents = listFlowProviderEvents({ providerId, limit: 10 });
-  const hasSuccessfulSample = recentRuns.some((run) =>
-    run.status === "completed" &&
-    isPlainObject(run.command) &&
-    run.command.dryRun === true
+  const hasSuccessfulSample = recentRuns.some(
+    (run) => run.status === "completed" && isPlainObject(run.command) && run.command.dryRun === true,
   );
   const matchingFlows = await providerMatchingFlows(provider, eventTypes);
   const hasExecutable = hasProviderScript || hasRunnableArtifact(provider);
@@ -117,18 +116,20 @@ export async function buildProviderApprovalSummary(providerId: string): Promise<
     id: "description",
     label: "Description",
     severity: description.length >= 40 ? "pass" : "block",
-    message: description.length >= 40
-      ? "The provider has a useful operator-facing description."
-      : "Add a plain-English provider description before approval.",
+    message:
+      description.length >= 40
+        ? "The provider has a useful operator-facing description."
+        : "Add a plain-English provider description before approval.",
   });
 
   checks.push({
     id: "event-types",
     label: "Events",
     severity: eventTypes.length > 0 ? "pass" : "block",
-    message: eventTypes.length > 0
-      ? `Declares ${eventTypes.length} event type${eventTypes.length === 1 ? "" : "s"}.`
-      : "Declare the event types this provider can emit.",
+    message:
+      eventTypes.length > 0
+        ? `Declares ${eventTypes.length} event type${eventTypes.length === 1 ? "" : "s"}.`
+        : "Declare the event types this provider can emit.",
   });
 
   if (provider.kind === "webhook") {
@@ -174,29 +175,32 @@ export async function buildProviderApprovalSummary(providerId: string): Promise<
     id: "credentials",
     label: "Credentials",
     severity: requiredCredentials.length > 0 ? "pass" : "warn",
-    message: requiredCredentials.length > 0
-      ? `Declares ${requiredCredentials.length} credential requirement${requiredCredentials.length === 1 ? "" : "s"}.`
-      : "No credential requirements are declared. Confirm this provider does not need secrets.",
+    message:
+      requiredCredentials.length > 0
+        ? `Declares ${requiredCredentials.length} credential requirement${requiredCredentials.length === 1 ? "" : "s"}.`
+        : "No credential requirements are declared. Confirm this provider does not need secrets.",
   });
 
   checks.push({
     id: "allowed-hosts",
     label: "Network access",
     severity: allowedHosts.length > 0 || !hasExecutable ? "pass" : "warn",
-    message: allowedHosts.length > 0
-      ? `Limits network access to ${allowedHosts.length} host${allowedHosts.length === 1 ? "" : "s"}.`
-      : hasExecutable
-        ? "No allowed hosts are declared. Confirm network access is intentionally unrestricted or local-only."
-        : "No local provider program needs network host declarations.",
+    message:
+      allowedHosts.length > 0
+        ? `Limits network access to ${allowedHosts.length} host${allowedHosts.length === 1 ? "" : "s"}.`
+        : hasExecutable
+          ? "No allowed hosts are declared. Confirm network access is intentionally unrestricted or local-only."
+          : "No local provider program needs network host declarations.",
   });
 
   checks.push({
     id: "matching-flow",
     label: "Flow binding",
     severity: matchingFlows.length > 0 ? "pass" : "warn",
-    message: matchingFlows.length > 0
-      ? `Matches ${matchingFlows.length} active flow trigger${matchingFlows.length === 1 ? "" : "s"}.`
-      : "No active flow trigger currently matches this provider.",
+    message:
+      matchingFlows.length > 0
+        ? `Matches ${matchingFlows.length} active flow trigger${matchingFlows.length === 1 ? "" : "s"}.`
+        : "No active flow trigger currently matches this provider.",
   });
 
   return {
@@ -278,16 +282,23 @@ export function subscriptionMatchesProviderEvent(
   if (typeof declaration.eventType === "string") {
     return declaration.eventType === eventType || declaration.eventType === "*";
   }
-  if (Array.isArray(declaration.eventTypes) && declaration.eventTypes.every((item: unknown) => typeof item === "string")) {
+  if (
+    Array.isArray(declaration.eventTypes) &&
+    declaration.eventTypes.every((item: unknown) => typeof item === "string")
+  ) {
     return declaration.eventTypes.includes(eventType) || declaration.eventTypes.includes("*");
   }
 
   if (declaration.source === "compiled-build") return false;
 
-  const description = typeof declaration.description === "string"
-    ? declaration.description.toLowerCase()
-    : JSON.stringify(declaration).toLowerCase();
-  const typeTokens = eventType.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const description =
+    typeof declaration.description === "string"
+      ? declaration.description.toLowerCase()
+      : JSON.stringify(declaration).toLowerCase();
+  const typeTokens = eventType
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
   if (typeTokens.some((token) => token.length > 2 && description.includes(token))) return true;
 
   if (eventType.startsWith("email.") && /\b(email|mail|inbox|message)\b/.test(description)) return true;

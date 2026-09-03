@@ -8,19 +8,14 @@ export const formatDirectiveAck = (text: string): string => {
 };
 
 export const formatOptionsLine = (options: string) => `Options: ${options}.`;
-export const withOptions = (line: string, options: string) =>
-  `${line}\n${formatOptionsLine(options)}`;
+export const withOptions = (line: string, options: string) => `${line}\n${formatOptionsLine(options)}`;
 
-export const formatElevatedRuntimeHint = () =>
-  `${SYSTEM_MARK} Runtime is direct; sandboxing does not apply.`;
+export const formatElevatedRuntimeHint = () => `${SYSTEM_MARK} Runtime is direct; sandboxing does not apply.`;
 
 export const formatInternalExecPersistenceDeniedText = () =>
   "Exec defaults require operator.admin for internal gateway callers; skipped persistence.";
 
-export function canPersistInternalExecDirective(params: {
-  surface?: string;
-  gatewayClientScopes?: string[];
-}): boolean {
+export function canPersistInternalExecDirective(params: { surface?: string; gatewayClientScopes?: string[] }): boolean {
   if (!isInternalMessageChannel(params.surface)) {
     return true;
   }
@@ -64,9 +59,7 @@ export function formatElevatedUnavailableText(params: {
   sessionKey?: string;
 }): string {
   const lines: string[] = [];
-  lines.push(
-    `elevated is not available right now (runtime=${params.runtimeSandboxed ? "sandboxed" : "direct"}).`,
-  );
+  lines.push(`elevated is not available right now (runtime=${params.runtimeSandboxed ? "sandboxed" : "direct"}).`);
   const failures = params.failures ?? [];
   if (failures.length > 0) {
     lines.push(`Failing gates: ${failures.map((f) => `${f.gate} (${f.key})`).join(", ")}`);
@@ -76,9 +69,7 @@ export function formatElevatedUnavailableText(params: {
     );
   }
   if (params.sessionKey) {
-    lines.push(
-      `See: ${formatCliCommand(`openclaw sandbox explain --session ${params.sessionKey}`)}`,
-    );
+    lines.push(`See: ${formatCliCommand(`openclaw sandbox explain --session ${params.sessionKey}`)}`);
   }
   return lines.join("\n");
 }

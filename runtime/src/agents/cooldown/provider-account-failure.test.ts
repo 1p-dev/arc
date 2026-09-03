@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { FailoverError } from "../failover-error.js";
-import {
-  createProviderAccountFailureReporter,
-  providerAccountFailureTesting,
-} from "./provider-account-failure.js";
+import { createProviderAccountFailureReporter, providerAccountFailureTesting } from "./provider-account-failure.js";
 
 const NOW = 1_700_000_000_000;
 const markAuthProfileFailure = vi.fn(async (_params: { profileId: string; reason: string }) => {});
@@ -83,17 +80,9 @@ describe("createProviderAccountFailureReporter", () => {
 
   it.each([
     ["bare Anthropic throttle", new Error("Rate limited"), "rate_limit"],
-    [
-      "provider overload",
-      new FailoverError("Overloaded", { reason: "overloaded", status: 529 }),
-      "overloaded",
-    ],
+    ["provider overload", new FailoverError("Overloaded", { reason: "overloaded", status: 529 }), "overloaded"],
     ["timeout", new FailoverError("request timed out", { reason: "timeout" }), "timeout"],
-    [
-      "missing model",
-      new FailoverError("model not found", { reason: "model_not_found" }),
-      "model_not_found",
-    ],
+    ["missing model", new FailoverError("model not found", { reason: "model_not_found" }), "model_not_found"],
   ])("records neither cooldown for %s", async (_label, error, reason) => {
     const verdict = await makeReporter().report(error);
 
@@ -107,16 +96,13 @@ describe("createProviderAccountFailureReporter", () => {
 
   it("rotates on a deferred oauth refresh even though it presents as overloaded (#483)", async () => {
     const verdict = await makeReporter().report(
-      new FailoverError(
-        "OAuth token refresh for openai-codex is temporarily delayed. Retry after 2970 seconds.",
-        {
-          reason: "overloaded",
-          provider: "openai-codex",
-          profileId: "openai-codex:dead",
-          code: "oauth_refresh_retry_deferred",
-          retryAfterMs: 2_970_000,
-        },
-      ),
+      new FailoverError("OAuth token refresh for openai-codex is temporarily delayed. Retry after 2970 seconds.", {
+        reason: "overloaded",
+        provider: "openai-codex",
+        profileId: "openai-codex:dead",
+        code: "oauth_refresh_retry_deferred",
+        retryAfterMs: 2_970_000,
+      }),
     );
 
     expect(verdict).toMatchObject({
@@ -128,15 +114,12 @@ describe("createProviderAccountFailureReporter", () => {
 
   it("keeps a terminal refresh rejection on the auth_permanent path (#480 seam)", async () => {
     const verdict = await makeReporter().report(
-      new FailoverError(
-        "OAuth session for openai-codex can no longer be refreshed. Reconnect this provider account.",
-        {
-          reason: "auth_permanent",
-          provider: "openai-codex",
-          profileId: "openai-codex:dead",
-          code: "oauth_refresh_reconnect_required",
-        },
-      ),
+      new FailoverError("OAuth session for openai-codex can no longer be refreshed. Reconnect this provider account.", {
+        reason: "auth_permanent",
+        provider: "openai-codex",
+        profileId: "openai-codex:dead",
+        code: "oauth_refresh_reconnect_required",
+      }),
     );
 
     expect(verdict).toMatchObject({
@@ -161,9 +144,7 @@ describe("createProviderAccountFailureReporter", () => {
     markAuthProfileFailure.mockRejectedValueOnce(new Error("store unavailable"));
     noteGenuineProviderRateLimitAsync.mockRejectedValueOnce(new Error("usage unavailable"));
 
-    await expect(
-      makeReporter().report(new Error("429 rate limit exceeded")),
-    ).resolves.toMatchObject({
+    await expect(makeReporter().report(new Error("429 rate limit exceeded"))).resolves.toMatchObject({
       failoverReason: "rate_limit",
       shouldRotate: true,
     });

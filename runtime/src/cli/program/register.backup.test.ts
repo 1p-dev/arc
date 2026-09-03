@@ -19,11 +19,7 @@ vi.mock("../../runtime.js", () => ({
   defaultRuntime: runtime,
 }));
 
-const mockedModuleIds = [
-  "../../commands/backup.js",
-  "../../commands/backup-verify.js",
-  "../../runtime.js",
-];
+const mockedModuleIds = ["../../commands/backup.js", "../../commands/backup-verify.js", "../../runtime.js"];
 
 let registerBackupCommand: typeof import("./register.backup.js").registerBackupCommand;
 

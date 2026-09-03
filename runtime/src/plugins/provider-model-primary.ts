@@ -11,11 +11,10 @@ export function resolvePrimaryModel(model?: AgentModelListConfig | string): stri
   return undefined;
 }
 
-export function applyAgentDefaultPrimaryModel(params: {
-  cfg: EasyConfig;
-  model: string;
-  legacyModels?: Set<string>;
-}): { next: EasyConfig; changed: boolean } {
+export function applyAgentDefaultPrimaryModel(params: { cfg: EasyConfig; model: string; legacyModels?: Set<string> }): {
+  next: EasyConfig;
+  changed: boolean;
+} {
   const current = resolvePrimaryModel(params.cfg.agents?.defaults?.model)?.trim();
   const normalizedCurrent = current && params.legacyModels?.has(current) ? params.model : current;
   if (normalizedCurrent === params.model) {
@@ -30,8 +29,7 @@ export function applyAgentDefaultPrimaryModel(params: {
         defaults: {
           ...params.cfg.agents?.defaults,
           model:
-            params.cfg.agents?.defaults?.model &&
-            typeof params.cfg.agents.defaults.model === "object"
+            params.cfg.agents?.defaults?.model && typeof params.cfg.agents.defaults.model === "object"
               ? {
                   ...params.cfg.agents.defaults.model,
                   primary: params.model,

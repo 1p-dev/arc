@@ -80,12 +80,9 @@ describe("shouldFlagRouteCandidateUnavailable", () => {
       model: "anthropic-64k",
     });
 
-    expect(
-      shouldFlagRouteCandidateUnavailable(
-        { provider: "openai-codex", model: "gpt-5.6-terra" },
-        error,
-      ),
-    ).toBe(false);
+    expect(shouldFlagRouteCandidateUnavailable({ provider: "openai-codex", model: "gpt-5.6-terra" }, error)).toBe(
+      false,
+    );
   });
 
   it("quarantines the candidate when the failure identifies the same model", () => {
@@ -95,12 +92,7 @@ describe("shouldFlagRouteCandidateUnavailable", () => {
       model: "gpt-5.6-terra",
     });
 
-    expect(
-      shouldFlagRouteCandidateUnavailable(
-        { provider: "openai-codex", model: "gpt-5.6-terra" },
-        error,
-      ),
-    ).toBe(true);
+    expect(shouldFlagRouteCandidateUnavailable({ provider: "openai-codex", model: "gpt-5.6-terra" }, error)).toBe(true);
   });
 });
 
@@ -173,8 +165,7 @@ describe("run-level fallback failure event", () => {
         }),
       ).rejects.toThrow("All models failed (2)");
       const errorEvents = events.filter(
-        (evt) =>
-          evt.runId === "run-summary" && evt.stream === "lifecycle" && evt.data?.phase === "error",
+        (evt) => evt.runId === "run-summary" && evt.stream === "lifecycle" && evt.data?.phase === "error",
       );
       expect(errorEvents).toHaveLength(1);
       const message = errorEvents[0]?.data?.error;
@@ -227,10 +218,7 @@ describe("run-level fallback failure event", () => {
 
       expect(
         events.filter(
-          (event) =>
-            event.runId === "run-raw-error" &&
-            event.stream === "lifecycle" &&
-            event.data.phase === "error",
+          (event) => event.runId === "run-raw-error" && event.stream === "lifecycle" && event.data.phase === "error",
         ),
       ).toEqual([
         expect.objectContaining({
@@ -334,10 +322,7 @@ function makeProviderFallbackCfg(provider: string): EasyConfig {
   });
 }
 
-async function withTempAuthStore<T>(
-  store: AuthProfileStore,
-  run: (tempDir: string) => Promise<T>,
-): Promise<T> {
+async function withTempAuthStore<T>(store: AuthProfileStore, run: (tempDir: string) => Promise<T>): Promise<T> {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-auth-"));
   saveAuthProfileStore(store, tempDir);
   try {
@@ -364,11 +349,7 @@ async function runWithStoredAuth(params: {
   );
 }
 
-async function expectFallsBackToHaiku(params: {
-  provider: string;
-  model: string;
-  firstError: Error;
-}) {
+async function expectFallsBackToHaiku(params: { provider: string; model: string; firstError: Error }) {
   const cfg = makeCfg();
   const run = vi.fn().mockRejectedValueOnce(params.firstError).mockResolvedValueOnce("ok");
 
@@ -874,10 +855,7 @@ describe("runWithModelFallback", () => {
 
   it("falls back on model not found errors", async () => {
     const cfg = makeCfg();
-    const run = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("Model not found: openai/gpt-6"))
-      .mockResolvedValueOnce("ok");
+    const run = vi.fn().mockRejectedValueOnce(new Error("Model not found: openai/gpt-6")).mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
       cfg,
@@ -898,10 +876,7 @@ describe("runWithModelFallback", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const cfg = makeCfg();
-      const run = vi
-        .fn()
-        .mockRejectedValueOnce(new Error("Model not found: openai/gpt-6"))
-        .mockResolvedValueOnce("ok");
+      const run = vi.fn().mockRejectedValueOnce(new Error("Model not found: openai/gpt-6")).mockResolvedValueOnce("ok");
 
       const result = await runWithModelFallback({
         cfg,
@@ -911,9 +886,7 @@ describe("runWithModelFallback", () => {
       });
 
       expect(result.result).toBe("ok");
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining('Model "openai/gpt-6" not found'),
-      );
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Model "openai/gpt-6" not found'));
     } finally {
       warnSpy.mockRestore();
       setLoggerOverride(null);
@@ -926,10 +899,7 @@ describe("runWithModelFallback", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const cfg = makeCfg();
-      const run = vi
-        .fn()
-        .mockRejectedValueOnce(new Error("Model not found: openai/gpt-6"))
-        .mockResolvedValueOnce("ok");
+      const run = vi.fn().mockRejectedValueOnce(new Error("Model not found: openai/gpt-6")).mockResolvedValueOnce("ok");
 
       const result = await runWithModelFallback({
         cfg,
@@ -1070,9 +1040,7 @@ describe("runWithModelFallback", () => {
         },
       },
     });
-    const run = vi
-      .fn()
-      .mockImplementation(() => Promise.reject(Object.assign(new Error("nope"), { status: 401 })));
+    const run = vi.fn().mockImplementation(() => Promise.reject(Object.assign(new Error("nope"), { status: 401 })));
 
     await expect(
       runWithModelFallback({
@@ -1511,10 +1479,7 @@ describe("runWithModelFallback", () => {
         },
       });
 
-      const run = vi
-        .fn()
-        .mockRejectedValueOnce(new Error("Quota exceeded"))
-        .mockResolvedValueOnce("fallback worked");
+      const run = vi.fn().mockRejectedValueOnce(new Error("Quota exceeded")).mockResolvedValueOnce("fallback worked");
 
       const result = await runWithModelFallback({
         cfg,
@@ -1737,11 +1702,7 @@ describe("runWithModelFallback", () => {
           defaults: {
             model: {
               primary: "anthropic/claude-opus-4-6",
-              fallbacks: [
-                "anthropic/claude-sonnet-4-5",
-                "anthropic/claude-haiku-3-5",
-                "groq/llama-3.3-70b-versatile",
-              ],
+              fallbacks: ["anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-3-5", "groq/llama-3.3-70b-versatile"],
             },
           },
         },
@@ -1777,11 +1738,7 @@ describe("runWithModelFallback", () => {
           defaults: {
             model: {
               primary: "anthropic/claude-opus-4-6",
-              fallbacks: [
-                "anthropic/claude-sonnet-4-5",
-                "anthropic/claude-haiku-3-5",
-                "groq/llama-3.3-70b-versatile",
-              ],
+              fallbacks: ["anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-3-5", "groq/llama-3.3-70b-versatile"],
             },
           },
         },
@@ -1831,11 +1788,7 @@ describe("runWithModelFallback", () => {
           defaults: {
             model: {
               primary: "anthropic/claude-opus-4-6",
-              fallbacks: [
-                "anthropic/claude-sonnet-4-5",
-                "anthropic/claude-haiku-3-5",
-                "groq/llama-3.3-70b-versatile",
-              ],
+              fallbacks: ["anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-3-5", "groq/llama-3.3-70b-versatile"],
             },
           },
         },
@@ -1845,9 +1798,7 @@ describe("runWithModelFallback", () => {
       // classifier the way a live failure reaches it, not asserted by hand.
       const run = vi
         .fn()
-        .mockRejectedValueOnce(
-          Object.assign(new Error(INSUFFICIENT_QUOTA_PAYLOAD), { status: 400 }),
-        )
+        .mockRejectedValueOnce(Object.assign(new Error(INSUFFICIENT_QUOTA_PAYLOAD), { status: 400 }))
         .mockResolvedValueOnce("haiku success");
 
       const result = await runWithModelFallback({
@@ -1892,10 +1843,7 @@ describe("runWithImageModelFallback", () => {
         },
       },
     });
-    const run = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("rate limited"))
-      .mockResolvedValueOnce("ok");
+    const run = vi.fn().mockRejectedValueOnce(new Error("rate limited")).mockResolvedValueOnce("ok");
 
     const result = await runWithImageModelFallback({
       cfg,

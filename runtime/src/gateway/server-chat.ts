@@ -5,36 +5,22 @@ import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/se
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
-import {
-  type AgentEventPayload,
-  type AgentRunContext,
-  getAgentRunContext,
-} from "../infra/agent-events.js";
+import { type AgentEventPayload, type AgentRunContext, getAgentRunContext } from "../infra/agent-events.js";
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
 import { getGatewayDrainCause } from "../process/command-queue.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
-import {
-  normalizeTeamChatMessageDescriptor,
-  type TeamChatMessageDescriptor,
-} from "../sessions/team-chat.js";
+import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } from "../sessions/team-chat.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
 import { markRunActive, markRunEnded, noteGatewayInterruptedRun } from "./active-runs.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
-import {
-  appendSystemEntry,
-  appendSystemEntryInSessionLane,
-  type AppendSystemEntryParams,
-} from "./system-entry.js";
-import {
-  normalizeMalformedToolCallLifecycleData,
-  type MalformedToolCallLifecycleData,
-} from "./tool-call-recovery.js";
+import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "./system-entry.js";
+import { normalizeMalformedToolCallLifecycleData, type MalformedToolCallLifecycleData } from "./tool-call-recovery.js";
 
 const chatLifecycleLog = createSubsystemLogger("chat-lifecycle");
 import { resolveSessionActivity } from "./session-activity.js";
@@ -143,11 +129,10 @@ function shouldHideHeartbeatChatOutput(runId: string, sourceRunId?: string): boo
   }
 }
 
-function normalizeHeartbeatChatFinalText(params: {
-  runId: string;
-  sourceRunId?: string;
+function normalizeHeartbeatChatFinalText(params: { runId: string; sourceRunId?: string; text: string }): {
+  suppress: boolean;
   text: string;
-}): { suppress: boolean; text: string } {
+} {
   if (!shouldHideHeartbeatChatOutput(params.runId, params.sourceRunId)) {
     return { suppress: false, text: params.text };
   }
@@ -198,11 +183,7 @@ function appendUniqueSuffix(base: string, suffix: string): string {
   return base + suffix;
 }
 
-function resolveMergedAssistantText(params: {
-  previousText: string;
-  nextText: string;
-  nextDelta: string;
-}) {
+function resolveMergedAssistantText(params: { previousText: string; nextText: string; nextDelta: string }) {
   const { previousText, nextText, nextDelta } = params;
   if (nextText && previousText) {
     if (nextText.startsWith(previousText)) {
@@ -266,8 +247,7 @@ export function createChatRunRegistry(): ChatRunRegistry {
       return undefined;
     }
     const idx = queue.findIndex(
-      (entry) =>
-        entry.clientRunId === clientRunId && (sessionKey ? entry.sessionKey === sessionKey : true),
+      (entry) => entry.clientRunId === clientRunId && (sessionKey ? entry.sessionKey === sessionKey : true),
     );
     if (idx < 0) {
       return undefined;
@@ -515,11 +495,7 @@ export function createToolEventRecipientRegistry(): ToolEventRecipientRegistry {
   return { add, get, markFinal };
 }
 
-export type ChatEventBroadcast = (
-  event: string,
-  payload: unknown,
-  opts?: { dropIfSlow?: boolean },
-) => void;
+export type ChatEventBroadcast = (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
 
 export type NodeSendToSession = (sessionKey: string, event: string, payload: unknown) => void;
 
@@ -564,16 +540,10 @@ export function createAgentEventHandler({
   onTeamChatTerminalFailure,
   onMalformedToolCallFailure,
 }: AgentEventHandlerOptions) {
-  const lifecycleSnapshots = new Map<
-    string,
-    ReturnType<typeof deriveGatewaySessionLifecycleSnapshot>
-  >();
+  const lifecycleSnapshots = new Map<string, ReturnType<typeof deriveGatewaySessionLifecycleSnapshot>>();
 
   const buildSessionEventSnapshot = (sessionKey: string, evt: AgentEventPayload) => {
-    const phase =
-      evt?.stream === "lifecycle" && typeof evt.data?.phase === "string"
-        ? evt.data.phase
-        : undefined;
+    const phase = evt?.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : undefined;
     const previous = lifecycleSnapshots.get(sessionKey);
     const lifecyclePatch = deriveGatewaySessionLifecycleSnapshot({
       session: previous,
@@ -595,9 +565,7 @@ export function createAgentEventHandler({
         ? null
         : (peekAcceptPending(sessionKey)?.runId ?? null);
     const autoContinuationPending =
-      activeRunId || queuedRunPending || acceptPending
-        ? null
-        : peekAutoContinuationPending(sessionKey);
+      activeRunId || queuedRunPending || acceptPending ? null : peekAutoContinuationPending(sessionKey);
     const status =
       activeRunId || queuedRunPending || acceptPending
         ? "running"
@@ -666,8 +634,7 @@ export function createAgentEventHandler({
     delta?: unknown,
   ) => {
     const cleanedText = stripInlineDirectiveTagsForDisplay(text).text;
-    const cleanedDelta =
-      typeof delta === "string" ? stripInlineDirectiveTagsForDisplay(delta).text : "";
+    const cleanedDelta = typeof delta === "string" ? stripInlineDirectiveTagsForDisplay(delta).text : "";
     const previousText = chatRunState.buffers.get(clientRunId) ?? "";
     const mergedText = resolveMergedAssistantText({
       previousText,
@@ -710,17 +677,14 @@ export function createAgentEventHandler({
   };
 
   const resolveBufferedChatTextState = (clientRunId: string, sourceRunId: string) => {
-    const bufferedText = stripInlineDirectiveTagsForDisplay(
-      chatRunState.buffers.get(clientRunId) ?? "",
-    ).text.trim();
+    const bufferedText = stripInlineDirectiveTagsForDisplay(chatRunState.buffers.get(clientRunId) ?? "").text.trim();
     const normalizedHeartbeatText = normalizeHeartbeatChatFinalText({
       runId: clientRunId,
       sourceRunId,
       text: bufferedText,
     });
     const text = normalizedHeartbeatText.text.trim();
-    const shouldSuppressSilent =
-      normalizedHeartbeatText.suppress || isSilentReplyText(text, SILENT_REPLY_TOKEN);
+    const shouldSuppressSilent = normalizedHeartbeatText.suppress || isSilentReplyText(text, SILENT_REPLY_TOKEN);
     return { text, shouldSuppressSilent };
   };
 
@@ -732,16 +696,8 @@ export function createAgentEventHandler({
   ) => {
     const { text, shouldSuppressSilent } = resolveBufferedChatTextState(clientRunId, sourceRunId);
     const shouldSuppressSilentLeadFragment = isSilentReplyLeadFragment(text);
-    const shouldSuppressHeartbeatStreaming = shouldHideHeartbeatChatOutput(
-      clientRunId,
-      sourceRunId,
-    );
-    if (
-      !text ||
-      shouldSuppressSilent ||
-      shouldSuppressSilentLeadFragment ||
-      shouldSuppressHeartbeatStreaming
-    ) {
+    const shouldSuppressHeartbeatStreaming = shouldHideHeartbeatChatOutput(clientRunId, sourceRunId);
+    if (!text || shouldSuppressSilent || shouldSuppressSilentLeadFragment || shouldSuppressHeartbeatStreaming) {
       return;
     }
 
@@ -876,14 +832,10 @@ export function createAgentEventHandler({
 
   return (evt: AgentEventPayload) => {
     const chatLink = chatRunState.registry.peek(evt.runId);
-    const eventSessionKey =
-      typeof evt.sessionKey === "string" && evt.sessionKey.trim() ? evt.sessionKey : undefined;
+    const eventSessionKey = typeof evt.sessionKey === "string" && evt.sessionKey.trim() ? evt.sessionKey : undefined;
     const runContext = getAgentRunContext(evt.runId);
     const sessionKey =
-      chatLink?.sessionKey ??
-      eventSessionKey ??
-      runContext?.sessionKey ??
-      resolveSessionKeyForRun(evt.runId);
+      chatLink?.sessionKey ?? eventSessionKey ?? runContext?.sessionKey ?? resolveSessionKeyForRun(evt.runId);
     // Passthrough runs are infrastructure, not conversations: Fold's file
     // summaries and the OpenAI-compatible surface run through that agent, the
     // sessions list hides its keys, and no chat client is looking at them.
@@ -891,14 +843,12 @@ export function createAgentEventHandler({
     // reindex put every summary's assistant deltas on the user's websocket
     // (2026-08-21); the control-UI visibility flag below stays the rule for
     // channel runs, whose agent frames the active-conversations view still uses.
-    const isPassthroughRun =
-      Boolean(sessionKey) && resolveAgentIdFromSessionKey(sessionKey) === FALLBACK_AGENT_ID;
+    const isPassthroughRun = Boolean(sessionKey) && resolveAgentIdFromSessionKey(sessionKey) === FALLBACK_AGENT_ID;
     const isControlUiVisible = (runContext?.isControlUiVisible ?? true) && !isPassthroughRun;
     const clientRunId = chatLink?.clientRunId ?? evt.runId;
     const eventRunId = chatLink?.clientRunId ?? evt.runId;
     const eventForClients = chatLink ? { ...evt, runId: eventRunId } : evt;
-    const isAborted =
-      chatRunState.abortedRuns.has(clientRunId) || chatRunState.abortedRuns.has(evt.runId);
+    const isAborted = chatRunState.abortedRuns.has(clientRunId) || chatRunState.abortedRuns.has(evt.runId);
     // `isAborted` means a CHAT CLIENT pressed stop: it reads the runtime's own
     // abort-marker set. A shutdown tears the run down through
     // abortEmbeddedPiRun, which never touches that set, so a turn the instance
@@ -927,9 +877,7 @@ export function createAgentEventHandler({
             const data = toolAgentPayload.data ? { ...toolAgentPayload.data } : {};
             delete data.result;
             delete data.partialResult;
-            return sessionKey
-              ? { ...eventForClients, sessionKey, data }
-              : { ...eventForClients, data };
+            return sessionKey ? { ...eventForClients, sessionKey, data } : { ...eventForClients, data };
           })()
         : toolAgentPayload;
     if (last > 0 && evt.seq !== last + 1 && !isPassthroughRun) {
@@ -976,8 +924,7 @@ export function createAgentEventHandler({
       broadcast("agent", agentPayload);
     }
 
-    const lifecyclePhase =
-      evt.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : null;
+    const lifecyclePhase = evt.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : null;
 
     // Per-run lifecycle trace so the run timeline (start/end/error, plus the
     // tools-loaded auto-continuation runs) is visible in the runtime log. This
@@ -997,10 +944,7 @@ export function createAgentEventHandler({
     // Keep the chat link, context and accept marker intact, and write no error
     // frame or durable system-error entry. `fallbackPending` is retained for
     // compatibility with older runners; new runners use the explicit phase.
-    if (
-      lifecyclePhase === "attempt_error" ||
-      (lifecyclePhase === "error" && evt.data?.fallbackPending === true)
-    ) {
+    if (lifecyclePhase === "attempt_error" || (lifecyclePhase === "error" && evt.data?.fallbackPending === true)) {
       return;
     }
 
@@ -1008,15 +952,11 @@ export function createAgentEventHandler({
     // normal callback path. Notify its sender only for a genuine terminal
     // outcome. Generic aborted ends are intentionally excluded: tool loading,
     // yielding and steering reuse that shape without ending the conversation.
-    const autoContinuationPending = sessionKey
-      ? Boolean(peekAutoContinuationPending(sessionKey))
-      : false;
+    const autoContinuationPending = sessionKey ? Boolean(peekAutoContinuationPending(sessionKey)) : false;
     const stopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
     const structuredAbortReason = readAbortReason(evt.data?.abortReason);
     const malformedToolCall =
-      lifecyclePhase === "error"
-        ? normalizeMalformedToolCallLifecycleData(evt.data?.malformedToolCall)
-        : undefined;
+      lifecyclePhase === "error" ? normalizeMalformedToolCallLifecycleData(evt.data?.malformedToolCall) : undefined;
     let malformedToolCallRecoveryQueued = false;
     if (malformedToolCall && sessionKey && !autoContinuationPending && onMalformedToolCallFailure) {
       try {
@@ -1027,9 +967,7 @@ export function createAgentEventHandler({
           runContext,
         });
       } catch (error) {
-        chatLifecycleLog.warn(
-          `tool-call recovery queue failed: runId=${evt.runId} error=${formatForLog(error)}`,
-        );
+        chatLifecycleLog.warn(`tool-call recovery queue failed: runId=${evt.runId} error=${formatForLog(error)}`);
       }
     }
     const terminalFailureOutcome = (() => {
@@ -1050,8 +988,7 @@ export function createAgentEventHandler({
         lifecyclePhase === "end" &&
         evt.data?.aborted === true &&
         stopReason === "timeout" &&
-        (structuredAbortReason === "request_timeout" ||
-          structuredAbortReason === "candidate_timeout")
+        (structuredAbortReason === "request_timeout" || structuredAbortReason === "candidate_timeout")
       ) {
         return "timeout" as const;
       }
@@ -1065,9 +1002,7 @@ export function createAgentEventHandler({
           runContext,
         });
       } catch (error) {
-        chatLifecycleLog.warn(
-          `team-chat terminal callback failed: runId=${evt.runId} error=${formatForLog(error)}`,
-        );
+        chatLifecycleLog.warn(`team-chat terminal callback failed: runId=${evt.runId} error=${formatForLog(error)}`);
       }
     }
 
@@ -1148,8 +1083,7 @@ export function createAgentEventHandler({
       if (!isAborted && evt.stream === "assistant" && typeof evt.data?.text === "string") {
         emitChatDelta(sessionKey, clientRunId, evt.runId, evt.seq, evt.data.text, evt.data.delta);
       } else if (!isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
-        const evtStopReason =
-          typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
+        const evtStopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
         if (chatLink) {
           const finished = chatRunState.registry.shift(evt.runId);
           if (!finished) {
@@ -1206,8 +1140,7 @@ export function createAgentEventHandler({
       }
     }
 
-    const shouldPersistLifecycle =
-      lifecyclePhase === "start" || lifecyclePhase === "end" || lifecyclePhase === "error";
+    const shouldPersistLifecycle = lifecyclePhase === "start" || lifecyclePhase === "end" || lifecyclePhase === "error";
     const lifecycleSnapshot =
       sessionKey && shouldPersistLifecycle ? buildSessionEventSnapshot(sessionKey, evt) : undefined;
     if (shouldPersistLifecycle) {

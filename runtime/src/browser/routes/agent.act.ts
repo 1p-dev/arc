@@ -17,12 +17,7 @@ import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "../timeouts.js";
 import { matchBrowserUrlPattern } from "../url-pattern.js";
 import { registerBrowserAgentActDownloadRoutes } from "./agent.act.download.js";
 import { registerBrowserAgentActHookRoutes } from "./agent.act.hooks.js";
-import {
-  type ActKind,
-  isActKind,
-  parseClickButton,
-  parseClickModifiers,
-} from "./agent.act.shared.js";
+import { type ActKind, isActKind, parseClickButton, parseClickModifiers } from "./agent.act.shared.js";
 import {
   readBody,
   requirePwAi,
@@ -142,11 +137,7 @@ const MAX_BATCH_ACTIONS = 100;
 const MAX_BATCH_CLICK_DELAY_MS = 5_000;
 const MAX_BATCH_WAIT_TIME_MS = 30_000;
 
-function normalizeBoundedNonNegativeMs(
-  value: unknown,
-  fieldName: string,
-  maxMs: number,
-): number | undefined {
+function normalizeBoundedNonNegativeMs(value: unknown, fieldName: string, maxMs: number): number | undefined {
   const ms = toNumber(value);
   if (ms === undefined) {
     return undefined;
@@ -215,11 +206,7 @@ function normalizeBatchAction(value: unknown): BrowserActRequest {
         throw new Error(parsedModifiers.error);
       }
       const doubleClick = toBoolean(raw.doubleClick);
-      const delayMs = normalizeBoundedNonNegativeMs(
-        raw.delayMs,
-        "click delayMs",
-        MAX_BATCH_CLICK_DELAY_MS,
-      );
+      const delayMs = normalizeBoundedNonNegativeMs(raw.delayMs, "click delayMs", MAX_BATCH_CLICK_DELAY_MS);
       const timeoutMs = toNumber(raw.timeoutMs);
       const targetId = toStringOrEmpty(raw.targetId) || undefined;
       return {
@@ -370,25 +357,17 @@ function normalizeBatchAction(value: unknown): BrowserActRequest {
     case "wait": {
       const loadStateRaw = toStringOrEmpty(raw.loadState);
       const loadState =
-        loadStateRaw === "load" ||
-        loadStateRaw === "domcontentloaded" ||
-        loadStateRaw === "networkidle"
+        loadStateRaw === "load" || loadStateRaw === "domcontentloaded" || loadStateRaw === "networkidle"
           ? loadStateRaw
           : undefined;
-      const timeMs = normalizeBoundedNonNegativeMs(
-        raw.timeMs,
-        "wait timeMs",
-        MAX_BATCH_WAIT_TIME_MS,
-      );
+      const timeMs = normalizeBoundedNonNegativeMs(raw.timeMs, "wait timeMs", MAX_BATCH_WAIT_TIME_MS);
       const text = toStringOrEmpty(raw.text) || undefined;
       const textGone = toStringOrEmpty(raw.textGone) || undefined;
       const selector = toStringOrEmpty(raw.selector) || undefined;
       const url = toStringOrEmpty(raw.url) || undefined;
       const fn = toStringOrEmpty(raw.fn) || undefined;
       if (timeMs === undefined && !text && !textGone && !selector && !url && !loadState && !fn) {
-        throw new Error(
-          "wait requires at least one of: timeMs, text, textGone, selector, url, loadState, fn",
-        );
+        throw new Error("wait requires at least one of: timeMs, text, textGone, selector, url, loadState, fn");
       }
       const targetId = toStringOrEmpty(raw.targetId) || undefined;
       const timeoutMs = toNumber(raw.timeoutMs);
@@ -448,10 +427,7 @@ function normalizeBatchAction(value: unknown): BrowserActRequest {
   }
 }
 
-export function registerBrowserAgentActRoutes(
-  app: BrowserRouteRegistrar,
-  ctx: BrowserRouteContext,
-) {
+export function registerBrowserAgentActRoutes(app: BrowserRouteRegistrar, ctx: BrowserRouteContext) {
   app.post("/act", async (req, res) => {
     const body = readBody(req);
     const kindRaw = toStringOrEmpty(body.kind);
@@ -464,15 +440,8 @@ export function registerBrowserAgentActRoutes(
       return jsonError(res, 400, SELECTOR_UNSUPPORTED_MESSAGE);
     }
     const earlyFn = kind === "wait" || kind === "evaluate" ? toStringOrEmpty(body.fn) : "";
-    if (
-      (kind === "evaluate" || (kind === "wait" && earlyFn)) &&
-      !ctx.state().resolved.evaluateEnabled
-    ) {
-      return jsonError(
-        res,
-        403,
-        browserEvaluateDisabledMessage(kind === "evaluate" ? "evaluate" : "wait"),
-      );
+    if ((kind === "evaluate" || (kind === "wait" && earlyFn)) && !ctx.state().resolved.evaluateEnabled) {
+      return jsonError(res, 403, browserEvaluateDisabledMessage(kind === "evaluate" ? "evaluate" : "wait"));
     }
 
     await withRouteTabContext({
@@ -509,11 +478,7 @@ export function registerBrowserAgentActRoutes(
             const modifiers = parsedModifiers.modifiers;
             if (isExistingSession) {
               if (selector) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session click does not support selector targeting yet; use ref.",
-                );
+                return jsonError(res, 501, "existing-session click does not support selector targeting yet; use ref.");
               }
               if ((button && button !== "left") || (modifiers && modifiers.length > 0)) {
                 return jsonError(
@@ -576,11 +541,7 @@ export function registerBrowserAgentActRoutes(
             const timeoutMs = toNumber(body.timeoutMs);
             if (isExistingSession) {
               if (selector) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session type does not support selector targeting yet; use ref.",
-                );
+                return jsonError(res, 501, "existing-session type does not support selector targeting yet; use ref.");
               }
               if (slowly) {
                 return jsonError(
@@ -668,18 +629,10 @@ export function registerBrowserAgentActRoutes(
             const timeoutMs = toNumber(body.timeoutMs);
             if (isExistingSession) {
               if (selector) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session hover does not support selector targeting yet; use ref.",
-                );
+                return jsonError(res, 501, "existing-session hover does not support selector targeting yet; use ref.");
               }
               if (timeoutMs) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session hover does not support timeoutMs overrides.",
-                );
+                return jsonError(res, 501, "existing-session hover does not support timeoutMs overrides.");
               }
               await hoverChromeMcpElement({
                 profileName,
@@ -718,11 +671,7 @@ export function registerBrowserAgentActRoutes(
                 );
               }
               if (timeoutMs) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session scrollIntoView does not support timeoutMs overrides.",
-                );
+                return jsonError(res, 501, "existing-session scrollIntoView does not support timeoutMs overrides.");
               }
               await evaluateChromeMcpScript({
                 profileName,
@@ -774,11 +723,7 @@ export function registerBrowserAgentActRoutes(
                 );
               }
               if (timeoutMs) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session drag does not support timeoutMs overrides.",
-                );
+                return jsonError(res, 501, "existing-session drag does not support timeoutMs overrides.");
               }
               await dragChromeMcpElement({
                 profileName,
@@ -814,25 +759,13 @@ export function registerBrowserAgentActRoutes(
             const timeoutMs = toNumber(body.timeoutMs);
             if (isExistingSession) {
               if (selector) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session select does not support selector targeting yet; use ref.",
-                );
+                return jsonError(res, 501, "existing-session select does not support selector targeting yet; use ref.");
               }
               if (values.length !== 1) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session select currently supports a single value only.",
-                );
+                return jsonError(res, 501, "existing-session select currently supports a single value only.");
               }
               if (timeoutMs) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session select does not support timeoutMs overrides.",
-                );
+                return jsonError(res, 501, "existing-session select does not support timeoutMs overrides.");
               }
               await fillChromeMcpElement({
                 profileName,
@@ -873,11 +806,7 @@ export function registerBrowserAgentActRoutes(
             const timeoutMs = toNumber(body.timeoutMs);
             if (isExistingSession) {
               if (timeoutMs) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session fill does not support timeoutMs overrides.",
-                );
+                return jsonError(res, 501, "existing-session fill does not support timeoutMs overrides.");
               }
               await fillChromeMcpForm({
                 profileName,
@@ -938,9 +867,7 @@ export function registerBrowserAgentActRoutes(
             const url = toStringOrEmpty(body.url) || undefined;
             const loadStateRaw = toStringOrEmpty(body.loadState);
             const loadState =
-              loadStateRaw === "load" ||
-              loadStateRaw === "domcontentloaded" ||
-              loadStateRaw === "networkidle"
+              loadStateRaw === "load" || loadStateRaw === "domcontentloaded" || loadStateRaw === "networkidle"
                 ? loadStateRaw
                 : undefined;
             const fn = toStringOrEmpty(body.fn) || undefined;
@@ -948,15 +875,7 @@ export function registerBrowserAgentActRoutes(
             if (fn && !evaluateEnabled) {
               return jsonError(res, 403, browserEvaluateDisabledMessage("wait"));
             }
-            if (
-              timeMs === undefined &&
-              !text &&
-              !textGone &&
-              !selector &&
-              !url &&
-              !loadState &&
-              !fn
-            ) {
+            if (timeMs === undefined && !text && !textGone && !selector && !url && !loadState && !fn) {
               return jsonError(
                 res,
                 400,
@@ -965,11 +884,7 @@ export function registerBrowserAgentActRoutes(
             }
             if (isExistingSession) {
               if (loadState === "networkidle") {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session wait does not support loadState=networkidle yet.",
-                );
+                return jsonError(res, 501, "existing-session wait does not support loadState=networkidle yet.");
               }
               await waitForExistingSessionCondition({
                 profileName,
@@ -1016,11 +931,7 @@ export function registerBrowserAgentActRoutes(
             const evalTimeoutMs = toNumber(body.timeoutMs);
             if (isExistingSession) {
               if (evalTimeoutMs !== undefined) {
-                return jsonError(
-                  res,
-                  501,
-                  "existing-session evaluate does not support timeoutMs overrides.",
-                );
+                return jsonError(res, 501, "existing-session evaluate does not support timeoutMs overrides.");
               }
               const result = await evaluateChromeMcpScript({
                 profileName,
@@ -1072,11 +983,7 @@ export function registerBrowserAgentActRoutes(
           }
           case "batch": {
             if (isExistingSession) {
-              return jsonError(
-                res,
-                501,
-                "existing-session batch is not supported yet; send actions individually.",
-              );
+              return jsonError(res, 501, "existing-session batch is not supported yet; send actions individually.");
             }
             const pw = await requirePwAi(res, `act:${kind}`);
             if (!pw) {
@@ -1136,11 +1043,7 @@ export function registerBrowserAgentActRoutes(
       targetId,
       run: async ({ profileCtx, cdpUrl, tab }) => {
         if (getBrowserProfileCapabilities(profileCtx.profile).usesChromeMcp) {
-          return jsonError(
-            res,
-            501,
-            "response body is not supported for existing-session profiles yet.",
-          );
+          return jsonError(res, 501, "response body is not supported for existing-session profiles yet.");
         }
         const pw = await requirePwAi(res, "response body");
         if (!pw) {

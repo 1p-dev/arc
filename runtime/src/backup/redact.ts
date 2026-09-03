@@ -50,15 +50,10 @@ function deepRedact(v: unknown): unknown {
  */
 export function restoreRedacted(incoming: unknown, existing: unknown): unknown {
   if (Array.isArray(incoming)) {
-    return incoming.map((item, i) =>
-      restoreRedacted(item, Array.isArray(existing) ? existing[i] : undefined),
-    );
+    return incoming.map((item, i) => restoreRedacted(item, Array.isArray(existing) ? existing[i] : undefined));
   }
   if (incoming && typeof incoming === "object") {
-    const ex =
-      existing && typeof existing === "object"
-        ? (existing as Record<string, unknown>)
-        : undefined;
+    const ex = existing && typeof existing === "object" ? (existing as Record<string, unknown>) : undefined;
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(incoming as Record<string, unknown>)) {
       if (val === SECRET_SENTINEL) {

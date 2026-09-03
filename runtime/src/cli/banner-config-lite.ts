@@ -10,9 +10,7 @@ function parseTaglineMode(value: unknown): TaglineMode | undefined {
   return undefined;
 }
 
-export function readCliBannerTaglineMode(
-  env: NodeJS.ProcessEnv = process.env,
-): TaglineMode | undefined {
+export function readCliBannerTaglineMode(env: NodeJS.ProcessEnv = process.env): TaglineMode | undefined {
   try {
     const configPath = resolveConfigPath(env);
     const raw = fs.readFileSync(configPath, "utf8");

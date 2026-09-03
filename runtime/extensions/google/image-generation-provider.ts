@@ -1,22 +1,12 @@
 import type { ImageGenerationProvider } from "easy/plugin-sdk/image-generation";
-import {
-  assertOkOrThrowHttpError,
-  normalizeBaseUrl,
-  postJsonRequest,
-} from "easy/plugin-sdk/media-understanding";
+import { assertOkOrThrowHttpError, normalizeBaseUrl, postJsonRequest } from "easy/plugin-sdk/media-understanding";
 import { resolveApiKeyForProvider } from "easy/plugin-sdk/provider-auth";
 import { normalizeGoogleModelId, parseGeminiAuth } from "easy/plugin-sdk/provider-google";
 
 const DEFAULT_GOOGLE_IMAGE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const DEFAULT_GOOGLE_IMAGE_MODEL = "gemini-3.1-flash-image";
 const DEFAULT_OUTPUT_MIME = "image/png";
-const GOOGLE_SUPPORTED_SIZES = [
-  "1024x1024",
-  "1024x1536",
-  "1536x1024",
-  "1024x1792",
-  "1792x1024",
-] as const;
+const GOOGLE_SUPPORTED_SIZES = ["1024x1024", "1024x1536", "1536x1024", "1024x1792", "1792x1024"] as const;
 const GOOGLE_SUPPORTED_ASPECT_RATIOS = [
   "1:1",
   "2:3",
@@ -58,9 +48,7 @@ function normalizeGoogleImageModel(model: string | undefined): string {
   return normalizeGoogleModelId(trimmed || DEFAULT_GOOGLE_IMAGE_MODEL);
 }
 
-function mapSizeToImageConfig(
-  size: string | undefined,
-): { aspectRatio?: string; imageSize?: "2K" | "4K" } | undefined {
+function mapSizeToImageConfig(size: string | undefined): { aspectRatio?: string; imageSize?: "2K" | "4K" } | undefined {
   const trimmed = size?.trim();
   if (!trimmed) {
     return undefined;
@@ -142,10 +130,7 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
       }
 
       const model = normalizeGoogleImageModel(req.model);
-      const baseUrl = normalizeBaseUrl(
-        resolveGoogleBaseUrl(req.cfg),
-        DEFAULT_GOOGLE_IMAGE_BASE_URL,
-      );
+      const baseUrl = normalizeBaseUrl(resolveGoogleBaseUrl(req.cfg), DEFAULT_GOOGLE_IMAGE_BASE_URL);
       const allowPrivate = Boolean(req.cfg?.models?.providers?.google?.baseUrl?.trim());
       const authHeaders = parseGeminiAuth(auth.apiKey);
       const headers = new Headers(authHeaders.headers);
@@ -174,9 +159,7 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
           ],
           generationConfig: {
             responseModalities: ["TEXT", "IMAGE"],
-            ...(Object.keys(resolvedImageConfig).length > 0
-              ? { imageConfig: resolvedImageConfig }
-              : {}),
+            ...(Object.keys(resolvedImageConfig).length > 0 ? { imageConfig: resolvedImageConfig } : {}),
           },
         },
         timeoutMs: 60_000,

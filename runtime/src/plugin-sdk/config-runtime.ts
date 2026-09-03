@@ -12,10 +12,7 @@ export {
 // Agent deletion has two entry points -- the CLI and the plugin's
 // `agent_delete` tool -- and they disagreed about bindings until 2026-08-19.
 // Exported here so the plugin shares the rule rather than keeping a copy.
-export {
-  partitionBindingsForDeletedAgent,
-  type AgentBindingPartition,
-} from "../config/bindings.js";
+export { partitionBindingsForDeletedAgent, type AgentBindingPartition } from "../config/bindings.js";
 
 export {
   getRuntimeConfigSnapshot,
@@ -126,10 +123,7 @@ export {
   resolveThreadFlag,
 } from "../config/sessions/reset.js";
 export { resolveSessionStoreEntry } from "../config/sessions/store.js";
-export {
-  resolveAllAgentSessionStoreTargetsSync,
-  type SessionStoreTarget,
-} from "../config/sessions/targets.js";
+export { resolveAllAgentSessionStoreTargetsSync, type SessionStoreTarget } from "../config/sessions/targets.js";
 export {
   inspectSessionStoreNamespacesSync,
   type InspectSessionStoreNamespacesOptions,

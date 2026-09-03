@@ -6,10 +6,7 @@ import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
 } from "../memory-spaces/provider.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
-import {
-  ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS,
-  ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
-} from "./policy.js";
+import { ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS, ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
 import {
   cancelActiveEngram,
   clearEngramCircuitCooldown,
@@ -76,11 +73,7 @@ function markInitialCleanupComplete(db: DatabaseSync, slugs: readonly string[]):
   ).run(ESTABLISHED_CLEANUP_TIME, ...slugs);
 }
 
-function seedSpaces(
-  db: DatabaseSync,
-  slugs: readonly string[],
-  initialCleanupPending = false,
-): void {
+function seedSpaces(db: DatabaseSync, slugs: readonly string[], initialCleanupPending = false): void {
   importLegacyEngramSettings(
     slugs.map((slug) => ({
       slug,
@@ -146,14 +139,7 @@ function startRun(
   const now = Date.now();
   const claimed = claimNextEngram(8, owner, leaseMs, now, db);
   if (!claimed) throw new Error(`Failed to claim ${slug}`);
-  prepare(
-    db,
-    claimed.id,
-    owner,
-    `agent:engram:sleep:${slug}:${runId}`,
-    now + leaseMs,
-    pendingSnapshot,
-  );
+  prepare(db, claimed.id, owner, `agent:engram:sleep:${slug}:${runId}`, now + leaseMs, pendingSnapshot);
   const run = markEngramRunning(
     {
       queueId: claimed.id,
@@ -193,9 +179,9 @@ describe("Engram coordinator store", () => {
 
     expect(prepared.targetBinding?.excludedRoots).toEqual(["memory/nested"]);
     expect(prepared.targetBinding?.zoneRootsExplicit).toBe(false);
-    const persisted = db
-      .prepare("SELECT target_binding_json FROM engram_queue WHERE id = ?")
-      .get(queued.id) as { target_binding_json: string };
+    const persisted = db.prepare("SELECT target_binding_json FROM engram_queue WHERE id = ?").get(queued.id) as {
+      target_binding_json: string;
+    };
     expect(JSON.parse(persisted.target_binding_json)).toMatchObject({
       excludedRoots: ["memory/nested"],
       zoneRootsExplicit: false,
@@ -265,9 +251,7 @@ describe("Engram coordinator store", () => {
     const db = createDb();
     seedSpaces(db, ["initial-memory"], true);
 
-    const first = startRun(db, "initial-memory", "initial-incomplete", undefined, 60_000, [
-      "inbox:first.md",
-    ]);
+    const first = startRun(db, "initial-memory", "initial-incomplete", undefined, 60_000, ["inbox:first.md"]);
     expect(getActiveEngramBySession(first.run.sessionKey, db)?.pendingSnapshot).toEqual([
       "inbox:first.md",
       MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
@@ -312,12 +296,8 @@ describe("Engram coordinator store", () => {
     });
 
     vi.setSystemTime(BASE_TIME + 2 * 60 * 60_000);
-    const ordinary = startRun(db, "initial-memory", "post-initial", undefined, 60_000, [
-      "inbox:ordinary.md",
-    ]);
-    expect(getActiveEngramBySession(ordinary.run.sessionKey, db)?.pendingSnapshot).toEqual([
-      "inbox:ordinary.md",
-    ]);
+    const ordinary = startRun(db, "initial-memory", "post-initial", undefined, 60_000, ["inbox:ordinary.md"]);
+    expect(getActiveEngramBySession(ordinary.run.sessionKey, db)?.pendingSnapshot).toEqual(["inbox:ordinary.md"]);
     expect(ordinary.run.cleanupPendingBefore).toBe(false);
   });
 
@@ -479,14 +459,10 @@ describe("Engram coordinator store", () => {
       id: queued.id,
       notBeforeAt: Date.parse("2026-07-21T13:30:00.000Z"),
     });
-    expect(
-      claimNextEngram(1, "coordinator-a", 1_000, Date.parse("2026-07-21T13:00:00.000Z"), db),
-    ).toBeNull();
+    expect(claimNextEngram(1, "coordinator-a", 1_000, Date.parse("2026-07-21T13:00:00.000Z"), db)).toBeNull();
 
     updateEngramCoordinatorSettings({ minStartIntervalMinutes: 60 }, db);
-    expect(listEngramQueue({}, db).items[0]?.notBeforeAt).toBe(
-      Date.parse("2026-07-21T12:30:00.000Z"),
-    );
+    expect(listEngramQueue({}, db).items[0]?.notBeforeAt).toBe(Date.parse("2026-07-21T12:30:00.000Z"));
   });
 
   it("reapplies the current concurrency cap inside the durable claim transaction", () => {
@@ -542,9 +518,7 @@ describe("Engram coordinator store", () => {
     );
 
     expect(claimNextEngram(2, "coordinator-a", 60_000, BASE_TIME, db)?.slug).toBe("ready");
-    expect(claimNextEngram(2, "coordinator-b", 60_000, BASE_TIME + 30 * 60_000, db)?.slug).toBe(
-      "paced",
-    );
+    expect(claimNextEngram(2, "coordinator-b", 60_000, BASE_TIME + 30 * 60_000, db)?.slug).toBe("paced");
   });
 
   it("syncs newly discovered Memory Spaces without overwriting DB-owned settings", () => {
@@ -673,9 +647,7 @@ describe("Engram coordinator store", () => {
     updateEngramMemorySettings("disabled-space", { sleepEnabled: false }, db);
 
     expect(claimNextEngram(1, "coordinator-a", 1_000, BASE_TIME, db)).toBeNull();
-    expect(listEngramQueue({}, db).items).toContainEqual(
-      expect.objectContaining({ id: queued.id, status: "queued" }),
-    );
+    expect(listEngramQueue({}, db).items).toContainEqual(expect.objectContaining({ id: queued.id, status: "queued" }));
     expect(() => enqueue(db, "disabled-space")).toThrow("engram_memory_space_sleep_disabled");
   });
 
@@ -693,31 +665,17 @@ describe("Engram coordinator store", () => {
       updatedAt: BASE_TIME,
     });
     expect(() =>
-      prepare(
-        db,
-        claimed!.id,
-        "coordinator-b",
-        "agent:engram:sleep:one:session",
-        BASE_TIME + 2_000,
-      ),
+      prepare(db, claimed!.id, "coordinator-b", "agent:engram:sleep:one:session", BASE_TIME + 2_000),
     ).toThrow("engram_queue_claim_lost");
 
-    const prepared = prepare(
-      db,
-      claimed!.id,
-      "coordinator-a",
-      "agent:engram:sleep:one:session",
-      BASE_TIME + 2_000,
-    );
+    const prepared = prepare(db, claimed!.id, "coordinator-a", "agent:engram:sleep:one:session", BASE_TIME + 2_000);
     expect(prepared).toMatchObject({
       sessionKey: "agent:engram:sleep:one:session",
       startedAt: BASE_TIME,
       pendingSnapshot: ["inbox/one.md", "inbox/two.md"],
       leaseExpiresAt: BASE_TIME + 2_000,
     });
-    expect(getEngramMemorySettings("one", db)?.lastStartedAt).toBe(
-      new Date(BASE_TIME).toISOString(),
-    );
+    expect(getEngramMemorySettings("one", db)?.lastStartedAt).toBe(new Date(BASE_TIME).toISOString());
     expect(getActiveEngramBySession(prepared.sessionKey!, db)?.status).toBe("launching");
 
     expect(() =>
@@ -807,10 +765,7 @@ describe("Engram coordinator store", () => {
     expect(claimNextEngram(2, "owner", 1_000, BASE_TIME + 1, db)).toBeNull();
 
     for (let failure = 2; failure <= 7; failure += 1) {
-      const transition = recordEngramSuspiciousFailure(
-        { reason: `Failure ${failure}`, now: BASE_TIME + failure },
-        db,
-      );
+      const transition = recordEngramSuspiciousFailure({ reason: `Failure ${failure}`, now: BASE_TIME + failure }, db);
       expect(transition.circuitTripped).toBe(failure === 7);
     }
     expect(getEngramCoordinatorSettings(db)).toMatchObject({
@@ -829,9 +784,7 @@ describe("Engram coordinator store", () => {
       cooldownUntil: null,
       probationAfterAt: BASE_TIME + 10,
     });
-    expect(() => updateEngramCoordinatorSettings({ enabled: true }, db)).toThrow(
-      "engram_circuit_reenable_required",
-    );
+    expect(() => updateEngramCoordinatorSettings({ enabled: true }, db)).toThrow("engram_circuit_reenable_required");
     expect(reenableEngramCircuit(BASE_TIME + 11, db)).toMatchObject({
       enabled: true,
       consecutiveFailures: 0,
@@ -841,9 +794,7 @@ describe("Engram coordinator store", () => {
       probationAfterAt: BASE_TIME + 11,
       lastFailureReason: "Failure 7",
     });
-    expect(
-      recordEngramProbationarySuccess({ runStartedAt: BASE_TIME + 12, now: BASE_TIME + 13 }, db),
-    ).toMatchObject({
+    expect(recordEngramProbationarySuccess({ runStartedAt: BASE_TIME + 12, now: BASE_TIME + 13 }, db)).toMatchObject({
       accepted: true,
       settings: { consecutiveFailures: 0, probationAfterAt: null },
     });
@@ -862,24 +813,19 @@ describe("Engram coordinator store", () => {
     const db = createDb();
     recordEngramSuspiciousFailure({ reason: "Suspicious", now: BASE_TIME, cooldownMs: 1_000 }, db);
 
-    expect(
-      recordEngramProbationarySuccess({ runStartedAt: BASE_TIME - 1, now: BASE_TIME + 1_000 }, db),
-    ).toMatchObject({ accepted: false, settings: { consecutiveFailures: 1 } });
+    expect(recordEngramProbationarySuccess({ runStartedAt: BASE_TIME - 1, now: BASE_TIME + 1_000 }, db)).toMatchObject({
+      accepted: false,
+      settings: { consecutiveFailures: 1 },
+    });
     // Below the circuit limit an operator clear also settles the streak: it is
     // the only control that can, and leaving it non-zero stranded a warning the
     // operator could not clear.
     expect(clearEngramCircuitCooldown(BASE_TIME + 1_100, db).consecutiveFailures).toBe(0);
     expect(
-      recordEngramProbationarySuccess(
-        { runStartedAt: BASE_TIME + 1_100, now: BASE_TIME + 1_200 },
-        db,
-      ).accepted,
+      recordEngramProbationarySuccess({ runStartedAt: BASE_TIME + 1_100, now: BASE_TIME + 1_200 }, db).accepted,
     ).toBe(false);
     expect(
-      recordEngramProbationarySuccess(
-        { runStartedAt: BASE_TIME + 1_101, now: BASE_TIME + 1_200 },
-        db,
-      ),
+      recordEngramProbationarySuccess({ runStartedAt: BASE_TIME + 1_101, now: BASE_TIME + 1_200 }, db),
     ).toMatchObject({ accepted: true, settings: { consecutiveFailures: 0 } });
   });
 
@@ -901,10 +847,7 @@ describe("Engram coordinator store", () => {
     startRun(db, "work", "failed-run");
 
     expect(
-      finishEngramRun(
-        { runId: "failed-run", status: "failed", pendingAfter: null, error: "Provider failed" },
-        db,
-      ),
+      finishEngramRun({ runId: "failed-run", status: "failed", pendingAfter: null, error: "Provider failed" }, db),
     ).toMatchObject({ status: "failed" });
     expect(getEngramMemorySettings("work", db)).toMatchObject({
       sleepEnabled: true,
@@ -915,14 +858,9 @@ describe("Engram coordinator store", () => {
     vi.setSystemTime(BASE_TIME + 60 * 60_000);
     startRun(db, "work", "partial-run");
     expect(
-      finishEngramRun(
-        { runId: "partial-run", status: "partial", pendingAfter: 1, summary: { moved: 2 } },
-        db,
-      ),
+      finishEngramRun({ runId: "partial-run", status: "partial", pendingAfter: 1, summary: { moved: 2 } }, db),
     ).toMatchObject({ status: "partial", pendingAfter: 1, summary: { moved: 2 } });
-    expect(getEngramMemorySettings("work", db)?.lastSleepAt).toBe(
-      new Date(BASE_TIME + 60 * 60_000).toISOString(),
-    );
+    expect(getEngramMemorySettings("work", db)?.lastSleepAt).toBe(new Date(BASE_TIME + 60 * 60_000).toISOString());
     expect(getEngramMemorySettings("work", db)).toMatchObject({
       sleepEnabled: true,
       faultAt: null,
@@ -948,9 +886,7 @@ describe("Engram coordinator store", () => {
         WHERE slug = 'cadence-memory'`,
     ).run(new Date(BASE_TIME - ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS).toISOString());
 
-    const { run } = startRun(db, "cadence-memory", "fifteenth-run", undefined, 60_000, [
-      "inbox:fifteenth.md",
-    ]);
+    const { run } = startRun(db, "cadence-memory", "fifteenth-run", undefined, 60_000, ["inbox:fifteenth.md"]);
 
     expect(getActiveEngramBySession(run.sessionKey, db)?.pendingSnapshot).toEqual([
       "inbox:fifteenth.md",
@@ -1053,9 +989,7 @@ describe("Engram coordinator store", () => {
       )
       .run(new Date(BASE_TIME).toISOString());
     vi.setSystemTime(BASE_TIME + ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS);
-    const retry = startRun(retryDb, "cadence-memory", "cleanup-retry", undefined, 60_000, [
-      "inbox:retry.md",
-    ]);
+    const retry = startRun(retryDb, "cadence-memory", "cleanup-retry", undefined, 60_000, ["inbox:retry.md"]);
     expect(getActiveEngramBySession(retry.run.sessionKey, retryDb)?.pendingSnapshot).toEqual([
       "inbox:retry.md",
       ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
@@ -1240,25 +1174,17 @@ describe("Engram coordinator store", () => {
 
     expect(
       db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM engram_runs WHERE slug = 'bounded-history' AND status <> 'running'",
-        )
+        .prepare("SELECT COUNT(*) AS count FROM engram_runs WHERE slug = 'bounded-history' AND status <> 'running'")
         .get(),
     ).toEqual({ count: 200 });
     expect(getEngramRun("retained-0", db)).toBeNull();
     expect(getEngramRun("newest-run", db)?.status).toBe("completed");
     expect(
-      db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM engram_run_history_daily WHERE slug = 'bounded-history'",
-        )
-        .get(),
+      db.prepare("SELECT COUNT(*) AS count FROM engram_run_history_daily WHERE slug = 'bounded-history'").get(),
     ).toEqual({ count: 200 });
     expect(
       db
-        .prepare(
-          "SELECT 1 FROM engram_run_history_daily WHERE slug = 'bounded-history' AND day = ?",
-        )
+        .prepare("SELECT 1 FROM engram_run_history_daily WHERE slug = 'bounded-history' AND day = ?")
         .get(new Date(firstFinishedAt).toISOString().slice(0, 10)),
     ).toBeUndefined();
   });
@@ -1343,10 +1269,7 @@ describe("Engram coordinator store", () => {
     clearEngramCircuitCooldown(retryAt, db);
     vi.setSystemTime(retryAt);
     const retry = startRun(db, "work", "successful-retry");
-    finishEngramRun(
-      { runId: retry.run.id, status: "completed", pendingAfter: 0, now: retryAt },
-      db,
-    );
+    finishEngramRun({ runId: retry.run.id, status: "completed", pendingAfter: 0, now: retryAt }, db);
     expect(getEngramMemorySettings("work", db)).toMatchObject({
       faultAt: null,
       faultReason: null,
@@ -1363,21 +1286,16 @@ describe("Engram coordinator store", () => {
     const { queueId } = startRun(db, "health", "health-run", "health-owner");
     const firstCheckAt = BASE_TIME + 10 * 60_000;
 
-    expect(() =>
-      recordEngramCheckpoint({ queueId, leaseOwner: "health-owner", now: BASE_TIME + 1 }, db),
-    ).toThrow("engram_checkpoint_claim_lost");
-    expect(listEngramHealthChecksDue(firstCheckAt - 1, 10, db)).toEqual([]);
-    expect(listEngramHealthChecksDue(firstCheckAt, 10, db).map((item) => item.id)).toEqual([
-      queueId,
-    ]);
-    expect(() =>
-      markEngramHealthCheckSent({ queueId, leaseOwner: "wrong", now: firstCheckAt }, db),
-    ).toThrow("engram_health_check_claim_lost");
-
-    const awaitingReply = markEngramHealthCheckSent(
-      { queueId, leaseOwner: "health-owner", now: firstCheckAt },
-      db,
+    expect(() => recordEngramCheckpoint({ queueId, leaseOwner: "health-owner", now: BASE_TIME + 1 }, db)).toThrow(
+      "engram_checkpoint_claim_lost",
     );
+    expect(listEngramHealthChecksDue(firstCheckAt - 1, 10, db)).toEqual([]);
+    expect(listEngramHealthChecksDue(firstCheckAt, 10, db).map((item) => item.id)).toEqual([queueId]);
+    expect(() => markEngramHealthCheckSent({ queueId, leaseOwner: "wrong", now: firstCheckAt }, db)).toThrow(
+      "engram_health_check_claim_lost",
+    );
+
+    const awaitingReply = markEngramHealthCheckSent({ queueId, leaseOwner: "health-owner", now: firstCheckAt }, db);
     const deadline = firstCheckAt + 5 * 60_000;
     expect(awaitingReply).toMatchObject({
       nextHealthCheckAt: null,
@@ -1387,27 +1305,22 @@ describe("Engram coordinator store", () => {
       leaseExpiresAt: deadline + 30_000,
     });
     expect(listEngramMissedHealthChecks(deadline - 1, 10, db)).toEqual([]);
-    expect(listEngramMissedHealthChecks(deadline, 10, db).map((item) => item.id)).toEqual([
-      queueId,
-    ]);
-    expect(() =>
-      recordEngramCheckpoint({ queueId, leaseOwner: "health-owner", now: deadline }, db),
-    ).toThrow("engram_checkpoint_claim_lost");
+    expect(listEngramMissedHealthChecks(deadline, 10, db).map((item) => item.id)).toEqual([queueId]);
+    expect(() => recordEngramCheckpoint({ queueId, leaseOwner: "health-owner", now: deadline }, db)).toThrow(
+      "engram_checkpoint_claim_lost",
+    );
 
     const checkpointAt = deadline - 1;
-    const checkpointed = recordEngramCheckpoint(
-      { queueId, leaseOwner: "health-owner", now: checkpointAt },
-      db,
-    );
+    const checkpointed = recordEngramCheckpoint({ queueId, leaseOwner: "health-owner", now: checkpointAt }, db);
     expect(checkpointed).toMatchObject({
       lastCheckpointAt: checkpointAt,
       nextHealthCheckAt: checkpointAt + 10 * 60_000,
       healthCheckDeadline: null,
       leaseExpiresAt: checkpointAt + 15 * 60_000 + 30_000,
     });
-    expect(() =>
-      recordEngramCheckpoint({ queueId, leaseOwner: "wrong", now: checkpointAt }, db),
-    ).toThrow("engram_checkpoint_claim_lost");
+    expect(() => recordEngramCheckpoint({ queueId, leaseOwner: "wrong", now: checkpointAt }, db)).toThrow(
+      "engram_checkpoint_claim_lost",
+    );
   });
 
   it("lets the health supervisor see a missed reply before the lease sweep does", () => {
@@ -1423,9 +1336,7 @@ describe("Engram coordinator store", () => {
     markEngramHealthCheckSent({ queueId, leaseOwner: "health-owner", now: firstCheckAt }, db);
 
     // At the deadline the supervisor owns it and the sweep takes nothing.
-    expect(listEngramMissedHealthChecks(deadline, 10, db).map((item) => item.id)).toEqual([
-      queueId,
-    ]);
+    expect(listEngramMissedHealthChecks(deadline, 10, db).map((item) => item.id)).toEqual([queueId]);
     expect(recoverExpiredEngramLeases(deadline, db, "health-owner")).toEqual({
       requeuedQueueIds: [],
       faultedRunIds: [],
@@ -1479,9 +1390,9 @@ describe("Engram coordinator store", () => {
     const db = createDb();
     seedSpaces(db, ["alive"]);
     const { queueId } = startRun(db, "alive", "alive-run", "health-owner");
-    expect(() =>
-      extendEngramHealthCheckDeadline({ queueId, leaseOwner: "health-owner", now: BASE_TIME }, db),
-    ).toThrow("engram_health_check_claim_lost");
+    expect(() => extendEngramHealthCheckDeadline({ queueId, leaseOwner: "health-owner", now: BASE_TIME }, db)).toThrow(
+      "engram_health_check_claim_lost",
+    );
 
     const firstCheckAt = BASE_TIME + 10 * 60_000;
     const deadline = firstCheckAt + 5 * 60_000;
@@ -1498,9 +1409,9 @@ describe("Engram coordinator store", () => {
       leaseExpiresAt: deadline + lapsedBy + 5 * 60_000 + 30_000,
     });
     expect(listEngramMissedHealthChecks(deadline + lapsedBy, 10, db)).toEqual([]);
-    expect(() =>
-      extendEngramHealthCheckDeadline({ queueId, leaseOwner: "wrong", now: deadline }, db),
-    ).toThrow("engram_health_check_claim_lost");
+    expect(() => extendEngramHealthCheckDeadline({ queueId, leaseOwner: "wrong", now: deadline }, db)).toThrow(
+      "engram_health_check_claim_lost",
+    );
   });
 
   it("does not blame this coordinator for a run left behind by a previous one", () => {
@@ -1537,9 +1448,9 @@ describe("Engram coordinator store", () => {
     const { queueId } = startRun(db, "broken", "broken-run");
     db.prepare("DELETE FROM engram_queue WHERE id = ?").run(queueId);
 
-    expect(() =>
-      finishEngramRun({ runId: "broken-run", status: "completed", pendingAfter: 0 }, db),
-    ).toThrow("engram_queue_settlement_lost");
+    expect(() => finishEngramRun({ runId: "broken-run", status: "completed", pendingAfter: 0 }, db)).toThrow(
+      "engram_queue_settlement_lost",
+    );
     expect(getEngramRun("broken-run", db)?.status).toBe("running");
     expect(getEngramMemorySettings("broken", db)?.lastSleepAt).toBeNull();
     expect(db.prepare("SELECT COUNT(*) AS count FROM engram_run_history_daily").get()).toEqual({
@@ -1554,10 +1465,7 @@ describe("Engram coordinator store", () => {
   it("records what was still pending when a run's own fault is settled", () => {
     const db = createDb();
     seedSpaces(db, ["probe"]);
-    const work = startRun(db, "probe", "probe-run", "owner:probe", 60_000, [
-      "inbox/a.md",
-      "inbox/b.md",
-    ]);
+    const work = startRun(db, "probe", "probe-run", "owner:probe", 60_000, ["inbox/a.md", "inbox/b.md"]);
 
     recordEngramFailureEpisode(
       {
@@ -1626,21 +1534,10 @@ describe("Engram coordinator store", () => {
 
     enqueue(db, "launching-sibling");
     const launching = claimNextEngram(2, "owner", 60_000, BASE_TIME, db)!;
-    prepare(
-      db,
-      launching.id,
-      "owner",
-      "agent:engram:sleep:launching-sibling:run",
-      BASE_TIME + 60_000,
-    );
+    prepare(db, launching.id, "owner", "agent:engram:sleep:launching-sibling:run", BASE_TIME + 60_000);
 
-    expect(listActiveEngramQueueItems(db).map((item) => item.id)).toEqual([
-      running.queueId,
-      launching.id,
-    ]);
-    expect(
-      cancelActiveEngram(running.queueId, "Cancelled after sibling failure", db),
-    ).toMatchObject({
+    expect(listActiveEngramQueueItems(db).map((item) => item.id)).toEqual([running.queueId, launching.id]);
+    expect(cancelActiveEngram(running.queueId, "Cancelled after sibling failure", db)).toMatchObject({
       id: "running-sibling-run",
       status: "cancelled",
       error: "Cancelled after sibling failure",
@@ -1823,9 +1720,7 @@ describe("Engram coordinator store", () => {
       ],
     });
     expect(listEngramQueue({}, db).items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: unprepared.id, status: "queued", leaseOwner: null }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ id: unprepared.id, status: "queued", leaseOwner: null })]),
     );
     expect(getActiveEngramBySession("agent:engram:sleep:prepared:old", db)).toBeNull();
     expect(getEngramRun(`engram-launch:${prepared.id}`, db)?.status).toBe("failed");
@@ -1892,9 +1787,9 @@ describe("deleteEngramMemory", () => {
     // The row is the whole point: before agency-agent#643 it survived the
     // delete forever, still marked sleep-enabled.
     expect(getEngramMemorySettings("alpha", db)).toBeNull();
-    const remaining = db
-      .prepare("SELECT count(*) AS n FROM engram_memory_settings WHERE slug = ?")
-      .get("alpha") as { n: number };
+    const remaining = db.prepare("SELECT count(*) AS n FROM engram_memory_settings WHERE slug = ?").get("alpha") as {
+      n: number;
+    };
     expect(Number(remaining.n)).toBe(0);
     // Neighbours are untouched.
     expect(getEngramMemorySettings("beta", db)).not.toBeNull();

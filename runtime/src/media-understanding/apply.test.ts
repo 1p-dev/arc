@@ -79,12 +79,7 @@ function createGroqProviders(transcribedText = "transcribed text") {
   };
 }
 
-function expectTranscriptApplied(params: {
-  ctx: MsgContext;
-  transcript: string;
-  body: string;
-  commandBody: string;
-}) {
+function expectTranscriptApplied(params: { ctx: MsgContext; transcript: string; body: string; commandBody: string }) {
   expect(params.ctx.Transcript).toBe(params.transcript);
   expect(params.ctx.Body).toBe(params.body);
   expect(params.ctx.CommandBody).toBe(params.commandBody);
@@ -120,8 +115,7 @@ function createMediaDisabledConfigWithAllowedMimes(allowedMimes: string[]): Easy
 }
 
 async function createTempMediaFile(params: { fileName: string; content: Buffer | string }) {
-  const normalizedContent =
-    typeof params.content === "string" ? Buffer.from(params.content) : params.content;
+  const normalizedContent = typeof params.content === "string" ? Buffer.from(params.content) : params.content;
   const contentHash = crypto.createHash("sha1").update(normalizedContent).digest("hex");
   const cacheKey = `${params.fileName}:${contentHash}`;
   const cachedPath = tempMediaFileCache.get(cacheKey);
@@ -143,10 +137,7 @@ async function createMockExecutable(dir: string, name: string) {
   return executablePath;
 }
 
-async function withMediaAutoDetectEnv<T>(
-  env: Record<string, string | undefined>,
-  run: () => Promise<T>,
-): Promise<T> {
+async function withMediaAutoDetectEnv<T>(env: Record<string, string | undefined>, run: () => Promise<T>): Promise<T> {
   return await withEnvAsync(
     {
       SHERPA_ONNX_MODEL_DIR: undefined,
@@ -215,11 +206,7 @@ async function applyWithDisabledMedia(params: {
   return { ctx, result };
 }
 
-function expectFileNotApplied(params: {
-  ctx: MsgContext;
-  result: { appliedFile: boolean };
-  body: string;
-}) {
+function expectFileNotApplied(params: { ctx: MsgContext; result: { appliedFile: boolean }; body: string }) {
   expect(params.result.appliedFile).toBe(false);
   expect(params.ctx.Body).toBe(params.body);
   expect(params.ctx.Body).not.toContain("<file");
@@ -235,9 +222,7 @@ describe("applyMediaUnderstanding", () => {
         if (auth?.apiKey) {
           return auth.apiKey;
         }
-        throw new Error(
-          `No API key resolved for provider "${provider}" (auth mode: ${auth?.mode}).`,
-        );
+        throw new Error(`No API key resolved for provider "${provider}" (auth mode: ${auth?.mode}).`);
       },
     }));
     vi.doMock("../media/fetch.js", () => ({
@@ -250,13 +235,10 @@ describe("applyMediaUnderstanding", () => {
       const actual = await importOriginal<typeof import("./provider-registry.js")>();
       const { deepgramMediaUnderstandingProvider } =
         await import("../../extensions/deepgram/media-understanding-provider.js");
-      const { groqMediaUnderstandingProvider } =
-        await import("../../extensions/groq/media-understanding-provider.js");
+      const { groqMediaUnderstandingProvider } = await import("../../extensions/groq/media-understanding-provider.js");
       return {
         ...actual,
-        buildMediaUnderstandingRegistry: (
-          overrides?: Record<string, MediaUnderstandingProvider>,
-        ) => {
+        buildMediaUnderstandingRegistry: (overrides?: Record<string, MediaUnderstandingProvider>) => {
           const registry = new Map<string, MediaUnderstandingProvider>([
             ["groq", groqMediaUnderstandingProvider],
             ["deepgram", deepgramMediaUnderstandingProvider],
@@ -584,8 +566,7 @@ describe("applyMediaUnderstanding", () => {
       const mediaPath = args[0];
       const outputDirArgIndex = args.indexOf("--output-dir");
       const outputDir = outputDirArgIndex >= 0 ? args[outputDirArgIndex + 1] : undefined;
-      const transcriptPath =
-        mediaPath && outputDir ? path.join(outputDir, `${path.parse(mediaPath).name}.txt`) : "";
+      const transcriptPath = mediaPath && outputDir ? path.join(outputDir, `${path.parse(mediaPath).name}.txt`) : "";
       if (transcriptPath) {
         await fs.writeFile(transcriptPath, "parakeet transcript\n");
       }
@@ -622,8 +603,7 @@ describe("applyMediaUnderstanding", () => {
       const mediaPath = args[0];
       const outputDirArgIndex = args.indexOf("--output-dir");
       const outputDir = outputDirArgIndex >= 0 ? args[outputDirArgIndex + 1] : undefined;
-      const transcriptPath =
-        mediaPath && outputDir ? path.join(outputDir, `${path.parse(mediaPath).name}.txt`) : "";
+      const transcriptPath = mediaPath && outputDir ? path.join(outputDir, `${path.parse(mediaPath).name}.txt`) : "";
       if (transcriptPath) {
         await fs.writeFile(transcriptPath, "should-not-be-used\n");
       }
@@ -660,11 +640,7 @@ describe("applyMediaUnderstanding", () => {
     );
 
     expect(ctx.Transcript).toBe("sherpa ok");
-    expect(mockedRunExec).toHaveBeenCalledWith(
-      "sherpa-onnx-offline",
-      expect.any(Array),
-      expect.any(Object),
-    );
+    expect(mockedRunExec).toHaveBeenCalledWith("sherpa-onnx-offline", expect.any(Array), expect.any(Object));
   });
 
   it("auto-detects whisper-cli when sherpa is unavailable", async () => {
@@ -688,11 +664,7 @@ describe("applyMediaUnderstanding", () => {
     );
 
     expect(ctx.Transcript).toBe("whisper cpp ok");
-    expect(mockedRunExec).toHaveBeenCalledWith(
-      "whisper-cli",
-      expect.any(Array),
-      expect.any(Object),
-    );
+    expect(mockedRunExec).toHaveBeenCalledWith("whisper-cli", expect.any(Array), expect.any(Object));
   });
 
   it("skips audio auto-detect when no supported binaries or provider keys are available", async () => {
@@ -940,11 +912,9 @@ describe("applyMediaUnderstanding", () => {
     expect(result.appliedAudio).toBe(true);
     expect(result.appliedVideo).toBe(true);
     expect(ctx.Body).toBe(
-      [
-        "[Image]\nDescription:\nimage ok",
-        "[Audio]\nTranscript:\naudio ok",
-        "[Video]\nDescription:\nvideo ok",
-      ].join("\n\n"),
+      ["[Image]\nDescription:\nimage ok", "[Audio]\nTranscript:\naudio ok", "[Video]\nDescription:\nvideo ok"].join(
+        "\n\n",
+      ),
     );
     expect(ctx.Transcript).toBe("audio ok");
     expect(ctx.CommandBody).toBe("audio ok");

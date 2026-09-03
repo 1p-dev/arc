@@ -100,11 +100,7 @@ export function extractMcpServerMap(raw: unknown): Record<string, BundleMcpServe
   if (!isRecord(raw)) {
     return {};
   }
-  const nested = isRecord(raw.mcpServers)
-    ? raw.mcpServers
-    : isRecord(raw.servers)
-      ? raw.servers
-      : raw;
+  const nested = isRecord(raw.mcpServers) ? raw.mcpServers : isRecord(raw.servers) ? raw.servers : raw;
   if (!isRecord(nested)) {
     return {};
   }
@@ -197,10 +193,7 @@ function absolutizeBundleMcpServer(params: {
   return next;
 }
 
-function loadBundleFileBackedMcpConfig(params: {
-  rootDir: string;
-  relativePath: string;
-}): BundleMcpConfig {
+function loadBundleFileBackedMcpConfig(params: { rootDir: string; relativePath: string }): BundleMcpConfig {
   const rootDir = normalizeBundlePath(params.rootDir);
   const absolutePath = path.resolve(rootDir, params.relativePath);
   const opened = openBoundaryFileSync({
@@ -233,10 +226,7 @@ function loadBundleFileBackedMcpConfig(params: {
   }
 }
 
-function loadBundleInlineMcpConfig(params: {
-  raw: Record<string, unknown>;
-  baseDir: string;
-}): BundleMcpConfig {
+function loadBundleInlineMcpConfig(params: { raw: Record<string, unknown>; baseDir: string }): BundleMcpConfig {
   if (!isRecord(params.raw.mcpServers)) {
     return { mcpServers: {} };
   }
@@ -252,11 +242,10 @@ function loadBundleInlineMcpConfig(params: {
   };
 }
 
-function loadBundleMcpConfig(params: {
-  pluginId: string;
-  rootDir: string;
-  bundleFormat: PluginBundleFormat;
-}): { config: BundleMcpConfig; diagnostics: string[] } {
+function loadBundleMcpConfig(params: { pluginId: string; rootDir: string; bundleFormat: PluginBundleFormat }): {
+  config: BundleMcpConfig;
+  diagnostics: string[];
+} {
   const manifestRelativePath = MANIFEST_PATH_BY_FORMAT[params.bundleFormat];
   const manifestLoaded = readPluginJsonObject({
     rootDir: params.rootDir,

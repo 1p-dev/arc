@@ -19,8 +19,7 @@ export function resolveConversationIdFromTargets(params: {
   threadId?: string | number;
   targets: Array<string | undefined | null>;
 }): string | undefined {
-  const threadId =
-    params.threadId != null ? normalizeConversationId(String(params.threadId)) : undefined;
+  const threadId = params.threadId != null ? normalizeConversationId(String(params.threadId)) : undefined;
   if (threadId) {
     return threadId;
   }

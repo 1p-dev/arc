@@ -30,14 +30,10 @@
  * for the `hooks` CLI listing. The bootstrap filter no longer appears there.
  */
 
-import { registerPluginCommand } from "./command-registration.js";
-import {
-  registerInternalHook,
-  unregisterInternalHook,
-  type InternalHookHandler,
-} from "../hooks/internal-hooks.js";
+import { registerInternalHook, unregisterInternalHook, type InternalHookHandler } from "../hooks/internal-hooks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { registerPluginCommand } from "./command-registration.js";
 import type { PluginHttpRouteRegistration } from "./registry.js";
 import type {
   EasyPluginApi,
@@ -94,21 +90,18 @@ type CoreRegistrationsState = {
   registeredLegacy: Array<{ event: string; handler: InternalHookHandler }>;
 };
 
-const state = resolveGlobalSingleton<CoreRegistrationsState>(
-  Symbol.for("easy.plugins.core-registrations"),
-  () => ({
-    config: undefined,
-    installers: [],
-    commands: [],
-    httpRoutes: [],
-    toolFactories: [],
-    services: [],
-    typed: null,
-    legacy: null,
-    builtFrom: 0,
-    registeredLegacy: [],
-  }),
-);
+const state = resolveGlobalSingleton<CoreRegistrationsState>(Symbol.for("easy.plugins.core-registrations"), () => ({
+  config: undefined,
+  installers: [],
+  commands: [],
+  httpRoutes: [],
+  toolFactories: [],
+  services: [],
+  typed: null,
+  legacy: null,
+  builtFrom: 0,
+  registeredLegacy: [],
+}));
 
 function build(): void {
   if (state.typed && state.legacy && state.builtFrom === state.installers.length) return;
@@ -240,9 +233,7 @@ export function installCoreCommands(): void {
     if (!result.ok && !result.error?.includes(CORE_HOOK_PLUGIN_ID)) {
       // A plugin-registered copy of the name is still live: it wins, exactly
       // as before the cutover. The replay after ITS retirement installs ours.
-      createSubsystemLogger("plugins").debug?.(
-        `core command ${command.name} deferred: ${result.error}`,
-      );
+      createSubsystemLogger("plugins").debug?.(`core command ${command.name} deferred: ${result.error}`);
     }
   }
 }
@@ -339,9 +330,7 @@ export function clearCoreServicesForTest(): void {
  * Prepending keeps that order whether the trio's side-effect import ran
  * before or after the flip's installer.
  */
-export function registerCoreHookInstallersBefore(
-  installers: readonly CoreHookInstaller[],
-): void {
+export function registerCoreHookInstallersBefore(installers: readonly CoreHookInstaller[]): void {
   let added = false;
   for (const install of [...installers].reverse()) {
     if (state.installers.includes(install)) continue;

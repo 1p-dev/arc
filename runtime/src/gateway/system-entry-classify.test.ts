@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SystemEntryType, SystemSeverity } from "../sessions/system-entry.js";
-import {
-  classifyErrorToSystemEntry,
-  classifyRunErrorToSystemEntry,
-} from "./system-entry-classify.js";
+import { classifyErrorToSystemEntry, classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 
 describe("classifyErrorToSystemEntry", () => {
   const cases: Array<{ raw: string; type: SystemEntryType; severity: SystemSeverity }> = [
@@ -98,9 +95,7 @@ describe("classifyRunErrorToSystemEntry", () => {
 
   it("delegates to classifyErrorToSystemEntry when a detail is present", () => {
     expect(classifyRunErrorToSystemEntry("429 rate limit reached").type).toBe("rate-limit");
-    expect(
-      classifyRunErrorToSystemEntry('{"type":"overloaded_error","message":"Overloaded"}').type,
-    ).toBe("overloaded");
+    expect(classifyRunErrorToSystemEntry('{"type":"overloaded_error","message":"Overloaded"}').type).toBe("overloaded");
   });
 
   it("uses structured terminal model failure copy while preserving raw diagnostics", () => {

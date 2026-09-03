@@ -1,12 +1,5 @@
 import { randomBytes } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-  renameSync,
-  unlinkSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import type { ReplyPayload } from "../auto-reply/types.js";
@@ -14,13 +7,7 @@ import { normalizeChannelId } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { EasyConfig } from "../config/config.js";
 import { normalizeResolvedSecretInputString } from "../config/types.secrets.js";
-import type {
-  TtsConfig,
-  TtsAutoMode,
-  TtsMode,
-  TtsProvider,
-  TtsModelOverrideConfig,
-} from "../config/types.tts.js";
+import type { TtsConfig, TtsAutoMode, TtsMode, TtsProvider, TtsModelOverrideConfig } from "../config/types.tts.js";
 import { logVerbose } from "../globals.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import {
@@ -29,11 +16,7 @@ import {
 } from "../plugins/provider-model-defaults.js";
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
-import {
-  getSpeechProvider,
-  listSpeechProviders,
-  normalizeSpeechProviderId,
-} from "./provider-registry.js";
+import { getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } from "./provider-registry.js";
 import type { SpeechVoiceOption } from "./provider-types.js";
 import {
   DEFAULT_OPENAI_BASE_URL,
@@ -242,9 +225,7 @@ export function normalizeTtsAutoMode(value: unknown): TtsAutoMode | undefined {
   return undefined;
 }
 
-function resolveModelOverridePolicy(
-  overrides: TtsModelOverrideConfig | undefined,
-): ResolvedTtsModelOverrides {
+function resolveModelOverridePolicy(overrides: TtsModelOverrideConfig | undefined): ResolvedTtsModelOverrides {
   const enabled = overrides?.enabled ?? true;
   if (!enabled) {
     return {
@@ -297,15 +278,12 @@ export function resolveTtsConfig(cfg: EasyConfig): ResolvedTtsConfig {
       applyTextNormalization: raw.elevenlabs?.applyTextNormalization,
       languageCode: raw.elevenlabs?.languageCode,
       voiceSettings: {
-        stability:
-          raw.elevenlabs?.voiceSettings?.stability ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.stability,
+        stability: raw.elevenlabs?.voiceSettings?.stability ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.stability,
         similarityBoost:
-          raw.elevenlabs?.voiceSettings?.similarityBoost ??
-          DEFAULT_ELEVENLABS_VOICE_SETTINGS.similarityBoost,
+          raw.elevenlabs?.voiceSettings?.similarityBoost ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.similarityBoost,
         style: raw.elevenlabs?.voiceSettings?.style ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.style,
         useSpeakerBoost:
-          raw.elevenlabs?.voiceSettings?.useSpeakerBoost ??
-          DEFAULT_ELEVENLABS_VOICE_SETTINGS.useSpeakerBoost,
+          raw.elevenlabs?.voiceSettings?.useSpeakerBoost ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.useSpeakerBoost,
         speed: raw.elevenlabs?.voiceSettings?.speed ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.speed,
       },
     },
@@ -440,11 +418,7 @@ function updatePrefs(prefsPath: string, update: (prefs: TtsUserPrefs) => void): 
   atomicWriteFileSync(prefsPath, JSON.stringify(prefs, null, 2));
 }
 
-export function isTtsEnabled(
-  config: ResolvedTtsConfig,
-  prefsPath: string,
-  sessionAuto?: string,
-): boolean {
+export function isTtsEnabled(config: ResolvedTtsConfig, prefsPath: string, sessionAuto?: string): boolean {
   return resolveTtsAutoMode({ config, prefsPath, sessionAuto }) !== "off";
 }
 
@@ -534,10 +508,7 @@ function resolveEdgeOutputFormat(config: ResolvedTtsConfig): string {
   return config.edge.outputFormat;
 }
 
-export function resolveTtsApiKey(
-  config: ResolvedTtsConfig,
-  provider: TtsProvider,
-): string | undefined {
+export function resolveTtsApiKey(config: ResolvedTtsConfig, provider: TtsProvider): string | undefined {
   const normalizedProvider = normalizeSpeechProviderId(provider);
   if (normalizedProvider === "elevenlabs") {
     return config.elevenlabs.apiKey || process.env.ELEVENLABS_API_KEY || process.env.XI_API_KEY;
@@ -567,11 +538,7 @@ export function resolveTtsProviderOrder(primary: TtsProvider, cfg?: EasyConfig):
   return [...ordered];
 }
 
-export function isTtsProviderConfigured(
-  config: ResolvedTtsConfig,
-  provider: TtsProvider,
-  cfg?: EasyConfig,
-): boolean {
+export function isTtsProviderConfigured(config: ResolvedTtsConfig, provider: TtsProvider, cfg?: EasyConfig): boolean {
   const resolvedProvider = getSpeechProvider(provider, cfg);
   return resolvedProvider?.isConfigured({ cfg, config }) ?? false;
 }
@@ -890,9 +857,7 @@ export async function maybeApplyTtsToPayload(params: {
 
   if (textForAudio.length > maxLength) {
     if (!isSummarizationEnabled(prefsPath)) {
-      logVerbose(
-        `TTS: truncating long text (${textForAudio.length} > ${maxLength}), summarization disabled.`,
-      );
+      logVerbose(`TTS: truncating long text (${textForAudio.length} > ${maxLength}), summarization disabled.`);
       textForAudio = `${textForAudio.slice(0, maxLength - 3)}...`;
     } else {
       try {
@@ -944,8 +909,7 @@ export async function maybeApplyTtsToPayload(params: {
     };
 
     const channelId = resolveChannelId(params.channel);
-    const shouldVoice =
-      channelId !== null && VOICE_BUBBLE_CHANNELS.has(channelId) && result.voiceCompatible === true;
+    const shouldVoice = channelId !== null && VOICE_BUBBLE_CHANNELS.has(channelId) && result.voiceCompatible === true;
     const finalPayload = {
       ...nextPayload,
       mediaUrl: result.audioPath,

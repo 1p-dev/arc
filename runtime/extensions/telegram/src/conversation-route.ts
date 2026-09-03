@@ -1,26 +1,11 @@
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import {
-  resolveConfiguredBindingRoute,
-  type ConfiguredBindingRouteResult,
-} from "easy/plugin-sdk/conversation-runtime";
+import { resolveConfiguredBindingRoute, type ConfiguredBindingRouteResult } from "easy/plugin-sdk/conversation-runtime";
 import { getSessionBindingService } from "easy/plugin-sdk/conversation-runtime";
 import { isPluginOwnedSessionBindingRecord } from "easy/plugin-sdk/conversation-runtime";
-import {
-  buildAgentSessionKey,
-  deriveLastRoutePolicy,
-  resolveAgentRoute,
-} from "easy/plugin-sdk/routing";
-import {
-  buildAgentMainSessionKey,
-  resolveAgentIdFromSessionKey,
-  sanitizeAgentId,
-} from "easy/plugin-sdk/routing";
+import { buildAgentSessionKey, deriveLastRoutePolicy, resolveAgentRoute } from "easy/plugin-sdk/routing";
+import { buildAgentMainSessionKey, resolveAgentIdFromSessionKey, sanitizeAgentId } from "easy/plugin-sdk/routing";
 import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import {
-  buildTelegramGroupPeerId,
-  buildTelegramParentPeer,
-  resolveTelegramDirectPeerId,
-} from "./bot/helpers.js";
+import { buildTelegramGroupPeerId, buildTelegramParentPeer, resolveTelegramDirectPeerId } from "./bot/helpers.js";
 
 export function resolveTelegramConversationRoute(params: {
   cfg: EasyConfig;

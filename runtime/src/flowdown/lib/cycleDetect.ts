@@ -18,11 +18,7 @@ export interface CycleDetectionContext {
  * would create a cycle (same flow already appears in the ancestor chain
  * including parent itself).
  */
-export function wouldCreateCycle(
-  parentRun: FlowRun,
-  childFlowName: string,
-  ctx: CycleDetectionContext,
-): boolean {
+export function wouldCreateCycle(parentRun: FlowRun, childFlowName: string, ctx: CycleDetectionContext): boolean {
   if (parentRun.flowName === childFlowName) return true;
 
   let cursor: FlowRun | null = parentRun;
@@ -42,11 +38,7 @@ export function wouldCreateCycle(
  * Build a human-readable cycle description, walking up the parent chain.
  * Returns something like: "client-onboarding -> enterprise-setup -> client-onboarding"
  */
-export function describeCycle(
-  parentRun: FlowRun,
-  childFlowName: string,
-  ctx: CycleDetectionContext,
-): string {
+export function describeCycle(parentRun: FlowRun, childFlowName: string, ctx: CycleDetectionContext): string {
   const chain: string[] = [childFlowName, parentRun.flowName];
   let cursor: FlowRun | null = parentRun;
   while (cursor && cursor.parentRunId) {

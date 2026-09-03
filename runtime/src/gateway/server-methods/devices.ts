@@ -47,12 +47,7 @@ function redactPairedDevice(
   const { tokens, approvedScopes: _approvedScopes, ...rest } = device;
   const reserved = isReservedGatewayDevice(device.deviceId, reservedDeviceId);
   if (reserved) {
-    const {
-      displayName: _displayName,
-      platform: _platform,
-      deviceFamily: _deviceFamily,
-      ...stableRest
-    } = rest;
+    const { displayName: _displayName, platform: _platform, deviceFamily: _deviceFamily, ...stableRest } = rest;
     return {
       ...stableRest,
       displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME,
@@ -88,9 +83,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid device.pair.list params: ${formatValidationErrors(
-            validateDevicePairListParams.errors,
-          )}`,
+          `invalid device.pair.list params: ${formatValidationErrors(validateDevicePairListParams.errors)}`,
         ),
       );
       return;
@@ -113,9 +106,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid device.pair.approve params: ${formatValidationErrors(
-            validateDevicePairApproveParams.errors,
-          )}`,
+          `invalid device.pair.approve params: ${formatValidationErrors(validateDevicePairApproveParams.errors)}`,
         ),
       );
       return;
@@ -128,11 +119,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
       return;
     }
     if (approved.status === "forbidden") {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${approved.missingScope}`),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${approved.missingScope}`));
       return;
     }
     context.logGateway.info(
@@ -164,9 +151,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid device.pair.reject params: ${formatValidationErrors(
-            validateDevicePairRejectParams.errors,
-          )}`,
+          `invalid device.pair.reject params: ${formatValidationErrors(validateDevicePairRejectParams.errors)}`,
         ),
       );
       return;
@@ -196,20 +181,14 @@ export const deviceHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid device.pair.remove params: ${formatValidationErrors(
-            validateDevicePairRemoveParams.errors,
-          )}`,
+          `invalid device.pair.remove params: ${formatValidationErrors(validateDevicePairRemoveParams.errors)}`,
         ),
       );
       return;
     }
     const { deviceId } = params as { deviceId: string };
     if (isReservedGatewayDevice(deviceId, resolveReservedGatewayDeviceId())) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, RESERVED_DEVICE_MUTATION_DENIED_MESSAGE),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, RESERVED_DEVICE_MUTATION_DENIED_MESSAGE));
       return;
     }
     const removed = await removePairedDevice(deviceId);
@@ -230,9 +209,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid device.token.rotate params: ${formatValidationErrors(
-            validateDeviceTokenRotateParams.errors,
-          )}`,
+          `invalid device.token.rotate params: ${formatValidationErrors(validateDeviceTokenRotateParams.errors)}`,
         ),
       );
       return;
@@ -250,11 +227,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
         role,
         reason: "unknown-device-or-role",
       });
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, DEVICE_TOKEN_ROTATION_DENIED_MESSAGE),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, DEVICE_TOKEN_ROTATION_DENIED_MESSAGE));
       return;
     }
     const callerScopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
@@ -274,11 +247,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
         reason: "caller-missing-scope",
         scope: missingScope,
       });
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, DEVICE_TOKEN_ROTATION_DENIED_MESSAGE),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, DEVICE_TOKEN_ROTATION_DENIED_MESSAGE));
       return;
     }
     const rotated = await rotateDeviceToken({ deviceId, role, scopes });
@@ -289,11 +258,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
         role,
         reason: rotated.reason,
       });
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, DEVICE_TOKEN_ROTATION_DENIED_MESSAGE),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, DEVICE_TOKEN_ROTATION_DENIED_MESSAGE));
       return;
     }
     const entry = rotated.entry;
@@ -319,20 +284,14 @@ export const deviceHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid device.token.revoke params: ${formatValidationErrors(
-            validateDeviceTokenRevokeParams.errors,
-          )}`,
+          `invalid device.token.revoke params: ${formatValidationErrors(validateDeviceTokenRevokeParams.errors)}`,
         ),
       );
       return;
     }
     const { deviceId, role } = params as { deviceId: string; role: string };
     if (isReservedGatewayDevice(deviceId, resolveReservedGatewayDeviceId())) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, RESERVED_DEVICE_MUTATION_DENIED_MESSAGE),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, RESERVED_DEVICE_MUTATION_DENIED_MESSAGE));
       return;
     }
     const entry = await revokeDeviceToken({ deviceId, role });
@@ -343,10 +302,6 @@ export const deviceHandlers: GatewayRequestHandlers = {
     context.logGateway.info(`device token revoked device=${deviceId} role=${entry.role}`);
     // [patch:g1] Cut off the revoked device's live socket immediately.
     context.closeDeviceConnections(deviceId, 1008, "device token revoked");
-    respond(
-      true,
-      { deviceId, role: entry.role, revokedAtMs: entry.revokedAtMs ?? Date.now() },
-      undefined,
-    );
+    respond(true, { deviceId, role: entry.role, revokedAtMs: entry.revokedAtMs ?? Date.now() }, undefined);
   },
 };

@@ -73,9 +73,7 @@ export function applyTlonSettingsOverrides(params: {
   let effectiveAutoAcceptGroupInvites = params.account.autoAcceptGroupInvites ?? false;
   let effectiveGroupInviteAllowlist = params.account.groupInviteAllowlist;
   let effectiveAutoDiscoverChannels = params.account.autoDiscoverChannels ?? false;
-  let effectiveOwnerShip = params.account.ownerShip
-    ? normalizeShip(params.account.ownerShip)
-    : null;
+  let effectiveOwnerShip = params.account.ownerShip ? normalizeShip(params.account.ownerShip) : null;
   let pendingApprovals: PendingApproval[] = [];
 
   if (params.currentSettings.defaultAuthorizedShips?.length) {
@@ -85,36 +83,26 @@ export function applyTlonSettingsOverrides(params: {
   }
   if (params.currentSettings.autoDiscoverChannels !== undefined) {
     effectiveAutoDiscoverChannels = params.currentSettings.autoDiscoverChannels;
-    params.log?.(
-      `[tlon] Using autoDiscoverChannels from settings store: ${effectiveAutoDiscoverChannels}`,
-    );
+    params.log?.(`[tlon] Using autoDiscoverChannels from settings store: ${effectiveAutoDiscoverChannels}`);
   }
   if (params.currentSettings.dmAllowlist !== undefined) {
     effectiveDmAllowlist = params.currentSettings.dmAllowlist;
-    params.log?.(
-      `[tlon] Using dmAllowlist from settings store: ${effectiveDmAllowlist.join(", ")}`,
-    );
+    params.log?.(`[tlon] Using dmAllowlist from settings store: ${effectiveDmAllowlist.join(", ")}`);
   }
   if (params.currentSettings.showModelSig !== undefined) {
     effectiveShowModelSig = params.currentSettings.showModelSig;
   }
   if (params.currentSettings.autoAcceptDmInvites !== undefined) {
     effectiveAutoAcceptDmInvites = params.currentSettings.autoAcceptDmInvites;
-    params.log?.(
-      `[tlon] Using autoAcceptDmInvites from settings store: ${effectiveAutoAcceptDmInvites}`,
-    );
+    params.log?.(`[tlon] Using autoAcceptDmInvites from settings store: ${effectiveAutoAcceptDmInvites}`);
   }
   if (params.currentSettings.autoAcceptGroupInvites !== undefined) {
     effectiveAutoAcceptGroupInvites = params.currentSettings.autoAcceptGroupInvites;
-    params.log?.(
-      `[tlon] Using autoAcceptGroupInvites from settings store: ${effectiveAutoAcceptGroupInvites}`,
-    );
+    params.log?.(`[tlon] Using autoAcceptGroupInvites from settings store: ${effectiveAutoAcceptGroupInvites}`);
   }
   if (params.currentSettings.groupInviteAllowlist !== undefined) {
     effectiveGroupInviteAllowlist = params.currentSettings.groupInviteAllowlist;
-    params.log?.(
-      `[tlon] Using groupInviteAllowlist from settings store: ${effectiveGroupInviteAllowlist.join(", ")}`,
-    );
+    params.log?.(`[tlon] Using groupInviteAllowlist from settings store: ${effectiveGroupInviteAllowlist.join(", ")}`);
   }
   if (params.currentSettings.ownerShip) {
     effectiveOwnerShip = normalizeShip(params.currentSettings.ownerShip);

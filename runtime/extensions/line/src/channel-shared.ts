@@ -1,9 +1,5 @@
 import type { ChannelPlugin } from "../api.js";
-import {
-  resolveLineAccount,
-  type EasyConfig,
-  type ResolvedLineAccount,
-} from "../runtime-api.js";
+import { resolveLineAccount, type EasyConfig, type ResolvedLineAccount } from "../runtime-api.js";
 import { lineConfigAdapter } from "./config-adapter.js";
 import { LineChannelConfigSchema } from "./config-schema.js";
 
@@ -45,10 +41,7 @@ export const lineChannelPluginCommon = {
       tokenSource: account.tokenSource ?? undefined,
     }),
   },
-} satisfies Pick<
-  ChannelPlugin<ResolvedLineAccount>,
-  "meta" | "capabilities" | "reload" | "configSchema" | "config"
->;
+} satisfies Pick<ChannelPlugin<ResolvedLineAccount>, "meta" | "capabilities" | "reload" | "configSchema" | "config">;
 
 export function isLineConfigured(cfg: EasyConfig, accountId: string): boolean {
   const resolved = resolveLineAccount({ cfg, accountId });

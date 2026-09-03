@@ -10,19 +10,13 @@ import {
   buildOpenGroupPolicyWarning,
   createOpenProviderGroupPolicyWarningCollector,
 } from "easy/plugin-sdk/channel-policy";
-import {
-  createEmptyChannelResult,
-  createRawChannelSendResultAdapter,
-} from "easy/plugin-sdk/channel-send-result";
+import { createEmptyChannelResult, createRawChannelSendResultAdapter } from "easy/plugin-sdk/channel-send-result";
 import { createStaticReplyToModeResolver } from "easy/plugin-sdk/conversation-runtime";
 import { createChatChannelPlugin } from "easy/plugin-sdk/core";
 import { createChannelDirectoryAdapter } from "easy/plugin-sdk/directory-runtime";
 import { listResolvedDirectoryUserEntriesFromAllowFrom } from "easy/plugin-sdk/directory-runtime";
 import { createLazyRuntimeModule } from "easy/plugin-sdk/lazy-runtime";
-import {
-  createComputedAccountStatusAdapter,
-  createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
 import {
   listZaloAccountIds,
   resolveDefaultZaloAccountId,
@@ -103,8 +97,7 @@ const zaloConfigAdapter = createScopedChannelConfigAdapter<ResolvedZaloAccount>(
   defaultAccountId: resolveDefaultZaloAccountId,
   clearBaseFields: ["botToken", "tokenFile", "name"],
   resolveAllowFrom: (account: ResolvedZaloAccount) => account.config.allowFrom,
-  formatAllowFrom: (allowFrom) =>
-    formatAllowFromLowercase({ allowFrom, stripPrefixRe: /^(zalo|zl):/i }),
+  formatAllowFrom: (allowFrom) => formatAllowFromLowercase({ allowFrom, stripPrefixRe: /^(zalo|zl):/i }),
 });
 
 const resolveZaloDmPolicy = createScopedDmSecurityResolver<ResolvedZaloAccount>({
@@ -127,8 +120,7 @@ const collectZaloSecurityWarnings = createOpenProviderGroupPolicyWarningCollecto
     }
     const explicitGroupAllowFrom = mapAllowFromEntries(account.config.groupAllowFrom);
     const dmAllowFrom = mapAllowFromEntries(account.config.allowFrom);
-    const effectiveAllowFrom =
-      explicitGroupAllowFrom.length > 0 ? explicitGroupAllowFrom : dmAllowFrom;
+    const effectiveAllowFrom = explicitGroupAllowFrom.length > 0 ? explicitGroupAllowFrom : dmAllowFrom;
     if (effectiveAllowFrom.length > 0) {
       return [
         buildOpenGroupPolicyRestrictSendersWarning({
@@ -142,122 +134,118 @@ const collectZaloSecurityWarnings = createOpenProviderGroupPolicyWarningCollecto
     return [
       buildOpenGroupPolicyWarning({
         surface: "Zalo groups",
-        openBehavior:
-          "with no groupAllowFrom/allowFrom allowlist; any member can trigger (mention-gated)",
+        openBehavior: "with no groupAllowFrom/allowFrom allowlist; any member can trigger (mention-gated)",
         remediation: 'Set channels.zalo.groupPolicy="allowlist" + channels.zalo.groupAllowFrom',
       }),
     ];
   },
 });
 
-export const zaloPlugin: ChannelPlugin<ResolvedZaloAccount, ZaloProbeResult> =
-  createChatChannelPlugin({
-    base: {
-      id: "zalo",
-      meta,
-      setup: zaloSetupAdapter,
-      setupWizard: zaloSetupWizard,
-      capabilities: {
-        chatTypes: ["direct", "group"],
-        media: true,
-        reactions: false,
-        threads: false,
-        polls: false,
-        nativeCommands: false,
-        blockStreaming: true,
-      },
-      reload: { configPrefixes: ["channels.zalo"] },
-      configSchema: buildChannelConfigSchema(ZaloConfigSchema),
-      config: {
-        ...zaloConfigAdapter,
-        isConfigured: (account) => Boolean(account.token?.trim()),
-        describeAccount: (account): ChannelAccountSnapshot =>
-          describeAccountSnapshot({
-            account,
-            configured: Boolean(account.token?.trim()),
-            extra: {
-              tokenSource: account.tokenSource,
-            },
-          }),
-      },
-      groups: {
-        resolveRequireMention: () => true,
-      },
-      actions: zaloMessageActions,
-      messaging: {
-        normalizeTarget: normalizeZaloMessagingTarget,
-        resolveOutboundSessionRoute: (params) => resolveZaloOutboundSessionRoute(params),
-        targetResolver: {
-          looksLikeId: isNumericTargetId,
-          hint: "<chatId>",
-        },
-      },
-      directory: createChannelDirectoryAdapter({
-        listPeers: async (params) =>
-          listResolvedDirectoryUserEntriesFromAllowFrom<ResolvedZaloAccount>({
-            ...params,
-            resolveAccount: adaptScopedAccountAccessor(resolveZaloAccount),
-            resolveAllowFrom: (account) => account.config.allowFrom,
-            normalizeId: (entry) => entry.trim().replace(/^(zalo|zl):/i, ""),
-          }),
-        listGroups: async () => [],
-      }),
-      status: createComputedAccountStatusAdapter<ResolvedZaloAccount, ZaloProbeResult>({
-        defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID),
-        collectStatusIssues: collectZaloStatusIssues,
-        buildChannelSummary: ({ snapshot }) => buildTokenChannelStatusSummary(snapshot),
-        probeAccount: async ({ account, timeoutMs }) =>
-          await (await loadZaloChannelRuntime()).probeZaloAccount({ account, timeoutMs }),
-        resolveAccountSnapshot: ({ account }) => {
-          const configured = Boolean(account.token?.trim());
-          return {
-            accountId: account.accountId,
-            name: account.name,
-            enabled: account.enabled,
-            configured,
-            extra: {
-              tokenSource: account.tokenSource,
-              mode: account.config.webhookUrl ? "webhook" : "polling",
-              dmPolicy: account.config.dmPolicy ?? "pairing",
-            },
-          };
-        },
-      }),
-      gateway: {
-        startAccount: async (ctx) =>
-          await (await loadZaloChannelRuntime()).startZaloGatewayAccount(ctx),
-      },
+export const zaloPlugin: ChannelPlugin<ResolvedZaloAccount, ZaloProbeResult> = createChatChannelPlugin({
+  base: {
+    id: "zalo",
+    meta,
+    setup: zaloSetupAdapter,
+    setupWizard: zaloSetupWizard,
+    capabilities: {
+      chatTypes: ["direct", "group"],
+      media: true,
+      reactions: false,
+      threads: false,
+      polls: false,
+      nativeCommands: false,
+      blockStreaming: true,
     },
-    security: {
-      resolveDmPolicy: resolveZaloDmPolicy,
-      collectWarnings: collectZaloSecurityWarnings,
-    },
-    pairing: {
-      text: {
-        idLabel: "zaloUserId",
-        message: "Your pairing request has been approved.",
-        normalizeAllowEntry: (entry) => entry.trim().replace(/^(zalo|zl):/i, ""),
-        notify: async (params) =>
-          await (await loadZaloChannelRuntime()).notifyZaloPairingApproval(params),
-      },
-    },
-    threading: {
-      resolveReplyToMode: createStaticReplyToModeResolver("off"),
-    },
-    outbound: {
-      deliveryMode: "direct",
-      chunker: chunkTextForOutbound,
-      chunkerMode: "text",
-      textChunkLimit: zaloTextChunkLimit,
-      sendPayload: async (ctx) =>
-        await sendPayloadWithChunkedTextAndMedia({
-          ctx,
-          textChunkLimit: zaloTextChunkLimit,
-          chunker: chunkTextForOutbound,
-          sendText: (nextCtx) => zaloRawSendResultAdapter.sendText!(nextCtx),
-          sendMedia: (nextCtx) => zaloRawSendResultAdapter.sendMedia!(nextCtx),
-          emptyResult: createEmptyChannelResult("zalo"),
+    reload: { configPrefixes: ["channels.zalo"] },
+    configSchema: buildChannelConfigSchema(ZaloConfigSchema),
+    config: {
+      ...zaloConfigAdapter,
+      isConfigured: (account) => Boolean(account.token?.trim()),
+      describeAccount: (account): ChannelAccountSnapshot =>
+        describeAccountSnapshot({
+          account,
+          configured: Boolean(account.token?.trim()),
+          extra: {
+            tokenSource: account.tokenSource,
+          },
         }),
-      ...zaloRawSendResultAdapter,
     },
-  });
+    groups: {
+      resolveRequireMention: () => true,
+    },
+    actions: zaloMessageActions,
+    messaging: {
+      normalizeTarget: normalizeZaloMessagingTarget,
+      resolveOutboundSessionRoute: (params) => resolveZaloOutboundSessionRoute(params),
+      targetResolver: {
+        looksLikeId: isNumericTargetId,
+        hint: "<chatId>",
+      },
+    },
+    directory: createChannelDirectoryAdapter({
+      listPeers: async (params) =>
+        listResolvedDirectoryUserEntriesFromAllowFrom<ResolvedZaloAccount>({
+          ...params,
+          resolveAccount: adaptScopedAccountAccessor(resolveZaloAccount),
+          resolveAllowFrom: (account) => account.config.allowFrom,
+          normalizeId: (entry) => entry.trim().replace(/^(zalo|zl):/i, ""),
+        }),
+      listGroups: async () => [],
+    }),
+    status: createComputedAccountStatusAdapter<ResolvedZaloAccount, ZaloProbeResult>({
+      defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID),
+      collectStatusIssues: collectZaloStatusIssues,
+      buildChannelSummary: ({ snapshot }) => buildTokenChannelStatusSummary(snapshot),
+      probeAccount: async ({ account, timeoutMs }) =>
+        await (await loadZaloChannelRuntime()).probeZaloAccount({ account, timeoutMs }),
+      resolveAccountSnapshot: ({ account }) => {
+        const configured = Boolean(account.token?.trim());
+        return {
+          accountId: account.accountId,
+          name: account.name,
+          enabled: account.enabled,
+          configured,
+          extra: {
+            tokenSource: account.tokenSource,
+            mode: account.config.webhookUrl ? "webhook" : "polling",
+            dmPolicy: account.config.dmPolicy ?? "pairing",
+          },
+        };
+      },
+    }),
+    gateway: {
+      startAccount: async (ctx) => await (await loadZaloChannelRuntime()).startZaloGatewayAccount(ctx),
+    },
+  },
+  security: {
+    resolveDmPolicy: resolveZaloDmPolicy,
+    collectWarnings: collectZaloSecurityWarnings,
+  },
+  pairing: {
+    text: {
+      idLabel: "zaloUserId",
+      message: "Your pairing request has been approved.",
+      normalizeAllowEntry: (entry) => entry.trim().replace(/^(zalo|zl):/i, ""),
+      notify: async (params) => await (await loadZaloChannelRuntime()).notifyZaloPairingApproval(params),
+    },
+  },
+  threading: {
+    resolveReplyToMode: createStaticReplyToModeResolver("off"),
+  },
+  outbound: {
+    deliveryMode: "direct",
+    chunker: chunkTextForOutbound,
+    chunkerMode: "text",
+    textChunkLimit: zaloTextChunkLimit,
+    sendPayload: async (ctx) =>
+      await sendPayloadWithChunkedTextAndMedia({
+        ctx,
+        textChunkLimit: zaloTextChunkLimit,
+        chunker: chunkTextForOutbound,
+        sendText: (nextCtx) => zaloRawSendResultAdapter.sendText!(nextCtx),
+        sendMedia: (nextCtx) => zaloRawSendResultAdapter.sendMedia!(nextCtx),
+        emptyResult: createEmptyChannelResult("zalo"),
+      }),
+    ...zaloRawSendResultAdapter,
+  },
+});

@@ -3,10 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
-import {
-  addSubagentRunForTests,
-  resetSubagentRegistryForTests,
-} from "../agents/subagent-registry.js";
+import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
@@ -69,9 +66,7 @@ function createModelDefaultsConfig(params: {
   } as EasyConfig;
 }
 
-function createLegacyRuntimeListConfig(
-  models?: Record<string, Record<string, never>>,
-): EasyConfig {
+function createLegacyRuntimeListConfig(models?: Record<string, Record<string, never>>): EasyConfig {
   return createModelDefaultsConfig({
     primary: "google-gemini-cli/gemini-3-pro-preview",
     ...(models ? { models } : {}),
@@ -176,9 +171,7 @@ describe("gateway session utils", () => {
 
         const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
         try {
-          const group = withEnv({ EASY_SESSION_READALL_DEBUG: "1" }, () =>
-            loadSessionGroup(childKey),
-          );
+          const group = withEnv({ EASY_SESSION_READALL_DEBUG: "1" }, () => loadSessionGroup(childKey));
 
           expect(group).toMatchObject({
             rootKey,
@@ -202,9 +195,7 @@ describe("gateway session utils", () => {
             ],
           });
           expect(
-            errorSpy.mock.calls.some((args) =>
-              args.some((value) => String(value).includes("[session-readall]")),
-            ),
+            errorSpy.mock.calls.some((args) => args.some((value) => String(value).includes("[session-readall]"))),
           ).toBe(false);
         } finally {
           errorSpy.mockRestore();
@@ -490,10 +481,7 @@ describe("resolveSessionThinkingState", () => {
 });
 
 describe("resolveSessionModelIdentityRef", () => {
-  const resolveLegacyIdentityRef = (
-    cfg: EasyConfig,
-    modelProvider: string | undefined = undefined,
-  ) =>
+  const resolveLegacyIdentityRef = (cfg: EasyConfig, modelProvider: string | undefined = undefined) =>
     resolveSessionModelIdentityRef(cfg, {
       sessionId: "legacy-session",
       updatedAt: Date.now(),
@@ -612,8 +600,7 @@ describe("deriveSessionTitle", () => {
       sessionId: "abc123",
       updatedAt: Date.now(),
     } as SessionEntry;
-    const longMsg =
-      "This is a very long message that exceeds sixty characters and should be truncated appropriately";
+    const longMsg = "This is a very long message that exceeds sixty characters and should be truncated appropriately";
     const result = deriveSessionTitle(entry, longMsg);
     expect(result).toBeDefined();
     expect(result!.length).toBeLessThanOrEqual(60);
@@ -1251,10 +1238,7 @@ describe("listSessionsFromStore subagent metadata", () => {
     });
 
     const main = result.sessions.find((session) => session.key === "agent:main:main");
-    expect(main?.childSessions).toEqual([
-      "agent:main:subagent:parent",
-      "agent:main:subagent:failed",
-    ]);
+    expect(main?.childSessions).toEqual(["agent:main:subagent:parent", "agent:main:subagent:failed"]);
     expect(main?.status).toBeUndefined();
 
     const parent = result.sessions.find((session) => session.key === "agent:main:subagent:parent");
@@ -1328,12 +1312,7 @@ describe("listSessionsFromStore subagent metadata", () => {
       sessions: result.sessions.map((session) => ({ ...session, runtimeMs: undefined })),
     });
 
-    for (const opts of [
-      {},
-      { search: "needle" },
-      { skip: 1, limit: 2 },
-      { spawnedBy: "agent:main:main" },
-    ]) {
+    for (const opts of [{}, { search: "needle" }, { skip: 1, limit: 2 }, { spawnedBy: "agent:main:main" }]) {
       const sync = listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts });
       const cooperative = await listSessionsFromStoreCooperatively({
         cfg,
@@ -1352,9 +1331,7 @@ describe("listSessionsFromStore subagent metadata", () => {
       "agent:main:subagent:spawned",
       "agent:main:subagent:adopted",
     ]);
-    const spawned = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:spawned",
-    );
+    const spawned = result.sessions.find((session) => session.key === "agent:main:subagent:spawned");
     expect(spawned?.childSessions).toEqual(["agent:main:subagent:both"]);
   });
 
@@ -1390,9 +1367,7 @@ describe("listSessionsFromStore subagent metadata", () => {
       opts: {},
     });
 
-    const followup = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:followup",
-    );
+    const followup = result.sessions.find((session) => session.key === "agent:main:subagent:followup");
     expect(followup?.status).toBe("running");
     expect(followup?.startedAt).toBe(now - 150_000);
     expect(followup?.runtimeMs).toBeGreaterThanOrEqual(150_000);
@@ -1515,9 +1490,7 @@ describe("listSessionsFromStore subagent metadata", () => {
       opts: {},
     });
 
-    const archived = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:archived",
-    );
+    const archived = result.sessions.find((session) => session.key === "agent:main:subagent:archived");
     expect(archived?.status).toBe("done");
     expect(archived?.startedAt).toBe(now - 20_000);
     expect(archived?.endedAt).toBe(now - 5_000);
@@ -1556,9 +1529,7 @@ describe("listSessionsFromStore subagent metadata", () => {
       opts: {},
     });
 
-    const timeout = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:timeout",
-    );
+    const timeout = result.sessions.find((session) => session.key === "agent:main:subagent:timeout");
     expect(timeout?.status).toBe("timeout");
     expect(timeout?.runtimeMs).toBe(0);
   });

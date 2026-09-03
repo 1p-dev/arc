@@ -17,9 +17,7 @@ describe("buildProbeTarget", () => {
   });
 
   it("treats cloud-ollama as openai-compatible, NOT native ollama", () => {
-    expect(buildProbeTarget({ type: "cloud-ollama", baseUrl: "https://cloud/v1" })?.kind).toBe(
-      "openai-compatible",
-    );
+    expect(buildProbeTarget({ type: "cloud-ollama", baseUrl: "https://cloud/v1" })?.kind).toBe("openai-compatible");
   });
 
   it("returns null for a curated provider with no operator endpoint", () => {
@@ -41,10 +39,7 @@ describe("probeProviderConnection", () => {
   it("reports a model count on a 200 list response", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ data: [{ id: "a" }, { id: "b" }] }), { status: 200 }),
-      ),
+      vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "a" }, { id: "b" }] }), { status: 200 })),
     );
     const result = await probeProviderConnection({
       type: "openai_compat",

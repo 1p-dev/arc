@@ -53,12 +53,9 @@ vi.mock("../gateway/call.js", () => ({
 }));
 
 const { runSubagentAnnounceFlow } = await import("./subagent-announce.js");
-const { clearAutoBumpPending, markAutoBumpPending, peekAutoBumpPending } = await import(
-  "./announce-suppression/auto-bump.js"
-);
-const { clearWorkerInFlight, markWorkerInFlight } = await import(
-  "./announce-suppression/worker-inflight.js"
-);
+const { clearAutoBumpPending, markAutoBumpPending, peekAutoBumpPending } =
+  await import("./announce-suppression/auto-bump.js");
+const { clearWorkerInFlight, markWorkerInFlight } = await import("./announce-suppression/worker-inflight.js");
 
 const COORDINATOR = "agent:coordinator:job-1:run-1";
 const WORKER = "agent:worker:job-1:task-1";

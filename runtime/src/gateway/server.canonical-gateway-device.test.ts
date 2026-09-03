@@ -5,19 +5,10 @@ import {
   EASY_INTERNAL_NETWORK_DEVICE_NAME,
   resolveCanonicalGatewayDeviceIdentity,
 } from "../infra/canonical-gateway-device.js";
-import {
-  getPairedDevice,
-  listDevicePairing,
-  updatePairedDeviceMetadata,
-} from "../infra/device-pairing.js";
+import { getPairedDevice, listDevicePairing, updatePairedDeviceMetadata } from "../infra/device-pairing.js";
 import { callGateway } from "./call.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
-import {
-  connectReq,
-  createGatewaySuiteHarness,
-  installGatewayTestHooks,
-  rpcReq,
-} from "./test-helpers.js";
+import { connectReq, createGatewaySuiteHarness, installGatewayTestHooks, rpcReq } from "./test-helpers.js";
 
 installGatewayTestHooks({ scope: "suite" });
 

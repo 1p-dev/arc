@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  hasEnvHttpProxyConfigured,
-  hasProxyEnvConfigured,
-  resolveEnvHttpProxyUrl,
-} from "./proxy-env.js";
+import { hasEnvHttpProxyConfigured, hasProxyEnvConfigured, resolveEnvHttpProxyUrl } from "./proxy-env.js";
 
 describe("hasProxyEnvConfigured", () => {
   it.each([

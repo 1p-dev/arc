@@ -85,12 +85,7 @@ function seedRun(jobId: string, id: string, status: string, summary?: string): v
     .run(id, jobId, new Date().toISOString(), status, summary ?? null);
 }
 
-function seedTask(
-  jobId: string,
-  id: string,
-  status: string,
-  over: { sessionKey?: string } = {},
-): void {
+function seedTask(jobId: string, id: string, status: string, over: { sessionKey?: string } = {}): void {
   getDb()
     .prepare(
       `INSERT INTO tasks (id, jobId, runId, title, description, status, createdBy, createdAt, sessionKey)
@@ -318,9 +313,7 @@ describe("the resource-governor hold", () => {
     await service.start(ctx);
     await vi.advanceTimersByTimeAsync(POLL_MS);
 
-    expect(logger.info).not.toHaveBeenCalledWith(
-      expect.stringContaining("skipping job recovery this tick"),
-    );
+    expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("skipping job recovery this tick"));
     await service.stop();
   });
 });

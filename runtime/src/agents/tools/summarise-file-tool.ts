@@ -107,8 +107,7 @@ const SummariseFileSchema = Type.Object(
       Type.Integer({
         minimum: 1,
         maximum: SUMMARISE_FILE_MAX_SUMMARIES,
-        description:
-          "Number of chunk summaries to prepare. Omit this first to inspect the chunk count. Maximum 5.",
+        description: "Number of chunk summaries to prepare. Omit this first to inspect the chunk count. Maximum 5.",
       }),
     ),
     start_chunk: Type.Optional(
@@ -123,9 +122,7 @@ const SummariseFileSchema = Type.Object(
           "Sample representative chunks across the remaining file instead of summarising every sequential chunk requested. The result is partial coverage.",
       }),
     ),
-    instructions: Type.Optional(
-      Type.String({ description: "Optional concise focus for the summaries." }),
-    ),
+    instructions: Type.Optional(Type.String({ description: "Optional concise focus for the summaries." })),
   },
   { additionalProperties: false },
 );
@@ -150,11 +147,7 @@ function optionalInteger(
   if (value === undefined) {
     return undefined;
   }
-  if (
-    !Number.isInteger(value) ||
-    Number(value) < minimum ||
-    (maximum !== undefined && Number(value) > maximum)
-  ) {
+  if (!Number.isInteger(value) || Number(value) < minimum || (maximum !== undefined && Number(value) > maximum)) {
     throw new Error(`${key}_out_of_range`);
   }
   return Number(value);
@@ -162,10 +155,7 @@ function optionalInteger(
 
 function isInside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
-  return (
-    relative === "" ||
-    (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative))
-  );
+  return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
 }
 
 async function openHostReader(params: {
@@ -196,12 +186,7 @@ async function openHostReader(params: {
           throw new Error("file_reader_closed");
         }
         await params.beforeRead?.();
-        if (
-          !Number.isSafeInteger(offset) ||
-          offset < 0 ||
-          !Number.isSafeInteger(length) ||
-          length < 0
-        ) {
+        if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0) {
           throw new Error("invalid_file_range");
         }
         const count = Math.max(0, Math.min(length, stat.size - offset));
@@ -259,22 +244,13 @@ function normalizedRelativePath(filePath: string): string {
     throw new Error("file_path_must_be_relative");
   }
   const normalized = filePath.replaceAll("\\", "/").replace(/^\.\//, "");
-  if (
-    !normalized ||
-    normalized === "." ||
-    normalized.startsWith("../") ||
-    normalized.includes("/../")
-  ) {
+  if (!normalized || normalized === "." || normalized.startsWith("../") || normalized.includes("/../")) {
     throw new Error("file_path_outside_workspace");
   }
   return normalized;
 }
 
-function assertNotExcludedEngramPath(
-  filePath: string,
-  indexedRoot: string,
-  excludedRoots: readonly string[],
-): void {
+function assertNotExcludedEngramPath(filePath: string, indexedRoot: string, excludedRoots: readonly string[]): void {
   const relative = normalizedRelativePath(filePath);
   const rooted = path.posix.join(indexedRoot.replaceAll("\\", "/"), relative);
   for (const excluded of excludedRoots) {
@@ -315,10 +291,7 @@ async function copyReaderToFile(reader: ByteReader, target: string): Promise<voi
   const output = await fs.open(target, "wx");
   try {
     for (let offset = 0; offset < reader.size; offset += COPY_BLOCK_BYTES) {
-      const block = await reader.readRange(
-        offset,
-        Math.min(COPY_BLOCK_BYTES, reader.size - offset),
-      );
+      const block = await reader.readRange(offset, Math.min(COPY_BLOCK_BYTES, reader.size - offset));
       if (block.length === 0) {
         throw new Error("source_file_changed_during_copy");
       }
@@ -369,9 +342,7 @@ async function runDocumentCommand(command: string, args: readonly string[]): Pro
       if (code === 0) {
         finish();
       } else {
-        finish(
-          new Error(`document_extraction_failed:${stderr.trim() || `exit_${code ?? "unknown"}`}`),
-        );
+        finish(new Error(`document_extraction_failed:${stderr.trim() || `exit_${code ?? "unknown"}`}`));
       }
     });
   });
@@ -380,8 +351,7 @@ async function runDocumentCommand(command: string, args: readonly string[]): Pro
 function isDocumentRuntimeUnavailable(error: unknown, command: string): boolean {
   return (
     hasErrnoCode(error, "ENOENT") ||
-    (error instanceof Error &&
-      error.message === `document_extraction_runtime_unavailable:${command}`)
+    (error instanceof Error && error.message === `document_extraction_runtime_unavailable:${command}`)
   );
 }
 
@@ -394,10 +364,7 @@ async function runDocumentConversion(
     await runCommand("markitdown", [inputPath, "-o", outputPath]);
     return;
   } catch (error) {
-    if (
-      path.extname(inputPath).toLowerCase() !== ".pdf" ||
-      !isDocumentRuntimeUnavailable(error, "markitdown")
-    ) {
+    if (path.extname(inputPath).toLowerCase() !== ".pdf" || !isDocumentRuntimeUnavailable(error, "markitdown")) {
       throw error;
     }
   }
@@ -570,12 +537,7 @@ function totalChunks(size: number): number {
   return Math.max(1, Math.ceil(size / SUMMARISE_FILE_CHUNK_BYTES));
 }
 
-function selectChunks(params: {
-  total: number;
-  limit: number;
-  startChunk: number;
-  lazy: boolean;
-}): number[] {
+function selectChunks(params: { total: number; limit: number; startChunk: number; lazy: boolean }): number[] {
   if (params.startChunk > params.total) {
     throw new Error("start_chunk_out_of_range");
   }
@@ -586,9 +548,7 @@ function selectChunks(params: {
   }
   const selected = new Set<number>();
   for (let index = 0; index < count; index += 1) {
-    selected.add(
-      Math.round(params.startChunk + (index * (params.total - params.startChunk)) / (count - 1)),
-    );
+    selected.add(Math.round(params.startChunk + (index * (params.total - params.startChunk)) / (count - 1)));
   }
   return [...selected].toSorted((a, b) => a - b);
 }
@@ -715,11 +675,7 @@ export function createSummariseFileTool(
   const convertDocument =
     dependencies.convertDocument ??
     ((inputPath, outputPath) =>
-      runDocumentConversion(
-        inputPath,
-        outputPath,
-        dependencies.runDocumentCommand ?? runDocumentCommand,
-      ));
+      runDocumentConversion(inputPath, outputPath, dependencies.runDocumentCommand ?? runDocumentCommand));
   const randomId = dependencies.randomId ?? randomUUID;
   return {
     name: "summarise_file",
@@ -734,9 +690,7 @@ export function createSummariseFileTool(
       const startChunk = optionalInteger(params, "start_chunk", 1) ?? 1;
       const lazy = params.lazy === true;
       const instructions =
-        typeof params.instructions === "string" && params.instructions.trim()
-          ? params.instructions.trim()
-          : undefined;
+        typeof params.instructions === "string" && params.instructions.trim() ? params.instructions.trim() : undefined;
       if (!context.sessionKey?.trim()) {
         throw new Error("summarise_file_requires_session");
       }

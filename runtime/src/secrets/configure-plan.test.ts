@@ -153,9 +153,7 @@ describe("secrets configure plan helpers", () => {
     });
 
     const legacy = candidates.find((entry) => entry.path === "talk.apiKey");
-    const normalized = candidates.find(
-      (entry) => entry.path === "talk.providers.elevenlabs.apiKey",
-    );
+    const normalized = candidates.find((entry) => entry.path === "talk.providers.elevenlabs.apiKey");
     expect(legacy?.isDerived).not.toBe(true);
     expect(normalized?.isDerived).toBe(true);
   });

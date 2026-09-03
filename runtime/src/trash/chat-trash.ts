@@ -12,9 +12,9 @@ import {
   type ChatTrashProofSnapshotV1,
 } from "../gateway/chat-trash-proof.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
+import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 import { getTrashItem, putTrashItem } from "./store.js";
 import type { TrashItemInput } from "./types.js";
-import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 
 const getDb = getChatCatalogDb;
 let captureTrashProof = captureChatTrashProof;
@@ -87,9 +87,7 @@ export type AuthoritativeChatTrashGroup = {
   members: AuthoritativeChatTrashGroupMember[];
 };
 
-export type AuthoritativeChatTrashGroupLoader = (
-  sessionKey: string,
-) => AuthoritativeChatTrashGroup | null;
+export type AuthoritativeChatTrashGroupLoader = (sessionKey: string) => AuthoritativeChatTrashGroup | null;
 
 export type TrashChatPurgeResult = {
   purgedKeys: string[];
@@ -158,15 +156,12 @@ function normaliseTreeItems(rootKey: string, items: TrashChatTreeItem[]): TrashC
   for (const item of [{ key: rootKey }, ...items]) {
     const key = item.key.trim();
     if (!key) continue;
-    const parentKey = typeof item.parentKey === "string" && item.parentKey.trim()
-      ? item.parentKey.trim()
-      : null;
+    const parentKey = typeof item.parentKey === "string" && item.parentKey.trim() ? item.parentKey.trim() : null;
     byKey.set(key, {
       key,
       parentKey,
-      parentRelation: item.parentRelation === "spawnedBy" || item.parentRelation === "parentSessionKey"
-        ? item.parentRelation
-        : null,
+      parentRelation:
+        item.parentRelation === "spawnedBy" || item.parentRelation === "parentSessionKey" ? item.parentRelation : null,
       sessionId: item.sessionId?.trim() || undefined,
       agentId: item.agentId?.trim() || undefined,
       title: typeof item.title === "string" ? item.title : null,
@@ -210,9 +205,7 @@ function assertAuthoritativeTrashTree(
   try {
     group = loadGroup(rootKey);
   } catch (error) {
-    throw new Error(
-      `trash_chat_tree_probe_failed:${stage}:${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw new Error(`trash_chat_tree_probe_failed:${stage}:${error instanceof Error ? error.message : String(error)}`);
   }
   if (!group) throw new Error(`trash_chat_tree_runtime_missing:${stage}:${rootKey}`);
   const submitted = new Map(items.map((item) => [item.key, item]));
@@ -235,12 +228,9 @@ function assertAuthoritativeTrashTree(
     if (item.agentId && item.agentId !== member.agentId) {
       throw new Error(`trash_chat_tree_agent_conflict:${key}`);
     }
-    const submittedParent = item.parentKey && item.parentRelation
-      ? `${item.parentRelation}:${item.parentKey}`
-      : "";
-    const authoritativeParent = member.parentKey && member.parentRelation
-      ? `${member.parentRelation}:${member.parentKey}`
-      : "";
+    const submittedParent = item.parentKey && item.parentRelation ? `${item.parentRelation}:${item.parentKey}` : "";
+    const authoritativeParent =
+      member.parentKey && member.parentRelation ? `${member.parentRelation}:${member.parentKey}` : "";
     if (submittedParent !== authoritativeParent) {
       throw new Error(`trash_chat_tree_parent_conflict:${key}`);
     }
@@ -268,9 +258,9 @@ function assertNoAuthoritativeChildrenOutsideTrash(
     if (!member) {
       throw new Error(`trash_chat_purge_tree_member_missing:${stage}:${item.sessionKey}`);
     }
-    const unrecordedChildren = [...new Set(
-      member.childKeys.map((key) => key.trim()).filter((key) => key && !recordedKeys.has(key)),
-    )].sort();
+    const unrecordedChildren = [
+      ...new Set(member.childKeys.map((key) => key.trim()).filter((key) => key && !recordedKeys.has(key))),
+    ].sort();
     if (unrecordedChildren.length > 0) {
       throw new Error(
         `trash_chat_purge_live_children_remaining:${stage}:${item.sessionKey}:${unrecordedChildren.join(",")}`,
@@ -313,9 +303,7 @@ function appendChatFilters(
   const allowed = clean(opts?.allowSessionKeyContains);
   const excludedSql = excluded.map(() => "trash.entityKey LIKE ? ESCAPE '\\'").join(" OR ");
   const allowedSql = allowed.map(() => "trash.entityKey LIKE ? ESCAPE '\\'").join(" OR ");
-  conditions.push(
-    allowedSql ? `(NOT (${excludedSql}) OR (${allowedSql}))` : `NOT (${excludedSql})`,
-  );
+  conditions.push(allowedSql ? `(NOT (${excludedSql}) OR (${allowedSql}))` : `NOT (${excludedSql})`);
   bindings.push(...excluded.map(likeFragment), ...allowed.map(likeFragment));
 }
 
@@ -330,18 +318,20 @@ function chatWhere(opts?: Omit<TrashedChatListOptions, "limit" | "skip" | "offse
 }
 
 function indexedChat(sessionKey: string): IndexedChatSnapshot | null {
-  const row = getDb().prepare(
-    `SELECT sessionKey, sessionId, agentId, projectId, title
+  const row = getDb()
+    .prepare(
+      `SELECT sessionKey, sessionId, agentId, projectId, title
        FROM session_index
       WHERE sessionKey = ?`,
-  ).get(...sqlParams(sessionKey)) as IndexedChatSnapshot | undefined;
+    )
+    .get(...sqlParams(sessionKey)) as IndexedChatSnapshot | undefined;
   return row ?? null;
 }
 
 function projectIdForChat(sessionKey: string, fallback = DEFAULT_PROJECT_ID): string {
-  const row = getDb().prepare(
-    "SELECT project_id AS projectId FROM session_projects WHERE session_key = ?",
-  ).get(...sqlParams(sessionKey)) as { projectId: string } | undefined;
+  const row = getDb()
+    .prepare("SELECT project_id AS projectId FROM session_projects WHERE session_key = ?")
+    .get(...sqlParams(sessionKey)) as { projectId: string } | undefined;
   return row?.projectId || fallback;
 }
 
@@ -362,11 +352,7 @@ function trashInputForItem(params: {
 }): TrashItemInput<"chat"> {
   const sessionId = params.item.sessionId ?? params.indexed?.sessionId ?? "";
   if (!sessionId) throw new Error(`trash_chat_session_id_missing:${params.item.key}`);
-  if (
-    params.item.sessionId &&
-    params.indexed?.sessionId &&
-    params.item.sessionId !== params.indexed.sessionId
-  ) {
+  if (params.item.sessionId && params.indexed?.sessionId && params.item.sessionId !== params.indexed.sessionId) {
     throw new Error(`trash_generation_conflict:${params.item.key}`);
   }
   const agentId = params.item.agentId ?? params.indexed?.agentId ?? deriveAgentId(params.item.key);
@@ -375,10 +361,7 @@ function trashInputForItem(params: {
   if (runtimeSessionId && runtimeSessionId !== sessionId) {
     throw new Error(`trash_generation_conflict:${params.item.key}`);
   }
-  const projectId = projectIdForChat(
-    params.item.key,
-    params.indexed?.projectId || params.inheritedProjectId,
-  );
+  const projectId = projectIdForChat(params.item.key, params.indexed?.projectId || params.inheritedProjectId);
   const snapshot = captureTrashProof({
     sessionKey: params.item.key,
     agentId,
@@ -401,26 +384,27 @@ function trashInputForItem(params: {
   };
 }
 
-function ensureIndexedChat(
-  input: TrashItemInput<"chat">,
-  fallbackTitle: string | null,
-): void {
+function ensureIndexedChat(input: TrashItemInput<"chat">, fallbackTitle: string | null): void {
   const snapshot = input.snapshot;
   const timestamp = now();
-  getDb().prepare(
-    `INSERT INTO session_index
+  getDb()
+    .prepare(
+      `INSERT INTO session_index
       (sessionKey, sessionId, agentId, projectId, title, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO NOTHING`,
-  ).run(...sqlParams(
-    snapshot.sessionKey,
-    snapshot.currentSessionId,
-    snapshot.agentId,
-    input.projectId,
-    fallbackTitle,
-    timestamp,
-    timestamp,
-  ));
+    )
+    .run(
+      ...sqlParams(
+        snapshot.sessionKey,
+        snapshot.currentSessionId,
+        snapshot.agentId,
+        input.projectId,
+        fallbackTitle,
+        timestamp,
+        timestamp,
+      ),
+    );
 }
 
 function clearAuthoritativelyAbsentChats(
@@ -460,9 +444,7 @@ function clearAuthoritativelyAbsentChats(
   purgeNudgeState(keys);
 
   const db = getDb();
-  const removeIndex = db.prepare(
-    "DELETE FROM session_index WHERE sessionKey = ? AND sessionId = ?",
-  );
+  const removeIndex = db.prepare("DELETE FROM session_index WHERE sessionKey = ? AND sessionId = ?");
   const removeProject = db.prepare("DELETE FROM session_projects WHERE session_key = ?");
   const seedReportPrune = db.prepare(REPORT_PRUNE_SEED_SQL);
   db.exec("BEGIN IMMEDIATE");
@@ -470,12 +452,7 @@ function clearAuthoritativelyAbsentChats(
     assertStillAbsent();
     for (const entry of prepared) {
       const snapshot = entry.input.snapshot;
-      seedReportPrune.run(...sqlParams(
-        snapshot.sessionKey,
-        now(),
-        snapshot.currentSessionId,
-        snapshot.sessionKey,
-      ));
+      seedReportPrune.run(...sqlParams(snapshot.sessionKey, now(), snapshot.currentSessionId, snapshot.sessionKey));
     }
     for (const entry of prepared) {
       const snapshot = entry.input.snapshot;
@@ -495,16 +472,13 @@ function clearAuthoritativelyAbsentChats(
   return keys;
 }
 
-function alreadyAbsentItem(
-  entry: { input: TrashItemInput<"chat">; title: string | null },
-): TrashChatAlreadyAbsentItem {
+function alreadyAbsentItem(entry: { input: TrashItemInput<"chat">; title: string | null }): TrashChatAlreadyAbsentItem {
   const snapshot = entry.input.snapshot;
   return {
     key: entry.input.entityKey,
     parentKey: entry.input.parentKey,
     parentRelation:
-      entry.input.parentRelation === "spawnedBy"
-      || entry.input.parentRelation === "parentSessionKey"
+      entry.input.parentRelation === "spawnedBy" || entry.input.parentRelation === "parentSessionKey"
         ? entry.input.parentRelation
         : null,
     sessionId: snapshot.currentSessionId,
@@ -531,8 +505,8 @@ export function trashChatMoveTreeResult(
   }
 
   const deletedAt = rootExisting?.deletedAt ?? now();
-  const inheritedProjectId = rootExisting?.projectId
-    ?? projectIdForChat(rootKey, rootIndexed?.projectId || DEFAULT_PROJECT_ID);
+  const inheritedProjectId =
+    rootExisting?.projectId ?? projectIdForChat(rootKey, rootIndexed?.projectId || DEFAULT_PROJECT_ID);
   const prepared: Array<{
     input: TrashItemInput<"chat">;
     title: string | null;
@@ -552,9 +526,7 @@ export function trashChatMoveTreeResult(
     prepared.push({ input, title: indexed?.title ?? item.title ?? null, existing: false });
   }
 
-  const absent = prepared.filter(
-    (entry) => !entry.existing && entry.input.snapshot.lineageStatus === "current_absent",
-  );
+  const absent = prepared.filter((entry) => !entry.existing && entry.input.snapshot.lineageStatus === "current_absent");
   if (absent.length > 0) {
     if (absent.length !== prepared.length) {
       throw new Error("trash_chat_tree_partially_missing");
@@ -606,9 +578,9 @@ export function trashChatFinalizeAlreadyAbsentTree(
   const expectedKeys = new Set(items.map((item) => item.key));
   const verifiedKeys = new Set(verifiedSessionKeys.map((key) => key.trim()).filter(Boolean));
   if (
-    expectedKeys.size === 0
-    || expectedKeys.size !== verifiedKeys.size
-    || [...expectedKeys].some((key) => !verifiedKeys.has(key))
+    expectedKeys.size === 0 ||
+    expectedKeys.size !== verifiedKeys.size ||
+    [...expectedKeys].some((key) => !verifiedKeys.has(key))
   ) {
     throw new Error("trash_chat_absent_verified_keys_mismatch");
   }
@@ -618,10 +590,7 @@ export function trashChatFinalizeAlreadyAbsentTree(
   if (!rootIndexed && !rootSeed?.sessionId) {
     throw new Error("trash_chat_absent_identity_missing");
   }
-  const inheritedProjectId = projectIdForChat(
-    rootKey,
-    rootIndexed?.projectId || DEFAULT_PROJECT_ID,
-  );
+  const inheritedProjectId = projectIdForChat(rootKey, rootIndexed?.projectId || DEFAULT_PROJECT_ID);
   const prepared: Array<{
     input: TrashItemInput<"chat">;
     title: string | null;
@@ -661,8 +630,10 @@ export function trashChatMoveTree(
 export function trashChatSubtreeKeys(rootKeyValue: string): string[] {
   const rootKey = rootKeyValue.trim();
   if (!rootKey) return [];
-  return (getDb().prepare(
-    `WITH RECURSIVE tree(entityKey) AS (
+  return (
+    getDb()
+      .prepare(
+        `WITH RECURSIVE tree(entityKey) AS (
        SELECT entityKey
          FROM trash_index
         WHERE entityType = ? AND entityKey = ?
@@ -673,12 +644,15 @@ export function trashChatSubtreeKeys(rootKeyValue: string): string[] {
         WHERE child.entityType = ?
      )
      SELECT entityKey FROM tree`,
-  ).all(...sqlParams(CHAT_TRASH_TYPE, rootKey, CHAT_TRASH_TYPE)) as Array<{ entityKey: string }>)
-    .map((row) => row.entityKey);
+      )
+      .all(...sqlParams(CHAT_TRASH_TYPE, rootKey, CHAT_TRASH_TYPE)) as Array<{ entityKey: string }>
+  ).map((row) => row.entityKey);
 }
 
 function validProjectId(projectId: string): string {
-  const exists = getDb().prepare("SELECT 1 FROM projects WHERE id = ?").get(...sqlParams(projectId));
+  const exists = getDb()
+    .prepare("SELECT 1 FROM projects WHERE id = ?")
+    .get(...sqlParams(projectId));
   return exists ? projectId : DEFAULT_PROJECT_ID;
 }
 
@@ -694,9 +668,8 @@ function assertChatReadyToRestore(item: TrashedChatRow): void {
     : runtime.parentSessionKey?.trim()
       ? { key: runtime.parentSessionKey.trim(), relation: "parentSessionKey" as const }
       : null;
-  const expectedParent = item.parentKey && item.parentRelation
-    ? { key: item.parentKey, relation: item.parentRelation }
-    : null;
+  const expectedParent =
+    item.parentKey && item.parentRelation ? { key: item.parentKey, relation: item.parentRelation } : null;
   if (JSON.stringify(runtimeParent) !== JSON.stringify(expectedParent)) {
     throw new Error(`trash_restore_parent_conflict:${item.sessionKey}`);
   }
@@ -752,15 +725,9 @@ export function trashChatRestoreTree(sessionKeyValue: string): string[] {
     const timestamp = now();
     for (const item of items) {
       const projectId = validProjectId(item.projectId);
-      ensure.run(...sqlParams(
-        item.sessionKey,
-        item.sessionId,
-        item.agentId,
-        projectId,
-        item.title,
-        timestamp,
-        timestamp,
-      ));
+      ensure.run(
+        ...sqlParams(item.sessionKey, item.sessionId, item.agentId, projectId, item.title, timestamp, timestamp),
+      );
       setProject.run(...sqlParams(item.sessionKey, projectId, timestamp));
       if (Number(remove.run(...sqlParams(CHAT_TRASH_TYPE, item.sessionKey)).changes ?? 0) !== 1) {
         throw new Error(`trash_chat_restore_unverified:${item.sessionKey}`);
@@ -808,9 +775,9 @@ function hardDeleteUntrashedChat(sessionKey: string, agentId: string): TrashChat
   try {
     seedReportPrune.run(...sqlParams(sessionKey, now(), current.sessionId, sessionKey));
     db.prepare("DELETE FROM session_projects WHERE session_key = ?").run(...sqlParams(sessionKey));
-    const removed = db.prepare(
-      "DELETE FROM session_index WHERE sessionKey = ? AND sessionId = ? AND agentId = ?",
-    ).run(...sqlParams(sessionKey, current.sessionId, agentId));
+    const removed = db
+      .prepare("DELETE FROM session_index WHERE sessionKey = ? AND sessionId = ? AND agentId = ?")
+      .run(...sqlParams(sessionKey, current.sessionId, agentId));
     if (Number(removed.changes ?? 0) !== 1 || indexedChat(sessionKey)) {
       throw new Error(`trash_chat_index_purge_unverified:${sessionKey}`);
     }
@@ -856,11 +823,12 @@ export function trashChatPurgeTreeResult(
     if (!stored) throw new Error(`trash_chat_snapshot_missing:${item.sessionKey}`);
     const absent = verifyCapturedChatTrashGenerationsAbsent(stored.snapshot);
     if (!absent.completeHistoryAbsent) {
-      const detail = absent.probeErrors.length > 0
-        ? "probe_error"
-        : absent.remainingPaths.length > 0
-          ? "transcript_remaining"
-          : `lineage_${absent.lineageStatus}`;
+      const detail =
+        absent.probeErrors.length > 0
+          ? "probe_error"
+          : absent.remainingPaths.length > 0
+            ? "transcript_remaining"
+            : `lineage_${absent.lineageStatus}`;
       throw new Error(`trash_chat_purge_unverified:${item.sessionKey}:${detail}`);
     }
   }
@@ -956,38 +924,31 @@ export function trashChatPurgeTreeResult(
   db.exec("BEGIN IMMEDIATE");
   try {
     if (loadAuthoritativeGroup && !forceTrashGeneration) {
-      assertNoAuthoritativeChildrenOutsideTrash(
-        items,
-        loadAuthoritativeGroup,
-        "before_marker_commit",
-      );
+      assertNoAuthoritativeChildrenOutsideTrash(items, loadAuthoritativeGroup, "before_marker_commit");
     }
     for (const item of items) {
-      seedReportPrune.run(...sqlParams(
-        item.sessionKey,
-        now(),
-        item.sessionId,
-        item.sessionKey,
-      ));
+      seedReportPrune.run(...sqlParams(item.sessionKey, now(), item.sessionId, item.sessionKey));
     }
     for (const item of items) {
       const preservedRuntime = preservedRuntimeByKey.get(item.sessionKey);
       if (preservedRuntime) {
         const timestamp = now();
-        const runtimeTimestamp = typeof preservedRuntime.updatedAt === "number"
-          && Number.isFinite(preservedRuntime.updatedAt)
-          ? new Date(preservedRuntime.updatedAt).toISOString()
-          : timestamp;
+        const runtimeTimestamp =
+          typeof preservedRuntime.updatedAt === "number" && Number.isFinite(preservedRuntime.updatedAt)
+            ? new Date(preservedRuntime.updatedAt).toISOString()
+            : timestamp;
         const projectId = validProjectId(item.projectId);
-        preserveRuntimeIndex.run(...sqlParams(
-          item.sessionKey,
-          preservedRuntime.sessionId,
-          item.agentId,
-          projectId,
-          item.title,
-          runtimeTimestamp,
-          runtimeTimestamp,
-        ));
+        preserveRuntimeIndex.run(
+          ...sqlParams(
+            item.sessionKey,
+            preservedRuntime.sessionId,
+            item.agentId,
+            projectId,
+            item.title,
+            runtimeTimestamp,
+            runtimeTimestamp,
+          ),
+        );
         preserveRuntimeProject.run(...sqlParams(item.sessionKey, projectId, timestamp));
       }
       if (Number(removeTrash.run(...sqlParams(CHAT_TRASH_TYPE, item.sessionKey)).changes ?? 0) !== 1) {
@@ -1023,11 +984,7 @@ export function trashChatPurgeTree(
   agentId?: string,
   loadAuthoritativeGroup?: AuthoritativeChatTrashGroupLoader,
 ): string[] {
-  return trashChatPurgeTreeResult(
-    sessionKeyValue,
-    agentId,
-    loadAuthoritativeGroup,
-  ).purgedKeys;
+  return trashChatPurgeTreeResult(sessionKeyValue, agentId, loadAuthoritativeGroup).purgedKeys;
 }
 
 export type TrashChatRuntimeReconcileResult =
@@ -1042,9 +999,7 @@ export type TrashChatRuntimeReconcileResult =
  * stale metadata. Existing transcript evidence is recoverable and is never
  * silently converted into Trash; probe uncertainty is left untouched.
  */
-export function reconcileChatMissingFromRuntime(
-  sessionKeyValue: string,
-): TrashChatRuntimeReconcileResult {
+export function reconcileChatMissingFromRuntime(sessionKeyValue: string): TrashChatRuntimeReconcileResult {
   const sessionKey = sessionKeyValue.trim();
   if (!sessionKey) return "missing_index";
   const indexed = indexedChat(sessionKey);
@@ -1058,11 +1013,7 @@ export function reconcileChatMissingFromRuntime(
     storePath: sessionStorePath(indexed.agentId),
   });
   if (snapshot.lineageStatus === "complete") return "kept_recoverable";
-  if (
-    snapshot.lineageStatus !== "current_absent"
-    || snapshot.probeErrors.length > 0
-    || snapshot.issues.length > 0
-  ) {
+  if (snapshot.lineageStatus !== "current_absent" || snapshot.probeErrors.length > 0 || snapshot.issues.length > 0) {
     return "kept_unverified";
   }
 
@@ -1092,14 +1043,16 @@ export function reconcileChatMissingFromRuntime(
       return "kept_unverified";
     }
     seedReportPrune.run(...sqlParams(sessionKey, now(), indexed.sessionId, sessionKey));
-    const removed = db.prepare(
-      `DELETE FROM session_index
+    const removed = db
+      .prepare(
+        `DELETE FROM session_index
         WHERE sessionKey = ? AND sessionId = ?
           AND NOT EXISTS (
             SELECT 1 FROM trash_index
              WHERE entityType = ? AND entityKey = ?
           )`,
-    ).run(...sqlParams(sessionKey, indexed.sessionId, CHAT_TRASH_TYPE, sessionKey));
+      )
+      .run(...sqlParams(sessionKey, indexed.sessionId, CHAT_TRASH_TYPE, sessionKey));
     if (Number(removed.changes ?? 0) !== 1) {
       db.exec("ROLLBACK");
       return indexedChat(sessionKey) ? "kept_unverified" : "removed_absent";
@@ -1121,9 +1074,7 @@ function parseGenerationIds(value: string, sessionId: string): string[] {
   try {
     const parsed = JSON.parse(value) as unknown;
     if (Array.isArray(parsed)) {
-      const ids = [...new Set(parsed.filter(
-        (item): item is string => typeof item === "string" && item.length > 0,
-      ))];
+      const ids = [...new Set(parsed.filter((item): item is string => typeof item === "string" && item.length > 0))];
       if (ids.includes(sessionId)) return ids;
     }
   } catch {
@@ -1167,8 +1118,9 @@ function trashChatSelect(): string {
 export function trashChatSubtree(rootKeyValue: string): TrashedChatRow[] {
   const rootKey = rootKeyValue.trim();
   if (!rootKey) return [];
-  const rows = getDb().prepare(
-    `WITH RECURSIVE tree(entityKey) AS (
+  const rows = getDb()
+    .prepare(
+      `WITH RECURSIVE tree(entityKey) AS (
        SELECT entityKey
          FROM trash_index
         WHERE entityType = ? AND entityKey = ?
@@ -1183,12 +1135,8 @@ export function trashChatSubtree(rootKeyValue: string): TrashedChatRow[] {
        JOIN trash_index AS trash
          ON trash.entityType = ? AND trash.entityKey = tree.entityKey
       ORDER BY trash.deletedAt ASC, trash.entityKey ASC`,
-  ).all(...sqlParams(
-    CHAT_TRASH_TYPE,
-    rootKey,
-    CHAT_TRASH_TYPE,
-    CHAT_TRASH_TYPE,
-  )) as TrashChatSqlRow[];
+    )
+    .all(...sqlParams(CHAT_TRASH_TYPE, rootKey, CHAT_TRASH_TYPE, CHAT_TRASH_TYPE)) as TrashChatSqlRow[];
   return rows.map(rowToTrashedChat);
 }
 
@@ -1196,29 +1144,29 @@ export function trashChatList(opts?: TrashedChatListOptions): TrashedChatRow[] {
   const { sql, bindings } = chatWhere(opts);
   const requestedLimit = opts?.limit;
   const requestedSkip = opts?.skip ?? opts?.offset;
-  const limit = typeof requestedLimit === "number" && Number.isFinite(requestedLimit)
-    ? Math.min(Math.max(1, Math.floor(requestedLimit)), 500)
-    : 100;
-  const skip = typeof requestedSkip === "number" && Number.isFinite(requestedSkip)
-    ? Math.max(0, Math.floor(requestedSkip))
-    : 0;
-  const rows = getDb().prepare(
-    `${trashChatSelect()}
+  const limit =
+    typeof requestedLimit === "number" && Number.isFinite(requestedLimit)
+      ? Math.min(Math.max(1, Math.floor(requestedLimit)), 500)
+      : 100;
+  const skip =
+    typeof requestedSkip === "number" && Number.isFinite(requestedSkip) ? Math.max(0, Math.floor(requestedSkip)) : 0;
+  const rows = getDb()
+    .prepare(
+      `${trashChatSelect()}
        FROM trash_index AS trash
        ${sql}
       ORDER BY trash.deletedAt DESC, trash.entityKey ASC
       LIMIT ? OFFSET ?`,
-  ).all(...sqlParams(...bindings, limit, skip)) as TrashChatSqlRow[];
+    )
+    .all(...sqlParams(...bindings, limit, skip)) as TrashChatSqlRow[];
   return rows.map(rowToTrashedChat);
 }
 
-export function trashChatCount(
-  opts?: Omit<TrashedChatListOptions, "limit" | "skip" | "offset">,
-): number {
+export function trashChatCount(opts?: Omit<TrashedChatListOptions, "limit" | "skip" | "offset">): number {
   const { sql, bindings } = chatWhere(opts);
-  const row = getDb().prepare(
-    `SELECT COUNT(*) AS count FROM trash_index AS trash ${sql}`,
-  ).get(...sqlParams(...bindings)) as { count: number } | undefined;
+  const row = getDb()
+    .prepare(`SELECT COUNT(*) AS count FROM trash_index AS trash ${sql}`)
+    .get(...sqlParams(...bindings)) as { count: number } | undefined;
   return Number(row?.count ?? 0);
 }
 
@@ -1226,12 +1174,14 @@ export function trashChatProjectCounts(
   opts?: Omit<TrashedChatListOptions, "projectId" | "limit" | "skip" | "offset">,
 ): TrashProjectCount[] {
   const { sql, bindings } = chatWhere(opts);
-  const rows = getDb().prepare(
-    `SELECT trash.projectId AS projectId, COUNT(*) AS count
+  const rows = getDb()
+    .prepare(
+      `SELECT trash.projectId AS projectId, COUNT(*) AS count
        FROM trash_index AS trash
        ${sql}
       GROUP BY trash.projectId
       ORDER BY count DESC, trash.projectId ASC`,
-  ).all(...sqlParams(...bindings)) as Array<{ projectId: string; count: number }>;
+    )
+    .all(...sqlParams(...bindings)) as Array<{ projectId: string; count: number }>;
   return rows.map((row) => ({ projectId: row.projectId, count: Number(row.count) }));
 }

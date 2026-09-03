@@ -116,9 +116,7 @@ function stateFor(transcriptPath: string): PathMutationState {
   }
 
   while (PATH_MUTATION_STATES.size >= MAX_SESSION_TRANSCRIPT_MUTATION_PATHS) {
-    const oldest = PATH_MUTATION_STATES.entries().next().value as
-      | [string, PathMutationState]
-      | undefined;
+    const oldest = PATH_MUTATION_STATES.entries().next().value as [string, PathMutationState] | undefined;
     if (!oldest) {
       break;
     }
@@ -162,9 +160,7 @@ function publishInvalidation(
   return invalidation;
 }
 
-export function onSessionTranscriptMutation(
-  listener: SessionTranscriptMutationListener,
-): () => void {
+export function onSessionTranscriptMutation(listener: SessionTranscriptMutationListener): () => void {
   MUTATION_LISTENERS.add(listener);
   return () => {
     MUTATION_LISTENERS.delete(listener);
@@ -197,9 +193,7 @@ export function publishSessionTranscriptEntryRemap(params: {
     newEntryId,
   })).filter(
     (remap) =>
-      remap.oldEntryId.trim().length > 0 &&
-      remap.newEntryId.trim().length > 0 &&
-      remap.oldEntryId !== remap.newEntryId,
+      remap.oldEntryId.trim().length > 0 && remap.newEntryId.trim().length > 0 && remap.oldEntryId !== remap.newEntryId,
   );
   if (remaps.length === 0) return null;
 
@@ -224,9 +218,7 @@ export function getSessionTranscriptMutationGeneration(transcriptPath: string): 
 }
 
 /** Read an eviction-safe cursor for the current in-process path state. */
-export function getSessionTranscriptMutationCursor(
-  transcriptPath: string,
-): SessionTranscriptMutationCursor {
+export function getSessionTranscriptMutationCursor(transcriptPath: string): SessionTranscriptMutationCursor {
   const state = stateFor(normalizeTranscriptPath(transcriptPath));
   return { generation: state.generation, lineage: state.lineage };
 }

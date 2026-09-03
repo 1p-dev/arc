@@ -50,11 +50,8 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
       const label = agentRoot ? "agent" : "agents.defaults";
 
       const legacyModel = typeof agent.model === "string" ? String(agent.model) : undefined;
-      const legacyImageModel =
-        typeof agent.imageModel === "string" ? String(agent.imageModel) : undefined;
-      const legacyAllowed = Array.isArray(agent.allowedModels)
-        ? (agent.allowedModels as unknown[]).map(String)
-        : [];
+      const legacyImageModel = typeof agent.imageModel === "string" ? String(agent.imageModel) : undefined;
+      const legacyAllowed = Array.isArray(agent.allowedModels) ? (agent.allowedModels as unknown[]).map(String) : [];
       const legacyModelFallbacks = Array.isArray(agent.modelFallbacks)
         ? (agent.modelFallbacks as unknown[]).map(String)
         : [];
@@ -77,10 +74,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
         return;
       }
 
-      const models =
-        agent.models && typeof agent.models === "object"
-          ? (agent.models as Record<string, unknown>)
-          : {};
+      const models = agent.models && typeof agent.models === "object" ? (agent.models as Record<string, unknown>) : {};
 
       const ensureModel = (rawKey?: string) => {
         if (typeof rawKey !== "string") {
@@ -122,9 +116,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
           continue;
         }
         const entry =
-          models[target] && typeof models[target] === "object"
-            ? (models[target] as Record<string, unknown>)
-            : {};
+          models[target] && typeof models[target] === "object" ? (models[target] as Record<string, unknown>) : {};
         if (!("alias" in entry)) {
           entry.alias = alias;
           models[target] = entry;
@@ -132,9 +124,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
       }
 
       const currentModel =
-        agent.model && typeof agent.model === "object"
-          ? (agent.model as Record<string, unknown>)
-          : null;
+        agent.model && typeof agent.model === "object" ? (agent.model as Record<string, unknown>) : null;
       if (currentModel) {
         if (!currentModel.primary && legacyModel) {
           currentModel.primary = legacyModel;
@@ -154,9 +144,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
       }
 
       const currentImageModel =
-        agent.imageModel && typeof agent.imageModel === "object"
-          ? (agent.imageModel as Record<string, unknown>)
-          : null;
+        agent.imageModel && typeof agent.imageModel === "object" ? (agent.imageModel as Record<string, unknown>) : null;
       if (currentImageModel) {
         if (!currentImageModel.primary && legacyImageModel) {
           currentImageModel.primary = legacyImageModel;
@@ -271,8 +259,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
         changes.push("Moved routing.agents → agents.list.");
       }
 
-      const defaultAgentId =
-        typeof routing.defaultAgentId === "string" ? routing.defaultAgentId.trim() : "";
+      const defaultAgentId = typeof routing.defaultAgentId === "string" ? routing.defaultAgentId.trim() : "";
       if (defaultAgentId) {
         const hasDefault = list.some(
           (entry): entry is Record<string, unknown> => isRecord(entry) && entry.default === true,
@@ -280,9 +267,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
         if (!hasDefault) {
           const entry = ensureAgentEntry(list, defaultAgentId);
           entry.default = true;
-          changes.push(
-            `Moved routing.defaultAgentId → agents.list (id "${defaultAgentId}").default.`,
-          );
+          changes.push(`Moved routing.defaultAgentId → agents.list (id "${defaultAgentId}").default.`);
         } else {
           changes.push("Removed routing.defaultAgentId (agents.list default already set).");
         }
@@ -349,9 +334,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
             messagesGroup.historyLimit = historyLimit;
             changes.push("Moved routing.groupChat.historyLimit → messages.groupChat.historyLimit.");
           } else {
-            changes.push(
-              "Removed routing.groupChat.historyLimit (messages.groupChat.historyLimit already set).",
-            );
+            changes.push("Removed routing.groupChat.historyLimit (messages.groupChat.historyLimit already set).");
           }
           delete groupChat.historyLimit;
         }
@@ -362,13 +345,9 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
           const messagesGroup = ensureRecord(messages, "groupChat");
           if (messagesGroup.mentionPatterns === undefined) {
             messagesGroup.mentionPatterns = mentionPatterns;
-            changes.push(
-              "Moved routing.groupChat.mentionPatterns → messages.groupChat.mentionPatterns.",
-            );
+            changes.push("Moved routing.groupChat.mentionPatterns → messages.groupChat.mentionPatterns.");
           } else {
-            changes.push(
-              "Removed routing.groupChat.mentionPatterns (messages.groupChat.mentionPatterns already set).",
-            );
+            changes.push("Removed routing.groupChat.mentionPatterns (messages.groupChat.mentionPatterns already set).");
           }
           delete groupChat.mentionPatterns;
         }
@@ -386,8 +365,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_2: LegacyConfigMigration[] = [
           source: routing.transcribeAudio,
           changes,
           movedMessage: "Moved routing.transcribeAudio → tools.media.audio.models.",
-          alreadySetMessage:
-            "Removed routing.transcribeAudio (tools.media.audio.models already set).",
+          alreadySetMessage: "Removed routing.transcribeAudio (tools.media.audio.models already set).",
           invalidMessage: "Removed routing.transcribeAudio (invalid or empty command).",
         });
         delete routing.transcribeAudio;

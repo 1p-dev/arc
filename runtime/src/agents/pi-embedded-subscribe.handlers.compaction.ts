@@ -3,10 +3,7 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
-import {
-  appendCompactionStatusToLiveSession,
-  type CompactionStatusState,
-} from "./compaction-status.js";
+import { appendCompactionStatusToLiveSession, type CompactionStatusState } from "./compaction-status.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 import { makeZeroUsageSnapshot } from "./usage.js";
 
@@ -38,10 +35,7 @@ function appendDurableCompactionStatus(params: {
   }
 }
 
-export function handleAutoCompactionStart(
-  ctx: EmbeddedPiSubscribeContext,
-  evt?: { reason?: unknown },
-) {
+export function handleAutoCompactionStart(ctx: EmbeddedPiSubscribeContext, evt?: { reason?: unknown }) {
   ctx.state.compactionInFlight = true;
   const operationId = `${ctx.params.runId}:${randomUUID()}`;
   ctx.state.activeCompactionOperationId = operationId;

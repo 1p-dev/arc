@@ -70,8 +70,7 @@ export const LEGACY_PLUGIN_INSTALL_ERROR_CODE = {
   EMPTY_EASY_EXTENSIONS: "empty_openclaw_extensions",
 } as const satisfies Partial<Record<keyof typeof PLUGIN_INSTALL_ERROR_CODE, string>>;
 
-export type PluginInstallErrorCode =
-  (typeof PLUGIN_INSTALL_ERROR_CODE)[keyof typeof PLUGIN_INSTALL_ERROR_CODE];
+export type PluginInstallErrorCode = (typeof PLUGIN_INSTALL_ERROR_CODE)[keyof typeof PLUGIN_INSTALL_ERROR_CODE];
 
 const PLUGIN_INSTALL_ERROR_CODE_SET = new Set<string>(Object.values(PLUGIN_INSTALL_ERROR_CODE));
 
@@ -83,9 +82,7 @@ const CANONICAL_BY_LEGACY_INSTALL_ERROR_CODE = new Map<string, PluginInstallErro
 );
 
 /** Fold an accepted spelling onto the emitted one; undefined for a non-code. */
-export function normalizePluginInstallErrorCode(
-  raw?: string | null,
-): PluginInstallErrorCode | undefined {
+export function normalizePluginInstallErrorCode(raw?: string | null): PluginInstallErrorCode | undefined {
   const normalized = raw?.trim();
   if (!normalized) {
     return undefined;
@@ -94,9 +91,7 @@ export function normalizePluginInstallErrorCode(
   if (canonical) {
     return canonical;
   }
-  return PLUGIN_INSTALL_ERROR_CODE_SET.has(normalized)
-    ? (normalized as PluginInstallErrorCode)
-    : undefined;
+  return PLUGIN_INSTALL_ERROR_CODE_SET.has(normalized) ? (normalized as PluginInstallErrorCode) : undefined;
 }
 
 export type InstallPluginResult =
@@ -262,14 +257,9 @@ type PackageInstallCommonParams = {
   expectedPluginId?: string;
 };
 
-type FileInstallCommonParams = Pick<
-  PackageInstallCommonParams,
-  "extensionsDir" | "logger" | "mode" | "dryRun"
->;
+type FileInstallCommonParams = Pick<PackageInstallCommonParams, "extensionsDir" | "logger" | "mode" | "dryRun">;
 
-function pickPackageInstallCommonParams(
-  params: PackageInstallCommonParams,
-): PackageInstallCommonParams {
+function pickPackageInstallCommonParams(params: PackageInstallCommonParams): PackageInstallCommonParams {
   return {
     extensionsDir: params.extensionsDir,
     timeoutMs: params.timeoutMs,
@@ -365,9 +355,7 @@ async function installPluginDirectoryIntoExtensions(params: {
 }
 
 export function resolvePluginInstallDir(pluginId: string, extensionsDir?: string): string {
-  const extensionsBase = extensionsDir
-    ? resolveUserPath(extensionsDir)
-    : path.join(CONFIG_DIR, "extensions");
+  const extensionsBase = extensionsDir ? resolveUserPath(extensionsDir) : path.join(CONFIG_DIR, "extensions");
   const pluginIdError = validatePluginId(pluginId);
   if (pluginIdError) {
     throw new Error(pluginIdError);
@@ -395,10 +383,7 @@ async function installBundleFromSourceDir(
     return null;
   }
 
-  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(
-    params,
-    defaultLogger,
-  );
+  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(params, defaultLogger);
   const manifestRes = runtime.loadBundleManifest({
     rootDir: params.sourceDir,
     bundleFormat,
@@ -496,10 +481,7 @@ async function installPluginFromPackageDir(
   } & PackageInstallCommonParams,
 ): Promise<InstallPluginResult> {
   const runtime = await loadPluginInstallRuntime();
-  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(
-    params,
-    defaultLogger,
-  );
+  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(params, defaultLogger);
 
   const manifestPath = path.join(params.packageDir, "package.json");
   if (!(await runtime.fileExists(manifestPath))) {
@@ -534,9 +516,7 @@ async function installPluginFromPackageDir(
   // uses the manifest id as the authoritative key, so the config entry must match it.
   const ocManifestResult = runtime.loadPluginManifest(params.packageDir);
   const manifestPluginId =
-    ocManifestResult.ok && ocManifestResult.manifest.id
-      ? ocManifestResult.manifest.id.trim()
-      : undefined;
+    ocManifestResult.ok && ocManifestResult.manifest.id ? ocManifestResult.manifest.id.trim() : undefined;
 
   const pluginId = manifestPluginId ?? npmPluginId;
   const pluginIdError = validatePluginId(pluginId);
@@ -758,10 +738,7 @@ export async function installPluginFromNpmSpec(params: {
   onIntegrityDrift?: (params: PluginNpmIntegrityDriftParams) => boolean | Promise<boolean>;
 }): Promise<InstallPluginResult> {
   const runtime = await loadPluginInstallRuntime();
-  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(
-    params,
-    defaultLogger,
-  );
+  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(params, defaultLogger);
   const expectedPluginId = params.expectedPluginId;
   const spec = params.spec.trim();
   const specError = runtime.validateRegistryNpmSpec(spec);

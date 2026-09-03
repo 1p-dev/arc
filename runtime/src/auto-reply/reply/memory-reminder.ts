@@ -30,9 +30,7 @@ export type MemoryReminderDecision =
     };
 
 function normalizeTimestamp(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
 }
 
 export function resolveMemoryReminderDecision(params: {

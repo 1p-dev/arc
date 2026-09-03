@@ -12,9 +12,33 @@
 
 import { readdir } from "node:fs/promises";
 import nodePath from "node:path";
-
-import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "../orchestration/types.js";
+import { jsonToolResult as ok, toolErrorResult as err } from "../agents/tools/registry/tool-result.js";
+import {
+  WorkspaceCloudAttachInput,
+  WorkspaceCloudBrowseInput,
+  WorkspaceCloudConnectInput,
+  WorkspaceCloudConnectStatusInput,
+  WorkspaceCloudDetachInput,
+  WorkspaceCloudHistoryInput,
+  WorkspaceCloudMkdirInput,
+  WorkspaceCloudStatusInput,
+  WorkspaceCloudSyncInput,
+} from "../agents/tools/registry/tool-schemas.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import {
+  isOAuthProvider,
+  type OAuthProvider,
+  type SyncDirection,
+  type Workspace,
+  type WorkspaceRemote,
+} from "../orchestration/types.js";
+import {
+  listAccessibleWorkspaces,
+  requireWorkspaceAccess,
+  resolveWorkspaceCallerProjectId,
+  type WorkspaceAccessRequirement,
+  type WorkspaceCallerContext,
+} from "./access.js";
 import {
   ensureDefaultWorkspace,
   workspaceMountAdd,
@@ -35,25 +59,6 @@ import {
   workspaceRemoteMkdir,
   workspaceRemotesList,
 } from "./sync.js";
-import {
-  WorkspaceCloudAttachInput,
-  WorkspaceCloudBrowseInput,
-  WorkspaceCloudConnectInput,
-  WorkspaceCloudConnectStatusInput,
-  WorkspaceCloudDetachInput,
-  WorkspaceCloudHistoryInput,
-  WorkspaceCloudMkdirInput,
-  WorkspaceCloudStatusInput,
-  WorkspaceCloudSyncInput,
-} from "../agents/tools/registry/tool-schemas.js";
-import {
-  listAccessibleWorkspaces,
-  requireWorkspaceAccess,
-  resolveWorkspaceCallerProjectId,
-  type WorkspaceAccessRequirement,
-  type WorkspaceCallerContext,
-} from "./access.js";
-import { jsonToolResult as ok, toolErrorResult as err } from "../agents/tools/registry/tool-result.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers (same ok/err result convention as workspace-files.ts)
@@ -261,7 +266,7 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
       "changed nothing — the guard working, not a breakage; syncing again lets an intended deletion through. " +
       "A mount's mirrorWarning means that folder has never finished a normal two-way sync, so every pass re-baselines it: " +
       "deletions do not propagate and the folder is a growing superset of both sides, not a mirror. Use it to answer " +
-      "\"why did the files I deleted come back\".",
+      '"why did the files I deleted come back".',
     parameters: WorkspaceCloudStatusInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspace } = params as { workspace?: string };
@@ -275,52 +280,72 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
         ]);
         const response: Record<string, unknown> = {
           workspace: { id: ws.id, slug: ws.slug, name: ws.name },
-          syncDaemon: rclone.running ? { running: true } : { running: false, note: "The sync service (rclone) is not reachable — connects and syncs will fail until an operator starts it." },
+          syncDaemon: rclone.running
+            ? { running: true }
+            : {
+                running: false,
+                note: "The sync service (rclone) is not reachable — connects and syncs will fail until an operator starts it.",
+              },
           providers,
-          accounts: remotes.map((r) => ({ remoteId: r.id, provider: r.provider, label: r.label || undefined, connectedAt: r.createdAt })),
-          mounts: await Promise.all(mounts.map(async (m) => {
-            const localFullPath = mountLocalFullPath(ws, m.localSubPath);
-            const hasFiles = await localFolderHasFiles(localFullPath);
-            const note = emptySourceNote({
-              direction: m.direction,
-              localFullPath,
-              hasFiles,
-              shadowCopy: hasFiles
-                ? undefined
-                : await findShadowedCopy({ workspaceRoot: ws.localPath, localSubPath: m.localSubPath }),
-            });
-            return {
-              mountId: m.id,
-              remoteId: m.remoteId,
-              cloudPath: m.remotePath || "(entire drive)",
-              workspaceFolder: m.localSubPath,
-              workspacePath: localFullPath,
-              direction: m.direction,
-              label: m.label || undefined,
-              warning: note,
-              lastSync: m.lastSync
-                ? {
-                    status: m.lastSync.status,
-                    startedAt: m.lastSync.startedAt,
-                    completedAt: m.lastSync.completedAt,
-                    bytesTransferred: m.lastSync.bytesTransferred,
-                    summary: [friendlySyncStatus(m.lastSync.status, m.lastSync.error), m.lastSync.status === "done" ? note : undefined]
-                      .filter(Boolean)
-                      .join(" "),
-                    errorKind: m.lastSync.errorKind,
-                    resync: m.lastSync.resync,
-                  }
-                : undefined,
-              // The folder is a growing superset rather than a mirror: say so
-              // here, because every pass reports success (#492).
-              mirrorWarning: m.mirrorWarning
-                ? { kind: m.mirrorWarning.kind, resyncPasses: m.mirrorWarning.resyncPasses, message: m.mirrorWarning.message }
-                : undefined,
-            };
+          accounts: remotes.map((r) => ({
+            remoteId: r.id,
+            provider: r.provider,
+            label: r.label || undefined,
+            connectedAt: r.createdAt,
           })),
+          mounts: await Promise.all(
+            mounts.map(async (m) => {
+              const localFullPath = mountLocalFullPath(ws, m.localSubPath);
+              const hasFiles = await localFolderHasFiles(localFullPath);
+              const note = emptySourceNote({
+                direction: m.direction,
+                localFullPath,
+                hasFiles,
+                shadowCopy: hasFiles
+                  ? undefined
+                  : await findShadowedCopy({ workspaceRoot: ws.localPath, localSubPath: m.localSubPath }),
+              });
+              return {
+                mountId: m.id,
+                remoteId: m.remoteId,
+                cloudPath: m.remotePath || "(entire drive)",
+                workspaceFolder: m.localSubPath,
+                workspacePath: localFullPath,
+                direction: m.direction,
+                label: m.label || undefined,
+                warning: note,
+                lastSync: m.lastSync
+                  ? {
+                      status: m.lastSync.status,
+                      startedAt: m.lastSync.startedAt,
+                      completedAt: m.lastSync.completedAt,
+                      bytesTransferred: m.lastSync.bytesTransferred,
+                      summary: [
+                        friendlySyncStatus(m.lastSync.status, m.lastSync.error),
+                        m.lastSync.status === "done" ? note : undefined,
+                      ]
+                        .filter(Boolean)
+                        .join(" "),
+                      errorKind: m.lastSync.errorKind,
+                      resync: m.lastSync.resync,
+                    }
+                  : undefined,
+                // The folder is a growing superset rather than a mirror: say so
+                // here, because every pass reports success (#492).
+                mirrorWarning: m.mirrorWarning
+                  ? {
+                      kind: m.mirrorWarning.kind,
+                      resyncPasses: m.mirrorWarning.resyncPasses,
+                      message: m.mirrorWarning.message,
+                    }
+                  : undefined,
+              };
+            }),
+          ),
         };
         if (remotes.length === 0) {
-          response.hint = "No cloud accounts connected yet. Use workspace_cloud_connect to start the browser consent flow (only for providers with configured: true).";
+          response.hint =
+            "No cloud accounts connected yet. Use workspace_cloud_connect to start the browser consent flow (only for providers with configured: true).";
         }
         return ok(response);
       } catch (error) {
@@ -348,7 +373,10 @@ export function createWorkspaceCloudConnectTool() {
       const { provider } = params as { provider: string };
       try {
         if (!isOAuthProvider(provider)) {
-          return err("unsupported_provider", `'${provider}' is not a supported cloud provider. Use workspace_cloud_status to list providers.`);
+          return err(
+            "unsupported_provider",
+            `'${provider}' is not a supported cloud provider. Use workspace_cloud_status to list providers.`,
+          );
         }
         const providers = await workspaceProvidersList();
         const entry = providers.find((p) => p.provider === provider);
@@ -392,13 +420,23 @@ export function createWorkspaceCloudConnectStatusTool() {
       try {
         const result = await workspaceOAuthStatus({ stateToken });
         if (result.status === "not_found") {
-          return err("connect_session_not_found", "No connection attempt matches that stateToken. Start again with workspace_cloud_connect.");
+          return err(
+            "connect_session_not_found",
+            "No connection attempt matches that stateToken. Start again with workspace_cloud_connect.",
+          );
         }
         if (result.status === "pending") {
-          return ok({ status: "pending", message: "The user has not finished the browser consent yet. Wait and poll again." });
+          return ok({
+            status: "pending",
+            message: "The user has not finished the browser consent yet. Wait and poll again.",
+          });
         }
         if (result.status === "failed") {
-          return ok({ status: "failed", error: result.error, message: `The connection failed: ${result.error ?? "unknown error"}. Start again with workspace_cloud_connect.` });
+          return ok({
+            status: "failed",
+            error: result.error,
+            message: `The connection failed: ${result.error ?? "unknown error"}. Start again with workspace_cloud_connect.`,
+          });
         }
         // complete — resolve the freshly-created remote to its id
         const remotes = await workspaceRemotesList({});
@@ -528,9 +566,8 @@ export function createWorkspaceCloudAttachTool(context: WorkspaceCallerContext =
         const projectId = resolveWorkspaceCallerProjectId(context) ?? undefined;
         const remote = await findRemote(remoteId, context);
         const cloudPath = remotePath ?? "";
-        const effectiveLocal = localSubPath && localSubPath.trim()
-          ? localSubPath
-          : defaultLocalSubPathFor(remote, cloudPath);
+        const effectiveLocal =
+          localSubPath && localSubPath.trim() ? localSubPath : defaultLocalSubPathFor(remote, cloudPath);
         const mount = await workspaceMountAdd({
           workspaceId: ws.id,
           remoteId: remote.id,
@@ -552,9 +589,10 @@ export function createWorkspaceCloudAttachTool(context: WorkspaceCallerContext =
         });
       } catch (error) {
         if (error instanceof WorkspaceMountCapacityError) {
-          const nextStep = error.code === "workspace_mount_capacity_confirmation_required"
-            ? " Ask the user to confirm this storage use, then call this tool again with confirmLargeSync=true."
-            : " This limit cannot be overridden.";
+          const nextStep =
+            error.code === "workspace_mount_capacity_confirmation_required"
+              ? " Ask the user to confirm this storage use, then call this tool again with confirmLargeSync=true."
+              : " This limit cannot be overridden.";
           return err(error.code, `${error.message}${nextStep}`);
         }
         return err("workspace_cloud_attach_failed", (error as Error).message);
@@ -581,7 +619,10 @@ export function createWorkspaceCloudDetachTool(context: WorkspaceCallerContext =
         const ws = await resolveWorkspace(workspace, context, "manage");
         const mount = (await workspaceMountList(ws.id)).find((m) => m.id === mountId);
         if (!mount) {
-          return err("mount_not_found", `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`);
+          return err(
+            "mount_not_found",
+            `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`,
+          );
         }
         await workspaceMountRemove({ workspaceId: ws.id, mountId });
         return ok({
@@ -612,13 +653,20 @@ export function createWorkspaceCloudSyncTool(context: WorkspaceCallerContext = {
       "in progress — that's fine, don't retry.",
     parameters: WorkspaceCloudSyncInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspace, mountId, fullResync } = params as { workspace?: string; mountId?: string; fullResync?: boolean };
+      const { workspace, mountId, fullResync } = params as {
+        workspace?: string;
+        mountId?: string;
+        fullResync?: boolean;
+      };
       try {
         const ws = await resolveWorkspace(workspace, context, "manage");
         if (mountId) {
           const mount = (await workspaceMountList(ws.id)).find((m) => m.id === mountId);
           if (!mount) {
-            return err("mount_not_found", `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`);
+            return err(
+              "mount_not_found",
+              `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`,
+            );
           }
         }
         if (fullResync) {
@@ -629,7 +677,8 @@ export function createWorkspaceCloudSyncTool(context: WorkspaceCallerContext = {
           return ok({
             started: true,
             fullResync: true,
-            message: "Full re-baseline started in the background. It can take a long time on big folders — check workspace_cloud_status / workspace_cloud_history for the outcome.",
+            message:
+              "Full re-baseline started in the background. It can take a long time on big folders — check workspace_cloud_status / workspace_cloud_history for the outcome.",
           });
         }
         const summaries = await workspaceSyncAll({ workspaceId: ws.id, jobId: ws.id, mountId });
@@ -638,37 +687,39 @@ export function createWorkspaceCloudSyncTool(context: WorkspaceCallerContext = {
         }
         const mounts = await workspaceMountList(ws.id);
         return ok({
-          results: await Promise.all(summaries.map(async (s) => {
-            const mount = mounts.find((m) => m.id === s.mountId);
-            const localFullPath = mount ? mountLocalFullPath(ws, mount.localSubPath) : undefined;
-            let note: string | undefined;
-            if (mount && localFullPath && s.status === "done") {
-              const hasFiles = await localFolderHasFiles(localFullPath);
-              note = emptySourceNote({
-                direction: mount.direction,
-                localFullPath,
-                hasFiles,
-                shadowCopy: hasFiles
-                  ? undefined
-                  : await findShadowedCopy({ workspaceRoot: ws.localPath, localSubPath: mount.localSubPath }),
-              });
-            }
-            return {
-              mountId: s.mountId,
-              status: s.status,
-              bytesTransferred: s.bytesTransferred,
-              workspacePath: localFullPath,
-              warning: note,
-              summary: [
-                s.status === "running"
-                  ? "Already syncing — a sync of this folder was in progress."
-                  : friendlySyncStatus(s.status, s.error),
-                note,
-              ]
-                .filter(Boolean)
-                .join(" "),
-            };
-          })),
+          results: await Promise.all(
+            summaries.map(async (s) => {
+              const mount = mounts.find((m) => m.id === s.mountId);
+              const localFullPath = mount ? mountLocalFullPath(ws, mount.localSubPath) : undefined;
+              let note: string | undefined;
+              if (mount && localFullPath && s.status === "done") {
+                const hasFiles = await localFolderHasFiles(localFullPath);
+                note = emptySourceNote({
+                  direction: mount.direction,
+                  localFullPath,
+                  hasFiles,
+                  shadowCopy: hasFiles
+                    ? undefined
+                    : await findShadowedCopy({ workspaceRoot: ws.localPath, localSubPath: mount.localSubPath }),
+                });
+              }
+              return {
+                mountId: s.mountId,
+                status: s.status,
+                bytesTransferred: s.bytesTransferred,
+                workspacePath: localFullPath,
+                warning: note,
+                summary: [
+                  s.status === "running"
+                    ? "Already syncing — a sync of this folder was in progress."
+                    : friendlySyncStatus(s.status, s.error),
+                  note,
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+              };
+            }),
+          ),
         });
       } catch (error) {
         return err("workspace_cloud_sync_failed", (error as Error).message);
@@ -687,10 +738,10 @@ export function createWorkspaceCloudHistoryTool(context: WorkspaceCallerContext 
     label: "Cloud Sync History",
     description:
       "Recent sync runs for one attached cloud folder: status, when, duration, bytes moved, and a client-friendly error " +
-      "line for failures. A run with resync: true was a re-baseline: it copies what is missing from either side and "
-      + "deletes nothing, so it propagated no deletion however successful it looks. "
-      + "Use it to answer 'why isn't my folder syncing'. errorKind 'mass_delete_guard' means that run stopped on purpose "
-      + "because more than half the files on one side had gone, and changed nothing. errorKind 'collision' means a benign skip " +
+      "line for failures. A run with resync: true was a re-baseline: it copies what is missing from either side and " +
+      "deletes nothing, so it propagated no deletion however successful it looks. " +
+      "Use it to answer 'why isn't my folder syncing'. errorKind 'mass_delete_guard' means that run stopped on purpose " +
+      "because more than half the files on one side had gone, and changed nothing. errorKind 'collision' means a benign skip " +
       "(another sync was already running), not a real failure.",
     parameters: WorkspaceCloudHistoryInput,
     async execute(_id: string, params: Record<string, unknown>) {
@@ -705,7 +756,10 @@ export function createWorkspaceCloudHistoryTool(context: WorkspaceCallerContext 
           .prepare("SELECT id FROM workspace_mount_points WHERE id = ? AND workspaceId = ?")
           .get(mountId, ws.id);
         if (!mount) {
-          return err("mount_not_found", `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`);
+          return err(
+            "mount_not_found",
+            `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`,
+          );
         }
         const cappedLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
         const rows = db
@@ -722,7 +776,9 @@ export function createWorkspaceCloudHistoryTool(context: WorkspaceCallerContext 
             startedAt: row.startedAt as string,
             completedAt: (row.completedAt as string) || undefined,
             durationMs:
-              Number.isFinite(startedMs) && Number.isFinite(completedMs) ? Math.max(0, completedMs - startedMs) : undefined,
+              Number.isFinite(startedMs) && Number.isFinite(completedMs)
+                ? Math.max(0, completedMs - startedMs)
+                : undefined,
             bytesTransferred: typeof row.bytesTransferred === "number" ? row.bytesTransferred : undefined,
             summary: friendlySyncStatus(row.status as string, (row.error as string) || undefined),
             errorKind: classified?.kind,

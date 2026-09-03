@@ -22,9 +22,7 @@ describe("auth store transaction lock", () => {
     for (const child of children.splice(0)) {
       child.kill("SIGKILL");
     }
-    await Promise.all(
-      tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-    );
+    await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
   });
 
   async function createAuthPath(): Promise<string> {
@@ -53,47 +51,42 @@ describe("auth store transaction lock", () => {
     await second.release();
   });
 
-  it.runIf(process.platform !== "win32")(
-    "recovers automatically when a lock owner is killed",
-    async () => {
-      const authPath = await createAuthPath();
-      const lockPath = `${authPath}.lock.sqlite`;
-      const readyPath = `${lockPath}.ready`;
-      const source = [
-        'const { DatabaseSync } = require("node:sqlite");',
-        'const fs = require("node:fs");',
-        "const db = new DatabaseSync(process.argv[1]);",
-        'db.exec("PRAGMA busy_timeout = 0; BEGIN IMMEDIATE;");',
-        'fs.writeFileSync(process.argv[2], "ready\\n");',
-        "setInterval(() => {}, 1000);",
-      ].join("\n");
-      const child = spawn(process.execPath, ["--no-warnings", "-e", source, lockPath, readyPath], {
-        stdio: ["ignore", "ignore", "inherit"],
-      });
-      children.push(child);
-      for (let attempt = 0; ; attempt += 1) {
-        try {
-          await fs.access(readyPath);
-          break;
-        } catch {
-          if (child.exitCode !== null || child.signalCode !== null) {
-            throw new Error(
-              `lock owner exited before acquiring lock: code=${child.exitCode} signal=${child.signalCode}`,
-            );
-          }
-          if (attempt >= 500) {
-            throw new Error("lock owner did not acquire the SQLite transaction within 5 seconds");
-          }
-          await new Promise((resolve) => setTimeout(resolve, 10));
+  it.runIf(process.platform !== "win32")("recovers automatically when a lock owner is killed", async () => {
+    const authPath = await createAuthPath();
+    const lockPath = `${authPath}.lock.sqlite`;
+    const readyPath = `${lockPath}.ready`;
+    const source = [
+      'const { DatabaseSync } = require("node:sqlite");',
+      'const fs = require("node:fs");',
+      "const db = new DatabaseSync(process.argv[1]);",
+      'db.exec("PRAGMA busy_timeout = 0; BEGIN IMMEDIATE;");',
+      'fs.writeFileSync(process.argv[2], "ready\\n");',
+      "setInterval(() => {}, 1000);",
+    ].join("\n");
+    const child = spawn(process.execPath, ["--no-warnings", "-e", source, lockPath, readyPath], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    children.push(child);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await fs.access(readyPath);
+        break;
+      } catch {
+        if (child.exitCode !== null || child.signalCode !== null) {
+          throw new Error(`lock owner exited before acquiring lock: code=${child.exitCode} signal=${child.signalCode}`);
         }
+        if (attempt >= 500) {
+          throw new Error("lock owner did not acquire the SQLite transaction within 5 seconds");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
       }
+    }
 
-      const childExited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-      expect(child.kill("SIGKILL")).toBe(true);
-      await childExited;
+    const childExited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    expect(child.kill("SIGKILL")).toBe(true);
+    await childExited;
 
-      const recovered = await acquireAuthStoreTransactionLock(authPath, quickOptions);
-      await recovered.release();
-    },
-  );
+    const recovered = await acquireAuthStoreTransactionLock(authPath, quickOptions);
+    await recovered.release();
+  });
 });

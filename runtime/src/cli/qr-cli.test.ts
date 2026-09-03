@@ -228,9 +228,7 @@ describe("registerQrCli", () => {
 
   it("skips local password SecretRef resolution when --token override is provided", async () => {
     loadConfig.mockReturnValue(
-      createLocalGatewayConfigWithAuth(
-        createLocalGatewayPasswordRefAuth("MISSING_LOCAL_GATEWAY_PASSWORD"),
-      ),
+      createLocalGatewayConfigWithAuth(createLocalGatewayPasswordRefAuth("MISSING_LOCAL_GATEWAY_PASSWORD")),
     );
 
     await runQr(["--setup-code-only", "--token", "override-token"]);
@@ -241,9 +239,7 @@ describe("registerQrCli", () => {
   it("resolves local gateway auth password SecretRefs before setup code generation", async () => {
     vi.stubEnv("QR_LOCAL_GATEWAY_PASSWORD", "local-password-secret");
     loadConfig.mockReturnValue(
-      createLocalGatewayConfigWithAuth(
-        createLocalGatewayPasswordRefAuth("QR_LOCAL_GATEWAY_PASSWORD"),
-      ),
+      createLocalGatewayConfigWithAuth(createLocalGatewayPasswordRefAuth("QR_LOCAL_GATEWAY_PASSWORD")),
     );
 
     await runQr(["--setup-code-only"]);
@@ -255,9 +251,7 @@ describe("registerQrCli", () => {
   it("uses EASY_GATEWAY_PASSWORD without resolving local password SecretRef", async () => {
     vi.stubEnv("EASY_GATEWAY_PASSWORD", "password-from-env");
     loadConfig.mockReturnValue(
-      createLocalGatewayConfigWithAuth(
-        createLocalGatewayPasswordRefAuth("MISSING_LOCAL_GATEWAY_PASSWORD"),
-      ),
+      createLocalGatewayConfigWithAuth(createLocalGatewayPasswordRefAuth("MISSING_LOCAL_GATEWAY_PASSWORD")),
     );
 
     await runQr(["--setup-code-only"]);
@@ -360,9 +354,7 @@ describe("registerQrCli", () => {
     await runQr(["--remote"]);
 
     expect(
-      runtime.log.mock.calls.some((call) =>
-        readRuntimeCallText(call).includes("gateway.remote.token inactive"),
-      ),
+      runtime.log.mock.calls.some((call) => readRuntimeCallText(call).includes("gateway.remote.token inactive")),
     ).toBe(true);
   });
 
@@ -376,9 +368,7 @@ describe("registerQrCli", () => {
     await runQr(["--setup-code-only", "--remote"]);
 
     expect(
-      runtime.error.mock.calls.some((call) =>
-        readRuntimeCallText(call).includes("gateway.remote.token inactive"),
-      ),
+      runtime.error.mock.calls.some((call) => readRuntimeCallText(call).includes("gateway.remote.token inactive")),
     ).toBe(true);
     const expected = encodePairingSetupCode({
       url: "wss://remote.example.com:444",
@@ -416,9 +406,7 @@ describe("registerQrCli", () => {
     const payload = parseLastLoggedQrJson();
     expect(payload.gatewayUrl).toBe("wss://remote.example.com:444");
     expect(
-      runtime.error.mock.calls.some((call) =>
-        readRuntimeCallText(call).includes("gateway.remote.password inactive"),
-      ),
+      runtime.error.mock.calls.some((call) => readRuntimeCallText(call).includes("gateway.remote.password inactive")),
     ).toBe(true);
   });
 

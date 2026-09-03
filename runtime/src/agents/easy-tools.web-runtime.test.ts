@@ -118,9 +118,7 @@ describe("openclaw tools runtime web metadata wiring", () => {
         status: 200,
         headers: makeHeaders({ "content-type": "text/html; charset=utf-8" }),
         text: () =>
-          Promise.resolve(
-            "<html><body><article><h1>Runtime Off</h1><p>Use direct fetch.</p></article></body></html>",
-          ),
+          Promise.resolve("<html><body><article><h1>Runtime Off</h1><p>Use direct fetch.</p></article></body></html>"),
       } as Response),
     );
     global.fetch = withFetchPreconnect(mockFetch);

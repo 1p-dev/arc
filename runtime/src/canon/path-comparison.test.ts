@@ -83,9 +83,7 @@ describe("stripHomeSpellingPrefix", () => {
 
   it("returns undefined for a path under neither spelling", () => {
     expect(stripHomeSpellingPrefix(base, "/srv/elsewhere/bay", env, homedir)).toBeUndefined();
-    expect(
-      stripHomeSpellingPrefix(base, under(EASY_STATE_DIRNAME, "skill-data"), env, homedir),
-    ).toBeUndefined();
+    expect(stripHomeSpellingPrefix(base, under(EASY_STATE_DIRNAME, "skill-data"), env, homedir)).toBeUndefined();
   });
 
   it("keeps a base outside the home single-spelled", () => {
@@ -93,12 +91,7 @@ describe("stripHomeSpellingPrefix", () => {
     const tenantBase = "/data/workspaces";
     expect(stripHomeSpellingPrefix(tenantBase, "/data/workspaces/bay", env, homedir)).toBe("/bay");
     expect(
-      stripHomeSpellingPrefix(
-        tenantBase,
-        under(NEW_STATE_DIRNAME, "workspaces", "bay"),
-        env,
-        homedir,
-      ),
+      stripHomeSpellingPrefix(tenantBase, under(NEW_STATE_DIRNAME, "workspaces", "bay"), env, homedir),
     ).toBeUndefined();
   });
 });
@@ -118,9 +111,7 @@ describe("isWithin", () => {
     // the old one.
     expect(isWithin(base, under(NEW_STATE_DIRNAME, "hooks", "transforms"), opts)).toBe(true);
     // And the mirror, which a host whose Easy name is the link takes.
-    expect(
-      isWithin(under(NEW_STATE_DIRNAME, "hooks", "transforms"), path.join(base, "t.mjs"), opts),
-    ).toBe(true);
+    expect(isWithin(under(NEW_STATE_DIRNAME, "hooks", "transforms"), path.join(base, "t.mjs"), opts)).toBe(true);
   });
 
   it("answers yes for every legacy spelling too", () => {
@@ -163,9 +154,7 @@ describe("isSamePath", () => {
   });
 
   it("still separates two genuinely different paths", () => {
-    expect(
-      isSamePath(under(EASY_STATE_DIRNAME), under(EASY_STATE_DIRNAME, "extensions"), opts),
-    ).toBe(false);
+    expect(isSamePath(under(EASY_STATE_DIRNAME), under(EASY_STATE_DIRNAME, "extensions"), opts)).toBe(false);
     expect(isSamePath(under(EASY_STATE_DIRNAME), "/data/state", opts)).toBe(false);
     expect(isSamePath("/data/state", "/data/state-old", opts)).toBe(false);
   });

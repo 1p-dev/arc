@@ -14,9 +14,7 @@ const catalog = [
 const loadModelCatalog = vi.hoisted(() => vi.fn(async () => catalog));
 
 vi.mock("../agents/model-catalog.js", async () => {
-  const actual = await vi.importActual<typeof import("../agents/model-catalog.js")>(
-    "../agents/model-catalog.js",
-  );
+  const actual = await vi.importActual<typeof import("../agents/model-catalog.js")>("../agents/model-catalog.js");
   return {
     ...actual,
     loadModelCatalog,
@@ -32,20 +30,14 @@ describe("runCapability image skip", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.doMock("../agents/model-catalog.js", async () => {
-      const actual = await vi.importActual<typeof import("../agents/model-catalog.js")>(
-        "../agents/model-catalog.js",
-      );
+      const actual = await vi.importActual<typeof import("../agents/model-catalog.js")>("../agents/model-catalog.js");
       return {
         ...actual,
         loadModelCatalog,
       };
     });
-    ({
-      buildProviderRegistry,
-      createMediaAttachmentCache,
-      normalizeMediaAttachments,
-      runCapability,
-    } = await import("./runner.js"));
+    ({ buildProviderRegistry, createMediaAttachmentCache, normalizeMediaAttachments, runCapability } =
+      await import("./runner.js"));
     loadModelCatalog.mockClear();
   });
 
@@ -71,9 +63,7 @@ describe("runCapability image skip", () => {
       expect(result.decision.attachments).toHaveLength(1);
       expect(result.decision.attachments[0]?.attachmentIndex).toBe(0);
       expect(result.decision.attachments[0]?.attempts[0]?.outcome).toBe("skipped");
-      expect(result.decision.attachments[0]?.attempts[0]?.reason).toBe(
-        "primary model supports vision natively",
-      );
+      expect(result.decision.attachments[0]?.attempts[0]?.reason).toBe("primary model supports vision natively");
     } finally {
       await cache.cleanup();
     }

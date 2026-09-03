@@ -25,9 +25,7 @@ let pluginRegistry: PluginSdkToolRegistry;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/tool-policy"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/tool-policy\.ts$/,
-  );
+  expect(aliasMap["easy/plugin-sdk/tool-policy"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/tool-policy\.ts$/);
   const jiti = createJiti(import.meta.url, { ...buildPluginLoaderJitiOptions(aliasMap), tryNative: false });
   pluginPolicy = (await jiti.import("easy/plugin-sdk/tool-policy")) as PluginSdkToolPolicy;
   pluginRegistry = (await jiti.import(

@@ -1,10 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import {
-  materialiseBranding,
-  readBrandingIndex,
-  type BrandingIndex,
-} from "../branding/materialise.js";
+import { materialiseBranding, readBrandingIndex, type BrandingIndex } from "../branding/materialise.js";
 import { brandSourceFromSettings } from "../branding/source.js";
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -164,7 +160,7 @@ function cleanTopbarColor(value: unknown): string | undefined {
 }
 
 function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
-  const value = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const value = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const settings: StoredSiteSettings = {
     siteName: cleanString(value.siteName, DEFAULT_SITE_SETTINGS.siteName, 80),
     siteDescription: cleanString(value.siteDescription, DEFAULT_SITE_SETTINGS.siteDescription, 240),
@@ -248,12 +244,9 @@ export type SiteSettingsPatch = Partial<Omit<SiteSettings, ClearableSiteSettingK
   [K in ClearableSiteSettingKey]?: SiteSettings[K] | null;
 };
 
-export async function writeSiteSettings(
-  stateDir: string,
-  patch: SiteSettingsPatch,
-): Promise<StoredSiteSettings> {
+export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPatch): Promise<StoredSiteSettings> {
   const current = await readSiteSettings(stateDir);
-  const raw = patch && typeof patch === "object" ? patch as Record<string, unknown> : {};
+  const raw = patch && typeof patch === "object" ? (patch as Record<string, unknown>) : {};
   const merged: Record<string, unknown> = { ...current };
 
   if ("siteName" in raw) merged.siteName = raw.siteName;
@@ -369,14 +362,26 @@ export function toClientSettings(
   settings: SiteSettings,
   index?: BrandingIndex | null,
   opts?: { includeHelpUrl?: boolean },
-): SiteSettings & { hasSiteLogo: boolean; hasSiteIcon: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean; helpUrl?: string } {
+): SiteSettings & {
+  hasSiteLogo: boolean;
+  hasSiteIcon: boolean;
+  hasTopbarLogo: boolean;
+  hasUserAvatar: boolean;
+  helpUrl?: string;
+} {
   // Prefer the materialised BrandingIndex (authoritative on-disk truth) over the
   // raw dataURLs: if a materialise failed (disk full, rename error) the dataURL
   // is still in settings but the hosted PNG is absent, and reporting `has*: true`
   // would point the UI at a 404. The index reflects what was actually written.
   // Falls back to the dataURL presence when no index exists yet (pre-first
   // materialise — the boot reconcile writes one before any real GET).
-  const out: SiteSettings & { hasSiteLogo: boolean; hasSiteIcon: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean; helpUrl?: string } = {
+  const out: SiteSettings & {
+    hasSiteLogo: boolean;
+    hasSiteIcon: boolean;
+    hasTopbarLogo: boolean;
+    hasUserAvatar: boolean;
+    helpUrl?: string;
+  } = {
     ...settings,
     // Source presence is the first gate: during boot a legacy source may have
     // normalised away while the old BrandingIndex still says hasLogo=true.
@@ -399,7 +404,6 @@ export function toClientSettings(
   }
   return out;
 }
-
 
 // Branding asset serving (logo/favicon/manifest/og) lives in ./branding/.
 // Site settings remain the source of truth; writeSiteSettings materialises the

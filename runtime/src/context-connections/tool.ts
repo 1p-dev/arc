@@ -21,18 +21,24 @@ function toolResult(data: unknown, isError = false) {
 
 function errorResult(error: unknown) {
   if (error instanceof ContextConnectionsError) {
-    return toolResult({
-      ok: false,
-      error: error.code,
-      message: error.message,
-      ...(error.issues.length > 0 ? { issues: error.issues } : {}),
-    }, true);
+    return toolResult(
+      {
+        ok: false,
+        error: error.code,
+        message: error.message,
+        ...(error.issues.length > 0 ? { issues: error.issues } : {}),
+      },
+      true,
+    );
   }
-  return toolResult({
-    ok: false,
-    error: "context_connections_failed",
-    message: error instanceof Error ? error.message : String(error),
-  }, true);
+  return toolResult(
+    {
+      ok: false,
+      error: "context_connections_failed",
+      message: error instanceof Error ? error.message : String(error),
+    },
+    true,
+  );
 }
 
 function slimPreviewForTool(
@@ -62,16 +68,16 @@ function slimPreviewForTool(
  * an operator decision, not a cleanup.
  */
 async function listUnmanagedResources(kind?: string, limit = 25, query?: string) {
-  const [{ listUnmanageableResources, getProject }, { isDirectProjectResourceLinkable }] =
-    await Promise.all([import("../projects/store.js"), import("../projects/workspace-scope.js")]);
+  const [{ listUnmanageableResources, getProject }, { isDirectProjectResourceLinkable }] = await Promise.all([
+    import("../projects/store.js"),
+    import("../projects/workspace-scope.js"),
+  ]);
   const wanted = kind === "workspaces" ? "workspace" : kind === "memory_spaces" ? "memory" : null;
   if (kind && !wanted) {
     throw new ContextConnectionsError("invalid_kind", "Use kind:workspaces or kind:memory_spaces.");
   }
   const candidates = listUnmanageableResources().filter(
-    (row) =>
-      (!wanted || row.entityType === wanted) &&
-      isDirectProjectResourceLinkable(row.entityType, row.entityId),
+    (row) => (!wanted || row.entityType === wanted) && isDirectProjectResourceLinkable(row.entityType, row.entityId),
   );
   const names = await resourceNames(candidates.some((row) => row.entityType === "workspace"));
   // Ordering is by id, so on an instance carrying dozens the resource somebody
@@ -80,9 +86,11 @@ async function listUnmanagedResources(kind?: string, limit = 25, query?: string)
   // hit a refusal on one resource and wants to know why.
   const needle = query?.trim().toLocaleLowerCase();
   const matched = needle
-    ? candidates.filter((row) =>
-        row.entityId.toLocaleLowerCase().includes(needle)
-        || (names.get(row.entityId) ?? "").toLocaleLowerCase().includes(needle))
+    ? candidates.filter(
+        (row) =>
+          row.entityId.toLocaleLowerCase().includes(needle) ||
+          (names.get(row.entityId) ?? "").toLocaleLowerCase().includes(needle),
+      )
     : candidates;
   // One repair template rather than a rendered call per row: an instance that
   // has carried this for a while lists dozens, and the per-row strings differed
@@ -99,13 +107,13 @@ async function listUnmanagedResources(kind?: string, limit = 25, query?: string)
       projects: row.projectIds.map((projectId) => getProject(projectId)?.name ?? projectId),
     })),
     note:
-      "Every connection these hold grants use only, so nobody can edit or delete them. "
-      + "Resources owned by an agent or a Memory Space are excluded: they follow their owner. "
-      + "A use-only link is also how a resource shared deliberately read-only looks, so treat this as "
-      + "candidates to discuss rather than a list to sweep.",
+      "Every connection these hold grants use only, so nobody can edit or delete them. " +
+      "Resources owned by an agent or a Memory Space are excluded: they follow their owner. " +
+      "A use-only link is also how a resource shared deliberately read-only looks, so treat this as " +
+      "candidates to discuss rather than a list to sweep.",
     fix:
-      "context_connections(action=bulk_update, workspace_ids|memory_ids=[\"<entityId>\"], "
-      + "membership_action=ensure, link_policy=manage, project=\"<one of its projects>\")",
+      'context_connections(action=bulk_update, workspace_ids|memory_ids=["<entityId>"], ' +
+      'membership_action=ensure, link_policy=manage, project="<one of its projects>")',
   };
 }
 
@@ -147,30 +155,40 @@ export function createContextConnectionsTool(
         query: { type: "string" },
         cursor: { type: "string", description: "Opaque cursor returned by inspect." },
         limit: { type: "integer", minimum: 1, maximum: 100 },
-        agent_id: { type: "string", description: "Agent whose effective project knowledge should be previewed. preview defaults to the caller." },
-        all_current_projects: { type: "boolean", description: "Expand this update to every project that exists now. Cannot be combined with project." },
+        agent_id: {
+          type: "string",
+          description: "Agent whose effective project knowledge should be previewed. preview defaults to the caller.",
+        },
+        all_current_projects: {
+          type: "boolean",
+          description: "Expand this update to every project that exists now. Cannot be combined with project.",
+        },
         agent_ids: { type: "array", items: { type: "string" } },
         memory_ids: { type: "array", items: { type: "string" } },
         workspace_ids: { type: "array", items: { type: "string" } },
         source_ids: {
           type: "array",
           items: { type: "string" },
-          description: "Explicitly added standalone Fold Source ids only. Resource-derived and discovered catalogue sources are rejected.",
+          description:
+            "Explicitly added standalone Fold Source ids only. Resource-derived and discovered catalogue sources are rejected.",
         },
         membership_action: {
           type: "string",
           enum: ["ensure", "remove"],
-          description: "Add or remove selected entities from projects. Shared Memory Spaces become readable/searchable through that scope; write policy is managed on the project edge.",
+          description:
+            "Add or remove selected entities from projects. Shared Memory Spaces become readable/searchable through that scope; write policy is managed on the project edge.",
         },
         link_policy: {
           type: "string",
           enum: ["use", "manage"],
-          description: "Required when connecting a shared Memory Space or standalone Workspace. For Memory, use grants recall. For a Workspace, use grants file read/search/preview; semantic context_search also requires an existing Fold attachment. manage adds write/edit. This tool never attaches Fold.",
+          description:
+            "Required when connecting a shared Memory Space or standalone Workspace. For Memory, use grants recall. For a Workspace, use grants file read/search/preview; semantic context_search also requires an existing Fold attachment. manage adds write/edit. This tool never attaches Fold.",
         },
         connection_scope: {
           type: "string",
           enum: ["project", "global"],
-          description: "Defaults to project. Global scope is available for shared Memory Spaces and standalone Workspaces.",
+          description:
+            "Defaults to project. Global scope is available for shared Memory Spaces and standalone Workspaces.",
         },
         confirm_global_write: {
           type: "boolean",
@@ -198,7 +216,8 @@ export function createContextConnectionsTool(
         const currentProjectId = currentProjectProvider
           ? await currentProjectProvider(sessionKey)
           : await import("../projects/store.js").then(({ getSessionProjectId }) =>
-              getSessionProjectId(sessionKey ?? ""));
+              getSessionProjectId(sessionKey ?? ""),
+            );
         const context = {
           actor: callerAgentId || "agent",
           currentProjectId,
@@ -207,46 +226,59 @@ export function createContextConnectionsTool(
         };
         const service = await resolveService(serviceProvider);
         if (action === "inspect") {
-          return toolResult(await service.inspect({
-            project: typeof raw.project === "string" ? raw.project : undefined,
-            kind: raw.kind as "agents" | "memory_spaces" | "workspaces" | "sources",
-            membership: raw.membership as "linked" | "available" | "all" | undefined,
-            query: typeof raw.query === "string" ? raw.query : undefined,
-            cursor: typeof raw.cursor === "string" ? raw.cursor : undefined,
-            limit: typeof raw.limit === "number" ? raw.limit : undefined,
-            agentId: typeof raw.agent_id === "string" ? raw.agent_id : undefined,
-          }, context));
+          return toolResult(
+            await service.inspect(
+              {
+                project: typeof raw.project === "string" ? raw.project : undefined,
+                kind: raw.kind as "agents" | "memory_spaces" | "workspaces" | "sources",
+                membership: raw.membership as "linked" | "available" | "all" | undefined,
+                query: typeof raw.query === "string" ? raw.query : undefined,
+                cursor: typeof raw.cursor === "string" ? raw.cursor : undefined,
+                limit: typeof raw.limit === "number" ? raw.limit : undefined,
+                agentId: typeof raw.agent_id === "string" ? raw.agent_id : undefined,
+              },
+              context,
+            ),
+          );
         }
         if (action === "preview") {
-          const preview = await service.preview({
-            project: typeof raw.project === "string" ? raw.project : undefined,
-            agentId: typeof raw.agent_id === "string" && raw.agent_id.trim()
-              ? raw.agent_id
-              : callerAgentId,
-          }, context);
+          const preview = await service.preview(
+            {
+              project: typeof raw.project === "string" ? raw.project : undefined,
+              agentId: typeof raw.agent_id === "string" && raw.agent_id.trim() ? raw.agent_id : callerAgentId,
+            },
+            context,
+          );
           return toolResult(slimPreviewForTool(preview));
         }
         if (action === "bulk_update") {
-          return toolResult(await service.bulkUpdate({
-            project: typeof raw.project === "string" ? raw.project : undefined,
-            allCurrentProjects: raw.all_current_projects === true,
-            agentIds: raw.agent_ids as string[] | undefined,
-            memoryIds: raw.memory_ids as string[] | undefined,
-            workspaceIds: raw.workspace_ids as string[] | undefined,
-            sourceIds: raw.source_ids as string[] | undefined,
-            membershipAction: raw.membership_action as "ensure" | "remove" | undefined,
-            linkPolicy: raw.link_policy as "use" | "manage" | undefined,
-            connectionScope: raw.connection_scope as "project" | "global" | undefined,
-            confirmGlobalWrite: raw.confirm_global_write === true,
-            confirmSandboxTargets: raw.confirm_sandbox_targets === true,
-          }, context));
+          return toolResult(
+            await service.bulkUpdate(
+              {
+                project: typeof raw.project === "string" ? raw.project : undefined,
+                allCurrentProjects: raw.all_current_projects === true,
+                agentIds: raw.agent_ids as string[] | undefined,
+                memoryIds: raw.memory_ids as string[] | undefined,
+                workspaceIds: raw.workspace_ids as string[] | undefined,
+                sourceIds: raw.source_ids as string[] | undefined,
+                membershipAction: raw.membership_action as "ensure" | "remove" | undefined,
+                linkPolicy: raw.link_policy as "use" | "manage" | undefined,
+                connectionScope: raw.connection_scope as "project" | "global" | undefined,
+                confirmGlobalWrite: raw.confirm_global_write === true,
+                confirmSandboxTargets: raw.confirm_sandbox_targets === true,
+              },
+              context,
+            ),
+          );
         }
         if (action === "unmanaged") {
-          return toolResult(await listUnmanagedResources(
-            raw.kind as string | undefined,
-            typeof raw.limit === "number" ? raw.limit : undefined,
-            typeof raw.query === "string" ? raw.query : undefined,
-          ));
+          return toolResult(
+            await listUnmanagedResources(
+              raw.kind as string | undefined,
+              typeof raw.limit === "number" ? raw.limit : undefined,
+              typeof raw.query === "string" ? raw.query : undefined,
+            ),
+          );
         }
         throw new ContextConnectionsError("invalid_action", "Unknown context_connections action.");
       } catch (error) {

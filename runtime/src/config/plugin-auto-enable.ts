@@ -2,15 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { isReservedChannelConfigKey } from "../canon/channel-ids.js";
-import {
-  getChatChannelMeta,
-  listChatChannels,
-  normalizeChatChannelId,
-} from "../channels/registry.js";
-import {
-  loadPluginManifestRegistry,
-  type PluginManifestRegistry,
-} from "../plugins/manifest-registry.js";
+import { getChatChannelMeta, listChatChannels, normalizeChatChannelId } from "../channels/registry.js";
+import { loadPluginManifestRegistry, type PluginManifestRegistry } from "../plugins/manifest-registry.js";
 import { isRecord, resolveConfigDir, resolveUserPath } from "../utils.js";
 import { isChannelConfigured } from "./channel-configured.js";
 import type { EasyConfig } from "./config.js";
@@ -211,9 +204,7 @@ function resolveExternalCatalogPreferOver(channelId: string, env: NodeJS.Process
     }
     try {
       const payload = JSON.parse(fs.readFileSync(resolved, "utf-8")) as unknown;
-      const channel = parseExternalCatalogChannelEntries(payload).find(
-        (entry) => entry.id === channelId,
-      );
+      const channel = parseExternalCatalogChannelEntries(payload).find((entry) => entry.id === channelId);
       if (channel) {
         return channel.preferOver;
       }
@@ -224,10 +215,7 @@ function resolveExternalCatalogPreferOver(channelId: string, env: NodeJS.Process
   return [];
 }
 
-function resolvePluginIdForChannel(
-  channelId: string,
-  channelToPluginId: ReadonlyMap<string, string>,
-): string {
+function resolvePluginIdForChannel(channelId: string, channelToPluginId: ReadonlyMap<string, string>): string {
   // Third-party plugins can expose a channel id that differs from their
   // manifest id; plugins.entries must always be keyed by manifest id.
   const builtInId = normalizeChatChannelId(channelId);
@@ -296,10 +284,8 @@ function resolveConfiguredPlugins(
       });
     }
   }
-  const backendRaw =
-    typeof cfg.acp?.backend === "string" ? cfg.acp.backend.trim().toLowerCase() : "";
-  const acpConfigured =
-    cfg.acp?.enabled === true || cfg.acp?.dispatch?.enabled === true || backendRaw === "acpx";
+  const backendRaw = typeof cfg.acp?.backend === "string" ? cfg.acp.backend.trim().toLowerCase() : "";
+  const acpConfigured = cfg.acp?.enabled === true || cfg.acp?.dispatch?.enabled === true || backendRaw === "acpx";
   if (acpConfigured && (!backendRaw || backendRaw === "acpx")) {
     changes.push({
       pluginId: "acpx",
@@ -332,18 +318,12 @@ function isPluginDenied(cfg: EasyConfig, pluginId: string): boolean {
   return Array.isArray(deny) && deny.includes(pluginId);
 }
 
-function resolvePreferredOverIds(
-  pluginId: string,
-  env: NodeJS.ProcessEnv,
-  registry: PluginManifestRegistry,
-): string[] {
+function resolvePreferredOverIds(pluginId: string, env: NodeJS.ProcessEnv, registry: PluginManifestRegistry): string[] {
   const normalized = normalizeChatChannelId(pluginId);
   if (normalized) {
     return getChatChannelMeta(normalized).preferOver ?? [];
   }
-  const installedChannelMeta = registry.plugins.find(
-    (record) => record.id === pluginId,
-  )?.channelCatalogMeta;
+  const installedChannelMeta = registry.plugins.find((record) => record.id === pluginId)?.channelCatalogMeta;
   if (installedChannelMeta?.preferOver?.length) {
     return installedChannelMeta.preferOver;
   }
@@ -381,9 +361,7 @@ function registerPluginEntry(cfg: EasyConfig, pluginId: string): EasyConfig {
     const channels = cfg.channels as Record<string, unknown> | undefined;
     const existing = channels?.[builtInChannelId];
     const existingRecord =
-      existing && typeof existing === "object" && !Array.isArray(existing)
-        ? (existing as Record<string, unknown>)
-        : {};
+      existing && typeof existing === "object" && !Array.isArray(existing) ? (existing as Record<string, unknown>) : {};
     return {
       ...cfg,
       channels: {
@@ -459,18 +437,13 @@ export function applyPluginAutoEnable(params: {
       continue;
     }
     const allow = next.plugins?.allow;
-    const allowMissing =
-      builtInChannelId == null && Array.isArray(allow) && !allow.includes(entry.pluginId);
+    const allowMissing = builtInChannelId == null && Array.isArray(allow) && !allow.includes(entry.pluginId);
     const alreadyEnabled =
       builtInChannelId != null
         ? (() => {
             const channels = next.channels as Record<string, unknown> | undefined;
             const channelConfig = channels?.[builtInChannelId];
-            if (
-              !channelConfig ||
-              typeof channelConfig !== "object" ||
-              Array.isArray(channelConfig)
-            ) {
+            if (!channelConfig || typeof channelConfig !== "object" || Array.isArray(channelConfig)) {
               return false;
             }
             return (channelConfig as { enabled?: unknown }).enabled === true;

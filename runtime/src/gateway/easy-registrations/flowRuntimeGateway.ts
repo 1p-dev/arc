@@ -22,53 +22,111 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { resolveEasyConfigPath as getConfigPath } from "../../canon/paths.js";
+import {
+  claimConversationForRun,
+  clearAllConversationLocks,
+  listConversationLocks,
+  releaseConversationLock,
+  releaseConversationLocksByRunId,
+} from "../../channels/flow-conversation-locks.js";
+import { askOperator, cancelOperatorRequest } from "../../channels/operator/registry.js";
+import type { Urgency } from "../../channels/operator/registry.js";
 import { resolveDefaultEmailAccountId, sendRuntimeChannelMessage } from "../../channels/runtime-channel-send.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import {
+  buildAcceptanceAgentFixtureEnvironment,
+  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+  resolveAcceptanceRuntimeFixtures,
+  resolveAcceptanceSmokeCases,
+  summariseAcceptanceResult,
+} from "../../flowdown/builds/acceptance.js";
+import type {
+  AcceptanceSmokeCase,
+  AcceptanceSmokeResult,
+  AcceptanceSmokeRunResult,
+} from "../../flowdown/builds/acceptance.js";
+import { cleanupFlowBuildArtifacts } from "../../flowdown/builds/artifact-cleanup.js";
+import type { FlowArtifactSpec } from "../../flowdown/builds/artifact-spec.js";
+import {
+  assertFlowBuildArtifactIntegrity,
+  makeFlowBuildArtifactTreeWritable,
+  rebaseFlowArtifact,
+  stageFlowBuildArtifact,
+} from "../../flowdown/builds/artifacts.js";
+import type { StagedFlowBuildArtifact } from "../../flowdown/builds/artifacts.js";
+import { commitAcceptedFlowBuild } from "../../flowdown/builds/commit.js";
+import {
+  computeFlowSourceHash,
+  createFlowBuild,
+  getFlowBuild,
+  getLatestSuccessfulFlowBuild,
+  listFlowBuilds,
+} from "../../flowdown/builds/registry.js";
+import { parseFlow } from "../../flowdown/lib/parser.js";
+import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../flowdown/lib/types.js";
+import {
+  cleanupFlowdownAcceptanceAppData,
+  configureFlowConnectionRuntime,
+  dryOpenFlowVaultBindings,
+  FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
+  FLOWDOWN_VAULT_BINDINGS_ENV,
+  getFlowVaultInvocationBinding,
+  instantiateAgentFlowArtifact,
+  parseFlowVaultBindingDefinitions,
+  readFlowBuildVaultBindings,
+  releaseFlowVaultInvocationBinding,
+  runIsolatedFlowCheck,
+  startArtifactRun,
+  stopArtifactRun,
+  vendorRuntimeIntoFlow,
+} from "../../flowdown/runtime/artifact-runner.js";
+import type { FlowVaultBindingDefinition, FlowVaultDryOpenOutcome } from "../../flowdown/runtime/artifact-runner.js";
 import { completeAskWithReply } from "../../flowdown/runtime/ask-reply.js";
 import { executeInstalledFlowRuntimeCredentialRequest } from "../../flowdown/runtime/build-gateway.js";
-import { appendRuntimeEvent, applyTransition, CLEAR_RUNS_SCOPES, clearRuns, countRuns, getRun, listEvents, listRuns, newId, saveRunResult } from "../../flowdown/store/runs.js";
-import { assertFlowBuildArtifactIntegrity, makeFlowBuildArtifactTreeWritable, rebaseFlowArtifact, stageFlowBuildArtifact } from "../../flowdown/builds/artifacts.js";
-import type { StagedFlowBuildArtifact } from "../../flowdown/builds/artifacts.js";
-import { buildAcceptanceAgentFixtureEnvironment, FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV, FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV, resolveAcceptanceRuntimeFixtures, resolveAcceptanceSmokeCases, summariseAcceptanceResult } from "../../flowdown/builds/acceptance.js";
-import type { AcceptanceSmokeCase, AcceptanceSmokeResult, AcceptanceSmokeRunResult } from "../../flowdown/builds/acceptance.js";
-import { cleanupFlowBuildArtifacts } from "../../flowdown/builds/artifact-cleanup.js";
-import { cleanupFlowdownAcceptanceAppData, configureFlowConnectionRuntime, dryOpenFlowVaultBindings, FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV, FLOWDOWN_VAULT_BINDINGS_ENV, getFlowVaultInvocationBinding, instantiateAgentFlowArtifact, parseFlowVaultBindingDefinitions, readFlowBuildVaultBindings, releaseFlowVaultInvocationBinding, runIsolatedFlowCheck, startArtifactRun, stopArtifactRun, vendorRuntimeIntoFlow } from "../../flowdown/runtime/artifact-runner.js";
-import type { FlowVaultBindingDefinition, FlowVaultDryOpenOutcome } from "../../flowdown/runtime/artifact-runner.js";
-import { computeFlowSourceHash, createFlowBuild, getFlowBuild, getLatestSuccessfulFlowBuild, listFlowBuilds } from "../../flowdown/builds/registry.js";
-import { extractLastAssistantText } from "../../flowdown/runtime/subagent-messages.js";
-import { listAsks } from "../../flowdown/runtime/pending-asks.js";
-import { listOpenWaits } from "../../flowdown/runtime/run-waits.js";
 import { publishEvent } from "../../flowdown/runtime/event-bus.js";
+import { validateFlowRuntimeGrant } from "../../flowdown/runtime/grants.js";
 import { requestFlowRunHealing } from "../../flowdown/runtime/healing.js";
 import { startFlowRuntimeLocalBridge } from "../../flowdown/runtime/local-bridge.js";
 import type { FlowRuntimeMethodHandler } from "../../flowdown/runtime/local-bridge.js";
-import type { FlowArtifactSpec } from "../../flowdown/builds/artifact-spec.js";
-import { validateFlowRuntimeGrant } from "../../flowdown/runtime/grants.js";
-import { validateRecipientShapes, validateRecipientResolution, validateEntryPointSchema, readEntryPointFromManifest, collectGroundedAcceptanceWarnings } from "../../flowdown/runtime/recipient-gate.js";
-
-import type { EasyPluginApi } from "../../plugins/types.js";
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { listAsks } from "../../flowdown/runtime/pending-asks.js";
 import {
-  DEFAULT_FLOW_SHAPE,
-  type FlowRun,
-  type FlowShape,
-} from "../../flowdown/lib/types.js";
-import { parseFlow } from "../../flowdown/lib/parser.js";
-import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
-import { askOperator, cancelOperatorRequest } from "../../channels/operator/registry.js";
-import type { Urgency } from "../../channels/operator/registry.js";
-import { claimConversationForRun, clearAllConversationLocks, listConversationLocks, releaseConversationLock, releaseConversationLocksByRunId } from "../../channels/flow-conversation-locks.js";
-import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
-import { DEFAULT_PROJECT_ID, flowProjectEntityId, projectMembershipSet } from "../../projects/store.js";
-import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
-import { assertCompiledTriggerRowsAcceptable, flowTriggerRequiresStagedActivation } from "../../flowdown/store/trigger-registry.js";
+  validateRecipientShapes,
+  validateRecipientResolution,
+  validateEntryPointSchema,
+  readEntryPointFromManifest,
+  collectGroundedAcceptanceWarnings,
+} from "../../flowdown/runtime/recipient-gate.js";
+import { listOpenWaits } from "../../flowdown/runtime/run-waits.js";
+import { extractLastAssistantText } from "../../flowdown/runtime/subagent-messages.js";
+import {
+  appendRuntimeEvent,
+  applyTransition,
+  CLEAR_RUNS_SCOPES,
+  clearRuns,
+  countRuns,
+  getRun,
+  listEvents,
+  listRuns,
+  newId,
+  saveRunResult,
+} from "../../flowdown/store/runs.js";
+import {
+  assertCompiledTriggerRowsAcceptable,
+  flowTriggerRequiresStagedActivation,
+} from "../../flowdown/store/trigger-registry.js";
 import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../../flowdown/store/trigger-registry.js";
-import { createLoopbackGatewaySubagentBackend, createPluginSubagentBackend, shouldFallbackToLoopbackSubagent } from "../../gateway/loopback/subagent-backend.js";
 import {
-  parseSkillNames,
-  resolveSkillsForRun,
-  buildSkillsPreamble,
-} from "./runtime/skills-injection.js";
-import { commitAcceptedFlowBuild } from "../../flowdown/builds/commit.js";
+  createLoopbackGatewaySubagentBackend,
+  createPluginSubagentBackend,
+  shouldFallbackToLoopbackSubagent,
+} from "../../gateway/loopback/subagent-backend.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
+import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
+import { DEFAULT_PROJECT_ID, flowProjectEntityId, projectMembershipSet } from "../../projects/store.js";
+import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
+import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
+import { parseSkillNames, resolveSkillsForRun, buildSkillsPreamble } from "./runtime/skills-injection.js";
 
 // Three generics the moved half also has. Copied rather than exported across
 // the seam: `requiredString` and `isPlainObject` are three lines each and
@@ -116,8 +174,7 @@ const RUNTIME_TOOL_DESCRIPTORS = {
         text: { type: "string", description: "Message text to send." },
         accountId: {
           type: "string",
-          description:
-            "Optional channel account id when the gateway has multiple accounts for the same channel.",
+          description: "Optional channel account id when the gateway has multiple accounts for the same channel.",
         },
         idempotencyKey: {
           type: "string",
@@ -197,9 +254,7 @@ export function registerFlowRuntimeGateway(api: EasyPluginApi): void {
     api.logger?.warn?.(`[flow-runtime] failed to start local bridge: ${reason}`);
   });
 }
-export function createFlowRuntimeHandlers(
-  api: EasyPluginApi,
-): Map<string, FlowRuntimeMethodHandler> {
+export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowRuntimeMethodHandler> {
   const handlers = new Map<string, FlowRuntimeMethodHandler>();
 
   handlers.set("flow.build", async () => {
@@ -224,8 +279,7 @@ export function createFlowRuntimeHandlers(
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
       status: params.status === "built" || params.status === "failed" ? params.status : undefined,
-      artifactAvailable:
-        typeof params.artifactAvailable === "boolean" ? params.artifactAvailable : undefined,
+      artifactAvailable: typeof params.artifactAvailable === "boolean" ? params.artifactAvailable : undefined,
       limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
       offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
     }).map((build) => ({
@@ -241,17 +295,13 @@ export function createFlowRuntimeHandlers(
       cleanup: cleanupFlowBuildArtifacts({
         buildsRoot: `${stateDir}/flowdown-builds`,
         failedOlderThanMs:
-          params.failedOlderThanMs == null
-            ? undefined
-            : numberParam(params.failedOlderThanMs, "failedOlderThanMs"),
+          params.failedOlderThanMs == null ? undefined : numberParam(params.failedOlderThanMs, "failedOlderThanMs"),
         unreferencedOlderThanMs:
           params.unreferencedOlderThanMs == null
             ? undefined
             : numberParam(params.unreferencedOlderThanMs, "unreferencedOlderThanMs"),
         keepLatestPerFlow:
-          params.keepLatestPerFlow == null
-            ? undefined
-            : numberParam(params.keepLatestPerFlow, "keepLatestPerFlow"),
+          params.keepLatestPerFlow == null ? undefined : numberParam(params.keepLatestPerFlow, "keepLatestPerFlow"),
         dryRun: params.dryRun === true,
       }),
     };
@@ -260,8 +310,7 @@ export function createFlowRuntimeHandlers(
   handlers.set("flow.runs.start", async (params) => {
     const workspaceId = requiredString(params.workspaceId, "workspaceId");
     const flowName = requiredString(params.flowName, "flowName");
-    const explicitBuildId =
-      typeof params.buildId === "string" && params.buildId.trim() ? params.buildId.trim() : null;
+    const explicitBuildId = typeof params.buildId === "string" && params.buildId.trim() ? params.buildId.trim() : null;
     const build = explicitBuildId
       ? getFlowBuild(explicitBuildId)
       : params.artifact
@@ -275,9 +324,7 @@ export function createFlowRuntimeHandlers(
       throw new Error(`flow build ${build.id} does not match ${workspaceId}/${flowName}`);
     }
     if (!params.artifact && !build) {
-      throw new Error(
-        `artifact is required because no successful build exists for ${workspaceId}/${flowName}`,
-      );
+      throw new Error(`artifact is required because no successful build exists for ${workspaceId}/${flowName}`);
     }
     // #582: this handler passed no invocationReason, so an Entry Point flow
     // started from the UI or a script ran as "trigger", its artifact refused
@@ -332,9 +379,7 @@ export function createFlowRuntimeHandlers(
 
   handlers.set("flow.runs.list", async (params) => {
     const projectEntityIds =
-      typeof params.projectId === "string"
-        ? [...projectMembershipSet(params.projectId, "flow")]
-        : undefined;
+      typeof params.projectId === "string" ? [...projectMembershipSet(params.projectId, "flow")] : undefined;
     const filter = {
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
@@ -377,8 +422,7 @@ export function createFlowRuntimeHandlers(
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
       status: parseRunStatusFilter(params.status),
-      olderThanMs:
-        params.olderThanMs == null ? undefined : numberParam(params.olderThanMs, "olderThanMs"),
+      olderThanMs: params.olderThanMs == null ? undefined : numberParam(params.olderThanMs, "olderThanMs"),
       all: params.all === true,
     });
   });
@@ -419,8 +463,7 @@ export function createFlowRuntimeHandlers(
 
   handlers.set("flow.runtime.doctor", async (params) => {
     const toolNames = Object.keys(RUNTIME_TOOL_DESCRIPTORS);
-    const run =
-      typeof params.runId === "string" && params.runId.trim() ? getRun(params.runId.trim()) : null;
+    const run = typeof params.runId === "string" && params.runId.trim() ? getRun(params.runId.trim()) : null;
     return {
       ok: true,
       runtime: "flowdown",
@@ -607,8 +650,7 @@ export function createFlowRuntimeHandlers(
       const question = requiredString(input.question, "question");
       const context = typeof input.context === "string" ? input.context : undefined;
       const urgency = parseUrgency(input.urgency);
-      const timeoutMs =
-        input.timeoutMs == null ? undefined : numberParam(input.timeoutMs, "timeoutMs");
+      const timeoutMs = input.timeoutMs == null ? undefined : numberParam(input.timeoutMs, "timeoutMs");
       if (isAcceptanceSmokeRun(run)) {
         return {
           tool: tool.name,
@@ -730,9 +772,7 @@ export function createFlowRuntimeHandlers(
         runId: run.id,
         reason: "runtime_error_log",
         error: message,
-        payload: isPlainObject(params.data)
-          ? (params.data as Record<string, unknown>)
-          : { data: params.data ?? null },
+        payload: isPlainObject(params.data) ? (params.data as Record<string, unknown>) : { data: params.data ?? null },
       });
     }
     return { event };
@@ -741,10 +781,7 @@ export function createFlowRuntimeHandlers(
   handlers.set("flow.runtime.updateStatus", async (params) => {
     validateRuntimeGrantIfPresent("flow.runtime.updateStatus", params);
     const run = requireRun(params);
-    const statusText = requiredString(
-      params.statusText ?? params.status ?? params.message,
-      "statusText",
-    );
+    const statusText = requiredString(params.statusText ?? params.status ?? params.message, "statusText");
     const event = appendRuntimeEvent(run.id, "runtime_status_updated", {
       statusText,
       data: params.data ?? null,
@@ -973,9 +1010,7 @@ function register(api: EasyPluginApi, method: string, handler: FlowRuntimeMethod
 function validateRuntimeGrantIfPresent(method: string, params: Record<string, unknown>): void {
   if (params.__grantValidated === true) return;
   const grantId =
-    typeof params.capabilityGrant === "string" && params.capabilityGrant.trim()
-      ? params.capabilityGrant.trim()
-      : null;
+    typeof params.capabilityGrant === "string" && params.capabilityGrant.trim() ? params.capabilityGrant.trim() : null;
   if (!grantId) return;
   const result = validateFlowRuntimeGrant({ grantId, method, payload: params });
   if (!result.ok) throw new Error(result.message);
@@ -984,9 +1019,7 @@ export async function callAgent(api: EasyPluginApi, params: Record<string, unkno
   const run = requireRun(params);
   const callId = `call_${newId()}`;
   const agentId =
-    typeof params.agentId === "string" && params.agentId.trim()
-      ? params.agentId.trim()
-      : DEFAULT_RAW_LLM_AGENT_ID;
+    typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : DEFAULT_RAW_LLM_AGENT_ID;
   const userPrompt = requiredString(params.prompt, "prompt");
   // Optional: auto-prepend skill bodies. The artifact passes config.skills
   // through as options.skills; we resolve to text and inline. This replaces
@@ -995,17 +1028,14 @@ export async function callAgent(api: EasyPluginApi, params: Record<string, unkno
   // § 6 and engram/inbox/2026-05-18-skills-as-runtime-injection.md).
   const skillNames = Array.isArray(params.skills) ? parseSkillNames(params.skills) : [];
   const resolvedSkills = skillNames.length > 0 ? await resolveSkillsForRun(run, skillNames) : [];
-  const prompt =
-    resolvedSkills.length > 0 ? `${buildSkillsPreamble(resolvedSkills)}${userPrompt}` : userPrompt;
+  const prompt = resolvedSkills.length > 0 ? `${buildSkillsPreamble(resolvedSkills)}${userPrompt}` : userPrompt;
   const timeoutMs = params.timeoutMs == null ? 300_000 : numberParam(params.timeoutMs, "timeoutMs");
   const responseFormat = parseResponseFormat(params.responseFormat);
   const maxValidationAttempts = Math.max(
     1,
     Math.min(
       5,
-      params.maxValidationAttempts == null
-        ? 2
-        : numberParam(params.maxValidationAttempts, "maxValidationAttempts"),
+      params.maxValidationAttempts == null ? 2 : numberParam(params.maxValidationAttempts, "maxValidationAttempts"),
     ),
   );
   // Binds the new session to the run's execution Project. Without it every
@@ -1287,10 +1317,7 @@ type AcceptanceAgentFixtureLookup = {
   payload?: unknown;
   error?: string;
 };
-function resolveAcceptanceAgentFixture(
-  run: FlowRun,
-  metadataValue: unknown,
-): AcceptanceAgentFixtureLookup {
+function resolveAcceptanceAgentFixture(run: FlowRun, metadataValue: unknown): AcceptanceAgentFixtureLookup {
   if (!isAcceptanceSmokeRun(run)) return { enabled: false, marker: null };
   const artifact = isPlainObject(run.artifactSnapshot) ? run.artifactSnapshot : null;
   const env = artifact && isPlainObject(artifact.env) ? artifact.env : null;
@@ -1303,11 +1330,7 @@ function resolveAcceptanceAgentFixture(
       if (!Array.isArray(parsed)) throw new Error("expected an array");
       fixtures = parsed
         .map((value, index) => {
-          if (
-            !isPlainObject(value) ||
-            typeof value.marker !== "string" ||
-            !Object.hasOwn(value, "payload")
-          ) {
+          if (!isPlainObject(value) || typeof value.marker !== "string" || !Object.hasOwn(value, "payload")) {
             throw new Error(`fixture ${index + 1} is invalid`);
           }
           return { marker: value.marker, payload: value.payload };
@@ -1326,12 +1349,10 @@ function resolveAcceptanceAgentFixture(
   const metadata = isPlainObject(metadataValue) ? metadataValue : null;
   const internal = metadata && isPlainObject(metadata.__rt) ? metadata.__rt : null;
   const explicitMarker = typeof internal?.smokeKey === "string" ? internal.smokeKey.trim() : "";
-  const conversationId =
-    typeof metadata?.conversationId === "string" ? metadata.conversationId.trim() : "";
+  const conversationId = typeof metadata?.conversationId === "string" ? metadata.conversationId.trim() : "";
   const step = typeof metadata?.step === "string" ? metadata.step.trim() : "";
   const marker =
-    explicitMarker ||
-    (conversationId && step ? `call_agent:conversation=${conversationId}:step=${step}` : "");
+    explicitMarker || (conversationId && step ? `call_agent:conversation=${conversationId}:step=${step}` : "");
   if (!marker) {
     return {
       enabled: true,
@@ -1421,9 +1442,7 @@ Return ONLY valid JSON matching this JSON Schema. Do not wrap the JSON in markdo
 Schema:
 ${JSON.stringify(params.responseFormat.schema, null, 2)}${retry}`;
 }
-function parseJsonFromText(
-  text: string,
-): { ok: true; value: unknown } | { ok: false; error: string } {
+function parseJsonFromText(text: string): { ok: true; value: unknown } | { ok: false; error: string } {
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, error: "empty response" };
   try {
@@ -1489,8 +1508,7 @@ function validateValue(value: unknown, schema: JsonSchema, path: string, errors:
   }
 
   const expectsObject =
-    declaredTypes.includes("object") ||
-    (declaredTypes.length === 0 && Boolean(schema.properties || schema.required));
+    declaredTypes.includes("object") || (declaredTypes.length === 0 && Boolean(schema.properties || schema.required));
   if (expectsObject) {
     if (!isPlainObject(value)) {
       errors.push(`${path} must be object`);
@@ -1503,9 +1521,7 @@ function validateValue(value: unknown, schema: JsonSchema, path: string, errors:
     for (const key of required) {
       if (!(key in obj)) errors.push(`${path}.${key} is required`);
     }
-    const properties = isPlainObject(schema.properties)
-      ? (schema.properties as Record<string, unknown>)
-      : {};
+    const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
     for (const [key, childSchema] of Object.entries(properties)) {
       if (key in obj && isPlainObject(childSchema)) {
         validateValue(obj[key], childSchema as JsonSchema, `${path}.${key}`, errors);
@@ -1519,31 +1535,22 @@ function validateValue(value: unknown, schema: JsonSchema, path: string, errors:
         validateValue(obj[key], schema.additionalProperties, `${path}.${key}`, errors);
       }
     }
-    if (
-      typeof schema.minProperties === "number" &&
-      Object.keys(obj).length < schema.minProperties
-    ) {
+    if (typeof schema.minProperties === "number" && Object.keys(obj).length < schema.minProperties) {
       errors.push(`${path} must have at least ${schema.minProperties} properties`);
     }
-    if (
-      typeof schema.maxProperties === "number" &&
-      Object.keys(obj).length > schema.maxProperties
-    ) {
+    if (typeof schema.maxProperties === "number" && Object.keys(obj).length > schema.maxProperties) {
       errors.push(`${path} must have at most ${schema.maxProperties} properties`);
     }
   }
 
-  const expectsArray =
-    declaredTypes.includes("array") || (declaredTypes.length === 0 && Boolean(schema.items));
+  const expectsArray = declaredTypes.includes("array") || (declaredTypes.length === 0 && Boolean(schema.items));
   if (expectsArray) {
     if (!Array.isArray(value)) {
       errors.push(`${path} must be array`);
       return;
     }
     if (isPlainObject(schema.items)) {
-      value.forEach((item, index) =>
-        validateValue(item, schema.items as JsonSchema, `${path}[${index}]`, errors),
-      );
+      value.forEach((item, index) => validateValue(item, schema.items as JsonSchema, `${path}[${index}]`, errors));
     }
     if (typeof schema.minItems === "number" && value.length < schema.minItems) {
       errors.push(`${path} must contain at least ${schema.minItems} items`);
@@ -1617,19 +1624,14 @@ function matchesType(value: unknown, type: string): boolean {
 function jsonSchemaEqual(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (Array.isArray(left) && Array.isArray(right)) {
-    return (
-      left.length === right.length &&
-      left.every((value, index) => jsonSchemaEqual(value, right[index]))
-    );
+    return left.length === right.length && left.every((value, index) => jsonSchemaEqual(value, right[index]));
   }
   if (isPlainObject(left) && isPlainObject(right)) {
     const leftKeys = Object.keys(left).sort();
     const rightKeys = Object.keys(right).sort();
     return (
       leftKeys.length === rightKeys.length &&
-      leftKeys.every(
-        (key, index) => key === rightKeys[index] && jsonSchemaEqual(left[key], right[key]),
-      )
+      leftKeys.every((key, index) => key === rightKeys[index] && jsonSchemaEqual(left[key], right[key]))
     );
   }
   return false;
@@ -1637,5 +1639,25 @@ function jsonSchemaEqual(left: unknown, right: unknown): boolean {
 
 // The build half's surface, re-exported because every caller has always bound
 // these here. Rule 10's surface pin covers the whole list.
-export { assertFlowdownModernBuildAcceptance, collectFlowArtifactSecurityFindings, createFlowdownCompilerBuildAdmission, executeInstalledFlowRuntimeCredentialRequest, isEmailSenderAllowed, resolveAcceptedBuildTriggerState, runAcceptanceSmoke, runAcceptanceSmokeSuite, runFlowBuild, runFlowInstantiate, runFlowPatchConfig, setFlowRuntimeCredentialExecutor, validateAgentSafeFlowArtifact, validateDeclaredCredentialsAreUsed } from "../../flowdown/runtime/build-gateway.js";
-export type { FlowArtifactSecurityFinding, FlowdownBuildAdmission, FlowRuntimeCredentialExecutor, FlowRuntimeCredentialExecutorInput } from "../../flowdown/runtime/build-gateway.js";
+export {
+  assertFlowdownModernBuildAcceptance,
+  collectFlowArtifactSecurityFindings,
+  createFlowdownCompilerBuildAdmission,
+  executeInstalledFlowRuntimeCredentialRequest,
+  isEmailSenderAllowed,
+  resolveAcceptedBuildTriggerState,
+  runAcceptanceSmoke,
+  runAcceptanceSmokeSuite,
+  runFlowBuild,
+  runFlowInstantiate,
+  runFlowPatchConfig,
+  setFlowRuntimeCredentialExecutor,
+  validateAgentSafeFlowArtifact,
+  validateDeclaredCredentialsAreUsed,
+} from "../../flowdown/runtime/build-gateway.js";
+export type {
+  FlowArtifactSecurityFinding,
+  FlowdownBuildAdmission,
+  FlowRuntimeCredentialExecutor,
+  FlowRuntimeCredentialExecutorInput,
+} from "../../flowdown/runtime/build-gateway.js";

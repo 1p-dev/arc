@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  applyLocalSetupWorkspaceConfig,
-  ONBOARDING_DEFAULT_TOOLS_PROFILE,
-} from "./onboard-config.js";
+import { applyLocalSetupWorkspaceConfig, ONBOARDING_DEFAULT_TOOLS_PROFILE } from "./onboard-config.js";
 
 describe("applyLocalSetupWorkspaceConfig", () => {
   it("defaults local setup tool profile to coding", () => {

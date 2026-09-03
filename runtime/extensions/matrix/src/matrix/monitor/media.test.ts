@@ -56,12 +56,7 @@ describe("downloadMatrixMedia", () => {
       maxBytes: 1024,
       readIdleTimeoutMs: 30_000,
     });
-    expect(saveMediaBuffer).toHaveBeenCalledWith(
-      Buffer.from("decrypted"),
-      "image/png",
-      "inbound",
-      1024,
-    );
+    expect(saveMediaBuffer).toHaveBeenCalledWith(Buffer.from("decrypted"), "image/png", "inbound", 1024);
     expect(result?.path).toBe("/tmp/media");
   });
 

@@ -134,10 +134,7 @@ const OVERSIZED_UNIT_MIN_KEEP_CHARS = 2_000;
  * rethrows rather than looping on a unit it cannot shrink.
  */
 export function truncateOversizedUnit(unit: string): string | undefined {
-  const keep = Math.max(
-    OVERSIZED_UNIT_MIN_KEEP_CHARS,
-    Math.floor(unit.length * OVERSIZED_UNIT_KEEP_RATIO),
-  );
+  const keep = Math.max(OVERSIZED_UNIT_MIN_KEEP_CHARS, Math.floor(unit.length * OVERSIZED_UNIT_KEEP_RATIO));
   if (keep >= unit.length) return undefined;
   const half = Math.floor(keep / 2);
   const head = unit.slice(0, half);
@@ -225,9 +222,7 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
       // at all when our own arithmetic already said the source was too big.
       const classified = params.isOverflow?.(error) === true;
       const oversizedFirstAttempt =
-        !classified &&
-        params.sourceExceedsOneRequest === true &&
-        chunkUnits.length === units.length;
+        !classified && params.sourceExceedsOneRequest === true && chunkUnits.length === units.length;
       if (!classified && !oversizedFirstAttempt) throw error;
       // One unit left and it still will not fit. Halving cannot help -- units
       // are whole turns and are never split -- so this used to be the end of
@@ -266,9 +261,7 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
   // Normally ONE group holding everything: nothing divides work the provider
   // has not refused. A conservative plan appears only when a changed catalogue
   // fact means the earlier fit no longer proves anything.
-  const groups = params.conservativeChunkChars
-    ? packUnits(units, params.conservativeChunkChars)
-    : [[...units]];
+  const groups = params.conservativeChunkChars ? packUnits(units, params.conservativeChunkChars) : [[...units]];
 
   const partials: string[] = [];
   for (const group of groups) {

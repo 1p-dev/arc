@@ -38,9 +38,7 @@ describe("parseSlackTarget", () => {
       { input: "#general-1", expectedMessage: /Slack channels require a channel id/ },
     ] as const;
     for (const testCase of cases) {
-      expect(() => parseSlackTarget(testCase.input), testCase.input).toThrow(
-        testCase.expectedMessage,
-      );
+      expect(() => parseSlackTarget(testCase.input), testCase.input).toThrow(testCase.expectedMessage);
     }
   });
 });

@@ -10,7 +10,6 @@
  * (the same collapse chunk 09 made for `session-skill-state.ts`).
  */
 import { randomUUID } from "node:crypto";
-
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { parseAgentIdFromKey } from "./session-files.js";
 
@@ -75,7 +74,10 @@ export class TodoSessionNotFoundError extends Error {}
  * leaves the caller to work out which of them it got wrong.
  */
 export class TodoUnknownItemError extends Error {
-  constructor(public readonly unknownIds: readonly string[], public readonly current: ConversationTodoState) {
+  constructor(
+    public readonly unknownIds: readonly string[],
+    public readonly current: ConversationTodoState,
+  ) {
     super(
       `This edit names TODO ids that are not in the current list: ${unknownIds.join(", ")}. ` +
         "It was sent with expectedRevision, so the ids should already exist. " +
@@ -106,17 +108,11 @@ export function parseConversationTodoState(value: unknown): ConversationTodoStat
     ? raw.items.flatMap((item) => {
         if (!item || typeof item !== "object") return [];
         const candidate = item as Record<string, unknown>;
-        if (
-          typeof candidate.id !== "string" ||
-          typeof candidate.text !== "string" ||
-          !isTodoStatus(candidate.status)
-        ) {
+        if (typeof candidate.id !== "string" || typeof candidate.text !== "string" || !isTodoStatus(candidate.status)) {
           return [];
         }
         const reason =
-          candidate.status === "failed" && typeof candidate.reason === "string"
-            ? candidate.reason.trim()
-            : "";
+          candidate.status === "failed" && typeof candidate.reason === "string" ? candidate.reason.trim() : "";
         if (candidate.status === "failed" && (!reason || reason.length > MAX_TODO_REASON)) return [];
         return [
           {
@@ -130,11 +126,8 @@ export function parseConversationTodoState(value: unknown): ConversationTodoStat
     : [];
   return {
     revision:
-      typeof raw.revision === "number" && Number.isSafeInteger(raw.revision) && raw.revision >= 0
-        ? raw.revision
-        : 0,
-    updatedAt:
-      typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? raw.updatedAt : null,
+      typeof raw.revision === "number" && Number.isSafeInteger(raw.revision) && raw.revision >= 0 ? raw.revision : 0,
+    updatedAt: typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? raw.updatedAt : null,
     items,
   };
 }
@@ -160,26 +153,19 @@ export function normaliseConversationTodoItems(
     }
     const status = item.status ?? "pending";
     if (!isTodoStatus(status)) {
-      throw new TodoValidationError(
-        `TODO ${index + 1} has an invalid status. Use ${TODO_STATUSES.join(", ")}.`,
-      );
+      throw new TodoValidationError(`TODO ${index + 1} has an invalid status. Use ${TODO_STATUSES.join(", ")}.`);
     }
     const reason =
-      status === "failed" && typeof item.reason === "string"
-        ? item.reason.trim().replace(/\s+/g, " ")
-        : "";
+      status === "failed" && typeof item.reason === "string" ? item.reason.trim().replace(/\s+/g, " ") : "";
     if (status === "failed" && !reason) {
       throw new TodoValidationError(`TODO ${index + 1} needs a failure reason.`);
     }
     if (reason.length > MAX_TODO_REASON) {
-      throw new TodoValidationError(
-        `TODO ${index + 1} failure reason exceeds ${MAX_TODO_REASON} characters.`,
-      );
+      throw new TodoValidationError(`TODO ${index + 1} failure reason exceeds ${MAX_TODO_REASON} characters.`);
     }
 
     const suppliedId = typeof item.id === "string" ? item.id.trim() : "";
-    let id =
-      suppliedId && suppliedId.length <= 128 && !usedIds.has(suppliedId) ? suppliedId : createId();
+    let id = suppliedId && suppliedId.length <= 128 && !usedIds.has(suppliedId) ? suppliedId : createId();
     while (usedIds.has(id)) id = createId();
     usedIds.add(id);
     return { id, text, status, ...(reason ? { reason } : {}) };
@@ -195,10 +181,7 @@ export function renderConversationTodosMarkdown(items: readonly ConversationTodo
   return items
     .map((item) => {
       const marker = TODO_TEXT_MARKERS[item.status];
-      const reason =
-        item.status === "failed"
-          ? `\n    Reason: ${escapeMarkdownText(item.reason ?? "")}`
-          : "";
+      const reason = item.status === "failed" ? `\n    Reason: ${escapeMarkdownText(item.reason ?? "")}` : "";
       return `[${marker}] ${escapeMarkdownText(item.text)}${reason}`;
     })
     .join("\n");
@@ -235,42 +218,33 @@ export function createTodoService(
     ): Promise<ConversationTodoState> {
       const items = normaliseConversationTodoItems(input, createId);
       let nextState: ConversationTodoState | null = null;
-      const updated = await store.update(
-        resolveStorePath(sessionKey, options.agentId),
-        sessionKey,
-        async (entry) => {
-          const current = parseConversationTodoState(entry.todos);
-          if (
-            options.expectedRevision !== undefined &&
-            options.expectedRevision !== current.revision
-          ) {
-            throw new TodoRevisionConflictError(current);
+      const updated = await store.update(resolveStorePath(sessionKey, options.agentId), sessionKey, async (entry) => {
+        const current = parseConversationTodoState(entry.todos);
+        if (options.expectedRevision !== undefined && options.expectedRevision !== current.revision) {
+          throw new TodoRevisionConflictError(current);
+        }
+        // Only under expectedRevision, and only for ids the CALLER supplied:
+        // an item with no id is a new one and is meant to get a generated id.
+        if (options.expectedRevision !== undefined) {
+          const known = new Set(current.items.map((item) => item.id));
+          const unknown = input
+            .filter((item): item is ConversationTodoEditItem => !!item && typeof item === "object")
+            .map((item) => item.id)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+            .filter((id) => !known.has(id));
+          if (unknown.length > 0) {
+            throw new TodoUnknownItemError([...new Set(unknown)], current);
           }
-          // Only under expectedRevision, and only for ids the CALLER supplied:
-          // an item with no id is a new one and is meant to get a generated id.
-          if (options.expectedRevision !== undefined) {
-            const known = new Set(current.items.map((item) => item.id));
-            const unknown = input
-              .filter((item): item is ConversationTodoEditItem => !!item && typeof item === "object")
-              .map((item) => item.id)
-              .filter((id): id is string => typeof id === "string" && id.length > 0)
-              .filter((id) => !known.has(id));
-            if (unknown.length > 0) {
-              throw new TodoUnknownItemError([...new Set(unknown)], current);
-            }
-          }
-          nextState = {
-            revision: current.revision + 1,
-            updatedAt: now(),
-            items,
-          };
-          return { todos: nextState };
-        },
-      );
+        }
+        nextState = {
+          revision: current.revision + 1,
+          updatedAt: now(),
+          items,
+        };
+        return { todos: nextState };
+      });
       if (!updated || !nextState) {
-        throw new TodoSessionNotFoundError(
-          "The current conversation is not in the session store yet.",
-        );
+        throw new TodoSessionNotFoundError("The current conversation is not in the session store yet.");
       }
       return nextState;
     },

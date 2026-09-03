@@ -1,7 +1,4 @@
-import {
-  getCoreRegistrarIdentity,
-  type PluginInstanceIdentity,
-} from "../plugins/plugin-instance.js";
+import { getCoreRegistrarIdentity, type PluginInstanceIdentity } from "../plugins/plugin-instance.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**
@@ -24,9 +21,7 @@ const state = resolveGlobalSingleton<TrustedMemorySpaceProviderState>(
   () => ({ active: getCoreRegistrarIdentity() }),
 );
 
-export function setTrustedMemorySpaceProviderPluginInstance(
-  identity: PluginInstanceIdentity | undefined,
-): void {
+export function setTrustedMemorySpaceProviderPluginInstance(identity: PluginInstanceIdentity | undefined): void {
   if (identity && identity.pluginId !== TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID) {
     throw new Error("memory_space_provider_plugin_not_authorized");
   }
@@ -39,9 +34,7 @@ export function isTrustedMemorySpaceProviderPluginInstance(
   return identity !== undefined && identity === state.active;
 }
 
-export function getTrustedMemorySpaceProviderPluginInstance():
-  | PluginInstanceIdentity
-  | undefined {
+export function getTrustedMemorySpaceProviderPluginInstance(): PluginInstanceIdentity | undefined {
   return state.active;
 }
 

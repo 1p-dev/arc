@@ -9,7 +9,7 @@
  * through one taskless-run suite; `hasSupersedingWork` had none.
  */
 import { describe, expect, it } from "vitest";
-
+import type { Run, Task, TaskActivity } from "../../orchestration/types.js";
 import {
   hasInFlightTask,
   hasProgressAfter,
@@ -17,7 +17,6 @@ import {
   resumeTriggerStillApplies,
   type OrchestratorResumeTrigger,
 } from "./reconciliation.js";
-import type { Run, Task, TaskActivity } from "../../orchestration/types.js";
 
 const T0 = "2026-08-01T00:00:00.000Z";
 const LATER = "2026-08-01T01:00:00.000Z";
@@ -78,9 +77,7 @@ describe("hasInFlightTask", () => {
 
 describe("hasProgressAfter", () => {
   it("says no when there is no instant to compare against", () => {
-    expect(hasProgressAfter(undefined, [task({ id: "t", status: "pending" })], [activity(LATER)])).toBe(
-      false,
-    );
+    expect(hasProgressAfter(undefined, [task({ id: "t", status: "pending" })], [activity(LATER)])).toBe(false);
   });
 
   it("says no when the instant cannot be parsed", () => {
@@ -90,21 +87,13 @@ describe("hasProgressAfter", () => {
   });
 
   it("sees a task created, claimed or completed after the instant", () => {
-    expect(hasProgressAfter(T0, [task({ id: "t", status: "pending", createdAt: LATER })], [])).toBe(
-      true,
-    );
-    expect(hasProgressAfter(T0, [task({ id: "t", status: "claimed", claimedAt: LATER })], [])).toBe(
-      true,
-    );
-    expect(hasProgressAfter(T0, [task({ id: "t", status: "done", completedAt: LATER })], [])).toBe(
-      true,
-    );
+    expect(hasProgressAfter(T0, [task({ id: "t", status: "pending", createdAt: LATER })], [])).toBe(true);
+    expect(hasProgressAfter(T0, [task({ id: "t", status: "claimed", claimedAt: LATER })], [])).toBe(true);
+    expect(hasProgressAfter(T0, [task({ id: "t", status: "done", completedAt: LATER })], [])).toBe(true);
   });
 
   it("sees a run created after the instant", () => {
-    expect(hasProgressAfter(T0, [], [], [run({ id: "r", status: "pending", createdAt: LATER })])).toBe(
-      true,
-    );
+    expect(hasProgressAfter(T0, [], [], [run({ id: "r", status: "pending", createdAt: LATER })])).toBe(true);
   });
 
   it("sees an activity logged after the instant", () => {
@@ -129,15 +118,11 @@ describe("hasSupersedingWork", () => {
   });
 
   it("is true when something progressed after the instant", () => {
-    expect(hasSupersedingWork(T0, [task({ id: "t", status: "pending" })], [activity(LATER)])).toBe(
-      true,
-    );
+    expect(hasSupersedingWork(T0, [task({ id: "t", status: "pending" })], [activity(LATER)])).toBe(true);
   });
 
   it("is false on a quiet board", () => {
-    expect(hasSupersedingWork(LATER, [task({ id: "t", status: "pending" })], [activity(T0)])).toBe(
-      false,
-    );
+    expect(hasSupersedingWork(LATER, [task({ id: "t", status: "pending" })], [activity(T0)])).toBe(false);
   });
 
   it("does not consider runs: only tasks and activities supersede", () => {
@@ -171,49 +156,32 @@ describe("resumeTriggerStillApplies", () => {
 
   it("keeps a task-reset trigger while the task is runnable again", () => {
     for (const status of ["pending", "approved"] as const) {
-      expect(
-        applies({ kind: "task-reset", taskId: "task-1" }, { tasks: [task({ id: "task-1", status })] }),
-      ).toBe(true);
+      expect(applies({ kind: "task-reset", taskId: "task-1" }, { tasks: [task({ id: "task-1", status })] })).toBe(true);
     }
-    expect(
-      applies(
-        { kind: "task-reset", taskId: "task-1" },
-        { tasks: [task({ id: "task-1", status: "done" })] },
-      ),
-    ).toBe(false);
+    expect(applies({ kind: "task-reset", taskId: "task-1" }, { tasks: [task({ id: "task-1", status: "done" })] })).toBe(
+      false,
+    );
     expect(applies({ kind: "task-reset", taskId: "gone" }, { tasks: [] })).toBe(false);
   });
 
   it("keeps an unhandled-failure trigger only while that task is still failed", () => {
     expect(
-      applies(
-        { kind: "unhandled-failure", taskId: "task-1" },
-        { tasks: [task({ id: "task-1", status: "failed" })] },
-      ),
+      applies({ kind: "unhandled-failure", taskId: "task-1" }, { tasks: [task({ id: "task-1", status: "failed" })] }),
     ).toBe(true);
     expect(
-      applies(
-        { kind: "unhandled-failure", taskId: "task-1" },
-        { tasks: [task({ id: "task-1", status: "pending" })] },
-      ),
+      applies({ kind: "unhandled-failure", taskId: "task-1" }, { tasks: [task({ id: "task-1", status: "pending" })] }),
     ).toBe(false);
   });
 
   it("keeps an idle-tasks trigger only while runnable work sat still past the threshold", () => {
     const tasks = [task({ id: "task-1", status: "pending" })];
     expect(applies({ kind: "idle-tasks" }, { tasks })).toBe(true);
-    expect(
-      applies({ kind: "idle-tasks" }, { tasks, activities: [activity(LATER)] }),
-    ).toBe(false);
-    expect(
-      applies({ kind: "idle-tasks" }, { tasks: [task({ id: "task-1", status: "done" })] }),
-    ).toBe(false);
+    expect(applies({ kind: "idle-tasks" }, { tasks, activities: [activity(LATER)] })).toBe(false);
+    expect(applies({ kind: "idle-tasks" }, { tasks: [task({ id: "task-1", status: "done" })] })).toBe(false);
   });
 
   it("keeps a pending-runs trigger only while nothing is active", () => {
-    expect(
-      applies({ kind: "pending-runs" }, { tasks: [], runs: [run({ id: "r", status: "pending" })] }),
-    ).toBe(true);
+    expect(applies({ kind: "pending-runs" }, { tasks: [], runs: [run({ id: "r", status: "pending" })] })).toBe(true);
     expect(
       applies(
         { kind: "pending-runs" },

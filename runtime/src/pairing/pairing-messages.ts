@@ -1,10 +1,6 @@
 import type { PairingChannel } from "./pairing-store.js";
 
-export function buildPairingReply(params: {
-  channel: PairingChannel;
-  idLine: string;
-  code: string;
-}): string {
+export function buildPairingReply(params: { channel: PairingChannel; idLine: string; code: string }): string {
   const { idLine, code } = params;
   return [
     "Easy: access is not configured.",

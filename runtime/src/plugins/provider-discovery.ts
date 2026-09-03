@@ -45,11 +45,7 @@ export function groupPluginDiscoveryProvidersByOrder(
 
 export function normalizePluginDiscoveryResult(params: {
   provider: ProviderPlugin;
-  result:
-    | { provider: ModelProviderConfig }
-    | { providers: Record<string, ModelProviderConfig> }
-    | null
-    | undefined;
+  result: { provider: ModelProviderConfig } | { providers: Record<string, ModelProviderConfig> } | null | undefined;
 }): Record<string, ModelProviderConfig> {
   const result = params.result;
   if (!result) {

@@ -64,8 +64,7 @@ function resolveTelegramActionDiscovery(cfg: Parameters<typeof listEnabledTelegr
     isTelegramInlineButtonsEnabled({ cfg, accountId: account.accountId }),
   );
   return {
-    isEnabled: (key: keyof TelegramActionConfig, defaultValue = true) =>
-      unionGate(key, defaultValue),
+    isEnabled: (key: keyof TelegramActionConfig, defaultValue = true) => unionGate(key, defaultValue),
     pollEnabled,
     buttonsEnabled,
   };
@@ -73,9 +72,7 @@ function resolveTelegramActionDiscovery(cfg: Parameters<typeof listEnabledTelegr
 
 function describeTelegramMessageTool({
   cfg,
-}: Parameters<
-  NonNullable<ChannelMessageActionAdapter["describeMessageTool"]>
->[0]): ChannelMessageToolDiscovery {
+}: Parameters<NonNullable<ChannelMessageActionAdapter["describeMessageTool"]>>[0]): ChannelMessageToolDiscovery {
   const discovery = resolveTelegramActionDiscovery(cfg);
   if (!discovery) {
     return {

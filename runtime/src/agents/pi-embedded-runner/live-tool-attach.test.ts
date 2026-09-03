@@ -18,11 +18,7 @@ function makeTool(name: string, result?: unknown): TestTool {
   };
 }
 
-function setup(params?: {
-  universe?: TestTool[];
-  loadResult?: unknown;
-  initialTools?: TestTool[];
-}) {
+function setup(params?: { universe?: TestTool[]; loadResult?: unknown; initialTools?: TestTool[] }) {
   const universe = params?.universe ?? [makeTool("web_search"), makeTool("oc_browser")];
   const allowedToolNames = new Set(["tools_load", "read"]);
   const loadableToolNames = new Set(universe.map((tool) => tool.name));
@@ -33,10 +29,7 @@ function setup(params?: {
     runId: "run-1",
     sessionKey: "agent:test:live-attach",
   });
-  const toolsLoad = makeTool(
-    "tools_load",
-    params?.loadResult ?? { status: "ok", addedToolNames: ["web_search"] },
-  );
+  const toolsLoad = makeTool("tools_load", params?.loadResult ?? { status: "ok", addedToolNames: ["web_search"] });
   const wrapped = attach.wrapTools([makeTool("read"), toolsLoad]);
   const agent = { state: { tools: params?.initialTools ?? [...wrapped] } };
   attach.setAgent(agent);
@@ -106,9 +99,7 @@ describe("createLiveToolAttach", () => {
       allowedToolNames: new Set(["tools_load"]),
       loadableToolNames: new Set(["web_search"]),
     });
-    const wrapped = attach.wrapTools([
-      makeTool("tools_load", { status: "ok", addedToolNames: ["web_search"] }),
-    ]);
+    const wrapped = attach.wrapTools([makeTool("tools_load", { status: "ok", addedToolNames: ["web_search"] })]);
 
     await expect(runToolsLoad(wrapped)).resolves.toMatchObject({ status: "ok" });
   });

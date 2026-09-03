@@ -283,10 +283,7 @@ async function runBraveWebSearch(params: {
   } else if (params.dateAfter && params.dateBefore) {
     url.searchParams.set("freshness", `${params.dateAfter}to${params.dateBefore}`);
   } else if (params.dateAfter) {
-    url.searchParams.set(
-      "freshness",
-      `${params.dateAfter}to${new Date().toISOString().slice(0, 10)}`,
-    );
+    url.searchParams.set("freshness", `${params.dateAfter}to${new Date().toISOString().slice(0, 10)}`);
   } else if (params.dateBefore) {
     url.searchParams.set("freshness", `1970-01-01to${params.dateBefore}`);
   }
@@ -339,8 +336,7 @@ function createBraveSchema() {
     ),
     country: Type.Optional(
       Type.String({
-        description:
-          "2-letter country code for region-specific results (e.g., 'DE', 'US', 'ALL'). Default: 'US'.",
+        description: "2-letter country code for region-specific results (e.g., 'DE', 'US', 'ALL'). Default: 'US'.",
       }),
     ),
     language: Type.Optional(
@@ -386,9 +382,7 @@ function missingBraveKeyPayload() {
   };
 }
 
-function createBraveToolDefinition(
-  searchConfig?: SearchConfigRecord,
-): WebSearchProviderToolDefinition {
+function createBraveToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   const braveConfig = resolveBraveConfig(searchConfig);
   const braveMode = resolveBraveMode(braveConfig);
 
@@ -406,10 +400,7 @@ function createBraveToolDefinition(
 
       const params = args as Record<string, unknown>;
       const query = readStringParam(params, "query", { required: true });
-      const count =
-        readNumberParam(params, "count", { integer: true }) ??
-        searchConfig?.maxResults ??
-        undefined;
+      const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
       const country = readStringParam(params, "country");
       const language = readStringParam(params, "language");
       const search_lang = readStringParam(params, "search_lang");
@@ -421,8 +412,7 @@ function createBraveToolDefinition(
       if (normalizedLanguage.invalidField === "search_lang") {
         return {
           error: "invalid_search_lang",
-          message:
-            "search_lang must be a Brave-supported language code like 'en', 'en-gb', 'zh-hans', or 'zh-hant'.",
+          message: "search_lang must be a Brave-supported language code like 'en', 'en-gb', 'zh-hans', or 'zh-hant'.",
           docs: "https://docs.openclaw.ai/tools/web",
         };
       }
@@ -602,8 +592,7 @@ export function createBraveWebSearchProvider(): WebSearchProviderPlugin {
     inactiveSecretPaths: ["plugins.entries.brave.config.webSearch.apiKey"],
     getCredentialValue: (searchConfig) => searchConfig?.apiKey,
     setCredentialValue: setTopLevelCredentialValue,
-    getConfiguredCredentialValue: (config) =>
-      resolveProviderWebSearchPluginConfig(config, "brave")?.apiKey,
+    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "brave")?.apiKey,
     setConfiguredCredentialValue: (configTarget, value) => {
       setProviderWebSearchPluginConfigValue(configTarget, "brave", "apiKey", value);
     },

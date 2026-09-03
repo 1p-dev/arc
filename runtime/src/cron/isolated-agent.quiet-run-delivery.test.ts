@@ -44,9 +44,7 @@ function mockPayloads(payloads: Array<Record<string, unknown>>, runLevelError?: 
     meta: {
       durationMs: 5,
       agentMeta: { sessionId: "s", provider: "p", model: "m" },
-      ...(runLevelError === undefined
-        ? {}
-        : { error: { kind: "retry_limit" as const, message: runLevelError } }),
+      ...(runLevelError === undefined ? {} : { error: { kind: "retry_limit" as const, message: runLevelError } }),
     },
   });
 }
@@ -114,10 +112,7 @@ describe("operator-scheduled cron report on a quiet run (#385)", () => {
   it("delivers the agent's own quiet narration instead of the raw ack token", async () => {
     await withTempHome(async (home) => {
       const { storePath, deps } = await createTelegramFixture(home);
-      mockPayloads([
-        { text: "Checked inbox and calendar. Nothing actionable yet." },
-        { text: "HEARTBEAT_OK" },
-      ]);
+      mockPayloads([{ text: "Checked inbox and calendar. Nothing actionable yet." }, { text: "HEARTBEAT_OK" }]);
 
       const res = await runScheduledReport({ home, storePath, deps });
 

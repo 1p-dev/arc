@@ -1,5 +1,5 @@
-import { TeammateInboxInput } from "../../tools/registry/tool-schemas.js";
 import { listMessages, markMessagesRead } from "../../../jobs/store/mailbox.js";
+import { TeammateInboxInput } from "../../tools/registry/tool-schemas.js";
 
 export function createTeammateInboxTool(agentId?: string) {
   return {
@@ -23,7 +23,11 @@ export function createTeammateInboxTool(agentId?: string) {
       });
 
       if (markRead && unread.length > 0) {
-        await markMessagesRead(input.jobId, unread.map((message) => message.id), me);
+        await markMessagesRead(
+          input.jobId,
+          unread.map((message) => message.id),
+          me,
+        );
       }
 
       unread.sort((a, b) => a.sentAt.localeCompare(b.sentAt));

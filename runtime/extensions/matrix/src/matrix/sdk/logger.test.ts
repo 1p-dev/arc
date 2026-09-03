@@ -11,10 +11,7 @@ describe("ConsoleLogger", () => {
     setMatrixConsoleLogging(true);
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    new ConsoleLogger().error(
-      "MatrixHttpClient",
-      "Authorization: Bearer 123456:abcdefghijklmnopqrstuvwxyzABCDEFG",
-    );
+    new ConsoleLogger().error("MatrixHttpClient", "Authorization: Bearer 123456:abcdefghijklmnopqrstuvwxyzABCDEFG");
 
     const message = spy.mock.calls[0]?.[0];
     expect(typeof message).toBe("string");

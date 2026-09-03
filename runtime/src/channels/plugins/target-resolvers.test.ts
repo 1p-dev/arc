@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildUnresolvedTargetResults,
-  resolveTargetsWithOptionalToken,
-} from "./target-resolvers.js";
+import { buildUnresolvedTargetResults, resolveTargetsWithOptionalToken } from "./target-resolvers.js";
 
 describe("buildUnresolvedTargetResults", () => {
   it("marks each input unresolved with the same note", () => {
@@ -30,8 +27,7 @@ describe("resolveTargetsWithOptionalToken", () => {
       token: " x ",
       inputs: ["alice"],
       missingTokenNote: "missing token",
-      resolveWithToken: async ({ token, inputs }) =>
-        inputs.map((input) => ({ input, id: `${token}:${input}` })),
+      resolveWithToken: async ({ token, inputs }) => inputs.map((input) => ({ input, id: `${token}:${input}` })),
       mapResolved: (entry) => ({ input: entry.input, resolved: true, id: entry.id }),
     });
 

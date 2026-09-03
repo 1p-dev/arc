@@ -2,20 +2,14 @@ import { isNonEmptyString, isRecord } from "./shared.js";
 
 export type SecretExpectedResolvedValue = "string" | "string-or-object"; // pragma: allowlist secret
 
-export function isExpectedResolvedSecretValue(
-  value: unknown,
-  expected: SecretExpectedResolvedValue,
-): boolean {
+export function isExpectedResolvedSecretValue(value: unknown, expected: SecretExpectedResolvedValue): boolean {
   if (expected === "string") {
     return isNonEmptyString(value);
   }
   return isNonEmptyString(value) || isRecord(value);
 }
 
-export function hasConfiguredPlaintextSecretValue(
-  value: unknown,
-  expected: SecretExpectedResolvedValue,
-): boolean {
+export function hasConfiguredPlaintextSecretValue(value: unknown, expected: SecretExpectedResolvedValue): boolean {
   if (expected === "string") {
     return isNonEmptyString(value);
   }

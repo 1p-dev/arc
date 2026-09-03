@@ -11,10 +11,7 @@ import {
 
 export { CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF };
 
-export function buildCloudflareAiGatewayConfigPatch(params: {
-  accountId: string;
-  gatewayId: string;
-}) {
+export function buildCloudflareAiGatewayConfigPatch(params: { accountId: string; gatewayId: string }) {
   const baseUrl = resolveCloudflareAiGatewayBaseUrl(params);
   return {
     models: {
@@ -48,9 +45,7 @@ export function applyCloudflareAiGatewayProviderConfig(
     alias: models[CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF]?.alias ?? "Cloudflare AI Gateway",
   };
 
-  const existingProvider = cfg.models?.providers?.["cloudflare-ai-gateway"] as
-    | { baseUrl?: unknown }
-    | undefined;
+  const existingProvider = cfg.models?.providers?.["cloudflare-ai-gateway"] as { baseUrl?: unknown } | undefined;
   const baseUrl =
     params?.accountId && params?.gatewayId
       ? resolveCloudflareAiGatewayBaseUrl({

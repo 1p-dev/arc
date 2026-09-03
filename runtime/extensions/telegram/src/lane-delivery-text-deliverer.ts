@@ -8,8 +8,7 @@ import {
   isTelegramClientRejection,
 } from "./network-errors.js";
 
-const MESSAGE_NOT_MODIFIED_RE =
-  /400:\s*Bad Request:\s*message is not modified|MESSAGE_NOT_MODIFIED/i;
+const MESSAGE_NOT_MODIFIED_RE = /400:\s*Bad Request:\s*message is not modified|MESSAGE_NOT_MODIFIED/i;
 const MESSAGE_NOT_FOUND_RE =
   /400:\s*Bad Request:\s*message to edit not found|MESSAGE_ID_INVALID|message can't be edited/i;
 
@@ -166,16 +165,13 @@ function shouldSkipRegressivePreviewUpdate(args: {
 function resolvePreviewTarget(params: ResolvePreviewTargetParams): PreviewTargetResolution {
   const lanePreviewMessageId = params.lane.stream?.messageId();
   const previewMessageId =
-    typeof params.previewMessageIdOverride === "number"
-      ? params.previewMessageIdOverride
-      : lanePreviewMessageId;
+    typeof params.previewMessageIdOverride === "number" ? params.previewMessageIdOverride : lanePreviewMessageId;
   const hadPreviewMessage =
     typeof params.previewMessageIdOverride === "number" || typeof lanePreviewMessageId === "number";
   return {
     hadPreviewMessage,
     previewMessageId: typeof previewMessageId === "number" ? previewMessageId : undefined,
-    stopCreatesFirstPreview:
-      params.stopBeforeEdit && !hadPreviewMessage && params.context === "final",
+    stopCreatesFirstPreview: params.stopBeforeEdit && !hadPreviewMessage && params.context === "final",
   };
 }
 
@@ -186,16 +182,9 @@ export function createLaneTextDeliverer(params: CreateLaneTextDelivererParams) {
     params.retainPreviewOnCleanupByLane[laneName] = true;
   };
   const isDraftPreviewLane = (lane: DraftLaneState) => lane.stream?.previewMode?.() === "draft";
-  const canMaterializeDraftFinal = (
-    lane: DraftLaneState,
-    previewButtons?: TelegramInlineButtons,
-  ) => {
+  const canMaterializeDraftFinal = (lane: DraftLaneState, previewButtons?: TelegramInlineButtons) => {
     const hasPreviewButtons = Boolean(previewButtons && previewButtons.length > 0);
-    return (
-      isDraftPreviewLane(lane) &&
-      !hasPreviewButtons &&
-      typeof lane.stream?.materialize === "function"
-    );
+    return isDraftPreviewLane(lane) && !hasPreviewButtons && typeof lane.stream?.materialize === "function";
   };
 
   const tryMaterializeDraftPreviewForFinal = async (args: {
@@ -353,11 +342,7 @@ export function createLaneTextDeliverer(params: CreateLaneTextDelivererParams) {
         params.markDelivered();
         return "regressive-skipped";
       }
-      return editPreview(
-        previewMessageId,
-        finalTextAlreadyLanded,
-        retainAlternatePreviewOnMissingTarget,
-      );
+      return editPreview(previewMessageId, finalTextAlreadyLanded, retainAlternatePreviewOnMissingTarget);
     };
     if (!lane.stream) {
       return "fallback";
@@ -411,8 +396,7 @@ export function createLaneTextDeliverer(params: CreateLaneTextDelivererParams) {
       previewTargetAfterStop.previewMessageId,
       false,
       previewTargetAfterStop.hadPreviewMessage,
-      typeof activePreviewMessageId === "number" &&
-        activePreviewMessageId !== previewTargetAfterStop.previewMessageId,
+      typeof activePreviewMessageId === "number" && activePreviewMessageId !== previewTargetAfterStop.previewMessageId,
     );
   };
 
@@ -465,9 +449,7 @@ export function createLaneTextDeliverer(params: CreateLaneTextDelivererParams) {
       try {
         await params.deletePreviewMessage(archivedPreview.messageId);
       } catch (err) {
-        params.log(
-          `telegram: archived answer preview cleanup failed (${archivedPreview.messageId}): ${String(err)}`,
-        );
+        params.log(`telegram: archived answer preview cleanup failed (${archivedPreview.messageId}): ${String(err)}`);
       }
     }
     return delivered ? result("sent") : result("skipped");
@@ -484,8 +466,7 @@ export function createLaneTextDeliverer(params: CreateLaneTextDelivererParams) {
     const lane = params.lanes[laneName];
     const reply = resolveSendableOutboundReplyParts(payload, { text });
     const hasMedia = reply.hasMedia;
-    const canEditViaPreview =
-      !hasMedia && text.length > 0 && text.length <= params.draftMaxChars && !payload.isError;
+    const canEditViaPreview = !hasMedia && text.length > 0 && text.length <= params.draftMaxChars && !payload.isError;
 
     if (infoKind === "final") {
       // Transient previews must decide cleanup retention per final attempt.
@@ -581,9 +562,7 @@ export function createLaneTextDeliverer(params: CreateLaneTextDelivererParams) {
         await params.flushDraftLane(lane);
         const previewUpdated = (lane.stream?.previewRevision?.() ?? 0) > previewRevisionBeforeFlush;
         if (!previewUpdated) {
-          params.log(
-            `telegram: ${laneName} draft preview update not emitted; falling back to standard send`,
-          );
+          params.log(`telegram: ${laneName} draft preview update not emitted; falling back to standard send`);
           const delivered = await params.sendPayload(params.applyTextToPayload(payload, text));
           return delivered ? result("sent") : result("skipped");
         }

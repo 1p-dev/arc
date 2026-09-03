@@ -33,15 +33,7 @@ const {
 } = await import("./schtasks.js");
 
 function resolveStartupEntryPath(env: Record<string, string>) {
-  return path.join(
-    env.APPDATA,
-    "Microsoft",
-    "Windows",
-    "Start Menu",
-    "Programs",
-    "Startup",
-    "OpenClaw Gateway.cmd",
-  );
+  return path.join(env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "OpenClaw Gateway.cmd");
 }
 
 async function writeStartupFallbackEntry(env: Record<string, string>) {

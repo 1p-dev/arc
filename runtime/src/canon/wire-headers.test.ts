@@ -62,10 +62,7 @@ describe("the pair table", () => {
   });
 
   it("names nothing twice, across the pairs and the born-Easy names alike", () => {
-    const every = [
-      ...WIRE_HEADER_PAIRS.flatMap((pair) => [pair.easy, pair.legacy]),
-      ...EASY_ONLY_WIRE_HEADERS,
-    ];
+    const every = [...WIRE_HEADER_PAIRS.flatMap((pair) => [pair.easy, pair.legacy]), ...EASY_ONLY_WIRE_HEADERS];
     expect(new Set(every).size).toBe(every.length);
   });
 
@@ -90,9 +87,7 @@ describe("the pair table", () => {
       "x-easy-vault-runtime-identity",
       "x-easy-post-token",
     ]);
-    const legacyTwins = EASY_ONLY_WIRE_HEADERS.map((name) =>
-      name.replace("x-easy-", "x-openclaw-"),
-    );
+    const legacyTwins = EASY_ONLY_WIRE_HEADERS.map((name) => name.replace("x-easy-", "x-openclaw-"));
     const registered = new Set(WIRE_HEADER_PAIRS.map((pair) => pair.legacy));
     for (const twin of legacyTwins) {
       expect(registered.has(twin), twin).toBe(false);
@@ -108,11 +103,7 @@ describe("the pair table", () => {
       APNS_RELAY_DEVICE_ID_HEADER.legacy,
       APNS_RELAY_SIGNATURE_HEADER.legacy,
       APNS_RELAY_SIGNED_AT_HEADER.legacy,
-    ]).toEqual([
-      "x-openclaw-gateway-device-id",
-      "x-openclaw-gateway-signature",
-      "x-openclaw-gateway-signed-at-ms",
-    ]);
+    ]).toEqual(["x-openclaw-gateway-device-id", "x-openclaw-gateway-signature", "x-openclaw-gateway-signed-at-ms"]);
   });
 });
 
@@ -158,16 +149,10 @@ describe("readWireHeader", () => {
   });
 
   it("trims, takes the first of a repeated header, and answers undefined for absent", () => {
-    expect(
-      readWireHeader(readerFor({ [TRANSPORT_HEADER.easy]: "  voice " }), TRANSPORT_HEADER),
-    ).toBe("voice");
-    expect(
-      readWireHeader(readerFor({ [TRANSPORT_HEADER.legacy]: ["voice", "api"] }), TRANSPORT_HEADER),
-    ).toBe("voice");
+    expect(readWireHeader(readerFor({ [TRANSPORT_HEADER.easy]: "  voice " }), TRANSPORT_HEADER)).toBe("voice");
+    expect(readWireHeader(readerFor({ [TRANSPORT_HEADER.legacy]: ["voice", "api"] }), TRANSPORT_HEADER)).toBe("voice");
     expect(readWireHeader(readerFor({}), TRANSPORT_HEADER)).toBeUndefined();
-    expect(
-      readWireHeader(readerFor({ [TRANSPORT_HEADER.easy]: "" }), TRANSPORT_HEADER),
-    ).toBeUndefined();
+    expect(readWireHeader(readerFor({ [TRANSPORT_HEADER.easy]: "" }), TRANSPORT_HEADER)).toBeUndefined();
   });
 
   it("does not answer from a neighbouring pair", () => {

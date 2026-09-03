@@ -10,8 +10,8 @@
 // schema-accepted and unread, so deferring cleanup is always safe.
 
 import { createRequire } from "node:module";
-import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { easyStatePath as statePath } from "../canon/paths.js";
+import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 
 const require = createRequire(import.meta.url);
 
@@ -22,9 +22,9 @@ function routingStoreMigrated(): boolean {
     const sqlite = require("node:sqlite") as typeof import("node:sqlite");
     const db = new sqlite.DatabaseSync(statePath("routing.db"), { readOnly: true });
     try {
-      const row = db
-        .prepare(`SELECT value_json FROM routing_settings WHERE key = 'migratedFrom'`)
-        .get() as { value_json: string } | undefined;
+      const row = db.prepare(`SELECT value_json FROM routing_settings WHERE key = 'migratedFrom'`).get() as
+        | { value_json: string }
+        | undefined;
       return Boolean(row?.value_json);
     } finally {
       db.close();
@@ -34,9 +34,9 @@ function routingStoreMigrated(): boolean {
   }
 }
 
-export async function cleanupLegacyModelKeys(params: { logger: Logger }): Promise<
-  { changed: false; reason: string } | { changed: true; removed: string[] }
-> {
+export async function cleanupLegacyModelKeys(params: {
+  logger: Logger;
+}): Promise<{ changed: false; reason: string } | { changed: true; removed: string[] }> {
   if (!routingStoreMigrated()) {
     return { changed: false, reason: "routing store not migrated yet" };
   }
@@ -47,33 +47,34 @@ export async function cleanupLegacyModelKeys(params: { logger: Logger }): Promis
   // cleanup silently re-ran every boot. Fail-open: an unreadable config or a
   // lock timeout is deferred to the next boot, never fatal.
   try {
-    const outcome = await mutateConfigFile((config) => {
-      const agents = config.agents as
-        | { defaults?: Record<string, unknown>; list?: Array<Record<string, unknown>> }
-        | undefined;
-      const hasDefaultsModel = agents?.defaults ? "model" in agents.defaults : false;
-      const agentsWithModel = (agents?.list ?? []).filter((entry) => entry && "model" in entry);
-      if (!hasDefaultsModel && agentsWithModel.length === 0) {
-        return SKIP_WRITE;
-      }
-      const removed: string[] = [];
-      if (hasDefaultsModel && agents?.defaults) {
-        delete agents.defaults.model;
-        removed.push("agents.defaults.model");
-      }
-      for (const entry of agentsWithModel) {
-        delete entry.model;
-        removed.push(`agents.list[${String(entry.id ?? "?")}].model`);
-      }
-      return removed;
-      // Generous lock budget: boot writers queue on the shared config lock.
-    }, { lockTimeoutMs: 60_000, label: "cleanup-legacy-model-keys" });
+    const outcome = await mutateConfigFile(
+      (config) => {
+        const agents = config.agents as
+          | { defaults?: Record<string, unknown>; list?: Array<Record<string, unknown>> }
+          | undefined;
+        const hasDefaultsModel = agents?.defaults ? "model" in agents.defaults : false;
+        const agentsWithModel = (agents?.list ?? []).filter((entry) => entry && "model" in entry);
+        if (!hasDefaultsModel && agentsWithModel.length === 0) {
+          return SKIP_WRITE;
+        }
+        const removed: string[] = [];
+        if (hasDefaultsModel && agents?.defaults) {
+          delete agents.defaults.model;
+          removed.push("agents.defaults.model");
+        }
+        for (const entry of agentsWithModel) {
+          delete entry.model;
+          removed.push(`agents.list[${String(entry.id ?? "?")}].model`);
+        }
+        return removed;
+        // Generous lock budget: boot writers queue on the shared config lock.
+      },
+      { lockTimeoutMs: 60_000, label: "cleanup-legacy-model-keys" },
+    );
     if (outcome === SKIP_WRITE) {
       return { changed: false, reason: "no legacy model keys" };
     }
-    params.logger.info(
-      `[model-router] removed migrated legacy model keys from config: ${outcome.join(", ")}`,
-    );
+    params.logger.info(`[model-router] removed migrated legacy model keys from config: ${outcome.join(", ")}`);
     return { changed: true, removed: outcome };
   } catch (err) {
     // Corrupt/unreadable config is docker-setup's recovery problem, never ours.

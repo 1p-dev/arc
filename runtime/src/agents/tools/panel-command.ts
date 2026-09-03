@@ -11,13 +11,9 @@
  * operator's browser page, none of which is a workspace concern.
  */
 
-import {
-  requireWorkspaceAccess,
-  splitWorkspaceRefusal,
-  type WorkspaceCallerContext,
-} from "../../workspaces/access.js";
-import { PanelCommandInput } from "./registry/tool-schemas.js";
+import { requireWorkspaceAccess, splitWorkspaceRefusal, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { jsonToolResult as ok, toolErrorResult as err } from "./registry/tool-result.js";
+import { PanelCommandInput } from "./registry/tool-schemas.js";
 
 /**
  * A workspace refusal, in the shape `err` produces plus the machine code.
@@ -92,7 +88,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
       "'flowdown.pop_subflow' (returns to the previous sub-flow). " +
       "Provider approval command: 'provider.approval' (requires providerId - opens the trigger-provider approval pane before activation). " +
-      "Forge commands steer the read-only agent CATALOGUE (open it with `panel.open` tool=\"forge\"; two modes, " +
+      'Forge commands steer the read-only agent CATALOGUE (open it with `panel.open` tool="forge"; two modes, ' +
       "gallery = browsing tiles, preview = one tile, both read-only). Creation happens in chat via the `agent_forge` " +
       "tool, not the pane -- there are no editing verbs. " +
       "'forge.gallery.filter' (optional templateIds/domains - filters visible tiles; pass curated ids picked from a verbose forge_templates context_search, not raw query strings), " +

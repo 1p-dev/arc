@@ -44,9 +44,7 @@ describe("parseViewerPayloadJson", () => {
       diffIndicators: "invalid",
     };
 
-    expect(() => parseViewerPayloadJson(JSON.stringify(broken))).toThrow(
-      "Diff payload has invalid shape.",
-    );
+    expect(() => parseViewerPayloadJson(JSON.stringify(broken))).toThrow("Diff payload has invalid shape.");
   });
 
   it("rejects invalid JSON", () => {

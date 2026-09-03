@@ -103,10 +103,7 @@ export function resolveFirecrawlApiKey(cfg?: EasyConfig): string | undefined {
   const search = resolveFirecrawlSearchConfig(cfg);
   const fetch = resolveFirecrawlFetchConfig(cfg);
   return (
-    normalizeConfiguredSecret(
-      search?.apiKey,
-      "plugins.entries.firecrawl.config.webSearch.apiKey",
-    ) ||
+    normalizeConfiguredSecret(search?.apiKey, "plugins.entries.firecrawl.config.webSearch.apiKey") ||
     normalizeConfiguredSecret(search?.apiKey, "tools.web.search.firecrawl.apiKey") ||
     normalizeConfiguredSecret(fetch?.apiKey, "tools.web.fetch.firecrawl.apiKey") ||
     normalizeSecretInput(process.env.FIRECRAWL_API_KEY) ||
@@ -141,29 +138,18 @@ export function resolveFirecrawlMaxAgeMs(cfg?: EasyConfig, override?: number): n
     return Math.floor(override);
   }
   const fetch = resolveFirecrawlFetchConfig(cfg);
-  if (
-    typeof fetch?.maxAgeMs === "number" &&
-    Number.isFinite(fetch.maxAgeMs) &&
-    fetch.maxAgeMs >= 0
-  ) {
+  if (typeof fetch?.maxAgeMs === "number" && Number.isFinite(fetch.maxAgeMs) && fetch.maxAgeMs >= 0) {
     return Math.floor(fetch.maxAgeMs);
   }
   return DEFAULT_FIRECRAWL_MAX_AGE_MS;
 }
 
-export function resolveFirecrawlScrapeTimeoutSeconds(
-  cfg?: EasyConfig,
-  override?: number,
-): number {
+export function resolveFirecrawlScrapeTimeoutSeconds(cfg?: EasyConfig, override?: number): number {
   if (typeof override === "number" && Number.isFinite(override) && override > 0) {
     return Math.floor(override);
   }
   const fetch = resolveFirecrawlFetchConfig(cfg);
-  if (
-    typeof fetch?.timeoutSeconds === "number" &&
-    Number.isFinite(fetch.timeoutSeconds) &&
-    fetch.timeoutSeconds > 0
-  ) {
+  if (typeof fetch?.timeoutSeconds === "number" && Number.isFinite(fetch.timeoutSeconds) && fetch.timeoutSeconds > 0) {
     return Math.floor(fetch.timeoutSeconds);
   }
   return DEFAULT_FIRECRAWL_SCRAPE_TIMEOUT_SECONDS;

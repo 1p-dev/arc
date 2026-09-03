@@ -23,9 +23,7 @@ export function listAuthProfileStorePaths(config: EasyConfig, stateDir: string):
 
   for (const agentId of listAgentIds(config)) {
     if (agentId === "main") {
-      paths.add(
-        path.join(resolveUserPath(stateDir), "agents", "main", "agent", "auth-profiles.json"),
-      );
+      paths.add(path.join(resolveUserPath(stateDir), "agents", "main", "agent", "auth-profiles.json"));
       continue;
     }
     const agentDir = resolveAgentDir(config, agentId);

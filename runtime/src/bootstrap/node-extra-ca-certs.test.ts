@@ -40,9 +40,7 @@ describe("isNodeVersionManagerRuntime", () => {
   });
 
   it("detects nvm via execPath", () => {
-    expect(isNodeVersionManagerRuntime({}, "/home/test/.nvm/versions/node/v22/bin/node")).toBe(
-      true,
-    );
+    expect(isNodeVersionManagerRuntime({}, "/home/test/.nvm/versions/node/v22/bin/node")).toBe(true);
   });
 
   it("returns false for non-nvm node paths", () => {

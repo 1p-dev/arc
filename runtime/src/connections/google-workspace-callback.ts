@@ -1,10 +1,7 @@
 import { getVaultService } from "../vault/runtime.js";
 import type { VaultService } from "../vault/service.js";
 import type { VaultStoredItem } from "../vault/types.js";
-import {
-  assertGoogleOAuthClientSource,
-  parseGoogleOAuthClientSourceMaterial,
-} from "./google-workspace-client.js";
+import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } from "./google-workspace-client.js";
 import {
   GOOGLE_WORKSPACE_ADAPTER_ID,
   connectedGoogleMetadata,
@@ -18,10 +15,7 @@ import {
   validateOAuthState,
   type GoogleOAuthWebClient,
 } from "./google-workspace-config.js";
-import {
-  exchangeGoogleAuthorisationCode,
-  fetchGoogleAccountEmail,
-} from "./google-workspace-exchange.js";
+import { exchangeGoogleAuthorisationCode, fetchGoogleAccountEmail } from "./google-workspace-exchange.js";
 import { serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { oauthCompletionHtml } from "./oauth-utils.js";
 import type { ConnectionOAuthIntentStore } from "./store.js";
@@ -115,14 +109,9 @@ async function deliverStatus(
   }
 }
 
-async function revokeSetupGrant(
-  service: VaultService,
-  intent: ConnectionOAuthIntent,
-): Promise<void> {
+async function revokeSetupGrant(service: VaultService, intent: ConnectionOAuthIntent): Promise<void> {
   if (!intent.setupGrantId) return;
-  await service
-    .revokeGrant(connectionOperatorContext(intent.projectId), intent.setupGrantId)
-    .catch(() => undefined);
+  await service.revokeGrant(connectionOperatorContext(intent.projectId), intent.setupGrantId).catch(() => undefined);
 }
 
 async function finishIntent(input: {
@@ -143,12 +132,7 @@ async function finishIntent(input: {
     errorCode: input.errorCode,
   });
   await revokeSetupGrant(input.service, terminal);
-  await deliverStatus(
-    terminal,
-    input.deliver,
-    input.status === "complete" ? "connected" : "failed",
-    input.logger,
-  );
+  await deliverStatus(terminal, input.deliver, input.status === "complete" ? "connected" : "failed", input.logger);
   return terminal;
 }
 
@@ -156,10 +140,7 @@ async function recoverStoredConnection(
   service: VaultService,
   intent: ConnectionOAuthIntent,
 ): Promise<{ item: VaultStoredItem; accountHint?: string } | undefined> {
-  const item = await service.getManagedItem(
-    connectionOperatorContext(intent.projectId),
-    intent.credentialItemId,
-  );
+  const item = await service.getManagedItem(connectionOperatorContext(intent.projectId), intent.credentialItemId);
   if (item.metadata.kind !== "oauth-bundle" || !metadataHasGoogleIntent(item.metadata, intent.id)) {
     return undefined;
   }
@@ -188,10 +169,7 @@ async function completeCallback(input: {
   let capturedMaterial: Buffer | undefined;
   let client: GoogleOAuthWebClient;
   try {
-    capturedMaterial = await input.service.resolveForIntegration(
-      googleSetupContext(item.projectId),
-      item.id,
-    );
+    capturedMaterial = await input.service.resolveForIntegration(googleSetupContext(item.projectId), item.id);
     client = parseGoogleOAuthClientSourceMaterial({
       source: clientSource,
       material: capturedMaterial,

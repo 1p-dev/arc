@@ -2,11 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  buildWorkspaceSkillCommandSpecs,
-  buildWorkspaceSkillSnapshot,
-  loadWorkspaceSkillEntries,
-} from "./skills.js";
+import { buildWorkspaceSkillCommandSpecs, buildWorkspaceSkillSnapshot, loadWorkspaceSkillEntries } from "./skills.js";
 
 const roots: string[] = [];
 
@@ -35,9 +31,7 @@ describe("native project skill loading", () => {
     writeSkill(projectSkills, "project-command", "PROJECT COMMAND");
 
     const entries = loadWorkspaceSkillEntries(workspace, { projectSkillsDir: projectSkills });
-    expect(entries.find((entry) => entry.skill.name === "same-name")?.skill.sourceInfo.source).toBe(
-      "easy-project",
-    );
+    expect(entries.find((entry) => entry.skill.name === "same-name")?.skill.sourceInfo.source).toBe("easy-project");
     expect(entries.find((entry) => entry.skill.name === "same-name")?.skill.filePath).toContain(
       path.join("project", "skills", "same-name"),
     );

@@ -91,22 +91,16 @@ describe("project skill store", () => {
       expect.objectContaining({ ...routed, visibility: "routed" }),
       expect.objectContaining({ ...searchable, visibility: "search" }),
     ]);
-    expect(Object.keys(items[0]!)).toEqual([
-      "projectId",
-      "library",
-      "name",
-      "visibility",
-      "updatedAt",
-    ]);
+    expect(Object.keys(items[0]!)).toEqual(["projectId", "library", "name", "visibility", "updatedAt"]);
     const resolved = await resolveProjectSkill(project.id, searchable.name);
     expect(resolved).toMatchObject({
       ...searchable,
       directoryPath: resolveProjectSkillDirectory(searchable),
       skillFilePath: path.join(resolveProjectSkillDirectory(searchable), "SKILL.md"),
     });
-    expect(
-      (await readProjectSkillFile({ ...searchable, filePath: "SKILL.md" })).toString("utf8"),
-    ).toContain("Project-local release-notes");
+    expect((await readProjectSkillFile({ ...searchable, filePath: "SKILL.md" })).toString("utf8")).toContain(
+      "Project-local release-notes",
+    );
     expect(
       (
         await readProjectSkillFile({
@@ -115,9 +109,7 @@ describe("project skill store", () => {
         })
       ).toString("utf8"),
     ).toBe("# Template\n");
-    expect(projectSkillEntityId(searchable)).toBe(
-      `project-skill:${project.id}:skills:release-notes`,
-    );
+    expect(projectSkillEntityId(searchable)).toBe(`project-skill:${project.id}:skills:release-notes`);
     expect(parseProjectSkillEntityId(projectSkillEntityId(searchable))).toEqual(searchable);
 
     unsubscribe();
@@ -141,9 +133,9 @@ describe("project skill store", () => {
     await expect(createProjectSkill(writeInput({ ...ref, name: "nano-loop" }))).rejects.toThrow(
       "protected_project_skill_name",
     );
-    await expect(
-      createProjectSkill(writeInput({ ...ref, name: "sandbox-agent-core" })),
-    ).rejects.toThrow("protected_project_skill_name");
+    await expect(createProjectSkill(writeInput({ ...ref, name: "sandbox-agent-core" }))).rejects.toThrow(
+      "protected_project_skill_name",
+    );
     await expect(
       createProjectSkill({
         ...ref,
@@ -162,9 +154,9 @@ describe("project skill store", () => {
         files: [{ filePath: "notes.md", content: "missing manifest" }],
       }),
     ).rejects.toThrow("project_skill_manifest_required");
-    await expect(
-      createProjectSkill(writeInput(ref, skillMarkdown("different-name"))),
-    ).rejects.toThrow("project_skill_name_mismatch");
+    await expect(createProjectSkill(writeInput(ref, skillMarkdown("different-name")))).rejects.toThrow(
+      "project_skill_name_mismatch",
+    );
     await expect(
       createProjectSkill(
         writeInput(ref, skillMarkdown(ref.name), [
@@ -211,9 +203,7 @@ describe("project skill store", () => {
     const createContent = "é".repeat(SKILL_NOTES_MAX_BYTES / 2 + 1);
 
     const createError = await createProjectSkill(
-      writeInput(createRef, skillMarkdown(createRef.name), [
-        { filePath: "NOTES.md", content: createContent },
-      ]),
+      writeInput(createRef, skillMarkdown(createRef.name), [{ filePath: "NOTES.md", content: createContent }]),
     ).catch((error: unknown) => error);
     expect(createError).toBeInstanceOf(ProjectSkillNotesLimitError);
     expect(createError).toMatchObject({
@@ -247,9 +237,7 @@ describe("project skill store", () => {
       limitBytes: SKILL_NOTES_MAX_BYTES,
     });
     expect(await readFile(notesPath)).toEqual(exactBoundary);
-    expect(
-      (await readProjectSkillFile({ ...updateRef, filePath: "SKILL.md" })).toString("utf8"),
-    ).toContain("original");
+    expect((await readProjectSkillFile({ ...updateRef, filePath: "SKILL.md" })).toString("utf8")).toContain("original");
 
     const legacyContent = "l".repeat(SKILL_NOTES_MAX_BYTES + 500);
     await writeFile(notesPath, legacyContent);
@@ -271,29 +259,18 @@ describe("project skill store", () => {
 
     await expect(
       updateProjectSkill(
-        writeInput(ref, skillMarkdown(ref.name, "unsafe"), [
-          { filePath: "unsafe.ts", content: 'eval("bad")' },
-        ]),
+        writeInput(ref, skillMarkdown(ref.name, "unsafe"), [{ filePath: "unsafe.ts", content: 'eval("bad")' }]),
       ),
     ).rejects.toThrow("project_skill_security_scan_failed");
-    expect(
-      (await readProjectSkillFile({ ...ref, filePath: "SKILL.md" })).toString("utf8"),
-    ).toContain("original");
+    expect((await readProjectSkillFile({ ...ref, filePath: "SKILL.md" })).toString("utf8")).toContain("original");
 
     await Promise.all([
       updateProjectSkill(writeInput(ref, skillMarkdown(ref.name, "first"))),
       updateProjectSkill(writeInput(ref, skillMarkdown(ref.name, "second"))),
     ]);
-    expect(
-      (await readProjectSkillFile({ ...ref, filePath: "SKILL.md" })).toString("utf8"),
-    ).toContain("second");
+    expect((await readProjectSkillFile({ ...ref, filePath: "SKILL.md" })).toString("utf8")).toContain("second");
 
-    const auditPath = path.join(
-      process.env.EASY_STATE_DIR!,
-      "projects",
-      ".project-skills",
-      "audit.jsonl",
-    );
+    const auditPath = path.join(process.env.EASY_STATE_DIR!, "projects", ".project-skills", "audit.jsonl");
     const actions = (await readFile(auditPath, "utf8"))
       .trim()
       .split("\n")
@@ -306,23 +283,23 @@ describe("project skill store", () => {
     const ref = { projectId: project.id, library: "skills", name: "note-skill" } as const;
     await createProjectSkill(writeInput(ref));
 
-    await expect(appendProjectSkillNote({
-      ...ref,
-      entry: "- Jul 14th 2026 [workflow] Follow the project approval sequence.",
-    })).resolves.toEqual({ written: true });
-    await expect(appendProjectSkillNote({
-      ...ref,
-      entry: "- Jul 14th 2026 [workflow] Always follow the project approval sequence.",
-    })).resolves.toEqual({ written: false, reason: "duplicate_lesson_recent" });
-    expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8"))
-      .toContain("Follow the project approval sequence.");
-
-    const auditPath = path.join(
-      process.env.EASY_STATE_DIR!,
-      "projects",
-      ".project-skills",
-      "audit.jsonl",
+    await expect(
+      appendProjectSkillNote({
+        ...ref,
+        entry: "- Jul 14th 2026 [workflow] Follow the project approval sequence.",
+      }),
+    ).resolves.toEqual({ written: true });
+    await expect(
+      appendProjectSkillNote({
+        ...ref,
+        entry: "- Jul 14th 2026 [workflow] Always follow the project approval sequence.",
+      }),
+    ).resolves.toEqual({ written: false, reason: "duplicate_lesson_recent" });
+    expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8")).toContain(
+      "Follow the project approval sequence.",
     );
+
+    const auditPath = path.join(process.env.EASY_STATE_DIR!, "projects", ".project-skills", "audit.jsonl");
     const actions = (await readFile(auditPath, "utf8"))
       .trim()
       .split("\n")
@@ -397,20 +374,24 @@ describe("project skill store", () => {
       entry: "- Jul 31st 2026 [workflow] Original entry to be replaced.",
     });
 
-    await expect(replaceProjectSkillNotes({
-      ...ref,
-      content: "- Jul 31st 2026 [workflow] The only entry kept.",
-    })).resolves.toEqual({ written: true, cleared: false });
-    expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8"))
-      .toBe("- Jul 31st 2026 [workflow] The only entry kept.\n");
+    await expect(
+      replaceProjectSkillNotes({
+        ...ref,
+        content: "- Jul 31st 2026 [workflow] The only entry kept.",
+      }),
+    ).resolves.toEqual({ written: true, cleared: false });
+    expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8")).toBe(
+      "- Jul 31st 2026 [workflow] The only entry kept.\n",
+    );
 
-    await expect(replaceProjectSkillNotes({ ...ref, content: "invalid\0content" }))
-      .rejects.toThrow("invalid_project_skill_notes_content");
-    expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8"))
-      .toBe("- Jul 31st 2026 [workflow] The only entry kept.\n");
+    await expect(replaceProjectSkillNotes({ ...ref, content: "invalid\0content" })).rejects.toThrow(
+      "invalid_project_skill_notes_content",
+    );
+    expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8")).toBe(
+      "- Jul 31st 2026 [workflow] The only entry kept.\n",
+    );
 
-    await expect(replaceProjectSkillNotes({ ...ref, content: "" }))
-      .resolves.toEqual({ written: true, cleared: true });
+    await expect(replaceProjectSkillNotes({ ...ref, content: "" })).resolves.toEqual({ written: true, cleared: true });
     const notesPath = path.join(resolveProjectSkillDirectory(ref), "NOTES.md");
     await expect(readFile(notesPath, "utf8")).rejects.toThrow();
   });
@@ -536,8 +517,9 @@ describe("project skill store", () => {
     } as const;
     await copyProjectSkill({ source, destination: copy });
     expect(await getProjectSkill(copy)).toMatchObject({ visibility: "search" });
-    expect((await readProjectSkillFile({ ...copy, filePath: "SKILL.md" })).toString("utf8"))
-      .toContain("name: copied-skill");
+    expect((await readProjectSkillFile({ ...copy, filePath: "SKILL.md" })).toString("utf8")).toContain(
+      "name: copied-skill",
+    );
 
     const moved = {
       projectId: destinationProject.id,
@@ -547,8 +529,9 @@ describe("project skill store", () => {
     await moveProjectSkill({ source, destination: moved });
     expect(await getProjectSkill(source)).toBeNull();
     expect(await getProjectSkill(moved)).toMatchObject({ visibility: "force" });
-    expect((await readProjectSkillFile({ ...moved, filePath: "SKILL.md" })).toString("utf8"))
-      .toContain("name: moved-skill");
+    expect((await readProjectSkillFile({ ...moved, filePath: "SKILL.md" })).toString("utf8")).toContain(
+      "name: moved-skill",
+    );
     expect(fs.existsSync(resolveProjectContentRoot(sourceProject.id))).toBe(false);
 
     const trash = await trashProjectSkill(moved);
@@ -559,9 +542,9 @@ describe("project skill store", () => {
       destination: restoredRef,
     });
     expect(restored).toMatchObject({ ...restoredRef, visibility: "force" });
-    expect(
-      (await readProjectSkillFile({ ...restoredRef, filePath: "SKILL.md" })).toString("utf8"),
-    ).toContain("name: restored-skill");
+    expect((await readProjectSkillFile({ ...restoredRef, filePath: "SKILL.md" })).toString("utf8")).toContain(
+      "name: restored-skill",
+    );
     await deleteProjectSkillPermanently(restoredRef);
     expect(await getProjectSkill(restoredRef)).toBeNull();
     expect(await listProjectSkills(destinationProject.id)).toEqual([expect.objectContaining(copy)]);

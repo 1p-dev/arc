@@ -20,9 +20,10 @@ import { rowToTask, sql } from "./rows.js";
 
 export async function listTasks(jobId: string, _base?: string): Promise<Task[]> {
   const db = getOrchestrationDb();
-  const rows = db
-    .prepare("SELECT * FROM tasks WHERE jobId = ? ORDER BY createdAt ASC")
-    .all(jobId) as Record<string, unknown>[];
+  const rows = db.prepare("SELECT * FROM tasks WHERE jobId = ? ORDER BY createdAt ASC").all(jobId) as Record<
+    string,
+    unknown
+  >[];
   return rows.map(rowToTask);
 }
 
@@ -39,15 +40,14 @@ export interface ListTasksByAgentResult {
   limit: number;
 }
 
-export async function listTasksByAgent(
-  params: ListTasksByAgentParams,
-): Promise<ListTasksByAgentResult> {
+export async function listTasksByAgent(params: ListTasksByAgentParams): Promise<ListTasksByAgentResult> {
   const db = getOrchestrationDb();
   const { agentId, offset = 0, limit = 20 } = params;
 
-  const countRow = db
-    .prepare("SELECT COUNT(*) as cnt FROM tasks WHERE assignedTo = ?")
-    .get(agentId) as Record<string, unknown>;
+  const countRow = db.prepare("SELECT COUNT(*) as cnt FROM tasks WHERE assignedTo = ?").get(agentId) as Record<
+    string,
+    unknown
+  >;
   const total = (countRow.cnt as number) ?? 0;
 
   const rows = db
@@ -103,9 +103,7 @@ function coerceTaskStatus(status: string, taskId: string): Task["status"] {
     );
     return "done";
   }
-  console.error(
-    `[team-orchestration] task ${taskId} arrived with invalid status="${status}"; coercing to "pending".`,
-  );
+  console.error(`[team-orchestration] task ${taskId} arrived with invalid status="${status}"; coercing to "pending".`);
   return "pending";
 }
 
@@ -204,11 +202,7 @@ const TASK_JSON_COLUMNS = new Set<keyof Task>(["dependsOn", "workspaceIndexes", 
  * column to NULL (e.g. clearing `assignedTo` on rollback). Returns the freshly
  * read row, or null if the task does not exist. Unknown keys are ignored.
  */
-export async function updateTaskFields(
-  jobId: string,
-  taskId: string,
-  patch: Partial<Task>,
-): Promise<Task | null> {
+export async function updateTaskFields(jobId: string, taskId: string, patch: Partial<Task>): Promise<Task | null> {
   const db = getOrchestrationDb();
   const assignments: string[] = [];
   const values: import("node:sqlite").SQLInputValue[] = [];
@@ -233,9 +227,7 @@ export async function updateTaskFields(
     return getTask(taskId, jobId);
   }
   values.push(taskId, jobId);
-  const info = db
-    .prepare(`UPDATE tasks SET ${assignments.join(", ")} WHERE id = ? AND jobId = ?`)
-    .run(...values);
+  const info = db.prepare(`UPDATE tasks SET ${assignments.join(", ")} WHERE id = ? AND jobId = ?`).run(...values);
   if (Number(info.changes) > 0) {
     emitTasksUpdated(jobId);
   }

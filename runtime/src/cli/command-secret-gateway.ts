@@ -13,10 +13,7 @@ import { createResolverContext } from "../secrets/runtime-shared.js";
 import { resolveRuntimeWebTools } from "../secrets/runtime-web-tools.js";
 import { assertExpectedResolvedSecretValue } from "../secrets/secret-value.js";
 import { describeUnknownError } from "../secrets/shared.js";
-import {
-  discoverConfigSecretTargetsByIds,
-  type DiscoveredConfigSecretTarget,
-} from "../secrets/target-registry.js";
+import { discoverConfigSecretTargetsByIds, type DiscoveredConfigSecretTarget } from "../secrets/target-registry.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
 
 type ResolveCommandSecretsResult = {
@@ -26,22 +23,13 @@ type ResolveCommandSecretsResult = {
   hadUnresolvedTargets: boolean;
 };
 
-export type CommandSecretResolutionMode =
-  | "enforce_resolved"
-  | "read_only_status"
-  | "read_only_operational";
+export type CommandSecretResolutionMode = "enforce_resolved" | "read_only_status" | "read_only_operational";
 
 type LegacyCommandSecretResolutionMode = "strict" | "summary" | "operational_readonly"; // pragma: allowlist secret
 
-type CommandSecretResolutionModeInput =
-  | CommandSecretResolutionMode
-  | LegacyCommandSecretResolutionMode;
+type CommandSecretResolutionModeInput = CommandSecretResolutionMode | LegacyCommandSecretResolutionMode;
 
-export type CommandSecretTargetState =
-  | "resolved_gateway"
-  | "resolved_local"
-  | "inactive_surface"
-  | "unresolved";
+export type CommandSecretTargetState = "resolved_gateway" | "resolved_local" | "inactive_surface" | "unresolved";
 
 type GatewaySecretsResolveResult = {
   ok?: boolean;
@@ -54,18 +42,10 @@ type GatewaySecretsResolveResult = {
   inactiveRefPaths?: string[];
 };
 
-const WEB_RUNTIME_SECRET_TARGET_ID_PREFIXES = [
-  "tools.web.search",
-  "tools.web.fetch.firecrawl",
-] as const;
-const WEB_RUNTIME_SECRET_PATH_PREFIXES = [
-  "tools.web.search.",
-  "tools.web.fetch.firecrawl.",
-] as const;
+const WEB_RUNTIME_SECRET_TARGET_ID_PREFIXES = ["tools.web.search", "tools.web.fetch.firecrawl"] as const;
+const WEB_RUNTIME_SECRET_PATH_PREFIXES = ["tools.web.search.", "tools.web.fetch.firecrawl."] as const;
 
-function normalizeCommandSecretResolutionMode(
-  mode?: CommandSecretResolutionModeInput,
-): CommandSecretResolutionMode {
+function normalizeCommandSecretResolutionMode(mode?: CommandSecretResolutionModeInput): CommandSecretResolutionMode {
   if (!mode || mode === "enforce_resolved" || mode === "strict") {
     return "enforce_resolved";
   }
@@ -120,8 +100,7 @@ function classifyRuntimeWebTargetPathState(params: {
     return "inactive";
   }
 
-  const configuredProvider =
-    typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
+  const configuredProvider = typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
   if (!configuredProvider) {
     return "active";
   }
@@ -129,10 +108,7 @@ function classifyRuntimeWebTargetPathState(params: {
   return configuredProvider === match[1] ? "active" : "inactive";
 }
 
-function describeInactiveRuntimeWebTargetPath(params: {
-  config: EasyConfig;
-  path: string;
-}): string | undefined {
+function describeInactiveRuntimeWebTargetPath(params: { config: EasyConfig; path: string }): string | undefined {
   if (params.path === "tools.web.fetch.firecrawl.apiKey") {
     const fetch = params.config.tools?.web?.fetch;
     if (fetch?.enabled === false) {
@@ -145,9 +121,7 @@ function describeInactiveRuntimeWebTargetPath(params: {
   }
 
   if (params.path === "tools.web.search.apiKey") {
-    return params.config.tools?.web?.search?.enabled === false
-      ? "tools.web.search is disabled."
-      : undefined;
+    return params.config.tools?.web?.search?.enabled === false ? "tools.web.search is disabled." : undefined;
   }
 
   const match = /^tools\.web\.search\.([^.]+)\.apiKey$/.exec(params.path);
@@ -160,8 +134,7 @@ function describeInactiveRuntimeWebTargetPath(params: {
     return "tools.web.search is disabled.";
   }
 
-  const configuredProvider =
-    typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
+  const configuredProvider = typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
   if (configuredProvider && configuredProvider !== match[1]) {
     return `tools.web.search.provider is "${configuredProvider}".`;
   }
@@ -212,10 +185,7 @@ function collectConfiguredTargetRefPaths(params: {
   return configuredTargetRefPaths;
 }
 
-function classifyConfiguredTargetRefs(params: {
-  config: EasyConfig;
-  configuredTargetRefPaths: Set<string>;
-}): {
+function classifyConfiguredTargetRefs(params: { config: EasyConfig; configuredTargetRefPaths: Set<string> }): {
   hasActiveConfiguredRef: boolean;
   hasUnknownConfiguredRef: boolean;
   diagnostics: string[];
@@ -315,9 +285,7 @@ function isUnsupportedSecretsResolveError(err: unknown): boolean {
 }
 
 function isDirectRuntimeWebTargetPath(path: string): boolean {
-  return (
-    path === "tools.web.fetch.firecrawl.apiKey" || /^tools\.web\.search\.[^.]+\.apiKey$/.test(path)
-  );
+  return path === "tools.web.fetch.firecrawl.apiKey" || /^tools\.web\.search\.[^.]+\.apiKey$/.test(path);
 }
 
 async function resolveCommandSecretRefsLocally(params: {
@@ -339,9 +307,7 @@ async function resolveCommandSecretRefsLocally(params: {
   const discoveredTargets = discoverConfigSecretTargetsByIds(sourceConfig, params.targetIds).filter(
     (target) => !params.allowedPaths || params.allowedPaths.has(target.path),
   );
-  const runtimeWebTargets = discoveredTargets.filter((target) =>
-    targetsRuntimeWebPath(target.path),
-  );
+  const runtimeWebTargets = discoveredTargets.filter((target) => targetsRuntimeWebPath(target.path));
   collectConfigAssignments({
     config: structuredClone(params.config),
     context,
@@ -484,10 +450,7 @@ function buildUnresolvedDiagnostics(
   );
 }
 
-function scrubUnresolvedAssignments(
-  config: EasyConfig,
-  unresolved: UnresolvedCommandSecretAssignment[],
-): void {
+function scrubUnresolvedAssignments(config: EasyConfig, unresolved: UnresolvedCommandSecretAssignment[]): void {
   for (const entry of unresolved) {
     setPathExistingStrict(config, entry.pathSegments, undefined);
   }
@@ -530,8 +493,7 @@ async function resolveTargetSecretLocally(params: {
   if (
     !ref ||
     params.inactiveRefPaths.has(params.target.path) ||
-    (!params.activePaths.has(params.target.path) &&
-      !params.runtimeWebActivePaths.has(params.target.path))
+    (!params.activePaths.has(params.target.path) && !params.runtimeWebActivePaths.has(params.target.path))
   ) {
     return;
   }
@@ -618,9 +580,7 @@ export async function resolveCommandSecretRefsViaGateway(params: {
         mode,
         allowedPaths: params.allowedPaths,
       });
-      const recoveredLocally = Object.values(fallback.targetStatesByPath).some(
-        (state) => state === "resolved_local",
-      );
+      const recoveredLocally = Object.values(fallback.targetStatesByPath).some((state) => state === "resolved_local");
       const fallbackMessage =
         recoveredLocally && !fallback.hadUnresolvedTargets
           ? "resolved command secrets locally."
@@ -709,9 +669,7 @@ export async function resolveCommandSecretRefsViaGateway(params: {
           .filter(([, state]) => state === "resolved_local")
           .map(([path]) => path),
       );
-      const stillUnresolved = analyzed.unresolved.filter(
-        (entry) => !recoveredPaths.has(entry.path),
-      );
+      const stillUnresolved = analyzed.unresolved.filter((entry) => !recoveredPaths.has(entry.path));
       if (stillUnresolved.length > 0) {
         if (enforcesResolvedSecrets(mode)) {
           throw new Error(

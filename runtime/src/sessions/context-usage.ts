@@ -264,9 +264,7 @@ export interface SessionContextUsage {
   source: "last-turn" | "cumulative-capped" | "cumulative" | "none";
 }
 
-export async function getSessionContextUsage(
-  sessionKey: string,
-): Promise<SessionContextUsage | null> {
+export async function getSessionContextUsage(sessionKey: string): Promise<SessionContextUsage | null> {
   if (!sessionKey) return null;
   const row = sessionIndexGetUsage(sessionKey);
 
@@ -287,35 +285,20 @@ export async function getSessionContextUsage(
       hasSessionEntry = true;
       model = typeof meta.model === "string" ? meta.model : null;
       modelProvider = typeof meta.modelProvider === "string" ? meta.modelProvider : null;
-      modelOverride =
-        typeof meta.modelOverride === "string" && meta.modelOverride ? meta.modelOverride : null;
+      modelOverride = typeof meta.modelOverride === "string" && meta.modelOverride ? meta.modelOverride : null;
       providerOverride =
-        typeof meta.providerOverride === "string" && meta.providerOverride
-          ? meta.providerOverride
-          : null;
+        typeof meta.providerOverride === "string" && meta.providerOverride ? meta.providerOverride : null;
       authProfileId =
-        typeof meta.authProfileOverride === "string" && meta.authProfileOverride
-          ? meta.authProfileOverride
-          : null;
-      thinkingLevel =
-        typeof meta.thinkingLevel === "string" && meta.thinkingLevel ? meta.thinkingLevel : null;
+        typeof meta.authProfileOverride === "string" && meta.authProfileOverride ? meta.authProfileOverride : null;
+      thinkingLevel = typeof meta.thinkingLevel === "string" && meta.thinkingLevel ? meta.thinkingLevel : null;
       fastMode = typeof meta.fastMode === "boolean" ? meta.fastMode : null;
-      usageModel =
-        typeof meta.usageModel === "string" && meta.usageModel.trim()
-          ? meta.usageModel.trim()
-          : null;
+      usageModel = typeof meta.usageModel === "string" && meta.usageModel.trim() ? meta.usageModel.trim() : null;
       usageModelProvider =
         typeof meta.usageModelProvider === "string" && meta.usageModelProvider.trim()
           ? meta.usageModelProvider.trim()
           : null;
-      const hasResolvedModelIdentity = Boolean(
-        modelOverride ?? providerOverride ?? model ?? modelProvider,
-      );
-      if (
-        hasResolvedModelIdentity &&
-        typeof meta.contextTokens === "number" &&
-        meta.contextTokens > 0
-      ) {
+      const hasResolvedModelIdentity = Boolean(modelOverride ?? providerOverride ?? model ?? modelProvider);
+      if (hasResolvedModelIdentity && typeof meta.contextTokens === "number" && meta.contextTokens > 0) {
         recordedContextTokens = meta.contextTokens;
       }
     }
@@ -390,8 +373,7 @@ export async function getSessionContextUsage(
   const lastTurnOccupancy = lastTurn > 0 ? lastTurn + (row?.lastTurnOutputTokens || 0) : 0;
   const cumulative = row?.inputTokens || 0;
   const hasAuthoritativeProjection =
-    row?.contextProjectionSource === "transcript-path" ||
-    row?.contextProjectionSource === "compaction";
+    row?.contextProjectionSource === "transcript-path" || row?.contextProjectionSource === "compaction";
 
   let effective = 0;
   let source: SessionContextUsage["source"] = "none";
@@ -424,18 +406,9 @@ export async function getSessionContextUsage(
 
   // pct is null (=> bucket "unknown") when there is no usable figure or no
   // window. An authoritative zero is a usable 0%, not an unknown value.
-  const pct =
-    contextWindow && source !== "none" ? Math.min(100, (effective / contextWindow) * 100) : null;
+  const pct = contextWindow && source !== "none" ? Math.min(100, (effective / contextWindow) * 100) : null;
   const bucket: SessionContextUsage["bucket"] =
-    pct == null
-      ? "unknown"
-      : pct >= 95
-        ? "very-full"
-        : pct >= 80
-          ? "near-compact"
-          : pct >= 50
-            ? "filling"
-            : "ok";
+    pct == null ? "unknown" : pct >= 95 ? "very-full" : pct >= 80 ? "near-compact" : pct >= 50 ? "filling" : "ok";
   const tokenUsage = buildTokenUsage(row);
 
   return {
@@ -469,12 +442,7 @@ export async function getSessionContextUsage(
   };
 }
 
-function usageTotals(
-  input: number,
-  output: number,
-  cacheRead: number,
-  cacheWrite: number,
-): TokenUsageTotals {
+function usageTotals(input: number, output: number, cacheRead: number, cacheWrite: number): TokenUsageTotals {
   const prompt = input + cacheRead + cacheWrite;
   return {
     input,

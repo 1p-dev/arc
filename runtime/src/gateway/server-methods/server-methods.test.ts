@@ -118,9 +118,7 @@ describe("injectTimestamp (removed — pass-through)", () => {
   // "Current time:" line, and channel envelopes. These tests guard against the
   // injection being silently reintroduced.
   it("returns the message unchanged", () => {
-    expect(injectTimestamp("Is it the weekend?", { timezone: "America/New_York" })).toBe(
-      "Is it the weekend?",
-    );
+    expect(injectTimestamp("Is it the weekend?", { timezone: "America/New_York" })).toBe("Is it the weekend?");
   });
 
   it("appends no timestamp comment or date prefix", () => {
@@ -326,9 +324,7 @@ describe("exec approval handlers", () => {
       (requestParams as { host?: string }).host === "node" &&
       Array.isArray((requestParams as { commandArgv?: unknown }).commandArgv)
     ) {
-      const commandArgv = (requestParams as { commandArgv: unknown[] }).commandArgv.map((entry) =>
-        String(entry),
-      );
+      const commandArgv = (requestParams as { commandArgv: unknown[] }).commandArgv.map((entry) => String(entry));
       const cwdValue =
         typeof (requestParams as { cwd?: unknown }).cwd === "string"
           ? ((requestParams as { cwd: string }).cwd ?? null)
@@ -478,8 +474,7 @@ describe("exec approval handlers", () => {
   });
 
   it("broadcasts request + resolve", async () => {
-    const { handlers, broadcasts, respond, context, appendSystemEntry } =
-      createExecApprovalFixture();
+    const { handlers, broadcasts, respond, context, appendSystemEntry } = createExecApprovalFixture();
 
     const requestPromise = requestExecApproval({
       handlers,
@@ -497,11 +492,7 @@ describe("exec approval handlers", () => {
     const id = (requested?.payload as { id?: string })?.id ?? "";
     expect(id).not.toBe("");
 
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      expect.objectContaining({ status: "accepted", id }),
-      undefined,
-    );
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ status: "accepted", id }), undefined);
     expect(appendSystemEntry).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "exec-approval",
@@ -546,11 +537,7 @@ describe("exec approval handlers", () => {
     await requestPromise;
 
     expect(resolveRespond).toHaveBeenCalledWith(true, { ok: true }, undefined);
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      expect.objectContaining({ id, decision: "allow-once" }),
-      undefined,
-    );
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ id, decision: "allow-once" }), undefined);
     expect(broadcasts.some((entry) => entry.event === "exec.approval.resolved")).toBe(true);
     expect(appendSystemEntry).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -624,9 +611,7 @@ describe("exec approval handlers", () => {
     const requested = broadcasts.find((entry) => entry.event === "exec.approval.requested");
     expect(requested).toBeTruthy();
     const request = (requested?.payload as { request?: Record<string, unknown> })?.request ?? {};
-    expect(request["envKeys"]).toEqual(
-      buildSystemRunApprovalEnvBinding({ A_VAR: "a", Z_VAR: "z" }).envKeys,
-    );
+    expect(request["envKeys"]).toEqual(buildSystemRunApprovalEnvBinding({ A_VAR: "a", Z_VAR: "z" }).envKeys);
     expect(request["systemRunBinding"]).toBeNull();
   });
 
@@ -694,9 +679,7 @@ describe("exec approval handlers", () => {
     const request = (requested?.payload as { request?: Record<string, unknown> })?.request ?? {};
     expect(request["command"]).toBe('./env sh -c "jq --version"');
     expect(request["commandPreview"]).toBeUndefined();
-    expect((request["systemRunPlan"] as { commandPreview?: string }).commandPreview).toBe(
-      "jq --version",
-    );
+    expect((request["systemRunPlan"] as { commandPreview?: string }).commandPreview).toBe("jq --version");
   });
 
   it("sanitizes invisible Unicode format chars in approval display text without changing node bindings", async () => {
@@ -722,9 +705,7 @@ describe("exec approval handlers", () => {
     expect(requested).toBeTruthy();
     const request = (requested?.payload as { request?: Record<string, unknown> })?.request ?? {};
     expect(request["command"]).toBe("bash safe\\u{200B}.sh");
-    expect((request["systemRunPlan"] as { commandText?: string }).commandText).toBe(
-      "bash safe\u200B.sh",
-    );
+    expect((request["systemRunPlan"] as { commandText?: string }).commandText).toBe("bash safe\u200B.sh");
   });
 
   it("accepts resolve during broadcast", async () => {
@@ -761,11 +742,7 @@ describe("exec approval handlers", () => {
     });
 
     expect(resolveRespond).toHaveBeenCalledWith(true, { ok: true }, undefined);
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      expect.objectContaining({ decision: "allow-once" }),
-      undefined,
-    );
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ decision: "allow-once" }), undefined);
   });
 
   it("accepts explicit approval ids", async () => {
@@ -833,14 +810,8 @@ describe("exec approval handlers", () => {
       broadcast: (_event: string, _payload: unknown) => {},
     };
 
-    void manager.register(
-      manager.create({ command: "echo one" }, 60_000, "approval-abcd-1111"),
-      60_000,
-    );
-    void manager.register(
-      manager.create({ command: "echo two" }, 60_000, "approval-abcd-2222"),
-      60_000,
-    );
+    void manager.register(manager.create({ command: "echo one" }, 60_000, "approval-abcd-1111"), 60_000);
+    void manager.register(manager.create({ command: "echo two" }, 60_000, "approval-abcd-2222"), 60_000);
 
     await resolveExecApproval({
       handlers,
@@ -971,8 +942,7 @@ describe("exec approval handlers", () => {
   });
 
   it("fast-fails approvals when no approver clients and no forwarding targets", async () => {
-    const { manager, handlers, forwarder, respond, context } =
-      createForwardingExecApprovalFixture();
+    const { manager, handlers, forwarder, respond, context } = createForwardingExecApprovalFixture();
     const expireSpy = vi.spyOn(manager, "expire");
 
     await requestExecApproval({
@@ -992,8 +962,7 @@ describe("exec approval handlers", () => {
   });
 
   it("keeps approvals pending when no approver clients but forwarding accepted the request", async () => {
-    const { manager, handlers, forwarder, respond, context } =
-      createForwardingExecApprovalFixture();
+    const { manager, handlers, forwarder, respond, context } = createForwardingExecApprovalFixture();
     const expireSpy = vi.spyOn(manager, "expire");
     const resolveRespond = vi.fn();
     forwarder.handleRequested.mockResolvedValueOnce(true);
@@ -1057,15 +1026,12 @@ describe("gateway healthHandlers.status scope handling", () => {
   it.each([
     { scopes: ["operator.read"], includeSensitive: false },
     { scopes: ["operator.admin"], includeSensitive: true },
-  ])(
-    "requests includeSensitive=$includeSensitive for scopes $scopes",
-    async ({ scopes, includeSensitive }) => {
-      const respond = await runHealthStatus(scopes);
+  ])("requests includeSensitive=$includeSensitive for scopes $scopes", async ({ scopes, includeSensitive }) => {
+    const respond = await runHealthStatus(scopes);
 
-      expect(vi.mocked(statusModule.getStatusSummary)).toHaveBeenCalledWith({ includeSensitive });
-      expect(respond).toHaveBeenCalledWith(true, { ok: true }, undefined);
-    },
-  );
+    expect(vi.mocked(statusModule.getStatusSummary)).toHaveBeenCalledWith({ includeSensitive });
+    expect(respond).toHaveBeenCalledWith(true, { ok: true }, undefined);
+  });
 });
 
 describe("logs.tail", () => {

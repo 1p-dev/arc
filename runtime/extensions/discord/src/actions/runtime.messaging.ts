@@ -111,10 +111,7 @@ export async function handleDiscordMessagingAction(
     if (!message || typeof message !== "object") {
       return message;
     }
-    return withNormalizedTimestamp(
-      message as Record<string, unknown>,
-      (message as { timestamp?: unknown }).timestamp,
-    );
+    return withNormalizedTimestamp(message as Record<string, unknown>, (message as { timestamp?: unknown }).timestamp);
   };
   switch (action) {
     case "react": {
@@ -135,12 +132,7 @@ export async function handleDiscordMessagingAction(
             accountId,
           });
         } else {
-          await discordMessagingActionRuntime.removeReactionDiscord(
-            channelId,
-            messageId,
-            emoji,
-            cfgOptions,
-          );
+          await discordMessagingActionRuntime.removeReactionDiscord(channelId, messageId, emoji, cfgOptions);
         }
         return jsonResult({ ok: true, removed: emoji });
       }
@@ -150,11 +142,7 @@ export async function handleDiscordMessagingAction(
               ...cfgOptions,
               accountId,
             })
-          : await discordMessagingActionRuntime.removeOwnReactionsDiscord(
-              channelId,
-              messageId,
-              cfgOptions,
-            );
+          : await discordMessagingActionRuntime.removeOwnReactionsDiscord(channelId, messageId, cfgOptions);
         return jsonResult({ ok: true, removed: removed.removed });
       }
       if (accountId) {
@@ -163,12 +151,7 @@ export async function handleDiscordMessagingAction(
           accountId,
         });
       } else {
-        await discordMessagingActionRuntime.reactMessageDiscord(
-          channelId,
-          messageId,
-          emoji,
-          cfgOptions,
-        );
+        await discordMessagingActionRuntime.reactMessageDiscord(channelId, messageId, emoji, cfgOptions);
       }
       return jsonResult({ ok: true, added: emoji });
     }
@@ -181,15 +164,11 @@ export async function handleDiscordMessagingAction(
         required: true,
       });
       const limit = readNumberParam(params, "limit");
-      const reactions = await discordMessagingActionRuntime.fetchReactionsDiscord(
-        channelId,
-        messageId,
-        {
-          ...cfgOptions,
-          ...(accountId ? { accountId } : {}),
-          limit,
-        },
-      );
+      const reactions = await discordMessagingActionRuntime.fetchReactionsDiscord(channelId, messageId, {
+        ...cfgOptions,
+        ...(accountId ? { accountId } : {}),
+        limit,
+      });
       return jsonResult({ ok: true, reactions });
     }
     case "sticker": {
@@ -260,9 +239,7 @@ export async function handleDiscordMessagingAction(
         messageId = parsed.messageId;
       }
       if (!guildId || !channelId || !messageId) {
-        throw new Error(
-          "Discord message fetch requires guildId, channelId, and messageId (or a valid messageLink).",
-        );
+        throw new Error("Discord message fetch requires guildId, channelId, and messageId (or a valid messageLink).");
       }
       const message = accountId
         ? await discordMessagingActionRuntime.fetchMessageDiscord(channelId, messageId, {
@@ -340,32 +317,24 @@ export async function handleDiscordMessagingAction(
           throw new Error("Discord components cannot include embeds.");
         }
         const normalizedContent = content?.trim() ? content : undefined;
-        const payload = componentSpec.text
-          ? componentSpec
-          : { ...componentSpec, text: normalizedContent };
-        const result = await discordMessagingActionRuntime.sendDiscordComponentMessage(
-          to,
-          payload,
-          {
-            ...cfgOptions,
-            ...(accountId ? { accountId } : {}),
-            silent,
-            replyTo: replyTo ?? undefined,
-            sessionKey: sessionKey ?? undefined,
-            agentId: agentId ?? undefined,
-            mediaUrl: mediaUrl ?? undefined,
-            filename: filename ?? undefined,
-          },
-        );
+        const payload = componentSpec.text ? componentSpec : { ...componentSpec, text: normalizedContent };
+        const result = await discordMessagingActionRuntime.sendDiscordComponentMessage(to, payload, {
+          ...cfgOptions,
+          ...(accountId ? { accountId } : {}),
+          silent,
+          replyTo: replyTo ?? undefined,
+          sessionKey: sessionKey ?? undefined,
+          agentId: agentId ?? undefined,
+          mediaUrl: mediaUrl ?? undefined,
+          filename: filename ?? undefined,
+        });
         return jsonResult({ ok: true, result, components: true });
       }
 
       // Handle voice message sending
       if (asVoice) {
         if (!mediaUrl) {
-          throw new Error(
-            "Voice messages require a media file reference (mediaUrl, path, or filePath).",
-          );
+          throw new Error("Voice messages require a media file reference (mediaUrl, path, or filePath).");
         }
         if (content && content.trim()) {
           throw new Error(
@@ -413,12 +382,7 @@ export async function handleDiscordMessagingAction(
             { content },
             { ...cfgOptions, accountId },
           )
-        : await discordMessagingActionRuntime.editMessageDiscord(
-            channelId,
-            messageId,
-            { content },
-            cfgOptions,
-          );
+        : await discordMessagingActionRuntime.editMessageDiscord(channelId, messageId, { content }, cfgOptions);
       return jsonResult({ ok: true, message });
     }
     case "deleteMessage": {
@@ -508,17 +472,13 @@ export async function handleDiscordMessagingAction(
       });
       const mediaUrl = readStringParam(params, "mediaUrl");
       const replyTo = readStringParam(params, "replyTo");
-      const result = await discordMessagingActionRuntime.sendMessageDiscord(
-        `channel:${channelId}`,
-        content,
-        {
-          ...cfgOptions,
-          ...(accountId ? { accountId } : {}),
-          mediaUrl,
-          mediaLocalRoots: options?.mediaLocalRoots,
-          replyTo,
-        },
-      );
+      const result = await discordMessagingActionRuntime.sendMessageDiscord(`channel:${channelId}`, content, {
+        ...cfgOptions,
+        ...(accountId ? { accountId } : {}),
+        mediaUrl,
+        mediaLocalRoots: options?.mediaLocalRoots,
+        replyTo,
+      });
       return jsonResult({ ok: true, result });
     }
     case "pinMessage": {
@@ -614,9 +574,7 @@ export async function handleDiscordMessagingAction(
       const resultsRecord = results as Record<string, unknown>;
       const messages = resultsRecord.messages;
       const normalizedMessages = Array.isArray(messages)
-        ? messages.map((group) =>
-            Array.isArray(group) ? group.map((msg) => normalizeMessage(msg)) : group,
-          )
+        ? messages.map((group) => (Array.isArray(group) ? group.map((msg) => normalizeMessage(msg)) : group))
         : messages;
       return jsonResult({
         ok: true,

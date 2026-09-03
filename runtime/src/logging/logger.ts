@@ -3,19 +3,11 @@ import path from "node:path";
 import { Logger as TsLogger } from "tslog";
 import { getCommandPathWithRootOptions } from "../cli/argv.js";
 import type { EasyConfig } from "../config/types.js";
-import {
-  POSIX_EASY_TMP_DIR,
-  resolvePreferredEasyTmpDir,
-} from "../infra/tmp-easy-dir.js";
+import { POSIX_EASY_TMP_DIR, resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
 import { readLoggingConfig } from "./config.js";
 import type { ConsoleStyle } from "./console.js";
 import { resolveEnvLogLevelOverride } from "./env-log-level.js";
-import {
-  type LogLevel,
-  levelToMinLevel,
-  levelToTslogMinLevel,
-  normalizeLogLevel,
-} from "./levels.js";
+import { type LogLevel, levelToMinLevel, levelToTslogMinLevel, normalizeLogLevel } from "./levels.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
 import { loggingState } from "./state.js";
 import { formatLocalIsoWithOffset } from "./timestamps.js";
@@ -41,9 +33,7 @@ function resolveDefaultLogDir(): string {
 }
 
 function resolveDefaultLogFile(defaultLogDir: string): string {
-  return canUseNodeFs()
-    ? path.join(defaultLogDir, "openclaw.log")
-    : `${POSIX_EASY_TMP_DIR}/openclaw.log`;
+  return canUseNodeFs() ? path.join(defaultLogDir, "openclaw.log") : `${POSIX_EASY_TMP_DIR}/openclaw.log`;
 }
 
 export const DEFAULT_LOG_DIR = resolveDefaultLogDir();
@@ -138,8 +128,7 @@ function resolveSettings(): ResolvedSettings {
       cfg = undefined;
     }
   }
-  const defaultLevel =
-    process.env.VITEST === "true" && process.env.EASY_TEST_FILE_LOG !== "1" ? "silent" : "info";
+  const defaultLevel = process.env.VITEST === "true" && process.env.EASY_TEST_FILE_LOG !== "1" ? "silent" : "info";
   const fromConfig = normalizeLogLevel(cfg?.level, defaultLevel);
   const level = envLevel ?? fromConfig;
   const file = cfg?.file ?? defaultRollingPathForToday();
@@ -260,10 +249,7 @@ export function getLogger(): TsLogger<LogObj> {
   return loggingState.cachedLogger as TsLogger<LogObj>;
 }
 
-export function getChildLogger(
-  bindings?: Record<string, unknown>,
-  opts?: { level?: LogLevel },
-): TsLogger<LogObj> {
+export function getChildLogger(bindings?: Record<string, unknown>, opts?: { level?: LogLevel }): TsLogger<LogObj> {
   const base = getLogger();
   const minLevel = opts?.level ? levelToTslogMinLevel(opts.level) : undefined;
   const name = bindings ? JSON.stringify(bindings) : undefined;

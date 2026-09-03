@@ -16,22 +16,29 @@
 // reference through an integration grant. Provider-specific signing schemes
 // need a trusted verifier; secret material never enters the artifact.
 
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { EasyPluginApi } from "../../../plugins/types.js";
-import { getVaultService } from "../../../vault/runtime.js";
-import type { VaultRef } from "../../../vault/types.js";
-import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../../../projects/store.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { fireConsumer } from "../../../flowdown/ingress/subscription-consumers.js";
-import { genericWebhookSubscriptionCanDispatch, webhookSubscriptionName } from "../../../flowdown/ingress/webhook-scope.js";
 import { listSubscriptions, recordSubscriptionFire } from "../../../flowdown/ingress/subscriptions.js";
 import type { SubscriptionRow } from "../../../flowdown/ingress/subscriptions.js";
-import { lookupActiveWebhook, recordWebhookDelivery, revokeWebhook } from "../../../flowdown/ingress/webhook-registry.js";
+import {
+  lookupActiveWebhook,
+  recordWebhookDelivery,
+  revokeWebhook,
+} from "../../../flowdown/ingress/webhook-registry.js";
 import type { WebhookRow } from "../../../flowdown/ingress/webhook-registry.js";
+import {
+  genericWebhookSubscriptionCanDispatch,
+  webhookSubscriptionName,
+} from "../../../flowdown/ingress/webhook-scope.js";
+import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
 import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { fireCompiledTrigger } from "../../../flowdown/runtime/trigger-fire.js";
 import type { FlowTriggerSubscription } from "../../../flowdown/store/trigger-registry.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
+import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../../../projects/store.js";
+import { getVaultService } from "../../../vault/runtime.js";
+import type { VaultRef } from "../../../vault/types.js";
 
 const ROUTE_PREFIX = "/webhooks/";
 const MAX_BODY_TIMEOUT_MS = 30_000;
@@ -72,11 +79,7 @@ export function registerWebhookIngressRoute(api: EasyPluginApi): void {
   api.logger?.info?.(`[runtime webhook] ingress mounted at ${ROUTE_PREFIX}`);
 }
 
-async function handleIngress(
-  api: EasyPluginApi,
-  req: IncomingMessage,
-  res: ServerResponse,
-): Promise<boolean> {
+async function handleIngress(api: EasyPluginApi, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   // Method gate first — webhooks are POST. Plus a 200 OK on GET so a
   // browser pasting the URL gets a clear "alive but wrong method"
   // response rather than 405 with no detail.
@@ -117,8 +120,7 @@ async function handleIngress(
   }
 
   if (row.contentTypes.length > 0) {
-    const ct =
-      (req.headers["content-type"] ?? "").toString().split(";")[0]?.trim().toLowerCase() ?? "";
+    const ct = (req.headers["content-type"] ?? "").toString().split(";")[0]?.trim().toLowerCase() ?? "";
     if (!row.contentTypes.map((c) => c.toLowerCase()).includes(ct)) {
       sendJson(res, 415, { ok: false, error: "unsupported_content_type", got: ct });
       return true;
@@ -207,9 +209,7 @@ async function deliverFiredEvent(
       },
     });
   } catch (err) {
-    api.logger?.warn?.(
-      `[runtime webhook] publishEvent failed for ${row.name}: ${(err as Error).message}`,
-    );
+    api.logger?.warn?.(`[runtime webhook] publishEvent failed for ${row.name}: ${(err as Error).message}`);
   }
 }
 
@@ -247,14 +247,10 @@ export async function tryFireTriggerSubscription(
   try {
     const listed = await (dependencies.getSubscriptions ?? getAllFlowTriggerSubscriptions)();
     subscriptions = listed.filter(
-      (subscription) =>
-        subscription.state === "active" &&
-        genericWebhookSubscriptionCanDispatch(subscription, name),
+      (subscription) => subscription.state === "active" && genericWebhookSubscriptionCanDispatch(subscription, name),
     );
   } catch (err) {
-    api.logger?.warn?.(
-      `[runtime webhook] trigger subscription lookup failed: ${(err as Error).message}`,
-    );
+    api.logger?.warn?.(`[runtime webhook] trigger subscription lookup failed: ${(err as Error).message}`);
     return false;
   }
   if (subscriptions.length === 0) return false;
@@ -270,10 +266,8 @@ export async function tryFireTriggerSubscription(
     body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
   } catch (err) {
     const e = err as { code?: string };
-    if (e.code === "BODY_TOO_LARGE")
-      sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
-    else if (e.code === "BODY_TIMEOUT")
-      sendJson(res, 408, { ok: false, error: "body_read_timeout" });
+    if (e.code === "BODY_TOO_LARGE") sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
+    else if (e.code === "BODY_TIMEOUT") sendJson(res, 408, { ok: false, error: "body_read_timeout" });
     else sendJson(res, 400, { ok: false, error: "body_read_failed" });
     return true;
   }
@@ -312,8 +306,7 @@ export async function tryFireTriggerSubscription(
       api.logger?.info?.(
         `[flowdown] natural_ingress reason=webhook_received webhook=${encodeURIComponent(name)} subscription=${encodeURIComponent(sub.id)} run=${encodeURIComponent(outcome.runId ?? "?")}`,
       );
-    } else
-      api.logger?.warn?.(`[runtime webhook] fire failed for ${sub.flowName}: ${outcome.error}`);
+    } else api.logger?.warn?.(`[runtime webhook] fire failed for ${sub.flowName}: ${outcome.error}`);
   }
 
   if (firedCount === 0 && firstAuthFailure) {
@@ -328,19 +321,13 @@ export async function tryFireTriggerSubscription(
   return true;
 }
 
-type ResolveWebhookSigningSecret = (
-  subscription: FlowTriggerSubscription,
-  ref: VaultRef,
-) => Promise<Buffer>;
+type ResolveWebhookSigningSecret = (subscription: FlowTriggerSubscription, ref: VaultRef) => Promise<Buffer>;
 
 function parseWebhookVaultRef(value: unknown): VaultRef | null {
   if (!isPlainObject(value)) return null;
   const keys = Object.keys(value);
   if (keys.some((key) => !["source", "provider", "id"].includes(key))) return null;
-  return value.source === "vault" &&
-    value.provider === "easy" &&
-    typeof value.id === "string" &&
-    value.id.trim()
+  return value.source === "vault" && value.provider === "easy" && typeof value.id === "string" && value.id.trim()
     ? { source: "vault", provider: "easy", id: value.id.trim() }
     : null;
 }
@@ -349,10 +336,7 @@ function webhookIntegrationPrincipal(sub: FlowTriggerSubscription): string {
   return `flow-webhook:${sub.workspaceId}:${sub.flowName}:${webhookSubscriptionName(sub) ?? "unnamed"}`;
 }
 
-async function resolveWebhookSigningSecret(
-  sub: FlowTriggerSubscription,
-  ref: VaultRef,
-): Promise<Buffer> {
+async function resolveWebhookSigningSecret(sub: FlowTriggerSubscription, ref: VaultRef): Promise<Buffer> {
   const projects = listProjectsForEntity("workspace", sub.workspaceId);
   if (projects.length > 1) throw new Error("webhook_project_required");
   const principalId = webhookIntegrationPrincipal(sub);
@@ -401,9 +385,7 @@ export async function verifyHmacIfConfigured(
   // Provider conventions vary on prefix ("sha256=...", "v1=,t=...", etc).
   // For the common "sha256=<hex>" GitHub form, strip the prefix; for any
   // other shape, use a provider-specific trusted verifier.
-  const providedHex = provided.startsWith(`${algorithm}=`)
-    ? provided.slice(algorithm.length + 1)
-    : provided;
+  const providedHex = provided.startsWith(`${algorithm}=`) ? provided.slice(algorithm.length + 1) : provided;
   let secret: Buffer | undefined;
   let expectedHex: string;
   try {
@@ -485,10 +467,8 @@ async function tryFireConsumerSubscriptions(
     body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
   } catch (err) {
     const e = err as { code?: string };
-    if (e.code === "BODY_TOO_LARGE")
-      sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
-    else if (e.code === "BODY_TIMEOUT")
-      sendJson(res, 408, { ok: false, error: "body_read_timeout" });
+    if (e.code === "BODY_TOO_LARGE") sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
+    else if (e.code === "BODY_TIMEOUT") sendJson(res, 408, { ok: false, error: "body_read_timeout" });
     else sendJson(res, 400, { ok: false, error: "body_read_failed" });
     return true;
   }
@@ -576,11 +556,7 @@ function isInAllowlist(ip: string, cidrs: string[]): boolean {
   return cidrs.includes(ip);
 }
 
-function readBodyWithLimit(
-  req: IncomingMessage,
-  maxBytes: number,
-  timeoutMs: number,
-): Promise<Buffer> {
+function readBodyWithLimit(req: IncomingMessage, maxBytes: number, timeoutMs: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     let total = 0;
     const chunks: Buffer[] = [];

@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { getTelegramNetworkErrorOrigin } from "./network-errors.js";
 
-const { botCtorSpy, telegramBotDepsForTest } =
-  await import("./bot.create-telegram-bot.test-harness.js");
+const { botCtorSpy, telegramBotDepsForTest } = await import("./bot.create-telegram-bot.test-harness.js");
 const { telegramBotRuntimeForTest } = await import("./bot.create-telegram-bot.test-harness.js");
-const { createTelegramBot: createTelegramBotBase, setTelegramBotRuntimeForTest } =
-  await import("./bot.js");
+const { createTelegramBot: createTelegramBotBase, setTelegramBotRuntimeForTest } = await import("./bot.js");
 setTelegramBotRuntimeForTest(
   telegramBotRuntimeForTest as unknown as Parameters<typeof setTelegramBotRuntimeForTest>[0],
 );
@@ -23,8 +21,10 @@ function createWrappedTelegramClientFetch(proxyFetch: typeof fetch) {
     fetchAbortSignal: shutdown.signal,
     proxyFetch,
   });
-  const clientFetch = (botCtorSpy.mock.calls.at(-1)?.[1] as { client?: { fetch?: unknown } })
-    ?.client?.fetch as (input: RequestInfo | URL, init?: RequestInit) => Promise<unknown>;
+  const clientFetch = (botCtorSpy.mock.calls.at(-1)?.[1] as { client?: { fetch?: unknown } })?.client?.fetch as (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => Promise<unknown>;
   expect(clientFetch).toBeTypeOf("function");
   return { clientFetch, shutdown };
 }
@@ -38,9 +38,7 @@ describe("createTelegramBot fetch abort", () => {
           signal.addEventListener("abort", () => resolve(signal), { once: true });
         }),
     );
-    const { clientFetch, shutdown } = createWrappedTelegramClientFetch(
-      fetchSpy as unknown as typeof fetch,
-    );
+    const { clientFetch, shutdown } = createWrappedTelegramClientFetch(fetchSpy as unknown as typeof fetch);
 
     const observedSignalPromise = clientFetch("https://example.test");
     shutdown.abort(new Error("shutdown"));
@@ -61,9 +59,7 @@ describe("createTelegramBot fetch abort", () => {
     });
     const { clientFetch } = createWrappedTelegramClientFetch(fetchSpy as unknown as typeof fetch);
 
-    await expect(clientFetch("https://api.telegram.org/bot123456:ABC/getUpdates")).rejects.toBe(
-      fetchError,
-    );
+    await expect(clientFetch("https://api.telegram.org/bot123456:ABC/getUpdates")).rejects.toBe(fetchError);
     expect(getTelegramNetworkErrorOrigin(fetchError)).toEqual({
       method: "getupdates",
       url: "https://api.telegram.org/bot123456:ABC/getUpdates",
@@ -103,9 +99,7 @@ describe("createTelegramBot fetch abort", () => {
     });
     const { clientFetch } = createWrappedTelegramClientFetch(fetchSpy as unknown as typeof fetch);
 
-    await expect(clientFetch("https://api.telegram.org/bot123456:ABC/getUpdates")).rejects.toBe(
-      frozenError,
-    );
+    await expect(clientFetch("https://api.telegram.org/bot123456:ABC/getUpdates")).rejects.toBe(frozenError);
     expect(getTelegramNetworkErrorOrigin(frozenError)).toBeNull();
   });
 });

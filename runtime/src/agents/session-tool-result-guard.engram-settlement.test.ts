@@ -66,10 +66,7 @@ describe("Engram completion result persistence", () => {
         .getEntries()
         .filter((entry) => entry.type === "message")
         .map((entry) => (entry as { message: AgentMessage }).message)
-        .find((message) => message.role === "toolResult") as Extract<
-        AgentMessage,
-        { role: "toolResult" }
-      >;
+        .find((message) => message.role === "toolResult") as Extract<AgentMessage, { role: "toolResult" }>;
       expect(persisted.content).toEqual([{ type: "text", text: completionText }]);
     } finally {
       unregister();

@@ -5,10 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
-import {
-  normalizeTeamChatMessageDescriptor,
-  type TeamChatMessageDescriptor,
-} from "../../sessions/team-chat.js";
+import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 
 const log = createSubsystemLogger("team-chat-threads");
 const SCHEMA_VERSION = 4;
@@ -150,9 +147,9 @@ function migrate(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_team_chat_posts_pending
       ON team_chat_posts(target_session_key, delivered_at, created_at ASC)
   `);
-  const versionRow = db
-    .prepare(`SELECT value_json FROM team_chat_settings WHERE key = 'schema_version'`)
-    .get() as { value_json: string } | undefined;
+  const versionRow = db.prepare(`SELECT value_json FROM team_chat_settings WHERE key = 'schema_version'`).get() as
+    | { value_json: string }
+    | undefined;
   const currentVersion = versionRow ? Number(JSON.parse(versionRow.value_json)) : 0;
   if (currentVersion < 4) {
     db.exec(`
@@ -198,9 +195,7 @@ function open(): StoreState | null {
     return state;
   } catch (error) {
     openFailed = true;
-    log.warn(
-      `team chat thread store unavailable: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    log.warn(`team chat thread store unavailable: ${error instanceof Error ? error.message : String(error)}`);
     return null;
   }
 }
@@ -228,9 +223,7 @@ const SELECT_THREAD = `SELECT thread_id, kind, pair_key,
   FROM team_chat_threads`;
 
 function readThread(store: StoreState, threadId: string): TeamChatThread | undefined {
-  const row = stmt(store, `${SELECT_THREAD} WHERE thread_id = ?`).get(threadId) as
-    | ThreadRow
-    | undefined;
+  const row = stmt(store, `${SELECT_THREAD} WHERE thread_id = ?`).get(threadId) as ThreadRow | undefined;
   return row ? rowToThread(row) : undefined;
 }
 
@@ -270,9 +263,7 @@ export function findPairTeamChatThread(params: {
     return undefined;
   }
   const pairKey = buildPairKey(params.requesterSessionKey.trim(), params.targetAgentId.trim());
-  const row = stmt(store, `${SELECT_THREAD} WHERE pair_key = ?`).get(pairKey) as
-    | ThreadRow
-    | undefined;
+  const row = stmt(store, `${SELECT_THREAD} WHERE pair_key = ?`).get(pairKey) as ThreadRow | undefined;
   return row ? rowToThread(row) : undefined;
 }
 
@@ -300,17 +291,14 @@ export function openTeamChatThread(params: {
       ? buildPairKey(requesterSessionKey, targetAgentId)
       : buildExplicitKey(requesterSessionKey, explicitTargetSessionKey as string);
   if (pairKey) {
-    const existing = stmt(store, `${SELECT_THREAD} WHERE pair_key = ?`).get(pairKey) as
-      | ThreadRow
-      | undefined;
+    const existing = stmt(store, `${SELECT_THREAD} WHERE pair_key = ?`).get(pairKey) as ThreadRow | undefined;
     if (existing) {
       return { thread: rowToThread(existing), created: false };
     }
   }
 
   const threadId = crypto.randomUUID();
-  const targetSessionKey =
-    explicitTargetSessionKey || defaultTargetSessionKey(targetAgentId, threadId);
+  const targetSessionKey = explicitTargetSessionKey || defaultTargetSessionKey(targetAgentId, threadId);
   const now = params.now ?? Date.now();
   store.db
     .prepare(
@@ -340,11 +328,7 @@ export function openTeamChatThread(params: {
   return { thread, created: true };
 }
 
-export function recordTeamChatRun(
-  threadId: string,
-  runId: string,
-  now = Date.now(),
-): TeamChatThread | undefined {
+export function recordTeamChatRun(threadId: string, runId: string, now = Date.now()): TeamChatThread | undefined {
   const store = requireStore();
   store.db
     .prepare(`UPDATE team_chat_threads SET last_run_id = ?, updated_at = ? WHERE thread_id = ?`)
@@ -464,10 +448,7 @@ export function acknowledgeTeamChatPost(postId: string): boolean {
   return result.changes > 0;
 }
 
-export async function withTeamChatThreadLock<T>(
-  threadId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
+export async function withTeamChatThreadLock<T>(threadId: string, operation: () => Promise<T>): Promise<T> {
   const previous = threadQueues.get(threadId) ?? Promise.resolve();
   let release: (() => void) | undefined;
   const current = new Promise<void>((resolve) => {

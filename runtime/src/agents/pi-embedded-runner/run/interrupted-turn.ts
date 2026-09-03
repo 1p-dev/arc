@@ -25,10 +25,7 @@ import {
   systemForwardingPolicy,
 } from "../../../sessions/system-entry.js";
 
-export type InterruptedTurnSessionManager = Pick<
-  SessionManager,
-  "getLeafEntry" | "getEntry" | "appendMessage"
->;
+export type InterruptedTurnSessionManager = Pick<SessionManager, "getLeafEntry" | "getEntry" | "appendMessage">;
 
 export const INTERRUPTED_TURN_CLOSER_TEXT =
   "[Response interrupted: the previous run ended before a reply was produced " +
@@ -43,15 +40,11 @@ export const INTERRUPTED_TURN_CLOSER_TEXT =
  * dangling. Returns true when a closer was appended -- the caller must rebuild
  * its in-memory context from the session manager.
  */
-export function closeInterruptedTurnIfNeeded(
-  sessionManager: InterruptedTurnSessionManager,
-): boolean {
+export function closeInterruptedTurnIfNeeded(sessionManager: InterruptedTurnSessionManager): boolean {
   let hasDanglingUserTurn = false;
   let cursor = sessionManager.getLeafEntry();
   while (cursor?.type === "message" && cursor.message.role === "user") {
-    const systemMeta = normalizeSystemEntryMeta(
-      (cursor.message as unknown as Record<string, unknown>).openclawSystem,
-    );
+    const systemMeta = normalizeSystemEntryMeta((cursor.message as unknown as Record<string, unknown>).openclawSystem);
     if (!systemMeta) {
       hasDanglingUserTurn = true;
       break;

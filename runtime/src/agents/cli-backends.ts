@@ -1,9 +1,6 @@
 import type { EasyConfig } from "../config/config.js";
 import type { CliBackendConfig } from "../config/types.js";
-import {
-  CLI_FRESH_WATCHDOG_DEFAULTS,
-  CLI_RESUME_WATCHDOG_DEFAULTS,
-} from "./cli-watchdog-defaults.js";
+import { CLI_FRESH_WATCHDOG_DEFAULTS, CLI_RESUME_WATCHDOG_DEFAULTS } from "./cli-watchdog-defaults.js";
 import { normalizeProviderId } from "./model-selection.js";
 
 export type ResolvedCliBackend = {
@@ -40,15 +37,7 @@ const CLAUDE_BYPASS_PERMISSIONS_MODE = "bypassPermissions";
 const DEFAULT_CLAUDE_BACKEND: CliBackendConfig = {
   command: "claude",
   args: ["-p", "--output-format", "json", "--permission-mode", "bypassPermissions"],
-  resumeArgs: [
-    "-p",
-    "--output-format",
-    "json",
-    "--permission-mode",
-    "bypassPermissions",
-    "--resume",
-    "{sessionId}",
-  ],
+  resumeArgs: ["-p", "--output-format", "json", "--permission-mode", "bypassPermissions", "--resume", "{sessionId}"],
   output: "json",
   input: "arg",
   modelArg: "--model",
@@ -71,15 +60,7 @@ const DEFAULT_CLAUDE_BACKEND: CliBackendConfig = {
 
 const DEFAULT_CODEX_BACKEND: CliBackendConfig = {
   command: "codex",
-  args: [
-    "exec",
-    "--json",
-    "--color",
-    "never",
-    "--sandbox",
-    "workspace-write",
-    "--skip-git-repo-check",
-  ],
+  args: ["exec", "--json", "--color", "never", "--sandbox", "workspace-write", "--skip-git-repo-check"],
   resumeArgs: [
     "exec",
     "resume",
@@ -203,10 +184,7 @@ function normalizeClaudeBackendConfig(config: CliBackendConfig): CliBackendConfi
 }
 
 export function resolveCliBackendIds(cfg?: EasyConfig): Set<string> {
-  const ids = new Set<string>([
-    normalizeBackendKey("claude-cli"),
-    normalizeBackendKey("codex-cli"),
-  ]);
+  const ids = new Set<string>([normalizeBackendKey("claude-cli"), normalizeBackendKey("codex-cli")]);
   const configured = cfg?.agents?.defaults?.cliBackends ?? {};
   for (const key of Object.keys(configured)) {
     ids.add(normalizeBackendKey(key));
@@ -214,10 +192,7 @@ export function resolveCliBackendIds(cfg?: EasyConfig): Set<string> {
   return ids;
 }
 
-export function resolveCliBackendConfig(
-  provider: string,
-  cfg?: EasyConfig,
-): ResolvedCliBackend | null {
+export function resolveCliBackendConfig(provider: string, cfg?: EasyConfig): ResolvedCliBackend | null {
   const normalized = normalizeBackendKey(provider);
   const configured = cfg?.agents?.defaults?.cliBackends ?? {};
   const override = pickBackendConfig(configured, normalized);

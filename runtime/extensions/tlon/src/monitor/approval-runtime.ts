@@ -145,9 +145,7 @@ export function createTlonApprovalRuntime(params: {
     const normalizedShip = normalizeShip(ship);
     try {
       const blocked = (await api.scry("/chat/blocked.json")) as string[] | undefined;
-      return (
-        Array.isArray(blocked) && blocked.some((item) => normalizeShip(item) === normalizedShip)
-      );
+      return Array.isArray(blocked) && blocked.some((item) => normalizeShip(item) === normalizedShip);
     } catch (err) {
       runtime.log?.(`[tlon] Failed to check blocked list: ${String(err)}`);
       return false;
@@ -231,9 +229,7 @@ export function createTlonApprovalRuntime(params: {
     setPendingApprovals([...approvals, approval]);
     await savePendingApprovals();
     await sendOwnerNotification(formatApprovalRequest(approval));
-    runtime.log?.(
-      `[tlon] Queued approval request: ${approval.id} (${approval.type} from ${approval.requestingShip})`,
-    );
+    runtime.log?.(`[tlon] Queued approval request: ${approval.id} (${approval.type} from ${approval.requestingShip})`);
   };
 
   const handleApprovalResponse = async (text: string): Promise<boolean> => {
@@ -244,9 +240,7 @@ export function createTlonApprovalRuntime(params: {
 
     const approval = findPendingApproval(getPendingApprovals(), parsed.id);
     if (!approval) {
-      await sendOwnerNotification(
-        `No pending approval found${parsed.id ? ` for ID: ${parsed.id}` : ""}`,
-      );
+      await sendOwnerNotification(`No pending approval found${parsed.id ? ` for ID: ${parsed.id}` : ""}`);
       return true;
     }
 
@@ -255,9 +249,7 @@ export function createTlonApprovalRuntime(params: {
         case "dm":
           await addToDmAllowlist(approval.requestingShip);
           if (approval.originalMessage) {
-            runtime.log?.(
-              `[tlon] Processing original message from ${approval.requestingShip} after approval`,
-            );
+            runtime.log?.(`[tlon] Processing original message from ${approval.requestingShip} after approval`);
             await processApprovedMessage(approval);
           }
           break;
@@ -289,14 +281,10 @@ export function createTlonApprovalRuntime(params: {
                   try {
                     const newCount = await refreshWatchedChannels();
                     if (newCount > 0) {
-                      runtime.log?.(
-                        `[tlon] Discovered ${newCount} new channel(s) after joining group`,
-                      );
+                      runtime.log?.(`[tlon] Discovered ${newCount} new channel(s) after joining group`);
                     }
                   } catch (err) {
-                    runtime.log?.(
-                      `[tlon] Channel discovery after group join failed: ${String(err)}`,
-                    );
+                    runtime.log?.(`[tlon] Channel discovery after group join failed: ${String(err)}`);
                   }
                 })();
               }, 2000);
@@ -335,9 +323,7 @@ export function createTlonApprovalRuntime(params: {
       }
       case "pending":
         await sendOwnerNotification(formatPendingList(getPendingApprovals()));
-        runtime.log?.(
-          `[tlon] Owner requested pending approvals list (${getPendingApprovals().length} pending)`,
-        );
+        runtime.log?.(`[tlon] Owner requested pending approvals list (${getPendingApprovals().length} pending)`);
         return true;
       case "unblock": {
         const shipToUnblock = command.ship;
@@ -346,9 +332,7 @@ export function createTlonApprovalRuntime(params: {
           return true;
         }
         const success = await unblockShip(shipToUnblock);
-        await sendOwnerNotification(
-          success ? `Unblocked ${shipToUnblock}.` : `Failed to unblock ${shipToUnblock}.`,
-        );
+        await sendOwnerNotification(success ? `Unblocked ${shipToUnblock}.` : `Failed to unblock ${shipToUnblock}.`);
         return true;
       }
     }

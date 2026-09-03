@@ -28,17 +28,12 @@ export type UsageSummaryLoader = typeof loadProviderUsageSummary;
  * Build the cooldown-facing projection for a usage-meter provider. `load` is
  * injected for tests; production uses the centrally orchestrated loader.
  */
-export function createUsageProvider(
-  usageId: UsageProviderId,
-  load: UsageSummaryLoader,
-): UsageProvider {
+export function createUsageProvider(usageId: UsageProviderId, load: UsageSummaryLoader): UsageProvider {
   return {
     async getUsageNow(now) {
       try {
         const summary = await load({ providers: [usageId], now });
-        return (
-          summary.providers.find((p) => resolveUsageProviderId(p.provider) === usageId) ?? null
-        );
+        return summary.providers.find((p) => resolveUsageProviderId(p.provider) === usageId) ?? null;
       } catch {
         // Fail-open: an unreadable meter must never cool a provider down.
         return null;
@@ -120,16 +115,11 @@ export function setAccountUsageProviderForTests(resolver: AccountUsageResolver |
  * returns a no-network signed-out snapshot -> evaluate finds no bounded window
  * and falls through to the generic burst path (fail-open: it never wrongly cools).
  */
-function accountUsageLoader(
-  usageId: UsageProviderId,
-  params: AccountUsageParams,
-): UsageSummaryLoader {
+function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams): UsageSummaryLoader {
   return async (opts) => {
     const cred = params.store.profiles[params.profileId];
     const accountId =
-      cred?.type === "oauth" && "accountId" in cred
-        ? (cred as { accountId?: string }).accountId
-        : undefined;
+      cred?.type === "oauth" && "accountId" in cred ? (cred as { accountId?: string }).accountId : undefined;
     let token = "";
     try {
       const resolved = await resolveApiKeyForProfile({

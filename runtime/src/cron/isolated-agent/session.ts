@@ -91,8 +91,6 @@ export function resolveCronSession(params: {
       deliveryContext: undefined,
     }),
   };
-  const sessionEntry = isNewSession
-    ? resetSessionConversationAccounting(resolvedEntry)
-    : resolvedEntry;
+  const sessionEntry = isNewSession ? resetSessionConversationAccounting(resolvedEntry) : resolvedEntry;
   return { storePath, sessionEntry, systemSent, isNewSession };
 }

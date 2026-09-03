@@ -3,11 +3,7 @@ import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-r
 import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles.js";
-import {
-  hasUsableCustomProviderApiKey,
-  resolveAwsSdkEnvVarName,
-  resolveEnvApiKey,
-} from "../../agents/model-auth.js";
+import { hasUsableCustomProviderApiKey, resolveAwsSdkEnvVarName, resolveEnvApiKey } from "../../agents/model-auth.js";
 import { shouldSuppressBuiltInModel } from "../../agents/model-suppression.js";
 import { discoverAuthStorage, discoverModels } from "../../agents/pi-model-discovery.js";
 import type { EasyConfig } from "../../config/config.js";
@@ -19,11 +15,7 @@ import {
 import type { ModelRow } from "./list.types.js";
 import { isLocalBaseUrl, modelKey } from "./shared.js";
 
-const hasAuthForProvider = (
-  provider: string,
-  cfg?: EasyConfig,
-  authStore?: AuthProfileStore,
-) => {
+const hasAuthForProvider = (provider: string, cfg?: EasyConfig, authStore?: AuthProfileStore) => {
   if (!cfg || !authStore) {
     return false;
   }
@@ -101,19 +93,13 @@ function loadAvailableModels(registry: ModelRegistry, cfg?: EasyConfig): Model<A
   }
 }
 
-export async function loadModelRegistry(
-  cfg: EasyConfig,
-  _opts?: { sourceConfig?: EasyConfig },
-) {
+export async function loadModelRegistry(cfg: EasyConfig, _opts?: { sourceConfig?: EasyConfig }) {
   const agentDir = resolveEasyCodingAgentDir();
   const authStorage = discoverAuthStorage(agentDir);
   const registry = await discoverModels(authStorage, agentDir);
   const models = registry
     .getAll()
-    .filter(
-      (model) =>
-        !shouldSuppressBuiltInModel({ provider: model.provider, id: model.id, config: cfg }),
-    );
+    .filter((model) => !shouldSuppressBuiltInModel({ provider: model.provider, id: model.id, config: cfg }));
   let availableKeys: Set<string> | undefined;
   let availabilityErrorMessage: string | undefined;
 
@@ -177,8 +163,7 @@ export function toModelRow(params: {
   const available =
     availableKeys !== undefined && !allowProviderAvailabilityFallback
       ? modelIsAvailable
-      : modelIsAvailable ||
-        (cfg && authStore ? hasAuthForProvider(model.provider, cfg, authStore) : false);
+      : modelIsAvailable || (cfg && authStore ? hasAuthForProvider(model.provider, cfg, authStore) : false);
   const aliasTags = aliases.length > 0 ? [`alias:${aliases.join(",")}`] : [];
   const mergedTags = new Set(tags);
   if (aliasTags.length > 0) {

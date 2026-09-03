@@ -27,9 +27,7 @@ export function setEmailRuntime(r: PluginRuntime): void {
 export function getEmailRuntime(): PluginRuntime {
   const r = holder().runtime;
   if (!r) {
-    throw new Error(
-      "email channel runtime not yet initialised — setEmailRuntime() was not called by the host",
-    );
+    throw new Error("email channel runtime not yet initialised — setEmailRuntime() was not called by the host");
   }
   return r;
 }

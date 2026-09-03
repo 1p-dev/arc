@@ -109,12 +109,7 @@ describe("voice-call tailscale helpers", () => {
       ["serve", "--bg", "--yes", "--set-path", "/voice", "http://127.0.0.1:8787/webhook"],
       expect.any(Object),
     );
-    expect(spawnMock).toHaveBeenNthCalledWith(
-      3,
-      "tailscale",
-      ["serve", "off", "/voice"],
-      expect.any(Object),
-    );
+    expect(spawnMock).toHaveBeenNthCalledWith(3, "tailscale", ["serve", "off", "/voice"], expect.any(Object));
   });
 
   it("returns null when setup cannot resolve dns or route activation fails", async () => {
@@ -179,11 +174,6 @@ describe("voice-call tailscale helpers", () => {
       ["funnel", "--bg", "--yes", "--set-path", "/voice", "http://127.0.0.1:8787/webhook"],
       expect.any(Object),
     );
-    expect(spawnMock).toHaveBeenNthCalledWith(
-      3,
-      "tailscale",
-      ["serve", "off", "/voice"],
-      expect.any(Object),
-    );
+    expect(spawnMock).toHaveBeenNthCalledWith(3, "tailscale", ["serve", "off", "/voice"], expect.any(Object));
   });
 });

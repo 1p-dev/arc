@@ -31,24 +31,14 @@ describe("stripQuotedText", () => {
   });
 
   it("cuts at '-----Original Message-----'", () => {
-    const body = [
-      "See below.",
-      "",
-      "-----Original Message-----",
-      "From: Alice",
-      "Subject: Invoice",
-    ].join("\n");
+    const body = ["See below.", "", "-----Original Message-----", "From: Alice", "Subject: Invoice"].join("\n");
     expect(stripQuotedText(body)).toBe("See below.");
   });
 
   it("cuts at a run of > prefixed lines", () => {
-    const body = [
-      "Short answer: yes.",
-      "",
-      "> Do you have time tomorrow?",
-      "> Could you confirm?",
-      "> Thanks.",
-    ].join("\n");
+    const body = ["Short answer: yes.", "", "> Do you have time tomorrow?", "> Could you confirm?", "> Thanks."].join(
+      "\n",
+    );
     expect(stripQuotedText(body)).toBe("Short answer: yes.");
   });
 

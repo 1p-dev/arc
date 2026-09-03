@@ -14,13 +14,9 @@ vi.mock("./external-cli-sync.js", () => ({
 }));
 
 const { reconcileAuthProfileStoreReferences } = await import("./integrity.js");
-const { deleteAuthProfile, deleteAuthProfilesForProvider, upsertAuthProfileAccount } =
-  await import("./profiles.js");
-const {
-  clearRuntimeAuthProfileStoreSnapshots,
-  ensureAuthProfileStore,
-  repairAuthProfileStoreReferences,
-} = await import("./store.js");
+const { deleteAuthProfile, deleteAuthProfilesForProvider, upsertAuthProfileAccount } = await import("./profiles.js");
+const { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore, repairAuthProfileStoreReferences } =
+  await import("./store.js");
 
 function readJson(authPath: string): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(authPath, "utf8")) as Record<string, unknown>;
@@ -242,14 +238,14 @@ describe("auth profile store reference integrity", () => {
       "utf8",
     );
 
-    await expect(
-      deleteAuthProfile({ profileId: "openai-codex:missing", agentDir }),
-    ).resolves.toEqual({ status: "not_found" });
+    await expect(deleteAuthProfile({ profileId: "openai-codex:missing", agentDir })).resolves.toEqual({
+      status: "not_found",
+    });
 
     fs.writeFileSync(authPath, "{ not valid json", "utf8");
-    await expect(
-      deleteAuthProfile({ profileId: "openai-codex:missing", agentDir }),
-    ).resolves.toEqual({ status: "store_unavailable" });
+    await expect(deleteAuthProfile({ profileId: "openai-codex:missing", agentDir })).resolves.toEqual({
+      status: "store_unavailable",
+    });
   });
 
   it("writes a removal tombstone only for a profile that was actually there", async () => {
@@ -275,18 +271,19 @@ describe("auth profile store reference integrity", () => {
     // A removal that finds nothing must leave nothing behind, so a reader can
     // treat a tombstone as proof the account was connected -- never as a
     // record of an add the store refused.
-    await expect(
-      deleteAuthProfile({ profileId: "anthropic:never-connected", agentDir }),
-    ).resolves.toEqual({ status: "not_found" });
-    await expect(
-      deleteAuthProfilesForProvider({ provider: "openai-codex", agentDir }),
-    ).resolves.toEqual({ status: "updated", removedProfiles: [] });
+    await expect(deleteAuthProfile({ profileId: "anthropic:never-connected", agentDir })).resolves.toEqual({
+      status: "not_found",
+    });
+    await expect(deleteAuthProfilesForProvider({ provider: "openai-codex", agentDir })).resolves.toEqual({
+      status: "updated",
+      removedProfiles: [],
+    });
     expect(readJson(authPath).externalCliRemoved).toBeUndefined();
 
     // Removing the live row does write one, carrying that account's identity.
-    await expect(
-      deleteAuthProfile({ profileId: "anthropic:live", agentDir }),
-    ).resolves.toMatchObject({ status: "deleted" });
+    await expect(deleteAuthProfile({ profileId: "anthropic:live", agentDir })).resolves.toMatchObject({
+      status: "deleted",
+    });
 
     const tombstones = readJson(authPath).externalCliRemoved as Record<
       string,
@@ -304,9 +301,9 @@ describe("auth profile store reference integrity", () => {
     fs.writeFileSync(authPath, "{ not valid json", "utf8");
     const before = fs.readFileSync(authPath, "utf8");
 
-    await expect(
-      deleteAuthProfilesForProvider({ provider: "openai-codex", agentDir }),
-    ).resolves.toEqual({ status: "store_unavailable" });
+    await expect(deleteAuthProfilesForProvider({ provider: "openai-codex", agentDir })).resolves.toEqual({
+      status: "store_unavailable",
+    });
     expect(fs.readFileSync(authPath, "utf8")).toBe(before);
   });
 

@@ -1,10 +1,6 @@
 import type { SessionOverrides } from "../../gateway/protocol/schema/agent.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import type {
-  InputSystemEntry,
-  SystemEntryType,
-  SystemSeverity,
-} from "../../sessions/system-entry.js";
+import type { InputSystemEntry, SystemEntryType, SystemSeverity } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 
@@ -133,12 +129,7 @@ export type SessionInputDeliveryStatusParams = {
   idempotencyKey: string;
 };
 
-export type SessionInputDeliveryState =
-  | "queued"
-  | "processing"
-  | "processed"
-  | "dropped"
-  | "missing";
+export type SessionInputDeliveryState = "queued" | "processing" | "processed" | "dropped" | "missing";
 
 export type SessionInputDeliveryStatusResult =
   | {
@@ -252,25 +243,18 @@ export type QueuedSessionInput = {
 };
 
 /** Stable internal agent-run identity, with a rolling-upgrade fallback for old rows. */
-export function resolveSessionInputRunDispatchId(
-  item: Pick<QueuedSessionInput, "idempotencyKey" | "payload">,
-): string {
+export function resolveSessionInputRunDispatchId(item: Pick<QueuedSessionInput, "idempotencyKey" | "payload">): string {
   return item.payload.runDispatchId?.trim() || item.idempotencyKey;
 }
 
-export function toInputSystemEntry(
-  input: SessionSystemInput,
-  idempotencyKey: string,
-): InputSystemEntry {
+export function toInputSystemEntry(input: SessionSystemInput, idempotencyKey: string): InputSystemEntry {
   return {
     type: input.type,
     text: input.text,
     idempotencyKey,
     ...(input.severity ? { severity: input.severity } : {}),
     ...(input.rollupKey ? { rollupKey: input.rollupKey } : {}),
-    ...(input.modelContextLimit !== undefined
-      ? { modelContextLimit: input.modelContextLimit }
-      : {}),
+    ...(input.modelContextLimit !== undefined ? { modelContextLimit: input.modelContextLimit } : {}),
     ...(input.data ? { data: input.data } : {}),
   };
 }

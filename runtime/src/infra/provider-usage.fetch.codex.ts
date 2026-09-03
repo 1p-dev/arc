@@ -154,9 +154,7 @@ export async function fetchCodexUsage(
   let plan = data.plan_type;
   if (data.credits?.balance !== undefined && data.credits.balance !== null) {
     const balance =
-      typeof data.credits.balance === "number"
-        ? data.credits.balance
-        : parseFloat(data.credits.balance) || 0;
+      typeof data.credits.balance === "number" ? data.credits.balance : parseFloat(data.credits.balance) || 0;
     plan = plan ? `${plan} ($${balance.toFixed(2)})` : `$${balance.toFixed(2)}`;
   }
 

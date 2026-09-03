@@ -19,9 +19,7 @@ describe("ensureSkillsWatcher", () => {
     mod.ensureSkillsWatcher({ workspaceDir: "/tmp/workspace" });
 
     expect(watchMock).toHaveBeenCalledTimes(1);
-    const firstCall = (
-      watchMock.mock.calls as unknown as Array<[string[], { ignored?: unknown }]>
-    )[0];
+    const firstCall = (watchMock.mock.calls as unknown as Array<[string[], { ignored?: unknown }]>)[0];
     const targets = firstCall?.[0] ?? [];
     const opts = firstCall?.[1] ?? {};
 
@@ -41,25 +39,15 @@ describe("ensureSkillsWatcher", () => {
     const ignored = mod.DEFAULT_SKILLS_WATCH_IGNORED;
 
     // Node/JS paths
-    expect(ignored.some((re) => re.test("/tmp/workspace/skills/node_modules/pkg/index.js"))).toBe(
-      true,
-    );
+    expect(ignored.some((re) => re.test("/tmp/workspace/skills/node_modules/pkg/index.js"))).toBe(true);
     expect(ignored.some((re) => re.test("/tmp/workspace/skills/dist/index.js"))).toBe(true);
     expect(ignored.some((re) => re.test("/tmp/workspace/skills/.git/config"))).toBe(true);
 
     // Python virtual environments and caches
-    expect(ignored.some((re) => re.test("/tmp/workspace/skills/scripts/.venv/bin/python"))).toBe(
-      true,
-    );
-    expect(ignored.some((re) => re.test("/tmp/workspace/skills/venv/lib/python3.10/site.py"))).toBe(
-      true,
-    );
-    expect(ignored.some((re) => re.test("/tmp/workspace/skills/__pycache__/module.pyc"))).toBe(
-      true,
-    );
-    expect(ignored.some((re) => re.test("/tmp/workspace/skills/.mypy_cache/3.10/foo.json"))).toBe(
-      true,
-    );
+    expect(ignored.some((re) => re.test("/tmp/workspace/skills/scripts/.venv/bin/python"))).toBe(true);
+    expect(ignored.some((re) => re.test("/tmp/workspace/skills/venv/lib/python3.10/site.py"))).toBe(true);
+    expect(ignored.some((re) => re.test("/tmp/workspace/skills/__pycache__/module.pyc"))).toBe(true);
+    expect(ignored.some((re) => re.test("/tmp/workspace/skills/.mypy_cache/3.10/foo.json"))).toBe(true);
     expect(ignored.some((re) => re.test("/tmp/workspace/skills/.pytest_cache/v/cache"))).toBe(true);
 
     // Build artifacts and caches
@@ -83,9 +71,7 @@ describe("isWorkspaceLocalSkillPath", () => {
   it("classifies shared and foreign paths as global", async () => {
     const mod = await import("./refresh.js");
     const ws = "/tmp/ws-a";
-    expect(mod.isWorkspaceLocalSkillPath(ws, path.join(os.homedir(), ".agents/skills/x/SKILL.md"))).toBe(
-      false,
-    );
+    expect(mod.isWorkspaceLocalSkillPath(ws, path.join(os.homedir(), ".agents/skills/x/SKILL.md"))).toBe(false);
     expect(mod.isWorkspaceLocalSkillPath(ws, "/tmp/ws-b/skills/foo/SKILL.md")).toBe(false);
     // Sibling dir whose name shares the prefix must not match.
     expect(mod.isWorkspaceLocalSkillPath(ws, "/tmp/ws-a/skills-archive/foo/SKILL.md")).toBe(false);

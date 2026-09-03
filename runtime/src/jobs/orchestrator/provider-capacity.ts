@@ -16,10 +16,7 @@
  */
 
 import { resolveRunModelChain } from "../../agents/agent-scope.js";
-import {
-  resolveChainCapacity,
-  resolveProviderCapacity,
-} from "../../agents/auth-profiles/availability.js";
+import { resolveChainCapacity, resolveProviderCapacity } from "../../agents/auth-profiles/availability.js";
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { loadConfig } from "../../config/io.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";

@@ -46,9 +46,7 @@ function validateBackendOptionKey(rawKey: unknown): string {
     maxLength: MAX_BACKEND_OPTION_KEY_LENGTH,
   });
   if (!SAFE_OPTION_KEY_RE.test(key)) {
-    failInvalidOption(
-      "ACP config key must use letters, numbers, dots, colons, underscores, or dashes.",
-    );
+    failInvalidOption("ACP config key must use letters, numbers, dots, colons, underscores, or dashes.");
   }
   return key;
 }
@@ -103,9 +101,7 @@ export function validateRuntimeTimeoutSecondsInput(rawTimeout: unknown): number 
   }
   const timeout = Math.round(rawTimeout);
   if (timeout < MIN_TIMEOUT_SECONDS || timeout > MAX_TIMEOUT_SECONDS) {
-    failInvalidOption(
-      `Timeout must be between ${MIN_TIMEOUT_SECONDS} and ${MAX_TIMEOUT_SECONDS} seconds.`,
-    );
+    failInvalidOption(`Timeout must be between ${MIN_TIMEOUT_SECONDS} and ${MAX_TIMEOUT_SECONDS} seconds.`);
   }
   return timeout;
 }
@@ -138,14 +134,7 @@ export function validateRuntimeOptionPatch(
     return {};
   }
   const rawPatch = patch as Record<string, unknown>;
-  const allowedKeys = new Set([
-    "runtimeMode",
-    "model",
-    "cwd",
-    "permissionProfile",
-    "timeoutSeconds",
-    "backendExtras",
-  ]);
+  const allowedKeys = new Set(["runtimeMode", "model", "cwd", "permissionProfile", "timeoutSeconds", "backendExtras"]);
   for (const key of Object.keys(rawPatch)) {
     if (!allowedKeys.has(key)) {
       failInvalidOption(`Unknown runtime option "${key}".`);
@@ -219,9 +208,7 @@ export function normalizeText(value: unknown): string | undefined {
   return trimmed || undefined;
 }
 
-export function normalizeRuntimeOptions(
-  options: AcpSessionRuntimeOptions | undefined,
-): AcpSessionRuntimeOptions {
+export function normalizeRuntimeOptions(options: AcpSessionRuntimeOptions | undefined): AcpSessionRuntimeOptions {
   const runtimeMode = normalizeText(options?.runtimeMode);
   const model = normalizeText(options?.model);
   const cwd = normalizeText(options?.cwd);
@@ -236,8 +223,7 @@ export function normalizeRuntimeOptions(
   const backendExtrasEntries = Object.entries(options?.backendExtras ?? {})
     .map(([key, value]) => [normalizeText(key), normalizeText(value)] as const)
     .filter(([key, value]) => Boolean(key && value)) as Array<[string, string]>;
-  const backendExtras =
-    backendExtrasEntries.length > 0 ? Object.fromEntries(backendExtrasEntries) : undefined;
+  const backendExtras = backendExtrasEntries.length > 0 ? Object.fromEntries(backendExtrasEntries) : undefined;
   return {
     ...(runtimeMode ? { runtimeMode } : {}),
     ...(model ? { model } : {}),
@@ -285,9 +271,7 @@ export function runtimeOptionsEqual(
 
 export function buildRuntimeControlSignature(options: AcpSessionRuntimeOptions): string {
   const normalized = normalizeRuntimeOptions(options);
-  const extras = Object.entries(normalized.backendExtras ?? {}).toSorted(([a], [b]) =>
-    a.localeCompare(b),
-  );
+  const extras = Object.entries(normalized.backendExtras ?? {}).toSorted(([a], [b]) => a.localeCompare(b));
   return JSON.stringify({
     runtimeMode: normalized.runtimeMode ?? null,
     model: normalized.model ?? null,
@@ -297,9 +281,7 @@ export function buildRuntimeControlSignature(options: AcpSessionRuntimeOptions):
   });
 }
 
-export function buildRuntimeConfigOptionPairs(
-  options: AcpSessionRuntimeOptions,
-): Array<[string, string]> {
+export function buildRuntimeConfigOptionPairs(options: AcpSessionRuntimeOptions): Array<[string, string]> {
   const normalized = normalizeRuntimeOptions(options);
   const pairs = new Map<string, string>();
   if (normalized.model) {
@@ -319,10 +301,7 @@ export function buildRuntimeConfigOptionPairs(
   return [...pairs.entries()];
 }
 
-export function inferRuntimeOptionPatchFromConfigOption(
-  key: string,
-  value: string,
-): Partial<AcpSessionRuntimeOptions> {
+export function inferRuntimeOptionPatchFromConfigOption(key: string, value: string): Partial<AcpSessionRuntimeOptions> {
   const validated = validateRuntimeConfigOptionInput(key, value);
   const normalizedKey = validated.key.toLowerCase();
   if (normalizedKey === "model") {

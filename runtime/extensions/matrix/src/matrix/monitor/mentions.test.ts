@@ -5,8 +5,7 @@ vi.mock("../../runtime.js", () => ({
   getMatrixRuntime: () => ({
     channel: {
       mentions: {
-        matchesMentionPatterns: (text: string, patterns: RegExp[]) =>
-          patterns.some((p) => p.test(text)),
+        matchesMentionPatterns: (text: string, patterns: RegExp[]) => patterns.some((p) => p.test(text)),
       },
     },
   }),
@@ -169,8 +168,7 @@ describe("resolveMentions", () => {
         content: {
           msgtype: "m.text",
           body: "@bot: hello",
-          formatted_body:
-            '<a href="https://matrix.to/#/@bot:matrix.org"><span>@bot</span></a>: hello',
+          formatted_body: '<a href="https://matrix.to/#/@bot:matrix.org"><span>@bot</span></a>: hello',
         },
         userId,
         text: "@bot: hello",

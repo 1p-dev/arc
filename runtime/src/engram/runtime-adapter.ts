@@ -24,10 +24,7 @@ import {
   type EngramOwnerRole,
   type EngramOwnerRoleLoader,
 } from "./run-context.js";
-import {
-  assertEngramTargetBinding,
-  targetBindingFromMemorySpaceSnapshot,
-} from "./target-binding.js";
+import { assertEngramTargetBinding, targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 import {
   ENGRAM_DEFAULT_THRESHOLD_FILES,
   ENGRAM_DEFAULT_THRESHOLD_MINUTES,
@@ -71,9 +68,7 @@ function assertMemorySpaceSnapshotContract(snapshot: MemorySpaceSnapshot): void 
     !!contracts &&
     typeof contracts.readme === "string" &&
     (contracts.summary === null || typeof contracts.summary === "string") &&
-    (contracts.recall === undefined ||
-      contracts.recall === null ||
-      typeof contracts.recall === "string") &&
+    (contracts.recall === undefined || contracts.recall === null || typeof contracts.recall === "string") &&
     typeof contracts.read === "string" &&
     typeof contracts.write === "string" &&
     (contracts.notes === null || typeof contracts.notes === "string");
@@ -109,10 +104,7 @@ function toPendingWork(pending: MemorySpacePendingInputs): EngramPendingWork {
   };
 }
 
-async function requireSnapshot(
-  provider: MemorySpaceProvider,
-  slug: string,
-): Promise<MemorySpaceSnapshot> {
+async function requireSnapshot(provider: MemorySpaceProvider, slug: string): Promise<MemorySpaceSnapshot> {
   const snapshot = await provider.getSnapshot({ slug });
   if (!snapshot) throw new Error(`memory_space_not_found:${slug}`);
   assertMemorySpaceSnapshotContract(snapshot);
@@ -137,10 +129,7 @@ function buildHealthCheckMessage(message: string): string {
   ].join("\n");
 }
 
-function admittedSnapshot(
-  snapshot: MemorySpaceSnapshot,
-  admittedKeys: readonly string[],
-): MemorySpaceSnapshot {
+function admittedSnapshot(snapshot: MemorySpaceSnapshot, admittedKeys: readonly string[]): MemorySpaceSnapshot {
   const admitted = new Set(admittedKeys);
   const providerPending = new Set(snapshot.pending.pendingKeys);
   const inboxEntries = snapshot.pending.inboxEntries
@@ -169,10 +158,7 @@ function admittedSnapshot(
   };
 }
 
-function assertAllAdmittedPendingStillExist(
-  snapshot: MemorySpaceSnapshot,
-  admittedKeys: readonly string[],
-): void {
+function assertAllAdmittedPendingStillExist(snapshot: MemorySpaceSnapshot, admittedKeys: readonly string[]): void {
   const current = new Set(snapshot.pending.pendingKeys);
   const missing = admittedKeys.filter(
     (key) =>
@@ -181,9 +167,7 @@ function assertAllAdmittedPendingStillExist(
       !current.has(key),
   );
   if (missing.length > 0) {
-    throw new Error(
-      `memory_space_pending_changed_before_launch:${snapshot.slug}:${missing.join(",")}`,
-    );
+    throw new Error(`memory_space_pending_changed_before_launch:${snapshot.slug}:${missing.join(",")}`);
   }
 }
 
@@ -246,9 +230,7 @@ export function readSessionActivityFromStore(
   }
   return latestSessionActivityAt({
     transcriptMtimeMs,
-    updatedAt: loaded.storePath
-      ? (deps.dbReadUpdatedAt(loaded.storePath, loaded.canonicalKey) ?? null)
-      : null,
+    updatedAt: loaded.storePath ? (deps.dbReadUpdatedAt(loaded.storePath, loaded.canonicalKey) ?? null) : null,
   });
 }
 
@@ -298,9 +280,7 @@ export function createGatewayEngramRuntimeAdapter(params: {
       const memorySpaces = provider();
       const snapshot = await requireSnapshot(memorySpaces, request.slug);
       assertEngramTargetBinding(snapshot, request.targetBinding);
-      const initialCleanupAdmitted = request.pending.pendingKeys.includes(
-        MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
-      );
+      const initialCleanupAdmitted = request.pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
       if (!snapshot.pending.hasWork && !initialCleanupAdmitted) {
         throw new Error(`memory_space_has_no_pending_work:${request.slug}`);
       }
@@ -321,9 +301,7 @@ export function createGatewayEngramRuntimeAdapter(params: {
         role = await ownerRole(ownerAgentId);
       }
       const cleanupDue = admittedLaunchSnapshot.pending.pendingKeys.some(
-        (key) =>
-          key === MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY ||
-          key === ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+        (key) => key === MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY || key === ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
       );
       // A cleanup-admitted run must never clear ordinary pending work without
       // the immutable maintenance instructions that justify the admission.

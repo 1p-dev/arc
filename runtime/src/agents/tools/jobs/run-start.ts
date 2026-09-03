@@ -1,12 +1,12 @@
 import { randomUUID } from "crypto";
-import { RunStartInput, COORDINATOR_AGENT_ID } from "../registry/tool-schemas.js";
+import { makeCoordinationSessionKey } from "../../../jobs/model/coordination-context.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listRuns, updateRun, appendJobRunId } from "../../../jobs/store/runs.js";
 import { saveTasks, listTasks } from "../../../jobs/store/tasks.js";
-import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
-import { makeCoordinationSessionKey } from "../../../jobs/model/coordination-context.js";
 import type { Run, Task } from "../../../orchestration/types.js";
+import { RunStartInput, COORDINATOR_AGENT_ID } from "../registry/tool-schemas.js";
 
 const MIN_SPAWN_DEPTH = 2;
 
@@ -14,11 +14,14 @@ export function createRunStartTool(maxSpawnDepth?: number) {
   return {
     name: "run_start",
     label: "Start Run",
-    description:
-      "Start a planned or pending run. Returns the coordinator prompt for teammate(action=start).",
+    description: "Start a planned or pending run. Returns the coordinator prompt for teammate(action=start).",
     parameters: RunStartInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, runId, strategy: rawStrategy } = params as {
+      const {
+        jobId,
+        runId,
+        strategy: rawStrategy,
+      } = params as {
         jobId: string;
         runId: string;
         strategy?: string;
@@ -34,13 +37,15 @@ export function createRunStartTool(maxSpawnDepth?: number) {
 
       if (maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "config_required",
-              message: `Run delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}).`,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "config_required",
+                message: `Run delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}).`,
+              }),
+            },
+          ],
         };
       }
 
@@ -54,7 +59,7 @@ export function createRunStartTool(maxSpawnDepth?: number) {
           } as const;
         }
 
-      if (run.status === "done" || run.status === "failed" || run.status === "cancelled") {
+        if (run.status === "done" || run.status === "failed" || run.status === "cancelled") {
           return {
             error: {
               error: "invalid_status",
@@ -147,7 +152,19 @@ export function createRunStartTool(maxSpawnDepth?: number) {
       return {
         content: [
           { type: "text", text: summary },
-          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, suggestedTask, suggestedThinking, sessionKey, nextTool: "teammate", nextAction: "start" }) },
+          {
+            type: "text",
+            text: JSON.stringify({
+              coordinatorAgentId: job.team.coordinator.agentId,
+              runId: run.id,
+              coordinationSessionKey: sessionKey,
+              suggestedTask,
+              suggestedThinking,
+              sessionKey,
+              nextTool: "teammate",
+              nextAction: "start",
+            }),
+          },
         ],
       };
     },

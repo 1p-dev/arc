@@ -27,10 +27,7 @@ async function withAudioFixture(params: {
   const originalPath = process.env.PATH;
   process.env.PATH = "/usr/bin:/bin";
 
-  const tmpPath = path.join(
-    os.tmpdir(),
-    `${params.filePrefix}-${Date.now().toString()}.${params.extension}`,
-  );
+  const tmpPath = path.join(os.tmpdir(), `${params.filePrefix}-${Date.now().toString()}.${params.extension}`);
   await fs.writeFile(tmpPath, params.fileContents);
 
   const ctx: MsgContext = { MediaPath: tmpPath, MediaType: params.mediaType };

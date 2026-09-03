@@ -153,8 +153,7 @@ export interface ImapClient {
 
 export type ImapClientFactory = (opts: ImapFlowOptions) => ImapClient;
 
-export const defaultImapClientFactory: ImapClientFactory = (opts) =>
-  new ImapFlow(opts) as unknown as ImapClient;
+export const defaultImapClientFactory: ImapClientFactory = (opts) => new ImapFlow(opts) as unknown as ImapClient;
 
 /**
  * Caller-supplied UID cursor hooks. The IMAP monitor only handles the
@@ -231,26 +230,26 @@ export class ImapMonitor {
     this.abort = new AbortController();
     // Keep the task owned. waitForCompletion() exposes the same settled
     // promise to the gateway lifecycle; no background rejection can escape.
-    this.runPromise = this.runLoop().catch((err) => {
-      const error = toError(err);
-      console.error(
-        `[imap-monitor] run loop crashed account=${logToken(this.account.accountId)}; circuit opened`,
-      );
-      this.hooks.onError?.(error, this.account);
-      this.hooks.onState?.(
-        {
-          phase: "failed",
-          failureKind: "unknown",
-          failureCount: Math.max(1, this.failureCount),
-          maxFailures: Math.max(1, this.failureCount),
-          nextRetryAt: null,
-          lastError: "IMAP monitor failed; automatic retries stopped. Save or reconnect the account after fixing it.",
-        },
-        this.account,
-      );
-    }).finally(() => {
-      this.running = false;
-    });
+    this.runPromise = this.runLoop()
+      .catch((err) => {
+        const error = toError(err);
+        console.error(`[imap-monitor] run loop crashed account=${logToken(this.account.accountId)}; circuit opened`);
+        this.hooks.onError?.(error, this.account);
+        this.hooks.onState?.(
+          {
+            phase: "failed",
+            failureKind: "unknown",
+            failureCount: Math.max(1, this.failureCount),
+            maxFailures: Math.max(1, this.failureCount),
+            nextRetryAt: null,
+            lastError: "IMAP monitor failed; automatic retries stopped. Save or reconnect the account after fixing it.",
+          },
+          this.account,
+        );
+      })
+      .finally(() => {
+        this.running = false;
+      });
   }
 
   async stop(): Promise<void> {
@@ -368,10 +367,7 @@ export class ImapMonitor {
           break;
         }
 
-        const phase =
-          decision.delayMs >= this.retryPolicy.cooldownThresholdMs
-            ? "cooldown"
-            : "reconnecting";
+        const phase = decision.delayMs >= this.retryPolicy.cooldownThresholdMs ? "cooldown" : "reconnecting";
         console.warn(formatDiagnosticLog(this.account.accountId, diagnostic, phase));
         try {
           await this.persistFailureState({
@@ -486,8 +482,7 @@ export class ImapMonitor {
       state = await hooks.getFailureState(this.account.accountId);
     } catch (err) {
       const error = toError(err);
-      const message =
-        "IMAP retry state could not be read; automatic connections stopped to protect the provider.";
+      const message = "IMAP retry state could not be read; automatic connections stopped to protect the provider.";
       console.warn(
         `[imap-monitor] retry state read failed account=${logToken(this.account.accountId)}; circuit opened`,
       );
@@ -613,9 +608,7 @@ export class ImapMonitor {
     try {
       await this.clearFailureState();
     } catch (err) {
-      console.warn(
-        `[imap-monitor] retry state clear failed account=${logToken(this.account.accountId)}`,
-      );
+      console.warn(`[imap-monitor] retry state clear failed account=${logToken(this.account.accountId)}`);
       this.hooks.onError?.(toError(err), this.account);
     }
     this.failureCount = 0;
@@ -659,18 +652,14 @@ export class ImapMonitor {
           );
         } catch (err) {
           const error = toError(err);
-          console.warn(
-            `[imap-monitor] retry state clear failed account=${logToken(this.account.accountId)}`,
-          );
+          console.warn(`[imap-monitor] retry state clear failed account=${logToken(this.account.accountId)}`);
           this.hooks.onError?.(error, this.account);
         }
       })
       .catch((err) => {
         if (abort.signal.aborted) return;
         const error = toError(err);
-        console.warn(
-          `[imap-monitor] stable timer failed account=${logToken(this.account.accountId)}`,
-        );
+        console.warn(`[imap-monitor] stable timer failed account=${logToken(this.account.accountId)}`);
         this.hooks.onError?.(error, this.account);
       })
       .finally(() => {
@@ -746,10 +735,7 @@ export class ImapMonitor {
         // Caller's read failed — fall back to fresh init. Surface so the
         // operator can fix it; the monitor will run at-most-once-from-tail
         // until the read works again.
-        this.hooks.onError?.(
-          new Error(`cursor read failed: ${(err as Error).message}`),
-          this.account,
-        );
+        this.hooks.onError?.(new Error(`cursor read failed: ${(err as Error).message}`), this.account);
       }
     }
     if (!stored) {
@@ -861,7 +847,9 @@ export class ImapMonitor {
       }
     };
 
-    const onExists = () => { void triggerDrain(); };
+    const onExists = () => {
+      void triggerDrain();
+    };
     client.on("exists", onExists);
 
     // Always drain on connect — the cursor (not processExisting) decides
@@ -892,10 +880,7 @@ export class ImapMonitor {
           // takes the earlier array entry, and a lost connection is the
           // truthful outcome to report rather than whatever IDLE returned on
           // the way down.
-          await Promise.race([
-            this.connectionLost ?? new Promise<never>(() => {}),
-            idleDone,
-          ]);
+          await Promise.race([this.connectionLost ?? new Promise<never>(() => {}), idleDone]);
           if (!this.running) break;
           const elapsedMs = this.now() - startedAt;
           if (elapsedMs < IDLE_MIN_CYCLE_MS) {
@@ -963,10 +948,7 @@ export class ImapMonitor {
     for (const item of buffered) {
       if (!this.running) return;
       try {
-        await this.handler(
-          { uid: item.uid, raw: item.raw, receivedAt: item.receivedAt, seq: item.seq },
-          this.account,
-        );
+        await this.handler({ uid: item.uid, raw: item.raw, receivedAt: item.receivedAt, seq: item.seq }, this.account);
       } catch (err) {
         // Surface the error and STOP advancing the cursor — leaving this UID
         // unprocessed means the next drain retries it. Continuing past a
@@ -985,7 +967,6 @@ export class ImapMonitor {
       await this.persistCursor();
     }
   }
-
 }
 
 function readUidValidity(mailbox: unknown): number | null {
@@ -1003,9 +984,7 @@ function readUidNext(mailbox: unknown): number {
 }
 
 function toError(value: unknown): Error {
-  return value instanceof Error
-    ? value
-    : new Error(typeof value === "string" ? value : "unknown IMAP error");
+  return value instanceof Error ? value : new Error(typeof value === "string" ? value : "unknown IMAP error");
 }
 
 function operatorErrorMessage(kind: ImapFailureKind, action: "retry" | "fail"): string {

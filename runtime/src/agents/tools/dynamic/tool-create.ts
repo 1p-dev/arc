@@ -22,12 +22,7 @@ import { registerOne, snapshotCatalogue, unregisterOne } from "./registrar.js";
 import { reprovisionSandboxTargets } from "./reprovision.js";
 import type { DynamicToolDefinition } from "./schema.js";
 import { referencedSecretNames, validateDefinition } from "./schema.js";
-import {
-  deleteSecret,
-  hasSecret,
-  listSecretNames,
-  setSecretFromVaultRef,
-} from "./secret-store.js";
+import { deleteSecret, hasSecret, listSecretNames, setSecretFromVaultRef } from "./secret-store.js";
 import { readDefinition, retireDefinition, writeDefinition } from "./storage.js";
 
 const OWNER_AGENT = "main";
@@ -107,9 +102,7 @@ function aliasTargetCheck(def: DynamicToolDefinition) {
  */
 function loadComposedConfig(): EasyConfig | undefined {
   try {
-    return composeAgentsIntoConfig(
-      JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as EasyConfig,
-    );
+    return composeAgentsIntoConfig(JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as EasyConfig);
   } catch {
     return undefined;
   }
@@ -117,7 +110,10 @@ function loadComposedConfig(): EasyConfig | undefined {
 
 // ── tool_create ──────────────────────────────────────────────────────
 
-type ApiHandle = { registerTool: (factory: (ctx: unknown) => unknown) => void; logger: { info: (m: string) => void; warn: (m: string) => void } };
+type ApiHandle = {
+  registerTool: (factory: (ctx: unknown) => unknown) => void;
+  logger: { info: (m: string) => void; warn: (m: string) => void };
+};
 
 export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
   return {
@@ -149,7 +145,8 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
         createdBy: candidate.createdBy ?? callerAgentId,
         version: candidate.version ?? 1,
       });
-      if (!validation.valid) return err("invalid_definition", "definition failed validation", { issues: validation.issues });
+      if (!validation.valid)
+        return err("invalid_definition", "definition failed validation", { issues: validation.issues });
 
       const def: DynamicToolDefinition = {
         name: candidate.name as string,
@@ -179,8 +176,14 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
       const existing = await readDefinition(def.name);
       if (existing) {
         return existing.retiredAt
-          ? err("name_reserved", `tool '${def.name}' is retired; its name stays reserved so audit history resolves -- create it under a new name`)
-          : err("already_exists", `tool '${def.name}' already exists; use tool_update, or retire it and create under a new name`);
+          ? err(
+              "name_reserved",
+              `tool '${def.name}' is retired; its name stays reserved so audit history resolves -- create it under a new name`,
+            )
+          : err(
+              "already_exists",
+              `tool '${def.name}' already exists; use tool_update, or retire it and create under a new name`,
+            );
       }
 
       // Surface secret-registration warnings up front so main knows what still needs to be registered.
@@ -256,7 +259,8 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
         verification: { status: "pending" },
       };
       const validation = validateDefinition(merged);
-      if (!validation.valid) return err("invalid_definition", "definition failed validation", { issues: validation.issues });
+      if (!validation.valid)
+        return err("invalid_definition", "definition failed validation", { issues: validation.issues });
 
       const badPrefix = sandboxPrefixCheck(merged);
       if (badPrefix) return badPrefix;
@@ -383,7 +387,12 @@ export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
       const notOwner = ownerCheck(callerAgentId);
       if (notOwner) return notOwner;
 
-      const { name, input = {}, live = false, accept_dry_run = false } = params as {
+      const {
+        name,
+        input = {},
+        live = false,
+        accept_dry_run = false,
+      } = params as {
         name: string;
         input?: Record<string, unknown>;
         live?: boolean;
@@ -425,9 +434,10 @@ export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
           mode: "dry_run",
           preview,
           verified: def.verification?.status !== "pending",
-          message: def.impl.kind === "alias"
-            ? "Dry-run only -- check resolved_args is exactly the target call you meant (pinned wins, unmapped input is dropped) and target_allowlisted is true, then run live=true to verify end-to-end (jailed agents refuse unverified tools)."
-            : "Dry-run only -- inspect the resolved URL/headers/body, then run live=true to verify the tool end-to-end (jailed agents refuse unverified tools).",
+          message:
+            def.impl.kind === "alias"
+              ? "Dry-run only -- check resolved_args is exactly the target call you meant (pinned wins, unmapped input is dropped) and target_allowlisted is true, then run live=true to verify end-to-end (jailed agents refuse unverified tools)."
+              : "Dry-run only -- inspect the resolved URL/headers/body, then run live=true to verify the tool end-to-end (jailed agents refuse unverified tools).",
         });
       }
 
@@ -550,7 +560,12 @@ export function createToolSecretDeleteTool(callerAgentId: string) {
       const { name } = params as { name: string };
       if (!name) return err("missing_name", "name required");
       const removed = await deleteSecret(name);
-      return ok({ ok: true, name, removed, message: removed ? `Secret '${name}' deleted.` : `Secret '${name}' was not registered.` });
+      return ok({
+        ok: true,
+        name,
+        removed,
+        message: removed ? `Secret '${name}' deleted.` : `Secret '${name}' was not registered.`,
+      });
     },
   };
 }
@@ -586,11 +601,20 @@ export function createToolReachableTool(callerAgentId: string) {
       const hints: string[] = [];
       if (sandboxed && !reachable) {
         if (!name.startsWith("sandbox_")) hints.push("name is not sandbox_-prefixed");
-        if (def && !(def.availableToAgents ?? []).includes(targetAgentId) && (def.availableToGroups ?? []).length === 0) {
+        if (
+          def &&
+          !(def.availableToAgents ?? []).includes(targetAgentId) &&
+          (def.availableToGroups ?? []).length === 0
+        ) {
           hints.push("tool does not target this agent (availableToAgents / availableToGroups)");
         }
-        if (!def) hints.push("no dynamic-tool definition by this name -- a built-in must be in the agent's persisted sandbox allowlist");
-        hints.push("if just created: hotRegistered lands the schema, but the tool only enters the persisted allowlist when provisioning re-runs");
+        if (!def)
+          hints.push(
+            "no dynamic-tool definition by this name -- a built-in must be in the agent's persisted sandbox allowlist",
+          );
+        hints.push(
+          "if just created: hotRegistered lands the schema, but the tool only enters the persisted allowlist when provisioning re-runs",
+        );
       }
 
       return ok({
@@ -640,8 +664,7 @@ export function createToolSandboxMigrateTool(callerAgentId: string, api: ApiHand
         (d) =>
           !d.retiredAt &&
           !d.name.startsWith("sandbox_") &&
-          ((d.availableToAgents ?? []).includes(targetAgentId) ||
-            (d.availableToGroups ?? []).includes("support")),
+          ((d.availableToAgents ?? []).includes(targetAgentId) || (d.availableToGroups ?? []).includes("support")),
       );
 
       if (dryRun) {

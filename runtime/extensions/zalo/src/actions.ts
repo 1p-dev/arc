@@ -1,23 +1,14 @@
 import { createLazyRuntimeNamedExport } from "easy/plugin-sdk/lazy-runtime";
 import { listEnabledZaloAccounts } from "./accounts.js";
-import type {
-  ChannelMessageActionAdapter,
-  ChannelMessageActionName,
-  EasyConfig,
-} from "./runtime-api.js";
+import type { ChannelMessageActionAdapter, ChannelMessageActionName, EasyConfig } from "./runtime-api.js";
 import { extractToolSend, jsonResult, readStringParam } from "./runtime-api.js";
 
-const loadZaloActionsRuntime = createLazyRuntimeNamedExport(
-  () => import("./actions.runtime.js"),
-  "zaloActionsRuntime",
-);
+const loadZaloActionsRuntime = createLazyRuntimeNamedExport(() => import("./actions.runtime.js"), "zaloActionsRuntime");
 
 const providerId = "zalo";
 
 function listEnabledAccounts(cfg: EasyConfig) {
-  return listEnabledZaloAccounts(cfg).filter(
-    (account) => account.enabled && account.tokenSource !== "none",
-  );
+  return listEnabledZaloAccounts(cfg).filter((account) => account.enabled && account.tokenSource !== "none");
 }
 
 export const zaloMessageActions: ChannelMessageActionAdapter = {

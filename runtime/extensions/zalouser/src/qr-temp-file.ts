@@ -2,10 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { resolveManagedEasyTmpDir } from "../runtime-api.js";
 
-export async function writeQrDataUrlToTempFile(
-  qrDataUrl: string,
-  profile: string,
-): Promise<string | null> {
+export async function writeQrDataUrlToTempFile(qrDataUrl: string, profile: string): Promise<string | null> {
   const trimmed = qrDataUrl.trim();
   const match = trimmed.match(/^data:image\/png;base64,(.+)$/i);
   const base64 = (match?.[1] ?? "").trim();

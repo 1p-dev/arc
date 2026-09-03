@@ -11,11 +11,7 @@
 
 import crypto from "node:crypto";
 import { loadConfig } from "../config/config.js";
-import {
-  resolveAgentIdFromSessionKey,
-  resolveStorePath,
-  SessionStore,
-} from "../config/sessions.js";
+import { resolveAgentIdFromSessionKey, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import { isSafeModeActive } from "../infra/resource-safe-mode.js";
@@ -217,16 +213,12 @@ export async function recoverOrphanedSubagentSessions(params: {
               return current;
             });
           } catch (err) {
-            log.warn(
-              `resume succeeded but failed to update session store for ${childSessionKey}: ${String(err)}`,
-            );
+            log.warn(`resume succeeded but failed to update session store for ${childSessionKey}: ${String(err)}`);
           }
           result.recovered++;
         } else {
           // Flag stays as abortedLastRun=true so next restart can retry
-          log.warn(
-            `resume failed for ${childSessionKey}; abortedLastRun flag preserved for retry on next restart`,
-          );
+          log.warn(`resume failed for ${childSessionKey}; abortedLastRun flag preserved for retry on next restart`);
           result.failed++;
         }
       } catch (err) {
@@ -303,9 +295,7 @@ export function scheduleOrphanRecovery(params: {
             );
             attemptRecovery(attempt + 1, nextDelay);
           } else {
-            log.warn(
-              `scheduled orphan recovery failed after ${maxRetries} retries: ${String(err)}`,
-            );
+            log.warn(`scheduled orphan recovery failed after ${maxRetries} retries: ${String(err)}`);
           }
         });
     }, delay).unref?.();

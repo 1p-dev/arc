@@ -64,9 +64,7 @@ async function runLobsterSubprocessOnce(params: {
     delete env.NODE_OPTIONS;
   }
   const spawnTarget =
-    process.platform === "win32"
-      ? resolveWindowsLobsterSpawn(execPath, argv, env)
-      : { command: execPath, argv };
+    process.platform === "win32" ? resolveWindowsLobsterSpawn(execPath, argv, env) : { command: execPath, argv };
 
   return await new Promise<{ stdout: string }>((resolve, reject) => {
     const child = spawn(spawnTarget.command, spawnTarget.argv, {
@@ -81,9 +79,7 @@ async function runLobsterSubprocessOnce(params: {
     let stderr = "";
     let settled = false;
 
-    const settle = (
-      result: { ok: true; value: { stdout: string } } | { ok: false; error: Error },
-    ) => {
+    const settle = (result: { ok: true; value: { stdout: string } } | { ok: false; error: Error }) => {
       if (settled) {
         return;
       }
@@ -211,8 +207,7 @@ export function createLobsterTool(api: EasyPluginApi) {
   return {
     name: "lobster",
     label: "Lobster Workflow",
-    description:
-      "Run Lobster pipelines as a local-first workflow runtime (typed JSON envelope + resumable approvals).",
+    description: "Run Lobster pipelines as a local-first workflow runtime (typed JSON envelope + resumable approvals).",
     parameters: Type.Object({
       // NOTE: Prefer string enums in tool schemas; some providers reject unions/anyOf.
       action: Type.Unsafe<"run" | "resume">({ type: "string", enum: ["run", "resume"] }),
@@ -222,8 +217,7 @@ export function createLobsterTool(api: EasyPluginApi) {
       approve: Type.Optional(Type.Boolean()),
       cwd: Type.Optional(
         Type.String({
-          description:
-            "Relative working directory (optional). Must stay within the gateway working directory.",
+          description: "Relative working directory (optional). Must stay within the gateway working directory.",
         }),
       ),
       timeoutMs: Type.Optional(Type.Number()),
@@ -238,8 +232,7 @@ export function createLobsterTool(api: EasyPluginApi) {
       const execPath = "lobster";
       const cwd = resolveCwd(params.cwd);
       const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 20_000;
-      const maxStdoutBytes =
-        typeof params.maxStdoutBytes === "number" ? params.maxStdoutBytes : 512_000;
+      const maxStdoutBytes = typeof params.maxStdoutBytes === "number" ? params.maxStdoutBytes : 512_000;
 
       const argv = buildLobsterArgv(action, params);
 

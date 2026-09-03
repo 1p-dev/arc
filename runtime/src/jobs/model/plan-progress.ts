@@ -60,9 +60,7 @@ export function resolveJobPlanLocation(job: Job): JobPlanLocation | null {
   }
   const basePath = ws.path ?? "";
   return {
-    absPath: basePath
-      ? nodePath.join(ws.uri, basePath, "plan.md")
-      : nodePath.join(ws.uri, "plan.md"),
+    absPath: basePath ? nodePath.join(ws.uri, basePath, "plan.md") : nodePath.join(ws.uri, "plan.md"),
     relPath: basePath ? `${basePath}/plan.md` : "plan.md",
     basePath,
     workspaceId: ws.workspaceId,

@@ -6,11 +6,7 @@ import { optionalStringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
-import {
-  resolveInternalSessionKey,
-  resolveMainAliasTargetKey,
-  resolveMainSessionAlias,
-} from "./sessions-helpers.js";
+import { resolveInternalSessionKey, resolveMainAliasTargetKey, resolveMainSessionAlias } from "./sessions-helpers.js";
 
 const MIN_DELAY_SECONDS = 2;
 const MAX_REPEAT_COUNT = 10;
@@ -42,15 +38,13 @@ const TimerToolSchema = Type.Object(
       Type.String({
         minLength: 1,
         maxLength: MAX_UI_MESSAGE_CHARS,
-        description:
-          'Message shown to the user in this chat when the timer fires. Required for action:"set".',
+        description: 'Message shown to the user in this chat when the timer fires. Required for action:"set".',
       }),
     ),
     delay_seconds: Type.Optional(
       Type.Number({
         minimum: MIN_DELAY_SECONDS,
-        description:
-          'Seconds until the first callback and between any repeated callbacks. Required for action:"set".',
+        description: 'Seconds until the first callback and between any repeated callbacks. Required for action:"set".',
       }),
     ),
     repeat_count: Type.Optional(
@@ -63,8 +57,7 @@ const TimerToolSchema = Type.Object(
     ),
     timer_id: Type.Optional(
       Type.String({
-        description:
-          'Timer id, as returned by action:"set" (timerId) or action:"list". Required for action:"cancel".',
+        description: 'Timer id, as returned by action:"set" (timerId) or action:"list". Required for action:"cancel".',
       }),
     ),
   },
@@ -114,11 +107,7 @@ async function listChatTimers(params: {
     const res = await params.callGateway<{
       jobs?: TimerCronJob[];
       nextOffset?: number | null;
-    }>(
-      "cron.list",
-      { timeoutMs: 30_000 },
-      { includeDisabled: true, limit: TIMER_LIST_PAGE_LIMIT, offset },
-    );
+    }>("cron.list", { timeoutMs: 30_000 }, { includeDisabled: true, limit: TIMER_LIST_PAGE_LIMIT, offset });
     const jobs = Array.isArray(res?.jobs) ? res.jobs : [];
     for (const job of jobs) {
       if (job?.payload?.kind === "sessionInput" && job.sessionKey === params.sessionKey) {
@@ -139,9 +128,7 @@ function describeTimer(job: TimerCronJob) {
     timerId: job.id,
     name: job.name,
     nextCallbackAt:
-      typeof job.state?.nextRunAtMs === "number"
-        ? new Date(job.state.nextRunAtMs).toISOString()
-        : undefined,
+      typeof job.state?.nextRunAtMs === "number" ? new Date(job.state.nextRunAtMs).toISOString() : undefined,
     completedCallbacks: job.state?.completedRuns ?? 0,
     repeatCount: job.payload?.maxRuns,
     ...(typeof everyMs === "number" ? { intervalSeconds: everyMs / 1_000 } : {}),
@@ -208,9 +195,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
       const systemMessage = readStringParam(params, "system_message", { required: true });
       const uiMessage = readStringParam(params, "ui_message", { required: true });
       if (systemMessage.length > MAX_SYSTEM_MESSAGE_CHARS) {
-        throw new ToolInputError(
-          `system_message must be at most ${MAX_SYSTEM_MESSAGE_CHARS} characters`,
-        );
+        throw new ToolInputError(`system_message must be at most ${MAX_SYSTEM_MESSAGE_CHARS} characters`);
       }
       if (uiMessage.length > MAX_UI_MESSAGE_CHARS) {
         throw new ToolInputError(`ui_message must be at most ${MAX_UI_MESSAGE_CHARS} characters`);
@@ -225,11 +210,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
       }
 
       const repeatCountValue = readNumberParam(params, "repeat_count", { strict: true }) ?? 1;
-      if (
-        !Number.isInteger(repeatCountValue) ||
-        repeatCountValue < 1 ||
-        repeatCountValue > MAX_REPEAT_COUNT
-      ) {
+      if (!Number.isInteger(repeatCountValue) || repeatCountValue < 1 || repeatCountValue > MAX_REPEAT_COUNT) {
         throw new ToolInputError(`repeat_count must be an integer from 1 to ${MAX_REPEAT_COUNT}`);
       }
       const currentTime = nowMs();

@@ -37,8 +37,7 @@ describe("ensureGatewayStartupAuth", () => {
     vi.restoreAllMocks();
     mocks.writeConfigFile.mockClear();
     vi.resetModules();
-    ({ assertHooksTokenSeparateFromGatewayAuth, ensureGatewayStartupAuth } =
-      await import("./startup-auth.js"));
+    ({ assertHooksTokenSeparateFromGatewayAuth, ensureGatewayStartupAuth } = await import("./startup-auth.js"));
   });
 
   async function expectNoTokenGeneration(cfg: EasyConfig, mode: string) {
@@ -243,9 +242,7 @@ describe("ensureGatewayStartupAuth", () => {
   });
 
   it("replaces an unavailable native vault gateway token without blocking startup", async () => {
-    const resolver = vi
-      .fn()
-      .mockRejectedValue(new Error("synthetic unavailable native vault item"));
+    const resolver = vi.fn().mockRejectedValue(new Error("synthetic unavailable native vault item"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     vi.resetModules();

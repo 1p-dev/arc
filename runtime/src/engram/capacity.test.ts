@@ -10,9 +10,7 @@ const mocks = vi.hoisted(() => ({
   })),
   resolveAgentDir: vi.fn(() => "/state/agents/engram/agent"),
   hasAvailableAuthForProvider: vi.fn(async (_params: { provider: string }) => false),
-  loadProviderUsageSummaryCached: vi.fn(
-    async (): Promise<UsageSummary> => ({ updatedAt: 1, providers: [] }),
-  ),
+  loadProviderUsageSummaryCached: vi.fn(async (): Promise<UsageSummary> => ({ updatedAt: 1, providers: [] })),
 }));
 
 vi.mock("../agents/agent-scope.js", () => ({ resolveAgentDir: mocks.resolveAgentDir }));
@@ -20,11 +18,7 @@ vi.mock("../agents/model-auth.js", () => ({
   hasAvailableAuthForProvider: mocks.hasAvailableAuthForProvider,
 }));
 
-import {
-  evaluateEngramCapacity,
-  getEngramCapacityDecision,
-  getEngramProviderReadinessDecision,
-} from "./capacity.js";
+import { evaluateEngramCapacity, getEngramCapacityDecision, getEngramProviderReadinessDecision } from "./capacity.js";
 
 beforeEach(() => {
   mocks.loadConfig.mockClear();
@@ -57,8 +51,7 @@ describe("Engram provider capacity", () => {
     expect(evaluateEngramCapacity({ provider: "anthropic", reservePercent: 10, summary })).toEqual({
       paused: true,
       provider: "anthropic",
-      reason:
-        "Every metered anthropic account for Engram's primary route is inside the 10% reserve.",
+      reason: "Every metered anthropic account for Engram's primary route is inside the 10% reserve.",
     });
     summary.providers[1]!.windows[0]!.usedPercent = 89;
     expect(evaluateEngramCapacity({ provider: "anthropic", reservePercent: 10, summary })).toEqual({
@@ -70,9 +63,11 @@ describe("Engram provider capacity", () => {
 
   it("fails open for unknown, errored or unmetered usage", () => {
     const base = { updatedAt: 1, providers: [] };
-    expect(
-      evaluateEngramCapacity({ provider: "openrouter", reservePercent: 10, summary: base }),
-    ).toEqual({ paused: false, provider: "openrouter", reason: null });
+    expect(evaluateEngramCapacity({ provider: "openrouter", reservePercent: 10, summary: base })).toEqual({
+      paused: false,
+      provider: "openrouter",
+      reason: null,
+    });
     expect(
       evaluateEngramCapacity({
         provider: "anthropic",
@@ -141,8 +136,7 @@ describe("Engram provider capacity", () => {
     ).resolves.toEqual({
       paused: true,
       provider: "anthropic",
-      reason:
-        "Every metered anthropic account for Engram's primary route is inside the 10% reserve.",
+      reason: "Every metered anthropic account for Engram's primary route is inside the 10% reserve.",
     });
   });
 
@@ -176,9 +170,7 @@ describe("Engram provider capacity", () => {
       fallbacks: ["openai-codex/gpt-5.3-codex"],
       source: "default",
     });
-    mocks.hasAvailableAuthForProvider.mockImplementation(
-      async ({ provider }) => provider === "openai-codex",
-    );
+    mocks.hasAvailableAuthForProvider.mockImplementation(async ({ provider }) => provider === "openai-codex");
 
     await expect(
       getEngramProviderReadinessDecision({

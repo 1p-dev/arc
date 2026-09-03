@@ -1,10 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { buildGroupChatContext, buildGroupIntro } from "../auto-reply/reply/groups.js";
-import {
-  buildInboundMetaSystemPrompt,
-  buildInboundUserContextPrefix,
-} from "../auto-reply/reply/inbound-meta.js";
+import { buildInboundMetaSystemPrompt, buildInboundUserContextPrefix } from "../auto-reply/reply/inbound-meta.js";
 import type { TemplateContext } from "../auto-reply/templating.js";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import type { EasyConfig } from "../config/config.js";
@@ -49,9 +46,7 @@ function buildCommonSystemParams(workspaceDir: string) {
     "web_search",
     "web_fetch",
   ];
-  const toolSummaries = buildToolSummaryMap(
-    toolNames.map((name) => ({ name, description: `${name} tool` }) as never),
-  );
+  const toolSummaries = buildToolSummaryMap(toolNames.map((name) => ({ name, description: `${name} tool` }) as never));
   return {
     runtimeInfo: {
       agentId: "main",
@@ -79,8 +74,9 @@ function buildSystemPrompt(params: {
   reactionGuidance?: { level: "minimal" | "extensive"; channel: string };
   contextFiles?: Array<{ path: string; content: string }>;
 }) {
-  const { runtimeInfo, userTimezone, userTime, userTimeFormat, toolNames, toolSummaries } =
-    buildCommonSystemParams(params.workspaceDir);
+  const { runtimeInfo, userTimezone, userTime, userTimeFormat, toolNames, toolSummaries } = buildCommonSystemParams(
+    params.workspaceDir,
+  );
   return buildAgentSystemPrompt({
     workspaceDir: params.workspaceDir,
     extraSystemPrompt: params.extraSystemPrompt,
@@ -100,9 +96,7 @@ function buildSystemPrompt(params: {
 }
 
 function buildAutoReplyBody(params: { ctx: TemplateContext; body: string; eventLine?: string }) {
-  return [params.eventLine, buildInboundUserContextPrefix(params.ctx), params.body]
-    .filter(Boolean)
-    .join("\n\n");
+  return [params.eventLine, buildInboundUserContextPrefix(params.ctx), params.body].filter(Boolean).join("\n\n");
 }
 
 async function readContextFiles(workspaceDir: string, fileNames: string[]) {
@@ -145,9 +139,7 @@ function buildToolRichSystemPrompt(params: {
   skillsPrompt: string;
   contextFiles: Array<{ path: string; content: string }>;
 }) {
-  const { runtimeInfo, userTimezone, userTime, userTimeFormat } = buildCommonSystemParams(
-    params.workspaceDir,
-  );
+  const { runtimeInfo, userTimezone, userTime, userTimeFormat } = buildCommonSystemParams(params.workspaceDir);
   const tools = [
     "bash",
     "read",
@@ -191,8 +183,7 @@ function createDirectScenario(workspaceDir: string): PromptScenario {
   };
   return {
     scenario: "auto-reply-direct",
-    focus:
-      "Normal direct-chat turns with ids, reply context, think hint, and runtime event body injection",
+    focus: "Normal direct-chat turns with ids, reply context, think hint, and runtime event body injection",
     expectedStableSystemAfterTurnIds: ["t2", "t3", "t4"],
     turns: [
       {
@@ -543,10 +534,7 @@ async function createBootstrapWarningScenario(workspaceDir: string): Promise<Pro
           contextFiles,
         }),
         bodyPrompt: appendBootstrapPromptWarning("one more turn", warningAlways.lines),
-        notes: [
-          "Always-mode keeps warning in the body prompt tail",
-          "System prompt remains stable",
-        ],
+        notes: ["Always-mode keeps warning in the body prompt tail", "System prompt remains stable"],
       },
     ],
   };
@@ -603,10 +591,7 @@ async function createMaintenanceScenario(workspaceDir: string): Promise<PromptSc
         label: "Post-compaction refresh context run",
         systemPrompt: postCompactionSystemPrompt,
         bodyPrompt: postCompaction,
-        notes: [
-          "Separate maintenance context payload",
-          "Expected to differ from normal user turns",
-        ],
+        notes: ["Separate maintenance context payload", "Expected to differ from normal user turns"],
       },
     ],
   };

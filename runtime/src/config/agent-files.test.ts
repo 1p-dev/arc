@@ -66,11 +66,7 @@ afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-function createConfigAlias(
-  aliasPath: string,
-  configPath: string,
-  kind: "symlink" | "hardlink",
-): void {
+function createConfigAlias(aliasPath: string, configPath: string, kind: "symlink" | "hardlink"): void {
   if (kind === "symlink") {
     fs.symlinkSync(configPath, aliasPath);
     return;
@@ -214,12 +210,7 @@ describe("composeAgentsListFromFiles", () => {
     writeAgentFile("zeta", { id: "zeta", name: "Zeta" });
     writeAgentFile("alpha", { id: "alpha", name: "Alpha" });
     const composed = composeAgentsListFromFiles(baseConfig(), { env });
-    expect(composed.agents?.list?.map((entry) => entry.id)).toEqual([
-      "main",
-      "helper",
-      "alpha",
-      "zeta",
-    ]);
+    expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["main", "helper", "alpha", "zeta"]);
   });
 
   it("skips invalid files but composes the valid ones", () => {
@@ -383,11 +374,7 @@ describe("migrateAgentsListToFiles", () => {
     expect(result?.divergence).toEqual(["file-only: extra"]);
     expect(result?.rematerialized).toBe(1);
     const rawDoc = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-    expect(rawDoc.agents.list.map((entry: { id: string }) => entry.id)).toEqual([
-      "main",
-      "helper",
-      "extra",
-    ]);
+    expect(rawDoc.agents.list.map((entry: { id: string }) => entry.id)).toEqual(["main", "helper", "extra"]);
     expect(fs.existsSync(agentFilePath("extra", env))).toBe(true);
   });
 
@@ -451,10 +438,9 @@ describe("migrateAgentsListToFiles", () => {
     expect(backup.agents.map((entry: { id: string }) => entry.id)).toEqual(["main", "helper"]);
 
     // The composed view still serves both agents from files alone.
-    const composed = composeAgentsListFromFiles(
-      { agents: { defaults: original.agents.defaults } } as EasyConfig,
-      { env: onlyEnv },
-    );
+    const composed = composeAgentsListFromFiles({ agents: { defaults: original.agents.defaults } } as EasyConfig, {
+      env: onlyEnv,
+    });
     expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["helper", "main"]);
 
     // Second boot: nothing to write, nothing to prune, no divergence noise.
@@ -481,10 +467,7 @@ describe("migrateAgentsListToFiles", () => {
     });
     expect(downgrade?.rematerialized).toBe(2);
     const restored = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-    expect(restored.agents.list.map((entry: { id: string }) => entry.id).sort()).toEqual([
-      "helper",
-      "main",
-    ]);
+    expect(restored.agents.list.map((entry: { id: string }) => entry.id).sort()).toEqual(["helper", "main"]);
   });
 
   it.each([
@@ -503,8 +486,7 @@ describe("migrateAgentsListToFiles", () => {
         tmpDir,
         artifact === "final" ? AGENTS_BACKUP_BASENAME : AGENTS_BACKUP_PENDING_BASENAME,
       );
-      const includePath =
-        alias === "direct" ? artifactPath : path.join(tmpDir, `included-${artifact}-${alias}.json`);
+      const includePath = alias === "direct" ? artifactPath : path.join(tmpDir, `included-${artifact}-${alias}.json`);
       const includeRaw = `${JSON.stringify(
         { env: { vars: { INCLUDE_SENTINEL: `${artifact}-${alias}` } } },
         null,
@@ -569,22 +551,15 @@ describe("migrateAgentsListToFiles", () => {
     });
     const read = await io.readConfigFileSnapshotForWrite();
 
-    await io.writeConfigFile(
-      { ...read.snapshot.config, logging: { level: "debug" } },
-      read.writeOptions,
-    );
+    await io.writeConfigFile({ ...read.snapshot.config, logging: { level: "debug" } }, read.writeOptions);
 
     const diskConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     expect(diskConfig.agents.list).toBeUndefined();
     expect(diskConfig.logging.level).toBe("debug");
     for (const agent of agents) {
-      expect(JSON.parse(fs.readFileSync(agentFilePath(agent.id, onlyEnv), "utf-8")).agent).toEqual(
-        agent,
-      );
+      expect(JSON.parse(fs.readFileSync(agentFilePath(agent.id, onlyEnv), "utf-8")).agent).toEqual(agent);
     }
-    expect(
-      JSON.parse(fs.readFileSync(path.join(tmpDir, AGENTS_BACKUP_BASENAME), "utf-8")).agents,
-    ).toEqual(agents);
+    expect(JSON.parse(fs.readFileSync(path.join(tmpDir, AGENTS_BACKUP_BASENAME), "utf-8")).agents).toEqual(agents);
     expect(fs.existsSync(path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME))).toBe(false);
   });
 
@@ -674,9 +649,7 @@ describe("migrateAgentsListToFiles", () => {
       expect(fs.readFileSync(configPath, "utf-8")).toBe(sourceRaw);
       expect(fs.existsSync(pendingPath)).toBe(false);
       expect(fs.statSync(backupPath).ino).toBe(fs.statSync(configPath).ino);
-      expect(logger.warn).toHaveBeenCalledWith(
-        expect.stringMatching(/alias|conflict|retry|failed/iu),
-      );
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/alias|conflict|retry|failed/iu));
     },
   );
 
@@ -707,9 +680,7 @@ describe("migrateAgentsListToFiles", () => {
       expect(fs.readFileSync(configPath, "utf-8")).toBe(sourceRaw);
       expect(fs.statSync(pendingPath).ino).toBe(fs.statSync(configPath).ino);
       expect(fs.existsSync(backupPath)).toBe(false);
-      expect(logger.warn).toHaveBeenCalledWith(
-        expect.stringMatching(/alias|conflict|retry|failed/iu),
-      );
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/alias|conflict|retry|failed/iu));
     },
   );
 
@@ -724,11 +695,7 @@ describe("migrateAgentsListToFiles", () => {
       const sourceRaw = `${JSON.stringify({ agents: { list: agents } }, null, 2)}\n`;
       const committedRaw = `${JSON.stringify({ agents: {} }, null, 2)}\n`;
       fs.writeFileSync(configPath, committedRaw, "utf-8");
-      fs.writeFileSync(
-        pendingPath,
-        standingBackupContent({ sourceRaw, committedRaw, agents }),
-        "utf-8",
-      );
+      fs.writeFileSync(pendingPath, standingBackupContent({ sourceRaw, committedRaw, agents }), "utf-8");
       createConfigAlias(backupPath, configPath, aliasKind);
       const logger = { info: vi.fn(), warn: vi.fn() };
 
@@ -743,9 +710,7 @@ describe("migrateAgentsListToFiles", () => {
       expect(fs.readFileSync(pendingPath, "utf-8")).toContain("openclaw-agents-backup-v2");
       expect(fs.statSync(backupPath).ino).toBe(fs.statSync(configPath).ino);
       expect(logger.info).not.toHaveBeenCalledWith(expect.stringMatching(/finalized/iu));
-      expect(logger.warn).toHaveBeenCalledWith(
-        expect.stringMatching(/alias|conflict|retry|failed/iu),
-      );
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/alias|conflict|retry|failed/iu));
     },
   );
 
@@ -772,9 +737,7 @@ describe("migrateAgentsListToFiles", () => {
       expect(fs.statSync(pendingPath).ino).toBe(fs.statSync(configPath).ino);
       expect(fs.existsSync(backupPath)).toBe(false);
       expect(logger.info).not.toHaveBeenCalledWith(expect.stringMatching(/finalized/iu));
-      expect(logger.warn).toHaveBeenCalledWith(
-        expect.stringMatching(/alias|conflict|retry|failed/iu),
-      );
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/alias|conflict|retry|failed/iu));
     },
   );
 
@@ -786,11 +749,7 @@ describe("migrateAgentsListToFiles", () => {
     const sourceRaw = `${JSON.stringify({ agents: { list: agents } }, null, 2)}\n`;
     const committedRaw = `${JSON.stringify({ agents: {} }, null, 2)}\n`;
     fs.writeFileSync(configPath, sourceRaw, "utf-8");
-    fs.writeFileSync(
-      pendingPath,
-      standingBackupContent({ sourceRaw, committedRaw, agents }),
-      "utf-8",
-    );
+    fs.writeFileSync(pendingPath, standingBackupContent({ sourceRaw, committedRaw, agents }), "utf-8");
 
     await migrateAgentsListToFiles({
       config: baseConfig(),
@@ -837,11 +796,7 @@ describe("migrateAgentsListToFiles", () => {
         agents: { list: baseConfig().agents?.list },
         logging: { level: "info" },
       } satisfies EasyConfig;
-      const committedRaw = `${JSON.stringify(
-        { agents: {}, logging: { level: "info" } },
-        null,
-        2,
-      )}\n`;
+      const committedRaw = `${JSON.stringify({ agents: {}, logging: { level: "info" } }, null, 2)}\n`;
       fs.writeFileSync(configPath, `${JSON.stringify(source, null, 2)}\n`, "utf-8");
       const realRename = fs.promises.rename.bind(fs.promises);
       vi.spyOn(fs.promises, "rename").mockImplementation(async (sourcePath, targetPath) => {

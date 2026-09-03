@@ -27,11 +27,7 @@ function pickZaiKey(): string | null {
   return process.env.ZAI_API_KEY?.trim() ?? process.env.Z_AI_API_KEY?.trim() ?? null;
 }
 
-async function runCommand(
-  label: string,
-  args: string[],
-  env: NodeJS.ProcessEnv,
-): Promise<RunResult> {
+async function runCommand(label: string, args: string[], env: NodeJS.ProcessEnv): Promise<RunResult> {
   return await new Promise((resolve, reject) => {
     const child = spawn("pnpm", args, {
       env,
@@ -56,9 +52,7 @@ async function runCommand(
         return;
       }
       resolve({ code, signal, stdout, stderr });
-      const summary = signal
-        ? `${label} exited with signal ${signal}`
-        : `${label} exited with code ${code}`;
+      const summary = signal ? `${label} exited with signal ${signal}` : `${label} exited with code ${code}`;
       console.error(summary);
     });
   });
@@ -140,8 +134,7 @@ async function main() {
   }
 
   console.log("== Run 2: force auth failover to Z.AI");
-  const followupPrompt =
-    "What is the content of zai-fallback-tool.txt? Reply with just the contents.";
+  const followupPrompt = "What is the content of zai-fallback-tool.txt? Reply with just the contents.";
   const run2 = await runCommand(
     "run2",
     ["openclaw", "agent", "--local", "--session-id", sessionId, "--message", followupPrompt],

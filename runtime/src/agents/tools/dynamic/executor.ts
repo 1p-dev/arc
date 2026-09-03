@@ -17,12 +17,7 @@ import { getOrchestrationDb as getDb, sqlParams } from "../../../easy-db/orchest
 import { isAgentSandboxed } from "../../sandbox/sandboxed-agents.js";
 import { AliasTimeoutError, invokeAliasTarget, isAliasableTarget } from "./alias-targets.js";
 import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
-import {
-  buildAliasArgs,
-  extractTemplateTokens,
-  referencedSecretNames,
-  resolveFixedOrigin,
-} from "./schema.js";
+import { buildAliasArgs, extractTemplateTokens, referencedSecretNames, resolveFixedOrigin } from "./schema.js";
 import { resolveSecrets } from "./secret-store.js";
 
 export interface ExecuteParams {
@@ -56,10 +51,7 @@ export interface ExecuteResult {
  * `additionalProperties === false`. Not a full spec validator, but
  * covers the guardrails the `tool-author` skill will push authors toward.
  */
-function validateInput(
-  schema: DynamicToolDefinition["input_schema"],
-  input: Record<string, unknown>,
-): string[] {
+function validateInput(schema: DynamicToolDefinition["input_schema"], input: Record<string, unknown>): string[] {
   const errors: string[] = [];
   const props = schema.properties ?? {};
   const required = schema.required ?? [];
@@ -110,8 +102,10 @@ function validateInput(
         errors.push(`${key}: expected array`);
         continue;
       }
-      if (typeof spec.minItems === "number" && value.length < spec.minItems) errors.push(`${key}: minItems ${spec.minItems}`);
-      if (typeof spec.maxItems === "number" && value.length > spec.maxItems) errors.push(`${key}: maxItems ${spec.maxItems}`);
+      if (typeof spec.minItems === "number" && value.length < spec.minItems)
+        errors.push(`${key}: minItems ${spec.minItems}`);
+      if (typeof spec.maxItems === "number" && value.length > spec.maxItems)
+        errors.push(`${key}: maxItems ${spec.maxItems}`);
     } else if (specType === "object") {
       if (!value || typeof value !== "object" || Array.isArray(value)) errors.push(`${key}: expected object`);
     }
@@ -169,11 +163,7 @@ function scalarOrThrow(value: unknown, token: string): string {
   throw new Error(`template '{{${token}}}' resolved to a non-scalar (${typeof value})`);
 }
 
-function substituteString(
-  template: string,
-  input: Record<string, unknown>,
-  secrets: Record<string, string>,
-): string {
+function substituteString(template: string, input: Record<string, unknown>, secrets: Record<string, string>): string {
   return template.replace(TEMPLATE_RE, (_, rawToken: string) => {
     const token = rawToken.trim();
     if (token.startsWith("secret:")) {
@@ -190,11 +180,7 @@ function substituteString(
   });
 }
 
-function substituteDeep(
-  value: unknown,
-  input: Record<string, unknown>,
-  secrets: Record<string, string>,
-): unknown {
+function substituteDeep(value: unknown, input: Record<string, unknown>, secrets: Record<string, string>): unknown {
   if (typeof value === "string") return substituteString(value, input, secrets);
   if (Array.isArray(value)) return value.map((v) => substituteDeep(v, input, secrets));
   if (value && typeof value === "object") {
@@ -247,25 +233,32 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
     inputJson: JSON.stringify(input),
   };
 
-  const finish = (result: ExecuteResult, statusCode: number | null, outputFieldCount: number, errorMessage?: string) => {
+  const finish = (
+    result: ExecuteResult,
+    statusCode: number | null,
+    outputFieldCount: number,
+    errorMessage?: string,
+  ) => {
     try {
       const db = getDb();
       db.prepare(
         "INSERT INTO dynamic_tool_invocations (id, toolName, toolVersion, agentId, sessionKey, startedAt, durationMs, statusCode, outcome, inputJson, outputFieldCount, errorMessage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(...sqlParams(
-        auditRow.id,
-        auditRow.toolName,
-        auditRow.toolVersion,
-        auditRow.agentId,
-        auditRow.sessionKey,
-        auditRow.startedAt,
-        result.meta.durationMs,
-        statusCode,
-        result.meta.outcome,
-        auditRow.inputJson,
-        outputFieldCount,
-        errorMessage ?? null,
-      ));
+      ).run(
+        ...sqlParams(
+          auditRow.id,
+          auditRow.toolName,
+          auditRow.toolVersion,
+          auditRow.agentId,
+          auditRow.sessionKey,
+          auditRow.startedAt,
+          result.meta.durationMs,
+          statusCode,
+          result.meta.outcome,
+          auditRow.inputJson,
+          outputFieldCount,
+          errorMessage ?? null,
+        ),
+      );
     } catch {
       // Audit failures are non-fatal.
     }
@@ -512,7 +505,7 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
   } catch (err) {
     clearTimeout(timer);
     const isAbort = err instanceof Error && err.name === "AbortError";
-    const msg = isAbort ? `timeout after ${timeoutMs}ms` : (err instanceof Error ? err.message : String(err));
+    const msg = isAbort ? `timeout after ${timeoutMs}ms` : err instanceof Error ? err.message : String(err);
     return finish(
       {
         ok: false,
@@ -594,22 +587,26 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
 export async function previewResolvedRequest(
   definition: DynamicToolDefinition,
   input: Record<string, unknown>,
-): Promise<{
-  method: HttpMethod;
-  url: string;
-  headers: Record<string, string>;
-  body?: unknown;
-  referenced_secrets: string[];
-  resolved_secrets_present: string[];
-  resolved_secrets_missing: string[];
-} | {
-  kind: "alias";
-  target: string;
-  target_allowlisted: boolean;
-  resolved_args: Record<string, unknown>;
-  dropped_input_fields: string[];
-  response_fields: string[];
-} | { error: string }> {
+): Promise<
+  | {
+      method: HttpMethod;
+      url: string;
+      headers: Record<string, string>;
+      body?: unknown;
+      referenced_secrets: string[];
+      resolved_secrets_present: string[];
+      resolved_secrets_missing: string[];
+    }
+  | {
+      kind: "alias";
+      target: string;
+      target_allowlisted: boolean;
+      resolved_args: Record<string, unknown>;
+      dropped_input_fields: string[];
+      response_fields: string[];
+    }
+  | { error: string }
+> {
   if (definition.impl.kind === "alias") {
     const a = definition.impl;
     const effectiveInput = applyInputDefaults(definition.input_schema, input);

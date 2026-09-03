@@ -27,10 +27,7 @@ export function startAccountAndTrackLifecycle<TAccount extends { accountId: stri
   };
 }
 
-export async function abortStartedAccount(params: {
-  abort: AbortController;
-  task: Promise<unknown>;
-}) {
+export async function abortStartedAccount(params: { abort: AbortController; task: Promise<unknown> }) {
   params.abort.abort();
   await params.task;
 }
@@ -45,10 +42,7 @@ export function waitForStartedMocks(...mocks: Array<ReturnType<typeof vi.fn>>) {
   };
 }
 
-export function expectLifecyclePatch(
-  patches: ChannelAccountSnapshot[],
-  expected: Partial<ChannelAccountSnapshot>,
-) {
+export function expectLifecyclePatch(patches: ChannelAccountSnapshot[], expected: Partial<ChannelAccountSnapshot>) {
   expect(patches).toContainEqual(expect.objectContaining(expected));
 }
 

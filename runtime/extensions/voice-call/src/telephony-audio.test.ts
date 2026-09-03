@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { convertPcmToMulaw8k, resamplePcmTo8k } from "./telephony-audio.js";
 
-function makeSinePcm(
-  sampleRate: number,
-  frequencyHz: number,
-  durationSeconds: number,
-  amplitude = 12_000,
-): Buffer {
+function makeSinePcm(sampleRate: number, frequencyHz: number, durationSeconds: number, amplitude = 12_000): Buffer {
   const samples = Math.floor(sampleRate * durationSeconds);
   const output = Buffer.alloc(samples * 2);
   for (let i = 0; i < samples; i++) {

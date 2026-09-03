@@ -2,11 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { ChatType } from "../channels/chat-type.js";
 import type { EasyConfig } from "../config/config.js";
 import * as routingBindings from "./bindings.js";
-import {
-  deriveLastRoutePolicy,
-  resolveAgentRoute,
-  resolveInboundLastRouteSessionKey,
-} from "./resolve-route.js";
+import { deriveLastRoutePolicy, resolveAgentRoute, resolveInboundLastRouteSessionKey } from "./resolve-route.js";
 
 function resolveDirectMessageRoute(params: { peerId: string; cfg?: EasyConfig }) {
   return resolveAgentRoute({
@@ -215,9 +211,7 @@ describe("resolveAgentRoute", () => {
         accountId: null,
         peer: { kind: "direct", id: testCase.peerId },
       });
-      expect(route.sessionKey).toBe(
-        `agent:main:${testCase.channel}:default:direct:${testCase.peerId}`,
-      );
+      expect(route.sessionKey).toBe(`agent:main:${testCase.channel}:default:direct:${testCase.peerId}`);
     }
   });
 
@@ -816,10 +810,7 @@ describe("role-based agent routing", () => {
 
   test("guild+roles is more specific than guild-only", () => {
     expectDiscordRoleRoute({
-      bindings: [
-        makeDiscordRoleBinding("opus", { roles: ["r1"] }),
-        makeDiscordRoleBinding("sonnet"),
-      ],
+      bindings: [makeDiscordRoleBinding("opus", { roles: ["r1"] }), makeDiscordRoleBinding("sonnet")],
       memberRoleIds: ["r1"],
       expectedAgentId: "opus",
       expectedMatchedBy: "binding.guild+roles",

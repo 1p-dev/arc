@@ -10,10 +10,7 @@ import {
 } from "./subagent-lifecycle-events.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
 
-export function runOutcomesEqual(
-  a: SubagentRunOutcome | undefined,
-  b: SubagentRunOutcome | undefined,
-): boolean {
+export function runOutcomesEqual(a: SubagentRunOutcome | undefined, b: SubagentRunOutcome | undefined): boolean {
   if (!a && !b) {
     return true;
   }

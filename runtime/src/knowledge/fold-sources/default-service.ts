@@ -105,10 +105,7 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
 
     async createOrPromoteManualSource(source, linkProjectId) {
       const { createOrPromoteManualFoldSource } = await import("../../context-sources/store.js");
-      createOrPromoteManualFoldSource(
-        storeInput(source),
-        linkProjectId ? { projectId: linkProjectId } : undefined,
-      );
+      createOrPromoteManualFoldSource(storeInput(source), linkProjectId ? { projectId: linkProjectId } : undefined);
     },
 
     async upsertManualSource(source) {
@@ -178,12 +175,8 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     async probeFoldProject(input) {
       const { withFoldSourceCredential } = await import("../fold-source-credentials.js");
       const { FoldClient } = await import("../fold-client.js");
-      return withFoldSourceCredential(
-        input.sourceId,
-        input.credentialRef,
-        input.projectId,
-        (credential) =>
-          new FoldClient(input.endpointUrl, credential).getProject(input.foldProjectId),
+      return withFoldSourceCredential(input.sourceId, input.credentialRef, input.projectId, (credential) =>
+        new FoldClient(input.endpointUrl, credential).getProject(input.foldProjectId),
       );
     },
 

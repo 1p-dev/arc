@@ -1,14 +1,8 @@
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded.js";
-import {
-  listSubagentRunsForController,
-  markSubagentRunTerminated,
-} from "../../agents/subagent-registry.js";
-import {
-  resolveInternalSessionKey,
-  resolveMainSessionAlias,
-} from "../../agents/tools/sessions-helpers.js";
+import { listSubagentRunsForController, markSubagentRunTerminated } from "../../agents/subagent-registry.js";
+import { resolveInternalSessionKey, resolveMainSessionAlias } from "../../agents/tools/sessions-helpers.js";
 import type { EasyConfig } from "../../config/config.js";
 import {
   normalizeStoreSessionKey,
@@ -60,13 +54,11 @@ const abortDeps = {
 
 export const __testing = {
   setDepsForTests(deps: Partial<typeof defaultAbortDeps> | undefined): void {
-    abortDeps.getAcpSessionManager =
-      deps?.getAcpSessionManager ?? defaultAbortDeps.getAcpSessionManager;
+    abortDeps.getAcpSessionManager = deps?.getAcpSessionManager ?? defaultAbortDeps.getAcpSessionManager;
     abortDeps.abortEmbeddedPiRun = deps?.abortEmbeddedPiRun ?? defaultAbortDeps.abortEmbeddedPiRun;
     abortDeps.listSubagentRunsForController =
       deps?.listSubagentRunsForController ?? defaultAbortDeps.listSubagentRunsForController;
-    abortDeps.markSubagentRunTerminated =
-      deps?.markSubagentRunTerminated ?? defaultAbortDeps.markSubagentRunTerminated;
+    abortDeps.markSubagentRunTerminated = deps?.markSubagentRunTerminated ?? defaultAbortDeps.markSubagentRunTerminated;
   },
   resetDepsForTests(): void {
     abortDeps.getAcpSessionManager = defaultAbortDeps.getAcpSessionManager;
@@ -116,10 +108,7 @@ function resolveAbortTargetKey(ctx: MsgContext): string | undefined {
   return sessionKey || undefined;
 }
 
-function normalizeRequesterSessionKey(
-  cfg: EasyConfig,
-  key: string | undefined,
-): string | undefined {
+function normalizeRequesterSessionKey(cfg: EasyConfig, key: string | undefined): string | undefined {
   const cleaned = key?.trim();
   if (!cleaned) {
     return undefined;
@@ -154,10 +143,9 @@ function stopActiveSubagentRun(params: {
   return markedTerminated || aborted || cleared.followupCleared > 0 || cleared.laneCleared > 0;
 }
 
-export function stopSubagentsForRequester(params: {
-  cfg: EasyConfig;
-  requesterSessionKey?: string;
-}): { stopped: number } {
+export function stopSubagentsForRequester(params: { cfg: EasyConfig; requesterSessionKey?: string }): {
+  stopped: number;
+} {
   const requesterKey = normalizeRequesterSessionKey(params.cfg, params.requesterSessionKey);
   if (!requesterKey) {
     return { stopped: 0 };

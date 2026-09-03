@@ -7,10 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import {
-  clearContextConnectionsServiceForTests,
-  getContextConnectionsService,
-} from "./default-service.js";
+import { clearContextConnectionsServiceForTests, getContextConnectionsService } from "./default-service.js";
 
 /**
  * The context-connections default wiring is ONE per process, across the plugin
@@ -56,9 +53,7 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
-    path.join(path.dirname(modulePath), "default-service.ts"),
-  )) as DefaultServiceModule;
+  pluginGraph = (await jiti.import(path.join(path.dirname(modulePath), "default-service.ts"))) as DefaultServiceModule;
 });
 
 afterAll(async () => {
@@ -91,10 +86,7 @@ describe("the context-connections wiring across the plugin loader's second graph
     // The plugin graph has evaluated the module, so the record exists. Asking
     // for it again must hand back that record rather than build the sentinel.
     const sentinel = { service: undefined, sentinel: true };
-    const record = resolveGlobalSingleton(
-      Symbol.for("easy.context-connections.default-service"),
-      () => sentinel,
-    );
+    const record = resolveGlobalSingleton(Symbol.for("easy.context-connections.default-service"), () => sentinel);
 
     expect(record, "a second graph built its own wiring slot").not.toBe(sentinel);
     expect((record as { service?: unknown }).service).toBeDefined();

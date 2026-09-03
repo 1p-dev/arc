@@ -10,11 +10,7 @@ import {
   writeCameraPayloadToFile,
 } from "../../cli/nodes-camera.js";
 import { parseEnvPairs, parseTimeoutMs } from "../../cli/nodes-run.js";
-import {
-  parseScreenRecordPayload,
-  screenRecordTempPath,
-  writeScreenRecordToFile,
-} from "../../cli/nodes-screen.js";
+import { parseScreenRecordPayload, screenRecordTempPath, writeScreenRecordToFile } from "../../cli/nodes-screen.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { EasyConfig } from "../../config/config.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
@@ -241,8 +237,7 @@ export function createNodesTool(options?: {
             const node = readStringParam(params, "node", { required: true });
             const resolvedNode = await resolveNode(gatewayOpts, node);
             const nodeId = resolvedNode.nodeId;
-            const facingRaw =
-              typeof params.facing === "string" ? params.facing.toLowerCase() : "front";
+            const facingRaw = typeof params.facing === "string" ? params.facing.toLowerCase() : "front";
             const facings: CameraFacing[] =
               facingRaw === "both"
                 ? ["front", "back"]
@@ -252,21 +247,13 @@ export function createNodesTool(options?: {
                       throw new Error("invalid facing (front|back|both)");
                     })();
             const maxWidth =
-              typeof params.maxWidth === "number" && Number.isFinite(params.maxWidth)
-                ? params.maxWidth
-                : 1600;
+              typeof params.maxWidth === "number" && Number.isFinite(params.maxWidth) ? params.maxWidth : 1600;
             const quality =
-              typeof params.quality === "number" && Number.isFinite(params.quality)
-                ? params.quality
-                : 0.95;
+              typeof params.quality === "number" && Number.isFinite(params.quality) ? params.quality : 0.95;
             const delayMs =
-              typeof params.delayMs === "number" && Number.isFinite(params.delayMs)
-                ? params.delayMs
-                : undefined;
+              typeof params.delayMs === "number" && Number.isFinite(params.delayMs) ? params.delayMs : undefined;
             const deviceId =
-              typeof params.deviceId === "string" && params.deviceId.trim()
-                ? params.deviceId.trim()
-                : undefined;
+              typeof params.deviceId === "string" && params.deviceId.trim() ? params.deviceId.trim() : undefined;
             if (deviceId && facings.length > 1) {
               throw new Error("facing=both is not allowed when deviceId is set");
             }
@@ -290,11 +277,7 @@ export function createNodesTool(options?: {
               });
               const payload = parseCameraSnapPayload(raw?.payload);
               const normalizedFormat = payload.format.toLowerCase();
-              if (
-                normalizedFormat !== "jpg" &&
-                normalizedFormat !== "jpeg" &&
-                normalizedFormat !== "png"
-              ) {
+              if (normalizedFormat !== "jpg" && normalizedFormat !== "jpeg" && normalizedFormat !== "png") {
                 throw new Error(`unsupported camera.snap format: ${payload.format}`);
               }
 
@@ -319,8 +302,7 @@ export function createNodesTool(options?: {
                 content.push({
                   type: "image",
                   data: payload.base64,
-                  mimeType:
-                    imageMimeFromFormat(payload.format) ?? (isJpeg ? "image/jpeg" : "image/png"),
+                  mimeType: imageMimeFromFormat(payload.format) ?? (isJpeg ? "image/jpeg" : "image/png"),
                 });
               }
               details.push({
@@ -382,11 +364,7 @@ export function createNodesTool(options?: {
                 content: [],
                 details: [],
               };
-              return await sanitizeToolResultImages(
-                result,
-                "nodes:photos_latest",
-                imageSanitization,
-              );
+              return await sanitizeToolResultImages(result, "nodes:photos_latest", imageSanitization);
             }
 
             const content: AgentToolResult<unknown>["content"] = [];
@@ -395,11 +373,7 @@ export function createNodesTool(options?: {
             for (const [index, photoRaw] of photos.entries()) {
               const photo = parseCameraSnapPayload(photoRaw);
               const normalizedFormat = photo.format.toLowerCase();
-              if (
-                normalizedFormat !== "jpg" &&
-                normalizedFormat !== "jpeg" &&
-                normalizedFormat !== "png"
-              ) {
+              if (normalizedFormat !== "jpg" && normalizedFormat !== "jpeg" && normalizedFormat !== "png") {
                 throw new Error(`unsupported photos.latest format: ${photo.format}`);
               }
               const isJpeg = normalizedFormat === "jpg" || normalizedFormat === "jpeg";
@@ -422,8 +396,7 @@ export function createNodesTool(options?: {
                 content.push({
                   type: "image",
                   data: photo.base64,
-                  mimeType:
-                    imageMimeFromFormat(photo.format) ?? (isJpeg ? "image/jpeg" : "image/png"),
+                  mimeType: imageMimeFromFormat(photo.format) ?? (isJpeg ? "image/jpeg" : "image/png"),
                 });
               }
 
@@ -466,28 +439,19 @@ export function createNodesTool(options?: {
               node,
               command,
             });
-            const payload =
-              payloadRaw && typeof payloadRaw === "object" && payloadRaw !== null ? payloadRaw : {};
+            const payload = payloadRaw && typeof payloadRaw === "object" && payloadRaw !== null ? payloadRaw : {};
             return jsonResult(payload);
           }
           case "notifications_action": {
             const node = readStringParam(params, "node", { required: true });
             const notificationKey = readStringParam(params, "notificationKey", { required: true });
             const notificationAction =
-              typeof params.notificationAction === "string"
-                ? params.notificationAction.trim().toLowerCase()
-                : "";
-            if (
-              notificationAction !== "open" &&
-              notificationAction !== "dismiss" &&
-              notificationAction !== "reply"
-            ) {
+              typeof params.notificationAction === "string" ? params.notificationAction.trim().toLowerCase() : "";
+            if (notificationAction !== "open" && notificationAction !== "dismiss" && notificationAction !== "reply") {
               throw new Error("notificationAction must be open|dismiss|reply");
             }
             const notificationReplyText =
-              typeof params.notificationReplyText === "string"
-                ? params.notificationReplyText.trim()
-                : undefined;
+              typeof params.notificationReplyText === "string" ? params.notificationReplyText.trim() : undefined;
             if (notificationAction === "reply" && !notificationReplyText) {
               throw new Error("notificationReplyText required when notificationAction=reply");
             }
@@ -501,16 +465,14 @@ export function createNodesTool(options?: {
                 replyText: notificationReplyText,
               },
             });
-            const payload =
-              payloadRaw && typeof payloadRaw === "object" && payloadRaw !== null ? payloadRaw : {};
+            const payload = payloadRaw && typeof payloadRaw === "object" && payloadRaw !== null ? payloadRaw : {};
             return jsonResult(payload);
           }
           case "camera_clip": {
             const node = readStringParam(params, "node", { required: true });
             const resolvedNode = await resolveNode(gatewayOpts, node);
             const nodeId = resolvedNode.nodeId;
-            const facing =
-              typeof params.facing === "string" ? params.facing.toLowerCase() : "front";
+            const facing = typeof params.facing === "string" ? params.facing.toLowerCase() : "front";
             if (facing !== "front" && facing !== "back") {
               throw new Error("invalid facing (front|back)");
             }
@@ -520,12 +482,9 @@ export function createNodesTool(options?: {
                 : typeof params.duration === "string"
                   ? parseDurationMs(params.duration)
                   : 3000;
-            const includeAudio =
-              typeof params.includeAudio === "boolean" ? params.includeAudio : true;
+            const includeAudio = typeof params.includeAudio === "boolean" ? params.includeAudio : true;
             const deviceId =
-              typeof params.deviceId === "string" && params.deviceId.trim()
-                ? params.deviceId.trim()
-                : undefined;
+              typeof params.deviceId === "string" && params.deviceId.trim() ? params.deviceId.trim() : undefined;
             const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", gatewayOpts, {
               nodeId,
               command: "camera.clip",
@@ -565,14 +524,10 @@ export function createNodesTool(options?: {
                   : 10_000,
               300_000,
             );
-            const fps =
-              typeof params.fps === "number" && Number.isFinite(params.fps) ? params.fps : 10;
+            const fps = typeof params.fps === "number" && Number.isFinite(params.fps) ? params.fps : 10;
             const screenIndex =
-              typeof params.screenIndex === "number" && Number.isFinite(params.screenIndex)
-                ? params.screenIndex
-                : 0;
-            const includeAudio =
-              typeof params.includeAudio === "boolean" ? params.includeAudio : true;
+              typeof params.screenIndex === "number" && Number.isFinite(params.screenIndex) ? params.screenIndex : 0;
+            const includeAudio = typeof params.includeAudio === "boolean" ? params.includeAudio : true;
             const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", gatewayOpts, {
               nodeId,
               command: "screen.record",
@@ -605,9 +560,7 @@ export function createNodesTool(options?: {
           case "location_get": {
             const node = readStringParam(params, "node", { required: true });
             const maxAgeMs =
-              typeof params.maxAgeMs === "number" && Number.isFinite(params.maxAgeMs)
-                ? params.maxAgeMs
-                : undefined;
+              typeof params.maxAgeMs === "number" && Number.isFinite(params.maxAgeMs) ? params.maxAgeMs : undefined;
             const desiredAccuracy =
               params.desiredAccuracy === "coarse" ||
               params.desiredAccuracy === "balanced" ||
@@ -615,8 +568,7 @@ export function createNodesTool(options?: {
                 ? params.desiredAccuracy
                 : undefined;
             const locationTimeoutMs =
-              typeof params.locationTimeoutMs === "number" &&
-              Number.isFinite(params.locationTimeoutMs)
+              typeof params.locationTimeoutMs === "number" && Number.isFinite(params.locationTimeoutMs)
                 ? params.locationTimeoutMs
                 : undefined;
             const payload = await invokeNodeCommandPayload({
@@ -635,9 +587,7 @@ export function createNodesTool(options?: {
             const node = readStringParam(params, "node", { required: true });
             const nodes = await listNodes(gatewayOpts);
             if (nodes.length === 0) {
-              throw new Error(
-                "system.run requires a paired companion app or node host (no nodes available).",
-              );
+              throw new Error("system.run requires a paired companion app or node host (no nodes available).");
             }
             const nodeId = resolveNodeIdFromList(nodes, node);
             const nodeInfo = nodes.find((entry) => entry.nodeId === nodeId);
@@ -660,31 +610,24 @@ export function createNodesTool(options?: {
             if (command.length === 0) {
               throw new Error("command must not be empty");
             }
-            const cwd =
-              typeof params.cwd === "string" && params.cwd.trim() ? params.cwd.trim() : undefined;
+            const cwd = typeof params.cwd === "string" && params.cwd.trim() ? params.cwd.trim() : undefined;
             const env = parseEnvPairs(params.env);
             const commandTimeoutMs = parseTimeoutMs(params.commandTimeoutMs);
             const invokeTimeoutMs = parseTimeoutMs(params.invokeTimeoutMs);
             const needsScreenRecording =
-              typeof params.needsScreenRecording === "boolean"
-                ? params.needsScreenRecording
-                : undefined;
-            const prepareRaw = await callGatewayTool<{ payload?: unknown }>(
-              "node.invoke",
-              gatewayOpts,
-              {
-                nodeId,
-                command: "system.run.prepare",
-                params: {
-                  command,
-                  cwd,
-                  agentId,
-                  sessionKey,
-                },
-                timeoutMs: invokeTimeoutMs,
-                idempotencyKey: crypto.randomUUID(),
+              typeof params.needsScreenRecording === "boolean" ? params.needsScreenRecording : undefined;
+            const prepareRaw = await callGatewayTool<{ payload?: unknown }>("node.invoke", gatewayOpts, {
+              nodeId,
+              command: "system.run.prepare",
+              params: {
+                command,
+                cwd,
+                agentId,
+                sessionKey,
               },
-            );
+              timeoutMs: invokeTimeoutMs,
+              idempotencyKey: crypto.randomUUID(),
+            });
             const prepared = parsePreparedSystemRunPayload(prepareRaw?.payload);
             if (!prepared) {
               throw new Error("invalid system.run.prepare response");
@@ -776,15 +719,13 @@ export function createNodesTool(options?: {
             const nodeId = await resolveNodeId(gatewayOpts, node);
             const invokeCommand = readStringParam(params, "invokeCommand", { required: true });
             const invokeCommandNormalized = invokeCommand.trim().toLowerCase();
-            const dedicatedAction =
-              MEDIA_INVOKE_ACTIONS[invokeCommandNormalized as keyof typeof MEDIA_INVOKE_ACTIONS];
+            const dedicatedAction = MEDIA_INVOKE_ACTIONS[invokeCommandNormalized as keyof typeof MEDIA_INVOKE_ACTIONS];
             if (dedicatedAction && !options?.allowMediaInvokeCommands) {
               throw new Error(
                 `invokeCommand "${invokeCommand}" returns media payloads and is blocked to prevent base64 context bloat; use action="${dedicatedAction}"`,
               );
             }
-            const invokeParamsJson =
-              typeof params.invokeParamsJson === "string" ? params.invokeParamsJson.trim() : "";
+            const invokeParamsJson = typeof params.invokeParamsJson === "string" ? params.invokeParamsJson.trim() : "";
             let invokeParams: unknown = {};
             if (invokeParamsJson) {
               try {
@@ -810,12 +751,9 @@ export function createNodesTool(options?: {
             throw new Error(`Unknown action: ${action}`);
         }
       } catch (err) {
-        const nodeLabel =
-          typeof params.node === "string" && params.node.trim() ? params.node.trim() : "auto";
+        const nodeLabel = typeof params.node === "string" && params.node.trim() ? params.node.trim() : "auto";
         const gatewayLabel =
-          gatewayOpts.gatewayUrl && gatewayOpts.gatewayUrl.trim()
-            ? gatewayOpts.gatewayUrl.trim()
-            : "default";
+          gatewayOpts.gatewayUrl && gatewayOpts.gatewayUrl.trim() ? gatewayOpts.gatewayUrl.trim() : "default";
         const agentLabel = agentId ?? "unknown";
         let message = err instanceof Error ? err.message : String(err);
         if (action === "invoke" && isPairingRequiredMessage(message)) {
@@ -825,10 +763,9 @@ export function createNodesTool(options?: {
             : "Approve the pending pairing request and retry.";
           message = `pairing required before node invoke. ${approveHint}`;
         }
-        throw new Error(
-          `agent=${agentLabel} node=${nodeLabel} gateway=${gatewayLabel} action=${action}: ${message}`,
-          { cause: err },
-        );
+        throw new Error(`agent=${agentLabel} node=${nodeLabel} gateway=${gatewayLabel} action=${action}: ${message}`, {
+          cause: err,
+        });
       }
     },
   };

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import type { ChannelPlugin } from "./types.js";
 import {
   buildAccountScopedDmSecurityPolicy,
   formatPairingApproveHint,
   parseOptionalDelimitedEntries,
   resolveChannelDefaultAccountId,
 } from "./helpers.js";
+import type { ChannelPlugin } from "./types.js";
 
 function cfgWithChannel(channelKey: string, accounts?: Record<string, unknown>): EasyConfig {
   return {
@@ -135,9 +135,7 @@ describe("resolveChannelDefaultAccountId", () => {
         throw new Error("no email accounts configured");
       },
     });
-    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe(
-      "fallback",
-    );
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe("fallback");
   });
 
   it("falls through to DEFAULT_ACCOUNT_ID when throw AND no listed accounts", () => {
@@ -158,11 +156,6 @@ describe("parseOptionalDelimitedEntries", () => {
   });
 
   it("splits comma, newline, and semicolon separated entries", () => {
-    expect(parseOptionalDelimitedEntries("alpha, beta\ngamma; delta")).toEqual([
-      "alpha",
-      "beta",
-      "gamma",
-      "delta",
-    ]);
+    expect(parseOptionalDelimitedEntries("alpha, beta\ngamma; delta")).toEqual(["alpha", "beta", "gamma", "delta"]);
   });
 });

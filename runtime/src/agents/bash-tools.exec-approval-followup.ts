@@ -74,9 +74,7 @@ export function buildExecApprovalFollowupPrompt(params: {
   return lines.join("\n");
 }
 
-export async function sendExecApprovalFollowup(
-  params: ExecApprovalFollowupParams,
-): Promise<boolean> {
+export async function sendExecApprovalFollowup(params: ExecApprovalFollowupParams): Promise<boolean> {
   const sessionKey = params.sessionKey?.trim();
   const command = params.command.trim();
   if (!sessionKey || !command) {
@@ -112,9 +110,7 @@ export async function sendExecApprovalFollowup(
         command,
         host: params.host,
         ...("reason" in result ? { reason: result.reason } : {}),
-        ...("exitCode" in result && result.exitCode !== undefined
-          ? { exitCode: result.exitCode }
-          : {}),
+        ...("exitCode" in result && result.exitCode !== undefined ? { exitCode: result.exitCode } : {}),
         ...("timedOut" in result && result.timedOut ? { timedOut: true } : {}),
       },
     },

@@ -9,12 +9,7 @@ import {
   sameKnownAccount,
   storedAccountIdentityForProfile,
 } from "./accounts.js";
-import {
-  EXTERNAL_CLI_SYNC_TTL_MS,
-  QWEN_CLI_PROFILE_ID,
-  MINIMAX_CLI_PROFILE_ID,
-  log,
-} from "./constants.js";
+import { EXTERNAL_CLI_SYNC_TTL_MS, QWEN_CLI_PROFILE_ID, MINIMAX_CLI_PROFILE_ID, log } from "./constants.js";
 import type { AuthProfileStore, OAuthCredential } from "./types.js";
 
 const OPENAI_CODEX_DEFAULT_PROFILE_ID = "openai-codex:default";
@@ -100,9 +95,7 @@ function syncExternalCliCredentialsForProvider(
     const incoming = credentialAccountIdentity(creds);
     if (occupant && provenDifferentAccount(occupant, incoming)) {
       if (options.log !== false) {
-        log.warn(
-          `skipping external cli sync for ${provider}: ${profileId} holds a different account's credential`,
-        );
+        log.warn(`skipping external cli sync for ${provider}: ${profileId} holds a different account's credential`);
       }
       return tombstoneCleared;
     }
@@ -130,10 +123,7 @@ function syncExternalCliCredentialsForProvider(
  *
  * Returns true if any credentials were updated.
  */
-export function syncExternalCliCredentials(
-  store: AuthProfileStore,
-  options: ExternalCliSyncOptions = {},
-): boolean {
+export function syncExternalCliCredentials(store: AuthProfileStore, options: ExternalCliSyncOptions = {}): boolean {
   let mutated = false;
 
   if (
@@ -141,8 +131,7 @@ export function syncExternalCliCredentials(
       store,
       QWEN_CLI_PROFILE_ID,
       "qwen-portal",
-      options.readers?.qwen ??
-        (() => readQwenCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
+      options.readers?.qwen ?? (() => readQwenCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
       options,
     )
   ) {
@@ -153,8 +142,7 @@ export function syncExternalCliCredentials(
       store,
       MINIMAX_CLI_PROFILE_ID,
       "minimax-portal",
-      options.readers?.minimax ??
-        (() => readMiniMaxCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
+      options.readers?.minimax ?? (() => readMiniMaxCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
       options,
     )
   ) {
@@ -165,8 +153,7 @@ export function syncExternalCliCredentials(
       store,
       OPENAI_CODEX_DEFAULT_PROFILE_ID,
       "openai-codex",
-      options.readers?.codex ??
-        (() => readCodexCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
+      options.readers?.codex ?? (() => readCodexCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
       options,
     )
   ) {

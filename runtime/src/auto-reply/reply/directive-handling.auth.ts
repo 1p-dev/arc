@@ -65,8 +65,7 @@ export const resolveAuthLabel = async (
   const lastGood = findNormalizedProviderValue(store.lastGood, providerKey);
   const nextProfileId = order[0];
   const now = Date.now();
-  const formatUntil = (timestampMs: number) =>
-    formatRemainingShort(timestampMs - now, { underMinuteLabel: "soon" });
+  const formatUntil = (timestampMs: number) => formatRemainingShort(timestampMs - now, { underMinuteLabel: "soon" });
 
   if (order.length > 0) {
     if (mode === "compact") {
@@ -194,9 +193,7 @@ export const resolveAuthLabel = async (
 
   const envKey = resolveEnvApiKey(provider);
   if (envKey) {
-    const isOAuthEnv =
-      envKey.source.includes("ANTHROPIC_OAUTH_TOKEN") ||
-      envKey.source.toLowerCase().includes("oauth");
+    const isOAuthEnv = envKey.source.includes("ANTHROPIC_OAUTH_TOKEN") || envKey.source.toLowerCase().includes("oauth");
     const label = isOAuthEnv ? "OAuth (env)" : maskApiKey(envKey.apiKey);
     return { label, source: mode === "verbose" ? envKey.source : "" };
   }

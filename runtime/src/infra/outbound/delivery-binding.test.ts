@@ -53,10 +53,7 @@ describe("resolveBoundDeliveryDestination", () => {
    */
   it("refuses to guess when two bindings claim one session", () => {
     const bound = resolveBoundDeliveryDestination({
-      cfg: cfgWith([
-        deliveryBinding(),
-        deliveryBinding({ destination: { channel: "telegram", to: "111" } }),
-      ]),
+      cfg: cfgWith([deliveryBinding(), deliveryBinding({ destination: { channel: "telegram", to: "111" } })]),
       sessionKey: SESSION_KEY,
     });
 
@@ -79,9 +76,7 @@ describe("resolveBoundDeliveryDestination", () => {
 
   it("ignores route bindings entirely", () => {
     const bound = resolveBoundDeliveryDestination({
-      cfg: cfgWith([
-        { type: "route", agentId: "main", match: { channel: "telegram", accountId: "main" } },
-      ]),
+      cfg: cfgWith([{ type: "route", agentId: "main", match: { channel: "telegram", accountId: "main" } }]),
       sessionKey: SESSION_KEY,
     });
 

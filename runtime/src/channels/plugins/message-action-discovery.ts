@@ -58,11 +58,7 @@ export function createMessageActionDiscoveryContext(
   };
 }
 
-function logMessageActionError(params: {
-  pluginId: string;
-  operation: "describeMessageTool";
-  error: unknown;
-}) {
+function logMessageActionError(params: { pluginId: string; operation: "describeMessageTool"; error: unknown }) {
   const message = params.error instanceof Error ? params.error.message : String(params.error);
   const key = `${params.pluginId}:${params.operation}:${message}`;
   if (loggedMessageActionErrors.has(key)) {
@@ -93,11 +89,7 @@ function describeMessageToolSafely(params: {
 }
 
 function normalizeToolSchemaContributions(
-  value:
-    | ChannelMessageToolSchemaContribution
-    | ChannelMessageToolSchemaContribution[]
-    | null
-    | undefined,
+  value: ChannelMessageToolSchemaContribution | ChannelMessageToolSchemaContribution[] | null | undefined,
 ): ChannelMessageToolSchemaContribution[] {
   if (!value) {
     return [];
@@ -134,15 +126,9 @@ export function resolveMessageActionDiscoveryForPlugin(params: {
     describeMessageTool: adapter.describeMessageTool,
   });
   return {
-    actions:
-      params.includeActions && Array.isArray(described?.actions) ? [...described.actions] : [],
-    capabilities:
-      params.includeCapabilities && Array.isArray(described?.capabilities)
-        ? described.capabilities
-        : [],
-    schemaContributions: params.includeSchema
-      ? normalizeToolSchemaContributions(described?.schema)
-      : [],
+    actions: params.includeActions && Array.isArray(described?.actions) ? [...described.actions] : [],
+    capabilities: params.includeCapabilities && Array.isArray(described?.capabilities) ? described.capabilities : [],
+    schemaContributions: params.includeSchema ? normalizeToolSchemaContributions(described?.schema) : [],
   };
 }
 
@@ -205,10 +191,7 @@ export function listChannelMessageCapabilitiesForChannel(params: {
     : [];
 }
 
-function mergeToolSchemaProperties(
-  target: Record<string, TSchema>,
-  source: Record<string, TSchema> | undefined,
-) {
+function mergeToolSchemaProperties(target: Record<string, TSchema>, source: Record<string, TSchema> | undefined) {
   if (!source) {
     return;
   }
@@ -259,10 +242,7 @@ export function resolveChannelMessageToolSchemaProperties(params: {
   return properties;
 }
 
-export function channelSupportsMessageCapability(
-  cfg: EasyConfig,
-  capability: ChannelMessageCapability,
-): boolean {
+export function channelSupportsMessageCapability(cfg: EasyConfig, capability: ChannelMessageCapability): boolean {
   return listChannelMessageCapabilities(cfg).includes(capability);
 }
 

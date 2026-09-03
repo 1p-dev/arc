@@ -297,11 +297,8 @@ async function addMatrixAccount(params: {
 }
 
 function printDirectRoomCandidate(room: MatrixCliDirectRoomCandidate): void {
-  const members =
-    room.joinedMembers === null ? "unavailable" : room.joinedMembers.join(", ") || "none";
-  console.log(
-    `- ${room.roomId} [${room.source}] strict=${room.strict ? "yes" : "no"} joined=${members}`,
-  );
+  const members = room.joinedMembers === null ? "unavailable" : room.joinedMembers.join(", ") || "none";
+  console.log(`- ${room.roomId} [${room.source}] strict=${room.strict ? "yes" : "no"} joined=${members}`);
 }
 
 function printDirectRoomInspection(result: MatrixCliDirectRoomInspection): void {
@@ -309,9 +306,7 @@ function printDirectRoomInspection(result: MatrixCliDirectRoomInspection): void 
   console.log(`Peer: ${result.remoteUserId}`);
   console.log(`Self: ${result.selfUserId ?? "unknown"}`);
   console.log(`Active direct room: ${result.activeRoomId ?? "none"}`);
-  console.log(
-    `Mapped rooms: ${result.mappedRoomIds.length ? result.mappedRoomIds.join(", ") : "none"}`,
-  );
+  console.log(`Mapped rooms: ${result.mappedRoomIds.length ? result.mappedRoomIds.join(", ") : "none"}`);
   console.log(
     `Discovered strict rooms: ${result.discoveredStrictRoomIds.length ? result.discoveredStrictRoomIds.join(", ") : "none"}`,
   );
@@ -402,9 +397,7 @@ type MatrixCliCommandConfig<TResult> = {
   onJsonError?: (message: string) => unknown;
 };
 
-async function runMatrixCliCommand<TResult>(
-  config: MatrixCliCommandConfig<TResult>,
-): Promise<void> {
+async function runMatrixCliCommand<TResult>(config: MatrixCliCommandConfig<TResult>): Promise<void> {
   configureCliLogMode(config.verbose);
   try {
     const result = await config.run();
@@ -525,10 +518,7 @@ function printBackupStatus(backup: MatrixCliBackupStatus): void {
   }
 }
 
-function printVerificationIdentity(status: {
-  userId: string | null;
-  deviceId: string | null;
-}): void {
+function printVerificationIdentity(status: { userId: string | null; deviceId: string | null }): void {
   console.log(`User: ${status.userId ?? "unknown"}`);
   console.log(`Device: ${status.deviceId ?? "unknown"}`);
 }
@@ -540,10 +530,7 @@ function printVerificationBackupSummary(status: {
   printBackupSummary(resolveBackupStatus(status));
 }
 
-function printVerificationBackupStatus(status: {
-  backupVersion: string | null;
-  backup?: MatrixCliBackupStatus;
-}): void {
+function printVerificationBackupStatus(status: { backupVersion: string | null; backup?: MatrixCliBackupStatus }): void {
   printBackupStatus(resolveBackupStatus(status));
 }
 
@@ -569,22 +556,15 @@ function printBackupSummary(backup: MatrixCliBackupStatus): void {
   }
 }
 
-function buildVerificationGuidance(
-  status: MatrixCliVerificationStatus,
-  accountId?: string,
-): string[] {
+function buildVerificationGuidance(status: MatrixCliVerificationStatus, accountId?: string): string[] {
   const backup = resolveBackupStatus(status);
   const backupIssue = resolveMatrixRoomKeyBackupIssue(backup);
   const nextSteps = new Set<string>();
   if (!status.verified) {
-    nextSteps.add(
-      `Run '${formatMatrixCliCommand("verify device <key>", accountId)}' to verify this device.`,
-    );
+    nextSteps.add(`Run '${formatMatrixCliCommand("verify device <key>", accountId)}' to verify this device.`);
   }
   if (backupIssue.code === "missing-server-backup") {
-    nextSteps.add(
-      `Run '${formatMatrixCliCommand("verify bootstrap", accountId)}' to create a room key backup.`,
-    );
+    nextSteps.add(`Run '${formatMatrixCliCommand("verify bootstrap", accountId)}' to create a room key backup.`);
   } else if (
     backupIssue.code === "key-load-failed" ||
     backupIssue.code === "key-not-loaded" ||
@@ -634,11 +614,7 @@ function printGuidance(lines: string[]): void {
   }
 }
 
-function printVerificationStatus(
-  status: MatrixCliVerificationStatus,
-  verbose = false,
-  accountId?: string,
-): void {
+function printVerificationStatus(status: MatrixCliVerificationStatus, verbose = false, accountId?: string): void {
   console.log(`Verified by owner: ${status.verified ? "yes" : "no"}`);
   const backup = resolveBackupStatus(status);
   const backupIssue = resolveMatrixRoomKeyBackupIssue(backup);
@@ -675,19 +651,13 @@ export function registerMatrixCli(params: { program: Command }): void {
     .option("--name <name>", "Optional display name for this account")
     .option("--avatar-url <url>", "Optional Matrix avatar URL (mxc:// or http(s) URL)")
     .option("--homeserver <url>", "Matrix homeserver URL")
-    .option(
-      "--allow-private-network",
-      "Allow Matrix homeserver traffic to private/internal hosts for this account",
-    )
+    .option("--allow-private-network", "Allow Matrix homeserver traffic to private/internal hosts for this account")
     .option("--user-id <id>", "Matrix user ID")
     .option("--access-token <token>", "Matrix access token")
     .option("--password <password>", "Matrix password")
     .option("--device-name <name>", "Matrix device display name")
     .option("--initial-sync-limit <n>", "Matrix initial sync limit")
-    .option(
-      "--use-env",
-      "Use MATRIX_* env vars (or MATRIX_<ACCOUNT_ID>_* for non-default accounts)",
-    )
+    .option("--use-env", "Use MATRIX_* env vars (or MATRIX_<ACCOUNT_ID>_* for non-default accounts)")
     .option("--verbose", "Show setup details")
     .option("--json", "Output as JSON")
     .action(
@@ -732,17 +702,12 @@ export function registerMatrixCli(params: { program: Command }): void {
             if (result.verificationBootstrap.attempted) {
               if (result.verificationBootstrap.success) {
                 console.log("Matrix verification bootstrap: complete");
-                printTimestamp(
-                  "Recovery key created at",
-                  result.verificationBootstrap.recoveryKeyCreatedAt,
-                );
+                printTimestamp("Recovery key created at", result.verificationBootstrap.recoveryKeyCreatedAt);
                 if (result.verificationBootstrap.backupVersion) {
                   console.log(`Backup version: ${result.verificationBootstrap.backupVersion}`);
                 }
               } else {
-                console.error(
-                  `Matrix verification bootstrap warning: ${result.verificationBootstrap.error}`,
-                );
+                console.error(`Matrix verification bootstrap warning: ${result.verificationBootstrap.error}`);
               }
             }
             if (result.deviceHealth.error) {
@@ -783,13 +748,7 @@ export function registerMatrixCli(params: { program: Command }): void {
     .option("--verbose", "Show detailed diagnostics")
     .option("--json", "Output as JSON")
     .action(
-      async (options: {
-        account?: string;
-        name?: string;
-        avatarUrl?: string;
-        verbose?: boolean;
-        json?: boolean;
-      }) => {
+      async (options: { account?: string; name?: string; avatarUrl?: string; verbose?: boolean; json?: boolean }) => {
         await runMatrixCliCommand({
           verbose: options.verbose === true,
           json: options.json === true,
@@ -823,24 +782,22 @@ export function registerMatrixCli(params: { program: Command }): void {
     .option("--account <id>", "Account ID (for multi-account setups)")
     .option("--verbose", "Show detailed diagnostics")
     .option("--json", "Output as JSON")
-    .action(
-      async (options: { userId: string; account?: string; verbose?: boolean; json?: boolean }) => {
-        const accountId = resolveMatrixCliAccountId(options.account);
-        await runMatrixCliCommand({
-          verbose: options.verbose === true,
-          json: options.json === true,
-          run: async () =>
-            await inspectMatrixDirectRoom({
-              accountId,
-              userId: options.userId,
-            }),
-          onText: (result) => {
-            printDirectRoomInspection(result);
-          },
-          errorPrefix: "Direct room inspection failed",
-        });
-      },
-    );
+    .action(async (options: { userId: string; account?: string; verbose?: boolean; json?: boolean }) => {
+      const accountId = resolveMatrixCliAccountId(options.account);
+      await runMatrixCliCommand({
+        verbose: options.verbose === true,
+        json: options.json === true,
+        run: async () =>
+          await inspectMatrixDirectRoom({
+            accountId,
+            userId: options.userId,
+          }),
+        onText: (result) => {
+          printDirectRoomInspection(result);
+        },
+        errorPrefix: "Direct room inspection failed",
+      });
+    });
 
   direct
     .command("repair")
@@ -849,35 +806,29 @@ export function registerMatrixCli(params: { program: Command }): void {
     .option("--account <id>", "Account ID (for multi-account setups)")
     .option("--verbose", "Show detailed diagnostics")
     .option("--json", "Output as JSON")
-    .action(
-      async (options: { userId: string; account?: string; verbose?: boolean; json?: boolean }) => {
-        const accountId = resolveMatrixCliAccountId(options.account);
-        await runMatrixCliCommand({
-          verbose: options.verbose === true,
-          json: options.json === true,
-          run: async () =>
-            await repairMatrixDirectRoom({
-              accountId,
-              userId: options.userId,
-            }),
-          onText: (result, verbose) => {
-            printDirectRoomInspection(result);
-            console.log(`Encrypted room creation: ${result.encrypted ? "enabled" : "disabled"}`);
-            console.log(`Created room: ${result.createdRoomId ?? "none"}`);
-            console.log(`m.direct updated: ${result.changed ? "yes" : "no"}`);
-            if (verbose) {
-              console.log(
-                `m.direct before: ${JSON.stringify(result.directContentBefore[result.remoteUserId] ?? [])}`,
-              );
-              console.log(
-                `m.direct after: ${JSON.stringify(result.directContentAfter[result.remoteUserId] ?? [])}`,
-              );
-            }
-          },
-          errorPrefix: "Direct room repair failed",
-        });
-      },
-    );
+    .action(async (options: { userId: string; account?: string; verbose?: boolean; json?: boolean }) => {
+      const accountId = resolveMatrixCliAccountId(options.account);
+      await runMatrixCliCommand({
+        verbose: options.verbose === true,
+        json: options.json === true,
+        run: async () =>
+          await repairMatrixDirectRoom({
+            accountId,
+            userId: options.userId,
+          }),
+        onText: (result, verbose) => {
+          printDirectRoomInspection(result);
+          console.log(`Encrypted room creation: ${result.encrypted ? "enabled" : "disabled"}`);
+          console.log(`Created room: ${result.createdRoomId ?? "none"}`);
+          console.log(`m.direct updated: ${result.changed ? "yes" : "no"}`);
+          if (verbose) {
+            console.log(`m.direct before: ${JSON.stringify(result.directContentBefore[result.remoteUserId] ?? [])}`);
+            console.log(`m.direct after: ${JSON.stringify(result.directContentAfter[result.remoteUserId] ?? [])}`);
+          }
+        },
+        errorPrefix: "Direct room repair failed",
+      });
+    });
 
   const verify = root.command("verify").description("Device verification for Matrix E2EE");
 
@@ -888,30 +839,23 @@ export function registerMatrixCli(params: { program: Command }): void {
     .option("--verbose", "Show detailed diagnostics")
     .option("--include-recovery-key", "Include stored recovery key in output")
     .option("--json", "Output as JSON")
-    .action(
-      async (options: {
-        account?: string;
-        verbose?: boolean;
-        includeRecoveryKey?: boolean;
-        json?: boolean;
-      }) => {
-        const accountId = resolveMatrixCliAccountId(options.account);
-        await runMatrixCliCommand({
-          verbose: options.verbose === true,
-          json: options.json === true,
-          run: async () =>
-            await getMatrixVerificationStatus({
-              accountId,
-              includeRecoveryKey: options.includeRecoveryKey === true,
-            }),
-          onText: (status, verbose) => {
-            printAccountLabel(accountId);
-            printVerificationStatus(status, verbose, accountId);
-          },
-          errorPrefix: "Error",
-        });
-      },
-    );
+    .action(async (options: { account?: string; verbose?: boolean; includeRecoveryKey?: boolean; json?: boolean }) => {
+      const accountId = resolveMatrixCliAccountId(options.account);
+      await runMatrixCliCommand({
+        verbose: options.verbose === true,
+        json: options.json === true,
+        run: async () =>
+          await getMatrixVerificationStatus({
+            accountId,
+            includeRecoveryKey: options.includeRecoveryKey === true,
+          }),
+        onText: (status, verbose) => {
+          printAccountLabel(accountId);
+          printVerificationStatus(status, verbose, accountId);
+        },
+        errorPrefix: "Error",
+      });
+    });
 
   const backup = verify.command("backup").description("Matrix room-key backup health and restore");
 
@@ -945,39 +889,37 @@ export function registerMatrixCli(params: { program: Command }): void {
     .option("--yes", "Confirm destructive backup reset", false)
     .option("--verbose", "Show detailed diagnostics")
     .option("--json", "Output as JSON")
-    .action(
-      async (options: { account?: string; yes?: boolean; verbose?: boolean; json?: boolean }) => {
-        const accountId = resolveMatrixCliAccountId(options.account);
-        await runMatrixCliCommand({
-          verbose: options.verbose === true,
-          json: options.json === true,
-          run: async () => {
-            if (options.yes !== true) {
-              throw new Error("Refusing to reset Matrix room-key backup without --yes");
-            }
-            return await resetMatrixRoomKeyBackup({ accountId });
-          },
-          onText: (result, verbose) => {
-            printAccountLabel(accountId);
-            console.log(`Reset success: ${result.success ? "yes" : "no"}`);
-            if (result.error) {
-              console.log(`Error: ${result.error}`);
-            }
-            console.log(`Previous backup version: ${result.previousVersion ?? "none"}`);
-            console.log(`Deleted backup version: ${result.deletedVersion ?? "none"}`);
-            console.log(`Current backup version: ${result.createdVersion ?? "none"}`);
-            printBackupSummary(result.backup);
-            if (verbose) {
-              printTimestamp("Reset at", result.resetAt);
-              printBackupStatus(result.backup);
-            }
-          },
-          shouldFail: (result) => !result.success,
-          errorPrefix: "Backup reset failed",
-          onJsonError: (message) => ({ success: false, error: message }),
-        });
-      },
-    );
+    .action(async (options: { account?: string; yes?: boolean; verbose?: boolean; json?: boolean }) => {
+      const accountId = resolveMatrixCliAccountId(options.account);
+      await runMatrixCliCommand({
+        verbose: options.verbose === true,
+        json: options.json === true,
+        run: async () => {
+          if (options.yes !== true) {
+            throw new Error("Refusing to reset Matrix room-key backup without --yes");
+          }
+          return await resetMatrixRoomKeyBackup({ accountId });
+        },
+        onText: (result, verbose) => {
+          printAccountLabel(accountId);
+          console.log(`Reset success: ${result.success ? "yes" : "no"}`);
+          if (result.error) {
+            console.log(`Error: ${result.error}`);
+          }
+          console.log(`Previous backup version: ${result.previousVersion ?? "none"}`);
+          console.log(`Deleted backup version: ${result.deletedVersion ?? "none"}`);
+          console.log(`Current backup version: ${result.createdVersion ?? "none"}`);
+          printBackupSummary(result.backup);
+          if (verbose) {
+            printTimestamp("Reset at", result.resetAt);
+            printBackupStatus(result.backup);
+          }
+        },
+        shouldFail: (result) => !result.success,
+        errorPrefix: "Backup reset failed",
+        onJsonError: (message) => ({ success: false, error: message }),
+      });
+    });
 
   backup
     .command("restore")
@@ -986,45 +928,36 @@ export function registerMatrixCli(params: { program: Command }): void {
     .option("--recovery-key <key>", "Optional recovery key to load before restoring")
     .option("--verbose", "Show detailed diagnostics")
     .option("--json", "Output as JSON")
-    .action(
-      async (options: {
-        account?: string;
-        recoveryKey?: string;
-        verbose?: boolean;
-        json?: boolean;
-      }) => {
-        const accountId = resolveMatrixCliAccountId(options.account);
-        await runMatrixCliCommand({
-          verbose: options.verbose === true,
-          json: options.json === true,
-          run: async () =>
-            await restoreMatrixRoomKeyBackup({
-              accountId,
-              recoveryKey: options.recoveryKey,
-            }),
-          onText: (result, verbose) => {
-            printAccountLabel(accountId);
-            console.log(`Restore success: ${result.success ? "yes" : "no"}`);
-            if (result.error) {
-              console.log(`Error: ${result.error}`);
-            }
-            console.log(`Backup version: ${result.backupVersion ?? "none"}`);
-            console.log(`Imported keys: ${result.imported}/${result.total}`);
-            printBackupSummary(result.backup);
-            if (verbose) {
-              console.log(
-                `Loaded key from secret storage: ${result.loadedFromSecretStorage ? "yes" : "no"}`,
-              );
-              printTimestamp("Restored at", result.restoredAt);
-              printBackupStatus(result.backup);
-            }
-          },
-          shouldFail: (result) => !result.success,
-          errorPrefix: "Backup restore failed",
-          onJsonError: (message) => ({ success: false, error: message }),
-        });
-      },
-    );
+    .action(async (options: { account?: string; recoveryKey?: string; verbose?: boolean; json?: boolean }) => {
+      const accountId = resolveMatrixCliAccountId(options.account);
+      await runMatrixCliCommand({
+        verbose: options.verbose === true,
+        json: options.json === true,
+        run: async () =>
+          await restoreMatrixRoomKeyBackup({
+            accountId,
+            recoveryKey: options.recoveryKey,
+          }),
+        onText: (result, verbose) => {
+          printAccountLabel(accountId);
+          console.log(`Restore success: ${result.success ? "yes" : "no"}`);
+          if (result.error) {
+            console.log(`Error: ${result.error}`);
+          }
+          console.log(`Backup version: ${result.backupVersion ?? "none"}`);
+          console.log(`Imported keys: ${result.imported}/${result.total}`);
+          printBackupSummary(result.backup);
+          if (verbose) {
+            console.log(`Loaded key from secret storage: ${result.loadedFromSecretStorage ? "yes" : "no"}`);
+            printTimestamp("Restored at", result.restoredAt);
+            printBackupStatus(result.backup);
+          }
+        },
+        shouldFail: (result) => !result.success,
+        errorPrefix: "Backup restore failed",
+        onJsonError: (message) => ({ success: false, error: message }),
+      });
+    });
 
   verify
     .command("bootstrap")
@@ -1069,9 +1002,7 @@ export function registerMatrixCli(params: { program: Command }): void {
               printTimestamp("Recovery key created at", result.verification.recoveryKeyCreatedAt);
               console.log(`Pending verifications: ${result.pendingVerifications}`);
             } else {
-              console.log(
-                `Cross-signing published: ${result.crossSigning.published ? "yes" : "no"}`,
-              );
+              console.log(`Cross-signing published: ${result.crossSigning.published ? "yes" : "no"}`);
               printVerificationBackupSummary(result.verification);
             }
             printVerificationGuidance(
@@ -1095,42 +1026,40 @@ export function registerMatrixCli(params: { program: Command }): void {
     .option("--account <id>", "Account ID (for multi-account setups)")
     .option("--verbose", "Show detailed diagnostics")
     .option("--json", "Output as JSON")
-    .action(
-      async (key: string, options: { account?: string; verbose?: boolean; json?: boolean }) => {
-        const accountId = resolveMatrixCliAccountId(options.account);
-        await runMatrixCliCommand({
-          verbose: options.verbose === true,
-          json: options.json === true,
-          run: async () => await verifyMatrixRecoveryKey(key, { accountId }),
-          onText: (result, verbose) => {
-            printAccountLabel(accountId);
-            if (!result.success) {
-              console.error(`Verification failed: ${result.error ?? "unknown error"}`);
-              return;
-            }
-            console.log("Device verification completed successfully.");
-            printVerificationIdentity(result);
-            printVerificationBackupSummary(result);
-            if (verbose) {
-              printVerificationTrustDiagnostics(result);
-              printVerificationBackupStatus(result);
-              printTimestamp("Recovery key created at", result.recoveryKeyCreatedAt);
-              printTimestamp("Verified at", result.verifiedAt);
-            }
-            printVerificationGuidance(
-              {
-                ...result,
-                pendingVerifications: 0,
-              },
-              accountId,
-            );
-          },
-          shouldFail: (result) => !result.success,
-          errorPrefix: "Verification failed",
-          onJsonError: (message) => ({ success: false, error: message }),
-        });
-      },
-    );
+    .action(async (key: string, options: { account?: string; verbose?: boolean; json?: boolean }) => {
+      const accountId = resolveMatrixCliAccountId(options.account);
+      await runMatrixCliCommand({
+        verbose: options.verbose === true,
+        json: options.json === true,
+        run: async () => await verifyMatrixRecoveryKey(key, { accountId }),
+        onText: (result, verbose) => {
+          printAccountLabel(accountId);
+          if (!result.success) {
+            console.error(`Verification failed: ${result.error ?? "unknown error"}`);
+            return;
+          }
+          console.log("Device verification completed successfully.");
+          printVerificationIdentity(result);
+          printVerificationBackupSummary(result);
+          if (verbose) {
+            printVerificationTrustDiagnostics(result);
+            printVerificationBackupStatus(result);
+            printTimestamp("Recovery key created at", result.recoveryKeyCreatedAt);
+            printTimestamp("Verified at", result.verifiedAt);
+          }
+          printVerificationGuidance(
+            {
+              ...result,
+              pendingVerifications: 0,
+            },
+            accountId,
+          );
+        },
+        shouldFail: (result) => !result.success,
+        errorPrefix: "Verification failed",
+        onJsonError: (message) => ({ success: false, error: message }),
+      });
+    });
 
   const devices = root.command("devices").description("Inspect and clean up Matrix devices");
 

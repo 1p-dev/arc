@@ -1,23 +1,14 @@
 import { oauthVaultSourceId } from "./oauth-credentials.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
-import type {
-  VaultAuthorizationContext,
-  VaultItemMetadata,
-  VaultRef,
-  VaultStoredItem,
-} from "./types.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "./types.js";
 
 const PROVIDER_CONNECT_SOURCE = "provider-connect";
 const PROVIDER_TAG = "model-provider";
 const NATIVE_VAULT_REF_KEYS = new Set(["source", "provider", "id"]);
 
 function unique(values: Array<string | undefined>): string[] {
-  return [
-    ...new Set(
-      values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
 }
 
 export class ProviderVaultCredentialInputError extends Error {
@@ -35,15 +26,11 @@ export function parseProviderVaultRef(value: unknown): VaultRef {
   }
   const candidate = value as Record<string, unknown>;
   if (Object.keys(candidate).some((key) => !NATIVE_VAULT_REF_KEYS.has(key))) {
-    throw new ProviderVaultCredentialInputError(
-      "credentialRef must contain only source, provider, and id",
-    );
+    throw new ProviderVaultCredentialInputError("credentialRef must contain only source, provider, and id");
   }
   const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
   if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
-    throw new ProviderVaultCredentialInputError(
-      "credentialRef must be a native Easy VaultRef object",
-    );
+    throw new ProviderVaultCredentialInputError("credentialRef must be a native Easy VaultRef object");
   }
   return { source: "vault", provider: "easy", id };
 }
@@ -71,10 +58,7 @@ function operatorContext(projectId?: string): VaultAuthorizationContext {
   };
 }
 
-function providerIntegrationContext(
-  provider: string,
-  projectId?: string,
-): VaultAuthorizationContext {
+function providerIntegrationContext(provider: string, projectId?: string): VaultAuthorizationContext {
   const principalId = `provider:${provider}`;
   return {
     principalType: "integration",
@@ -113,9 +97,7 @@ async function inspectProviderVaultCredential(input: {
   const ref = parseProviderVaultRef(input.ref);
   const item = await input.service.getManagedItem(input.context, ref.id);
   if (item.status !== "active") {
-    throw new ProviderVaultCredentialInputError(
-      "credentialRef must reference an active vault item",
-    );
+    throw new ProviderVaultCredentialInputError("credentialRef must reference an active vault item");
   }
   if (item.expiresAt !== undefined) {
     throw new ProviderVaultCredentialInputError(
@@ -128,14 +110,10 @@ async function inspectProviderVaultCredential(input: {
   }
   const provenanceProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
   if (provenanceProvider && provenanceProvider !== input.provider) {
-    throw new ProviderVaultCredentialInputError(
-      "credentialRef provenance belongs to a different provider",
-    );
+    throw new ProviderVaultCredentialInputError("credentialRef provenance belongs to a different provider");
   }
   if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
-    throw new ProviderVaultCredentialInputError(
-      "credentialRef must reference an API key or captured secret item",
-    );
+    throw new ProviderVaultCredentialInputError("credentialRef must reference an API key or captured secret item");
   }
   return { ref, item };
 }
@@ -194,9 +172,7 @@ async function ensureProviderIntegrationGrant(input: {
   if (
     grants.some(
       (grant) =>
-        grant.principalType === "integration" &&
-        grant.principalId === integration &&
-        grant.actions.includes("use"),
+        grant.principalType === "integration" && grant.principalId === integration && grant.actions.includes("use"),
     )
   ) {
     return;
@@ -297,12 +273,7 @@ export async function validateAndLinkProviderVaultCredential(
   });
   let linkedItem: VaultStoredItem;
   try {
-    linkedItem = await service.updateItemMetadataIfVersion(
-      context,
-      item.id,
-      item.currentVersion,
-      metadata,
-    );
+    linkedItem = await service.updateItemMetadataIfVersion(context, item.id, item.currentVersion, metadata);
   } catch (error) {
     if (error instanceof Error && error.message.includes("changed")) {
       throw new ProviderVaultCredentialInputError(
@@ -386,9 +357,7 @@ export async function deleteProviderVaultCredentials(
   const integration = `provider:${provider}`;
   for (const item of await service.listItems(context)) {
     if (item.status !== "active" || removed.includes(item.id)) continue;
-    const providerAliases = item.metadata.aliases.filter((alias) =>
-      alias.startsWith(`${provider}:`),
-    );
+    const providerAliases = item.metadata.aliases.filter((alias) => alias.startsWith(`${provider}:`));
     if (
       providerAliases.length === 0 ||
       !providerAliases.some((alias) => accountAliases.has(alias)) ||

@@ -4,15 +4,9 @@ import {
   createExtensionRuntime,
   loadExtensionFromFactory,
 } from "@earendil-works/pi-coding-agent/core/extensions/loader";
-import type {
-  ExtensionFactory,
-  LoadExtensionsResult,
-} from "@earendil-works/pi-coding-agent/core/extensions/types";
+import type { ExtensionFactory, LoadExtensionsResult } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import type { PathMetadata } from "@earendil-works/pi-coding-agent/core/package-manager";
-import {
-  DefaultResourceLoader,
-  type ResourceLoader,
-} from "@earendil-works/pi-coding-agent/core/resource-loader";
+import { DefaultResourceLoader, type ResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
 import type { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 

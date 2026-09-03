@@ -2,17 +2,10 @@ import { loadConfig, type EasyConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveEasyCodingAgentDir } from "../agent-paths.js";
-import {
-  ensureAuthProfileStore,
-  resolveAuthProfileOrder,
-  type AuthProfileStore,
-} from "../auth-profiles.js";
+import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
-import {
-  discoverOllamaModels,
-  discoverOpenAICompatibleLocalModels,
-} from "../models-config.providers.discovery.js";
+import { discoverOllamaModels, discoverOpenAICompatibleLocalModels } from "../models-config.providers.discovery.js";
 import { emitCatalogChanged } from "./events.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
@@ -106,10 +99,7 @@ export async function resolveStoredProviderApiKey(params: {
     }
   }
   if (hasVaultCutoverForProvider(params.store, params.provider)) {
-    throw (
-      lastError ??
-      new Error(`Vault-backed credentials for provider "${params.provider}" are unavailable.`)
-    );
+    throw lastError ?? new Error(`Vault-backed credentials for provider "${params.provider}" are unavailable.`);
   }
   return undefined;
 }
@@ -147,9 +137,7 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
  * `providers.discover` RPC (the Settings -> Providers confirm step). Plaintext,
  * OAuth and native vault refs all use the normal async profile resolver.
  */
-export async function resolveProviderApiKeyFromAuthStore(
-  providerId: string,
-): Promise<string | undefined> {
+export async function resolveProviderApiKeyFromAuthStore(providerId: string): Promise<string | undefined> {
   if (process.env.VITEST || process.env.NODE_ENV === "test") return undefined;
   const agentDir = resolveEasyCodingAgentDir();
   const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
@@ -209,9 +197,7 @@ export function refreshProviderDiscovery(opts?: {
   const stamp = opts?.now ?? Date.now();
   refreshInFlight = (async () => {
     // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
-    const apiKeys = await (opts?.resolveApiKeys
-      ? opts.resolveApiKeys()
-      : realResolveApiKeys(providers));
+    const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(providers));
     let changed = false;
     for (const rec of providers) {
       try {
@@ -222,9 +208,7 @@ export function refreshProviderDiscovery(opts?: {
           changed = true;
         }
       } catch (err) {
-        log.warn(
-          `discovery failed for ${rec.id}: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        log.warn(`discovery failed for ${rec.id}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     lastRefreshAt = stamp;

@@ -18,14 +18,9 @@ import {
   resolvePermissionRequest,
 } from "./client.js";
 import { extractAttachmentsFromPrompt, extractTextFromPrompt } from "./event-mapper.js";
-import {
-  ACP_RUNTIME_GATEWAY_METHODS,
-  readAcpRuntimeGatewayCapability,
-} from "./runtime-capability.js";
+import { ACP_RUNTIME_GATEWAY_METHODS, readAcpRuntimeGatewayCapability } from "./runtime-capability.js";
 
-function makePermissionRequest(
-  overrides: Partial<RequestPermissionRequest> = {},
-): RequestPermissionRequest {
+function makePermissionRequest(overrides: Partial<RequestPermissionRequest> = {}): RequestPermissionRequest {
   const { toolCall: toolCallOverride, options: optionsOverride, ...restOverrides } = overrides;
   const base: RequestPermissionRequest = {
     sessionId: "session-1",
@@ -214,8 +209,7 @@ describe("ACP runtime capability boundary", () => {
       {
         prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
         issueGatewayCapability: issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
-        revokeGatewayCapability:
-          revokeGatewayCapability as typeof revokeLocalRuntimeGatewayCapability,
+        revokeGatewayCapability: revokeGatewayCapability as typeof revokeLocalRuntimeGatewayCapability,
       },
     );
 
@@ -285,8 +279,7 @@ describe("ACP runtime capability boundary", () => {
         },
         {
           prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
-          issueGatewayCapability:
-            issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
+          issueGatewayCapability: issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
         },
       ),
     ).rejects.toThrow(/requires OS identity separation/u);
@@ -387,10 +380,7 @@ describe("resolvePermissionRequest", () => {
     expect(res).toEqual({ outcome: { outcome: "selected", optionId: "reject" } });
   }
 
-  async function expectAutoAllowWithoutPrompt(params: {
-    request: Partial<RequestPermissionRequest>;
-    cwd?: string;
-  }) {
+  async function expectAutoAllowWithoutPrompt(params: { request: Partial<RequestPermissionRequest>; cwd?: string }) {
     const prompt = vi.fn(async () => true);
     const res = await resolvePermissionRequest(makePermissionRequest(params.request), {
       prompt,
@@ -715,10 +705,7 @@ describe("acp event mapper", () => {
         return false;
       }
       return (
-        codePoint <= 0x1f ||
-        (codePoint >= 0x7f && codePoint <= 0x9f) ||
-        codePoint === 0x2028 ||
-        codePoint === 0x2029
+        codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f) || codePoint === 0x2028 || codePoint === 0x2029
       );
     });
 

@@ -19,8 +19,7 @@ vi.mock("../../../src/config/config.js", async (importOriginal) => {
   };
 });
 
-const { buildTelegramMessageContextForTest } =
-  await import("./bot-message-context.test-harness.js");
+const { buildTelegramMessageContextForTest } = await import("./bot-message-context.test-harness.js");
 
 describe("buildTelegramMessageContext per-topic agentId routing", () => {
   function buildForumMessage(threadId = 3) {
@@ -39,10 +38,7 @@ describe("buildTelegramMessageContext per-topic agentId routing", () => {
     };
   }
 
-  async function buildForumContext(params: {
-    threadId?: number;
-    topicConfig?: Record<string, unknown>;
-  }) {
+  async function buildForumContext(params: { threadId?: number; topicConfig?: Record<string, unknown> }) {
     return await buildTelegramMessageContextForTest({
       message: buildForumMessage(params.threadId),
       options: { forceWasMentioned: true },

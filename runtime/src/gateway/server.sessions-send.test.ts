@@ -2,13 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest";
 import { captureEnv } from "../test-utils/env.js";
-import {
-  agentCommand,
-  getFreePort,
-  installGatewayTestHooks,
-  startGatewayServer,
-  testState,
-} from "./test-helpers.js";
+import { agentCommand, getFreePort, installGatewayTestHooks, startGatewayServer, testState } from "./test-helpers.js";
 
 const { createEasyTools } = await import("../agents/easy-tools.js");
 
@@ -36,19 +30,14 @@ function getSessionsSendTool(): SessionSendTool {
 }
 
 beforeAll(async () => {
-  envSnapshot = captureEnv([
-    "EASY_GATEWAY_PORT",
-    "EASY_GATEWAY_TOKEN",
-    "OPENCLAW_GATEWAY_URL",
-  ]);
+  envSnapshot = captureEnv(["EASY_GATEWAY_PORT", "EASY_GATEWAY_TOKEN", "OPENCLAW_GATEWAY_URL"]);
   delete process.env.OPENCLAW_GATEWAY_URL;
   gatewayPort = await getFreePort();
   testState.gatewayAuth = { mode: "token", token: gatewayToken };
   process.env.EASY_GATEWAY_PORT = String(gatewayPort);
   process.env.EASY_GATEWAY_TOKEN = gatewayToken;
   const { approveDevicePairing, requestDevicePairing } = await import("../infra/device-pairing.js");
-  const { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem } =
-    await import("../infra/device-identity.js");
+  const { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem } = await import("../infra/device-identity.js");
   const identity = loadOrCreateDeviceIdentity();
   const pending = await requestDevicePairing({
     deviceId: identity.deviceId,
@@ -122,60 +111,56 @@ describe("sessions_send gateway loopback", () => {
 });
 
 describe("sessions_send label lookup", () => {
-  it(
-    "finds a session by label and accepts the message",
-    { timeout: SESSION_SEND_E2E_TIMEOUT_MS },
-    async () => {
-      // This is an operator feature; enable broader session tool targeting for this test.
-      const configPath = process.env.EASY_CONFIG_PATH;
-      if (!configPath) {
-        throw new Error("EASY_CONFIG_PATH missing in gateway test environment");
-      }
-      await fs.mkdir(path.dirname(configPath), { recursive: true });
-      await fs.writeFile(
-        configPath,
-        JSON.stringify({ tools: { sessions: { visibility: "all" } } }, null, 2) + "\n",
-        "utf-8",
-      );
+  it("finds a session by label and accepts the message", { timeout: SESSION_SEND_E2E_TIMEOUT_MS }, async () => {
+    // This is an operator feature; enable broader session tool targeting for this test.
+    const configPath = process.env.EASY_CONFIG_PATH;
+    if (!configPath) {
+      throw new Error("EASY_CONFIG_PATH missing in gateway test environment");
+    }
+    await fs.mkdir(path.dirname(configPath), { recursive: true });
+    await fs.writeFile(
+      configPath,
+      JSON.stringify({ tools: { sessions: { visibility: "all" } } }, null, 2) + "\n",
+      "utf-8",
+    );
 
-      const spy = agentCommand as unknown as Mock<(opts: unknown) => Promise<void>>;
-      spy.mockResolvedValue(undefined);
+    const spy = agentCommand as unknown as Mock<(opts: unknown) => Promise<void>>;
+    spy.mockResolvedValue(undefined);
 
-      // First, create a session with a label via sessions.patch
-      const { callGateway } = await import("./call.js");
-      await callGateway({
-        method: "sessions.patch",
-        params: { key: "test-labeled-session", label: "my-test-worker" },
-        timeoutMs: 5000,
-      });
+    // First, create a session with a label via sessions.patch
+    const { callGateway } = await import("./call.js");
+    await callGateway({
+      method: "sessions.patch",
+      params: { key: "test-labeled-session", label: "my-test-worker" },
+      timeoutMs: 5000,
+    });
 
-      const tool = createEasyTools({
-        config: {
-          tools: {
-            sessions: {
-              visibility: "all",
-            },
+    const tool = createEasyTools({
+      config: {
+        tools: {
+          sessions: {
+            visibility: "all",
           },
         },
-      }).find((candidate) => candidate.name === "oc_sessions_send");
-      if (!tool) {
-        throw new Error("missing sessions_send tool");
-      }
+      },
+    }).find((candidate) => candidate.name === "oc_sessions_send");
+    if (!tool) {
+      throw new Error("missing sessions_send tool");
+    }
 
-      // Send using label instead of sessionKey
-      const result = await tool.execute("call-by-label", {
-        label: "my-test-worker",
-        message: "hello labeled session",
-        timeoutSeconds: 5,
-      });
-      const details = result.details as {
-        status?: string;
-        reply?: string;
-        sessionKey?: string;
-      };
-      expect(details.status).toBe("accepted");
-      expect(details.reply).toBeUndefined();
-      expect(details.sessionKey).toBe("agent:main:test-labeled-session");
-    },
-  );
+    // Send using label instead of sessionKey
+    const result = await tool.execute("call-by-label", {
+      label: "my-test-worker",
+      message: "hello labeled session",
+      timeoutSeconds: 5,
+    });
+    const details = result.details as {
+      status?: string;
+      reply?: string;
+      sessionKey?: string;
+    };
+    expect(details.status).toBe("accepted");
+    expect(details.reply).toBeUndefined();
+    expect(details.sessionKey).toBe("agent:main:test-labeled-session");
+  });
 });

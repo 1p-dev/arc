@@ -20,8 +20,7 @@ let WebClient: ReturnType<typeof vi.fn>;
 beforeEach(async () => {
   vi.resetModules();
   const slackWebApi = await import("@slack/web-api");
-  ({ createSlackWebClient, resolveSlackWebClientOptions, SLACK_DEFAULT_RETRY_OPTIONS } =
-    await import("./client.js"));
+  ({ createSlackWebClient, resolveSlackWebClientOptions, SLACK_DEFAULT_RETRY_OPTIONS } = await import("./client.js"));
   WebClient = slackWebApi.WebClient as unknown as ReturnType<typeof vi.fn>;
 });
 

@@ -15,10 +15,8 @@ vi.mock("../infra/clawhub.js", async () => {
     parseClawHubPluginSpec: (...args: unknown[]) => parseClawHubPluginSpecMock(...args),
     fetchClawHubPackageDetail: (...args: unknown[]) => fetchClawHubPackageDetailMock(...args),
     fetchClawHubPackageVersion: (...args: unknown[]) => fetchClawHubPackageVersionMock(...args),
-    downloadClawHubPackageArchive: (...args: unknown[]) =>
-      downloadClawHubPackageArchiveMock(...args),
-    resolveLatestVersionFromPackage: (...args: unknown[]) =>
-      resolveLatestVersionFromPackageMock(...args),
+    downloadClawHubPackageArchive: (...args: unknown[]) => downloadClawHubPackageArchiveMock(...args),
+    resolveLatestVersionFromPackage: (...args: unknown[]) => resolveLatestVersionFromPackageMock(...args),
   };
 });
 
@@ -31,8 +29,7 @@ vi.mock("./install.js", () => ({
 }));
 
 const { ClawHubRequestError } = await import("../infra/clawhub.js");
-const { CLAWHUB_INSTALL_ERROR_CODE, formatClawHubSpecifier, installPluginFromClawHub } =
-  await import("./clawhub.js");
+const { CLAWHUB_INSTALL_ERROR_CODE, formatClawHubSpecifier, installPluginFromClawHub } = await import("./clawhub.js");
 
 describe("installPluginFromClawHub", () => {
   beforeEach(() => {
@@ -139,8 +136,7 @@ describe("installPluginFromClawHub", () => {
     await expect(installPluginFromClawHub({ spec: "clawhub:demo" })).resolves.toMatchObject({
       ok: false,
       code: CLAWHUB_INSTALL_ERROR_CODE.INCOMPATIBLE_PLUGIN_API,
-      error:
-        'Plugin "demo" requires plugin API >=2026.3.22, but this Easy runtime exposes 2026.3.21.',
+      error: 'Plugin "demo" requires plugin API >=2026.3.22, but this Easy runtime exposes 2026.3.21.',
     });
   });
 

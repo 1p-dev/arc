@@ -8,8 +8,7 @@ vi.mock("./auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./auth-profiles.js")>()),
   ensureAuthProfileStore: (...args: unknown[]) => ensureAuthProfileStoreMock(...args),
   resolveAuthProfileOrder: (...args: unknown[]) => resolveAuthProfileOrderMock(...args),
-  resolveAuthProfileDisplayLabel: (...args: unknown[]) =>
-    resolveAuthProfileDisplayLabelMock(...args),
+  resolveAuthProfileDisplayLabel: (...args: unknown[]) => resolveAuthProfileDisplayLabelMock(...args),
 }));
 
 vi.mock("./model-auth.js", () => ({

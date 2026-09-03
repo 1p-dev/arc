@@ -6,11 +6,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  getEndpointByName,
-  listActiveEndpointsBySource,
-} from "../infra/webhook-endpoints.js";
 import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { getEndpointByName, listActiveEndpointsBySource } from "../infra/webhook-endpoints.js";
 import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 
 const withHooks = (enabled: boolean): EasyConfig =>

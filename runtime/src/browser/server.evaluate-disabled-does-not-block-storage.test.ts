@@ -71,8 +71,7 @@ let stopBrowserControlServer: typeof import("./server.js").stopBrowserControlSer
 describe("browser control evaluate gating", () => {
   beforeEach(async () => {
     vi.resetModules();
-    ({ startBrowserControlServerFromConfig, stopBrowserControlServer } =
-      await import("./server.js"));
+    ({ startBrowserControlServerFromConfig, stopBrowserControlServer } = await import("./server.js"));
     testPort = await getFreePort();
     prevGatewayPort = process.env.EASY_GATEWAY_PORT;
     process.env.EASY_GATEWAY_PORT = String(testPort - 2);
@@ -135,9 +134,7 @@ describe("browser control evaluate gating", () => {
       targetId: "tab-1",
     });
 
-    const storageRes = (await realFetch(`${base}/storage/local?key=token`).then((r) =>
-      r.json(),
-    )) as {
+    const storageRes = (await realFetch(`${base}/storage/local?key=token`).then((r) => r.json())) as {
       ok: boolean;
       values?: Record<string, string>;
     };

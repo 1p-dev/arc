@@ -12,8 +12,8 @@
 // callers actually depend on: a status read that answers null rather than
 // throwing, where null means unknown and never healthy.
 
-import { getDiskSafeguardStatus } from "../../infra/resource-monitor.js";
 import type { DiskSafeguardStatus } from "../../infra/resource-disk.js";
+import { getDiskSafeguardStatus } from "../../infra/resource-monitor.js";
 
 /**
  * Read the runtime's cached safeguard state. Null means the status could not

@@ -25,11 +25,7 @@ export const COMPACTION_STATUS_ROLLUP_KEY = "compaction:status";
  * remembering only one of the two is the mistake this pairing exists to make
  * obvious.
  */
-export function emitCompactionActivity(params: {
-  runId: string;
-  phase: "start" | "end";
-  completed?: boolean;
-}): void {
+export function emitCompactionActivity(params: { runId: string; phase: "start" | "end"; completed?: boolean }): void {
   emitAgentEvent({
     runId: params.runId,
     stream: "compaction",
@@ -40,13 +36,7 @@ export function emitCompactionActivity(params: {
   });
 }
 
-export const COMPACTION_STATUS_STATE_VALUES = [
-  "running",
-  "completed",
-  "cancelled",
-  "failed",
-  "skipped",
-] as const;
+export const COMPACTION_STATUS_STATE_VALUES = ["running", "completed", "cancelled", "failed", "skipped"] as const;
 
 export type CompactionStatusState = (typeof COMPACTION_STATUS_STATE_VALUES)[number];
 
@@ -93,10 +83,7 @@ export function readCompletedCompactionOperationId(message: unknown): string | u
   }
   const data = typedMeta.data as Record<string, unknown>;
   const operationId = typeof data.operationId === "string" ? data.operationId.trim() : "";
-  return data.source === "compaction" &&
-    data.event === "status" &&
-    data.state === "completed" &&
-    operationId
+  return data.source === "compaction" && data.event === "status" && data.state === "completed" && operationId
     ? operationId
     : undefined;
 }

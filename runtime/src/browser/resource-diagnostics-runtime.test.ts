@@ -32,9 +32,7 @@ function profileStatus(overrides: Partial<ProfileStatus> = {}): ProfileStatus {
   };
 }
 
-function diagnostics(
-  profiles: BrowserResourceDiagnostics["payload"]["profiles"] = [],
-): BrowserResourceDiagnostics {
+function diagnostics(profiles: BrowserResourceDiagnostics["payload"]["profiles"] = []): BrowserResourceDiagnostics {
   return {
     processNotes: new Map(),
     hasInactiveOwnedSession: false,
@@ -47,9 +45,7 @@ function diagnostics(
   };
 }
 
-function managedBrowser(
-  overrides: Partial<NativeBrowserRuntimeInfo> = {},
-): NativeBrowserRuntimeInfo {
+function managedBrowser(overrides: Partial<NativeBrowserRuntimeInfo> = {}): NativeBrowserRuntimeInfo {
   return {
     profile: "easy",
     userDataDir: path.join(CONFIG_DIR, "browser", "openclaw", "user-data"),
@@ -74,11 +70,7 @@ afterEach(() => {
 
 describe("managed browser idle reading (#621)", () => {
   it("fills the managed profile's idleMs from its runtime and flags it releasable", () => {
-    const merged = mergeBrowserRuntimeProfileStatuses(
-      diagnostics(),
-      [profileStatus()],
-      [managedBrowser()],
-    );
+    const merged = mergeBrowserRuntimeProfileStatuses(diagnostics(), [profileStatus()], [managedBrowser()]);
 
     expect(merged.payload.profiles).toEqual([
       expect.objectContaining({ profile: "easy", transport: "cdp", idleMs: 95_000 }),
@@ -107,9 +99,7 @@ describe("managed browser idle reading (#621)", () => {
       readBrowserProcessTable: (() => []) as never,
     });
     runtimeTesting.setProfileStatusReaderForTest(async () => [profileStatus()]);
-    runtimeTesting.setNativeRuntimeReaderForTest((nowMs) => [
-      managedBrowser({ idleMs: nowMs - 5_000 }),
-    ]);
+    runtimeTesting.setNativeRuntimeReaderForTest((nowMs) => [managedBrowser({ idleMs: nowMs - 5_000 })]);
 
     const read = await readBrowserResourceDiagnosticsWithRuntime(65_000, { fresh: true });
     expect(read.payload.profiles[0]?.idleMs).toBe(60_000);
@@ -311,10 +301,7 @@ describe("browser resource runtime profile enrichment", () => {
     });
     runtimeTesting.setProfileStatusReaderForTest(async () => [profileStatus({ tabCount: 4 })]);
 
-    expect(
-      (await readBrowserResourceDiagnosticsWithRuntime(10_000)).payload.profiles[0]
-        ?.connectionCount,
-    ).toBe(0);
+    expect((await readBrowserResourceDiagnosticsWithRuntime(10_000)).payload.profiles[0]?.connectionCount).toBe(0);
 
     await withAgentBrowserExecution("agent:main:session", async () => {
       await withBrowserAgentCall("easy", "http://127.0.0.1:18800", async () => {

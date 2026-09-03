@@ -31,17 +31,9 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
-async function seedSessionStore(params: {
-  storePath: string;
-  sessionKey: string;
-  entry: Record<string, unknown>;
-}) {
+async function seedSessionStore(params: { storePath: string; sessionKey: string; entry: Record<string, unknown> }) {
   await fs.mkdir(path.dirname(params.storePath), { recursive: true });
-  await fs.writeFile(
-    params.storePath,
-    JSON.stringify({ [params.sessionKey]: params.entry }, null, 2),
-    "utf-8",
-  );
+  await fs.writeFile(params.storePath, JSON.stringify({ [params.sessionKey]: params.entry }, null, 2), "utf-8");
 }
 
 async function createCompactionSessionFixture(entry: SessionEntry) {
@@ -445,9 +437,7 @@ describe("incrementCompactionCount", () => {
     const stored = loadSessionStore(storePath);
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
-    expect(stored[sessionKey].sessionFile).toBe(
-      path.join(expectedDir, "2026-03-23T12-34-56-789Z_s2.jsonl"),
-    );
+    expect(stored[sessionKey].sessionFile).toBe(path.join(expectedDir, "2026-03-23T12-34-56-789Z_s2.jsonl"));
   });
 
   it("falls back to the derived transcript path when rewritten absolute sessionFile is unsafe", async () => {
@@ -518,9 +508,7 @@ describe("incrementCompactionCount", () => {
     const stored = loadSessionStore(storePath);
     const expectedSessionDir = await fs.realpath(path.dirname(storePath));
     expect(stored[sessionKey].sessionId).toBe("new-session-id");
-    expect(stored[sessionKey].sessionFile).toBe(
-      path.join(expectedSessionDir, "new-session-id.jsonl"),
-    );
+    expect(stored[sessionKey].sessionFile).toBe(path.join(expectedSessionDir, "new-session-id.jsonl"));
     expect(stored[sessionKey].compactionCount).toBe(2);
   });
 

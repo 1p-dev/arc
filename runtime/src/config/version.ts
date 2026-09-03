@@ -36,10 +36,7 @@ export function normalizeEasyVersionBase(raw: string | null | undefined): string
   return `${parsed.major}.${parsed.minor}.${parsed.patch}`;
 }
 
-export function isSameEasyStableFamily(
-  a: string | null | undefined,
-  b: string | null | undefined,
-): boolean {
+export function isSameEasyStableFamily(a: string | null | undefined, b: string | null | undefined): boolean {
   const parsedA = parseEasyVersion(a);
   const parsedB = parseEasyVersion(b);
   if (!parsedA || !parsedB) {
@@ -48,17 +45,10 @@ export function isSameEasyStableFamily(
   if (parsedA.prerelease?.length || parsedB.prerelease?.length) {
     return false;
   }
-  return (
-    parsedA.major === parsedB.major &&
-    parsedA.minor === parsedB.minor &&
-    parsedA.patch === parsedB.patch
-  );
+  return parsedA.major === parsedB.major && parsedA.minor === parsedB.minor && parsedA.patch === parsedB.patch;
 }
 
-export function compareEasyVersions(
-  a: string | null | undefined,
-  b: string | null | undefined,
-): number | null {
+export function compareEasyVersions(a: string | null | undefined, b: string | null | undefined): number | null {
   const parsedA = parseEasyVersion(a);
   const parsedB = parseEasyVersion(b);
   if (!parsedA || !parsedB) {
@@ -80,11 +70,7 @@ export function compareEasyVersions(
     return rankA < rankB ? -1 : 1;
   }
 
-  if (
-    parsedA.revision != null &&
-    parsedB.revision != null &&
-    parsedA.revision !== parsedB.revision
-  ) {
+  if (parsedA.revision != null && parsedB.revision != null && parsedA.revision !== parsedB.revision) {
     return parsedA.revision < parsedB.revision ? -1 : 1;
   }
 

@@ -75,12 +75,7 @@ export async function seedAuthoritativeSessionTitle(params: {
 
   const reconciled = await titleSessionStore.reconcileTitle(storePath, params.sessionKey);
   if (reconciled.current?.title?.trim()) return reconciled;
-  return titleSessionStore.setTitle(
-    storePath,
-    params.sessionKey,
-    params.title,
-    "system",
-  );
+  return titleSessionStore.setTitle(storePath, params.sessionKey, params.title, "system");
 }
 
 export function reconcileAuthoritativeSessionTitle(
@@ -90,12 +85,6 @@ export function reconcileAuthoritativeSessionTitle(
   return titleSessionStore.reconcileTitle(resolveTitleStorePath(sessionKey, agentId), sessionKey);
 }
 
-export function refreshAuthoritativeSessionTitleCache(
-  sessionKey: string,
-  agentId?: string,
-): Promise<boolean> {
-  return titleSessionStore.refreshTitleCache(
-    resolveTitleStorePath(sessionKey, agentId),
-    sessionKey,
-  );
+export function refreshAuthoritativeSessionTitleCache(sessionKey: string, agentId?: string): Promise<boolean> {
+  return titleSessionStore.refreshTitleCache(resolveTitleStorePath(sessionKey, agentId), sessionKey);
 }

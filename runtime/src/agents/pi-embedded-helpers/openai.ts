@@ -89,9 +89,7 @@ function isOpenAIToolCallType(type: unknown): boolean {
  * When that pairing is missing, strip the `|fc_*` suffix from tool call ids so
  * pi-ai omits `function_call.id` on replay.
  */
-export function downgradeOpenAIFunctionCallReasoningPairs(
-  messages: AgentMessage[],
-): AgentMessage[] {
+export function downgradeOpenAIFunctionCallReasoningPairs(messages: AgentMessage[]): AgentMessage[] {
   let changed = false;
   const rewrittenMessages: AgentMessage[] = [];
   let pendingRewrittenIds: Map<string, string> | null = null;
@@ -121,10 +119,7 @@ export function downgradeOpenAIFunctionCallReasoningPairs(
         }
 
         const thinkingBlock = block as OpenAIThinkingBlock;
-        if (
-          thinkingBlock.type === "thinking" &&
-          parseOpenAIReasoningSignature(thinkingBlock.thinkingSignature)
-        ) {
+        if (thinkingBlock.type === "thinking" && parseOpenAIReasoningSignature(thinkingBlock.thinkingSignature)) {
           seenReplayableReasoning = true;
           return block;
         }

@@ -24,11 +24,7 @@ export async function handleGatewayPostJsonEndpoint(
     localRuntimeOperation?: LocalRuntimeGatewayHttpOperation;
     allowAuthModeNone?: boolean;
   },
-): Promise<
-  | false
-  | { body: unknown; localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata }
-  | undefined
-> {
+): Promise<false | { body: unknown; localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata } | undefined> {
   const url = new URL(req.url ?? "/", `http://${req.headers.host || "localhost"}`);
   if (url.pathname !== opts.pathname) {
     return false;

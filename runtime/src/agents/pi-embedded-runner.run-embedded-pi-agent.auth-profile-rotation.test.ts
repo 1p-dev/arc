@@ -259,11 +259,7 @@ function expectInitialPromptThenFailedTurnContinuation() {
   expect(secondAttempt?.fallbackTransition).toBeUndefined();
 }
 
-function mockSingleErrorAttempt(params: {
-  errorMessage: string;
-  provider?: string;
-  model?: string;
-}) {
+function mockSingleErrorAttempt(params: { errorMessage: string; provider?: string; model?: string }) {
   runEmbeddedAttemptMock.mockResolvedValueOnce(
     makeAttempt({
       assistantTexts: [],
@@ -849,9 +845,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       });
 
       expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
-      const attempts = runEmbeddedAttemptMock.mock.calls.map(
-        (call) => call[0] as { resumeFailedTurn?: boolean },
-      );
+      const attempts = runEmbeddedAttemptMock.mock.calls.map((call) => call[0] as { resumeFailedTurn?: boolean });
       expect(attempts.map((attempt) => attempt.resumeFailedTurn)).toEqual([false, false]);
     });
   });

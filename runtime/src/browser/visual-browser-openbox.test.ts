@@ -10,9 +10,7 @@ import {
   writeVisualBrowserOpenboxConfig,
 } from "./visual-browser-openbox.js";
 
-const ENTRYPOINT_PATH = fileURLToPath(
-  new URL("../../scripts/sandbox-browser-entrypoint.sh", import.meta.url),
-);
+const ENTRYPOINT_PATH = fileURLToPath(new URL("../../scripts/sandbox-browser-entrypoint.sh", import.meta.url));
 
 describe("visual browser openbox configuration", () => {
   it("maximises every window class, not just the one Chromium opens first", () => {
@@ -21,9 +19,7 @@ describe("visual browser openbox configuration", () => {
     // specific class, or a one-shot maximise at start-up, misses them (#672).
     expect(VISUAL_BROWSER_OPENBOX_CONFIG_XML).toContain('<application class="*">');
     expect(VISUAL_BROWSER_OPENBOX_CONFIG_XML).toContain("<maximized>yes</maximized>");
-    expect(VISUAL_BROWSER_OPENBOX_CONFIG_XML).toContain(
-      '<openbox_config xmlns="http://openbox.org/3.4/rc">',
-    );
+    expect(VISUAL_BROWSER_OPENBOX_CONFIG_XML).toContain('<openbox_config xmlns="http://openbox.org/3.4/rc">');
   });
 
   it("points openbox at the generated config instead of the caller's own home", () => {
@@ -78,11 +74,9 @@ function runEntrypointWithStubs(root: string): { callLog: string; home: string }
 
   const stub = (name: string, body: string) => {
     const file = path.join(bin, name);
-    fs.writeFileSync(
-      file,
-      `#!/usr/bin/env bash\nprintf '%s\\n' "${name} $*" >> "${callLog}"\n${body}\n`,
-      { mode: 0o755 },
-    );
+    fs.writeFileSync(file, `#!/usr/bin/env bash\nprintf '%s\\n' "${name} $*" >> "${callLog}"\n${body}\n`, {
+      mode: 0o755,
+    });
   };
 
   // Long-lived services: stay up so the entrypoint's shutdown path has work.

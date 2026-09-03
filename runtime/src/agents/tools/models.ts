@@ -27,12 +27,10 @@
  * out of scope here on purpose.
  */
 
-import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
-import { getSessionContextUsage } from "../../sessions/context-usage.js";
-
 import { resolveEasyStateDir as getStateDir } from "../../canon/paths.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
-
+import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { isSubscriptionServed } from "./model-billing.js";
 import {
@@ -143,17 +141,7 @@ interface ConfigSnapshot {
   };
 }
 
-const THINKING_LEVELS = [
-  "default",
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-  "adaptive",
-] as const;
+const THINKING_LEVELS = ["default", "off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"] as const;
 
 type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
@@ -209,11 +197,7 @@ function formatContextWindow(n: number | undefined): string | null {
 }
 
 // One line per model; the legend in the list response explains the segments.
-function compactModelRow(
-  m: CatalogModel,
-  pid: string,
-  routingReason?: RoutingUnavailableReason,
-): string {
+function compactModelRow(m: CatalogModel, pid: string, routingReason?: RoutingUnavailableReason): string {
   const flags: string[] = [];
   if (isSubscriptionServed(pid)) flags.push("sub");
   if (m.recommended) flags.push("rec");
@@ -258,11 +242,7 @@ const COMPACT_LEGEND =
   "of the provider is off · off:model=model unavailable · cooled=temporarily cooling. " +
   "format:'full' adds capability grades, accepted effort levels, taglines and input modes.";
 
-function fullModelEntry(
-  m: CatalogModel,
-  pid: string,
-  routingReason?: RoutingUnavailableReason,
-): object {
+function fullModelEntry(m: CatalogModel, pid: string, routingReason?: RoutingUnavailableReason): object {
   return {
     id: m.id,
     name: m.name ?? m.id,
@@ -288,9 +268,7 @@ function fullModelEntry(
     automaticRouting: automaticRoutingStatus(routingReason),
     // Why this entry cannot be picked right now, at the level the reason
     // lives (#488); absent means available.
-    ...(m.availability && m.availability.state !== "available"
-      ? { availability: m.availability }
-      : {}),
+    ...(m.availability && m.availability.state !== "available" ? { availability: m.availability } : {}),
   };
 }
 
@@ -348,8 +326,7 @@ function matchesCapability(model: CatalogModel, pid: string, key: string): boole
 }
 
 export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
-  const registrationSessionKey =
-    typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
+  const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   return {
     name: "models",
     label: "Models (list / switch / routing availability / effort defaults)",
@@ -360,14 +337,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
       properties: {
         action: {
           type: "string",
-          enum: [
-            "list",
-            "switch",
-            "ignore",
-            "unignore",
-            "effort_defaults",
-            "set_effort_default",
-          ],
+          enum: ["list", "switch", "ignore", "unignore", "effort_defaults", "set_effort_default"],
           description: "What to do. Defaults to 'list'.",
         },
         provider: {
@@ -419,8 +389,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
       },
     },
     async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
-      const sessionKey =
-        (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+      const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
       const action = typeof params.action === "string" ? params.action : "list";
       try {
         if (action === "switch") {
@@ -642,13 +611,9 @@ async function executeEffortDefaults() {
 }
 
 async function executeSetEffortDefault(params: Record<string, unknown>) {
-  const requestedLevel =
-    typeof params.thinkingLevel === "string" ? params.thinkingLevel.trim().toLowerCase() : "";
+  const requestedLevel = typeof params.thinkingLevel === "string" ? params.thinkingLevel.trim().toLowerCase() : "";
   if (!requestedLevel) {
-    return err(
-      "thinking_level_required",
-      "Pass thinkingLevel. Use 'default' to clear the relevant effort default.",
-    );
+    return err("thinking_level_required", "Pass thinkingLevel. Use 'default' to clear the relevant effort default.");
   }
   if (!isThinkingLevel(requestedLevel)) {
     return err(
@@ -725,8 +690,7 @@ async function executeSetEffortDefault(params: Record<string, unknown>) {
 }
 
 async function executeList(sessionKey: string, params: Record<string, unknown>) {
-  const providerFilter =
-    typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
+  const providerFilter = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
   const needle = typeof params.search === "string" ? params.search.trim().toLowerCase() : "";
   const capabilityFilters = toFilterList(params.capabilities);
   const usageFilters = toFilterList(params.usage);
@@ -751,8 +715,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   // for one "what models are available?" question. The catalogue stays
   // reachable explicitly: any provider/search/capabilities/usage filter lists
   // matching models regardless of connection state.
-  const hasFilters =
-    !!providerFilter || !!needle || capabilityFilters.length > 0 || usageFilters.length > 0;
+  const hasFilters = !!providerFilter || !!needle || capabilityFilters.length > 0 || usageFilters.length > 0;
 
   // Filter first (catalogue order -- the curated ordering is deliberate),
   // page across the flat list, then group the page by provider.
@@ -765,8 +728,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     if (providerFilter && pid !== providerFilter) continue;
     const display = resolveProviderDisplay(m.provider);
     if (needle && !matchesSearch(m, display.name, needle)) continue;
-    if (capabilityFilters.length > 0 && !capabilityFilters.every((k) => matchesCapability(m, pid, k)))
-      continue;
+    if (capabilityFilters.length > 0 && !capabilityFilters.every((k) => matchesCapability(m, pid, k))) continue;
     if (usageFilters.length > 0 && !(m.tokenUsage && usageFilters.includes(m.tokenUsage))) continue;
     if (!hasFilters && !connected.has(pid)) {
       catalogueOnlyModels += 1;
@@ -823,16 +785,13 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     }
     const routingReason = unavailableByModel.get(catalogRef(m).toLowerCase());
     group.models.push(
-      format === "full"
-        ? fullModelEntry(m, pid, routingReason)
-        : compactModelRow(m, pid, routingReason),
+      format === "full" ? fullModelEntry(m, pid, routingReason) : compactModelRow(m, pid, routingReason),
     );
   }
 
   const currentModel = usage?.modelOverride ?? usage?.model ?? null;
   const currentProvider =
-    (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ??
-    null;
+    (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ?? null;
   const currentRoutingReason =
     currentModel && currentProvider
       ? unavailableByModel.get(modelRoutingKey(currentProvider, currentModel).toLowerCase())
@@ -872,8 +831,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
           model: currentModel,
           contextPct: usage?.pct ?? null,
           thinkingLevel: resolvedEffort?.thinkingLevel ?? usage?.thinkingLevel ?? null,
-          thinkingLevelIsOverride:
-            resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),
+          thinkingLevelIsOverride: resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),
           fastMode: usage?.fastMode ?? null,
           automaticRouting: automaticRoutingStatus(currentRoutingReason),
         }
@@ -894,10 +852,7 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
   const rawModel = typeof params.model === "string" ? params.model.trim() : "";
   const rawThinking = typeof params.thinkingLevel === "string" ? params.thinkingLevel.trim() : "";
   if (!rawModel && !rawThinking) {
-    return err(
-      "change_required",
-      "Pass model and/or thinkingLevel. Use 'default' to clear either override.",
-    );
+    return err("change_required", "Pass model and/or thinkingLevel. Use 'default' to clear either override.");
   }
   const resetModelToDefault = rawModel.toLowerCase() === "default";
   const resetThinkingToDefault = rawThinking.toLowerCase() === "default";
@@ -907,8 +862,7 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
   const usage = await getSessionContextUsage(sessionKey);
   const previousModel = usage?.modelOverride ?? usage?.model ?? null;
   const previousProvider =
-    (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ??
-    null;
+    (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ?? null;
 
   const { payload, catalog } = await withLoopbackGateway(async (client) => {
     // Same connection for both calls; the catalogue is only needed to report
@@ -949,8 +903,7 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
   const entry = resolvedModel
     ? catalog.find(
         (m) =>
-          m.id === resolvedModel &&
-          (!resolvedProvider || m.provider.toLowerCase() === resolvedProvider.toLowerCase()),
+          m.id === resolvedModel && (!resolvedProvider || m.provider.toLowerCase() === resolvedProvider.toLowerCase()),
       )
     : undefined;
 

@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
-import {
-  fetchMoonshotUsage,
-  resolveMoonshotBalanceEndpoint,
-} from "./provider-usage.fetch.moonshot.js";
+import { fetchMoonshotUsage, resolveMoonshotBalanceEndpoint } from "./provider-usage.fetch.moonshot.js";
 
 describe("fetchMoonshotUsage", () => {
   it("reads USD available balance from the official .ai endpoint", async () => {
@@ -16,9 +13,7 @@ describe("fetchMoonshotUsage", () => {
       return makeResponse(200, { data: { available_balance: "42.5000" } });
     });
 
-    await expect(
-      fetchMoonshotUsage("moonshot-key", "https://api.moonshot.ai/v1", 5000, mockFetch),
-    ).resolves.toEqual({
+    await expect(fetchMoonshotUsage("moonshot-key", "https://api.moonshot.ai/v1", 5000, mockFetch)).resolves.toEqual({
       provider: "moonshot",
       displayName: "Kimi API",
       windows: [],
@@ -54,9 +49,7 @@ describe("fetchMoonshotUsage", () => {
       });
     }
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(
-      resolveMoonshotBalanceEndpoint("https://api.moonshot.ai.evil.example/v1"),
-    ).toBeUndefined();
+    expect(resolveMoonshotBalanceEndpoint("https://api.moonshot.ai.evil.example/v1")).toBeUndefined();
   });
 
   it("defaults to .ai and normalizes HTTP and payload errors", async () => {
@@ -73,12 +66,10 @@ describe("fetchMoonshotUsage", () => {
       error: "HTTP 429",
       windows: [],
     });
-    await expect(fetchMoonshotUsage("key", undefined, 5000, malformedFetch)).resolves.toMatchObject(
-      {
-        provider: "moonshot",
-        error: "Unsupported response shape",
-        windows: [],
-      },
-    );
+    await expect(fetchMoonshotUsage("key", undefined, 5000, malformedFetch)).resolves.toMatchObject({
+      provider: "moonshot",
+      error: "Unsupported response shape",
+      windows: [],
+    });
   });
 });

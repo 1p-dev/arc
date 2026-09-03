@@ -1,14 +1,8 @@
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import {
-  withBundledPluginAllowlistCompat,
-  withBundledPluginEnablementCompat,
-} from "./bundled-compat.js";
+import { withBundledPluginAllowlistCompat, withBundledPluginEnablementCompat } from "./bundled-compat.js";
 import { loadEasyPlugins, type PluginLoadOptions } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
-import {
-  resolveBundledProviderCompatPluginIds,
-  withBundledProviderVitestCompat,
-} from "./providers.js";
+import { resolveBundledProviderCompatPluginIds, withBundledProviderVitestCompat } from "./providers.js";
 import type { ProviderPlugin } from "./types.js";
 
 const log = createSubsystemLogger("plugins");

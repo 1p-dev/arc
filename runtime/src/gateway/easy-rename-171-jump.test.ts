@@ -107,11 +107,7 @@ function snapshotTree(root: string): Record<string, string> {
 
 function writePluginManifest(root: string, id: string): void {
   fs.mkdirSync(root, { recursive: true });
-  fs.writeFileSync(
-    path.join(root, "openclaw.plugin.json"),
-    `${JSON.stringify({ id, name: id })}\n`,
-    "utf-8",
-  );
+  fs.writeFileSync(path.join(root, "openclaw.plugin.json"), `${JSON.stringify({ id, name: id })}\n`, "utf-8");
 }
 
 function writeAgentFile(stateDir: string, id: string): string {
@@ -341,9 +337,7 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
         // and-chart-owned trees untouched, the indexer's config intact.
         expect(fs.existsSync(path.join(home, ".easy"))).toBe(false);
         expect(fs.existsSync(path.join(stateDir, "easy.json"))).toBe(false);
-        expect(fs.readFileSync(path.join(oldHome, "openclaw.json"), "utf-8")).toBe(
-          '{"probe":"indexer"}\n',
-        );
+        expect(fs.readFileSync(path.join(oldHome, "openclaw.json"), "utf-8")).toBe('{"probe":"indexer"}\n');
 
         // THE SECOND BOOT WRITES NOTHING: same resolved config, same bytes
         // everywhere that matters (easy.db is the runner's own storage and the
@@ -358,9 +352,9 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
         // The persisted token holds: the second boot generates nothing.
         expect(second.authPersistedGeneratedToken).toBe(false);
         expect(second.authGeneratedToken).toBeUndefined();
-        expect(
-          second.migrations.results.map((result) => `${result.id}:${result.outcome}`),
-        ).toEqual(ids.map((id) => `${id}:already-marked`));
+        expect(second.migrations.results.map((result) => `${result.id}:${result.outcome}`)).toEqual(
+          ids.map((id) => `${id}:already-marked`),
+        );
         const after = {
           state: snapshotTree(stateDir),
           home: snapshotTree(home),
@@ -368,9 +362,7 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
         // easy.db (and its WAL siblings) belong to the runner; everything else
         // must be byte-identical.
         const stripDb = (rows: Record<string, string>) =>
-          Object.fromEntries(
-            Object.entries(rows).filter(([rel]) => !path.basename(rel).startsWith("easy.db")),
-          );
+          Object.fromEntries(Object.entries(rows).filter(([rel]) => !path.basename(rel).startsWith("easy.db")));
         expect(stripDb(after.state)).toEqual(stripDb(before.state));
         expect(after.home).toEqual(before.home);
       },
@@ -524,9 +516,7 @@ describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
         // rclone / tenant-skill shape) ...
         expect(fs.lstatSync(skillFile).isFile()).toBe(true);
         // ... and the same artefact is reachable through the Easy spelling.
-        expect(fs.readFileSync(path.join(home, ".easy", "workspaces", "main", "SOUL.md"), "utf-8")).toBe(
-          "# soul\n",
-        );
+        expect(fs.readFileSync(path.join(home, ".easy", "workspaces", "main", "SOUL.md"), "utf-8")).toBe("# soul\n");
         // Agents intact byte-for-byte.
         expect(fs.readFileSync(agentFile)).toEqual(agentBytes);
 
@@ -543,13 +533,9 @@ describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
         const second = await bootOnce();
         expect(second.reconcile.changed).toBe(false);
         expect(second.authPersistedGeneratedToken).toBe(false);
-        expect(
-          second.migrations.results.every((result) => result.outcome === "already-marked"),
-        ).toBe(true);
+        expect(second.migrations.results.every((result) => result.outcome === "already-marked")).toBe(true);
         const stripDb = (rows: Record<string, string>) =>
-          Object.fromEntries(
-            Object.entries(rows).filter(([rel]) => !path.basename(rel).startsWith("easy.db")),
-          );
+          Object.fromEntries(Object.entries(rows).filter(([rel]) => !path.basename(rel).startsWith("easy.db")));
         expect(stripDb(snapshotTree(home))).toEqual(stripDb(before));
       },
     );
@@ -629,9 +615,7 @@ describe("the re-homed install (mai, 2026-09-02: the real tree carries the Easy 
         expect(fs.readlinkSync(oldSpelled)).toBe("easy.json");
         expect(fs.readFileSync(oldSpelled, "utf-8")).toBe(fs.readFileSync(realConfig, "utf-8"));
         // ... and so does the old-named home.
-        expect(fs.realpathSync(path.join(home, ".openclaw", "openclaw.json"))).toBe(
-          fs.realpathSync(realConfig),
-        );
+        expect(fs.realpathSync(path.join(home, ".openclaw", "openclaw.json"))).toBe(fs.realpathSync(realConfig));
 
         // The alias step found both pairs already aliased (in the other
         // direction) before it ran, so the runner ADOPTS the marker with zero
@@ -686,9 +670,9 @@ describe("the fresh install (never learns the old name)", () => {
         // baseline here is "no file existed", which still holds at write time:
         // no earlier boot writer runs on a missing config.)
         expect(first.authPersistedGeneratedToken).toBe(true);
-        const freshConfig = JSON.parse(
-          fs.readFileSync(path.join(home, ".easy", "easy.json"), "utf-8"),
-        ) as { gateway?: { auth?: { token?: string } } };
+        const freshConfig = JSON.parse(fs.readFileSync(path.join(home, ".easy", "easy.json"), "utf-8")) as {
+          gateway?: { auth?: { token?: string } };
+        };
         expect(freshConfig.gateway?.auth?.token).toBe(first.authGeneratedToken);
 
         // Nothing old-named exists, and no symlink was created: a fresh
@@ -705,10 +689,7 @@ describe("the fresh install (never learns the old name)", () => {
 
 describe("the shipped boot order (source pin)", () => {
   it("server.impl.ts sequences the accumulated steps exactly as these cases drive them", () => {
-    const source = fs.readFileSync(
-      path.join(path.dirname(fileURLToPath(import.meta.url)), "server.impl.ts"),
-      "utf-8",
-    );
+    const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "server.impl.ts"), "utf-8");
     const anchors = [
       "await readGatewayBootConfigSnapshot()",
       "await migrateAgentsListToFiles({",
@@ -840,9 +821,7 @@ describe("the directory rename, load paths (mai, bare metal)", () => {
 
           expect(first.reconcile.changed).toBe(true);
           // The audit line, in the journal block the reconcile logs.
-          expect(first.reconcile.changes).toContain(
-            `repointed renamed plugin path ${deadPath} -> ${livingTwin}`,
-          );
+          expect(first.reconcile.changes).toContain(`repointed renamed plugin path ${deadPath} -> ${livingTwin}`);
           // The live entry kept its place; the dead one was repointed, not dropped.
           expect(readPaths(configPath)).toEqual([liveWhatsapp, livingTwin]);
           // One notice for the boot, not one per read.

@@ -220,10 +220,7 @@ function hasConfiguredChannel(config: EasyConfig | undefined, channelId: string)
   return isRecord(channel) && channel.enabled !== false;
 }
 
-function configuredPlugin(
-  config: EasyConfig | undefined,
-  pluginId: string,
-): Record<string, unknown> | undefined {
+function configuredPlugin(config: EasyConfig | undefined, pluginId: string): Record<string, unknown> | undefined {
   const plugins = config?.plugins as Record<string, unknown> | undefined;
   const entries = isRecord(plugins?.entries) ? plugins.entries : undefined;
   const entry = isRecord(entries?.[pluginId]) ? entries[pluginId] : undefined;
@@ -238,9 +235,7 @@ function hasEnvironmentValues(env: EnvironmentMap, names: readonly string[]): bo
 function encodeMatrixAccountId(accountId: string): string {
   return Array.from(accountId)
     .map((char) =>
-      /[a-z0-9]/u.test(char)
-        ? char.toUpperCase()
-        : `_X${char.codePointAt(0)?.toString(16).toUpperCase() ?? "00"}_`,
+      /[a-z0-9]/u.test(char) ? char.toUpperCase() : `_X${char.codePointAt(0)?.toString(16).toUpperCase() ?? "00"}_`,
     )
     .join("");
 }
@@ -265,9 +260,7 @@ function decodeMatrixAccountToken(token: string): string | undefined {
   return normalized && encodeMatrixAccountId(normalized) === token ? normalized : undefined;
 }
 
-function matrixScopedBindingForEnvironmentName(
-  name: string,
-): IntegrationEnvironmentBinding | undefined {
+function matrixScopedBindingForEnvironmentName(name: string): IntegrationEnvironmentBinding | undefined {
   const match = /^MATRIX_(.+)_(ACCESS_TOKEN|PASSWORD)$/u.exec(name);
   if (!match) return undefined;
   const accountId = decodeMatrixAccountToken(match[1] ?? "");
@@ -291,9 +284,7 @@ function bindingIsActive(params: {
   return (
     params.binding.autoActive === true ||
     hasConfiguredChannel(params.config, params.binding.channelId) ||
-    (params.binding.activeWith?.length
-      ? hasEnvironmentValues(params.env, params.binding.activeWith)
-      : false)
+    (params.binding.activeWith?.length ? hasEnvironmentValues(params.env, params.binding.activeWith) : false)
   );
 }
 
@@ -423,8 +414,7 @@ function candidateForRuntimeBinding(params: {
 export function isKnownIntegrationEnvironmentName(name: string): boolean {
   const normalized = name.trim().toUpperCase();
   return (
-    INTEGRATION_ENVIRONMENT_NAMES.has(normalized) ||
-    matrixScopedBindingForEnvironmentName(normalized) !== undefined
+    INTEGRATION_ENVIRONMENT_NAMES.has(normalized) || matrixScopedBindingForEnvironmentName(normalized) !== undefined
   );
 }
 

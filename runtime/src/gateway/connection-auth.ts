@@ -24,9 +24,7 @@ export type GatewayConnectionAuthOptions = {
   remotePasswordFallback?: GatewayRemoteCredentialFallback;
 };
 
-function toGatewayCredentialOptions(
-  params: Omit<GatewayConnectionAuthOptions, "config"> & { cfg: EasyConfig },
-) {
+function toGatewayCredentialOptions(params: Omit<GatewayConnectionAuthOptions, "config"> & { cfg: EasyConfig }) {
   return {
     cfg: params.cfg,
     env: params.env,

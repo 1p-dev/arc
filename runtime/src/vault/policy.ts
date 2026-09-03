@@ -27,17 +27,12 @@ export function vaultPrincipalMatches(
     case "project":
       return Boolean(principal.principalId) && principal.principalId === context.projectId;
     case "trusted-agents":
-      return (
-        context.principalType === "agent" &&
-        context.sandboxed !== true &&
-        context.passthrough !== true
-      );
+      return context.principalType === "agent" && context.sandboxed !== true && context.passthrough !== true;
     case "integration":
       return (
         context.principalType === "integration" &&
         Boolean(principal.principalId) &&
-        (principal.principalId === context.principalId ||
-          principal.principalId === context.consumer)
+        (principal.principalId === context.principalId || principal.principalId === context.consumer)
       );
   }
 }
@@ -49,10 +44,7 @@ export function authorizeVaultAction(
   context: VaultAuthorizationContext,
   options: VaultPolicyOptions = {},
 ): boolean {
-  if (
-    context.principalType === "agent" &&
-    (context.sandboxed === true || context.passthrough === true)
-  ) {
+  if (context.principalType === "agent" && (context.sandboxed === true || context.passthrough === true)) {
     return false;
   }
 
@@ -69,21 +61,21 @@ export function authorizeVaultAction(
     return false;
   }
 
-  const resourceGrants: Array<
-    ResourceAccessGrant<VaultAction, "vault-item", VaultGrant["principalType"]>
-  > = grants.map((grant) => ({
-    id: grant.id,
-    resource: { kind: "vault-item", id: grant.itemId },
-    principal: {
-      type: grant.principalType,
-      id: grant.principalId,
-      projectId: grant.projectId,
-    },
-    effect: grant.effect,
-    actions: grant.actions,
-    createdAt: grant.createdAt,
-    expiresAt: grant.expiresAt,
-  }));
+  const resourceGrants: Array<ResourceAccessGrant<VaultAction, "vault-item", VaultGrant["principalType"]>> = grants.map(
+    (grant) => ({
+      id: grant.id,
+      resource: { kind: "vault-item", id: grant.itemId },
+      principal: {
+        type: grant.principalType,
+        id: grant.principalId,
+        projectId: grant.projectId,
+      },
+      effect: grant.effect,
+      actions: grant.actions,
+      createdAt: grant.createdAt,
+      expiresAt: grant.expiresAt,
+    }),
+  );
   return evaluateResourceAccess(resourceGrants, action, context, {
     now: options.now,
     principalMatches: (principal, candidate) =>

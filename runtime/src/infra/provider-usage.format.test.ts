@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatUsageReportLines,
-  formatUsageSummaryLine,
-  formatUsageWindowSummary,
-} from "./provider-usage.format.js";
+import { formatUsageReportLines, formatUsageSummaryLine, formatUsageWindowSummary } from "./provider-usage.format.js";
 import type { ProviderUsageSnapshot, UsageSummary } from "./provider-usage.types.js";
 
 const now = Date.UTC(2026, 0, 7, 12, 0, 0);
@@ -70,10 +66,7 @@ describe("provider-usage.format", () => {
 
     expect(formatUsageWindowSummary(snapshot)).toBe("Available balance $12.50");
     expect(formatUsageSummaryLine(summary)).toBe("📊 Usage: Kimi API Available balance $12.50");
-    expect(formatUsageReportLines(summary)).toEqual([
-      "Usage:",
-      "  Kimi API: Available balance $12.50",
-    ]);
+    expect(formatUsageReportLines(summary)).toEqual(["Usage:", "  Kimi API: Available balance $12.50"]);
   });
 
   it("appends Extra Usage balance to Kimi Code quota windows", () => {
@@ -126,9 +119,7 @@ describe("provider-usage.format", () => {
       ],
     };
 
-    expect(formatUsageSummaryLine(summary, { now, maxProviders: 1 })).toBe(
-      "📊 Usage: Claude 30% left (Week)",
-    );
+    expect(formatUsageSummaryLine(summary, { now, maxProviders: 1 })).toBe("📊 Usage: Claude 30% left (Week)");
   });
 
   it("returns null summary line when providers are errored or have no windows", () => {
@@ -153,9 +144,7 @@ describe("provider-usage.format", () => {
   });
 
   it("formats report output for empty, error, no-data, and plan entries", () => {
-    expect(formatUsageReportLines({ updatedAt: now, providers: [] })).toEqual([
-      "Usage: no provider usage available.",
-    ]);
+    expect(formatUsageReportLines({ updatedAt: now, providers: [] })).toEqual(["Usage: no provider usage available."]);
 
     const summary: UsageSummary = {
       updatedAt: now,
@@ -174,11 +163,7 @@ describe("provider-usage.format", () => {
         },
       ],
     };
-    expect(formatUsageReportLines(summary)).toEqual([
-      "Usage:",
-      "  Codex (Plus): Token expired",
-      "  Xiaomi: no data",
-    ]);
+    expect(formatUsageReportLines(summary)).toEqual(["Usage:", "  Codex (Plus): Token expired", "  Xiaomi: no data"]);
   });
 
   it("formats detailed report lines with reset windows", () => {

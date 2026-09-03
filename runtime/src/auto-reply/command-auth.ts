@@ -125,11 +125,7 @@ function normalizeAllowFromEntry(params: {
   return normalized.filter((entry) => entry.trim().length > 0);
 }
 
-function resolveProviderAllowFrom(params: {
-  plugin?: ChannelPlugin;
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): {
+function resolveProviderAllowFrom(params: { plugin?: ChannelPlugin; cfg: EasyConfig; accountId?: string | null }): {
   allowFrom: Array<string | number>;
   hadResolutionError: boolean;
 } {
@@ -273,10 +269,7 @@ function isConversationLikeIdentity(value: string): boolean {
   return /(^|:)(channel|group|thread|topic|room|space|spaces):/.test(normalized);
 }
 
-function shouldUseFromAsSenderFallback(params: {
-  from?: string | null;
-  chatType?: string | null;
-}): boolean {
+function shouldUseFromAsSenderFallback(params: { from?: string | null; chatType?: string | null }): boolean {
   const from = (params.from ?? "").trim();
   if (!from) {
     return false;
@@ -314,10 +307,7 @@ function resolveSenderCandidates(params: {
     pushCandidate(params.senderId);
     pushCandidate(params.senderE164);
   }
-  if (
-    candidates.length === 0 &&
-    shouldUseFromAsSenderFallback({ from: params.from, chatType: params.chatType })
-  ) {
+  if (candidates.length === 0 && shouldUseFromAsSenderFallback({ from: params.from, chatType: params.chatType })) {
     pushCandidate(params.from);
   }
 
@@ -364,10 +354,7 @@ function resolveFallbackAllowFrom(params: {
     resolveFallbackAccountConfig(channelCfg?.accounts, params.accountId) ??
     resolveFallbackDefaultAccountConfig(channelCfg);
   const allowFrom =
-    accountCfg?.allowFrom ??
-    accountCfg?.dm?.allowFrom ??
-    channelCfg?.allowFrom ??
-    channelCfg?.dm?.allowFrom;
+    accountCfg?.allowFrom ?? accountCfg?.dm?.allowFrom ?? channelCfg?.allowFrom ?? channelCfg?.dm?.allowFrom;
   return Array.isArray(allowFrom) ? allowFrom : [];
 }
 
@@ -392,9 +379,7 @@ function resolveFallbackAccountConfig(
   if (direct) {
     return direct;
   }
-  const matchKey = Object.keys(accounts).find(
-    (key) => key.trim().toLowerCase() === normalizedAccountId,
-  );
+  const matchKey = Object.keys(accounts).find((key) => key.trim().toLowerCase() === normalizedAccountId);
   return matchKey ? accounts[matchKey] : undefined;
 }
 
@@ -443,10 +428,7 @@ export function resolveCommandAuthorization(params: {
   commandAuthorized: boolean;
 }): CommandAuthorization {
   const { ctx, cfg, commandAuthorized } = params;
-  const { providerId, hadResolutionError: providerResolutionError } = resolveProviderFromContext(
-    ctx,
-    cfg,
-  );
+  const { providerId, hadResolutionError: providerResolutionError } = resolveProviderFromContext(ctx, cfg);
   const plugin = providerId ? getChannelPlugin(providerId) : undefined;
   const from = (ctx.From ?? "").trim();
   const to = (ctx.To ?? "").trim();
@@ -543,22 +525,17 @@ export function resolveCommandAuthorization(params: {
   const senderId = matchedSender ?? senderCandidates[0];
 
   const enforceOwner = Boolean(
-    plugin?.commands?.enforceOwnerForCommands ??
-    resolveFallbackCommandOptions(providerId).enforceOwnerForCommands,
+    plugin?.commands?.enforceOwnerForCommands ?? resolveFallbackCommandOptions(providerId).enforceOwnerForCommands,
   );
   const senderIsOwnerByIdentity = Boolean(matchedSender);
   const senderIsOwnerByScope =
     isInternalMessageChannel(ctx.Provider) &&
     Array.isArray(ctx.GatewayClientScopes) &&
     ctx.GatewayClientScopes.includes("operator.admin");
-  const senderIsOwnerByTrustedRunAuthority =
-    ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
+  const senderIsOwnerByTrustedRunAuthority = ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
   const ownerAllowlistConfigured = ownerAllowAll || explicitOwners.length > 0;
   const senderIsOwner =
-    senderIsOwnerByIdentity ||
-    senderIsOwnerByScope ||
-    senderIsOwnerByTrustedRunAuthority ||
-    ownerAllowAll;
+    senderIsOwnerByIdentity || senderIsOwnerByScope || senderIsOwnerByTrustedRunAuthority || ownerAllowAll;
   const requireOwner = enforceOwner || ownerAllowlistConfigured;
   const isOwnerForCommands = !requireOwner
     ? true
@@ -577,8 +554,7 @@ export function resolveCommandAuthorization(params: {
     const matchedCommandsAllowFrom = commandsAllowFromList.length
       ? senderCandidates.find((candidate) => commandsAllowFromList.includes(candidate))
       : undefined;
-    isAuthorizedSender =
-      !providerResolutionError && (commandsAllowAll || Boolean(matchedCommandsAllowFrom));
+    isAuthorizedSender = !providerResolutionError && (commandsAllowAll || Boolean(matchedCommandsAllowFrom));
   } else {
     // Fall back to existing behavior
     isAuthorizedSender = commandAuthorized && isOwnerForCommands;

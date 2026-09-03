@@ -1,13 +1,3 @@
-/**
- * The job context for orchestration agents: the coordinator's first-turn
- * brief and later-turn status line, the task worker's context and task line.
- * It rides the model-bound message tail, never the cached system block (#631).
- * Split out of builder-hook.ts (plugin-migration chunk 22, the large-file
- * ruling), body verbatim by line range; the closure's captures are the
- * parameters.
- */
-import type { Run } from "../../orchestration/types.js";
-import { buildSandboxStatusLine } from "../../orchestration/sandbox-constraints.js";
 import {
   buildCoordinatorContext,
   buildTaskWorkerContext,
@@ -21,6 +11,16 @@ import { buildJobSystemPrompt } from "../../jobs/model/prompt.js";
 import { listJobs, saveJob } from "../../jobs/store/jobs.js";
 import { listRuns, updateRun } from "../../jobs/store/runs.js";
 import { listTasks } from "../../jobs/store/tasks.js";
+import { buildSandboxStatusLine } from "../../orchestration/sandbox-constraints.js";
+/**
+ * The job context for orchestration agents: the coordinator's first-turn
+ * brief and later-turn status line, the task worker's context and task line.
+ * It rides the model-bound message tail, never the cached system block (#631).
+ * Split out of builder-hook.ts (plugin-migration chunk 22, the large-file
+ * ruling), body verbatim by line range; the closure's captures are the
+ * parameters.
+ */
+import type { Run } from "../../orchestration/types.js";
 import { isCoordinatorAgent } from "../tools/registry/tool-schemas.js";
 
 export async function buildJobContext(params: {
@@ -44,11 +44,8 @@ export async function buildJobContext(params: {
     // and by the direct agent RPC from the UI. Once matched on first turn, the key
     // is persisted on the job so subsequent turns match by exact equality.
     const matchedJob = coordinatorJobs.find((job) => {
-      if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey)
-        return true;
-      const pattern = new RegExp(
-        `^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`,
-      );
+      if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
+      const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
       return pattern.test(sessionKey);
     });
 
@@ -67,12 +64,8 @@ export async function buildJobContext(params: {
 
     const runs = await listRuns(job.id);
     const runPrefix = `agent:${agentId}:subagent:job-${job.id}-`;
-    const runIdFromSession = sessionKey?.startsWith(runPrefix)
-      ? sessionKey.slice(runPrefix.length)
-      : undefined;
-    const runFromSession = runIdFromSession
-      ? runs.find((r) => r.id === runIdFromSession)
-      : undefined;
+    const runIdFromSession = sessionKey?.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
+    const runFromSession = runIdFromSession ? runs.find((r) => r.id === runIdFromSession) : undefined;
     const newestRun = job.runs
       .map((runId) => runs.find((r) => r.id === runId))
       .filter((r): r is Run => Boolean(r))
@@ -97,19 +90,12 @@ export async function buildJobContext(params: {
         const { workspace } = await ensureJobWorkspaceSelection(job);
         const planText = await readPlanFile(workspace);
         return {
-          appendSystemContext: await buildJobSystemPrompt(
-            job,
-            run,
-            "captain",
-            planText,
-          ),
+          appendSystemContext: await buildJobSystemPrompt(job, run, "captain", planText),
         };
       }
       const tasks = await listTasks(job.id);
       const pendingCount = tasks.filter((t) => t.status === "pending").length;
-      const inProgressCount = tasks.filter((t) =>
-        ["planning", "approved", "claimed"].includes(t.status),
-      ).length;
+      const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
       const doneCount = tasks.filter((t) => t.status === "done").length;
       const failedCount = tasks.filter((t) => t.status === "failed").length;
       const plannedRunCount = runs.filter((run) => run.status === "planned").length;
@@ -136,9 +122,7 @@ export async function buildJobContext(params: {
     }
     // Subsequent turns: lightweight status only
     const pendingCount = tasks.filter((t) => t.status === "pending").length;
-    const inProgressCount = tasks.filter((t) =>
-      ["planning", "approved", "claimed"].includes(t.status),
-    ).length;
+    const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
     const doneCount = tasks.filter((t) => t.status === "done").length;
     return {
       appendSystemContext: `[Job "${job.title}" | Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done | Job ID: ${job.id}]`,
@@ -152,9 +136,7 @@ export async function buildJobContext(params: {
     // through). A throw here used to take down the whole hook and silently
     // strip every force-loaded skill from the system prompt -- never again.
     const memberJobs = jobs.filter(
-      (job) =>
-        Array.isArray(job.team?.members) &&
-        job.team.members.some((m) => m?.agentId === agentId),
+      (job) => Array.isArray(job.team?.members) && job.team.members.some((m) => m?.agentId === agentId),
     );
     for (const job of memberJobs) {
       const tasks = await listTasks(job.id);
@@ -170,9 +152,7 @@ export async function buildJobContext(params: {
         const { workspaces } = await ensureJobWorkspaceSelection(job);
         return { appendSystemContext: await buildTaskWorkerContext(job, match, workspaces) };
       }
-      const sandboxLine = job.team.config.sandbox?.enabled
-        ? " " + buildSandboxStatusLine(job.team.config.sandbox)
-        : "";
+      const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
       return {
         appendSystemContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}`,
       };

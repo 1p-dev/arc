@@ -81,9 +81,7 @@ async function buildDiscordComponentPayload(params: {
     accountId: params.accountId,
   });
   const flags = buildDiscordComponentMessageFlags(buildResult.components);
-  const finalFlags = params.opts.silent
-    ? (flags ?? 0) | SUPPRESS_NOTIFICATIONS_FLAG
-    : (flags ?? undefined);
+  const finalFlags = params.opts.silent ? (flags ?? 0) | SUPPRESS_NOTIFICATIONS_FLAG : (flags ?? undefined);
   const messageReference = params.opts.replyTo
     ? { message_id: params.opts.replyTo, fail_if_not_exists: false }
     : undefined;
@@ -111,9 +109,7 @@ async function buildDiscordComponentPayload(params: {
     const fileData = toDiscordFileBlob(media.buffer);
     files = [{ data: fileData, name: fileName }];
   } else if (expectedAttachmentName) {
-    throw new Error(
-      "Discord component file blocks require a media attachment (media/path/filePath).",
-    );
+    throw new Error("Discord component file blocks require a media attachment (media/path/filePath).");
   }
 
   const payload: MessagePayloadObject = {

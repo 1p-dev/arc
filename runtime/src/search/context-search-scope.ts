@@ -14,6 +14,7 @@
  * typed on `FlowRuntimeHit`, which is flowdown's (chunk 17).
  */
 
+import { sessionIndexProjectMembershipSet } from "../chat-catalog/session-index.js";
 import {
   getContextSourceResourceBindings,
   getProjectSourceIds,
@@ -32,6 +33,7 @@ import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
 } from "../knowledge/memory-system-access-store.js";
+import { resolveMemoryConnections } from "../projects/memory-connections.js";
 import {
   flowProjectEntityId,
   listGlobalLinks,
@@ -39,10 +41,8 @@ import {
   resolveEntityLinks,
   type ResolvedEntityLink,
 } from "../projects/store.js";
-import { resolveMemoryConnections } from "../projects/memory-connections.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
 import { getAgentWorkspaceIdSync } from "../workspaces/manager.js";
-import { sessionIndexProjectMembershipSet } from "../chat-catalog/session-index.js";
 import type { ProjectSearchMembership } from "./project-membership.js";
 
 /**
@@ -77,17 +77,17 @@ export function buildContextSearchResourceScope(
   agentId?: string,
   inheritedProjectIds: readonly string[] = [],
 ): ContextSourceProjectResourceScope {
-  const inheritedIds = [...new Set(
-    inheritedProjectIds
-      .map((candidate) => candidate.trim())
-      .filter((candidate) => candidate && candidate !== projectId),
-  )];
+  const inheritedIds = [
+    ...new Set(
+      inheritedProjectIds
+        .map((candidate) => candidate.trim())
+        .filter((candidate) => candidate && candidate !== projectId),
+    ),
+  ];
   const inheritedSet = new Set(inheritedIds);
   const relationFor = (connectionProjectIds: readonly string[]): ContextProjectRelation | null => {
     if (projectId && connectionProjectIds.includes(projectId)) return "direct";
-    return connectionProjectIds.some((candidate) => inheritedSet.has(candidate))
-      ? "inherited"
-      : null;
+    return connectionProjectIds.some((candidate) => inheritedSet.has(candidate)) ? "inherited" : null;
   };
   const memoryRelations = new Map<string, ContextProjectRelation>();
   let memoryPolicies: ReturnType<typeof resolveMemorySystemScopePolicies>;
@@ -157,9 +157,7 @@ export function buildContextSearchResourceScope(
     memoryRelations,
     memoryPolicies,
     workspaceRelations,
-    workspaceConnections: new Map(
-      workspaceConnectionList.map((connection) => [connection.entityId, connection]),
-    ),
+    workspaceConnections: new Map(workspaceConnectionList.map((connection) => [connection.entityId, connection])),
     ownedWorkspaceIds,
   };
 }
@@ -197,9 +195,7 @@ export function buildProjectContextSearchScope(
 /** Narrow a project scope to the resource-scope shape the source policy takes.
  *  Exported (it was module-private before the split) for the fan-out, which
  *  builds the same snapshot for a call that carries no project. */
-export function contextSourceResourceScope(
-  projectScope: ProjectContextSearchScope,
-): ContextSourceProjectResourceScope {
+export function contextSourceResourceScope(projectScope: ProjectContextSearchScope): ContextSourceProjectResourceScope {
   return {
     memoryRelations: projectScope.memoryRelations,
     memoryPolicies: projectScope.memoryPolicies,
@@ -222,13 +218,13 @@ export function resolveContextSearchSources(
   selection: ContextSourceSelection,
   resourceSnapshot?: ContextSourceResourceSnapshot,
 ): EffectiveContextSources {
-  const resourceBindings = resourceSnapshot ?? getContextSourceResourceBindings(
-    agentId,
-    projectScope
-      ? contextSourceResourceScope(projectScope)
-      : buildContextSearchResourceScope(undefined, agentId),
-    [...sources],
-  );
+  const resourceBindings =
+    resourceSnapshot ??
+    getContextSourceResourceBindings(
+      agentId,
+      projectScope ? contextSourceResourceScope(projectScope) : buildContextSearchResourceScope(undefined, agentId),
+      [...sources],
+    );
   const effectiveProjectScope: EffectiveContextProjectScope | undefined = projectScope
     ? {
         projectId: projectScope.projectId,
@@ -252,8 +248,7 @@ export function projectScopeIncludesFlow(
   workspaceId: string | undefined,
   flowName: string,
 ): boolean {
-  return typeof workspaceId === "string" &&
-    scope.flows.has(flowProjectEntityId(workspaceId, flowName));
+  return typeof workspaceId === "string" && scope.flows.has(flowProjectEntityId(workspaceId, flowName));
 }
 
 /** Remove lower-scope indexed skills shadowed by the active project's catalogue. */
@@ -262,6 +257,5 @@ export function filterProjectSkillShadows(
   projectSkillNames?: ReadonlySet<string>,
 ): Array<Record<string, unknown>> {
   if (!projectSkillNames?.size) return hits;
-  return hits.filter((hit) =>
-    hit.type !== "skill" || !projectSkillNames.has(String(hit.skill_key ?? "")));
+  return hits.filter((hit) => hit.type !== "skill" || !projectSkillNames.has(String(hit.skill_key ?? "")));
 }

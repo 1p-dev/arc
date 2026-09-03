@@ -65,11 +65,7 @@ describe("state migrations", () => {
     );
     await fs.writeFile(path.join(stateDir, "agent", "settings.json"), '{"ok":true}\n', "utf8");
     await fs.writeFile(path.join(stateDir, "credentials", "creds.json"), '{"auth":true}\n', "utf8");
-    await fs.writeFile(
-      path.join(stateDir, "credentials", "oauth.json"),
-      '{"oauth":true}\n',
-      "utf8",
-    );
+    await fs.writeFile(path.join(stateDir, "credentials", "oauth.json"), '{"oauth":true}\n', "utf8");
     await fs.writeFile(resolveChannelAllowFromPath("telegram", env), '["123","456"]\n', "utf8");
 
     const detected = await detectLegacyStateMigrations({
@@ -123,16 +119,8 @@ describe("state migrations", () => {
     );
     await fs.writeFile(path.join(stateDir, "agent", "settings.json"), '{"ok":true}\n', "utf8");
     await fs.writeFile(path.join(stateDir, "credentials", "creds.json"), '{"auth":true}\n', "utf8");
-    await fs.writeFile(
-      path.join(stateDir, "credentials", "pre-key-1.json"),
-      '{"preKey":true}\n',
-      "utf8",
-    );
-    await fs.writeFile(
-      path.join(stateDir, "credentials", "oauth.json"),
-      '{"oauth":true}\n',
-      "utf8",
-    );
+    await fs.writeFile(path.join(stateDir, "credentials", "pre-key-1.json"), '{"preKey":true}\n', "utf8");
+    await fs.writeFile(path.join(stateDir, "credentials", "oauth.json"), '{"oauth":true}\n', "utf8");
     await fs.writeFile(resolveChannelAllowFromPath("telegram", env), '["123","456"]\n', "utf8");
 
     const detected = await detectLegacyStateMigrations({
@@ -186,19 +174,16 @@ describe("state migrations", () => {
       fs.readFile(path.join(stateDir, "credentials", "whatsapp", "default", "creds.json"), "utf8"),
     ).resolves.toContain('"auth":true');
     await expect(
-      fs.readFile(
-        path.join(stateDir, "credentials", "whatsapp", "default", "pre-key-1.json"),
-        "utf8",
-      ),
+      fs.readFile(path.join(stateDir, "credentials", "whatsapp", "default", "pre-key-1.json"), "utf8"),
     ).resolves.toContain('"preKey":true');
-    await expect(
-      fs.readFile(path.join(stateDir, "credentials", "oauth.json"), "utf8"),
-    ).resolves.toContain('"oauth":true');
-    await expect(
-      fs.readFile(resolveChannelAllowFromPath("telegram", env, "alpha"), "utf8"),
-    ).resolves.toBe('["123","456"]\n');
-    await expect(
-      fs.readFile(resolveChannelAllowFromPath("telegram", env, "beta"), "utf8"),
-    ).resolves.toBe('["123","456"]\n');
+    await expect(fs.readFile(path.join(stateDir, "credentials", "oauth.json"), "utf8")).resolves.toContain(
+      '"oauth":true',
+    );
+    await expect(fs.readFile(resolveChannelAllowFromPath("telegram", env, "alpha"), "utf8")).resolves.toBe(
+      '["123","456"]\n',
+    );
+    await expect(fs.readFile(resolveChannelAllowFromPath("telegram", env, "beta"), "utf8")).resolves.toBe(
+      '["123","456"]\n',
+    );
   });
 });

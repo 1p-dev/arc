@@ -17,8 +17,7 @@ export async function delegateCompactionToRuntime(
   params: Parameters<ContextEngine["compact"]>[0],
 ): Promise<CompactResult> {
   // Import through a dedicated runtime boundary so the lazy edge remains effective.
-  const { compactEmbeddedPiSessionDirect } =
-    await import("../agents/pi-embedded-runner/compact.runtime.js");
+  const { compactEmbeddedPiSessionDirect } = await import("../agents/pi-embedded-runner/compact.runtime.js");
 
   // runtimeContext carries the full CompactEmbeddedPiSessionParams fields set
   // by runtime callers. We spread them and override the fields that come from

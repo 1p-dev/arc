@@ -44,8 +44,7 @@ export interface ToolErrorContext {
  * shape when it needs parity with the old behaviour. The breaker uses this as
  * its fallback when no structured `errorContext` is present.
  */
-export const TOOL_NOT_FOUND_MESSAGE_REGEX =
-  /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
+export const TOOL_NOT_FOUND_MESSAGE_REGEX = /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
 
 /**
  * Best-effort classification of a thrown tool-error MESSAGE into a kind. Deliberately
@@ -68,11 +67,7 @@ export function classifyToolError(message: string | undefined): ToolErrorContext
     return { kind: "policy" };
   }
   // unsupported — present, but not this action/operation.
-  if (
-    /does not support|not supported|\bunsupported\b|\bno handler\b|unavailable for [^.]*\baction/.test(
-      m,
-    )
-  ) {
+  if (/does not support|not supported|\bunsupported\b|\bno handler\b|unavailable for [^.]*\baction/.test(m)) {
     return { kind: "unsupported" };
   }
   // transient — temporary; retrying could work.
@@ -84,17 +79,11 @@ export function classifyToolError(message: string | undefined): ToolErrorContext
     return { kind: "transient", retriable: true };
   }
   // config — needs setup / not connected / no provider.
-  if (
-    /not configured|not connected|no provider|no credentials|\bdisabled\b|not set up|not enabled/.test(
-      m,
-    )
-  ) {
+  if (/not configured|not connected|no provider|no credentials|\bdisabled\b|not set up|not enabled/.test(m)) {
     return { kind: "config" };
   }
   // missing — genuinely absent / unknown / not loaded.
-  if (
-    /not found|unknown tool|not loaded|not registered|no such|not installed|unknown channel/.test(m)
-  ) {
+  if (/not found|unknown tool|not loaded|not registered|no such|not installed|unknown channel/.test(m)) {
     return { kind: "missing" };
   }
   return undefined;

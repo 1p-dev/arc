@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HealthSummary } from "../commands/health.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
-import {
-  HEALTH_REFRESH_INTERVAL_MS,
-  MAINTENANCE_SWEEP_INTERVAL_MS,
-  TICK_INTERVAL_MS,
-} from "./server-constants.js";
+import { HEALTH_REFRESH_INTERVAL_MS, MAINTENANCE_SWEEP_INTERVAL_MS, TICK_INTERVAL_MS } from "./server-constants.js";
 
 const cleanOldMediaMock = vi.fn(async () => {});
 const reapStaleManagedTempEntriesMock = vi.fn(async () => ({
@@ -105,9 +101,7 @@ describe("startGatewayMaintenanceTimers", () => {
     expect(periodMs).not.toBe(HEALTH_REFRESH_INTERVAL_MS);
     expect(gcd(periodSecs, refreshSecs)).toBe(1);
     // LCM in minutes, so the intent is legible when this fails.
-    expect((periodSecs * refreshSecs) / gcd(periodSecs, refreshSecs) / 60).toBeGreaterThanOrEqual(
-      30,
-    );
+    expect((periodSecs * refreshSecs) / gcd(periodSecs, refreshSecs) / 60).toBeGreaterThanOrEqual(30);
   });
 
   it("does not run the sweep on the health refresh's cadence", async () => {

@@ -18,10 +18,7 @@ const baseDeliveryParams = {
   textLimit: 4000,
 } as const;
 type DeliverRepliesParams = Parameters<typeof deliverReplies>[0];
-type DeliverWithParams = Omit<
-  DeliverRepliesParams,
-  "chatId" | "token" | "replyToMode" | "textLimit"
-> &
+type DeliverWithParams = Omit<DeliverRepliesParams, "chatId" | "token" | "replyToMode" | "textLimit"> &
   Partial<Pick<DeliverRepliesParams, "replyToMode" | "textLimit" | "mediaLoader">>;
 type RuntimeStub = Pick<RuntimeEnv, "error" | "log" | "exit">;
 
@@ -104,15 +101,11 @@ function createSendMessageHarness(messageId = 4) {
 }
 
 function createVoiceMessagesForbiddenError() {
-  return new Error(
-    "GrammyError: Call to 'sendVoice' failed! (400: Bad Request: VOICE_MESSAGES_FORBIDDEN)",
-  );
+  return new Error("GrammyError: Call to 'sendVoice' failed! (400: Bad Request: VOICE_MESSAGES_FORBIDDEN)");
 }
 
 function createThreadNotFoundError(operation = "sendMessage") {
-  return new Error(
-    `GrammyError: Call to '${operation}' failed! (400: Bad Request: message thread not found)`,
-  );
+  return new Error(`GrammyError: Call to '${operation}' failed! (400: Bad Request: message thread not found)`);
 }
 
 function createVoiceFailureHarness(params: {
@@ -121,9 +114,7 @@ function createVoiceFailureHarness(params: {
 }) {
   const runtime = createRuntime();
   const sendVoice = vi.fn().mockRejectedValue(params.voiceError);
-  const sendMessage = params.sendMessageResult
-    ? vi.fn().mockResolvedValue(params.sendMessageResult)
-    : vi.fn();
+  const sendMessage = params.sendMessageResult ? vi.fn().mockResolvedValue(params.sendMessageResult) : vi.fn();
   const bot = createBot({ sendVoice, sendMessage });
   return { runtime, sendVoice, sendMessage, bot };
 }
@@ -664,9 +655,7 @@ describe("deliverReplies", () => {
     mockMediaLoad("note.ogg", "audio/ogg", "voice");
 
     await deliverWith({
-      replies: [
-        { mediaUrl: "https://example.com/note.ogg", text: "Hello there", audioAsVoice: true },
-      ],
+      replies: [{ mediaUrl: "https://example.com/note.ogg", text: "Hello there", audioAsVoice: true }],
       runtime,
       bot,
     });
@@ -675,11 +664,7 @@ describe("deliverReplies", () => {
     expect(sendVoice).toHaveBeenCalledTimes(1);
     // Fallback to text succeeded
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage).toHaveBeenCalledWith(
-      "123",
-      expect.stringContaining("Hello there"),
-      expect.any(Object),
-    );
+    expect(sendMessage).toHaveBeenCalledWith("123", expect.stringContaining("Hello there"), expect.any(Object));
   });
 
   it("keeps disable_notification on voice fallback text when silent is true", async () => {
@@ -694,9 +679,7 @@ describe("deliverReplies", () => {
     mockMediaLoad("note.ogg", "audio/ogg", "voice");
 
     await deliverWith({
-      replies: [
-        { mediaUrl: "https://example.com/note.ogg", text: "Hello there", audioAsVoice: true },
-      ],
+      replies: [{ mediaUrl: "https://example.com/note.ogg", text: "Hello there", audioAsVoice: true }],
       runtime,
       bot,
       silent: true,
@@ -755,9 +738,7 @@ describe("deliverReplies", () => {
         },
       }),
     );
-    expect(sendMessage.mock.calls[1][2]).not.toEqual(
-      expect.objectContaining({ reply_to_message_id: 77 }),
-    );
+    expect(sendMessage.mock.calls[1][2]).not.toEqual(expect.objectContaining({ reply_to_message_id: 77 }));
     expect(sendMessage.mock.calls[1][2]).not.toHaveProperty("reply_parameters");
     expect(sendMessage.mock.calls[1][2]).not.toHaveProperty("reply_markup");
   });

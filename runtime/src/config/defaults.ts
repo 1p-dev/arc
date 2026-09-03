@@ -49,8 +49,7 @@ const MISTRAL_SAFE_MAX_TOKENS_BY_MODEL = {
   "pixtral-large-latest": 32_768,
 } as const;
 
-type ModelDefinitionLike = Partial<ModelDefinitionConfig> &
-  Pick<ModelDefinitionConfig, "id" | "name">;
+type ModelDefinitionLike = Partial<ModelDefinitionConfig> & Pick<ModelDefinitionConfig, "id" | "name">;
 
 function resolveDefaultProviderApi(
   providerId: string,
@@ -66,15 +65,12 @@ function isPositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-function resolveModelCost(
-  raw?: Partial<ModelDefinitionConfig["cost"]>,
-): ModelDefinitionConfig["cost"] {
+function resolveModelCost(raw?: Partial<ModelDefinitionConfig["cost"]>): ModelDefinitionConfig["cost"] {
   return {
     input: typeof raw?.input === "number" ? raw.input : DEFAULT_MODEL_COST.input,
     output: typeof raw?.output === "number" ? raw.output : DEFAULT_MODEL_COST.output,
     cacheRead: typeof raw?.cacheRead === "number" ? raw.cacheRead : DEFAULT_MODEL_COST.cacheRead,
-    cacheWrite:
-      typeof raw?.cacheWrite === "number" ? raw.cacheWrite : DEFAULT_MODEL_COST.cacheWrite,
+    cacheWrite: typeof raw?.cacheWrite === "number" ? raw.cacheWrite : DEFAULT_MODEL_COST.cacheWrite,
   };
 }
 
@@ -90,17 +86,14 @@ export function resolveNormalizedProviderModelMaxTokens(params: {
   }
 
   const safeMaxTokens =
-    MISTRAL_SAFE_MAX_TOKENS_BY_MODEL[
-      params.modelId as keyof typeof MISTRAL_SAFE_MAX_TOKENS_BY_MODEL
-    ] ?? DEFAULT_MODEL_MAX_TOKENS;
+    MISTRAL_SAFE_MAX_TOKENS_BY_MODEL[params.modelId as keyof typeof MISTRAL_SAFE_MAX_TOKENS_BY_MODEL] ??
+    DEFAULT_MODEL_MAX_TOKENS;
   return Math.min(safeMaxTokens, params.contextWindow);
 }
 
 function resolveAnthropicDefaultAuthMode(cfg: EasyConfig): AnthropicAuthDefaultsMode | null {
   const profiles = cfg.auth?.profiles ?? {};
-  const anthropicProfiles = Object.entries(profiles).filter(
-    ([, profile]) => profile?.provider === "anthropic",
-  );
+  const anthropicProfiles = Object.entries(profiles).filter(([, profile]) => profile?.provider === "anthropic");
 
   const order = cfg.auth?.order?.anthropic ?? [];
   for (const profileId of order) {
@@ -117,9 +110,7 @@ function resolveAnthropicDefaultAuthMode(cfg: EasyConfig): AnthropicAuthDefaults
   }
 
   const hasApiKey = anthropicProfiles.some(([, profile]) => profile?.mode === "api_key");
-  const hasOauth = anthropicProfiles.some(
-    ([, profile]) => profile?.mode === "oauth" || profile?.mode === "token",
-  );
+  const hasOauth = anthropicProfiles.some(([, profile]) => profile?.mode === "oauth" || profile?.mode === "token");
   if (hasApiKey && !hasOauth) {
     return "api_key";
   }
@@ -156,10 +147,7 @@ export function applyMessageDefaults(cfg: EasyConfig): EasyConfig {
   };
 }
 
-export function applySessionDefaults(
-  cfg: EasyConfig,
-  options: SessionDefaultsOptions = {},
-): EasyConfig {
+export function applySessionDefaults(cfg: EasyConfig, options: SessionDefaultsOptions = {}): EasyConfig {
   const session = cfg.session;
   if (!session || session.mainKey === undefined) {
     return cfg;
@@ -267,9 +255,7 @@ export function applyModelDefaults(cfg: EasyConfig): EasyConfig {
           modelMutated = true;
         }
 
-        const contextWindow = isPositiveNumber(raw.contextWindow)
-          ? raw.contextWindow
-          : DEFAULT_CONTEXT_TOKENS;
+        const contextWindow = isPositiveNumber(raw.contextWindow) ? raw.contextWindow : DEFAULT_CONTEXT_TOKENS;
         if (raw.contextWindow !== contextWindow) {
           modelMutated = true;
         }
@@ -367,11 +353,9 @@ export function applyModelDefaults(cfg: EasyConfig): EasyConfig {
 export function applyAgentDefaults(cfg: EasyConfig): EasyConfig {
   const agents = cfg.agents;
   const defaults = agents?.defaults;
-  const hasMax =
-    typeof defaults?.maxConcurrent === "number" && Number.isFinite(defaults.maxConcurrent);
+  const hasMax = typeof defaults?.maxConcurrent === "number" && Number.isFinite(defaults.maxConcurrent);
   const hasSubMax =
-    typeof defaults?.subagents?.maxConcurrent === "number" &&
-    Number.isFinite(defaults.subagents.maxConcurrent);
+    typeof defaults?.subagents?.maxConcurrent === "number" && Number.isFinite(defaults.subagents.maxConcurrent);
   if (hasMax && hasSubMax) {
     return cfg;
   }

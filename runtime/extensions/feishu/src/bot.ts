@@ -1,7 +1,4 @@
-import {
-  ensureConfiguredBindingRouteReady,
-  resolveConfiguredBindingRoute,
-} from "easy/plugin-sdk/conversation-runtime";
+import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "easy/plugin-sdk/conversation-runtime";
 import { getSessionBindingService } from "easy/plugin-sdk/conversation-runtime";
 import { deriveLastRoutePolicy } from "easy/plugin-sdk/routing";
 import { resolveAgentIdFromSessionKey } from "easy/plugin-sdk/routing";
@@ -228,16 +225,7 @@ export async function handleFeishuMessage(params: {
   accountId?: string;
   processingClaimHeld?: boolean;
 }): Promise<void> {
-  const {
-    cfg,
-    event,
-    botOpenId,
-    botName,
-    runtime,
-    chatHistories,
-    accountId,
-    processingClaimHeld = false,
-  } = params;
+  const { cfg, event, botOpenId, botName, runtime, chatHistories, accountId, processingClaimHeld = false } = params;
 
   // Resolve account with merged config
   const account = resolveFeishuAccount({ cfg, accountId });
@@ -266,9 +254,7 @@ export async function handleFeishuMessage(params: {
 
   // Handle merge_forward messages: fetch full message via API then expand sub-messages
   if (event.message.message_type === "merge_forward") {
-    log(
-      `feishu[${account.accountId}]: processing merge_forward message, fetching full content via API`,
-    );
+    log(`feishu[${account.accountId}]: processing merge_forward message, fetching full content via API`);
     try {
       // Websocket event doesn't include sub-messages, need to fetch via API
       // The API returns all sub-messages in the items array
@@ -278,9 +264,7 @@ export async function handleFeishuMessage(params: {
       })) as { code?: number; data?: { items?: unknown[] } };
 
       if (response.code === 0 && response.data?.items && response.data.items.length > 0) {
-        log(
-          `feishu[${account.accountId}]: merge_forward API returned ${response.data.items.length} items`,
-        );
+        log(`feishu[${account.accountId}]: merge_forward API returned ${response.data.items.length} items`);
         const expandedContent = parseMergeForwardContent({
           content: JSON.stringify(response.data.items),
           log,
@@ -320,9 +304,7 @@ export async function handleFeishuMessage(params: {
     }
   }
 
-  log(
-    `feishu[${account.accountId}]: received message from ${ctx.senderOpenId} in ${ctx.chatId} (${ctx.chatType})`,
-  );
+  log(`feishu[${account.accountId}]: received message from ${ctx.senderOpenId} in ${ctx.chatId} (${ctx.chatType})`);
 
   // Log mention targets if detected
   if (ctx.mentionTargets && ctx.mentionTargets.length > 0) {
@@ -334,9 +316,7 @@ export async function handleFeishuMessage(params: {
     0,
     feishuCfg?.historyLimit ?? cfg.messages?.groupChat?.historyLimit ?? DEFAULT_GROUP_HISTORY_LIMIT,
   );
-  const groupConfig = isGroup
-    ? resolveFeishuGroupConfig({ cfg: feishuCfg, groupId: ctx.chatId })
-    : undefined;
+  const groupConfig = isGroup ? resolveFeishuGroupConfig({ cfg: feishuCfg, groupId: ctx.chatId }) : undefined;
   const groupSession = isGroup
     ? resolveFeishuGroupSession({
         chatId: ctx.chatId,
@@ -387,9 +367,7 @@ export async function handleFeishuMessage(params: {
     });
 
     if (!groupAllowed) {
-      log(
-        `feishu[${account.accountId}]: group ${ctx.chatId} not in groupAllowFrom (groupPolicy=${groupPolicy})`,
-      );
+      log(`feishu[${account.accountId}]: group ${ctx.chatId} not in groupAllowFrom (groupPolicy=${groupPolicy})`);
       return;
     }
 
@@ -450,14 +428,9 @@ export async function handleFeishuMessage(params: {
       accountId: account.accountId,
     });
     const commandProbeBody = isGroup ? normalizeFeishuCommandProbeBody(ctx.content) : ctx.content;
-    const shouldComputeCommandAuthorized = core.channel.commands.shouldComputeCommandAuthorized(
-      commandProbeBody,
-      cfg,
-    );
+    const shouldComputeCommandAuthorized = core.channel.commands.shouldComputeCommandAuthorized(commandProbeBody, cfg);
     const storeAllowFrom =
-      !isGroup &&
-      dmPolicy !== "allowlist" &&
-      (dmPolicy !== "open" || shouldComputeCommandAuthorized)
+      !isGroup && dmPolicy !== "allowlist" && (dmPolicy !== "open" || shouldComputeCommandAuthorized)
         ? await pairing.readAllowFromStore().catch(() => [])
         : [];
     const effectiveDmAllowFrom = [...configAllowFrom, ...storeAllowFrom];
@@ -486,22 +459,16 @@ export async function handleFeishuMessage(params: {
             });
           },
           onReplyError: (err) => {
-            log(
-              `feishu[${account.accountId}]: pairing reply failed for ${ctx.senderOpenId}: ${String(err)}`,
-            );
+            log(`feishu[${account.accountId}]: pairing reply failed for ${ctx.senderOpenId}: ${String(err)}`);
           },
         });
       } else {
-        log(
-          `feishu[${account.accountId}]: blocked unauthorized sender ${ctx.senderOpenId} (dmPolicy=${dmPolicy})`,
-        );
+        log(`feishu[${account.accountId}]: blocked unauthorized sender ${ctx.senderOpenId} (dmPolicy=${dmPolicy})`);
       }
       return;
     }
 
-    const commandAllowFrom = isGroup
-      ? (groupConfig?.allowFrom ?? configAllowFrom)
-      : effectiveDmAllowFrom;
+    const commandAllowFrom = isGroup ? (groupConfig?.allowFrom ?? configAllowFrom) : effectiveDmAllowFrom;
     const senderAllowedForCommands = resolveFeishuAllowlistMatch({
       allowFrom: commandAllowFrom,
       senderId: ctx.senderOpenId,
@@ -511,9 +478,7 @@ export async function handleFeishuMessage(params: {
     const commandAuthorized = shouldComputeCommandAuthorized
       ? core.channel.commands.resolveCommandAuthorizedFromAuthorizers({
           useAccessGroups,
-          authorizers: [
-            { configured: commandAllowFrom.length > 0, allowed: senderAllowedForCommands },
-          ],
+          authorizers: [{ configured: commandAllowFrom.length > 0, allowed: senderAllowedForCommands }],
         })
       : undefined;
 
@@ -530,9 +495,7 @@ export async function handleFeishuMessage(params: {
       groupSession?.groupSessionScope === "group_topic_sender";
 
     if (isGroup && groupSession) {
-      log(
-        `feishu[${account.accountId}]: group session scope=${groupSession.groupSessionScope}, peer=${peerId}`,
-      );
+      log(`feishu[${account.accountId}]: group session scope=${groupSession.groupSessionScope}, peer=${peerId}`);
     }
 
     let route = core.channel.routing.resolveAgentRoute({
@@ -569,9 +532,7 @@ export async function handleFeishuMessage(params: {
             accountId: account.accountId,
             peer: { kind: "direct", id: ctx.senderOpenId },
           });
-          log(
-            `feishu[${account.accountId}]: dynamic agent created, new route: ${route.sessionKey}`,
-          );
+          log(`feishu[${account.accountId}]: dynamic agent created, new route: ${route.sessionKey}`);
         }
       }
     }
@@ -683,9 +644,7 @@ export async function handleFeishuMessage(params: {
         });
         if (quotedMessageInfo) {
           quotedContent = quotedMessageInfo.content;
-          log(
-            `feishu[${account.accountId}]: fetched quoted message: ${quotedContent?.slice(0, 100)}`,
-          );
+          log(`feishu[${account.accountId}]: fetched quoted message: ${quotedContent?.slice(0, 100)}`);
         }
       } catch (err) {
         log(`feishu[${account.accountId}]: failed to fetch quoted message: ${String(err)}`);
@@ -694,8 +653,7 @@ export async function handleFeishuMessage(params: {
 
     const isTopicSessionForThread =
       isGroup &&
-      (groupSession?.groupSessionScope === "group_topic" ||
-        groupSession?.groupSessionScope === "group_topic_sender");
+      (groupSession?.groupSessionScope === "group_topic" || groupSession?.groupSessionScope === "group_topic_sender");
 
     const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(cfg);
     const messageBody = buildFeishuAgentBody({
@@ -793,9 +751,7 @@ export async function handleFeishuMessage(params: {
         threadLabel?: string;
       } = {
         threadLabel:
-          (ctx.rootId || ctx.threadId) && isTopicSessionForThread
-            ? `Feishu thread in ${ctx.chatId}`
-            : undefined,
+          (ctx.rootId || ctx.threadId) && isTopicSessionForThread ? `Feishu thread in ${ctx.chatId}` : undefined,
       };
 
       if (!(ctx.rootId || ctx.threadId) || !isTopicSessionForThread) {
@@ -809,9 +765,7 @@ export async function handleFeishuMessage(params: {
         sessionKey: agentSessionKey,
       });
       if (previousThreadSessionTimestamp) {
-        log(
-          `feishu[${account.accountId}]: skipping thread bootstrap for existing session ${agentSessionKey}`,
-        );
+        log(`feishu[${account.accountId}]: skipping thread bootstrap for existing session ${agentSessionKey}`);
         threadContextBySessionKey.set(agentSessionKey, threadContext);
         return threadContext;
       }
@@ -847,17 +801,13 @@ export async function handleFeishuMessage(params: {
         const relevantMessages =
           (senderScoped
             ? threadMessages.filter(
-                (msg) =>
-                  msg.senderType === "app" ||
-                  (msg.senderId !== undefined && senderIds.has(msg.senderId.trim())),
+                (msg) => msg.senderType === "app" || (msg.senderId !== undefined && senderIds.has(msg.senderId.trim())),
               )
             : threadMessages) ?? [];
 
         const threadStarterBody = rootMsg?.content ?? relevantMessages[0]?.content;
         const includeStarterInHistory = Boolean(rootMsg?.content || ctx.rootId);
-        const historyMessages = includeStarterInHistory
-          ? relevantMessages
-          : relevantMessages.slice(1);
+        const historyMessages = includeStarterInHistory ? relevantMessages : relevantMessages.slice(1);
         const historyParts = historyMessages.map((msg) => {
           const role = msg.senderType === "app" ? "assistant" : "user";
           return core.channel.reply.formatAgentEnvelope({
@@ -870,8 +820,7 @@ export async function handleFeishuMessage(params: {
         });
 
         threadContext.threadStarterBody = threadStarterBody;
-        threadContext.threadHistoryBody =
-          historyParts.length > 0 ? historyParts.join("\n\n") : undefined;
+        threadContext.threadHistoryBody = historyParts.length > 0 ? historyParts.join("\n\n") : undefined;
         log(
           `feishu[${account.accountId}]: populated thread bootstrap with starter=${threadStarterBody ? "yes" : "no"} history=${historyMessages.length}`,
         );
@@ -928,9 +877,7 @@ export async function handleFeishuMessage(params: {
     };
 
     // Parse message create_time (Feishu uses millisecond epoch string).
-    const messageCreateTimeMs = event.message.create_time
-      ? parseInt(event.message.create_time, 10)
-      : undefined;
+    const messageCreateTimeMs = event.message.create_time ? parseInt(event.message.create_time, 10) : undefined;
     // Determine reply target based on group session mode:
     // - Topic-mode groups (group_topic / group_topic_sender): reply to the topic
     //   root so the bot stays in the same thread.
@@ -941,13 +888,10 @@ export async function handleFeishuMessage(params: {
     //   reply into a topic thread invisible in the main chat view (#32980).
     const isTopicSession =
       isGroup &&
-      (groupSession?.groupSessionScope === "group_topic" ||
-        groupSession?.groupSessionScope === "group_topic_sender");
+      (groupSession?.groupSessionScope === "group_topic" || groupSession?.groupSessionScope === "group_topic_sender");
     const configReplyInThread =
-      isGroup &&
-      (groupConfig?.replyInThread ?? feishuCfg?.replyInThread ?? "disabled") === "enabled";
-    const replyTargetMessageId =
-      isTopicSession || configReplyInThread ? (ctx.rootId ?? ctx.messageId) : ctx.messageId;
+      isGroup && (groupConfig?.replyInThread ?? feishuCfg?.replyInThread ?? "disabled") === "enabled";
+    const replyTargetMessageId = isTopicSession || configReplyInThread ? (ctx.rootId ?? ctx.messageId) : ctx.messageId;
     const threadReply = isGroup ? (groupSession?.threadReply ?? false) : false;
 
     if (broadcastAgents) {
@@ -965,10 +909,8 @@ export async function handleFeishuMessage(params: {
 
       // --- Broadcast dispatch: send message to all configured agents ---
       const strategy =
-        ((cfg as Record<string, unknown>).broadcast as Record<string, unknown> | undefined)
-          ?.strategy || "parallel";
-      const activeAgentId =
-        ctx.mentionedBot || !requireMention ? normalizeAgentId(route.agentId) : null;
+        ((cfg as Record<string, unknown>).broadcast as Record<string, unknown> | undefined)?.strategy || "parallel";
+      const activeAgentId = ctx.mentionedBot || !requireMention ? normalizeAgentId(route.agentId) : null;
       const agentIds = (cfg.agents?.list ?? []).map((a: { id: string }) => normalizeAgentId(a.id));
       const hasKnownAgents = agentIds.length > 0;
 
@@ -978,9 +920,7 @@ export async function handleFeishuMessage(params: {
 
       const dispatchForAgent = async (agentId: string) => {
         if (hasKnownAgents && !agentIds.includes(normalizeAgentId(agentId))) {
-          log(
-            `feishu[${account.accountId}]: broadcast agent ${agentId} not found in agents.list; skipping`,
-          );
+          log(`feishu[${account.accountId}]: broadcast agent ${agentId} not found in agents.list; skipping`);
           return;
         }
 
@@ -1011,9 +951,7 @@ export async function handleFeishuMessage(params: {
             messageCreateTimeMs,
           });
 
-          log(
-            `feishu[${account.accountId}]: broadcast active dispatch agent=${agentId} (session=${agentSessionKey})`,
-          );
+          log(`feishu[${account.accountId}]: broadcast active dispatch agent=${agentId} (session=${agentSessionKey})`);
           await core.channel.reply.withReplyDispatcher({
             dispatcher,
             onSettled: () => markDispatchIdle(),
@@ -1059,9 +997,7 @@ export async function handleFeishuMessage(params: {
           try {
             await dispatchForAgent(agentId);
           } catch (err) {
-            log(
-              `feishu[${account.accountId}]: broadcast dispatch failed for agent=${agentId}: ${String(err)}`,
-            );
+            log(`feishu[${account.accountId}]: broadcast dispatch failed for agent=${agentId}: ${String(err)}`);
           }
         }
       } else {
@@ -1083,9 +1019,7 @@ export async function handleFeishuMessage(params: {
         });
       }
 
-      log(
-        `feishu[${account.accountId}]: broadcast dispatch complete for ${broadcastAgents.length} agents`,
-      );
+      log(`feishu[${account.accountId}]: broadcast dispatch complete for ${broadcastAgents.length} agents`);
     } else {
       // --- Single-agent dispatch (existing behavior) ---
       const ctxPayload = await buildCtxPayloadForAgent(
@@ -1135,9 +1069,7 @@ export async function handleFeishuMessage(params: {
         });
       }
 
-      log(
-        `feishu[${account.accountId}]: dispatch complete (queuedFinal=${queuedFinal}, replies=${counts.final})`,
-      );
+      log(`feishu[${account.accountId}]: dispatch complete (queuedFinal=${queuedFinal}, replies=${counts.final})`);
     }
   } catch (err) {
     error(`feishu[${account.accountId}]: failed to dispatch message: ${String(err)}`);

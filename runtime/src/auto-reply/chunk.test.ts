@@ -203,9 +203,7 @@ describe("chunkMarkdownText", () => {
     const text = `\`\`\`txt\n${"a".repeat(300)}\n\`\`\``;
     const chunks = chunkMarkdownText(text, 60);
     for (const chunk of chunks) {
-      const nonFenceLines = chunk
-        .split("\n")
-        .filter((line) => !/^( {0,3})(`{3,}|~{3,})(.*)$/.test(line));
+      const nonFenceLines = chunk.split("\n").filter((line) => !/^( {0,3})(`{3,}|~{3,})(.*)$/.test(line));
       expect(nonFenceLines.join("\n").trim()).not.toBe("");
     }
   });
@@ -345,9 +343,7 @@ describe("chunkMarkdownTextWithMode", () => {
       },
     ] as const;
     for (const testCase of cases) {
-      expect(chunkMarkdownTextWithMode(testCase.text, 1000, testCase.mode), testCase.name).toEqual(
-        testCase.expected,
-      );
+      expect(chunkMarkdownTextWithMode(testCase.text, 1000, testCase.mode), testCase.name).toEqual(testCase.expected);
     }
   });
 
@@ -382,10 +378,9 @@ describe("chunkMarkdownTextWithMode", () => {
     ] as const;
 
     for (const testCase of cases) {
-      expect(
-        chunkMarkdownTextWithMode(testCase.text, testCase.limit, "newline"),
-        testCase.name,
-      ).toEqual(testCase.expected);
+      expect(chunkMarkdownTextWithMode(testCase.text, testCase.limit, "newline"), testCase.name).toEqual(
+        testCase.expected,
+      );
     }
   });
 });
@@ -415,9 +410,7 @@ describe("resolveChunkMode", () => {
     ] as const;
 
     for (const testCase of cases) {
-      expect(resolveChunkMode(testCase.cfg as never, testCase.provider, testCase.accountId)).toBe(
-        testCase.expected,
-      );
+      expect(resolveChunkMode(testCase.cfg as never, testCase.provider, testCase.accountId)).toBe(testCase.expected);
     }
   });
 });

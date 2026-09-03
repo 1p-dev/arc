@@ -4,11 +4,7 @@ import { buildBootstrapInjectionStats } from "./bootstrap-budget.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
 import type { WorkspaceBootstrapFile } from "./workspace.js";
 
-function extractBetween(
-  input: string,
-  startMarker: string,
-  endMarker: string,
-): { text: string; found: boolean } {
+function extractBetween(input: string, startMarker: string, endMarker: string): { text: string; found: boolean } {
   const start = input.indexOf(startMarker);
   if (start === -1) {
     return { text: "", found: false };
@@ -25,9 +21,7 @@ function parseSkillBlocks(skillsPrompt: string): Array<{ name: string; blockChar
   if (!prompt) {
     return [];
   }
-  const blocks = Array.from(prompt.matchAll(/<skill>[\s\S]*?<\/skill>/gi)).map(
-    (match) => match[0] ?? "",
-  );
+  const blocks = Array.from(prompt.matchAll(/<skill>[\s\S]*?<\/skill>/gi)).map((match) => match[0] ?? "");
   return blocks
     .map((block) => {
       const name = block.match(/<name>\s*([^<]+?)\s*<\/name>/i)?.[1]?.trim() || "(unknown)";
@@ -53,9 +47,7 @@ function buildToolsEntries(tools: AgentTool[]): SessionSystemPromptReport["tools
     })();
     const propertiesCount = (() => {
       const schema =
-        tool.parameters && typeof tool.parameters === "object"
-          ? (tool.parameters as Record<string, unknown>)
-          : null;
+        tool.parameters && typeof tool.parameters === "object" ? (tool.parameters as Record<string, unknown>) : null;
       const props = schema && typeof schema.properties === "object" ? schema.properties : null;
       if (!props || typeof props !== "object") {
         return null;
@@ -68,8 +60,7 @@ function buildToolsEntries(tools: AgentTool[]): SessionSystemPromptReport["tools
 
 function extractToolListText(systemPrompt: string): string {
   const markerA = "Tool names are case-sensitive. Call tools exactly as listed.\n";
-  const markerB =
-    "\nTOOLS.md does not control tool availability; it is user guidance for how to use external tools.";
+  const markerB = "\nTOOLS.md does not control tool availability; it is user guidance for how to use external tools.";
   const extracted = extractBetween(systemPrompt, markerA, markerB);
   if (!extracted.found) {
     return "";
@@ -96,11 +87,7 @@ export function buildSystemPromptReport(params: {
   tools: AgentTool[];
 }): SessionSystemPromptReport {
   const systemPrompt = params.systemPrompt.trim();
-  const projectContext = extractBetween(
-    systemPrompt,
-    "\n# Project Context\n",
-    "\n## Silent Replies\n",
-  );
+  const projectContext = extractBetween(systemPrompt, "\n# Project Context\n", "\n## Silent Replies\n");
   const projectContextChars = projectContext.text.length;
   const toolListText = extractToolListText(systemPrompt);
   const toolListChars = toolListText.length;

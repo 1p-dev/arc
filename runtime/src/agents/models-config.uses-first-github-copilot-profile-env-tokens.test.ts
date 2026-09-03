@@ -23,10 +23,7 @@ installModelsConfigTestHooks({ restoreFetch: true });
 
 async function writeAuthProfiles(agentDir: string, profiles: Record<string, unknown>) {
   await fs.mkdir(agentDir, { recursive: true });
-  await fs.writeFile(
-    path.join(agentDir, "auth-profiles.json"),
-    JSON.stringify({ version: 1, profiles }, null, 2),
-  );
+  await fs.writeFile(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, profiles }, null, 2));
 }
 
 function expectBearerAuthHeader(fetchMock: { mock: { calls: unknown[][] } }, token: string) {

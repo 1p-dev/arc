@@ -10,10 +10,7 @@ import {
 } from "../auth-profiles.js";
 import { describeFailoverError } from "../failover-error.js";
 import { classifyFailoverReason, type FailoverReason } from "../pi-embedded-helpers.js";
-import {
-  isCooldownWorthyRateLimitClassification,
-  resolveAuthProfileFailureReason,
-} from "./failure-signal.js";
+import { isCooldownWorthyRateLimitClassification, resolveAuthProfileFailureReason } from "./failure-signal.js";
 import { noteGenuineProviderRateLimitAsync } from "./on-failure.js";
 
 export type ProviderAccountFailureVerdict = {
@@ -76,10 +73,8 @@ export const MIN_PROBE_FLOOR_MS = 30_000;
 
 export const providerAccountFailureTesting = {
   setDepsForTest(overrides: Partial<typeof reporterDeps> | null) {
-    reporterDeps.markAuthProfileFailure =
-      overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
-    reporterDeps.markProfileProbeFloor =
-      overrides?.markProfileProbeFloor ?? markProfileProbeFloor;
+    reporterDeps.markAuthProfileFailure = overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
+    reporterDeps.markProfileProbeFloor = overrides?.markProfileProbeFloor ?? markProfileProbeFloor;
     reporterDeps.noteGenuineProviderRateLimitAsync =
       overrides?.noteGenuineProviderRateLimitAsync ?? noteGenuineProviderRateLimitAsync;
   },

@@ -6,12 +6,7 @@ import type { RuntimeEnv } from "../runtime.js";
 import { selectStyled } from "../terminal/prompt-select-styled.js";
 import { stylePromptMessage, stylePromptTitle } from "../terminal/prompt-style.js";
 import { resolveCleanupPlanFromDisk } from "./cleanup-plan.js";
-import {
-  listAgentSessionDirs,
-  removePath,
-  removeStateAndLinkedPaths,
-  removeWorkspaceDirs,
-} from "./cleanup-utils.js";
+import { listAgentSessionDirs, removePath, removeStateAndLinkedPaths, removeWorkspaceDirs } from "./cleanup-utils.js";
 
 export type ResetScope = "config" | "config+creds+sessions" | "full";
 
@@ -110,15 +105,8 @@ export async function resetCommand(runtime: RuntimeEnv, opts: ResetOptions) {
   }
 
   const dryRun = Boolean(opts.dryRun);
-  const {
-    stateDir,
-    configPath,
-    oauthDir,
-    credentialDirs,
-    configInsideState,
-    oauthInsideState,
-    workspaceDirs,
-  } = resolveCleanupPlanFromDisk();
+  const { stateDir, configPath, oauthDir, credentialDirs, configInsideState, oauthInsideState, workspaceDirs } =
+    resolveCleanupPlanFromDisk();
 
   if (scope !== "config") {
     logBackupRecommendation(runtime);

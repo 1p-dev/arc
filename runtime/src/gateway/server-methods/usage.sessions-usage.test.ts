@@ -116,9 +116,7 @@ const BASE_USAGE_RANGE = {
   limit: 10,
 } as const;
 
-function expectSuccessfulSessionsUsage(
-  respond: ReturnType<typeof vi.fn>,
-): Array<{ key: string; agentId: string }> {
+function expectSuccessfulSessionsUsage(respond: ReturnType<typeof vi.fn>): Array<{ key: string; agentId: string }> {
   expect(respond).toHaveBeenCalledTimes(1);
   expect(respond.mock.calls[0]?.[0]).toBe(true);
   const result = respond.mock.calls[0]?.[1] as {
@@ -181,9 +179,7 @@ describe("sessions.usage", () => {
         expect(sessions).toHaveLength(1);
         expect(sessions[0]?.key).toBe(storeKey);
         expect(vi.mocked(loadSessionCostSummary)).toHaveBeenCalled();
-        expect(
-          vi.mocked(loadSessionCostSummary).mock.calls.some((call) => call[0]?.agentId === "opus"),
-        ).toBe(true);
+        expect(vi.mocked(loadSessionCostSummary).mock.calls.some((call) => call[0]?.agentId === "opus")).toBe(true);
       });
     } finally {
       fs.rmSync(stateDir, { recursive: true, force: true });

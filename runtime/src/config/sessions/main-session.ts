@@ -1,8 +1,4 @@
-import {
-  normalizeAgentId,
-  normalizeMainKey,
-  resolveAgentIdFromSessionKey,
-} from "../../routing/session-key.js";
+import { normalizeAgentId, normalizeMainKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { SessionScope } from "./types.js";
 
 const FALLBACK_DEFAULT_AGENT_ID = "main";
@@ -19,8 +15,7 @@ export function resolveMainSessionKey(cfg?: {
     return "global";
   }
   const agents = cfg?.agents?.list ?? [];
-  const defaultAgentId =
-    agents.find((agent) => agent?.default)?.id ?? agents[0]?.id ?? FALLBACK_DEFAULT_AGENT_ID;
+  const defaultAgentId = agents.find((agent) => agent?.default)?.id ?? agents[0]?.id ?? FALLBACK_DEFAULT_AGENT_ID;
   return buildMainSessionKey(defaultAgentId, cfg?.session?.mainKey);
 }
 
@@ -59,8 +54,7 @@ export function canonicalizeMainSessionAlias(params: {
   const agentMainSessionKey = buildMainSessionKey(agentId, mainKey);
   const agentMainAliasKey = buildMainSessionKey(agentId, "main");
 
-  const isMainAlias =
-    raw === "main" || raw === mainKey || raw === agentMainSessionKey || raw === agentMainAliasKey;
+  const isMainAlias = raw === "main" || raw === mainKey || raw === agentMainSessionKey || raw === agentMainAliasKey;
 
   if (params.cfg?.session?.scope === "global" && isMainAlias) {
     return "global";

@@ -25,10 +25,8 @@ import { isOwnerOnlyToolName } from "./owner-only.js";
  * - TEST form: quote-aware (`Tool \`x\` is not available`), word-boundary
  *   anchored, no capture. Used for a boolean "is this a not-found failure" check.
  */
-export const TOOL_NOT_FOUND_CAPTURE_REGEX =
-  /Tool\s+([A-Za-z0-9_:.-]+)\s+(?:not found|is not available)/i;
-export const TOOL_NOT_FOUND_MESSAGE_REGEX =
-  /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
+export const TOOL_NOT_FOUND_CAPTURE_REGEX = /Tool\s+([A-Za-z0-9_:.-]+)\s+(?:not found|is not available)/i;
+export const TOOL_NOT_FOUND_MESSAGE_REGEX = /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
 
 export type NotFoundCase = "unknown" | "not_loaded" | "policy_denied" | "owner_only";
 
@@ -82,10 +80,7 @@ export function classifyNotFoundFromAllowlist(params: {
   return { notFoundCase: registryHasTool ? "not_loaded" : "unknown" };
 }
 
-export function classifyNotFound(params: {
-  agentId: string;
-  toolName: string;
-}): NotFoundClassification {
+export function classifyNotFound(params: { agentId: string; toolName: string }): NotFoundClassification {
   return classifyNotFoundFromAllowlist({
     allowlist: readAgentToolAllowlistSync(params.agentId),
     toolName: params.toolName,

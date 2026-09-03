@@ -1,10 +1,6 @@
 import { logVerbose } from "../../globals.js";
 import { requireGatewayClientScopeForInternalChannel } from "./command-gates.js";
-import {
-  handleAcpDoctorAction,
-  handleAcpInstallAction,
-  handleAcpSessionsAction,
-} from "./commands-acp/diagnostics.js";
+import { handleAcpDoctorAction, handleAcpInstallAction, handleAcpSessionsAction } from "./commands-acp/diagnostics.js";
 import {
   handleAcpCancelAction,
   handleAcpCloseAction,
@@ -21,23 +17,10 @@ import {
   handleAcpStatusAction,
   handleAcpTimeoutAction,
 } from "./commands-acp/runtime-options.js";
-import {
-  COMMAND,
-  type AcpAction,
-  resolveAcpAction,
-  resolveAcpHelpText,
-  stopWithText,
-} from "./commands-acp/shared.js";
-import type {
-  CommandHandler,
-  CommandHandlerResult,
-  HandleCommandsParams,
-} from "./commands-types.js";
+import { COMMAND, type AcpAction, resolveAcpAction, resolveAcpHelpText, stopWithText } from "./commands-acp/shared.js";
+import type { CommandHandler, CommandHandlerResult, HandleCommandsParams } from "./commands-types.js";
 
-type AcpActionHandler = (
-  params: HandleCommandsParams,
-  tokens: string[],
-) => Promise<CommandHandlerResult>;
+type AcpActionHandler = (params: HandleCommandsParams, tokens: string[]) => Promise<CommandHandlerResult>;
 
 const ACP_ACTION_HANDLERS: Record<Exclude<AcpAction, "help">, AcpActionHandler> = {
   spawn: handleAcpSpawnAction,

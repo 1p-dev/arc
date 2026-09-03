@@ -41,9 +41,10 @@ describe("resolveCompactorSourceTrust", () => {
       trusted: true,
       reason: "no_previous_model",
     });
-    expect(
-      resolveCompactorSourceTrust({ previous: { provider: "", id: "" }, compactor: HAIKU }),
-    ).toMatchObject({ trusted: true, reason: "no_previous_model" });
+    expect(resolveCompactorSourceTrust({ previous: { provider: "", id: "" }, compactor: HAIKU })).toMatchObject({
+      trusted: true,
+      reason: "no_previous_model",
+    });
   });
 
   it("does not invent a comparison for a model it holds no row for", () => {

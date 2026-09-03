@@ -10,12 +10,7 @@ import {
   clearRuntimeConfigSnapshot,
   setRuntimeConfigSnapshotRefreshHandler,
 } from "./io.js";
-import {
-  acquireConfigLock,
-  composeAgentsIntoConfig,
-  mutateConfigFile,
-  SKIP_WRITE,
-} from "./mutate.js";
+import { acquireConfigLock, composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "./mutate.js";
 
 /**
  * The live-config mutation helpers at the boundary the plugin used them at: the composed view a mutator sees, the
@@ -131,12 +126,7 @@ describe("composeAgentsIntoConfig", () => {
     };
     const composed = composeAgentsIntoConfig(cfg);
     expect(composed).not.toBe(cfg);
-    expect(composed.agents.list.map((entry: { id: string }) => entry.id)).toEqual([
-      "scout",
-      "main",
-      "alpha",
-      "zed",
-    ]);
+    expect(composed.agents.list.map((entry: { id: string }) => entry.id)).toEqual(["scout", "main", "alpha", "zed"]);
     expect(composed.agents.list[1]).toMatchObject({ id: "main", name: "Main from file" });
     // The input is not mutated.
     expect(cfg.agents.list.map((entry) => entry.id)).toEqual(["scout", "main"]);
@@ -202,9 +192,7 @@ describe("mutateConfigFile", () => {
     const onDisk = JSON.parse(fs.readFileSync(configPath(), "utf-8"));
     expect(onDisk.gateway).toEqual({ port: 18790 });
     expect(onDisk.agents?.list).toBeUndefined();
-    const agentFile = JSON.parse(
-      fs.readFileSync(path.join(dir, "agents", "scout", "agent.json"), "utf-8"),
-    );
+    const agentFile = JSON.parse(fs.readFileSync(path.join(dir, "agents", "scout", "agent.json"), "utf-8"));
     expect(agentFile.agent).toMatchObject({ id: "scout", name: "Scout" });
   });
 
@@ -241,9 +229,7 @@ describe("mutateConfigFile", () => {
       return "stripped";
     });
 
-    const scout = JSON.parse(
-      fs.readFileSync(path.join(dir, "agents", "scout", "agent.json"), "utf-8"),
-    ).agent;
+    const scout = JSON.parse(fs.readFileSync(path.join(dir, "agents", "scout", "agent.json"), "utf-8")).agent;
     expect(scout.model).toBeUndefined();
     expect(Object.keys(scout).sort()).toEqual(["id", "name"]);
     // The agent the mutator never touched is untouched -- the control that the

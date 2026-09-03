@@ -1,11 +1,7 @@
 import { completeSimple, getModel, streamSimple } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
-import {
-  createSingleUserPromptMessage,
-  extractNonEmptyAssistantText,
-  isLiveTestEnabled,
-} from "./live-test-helpers.js";
+import { createSingleUserPromptMessage, extractNonEmptyAssistantText, isLiveTestEnabled } from "./live-test-helpers.js";
 import { applyExtraParamsToAgent } from "./pi-embedded-runner.js";
 import { createWebSearchTool } from "./tools/web-search.js";
 
@@ -105,9 +101,7 @@ describeLive("xai live", () => {
         },
       );
 
-      doneMessage = await collectDoneMessage(
-        stream as AsyncIterable<{ type: string; message?: AssistantLikeMessage }>,
-      );
+      doneMessage = await collectDoneMessage(stream as AsyncIterable<{ type: string; message?: AssistantLikeMessage }>);
       if (extractFirstToolCallId(doneMessage)) {
         break;
       }

@@ -302,12 +302,9 @@ describe("createFeishuReplyDispatcher streaming behavior", () => {
       note: "Agent: agent",
     });
     expect(streamingInstances[1].close).toHaveBeenCalledTimes(1);
-    expect(streamingInstances[1].close).toHaveBeenCalledWith(
-      "```md\n完整回复第一段 + 第二段\n```",
-      {
-        note: "Agent: agent",
-      },
-    );
+    expect(streamingInstances[1].close).toHaveBeenCalledWith("```md\n完整回复第一段 + 第二段\n```", {
+      note: "Agent: agent",
+    });
     expect(sendMessageFeishuMock).not.toHaveBeenCalled();
     expect(sendMarkdownCardFeishuMock).not.toHaveBeenCalled();
   });
@@ -330,10 +327,7 @@ describe("createFeishuReplyDispatcher streaming behavior", () => {
   it("suppresses duplicate final text while still sending media", async () => {
     const options = setupNonStreamingAutoDispatcher();
     await options.deliver({ text: "plain final" }, { kind: "final" });
-    await options.deliver(
-      { text: "plain final", mediaUrl: "https://example.com/a.png" },
-      { kind: "final" },
-    );
+    await options.deliver({ text: "plain final", mediaUrl: "https://example.com/a.png" }, { kind: "final" });
 
     expect(sendMessageFeishuMock).toHaveBeenCalledTimes(1);
     expect(sendMessageFeishuMock).toHaveBeenLastCalledWith(
@@ -355,14 +349,8 @@ describe("createFeishuReplyDispatcher streaming behavior", () => {
     await options.deliver({ text: "actual answer body" }, { kind: "final" });
 
     expect(sendMessageFeishuMock).toHaveBeenCalledTimes(2);
-    expect(sendMessageFeishuMock).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({ text: "notice header" }),
-    );
-    expect(sendMessageFeishuMock).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ text: "actual answer body" }),
-    );
+    expect(sendMessageFeishuMock).toHaveBeenNthCalledWith(1, expect.objectContaining({ text: "notice header" }));
+    expect(sendMessageFeishuMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ text: "actual answer body" }));
   });
 
   it("treats block updates as delta chunks", async () => {
@@ -409,10 +397,7 @@ describe("createFeishuReplyDispatcher streaming behavior", () => {
 
   it("falls back to legacy mediaUrl when mediaUrls is an empty array", async () => {
     const { options } = createDispatcherHarness();
-    await options.deliver(
-      { text: "caption", mediaUrl: "https://example.com/a.png", mediaUrls: [] },
-      { kind: "final" },
-    );
+    await options.deliver({ text: "caption", mediaUrl: "https://example.com/a.png", mediaUrls: [] }, { kind: "final" });
 
     expect(sendMessageFeishuMock).toHaveBeenCalledTimes(1);
     expect(sendMediaFeishuMock).toHaveBeenCalledTimes(1);
@@ -508,9 +493,7 @@ describe("createFeishuReplyDispatcher streaming behavior", () => {
     expect(reasoningUpdate).not.toContain("Reasoning:");
     expect(reasoningUpdate).not.toMatch(/> _.*_/);
 
-    const combinedUpdate = updateCalls.find(
-      (c: string) => c.includes("Thinking") && c.includes("---"),
-    );
+    const combinedUpdate = updateCalls.find((c: string) => c.includes("Thinking") && c.includes("---"));
     expect(combinedUpdate).toBeDefined();
 
     expect(streamingInstances[0].close).toHaveBeenCalledTimes(1);
@@ -667,9 +650,7 @@ describe("createFeishuReplyDispatcher streaming behavior", () => {
     const origPush = streamingInstances.push;
     streamingInstances.push = function (this: any[], ...args: any[]) {
       if (shouldFailStart) {
-        args[0].start = vi
-          .fn()
-          .mockRejectedValue(new Error("Create card request failed with HTTP 400"));
+        args[0].start = vi.fn().mockRejectedValue(new Error("Create card request failed with HTTP 400"));
         shouldFailStart = false;
       }
       return origPush.apply(this, args);

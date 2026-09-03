@@ -43,9 +43,7 @@ describe("nodes canvas helpers", () => {
   });
 
   it("rejects invalid canvas.snapshot payload", () => {
-    expect(() => parseCanvasSnapshotPayload({ format: "png" })).toThrow(
-      /invalid canvas\.snapshot payload/i,
-    );
+    expect(() => parseCanvasSnapshotPayload({ format: "png" })).toThrow(/invalid canvas\.snapshot payload/i);
   });
 });
 

@@ -14,8 +14,7 @@ const DEFAULT_CONCURRENCY = 3;
 // request and the model is recorded as having no image support -- a false
 // negative in the scanned capability data. Every chunk CRC here checks out and
 // photon decodes it as 1x1.
-const BASE_IMAGE_PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC";
+const BASE_IMAGE_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC";
 
 const TOOL_PING: Tool = {
   name: "ping",
@@ -161,10 +160,7 @@ function isFreeOpenRouterModel(entry: OpenRouterModelMeta): boolean {
   return entry.pricing.prompt === 0 && entry.pricing.completion === 0;
 }
 
-async function withTimeout<T>(
-  timeoutMs: number,
-  fn: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
+async function withTimeout<T>(timeoutMs: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(controller.abort.bind(controller), timeoutMs);
   try {
@@ -197,9 +193,7 @@ async function fetchOpenRouterModels(fetchImpl: typeof fetch): Promise<OpenRoute
       const name = typeof obj.name === "string" && obj.name.trim() ? obj.name.trim() : id;
 
       const contextLength =
-        typeof obj.context_length === "number" && Number.isFinite(obj.context_length)
-          ? obj.context_length
-          : null;
+        typeof obj.context_length === "number" && Number.isFinite(obj.context_length) ? obj.context_length : null;
 
       const maxCompletionTokens =
         typeof obj.max_completion_tokens === "number" && Number.isFinite(obj.max_completion_tokens)
@@ -218,8 +212,7 @@ async function fetchOpenRouterModels(fetchImpl: typeof fetch): Promise<OpenRoute
       const supportedParametersCount = supportedParameters.length;
       const supportsToolsMeta = supportedParameters.includes("tools");
 
-      const modality =
-        typeof obj.modality === "string" && obj.modality.trim() ? obj.modality.trim() : null;
+      const modality = typeof obj.modality === "string" && obj.modality.trim() ? obj.modality.trim() : null;
 
       const inferredParamB = inferParamBFromIdOrName(`${id} ${name}`);
       const createdAtMs = normalizeCreatedAtMs(obj.created_at);
@@ -242,11 +235,7 @@ async function fetchOpenRouterModels(fetchImpl: typeof fetch): Promise<OpenRoute
     .filter((entry): entry is OpenRouterModelMeta => Boolean(entry));
 }
 
-async function probeTool(
-  model: OpenAIModel,
-  apiKey: string,
-  timeoutMs: number,
-): Promise<ProbeResult> {
+async function probeTool(model: OpenAIModel, apiKey: string, timeoutMs: number): Promise<ProbeResult> {
   const context: Context = {
     messages: [
       {
@@ -288,11 +277,7 @@ async function probeTool(
   }
 }
 
-async function probeImage(
-  model: OpenAIModel,
-  apiKey: string,
-  timeoutMs: number,
-): Promise<ProbeResult> {
+async function probeImage(model: OpenAIModel, apiKey: string, timeoutMs: number): Promise<ProbeResult> {
   const context: Context = {
     messages: [
       {
@@ -394,9 +379,7 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-export async function scanOpenRouterModels(
-  options: OpenRouterScanOptions = {},
-): Promise<ModelScanResult[]> {
+export async function scanOpenRouterModels(options: OpenRouterScanOptions = {}): Promise<ModelScanResult[]> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const probe = options.probe ?? true;
   const apiKey = options.apiKey?.trim() || getEnvApiKey("openrouter") || "";

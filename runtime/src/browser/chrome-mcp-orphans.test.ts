@@ -109,11 +109,7 @@ describe("browser orphan ownership", () => {
     const ownedDir = `${MANAGED}/headless-shell/user-data`;
     const processes = [
       proc(925, "/opt/chrome-headless-shell/chrome-headless-shell", `--user-data-dir=${ownedDir}`),
-      proc(
-        926,
-        "/opt/chrome-headless-shell/chrome-headless-shell",
-        "--user-data-dir=/tmp/personal-headless-shell",
-      ),
+      proc(926, "/opt/chrome-headless-shell/chrome-headless-shell", "--user-data-dir=/tmp/personal-headless-shell"),
     ];
 
     const { reap, declined } = selectOwnedBrowserProcesses({
@@ -122,9 +118,7 @@ describe("browser orphan ownership", () => {
     });
 
     expect(reap).toEqual([925]);
-    expect(declined).toEqual([
-      { pid: 926, reason: "user-data directory is outside Easy's browser root" },
-    ]);
+    expect(declined).toEqual([{ pid: 926, reason: "user-data directory is outside Easy's browser root" }]);
   });
 
   it("inherits managed ownership through Chrome's live process tree", () => {
@@ -134,10 +128,7 @@ describe("browser orphan ownership", () => {
       {
         pid: 930,
         parentPid: 10,
-        cmdline: [
-          "/opt/chrome-headless-shell/chrome-headless-shell",
-          `--user-data-dir=${ownedDir}`,
-        ],
+        cmdline: ["/opt/chrome-headless-shell/chrome-headless-shell", `--user-data-dir=${ownedDir}`],
       },
       {
         pid: 931,
@@ -157,10 +148,7 @@ describe("browser orphan ownership", () => {
       {
         pid: 940,
         parentPid: 10,
-        cmdline: [
-          "/opt/chrome-headless-shell/chrome-headless-shell",
-          `--user-data-dir=${externalDir}`,
-        ],
+        cmdline: ["/opt/chrome-headless-shell/chrome-headless-shell", `--user-data-dir=${externalDir}`],
       },
       {
         pid: 941,
@@ -201,9 +189,7 @@ describe("browser orphan ownership", () => {
     });
 
     expect(reap).toEqual([]);
-    expect(declined).toEqual([
-      { pid: 916, reason: "user-data directory is outside Easy's browser root" },
-    ]);
+    expect(declined).toEqual([{ pid: 916, reason: "user-data directory is outside Easy's browser root" }]);
   });
 
   it("spares a packed browser backing a live data directory", () => {
@@ -376,10 +362,7 @@ describe("browser process inventory", () => {
     const pidDir = path.join(procRoot, "321");
     try {
       fs.mkdirSync(pidDir);
-      fs.writeFileSync(
-        path.join(pidDir, "cmdline"),
-        `chromium\0--user-data-dir=${MANAGED}/default/user-data\0`,
-      );
+      fs.writeFileSync(path.join(pidDir, "cmdline"), `chromium\0--user-data-dir=${MANAGED}/default/user-data\0`);
       fs.writeFileSync(
         path.join(pidDir, "stat"),
         `321 (chromium worker) ${["S", "1", ...Array(17).fill("0"), "987654"].join(" ")}\n`,
@@ -404,10 +387,7 @@ describe("browser process inventory", () => {
   });
 
   it("distinguishes an unavailable process inventory from an empty one", () => {
-    const missingProcRoot = path.join(
-      os.tmpdir(),
-      `easy-missing-proc-${process.pid}-${Date.now()}`,
-    );
+    const missingProcRoot = path.join(os.tmpdir(), `easy-missing-proc-${process.pid}-${Date.now()}`);
 
     expect(readBrowserProcessSnapshot(missingProcRoot)).toEqual({
       available: false,
@@ -436,12 +416,8 @@ describe("reaping", () => {
     });
 
     expect(result.reaped).toEqual([900, 901, 902]);
-    expect(sent.filter(([, sig]) => sig === "SIGTERM").map(([pid]) => pid)).toEqual([
-      900, 901, 902,
-    ]);
-    expect(sent.filter(([, sig]) => sig === "SIGKILL").map(([pid]) => pid)).toEqual([
-      900, 901, 902,
-    ]);
+    expect(sent.filter(([, sig]) => sig === "SIGTERM").map(([pid]) => pid)).toEqual([900, 901, 902]);
+    expect(sent.filter(([, sig]) => sig === "SIGKILL").map(([pid]) => pid)).toEqual([900, 901, 902]);
   });
 
   it("treats a process that exits mid-reap as success", async () => {
@@ -502,9 +478,7 @@ describe("reaping", () => {
       },
     });
 
-    expect(sent.filter(([, sig]) => sig === "SIGTERM").map(([pid]) => pid)).toEqual([
-      900, 901, 902,
-    ]);
+    expect(sent.filter(([, sig]) => sig === "SIGTERM").map(([pid]) => pid)).toEqual([900, 901, 902]);
     expect(sent.filter(([, sig]) => sig === "SIGKILL").map(([pid]) => pid)).toEqual([901, 902]);
     expect(result.terminated).toEqual([900, 901, 902]);
     expect(result.remaining).toEqual([]);
@@ -518,9 +492,7 @@ describe("reaping", () => {
       includeUserDataDirs: [`${MANAGED}/default/user-data`],
       readProcesses: () => {
         scan += 1;
-        return scan === 1
-          ? [ORPHANS[0]]
-          : [proc(900, "chrome", "--user-data-dir=/home/node/.config/google-chrome")];
+        return scan === 1 ? [ORPHANS[0]] : [proc(900, "chrome", "--user-data-dir=/home/node/.config/google-chrome")];
       },
       killGraceMs: 0,
       wait: async () => {},

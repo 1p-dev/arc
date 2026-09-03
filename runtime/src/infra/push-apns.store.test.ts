@@ -46,9 +46,7 @@ describe("push APNs registration store", () => {
       environment: "sandbox",
       updatedAtMs: saved.updatedAtMs,
     });
-    expect(loaded && loaded.transport === "direct" ? loaded.token : null).toBe(
-      "abcd1234abcd1234abcd1234abcd1234",
-    );
+    expect(loaded && loaded.transport === "direct" ? loaded.token : null).toBe("abcd1234abcd1234abcd1234abcd1234");
   });
 
   it("stores relay-backed registrations without a raw token", async () => {

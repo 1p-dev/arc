@@ -83,18 +83,9 @@ export type MatrixVerificationRequestLike = {
 
 export type MatrixVerificationCryptoApi = {
   requestOwnUserVerification: () => Promise<unknown | null>;
-  findVerificationRequestDMInProgress?: (
-    roomId: string,
-    userId: string,
-  ) => MatrixVerificationRequestLike | undefined;
-  requestDeviceVerification?: (
-    userId: string,
-    deviceId: string,
-  ) => Promise<MatrixVerificationRequestLike>;
-  requestVerificationDM?: (
-    userId: string,
-    roomId: string,
-  ) => Promise<MatrixVerificationRequestLike>;
+  findVerificationRequestDMInProgress?: (roomId: string, userId: string) => MatrixVerificationRequestLike | undefined;
+  requestDeviceVerification?: (userId: string, deviceId: string) => Promise<MatrixVerificationRequestLike>;
+  requestVerificationDM?: (userId: string, roomId: string) => Promise<MatrixVerificationRequestLike>;
 };
 
 type MatrixVerificationSession = {
@@ -125,11 +116,7 @@ export class MatrixVerificationManager {
   private readonly trackedVerificationVerifiers = new WeakSet<object>();
   private readonly summaryListeners = new Set<MatrixVerificationSummaryListener>();
 
-  private readRequestValue<T>(
-    request: MatrixVerificationRequestLike,
-    reader: () => T,
-    fallback: T,
-  ): T {
+  private readRequestValue<T>(request: MatrixVerificationRequestLike, reader: () => T, fallback: T): T {
     try {
       return reader();
     } catch {
@@ -281,11 +268,7 @@ export class MatrixVerificationManager {
       return;
     }
     const request = session.request;
-    const isSelfVerification = this.readRequestValue(
-      request,
-      () => request.isSelfVerification,
-      false,
-    );
+    const isSelfVerification = this.readRequestValue(request, () => request.isSelfVerification, false);
     const initiatedByMe = this.readRequestValue(request, () => request.initiatedByMe, false);
     const phase = this.readRequestValue(request, () => request.phase, VerificationPhase.Requested);
     const accepting = this.readRequestValue(request, () => request.accepting, false);
@@ -320,29 +303,16 @@ export class MatrixVerificationManager {
     if (!this.readRequestValue(session.request, () => session.request.isSelfVerification, false)) {
       return;
     }
-    const phase = this.readRequestValue(
-      session.request,
-      () => session.request.phase,
-      VerificationPhase.Requested,
-    );
+    const phase = this.readRequestValue(session.request, () => session.request.phase, VerificationPhase.Requested);
     if (phase < VerificationPhase.Ready || phase >= VerificationPhase.Cancelled) {
       return;
     }
-    const methodsRaw = this.readRequestValue<unknown>(
-      session.request,
-      () => session.request.methods,
-      [],
-    );
+    const methodsRaw = this.readRequestValue<unknown>(session.request, () => session.request.methods, []);
     const methods = Array.isArray(methodsRaw)
       ? methodsRaw.filter((entry): entry is string => typeof entry === "string")
       : [];
-    const chosenMethod = this.readRequestValue(
-      session.request,
-      () => session.request.chosenMethod,
-      null,
-    );
-    const supportsSas =
-      methods.includes(VerificationMethod.Sas) || chosenMethod === VerificationMethod.Sas;
+    const chosenMethod = this.readRequestValue(session.request, () => session.request.chosenMethod, null);
+    const supportsSas = methods.includes(VerificationMethod.Sas) || chosenMethod === VerificationMethod.Sas;
     if (!supportsSas) {
       return;
     }
@@ -359,10 +329,7 @@ export class MatrixVerificationManager {
       });
   }
 
-  private attachVerifierToVerificationSession(
-    session: MatrixVerificationSession,
-    verifier: MatrixVerifierLike,
-  ): void {
+  private attachVerifierToVerificationSession(session: MatrixVerificationSession, verifier: MatrixVerifierLike): void {
     session.activeVerifier = verifier;
     this.touchVerificationSession(session);
 
@@ -416,11 +383,7 @@ export class MatrixVerificationManager {
     // we send our MAC and finish our side of the SAS flow.
     session.sasAutoConfirmTimer = setTimeout(() => {
       session.sasAutoConfirmTimer = undefined;
-      const phase = this.readRequestValue(
-        session.request,
-        () => session.request.phase,
-        VerificationPhase.Requested,
-      );
+      const phase = this.readRequestValue(session.request, () => session.request.phase, VerificationPhase.Requested);
       if (phase >= VerificationPhase.Cancelled) {
         return;
       }
@@ -466,11 +429,7 @@ export class MatrixVerificationManager {
     const txId = this.readRequestValue(request, () => request.transactionId?.trim(), "");
     if (txId) {
       for (const existing of this.verificationSessions.values()) {
-        const existingTxId = this.readRequestValue(
-          existing.request,
-          () => existing.request.transactionId,
-          "",
-        );
+        const existingTxId = this.readRequestValue(existing.request, () => existing.request.transactionId, "");
         if (existingTxId === txId) {
           existing.request = request;
           this.ensureVerificationRequestTracked(existing);
@@ -514,8 +473,7 @@ export class MatrixVerificationManager {
     if (!crypto) {
       return null;
     }
-    const request =
-      (await crypto.requestOwnUserVerification()) as MatrixVerificationRequestLike | null;
+    const request = (await crypto.requestOwnUserVerification()) as MatrixVerificationRequestLike | null;
     if (!request) {
       return null;
     }
@@ -550,9 +508,7 @@ export class MatrixVerificationManager {
     } else if (params.userId && params.roomId && crypto.requestVerificationDM) {
       request = await crypto.requestVerificationDM(params.userId, params.roomId);
     } else {
-      throw new Error(
-        "Matrix verification request requires one of: ownUser, userId+deviceId, or userId+roomId",
-      );
+      throw new Error("Matrix verification request requires one of: ownUser, userId+deviceId, or userId+roomId");
     }
 
     if (!request) {
@@ -578,10 +534,7 @@ export class MatrixVerificationManager {
     return this.buildVerificationSummary(session);
   }
 
-  async startVerification(
-    id: string,
-    method: MatrixVerificationMethod = "sas",
-  ): Promise<MatrixVerificationSummary> {
+  async startVerification(id: string, method: MatrixVerificationMethod = "sas"): Promise<MatrixVerificationSummary> {
     const session = this.findVerificationSession(id);
     if (method !== "sas") {
       throw new Error("Matrix startVerification currently supports only SAS directly");
@@ -646,12 +599,9 @@ export class MatrixVerificationManager {
 
   confirmVerificationReciprocateQr(id: string): MatrixVerificationSummary {
     const session = this.findVerificationSession(id);
-    const callbacks =
-      session.reciprocateQrCallbacks ?? session.activeVerifier?.getReciprocateQrCodeCallbacks();
+    const callbacks = session.reciprocateQrCallbacks ?? session.activeVerifier?.getReciprocateQrCodeCallbacks();
     if (!callbacks) {
-      throw new Error(
-        "Matrix reciprocate-QR confirmation is not available for this verification request",
-      );
+      throw new Error("Matrix reciprocate-QR confirmation is not available for this verification request");
     }
     session.reciprocateQrCallbacks = callbacks;
     callbacks.confirm();

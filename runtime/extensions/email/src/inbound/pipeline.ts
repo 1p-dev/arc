@@ -14,14 +14,14 @@
 //   so the channel layer can hand them into openclaw's existing
 //   debounce + route-resolution + queue pipeline.
 
+import type { OperatorAlertEmitter } from "../operator-alerts.js";
+import { derivePeer, type SessionPeer } from "../route/session-key.js";
+import { canonicaliseSenders } from "../security/sender-canonical.js";
+import type { NormalisedInboundEmail, ResolvedEmailAccount } from "../types.js";
 import { classifyBounce } from "./bounce-classifier.js";
 import { DedupeCache, hashBody } from "./dedupe.js";
 import { runFilters, type RateLimiter } from "./filtering.js";
 import { normaliseInbound, type RawInboundSource } from "./normalise.js";
-import { canonicaliseSenders } from "../security/sender-canonical.js";
-import { derivePeer, type SessionPeer } from "../route/session-key.js";
-import type { NormalisedInboundEmail, ResolvedEmailAccount } from "../types.js";
-import type { OperatorAlertEmitter } from "../operator-alerts.js";
 
 export type AcceptedInbound = {
   outcome: "accept";
@@ -49,11 +49,7 @@ export type AutoReplyOutcome = {
   peer: SessionPeer;
 };
 
-export type InboundOutcome =
-  | AcceptedInbound
-  | RejectedInbound
-  | BounceOutcome
-  | AutoReplyOutcome;
+export type InboundOutcome = AcceptedInbound | RejectedInbound | BounceOutcome | AutoReplyOutcome;
 
 export type PipelineContext = {
   account: ResolvedEmailAccount;
@@ -62,19 +58,13 @@ export type PipelineContext = {
   alerts: OperatorAlertEmitter;
 };
 
-export async function runInboundPipeline(
-  ctx: PipelineContext,
-  input: RawInboundSource,
-): Promise<InboundOutcome> {
+export async function runInboundPipeline(ctx: PipelineContext, input: RawInboundSource): Promise<InboundOutcome> {
   const message = await normaliseInbound(input);
   return processMessage(ctx, message);
 }
 
 /** Version that takes an already-normalised message, for tests. */
-export async function processMessage(
-  ctx: PipelineContext,
-  message: NormalisedInboundEmail,
-): Promise<InboundOutcome> {
+export async function processMessage(ctx: PipelineContext, message: NormalisedInboundEmail): Promise<InboundOutcome> {
   const senders = canonicaliseSenders({
     from: message.from.address ? { address: message.from.address, name: message.from.name } : null,
     headers: message.headers,

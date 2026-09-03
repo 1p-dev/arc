@@ -1,7 +1,4 @@
-import {
-  applyAgentDefaultModelPrimary,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+import { applyAgentDefaultModelPrimary, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
 
 export const OPENROUTER_DEFAULT_MODEL_REF = "openrouter/auto";
 
@@ -25,8 +22,5 @@ export function applyOpenrouterProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 export function applyOpenrouterConfig(cfg: EasyConfig): EasyConfig {
-  return applyAgentDefaultModelPrimary(
-    applyOpenrouterProviderConfig(cfg),
-    OPENROUTER_DEFAULT_MODEL_REF,
-  );
+  return applyAgentDefaultModelPrimary(applyOpenrouterProviderConfig(cfg), OPENROUTER_DEFAULT_MODEL_REF);
 }

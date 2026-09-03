@@ -1,8 +1,4 @@
-import {
-  createDetectedBinaryStatus,
-  setSetupChannelEnabled,
-  type ChannelSetupWizard,
-} from "easy/plugin-sdk/setup";
+import { createDetectedBinaryStatus, setSetupChannelEnabled, type ChannelSetupWizard } from "easy/plugin-sdk/setup";
 import { detectBinary, installSignalCli } from "easy/plugin-sdk/setup-tools";
 import { listSignalAccountIds, resolveSignalAccount } from "./accounts.js";
 import {
@@ -29,9 +25,7 @@ export const signalSetupWizard: ChannelSetupWizard = {
     configuredScore: 1,
     unconfiguredScore: 0,
     resolveConfigured: ({ cfg }) =>
-      listSignalAccountIds(cfg).some(
-        (accountId) => resolveSignalAccount({ cfg, accountId }).configured,
-      ),
+      listSignalAccountIds(cfg).some((accountId) => resolveSignalAccount({ cfg, accountId }).configured),
     resolveBinaryPath: ({ cfg }) => cfg.channels?.signal?.cliPath ?? "signal-cli",
     detectBinary,
   }),
@@ -45,9 +39,7 @@ export const signalSetupWizard: ChannelSetupWizard = {
       "signal-cli";
     const cliDetected = await detectBinary(currentCliPath);
     const wantsInstall = await prompter.confirm({
-      message: cliDetected
-        ? "signal-cli detected. Reinstall/update now?"
-        : "signal-cli not found. Install now?",
+      message: cliDetected ? "signal-cli detected. Reinstall/update now?" : "signal-cli not found. Install now?",
       initialValue: !cliDetected,
     });
     if (!wantsInstall) {

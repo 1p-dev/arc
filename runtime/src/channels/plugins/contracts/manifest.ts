@@ -11,11 +11,6 @@ export const channelPluginSurfaceKeys = [
 
 export type ChannelPluginSurface = (typeof channelPluginSurfaceKeys)[number];
 
-export const sessionBindingContractChannelIds = [
-  "discord",
-  "feishu",
-  "matrix",
-  "telegram",
-] as const;
+export const sessionBindingContractChannelIds = ["discord", "feishu", "matrix", "telegram"] as const;
 
 export type SessionBindingContractChannelId = (typeof sessionBindingContractChannelIds)[number];

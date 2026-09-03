@@ -28,7 +28,6 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { getGatewayWarmupState, persistGatewayWarmupState } from "./gateway-warmup.js";
 
@@ -113,10 +112,7 @@ describe("gateway warm-up across the plugin loader's second graph", () => {
 
   it("reads back, in core, the readiness the plugin graph persisted", () => {
     // the second graph persists (the shape a seam-riding copy would take).
-    pluginGraph.persistGatewayWarmupState(
-      { status: "ready", finishedAt: "2026-08-29T00:00:00.000Z" },
-      api(true),
-    );
+    pluginGraph.persistGatewayWarmupState({ status: "ready", finishedAt: "2026-08-29T00:00:00.000Z" }, api(true));
     // health.ready reads in core's.
     expect(getGatewayWarmupState()).toEqual({
       status: "ready",
@@ -153,10 +149,7 @@ describe("gateway warm-up across the plugin loader's second graph", () => {
     expect(fs.readFileSync(MARKER, "utf-8")).toBe("control-core");
     clearReadinessFiles();
     delete warmupGlobals().__gatewayWarmupState;
-    pluginGraph.persistGatewayWarmupState(
-      { status: "ready", finishedAt: "control-plugin" },
-      api(true),
-    );
+    pluginGraph.persistGatewayWarmupState({ status: "ready", finishedAt: "control-plugin" }, api(true));
     expect(fs.readFileSync(MARKER, "utf-8")).toBe("control-plugin");
   });
 });

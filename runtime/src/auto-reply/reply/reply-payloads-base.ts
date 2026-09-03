@@ -32,10 +32,7 @@ function resolveReplyThreadingForPayload(params: {
       : { ...params.payload, replyToId: implicitReplyToId };
 
   if (typeof resolved.text === "string" && resolved.text.includes("[[")) {
-    const { cleaned, replyToId, replyToCurrent, hasTag } = extractReplyToTag(
-      resolved.text,
-      currentMessageId,
-    );
+    const { cleaned, replyToId, replyToCurrent, hasTag } = extractReplyToTag(resolved.text, currentMessageId);
     resolved = {
       ...resolved,
       text: cleaned ? cleaned : undefined,
@@ -55,10 +52,7 @@ function resolveReplyThreadingForPayload(params: {
   return resolved;
 }
 
-export function applyReplyTagsToPayload(
-  payload: ReplyPayload,
-  currentMessageId?: string,
-): ReplyPayload {
+export function applyReplyTagsToPayload(payload: ReplyPayload, currentMessageId?: string): ReplyPayload {
   return resolveReplyThreadingForPayload({ payload, currentMessageId });
 }
 
@@ -80,9 +74,7 @@ export function applyReplyThreading(params: {
   const applyReplyToMode = createReplyToModeFilterForChannel(replyToMode, replyToChannel);
   const implicitReplyToId = currentMessageId?.trim() || undefined;
   return payloads
-    .map((payload) =>
-      resolveReplyThreadingForPayload({ payload, implicitReplyToId, currentMessageId }),
-    )
+    .map((payload) => resolveReplyThreadingForPayload({ payload, implicitReplyToId, currentMessageId }))
     .filter(isRenderablePayload)
     .map(applyReplyToMode);
 }

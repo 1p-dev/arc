@@ -14,7 +14,11 @@ afterEach(async () => {
   await fsp.rm(root, { recursive: true, force: true });
 });
 
-async function writeSkill(dir: string, name: string, opts: { body?: string; notes?: string; description?: string } = {}) {
+async function writeSkill(
+  dir: string,
+  name: string,
+  opts: { body?: string; notes?: string; description?: string } = {},
+) {
   const d = path.join(dir, name);
   await fsp.mkdir(d, { recursive: true });
   if (opts.body !== null) {

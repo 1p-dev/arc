@@ -44,8 +44,7 @@ function finalizeExecWrapperTrustPlan(
   blockedWrapper?: string,
 ): ExecWrapperTrustPlan {
   const rawExecutable = argv[0]?.trim() ?? "";
-  const shellWrapperExecutable =
-    !policyBlocked && rawExecutable.length > 0 && isShellWrapperExecutable(rawExecutable);
+  const shellWrapperExecutable = !policyBlocked && rawExecutable.length > 0 && isShellWrapperExecutable(rawExecutable);
   return {
     argv,
     policyArgv,
@@ -124,10 +123,7 @@ export function resolveExecWrapperTrustPlan(
       });
     }
     const shellMultiplexerOverflow = unwrapKnownShellMultiplexerInvocation(current);
-    if (
-      shellMultiplexerOverflow.kind === "blocked" ||
-      shellMultiplexerOverflow.kind === "unwrapped"
-    ) {
+    if (shellMultiplexerOverflow.kind === "blocked" || shellMultiplexerOverflow.kind === "unwrapped") {
       return blockedExecWrapperTrustPlan({
         argv: current,
         policyArgv,

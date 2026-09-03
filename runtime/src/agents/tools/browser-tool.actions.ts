@@ -30,12 +30,10 @@ export const __testing = {
     }> | null,
   ) {
     browserToolActionDeps.browserAct = overrides?.browserAct ?? browserAct;
-    browserToolActionDeps.browserConsoleMessages =
-      overrides?.browserConsoleMessages ?? browserConsoleMessages;
+    browserToolActionDeps.browserConsoleMessages = overrides?.browserConsoleMessages ?? browserConsoleMessages;
     browserToolActionDeps.browserSnapshot = overrides?.browserSnapshot ?? browserSnapshot;
     browserToolActionDeps.browserTabs = overrides?.browserTabs ?? browserTabs;
-    browserToolActionDeps.imageResultFromFile =
-      overrides?.imageResultFromFile ?? imageResultFromFile;
+    browserToolActionDeps.imageResultFromFile = overrides?.imageResultFromFile ?? imageResultFromFile;
     browserToolActionDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
   },
 };
@@ -79,19 +77,14 @@ function formatTabsToolResult(tabs: unknown[]): AgentToolResult<unknown> {
     payload: { tabs },
     includeWarning: false,
   });
-  const content: AgentToolResult<unknown>["content"] = [
-    { type: "text", text: wrapped.wrappedText },
-  ];
+  const content: AgentToolResult<unknown>["content"] = [{ type: "text", text: wrapped.wrappedText }];
   return {
     content,
     details: { ...wrapped.safeDetails, tabCount: tabs.length },
   };
 }
 
-function formatConsoleToolResult(result: {
-  targetId?: string;
-  messages?: unknown[];
-}): AgentToolResult<unknown> {
+function formatConsoleToolResult(result: { targetId?: string; messages?: unknown[] }): AgentToolResult<unknown> {
   const wrapped = wrapBrowserExternalJson({
     kind: "console",
     payload: result,
@@ -176,11 +169,8 @@ export async function executeSnapshotAction(params: {
   const { input, baseUrl, profile, proxyRequest } = params;
   const snapshotDefaults = browserToolActionDeps.loadConfig().browser?.snapshotDefaults;
   const requestedFormat: "ai" | "aria" | undefined =
-    input.snapshotFormat === "ai" || input.snapshotFormat === "aria"
-      ? input.snapshotFormat
-      : undefined;
-  const refs: "aria" | "role" | undefined =
-    input.refs === "aria" || input.refs === "role" ? input.refs : undefined;
+    input.snapshotFormat === "ai" || input.snapshotFormat === "aria" ? input.snapshotFormat : undefined;
+  const refs: "aria" | "role" | undefined = input.refs === "aria" || input.refs === "role" ? input.refs : undefined;
   // Raw ARIA snapshots contain inspection-only Chrome AX node ids (ax123).
   // Any request for action refs must use the AI snapshot contract, which
   // returns refs that the subsequent act call can resolve.
@@ -194,16 +184,14 @@ export async function executeSnapshotAction(params: {
   const labels = typeof input.labels === "boolean" ? input.labels : undefined;
   const hasMaxChars = Object.hasOwn(input, "maxChars");
   const targetId = typeof input.targetId === "string" ? input.targetId.trim() : undefined;
-  const limit =
-    typeof input.limit === "number" && Number.isFinite(input.limit) ? input.limit : undefined;
+  const limit = typeof input.limit === "number" && Number.isFinite(input.limit) ? input.limit : undefined;
   const maxChars =
     typeof input.maxChars === "number" && Number.isFinite(input.maxChars) && input.maxChars > 0
       ? Math.floor(input.maxChars)
       : undefined;
   const interactive = typeof input.interactive === "boolean" ? input.interactive : undefined;
   const compact = typeof input.compact === "boolean" ? input.compact : undefined;
-  const depth =
-    typeof input.depth === "number" && Number.isFinite(input.depth) ? input.depth : undefined;
+  const depth = typeof input.depth === "number" && Number.isFinite(input.depth) ? input.depth : undefined;
   const selector = typeof input.selector === "string" ? input.selector.trim() : undefined;
   const frame = typeof input.frame === "string" ? input.frame.trim() : undefined;
   const resolvedMaxChars =

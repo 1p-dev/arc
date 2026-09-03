@@ -50,9 +50,7 @@ describe("listActiveSessionRuns", () => {
   });
 
   it("falls back to the default project when project lookup is unavailable", () => {
-    const controllers = new Map<string, ChatAbortControllerEntry>([
-      ["run-one", entry("main", "session-one", 100)],
-    ]);
+    const controllers = new Map<string, ChatAbortControllerEntry>([["run-one", entry("main", "session-one", 100)]]);
 
     expect(
       listActiveSessionRuns(controllers, () => {

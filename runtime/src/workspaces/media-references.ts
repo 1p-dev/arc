@@ -9,11 +9,10 @@
 import { constants } from "node:fs";
 import { copyFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { buildRandomTempFilePath } from "../plugin-sdk/temp-path.js";
-
 import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
-import { resolveWorkspaceFileForTransfer } from "./files.js";
+import { buildRandomTempFilePath } from "../plugin-sdk/temp-path.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "./access.js";
+import { resolveWorkspaceFileForTransfer } from "./files.js";
 
 type MediaToolFields = {
   single: "image" | "pdf";
@@ -84,10 +83,7 @@ class WorkspaceMediaError extends Error {
 export type WorkspaceMediaFile = { fileName: string; sourcePath: string };
 
 export type WorkspaceMediaReferenceDeps = {
-  read: (
-    reference: ParsedWorkspaceMediaReference,
-    context: WorkspaceCallerContext,
-  ) => Promise<WorkspaceMediaFile>;
+  read: (reference: ParsedWorkspaceMediaReference, context: WorkspaceCallerContext) => Promise<WorkspaceMediaFile>;
   stage: (file: WorkspaceMediaFile) => Promise<string>;
   remove: (stagedPath: string) => Promise<void>;
 };
@@ -135,12 +131,7 @@ export function parseWorkspaceMediaReference(value: string): ParsedWorkspaceMedi
   }
 
   const normalised = path.posix.normalize(relativePath);
-  if (
-    normalised === "." ||
-    normalised === ".." ||
-    normalised.startsWith("../") ||
-    path.posix.isAbsolute(normalised)
-  ) {
+  if (normalised === "." || normalised === ".." || normalised.startsWith("../") || path.posix.isAbsolute(normalised)) {
     throw invalidReference();
   }
 
@@ -228,9 +219,7 @@ export async function rewriteMediaWorkspaceReferences(
   if (!fields) {
     return { outcome: "pass" };
   }
-  const references = workspaceValues(params, fields).filter((value) =>
-    WORKSPACE_REFERENCE_PREFIX.test(value.trim()),
-  );
+  const references = workspaceValues(params, fields).filter((value) => WORKSPACE_REFERENCE_PREFIX.test(value.trim()));
   if (references.length === 0) {
     return { outcome: "pass" };
   }
@@ -275,9 +264,7 @@ export async function rewriteMediaWorkspaceReferences(
     const multiple = rewritten[fields.multiple];
     if (Array.isArray(multiple)) {
       rewritten[fields.multiple] = multiple.map((value) =>
-        typeof value === "string" && stagedByReference.has(value)
-          ? stagedByReference.get(value)
-          : value,
+        typeof value === "string" && stagedByReference.has(value) ? stagedByReference.get(value) : value,
       );
     }
     return {
@@ -325,9 +312,7 @@ export function registerMediaWorkspaceReferenceHooks(
     if (!fields || !event?.params || typeof event.params !== "object") {
       return;
     }
-    const cleanup = workspaceValues(event.params, fields).filter((value) =>
-      stagedPaths.delete(value),
-    );
+    const cleanup = workspaceValues(event.params, fields).filter((value) => stagedPaths.delete(value));
     await Promise.all(
       cleanup.map(async (stagedPath) => {
         try {

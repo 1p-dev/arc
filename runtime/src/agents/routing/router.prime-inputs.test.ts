@@ -7,8 +7,7 @@ vi.mock("../model-catalog.runtime.js", () => ({
   loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args),
 }));
 
-const { _routerInternals, getPrimedInputModalities, primeRouterCatalog } =
-  await import("./router.js");
+const { _routerInternals, getPrimedInputModalities, primeRouterCatalog } = await import("./router.js");
 
 /**
  * The seam that makes the agency-agent#242 admission gate live rather than

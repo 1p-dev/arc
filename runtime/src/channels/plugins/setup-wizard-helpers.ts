@@ -4,20 +4,9 @@ import type { SecretInput } from "../../config/types.secrets.js";
 import { resolveSecretInputModeForEnvSelection } from "../../plugins/provider-auth-mode.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../../routing/session-key.js";
 import type { WizardPrompter } from "../../wizard/prompts.js";
-import {
-  moveSingleAccountChannelSectionToDefaultAccount,
-  patchScopedAccountConfig,
-} from "./setup-helpers.js";
-import type {
-  ChannelSetupDmPolicy,
-  PromptAccountId,
-  PromptAccountIdParams,
-} from "./setup-wizard-types.js";
-import type {
-  ChannelSetupWizard,
-  ChannelSetupWizardAllowFromEntry,
-  ChannelSetupWizardStatus,
-} from "./setup-wizard.js";
+import { moveSingleAccountChannelSectionToDefaultAccount, patchScopedAccountConfig } from "./setup-helpers.js";
+import type { ChannelSetupDmPolicy, PromptAccountId, PromptAccountIdParams } from "./setup-wizard-types.js";
+import type { ChannelSetupWizard, ChannelSetupWizardAllowFromEntry, ChannelSetupWizardStatus } from "./setup-wizard.js";
 
 let providerAuthInputPromise:
   | Promise<Pick<typeof import("../../plugins/provider-auth-ref.js"), "promptSecretRefForSetup">>
@@ -53,10 +42,7 @@ export const promptAccountId: PromptAccountId = async (params: PromptAccountIdPa
   });
   const normalized = normalizeAccountId(String(entered));
   if (String(entered).trim() !== normalized) {
-    await params.prompter.note(
-      `Normalized account id to "${normalized}".`,
-      `${params.label} account`,
-    );
+    await params.prompter.note(`Normalized account id to "${normalized}".`, `${params.label} account`);
   }
   return normalized;
 };
@@ -170,10 +156,7 @@ export function createStandardChannelSetupStatus(params: {
   unconfiguredScore?: number;
   includeStatusLine?: boolean;
   resolveConfigured: ChannelSetupWizardStatus["resolveConfigured"];
-  resolveExtraStatusLines?: (params: {
-    cfg: EasyConfig;
-    configured: boolean;
-  }) => string[] | Promise<string[]>;
+  resolveExtraStatusLines?: (params: { cfg: EasyConfig; configured: boolean }) => string[] | Promise<string[]>;
 }): ChannelSetupWizardStatus {
   const status: ChannelSetupWizardStatus = {
     configuredLabel: params.configuredLabel,
@@ -181,20 +164,14 @@ export function createStandardChannelSetupStatus(params: {
     resolveConfigured: params.resolveConfigured,
     ...(params.configuredHint ? { configuredHint: params.configuredHint } : {}),
     ...(params.unconfiguredHint ? { unconfiguredHint: params.unconfiguredHint } : {}),
-    ...(typeof params.configuredScore === "number"
-      ? { configuredScore: params.configuredScore }
-      : {}),
-    ...(typeof params.unconfiguredScore === "number"
-      ? { unconfiguredScore: params.unconfiguredScore }
-      : {}),
+    ...(typeof params.configuredScore === "number" ? { configuredScore: params.configuredScore } : {}),
+    ...(typeof params.unconfiguredScore === "number" ? { unconfiguredScore: params.unconfiguredScore } : {}),
   };
 
   if (params.includeStatusLine || params.resolveExtraStatusLines) {
     status.resolveStatusLines = async ({ cfg, configured }) => {
       const lines = params.includeStatusLine
-        ? [
-            `${params.channelLabel}: ${configured ? params.configuredLabel : params.unconfiguredLabel}`,
-          ]
+        ? [`${params.channelLabel}: ${configured ? params.configuredLabel : params.unconfiguredLabel}`]
         : [];
       const extraLines = (await params.resolveExtraStatusLines?.({ cfg, configured })) ?? [];
       return [...lines, ...extraLines];
@@ -204,10 +181,7 @@ export function createStandardChannelSetupStatus(params: {
   return status;
 }
 
-export function resolveSetupAccountId(params: {
-  accountId?: string;
-  defaultAccountId: string;
-}): string {
+export function resolveSetupAccountId(params: { accountId?: string; defaultAccountId: string }): string {
   return params.accountId?.trim() ? normalizeAccountId(params.accountId) : params.defaultAccountId;
 }
 
@@ -346,14 +320,10 @@ export function setTopLevelChannelDmPolicyWithAllowFrom(params: {
   dmPolicy: DmPolicy;
   getAllowFrom?: (cfg: EasyConfig) => Array<string | number> | undefined;
 }): EasyConfig {
-  const channelConfig =
-    (params.cfg.channels?.[params.channel] as Record<string, unknown> | undefined) ?? {};
+  const channelConfig = (params.cfg.channels?.[params.channel] as Record<string, unknown> | undefined) ?? {};
   const existingAllowFrom =
-    params.getAllowFrom?.(params.cfg) ??
-    (channelConfig.allowFrom as Array<string | number> | undefined) ??
-    undefined;
-  const allowFrom =
-    params.dmPolicy === "open" ? addWildcardAllowFrom(existingAllowFrom) : undefined;
+    params.getAllowFrom?.(params.cfg) ?? (channelConfig.allowFrom as Array<string | number> | undefined) ?? undefined;
+  const allowFrom = params.dmPolicy === "open" ? addWildcardAllowFrom(existingAllowFrom) : undefined;
   return patchTopLevelChannelConfigSection({
     cfg: params.cfg,
     channel: params.channel,
@@ -372,16 +342,11 @@ export function setNestedChannelDmPolicyWithAllowFrom(params: {
   getAllowFrom?: (cfg: EasyConfig) => Array<string | number> | undefined;
   enabled?: boolean;
 }): EasyConfig {
-  const channelConfig =
-    (params.cfg.channels?.[params.channel] as Record<string, unknown> | undefined) ?? {};
-  const sectionConfig =
-    (channelConfig[params.section] as Record<string, unknown> | undefined) ?? {};
+  const channelConfig = (params.cfg.channels?.[params.channel] as Record<string, unknown> | undefined) ?? {};
+  const sectionConfig = (channelConfig[params.section] as Record<string, unknown> | undefined) ?? {};
   const existingAllowFrom =
-    params.getAllowFrom?.(params.cfg) ??
-    (sectionConfig.allowFrom as Array<string | number> | undefined) ??
-    undefined;
-  const allowFrom =
-    params.dmPolicy === "open" ? addWildcardAllowFrom(existingAllowFrom) : undefined;
+    params.getAllowFrom?.(params.cfg) ?? (sectionConfig.allowFrom as Array<string | number> | undefined) ?? undefined;
+  const allowFrom = params.dmPolicy === "open" ? addWildcardAllowFrom(existingAllowFrom) : undefined;
   return patchNestedChannelConfigSection({
     cfg: params.cfg,
     channel: params.channel,
@@ -537,8 +502,7 @@ export function setChannelDmPolicyWithAllowFrom(params: {
   dmPolicy: DmPolicy;
 }): EasyConfig {
   const { cfg, channel, dmPolicy } = params;
-  const allowFrom =
-    dmPolicy === "open" ? addWildcardAllowFrom(cfg.channels?.[channel]?.allowFrom) : undefined;
+  const allowFrom = dmPolicy === "open" ? addWildcardAllowFrom(cfg.channels?.[channel]?.allowFrom) : undefined;
   return {
     ...cfg,
     channels: {
@@ -567,8 +531,7 @@ export function setLegacyChannelDmPolicyWithAllowFrom(params: {
     dm: undefined,
   };
   const existingAllowFrom = channelConfig.allowFrom ?? channelConfig.dm?.allowFrom;
-  const allowFrom =
-    params.dmPolicy === "open" ? addWildcardAllowFrom(existingAllowFrom) : undefined;
+  const allowFrom = params.dmPolicy === "open" ? addWildcardAllowFrom(existingAllowFrom) : undefined;
   return patchLegacyDmChannelConfig({
     cfg: params.cfg,
     channel: params.channel,
@@ -722,15 +685,9 @@ export function createAccountScopedGroupAccessSection<TResolved>(params: {
   currentPolicy: NonNullable<ChannelSetupWizard["groupAccess"]>["currentPolicy"];
   currentEntries: NonNullable<ChannelSetupWizard["groupAccess"]>["currentEntries"];
   updatePrompt: NonNullable<ChannelSetupWizard["groupAccess"]>["updatePrompt"];
-  resolveAllowlist?: NonNullable<
-    NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]
-  >;
+  resolveAllowlist?: NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>;
   fallbackResolved: (entries: string[]) => TResolved;
-  applyAllowlist: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    resolved: TResolved;
-  }) => EasyConfig;
+  applyAllowlist: (params: { cfg: EasyConfig; accountId: string; resolved: TResolved }) => EasyConfig;
 }): NonNullable<ChannelSetupWizard["groupAccess"]> {
   return {
     label: params.label,
@@ -776,14 +733,7 @@ export function createAccountScopedGroupAccessSection<TResolved>(params: {
   };
 }
 
-type AccountScopedChannel =
-  | "bluebubbles"
-  | "discord"
-  | "imessage"
-  | "line"
-  | "signal"
-  | "slack"
-  | "telegram";
+type AccountScopedChannel = "bluebubbles" | "discord" | "imessage" | "line" | "signal" | "slack" | "telegram";
 type LegacyDmChannel = "discord" | "slack";
 
 export function patchLegacyDmChannelConfig(params: {
@@ -810,11 +760,7 @@ export function patchLegacyDmChannelConfig(params: {
   };
 }
 
-export function setSetupChannelEnabled(
-  cfg: EasyConfig,
-  channel: string,
-  enabled: boolean,
-): EasyConfig {
+export function setSetupChannelEnabled(cfg: EasyConfig, channel: string, enabled: boolean): EasyConfig {
   const channelConfig = (cfg.channels?.[channel] as Record<string, unknown> | undefined) ?? {};
   return {
     ...cfg,
@@ -974,11 +920,7 @@ export async function runSingleChannelSecretStep(params: {
   preferredEnvVar?: string;
   onMissingConfigured?: () => Promise<void>;
   applyUseEnv?: (cfg: EasyConfig) => EasyConfig | Promise<EasyConfig>;
-  applySet?: (
-    cfg: EasyConfig,
-    value: SecretInput,
-    resolvedValue: string,
-  ) => EasyConfig | Promise<EasyConfig>;
+  applySet?: (cfg: EasyConfig, value: SecretInput, resolvedValue: string) => EasyConfig | Promise<EasyConfig>;
 }): Promise<{
   cfg: EasyConfig;
   action: SingleChannelSecretInputPromptResult["action"];
@@ -1020,9 +962,7 @@ export async function runSingleChannelSecretStep(params: {
 
   if (result.action === "set") {
     return {
-      cfg: params.applySet
-        ? await params.applySet(params.cfg, result.value, result.resolvedValue)
-        : params.cfg,
+      cfg: params.applySet ? await params.applySet(params.cfg, result.value, result.resolvedValue) : params.cfg,
       action: result.action,
       resolvedValue: result.resolvedValue,
     };
@@ -1098,8 +1038,7 @@ export async function promptSingleChannelSecretInput(params: {
     copy: {
       sourceMessage: `Where is this ${params.credentialLabel} stored?`,
       envVarPlaceholder: params.preferredEnvVar ?? "OPENCLAW_SECRET",
-      envVarFormatError:
-        'Use an env var name like "OPENCLAW_SECRET" (uppercase letters, numbers, underscores).',
+      envVarFormatError: 'Use an env var name like "OPENCLAW_SECRET" (uppercase letters, numbers, underscores).',
       noProvidersMessage:
         "No file/exec secret providers are configured yet. Add one under secrets.providers, or select Environment variable.",
     },
@@ -1125,11 +1064,7 @@ export async function promptParsedAllowFromForAccount<TConfig extends EasyConfig
   parseEntries: (raw: string) => ParsedAllowFromResult;
   getExistingAllowFrom: (params: { cfg: TConfig; accountId: string }) => Array<string | number>;
   mergeEntries?: (params: { existing: Array<string | number>; parsed: string[] }) => string[];
-  applyAllowFrom: (params: {
-    cfg: TConfig;
-    accountId: string;
-    allowFrom: string[];
-  }) => TConfig | Promise<TConfig>;
+  applyAllowFrom: (params: { cfg: TConfig; accountId: string; allowFrom: string[] }) => TConfig | Promise<TConfig>;
 }): Promise<TConfig> {
   const accountId = resolveSetupAccountId({
     accountId: params.accountId,
@@ -1176,11 +1111,7 @@ export function createPromptParsedAllowFromForAccount<TConfig extends EasyConfig
   parseEntries: (raw: string) => ParsedAllowFromResult;
   getExistingAllowFrom: (params: { cfg: TConfig; accountId: string }) => Array<string | number>;
   mergeEntries?: (params: { existing: Array<string | number>; parsed: string[] }) => string[];
-  applyAllowFrom: (params: {
-    cfg: TConfig;
-    accountId: string;
-    allowFrom: string[];
-  }) => TConfig | Promise<TConfig>;
+  applyAllowFrom: (params: { cfg: TConfig; accountId: string; allowFrom: string[] }) => TConfig | Promise<TConfig>;
 }): NonNullable<ChannelSetupDmPolicy["promptAllowFrom"]> {
   return async ({ cfg, prompter, accountId }) =>
     await promptParsedAllowFromForAccount({
@@ -1213,10 +1144,7 @@ export async function promptParsedAllowFromForScopedChannel(params: {
   message: string;
   placeholder: string;
   parseEntries: (raw: string) => ParsedAllowFromResult;
-  getExistingAllowFrom: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-  }) => Array<string | number>;
+  getExistingAllowFrom: (params: { cfg: EasyConfig; accountId: string }) => Array<string | number>;
 }): Promise<EasyConfig> {
   return await promptParsedAllowFromForAccount({
     cfg: params.cfg,
@@ -1264,8 +1192,7 @@ export function createTopLevelChannelParsedAllowFromPrompt(params: {
     parseEntries: params.parseEntries,
     getExistingAllowFrom: ({ cfg }) =>
       params.getExistingAllowFrom?.(cfg) ??
-      (cfg.channels?.[params.channel] as { allowFrom?: Array<string | number> } | undefined)
-        ?.allowFrom ??
+      (cfg.channels?.[params.channel] as { allowFrom?: Array<string | number> } | undefined)?.allowFrom ??
       [],
     ...(params.mergeEntries ? { mergeEntries: params.mergeEntries } : {}),
     applyAllowFrom: ({ cfg, allowFrom }) => setAllowFrom(cfg, allowFrom),
@@ -1378,10 +1305,7 @@ export async function noteChannelLookupFailure(params: {
   label: string;
   error: unknown;
 }): Promise<void> {
-  await params.prompter.note(
-    `Channel lookup failed; keeping entries as typed. ${String(params.error)}`,
-    params.label,
-  );
+  await params.prompter.note(`Channel lookup failed; keeping entries as typed. ${String(params.error)}`, params.label);
 }
 
 type AllowFromResolution = {
@@ -1447,10 +1371,7 @@ export async function promptResolvedAllowFrom(params: {
     }
     const unresolved = results.filter((res) => !res.resolved || !res.id);
     if (unresolved.length > 0) {
-      await params.prompter.note(
-        `Could not resolve: ${unresolved.map((res) => res.input).join(", ")}`,
-        params.label,
-      );
+      await params.prompter.note(`Could not resolve: ${unresolved.map((res) => res.input).join(", ")}`, params.label);
       continue;
     }
     const ids = results.map((res) => res.id as string);

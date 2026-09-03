@@ -1,7 +1,8 @@
-import {
-  snapshotProjectGraph,
-  type ProjectGraphSnapshot,
-} from "../projects/store.js";
+import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
+import { listManualFoldSources, listProjectFoldSources, type FoldSource } from "../context-sources/store.js";
+import { parseProjectSkillEntityId } from "../projects/skills-store.js";
+import { snapshotProjectGraph, type ProjectGraphSnapshot } from "../projects/store.js";
+import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
 import {
   SELECTION_KEY_BY_TYPE,
   isFoldProjectUuid,
@@ -15,27 +16,13 @@ import {
   type ProjectEntityType,
   type Selection,
 } from "./manifest.js";
-import { parseProjectSkillEntityId } from "../projects/skills-store.js";
-import {
-  listManualFoldSources,
-  listProjectFoldSources,
-  type FoldSource,
-} from "../context-sources/store.js";
-import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
-import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 
-export function durableFoldProjectId(
-  source: Pick<FoldSource, "foldProjectId" | "config">,
-): string {
-  const stored = typeof source.foldProjectId === "string"
-    ? source.foldProjectId.trim()
-    : "";
+export function durableFoldProjectId(source: Pick<FoldSource, "foldProjectId" | "config">): string {
+  const stored = typeof source.foldProjectId === "string" ? source.foldProjectId.trim() : "";
   if (isFoldProjectUuid(stored)) return stored;
-  const config = source.config && typeof source.config === "object"
-    ? source.config as Record<string, unknown>
-    : {};
+  const config = source.config && typeof source.config === "object" ? (source.config as Record<string, unknown>) : {};
   const legacy = typeof config.projectId === "string" ? config.projectId.trim() : "";
   return isFoldProjectUuid(legacy) ? legacy : "";
 }
@@ -59,9 +46,7 @@ export type ExportProjectGraph = {
 
 function selectedTypes(selection: Selection): EntityType[] {
   const result: EntityType[] = [];
-  for (const [type, selectionKey] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<
-    [EntityType, keyof Selection]
-  >) {
+  for (const [type, selectionKey] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<[EntityType, keyof Selection]>) {
     const value = selection[selectionKey];
     if (value === "all" || (Array.isArray(value) && value.length > 0)) result.push(type);
   }
@@ -99,10 +84,8 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
   const foldSourceConnections = snapshot.projects.flatMap((project) =>
     listProjectFoldSources(project.sourceId).flatMap((edge) => {
       const source = sourceById.get(edge.sourceId);
-      return source
-        ? [portableFoldSourceConnection(project.sourceId, source, edge.priority)]
-        : [];
-    })
+      return source ? [portableFoldSourceConnection(project.sourceId, source, edge.priority)] : [];
+    }),
   );
   const projects = snapshot.projects.map((project) => ({
     ...project,
@@ -123,23 +106,16 @@ function validateDefaultWorkspaceLinks(graph: ExportProjectGraph): void {
   const workspaceMembershipByProject = new Map(
     graph.memberships
       .filter((membership) => membership.entityType === "workspace")
-      .map((membership) => [
-        `${membership.sourceProjectId}:${membership.sourceEntityId}`,
-        membership.access,
-      ]),
+      .map((membership) => [`${membership.sourceProjectId}:${membership.sourceEntityId}`, membership.access]),
   );
   for (const project of graph.projects) {
     const workspaceId = project.defaultWorkspaceSourceId;
     if (!workspaceId) continue;
     if (workspaceOwnership.get(workspaceId)?.standalone !== true) {
-      throw new Error(
-        `backup: Project '${project.sourceId}' default Workspace is not standalone`,
-      );
+      throw new Error(`backup: Project '${project.sourceId}' default Workspace is not standalone`);
     }
     if (workspaceMembershipByProject.get(`${project.sourceId}:${workspaceId}`) !== "manage") {
-      throw new Error(
-        `backup: Project '${project.sourceId}' default Workspace is not connected with manage access`,
-      );
+      throw new Error(`backup: Project '${project.sourceId}' default Workspace is not connected with manage access`);
     }
   }
 }
@@ -149,9 +125,7 @@ function portableFoldSourceConnection(
   source: FoldSource,
   priority: number,
 ): ManifestFoldSourceConnection {
-  const config = source.config && typeof source.config === "object"
-    ? source.config as Record<string, unknown>
-    : {};
+  const config = source.config && typeof source.config === "object" ? (source.config as Record<string, unknown>) : {};
   const foldProjectId = durableFoldProjectId(source);
   const foldProjectSlug = typeof config.slug === "string" ? config.slug.trim() : "";
   const sourceName = source.name.trim();
@@ -167,9 +141,7 @@ function portableFoldSourceConnection(
   return { sourceProjectId, foldProjectId, foldProjectSlug, sourceName, priority };
 }
 
-export function eligibleIdsByEntityType(
-  graph: ExportProjectGraph,
-): Partial<Record<EntityType, Set<string>>> {
+export function eligibleIdsByEntityType(graph: ExportProjectGraph): Partial<Record<EntityType, Set<string>>> {
   const result: Partial<Record<EntityType, Set<string>>> = {};
   const entityTypeByProjectType = new Map<ProjectEntityType, EntityType>(
     Object.entries(PROJECT_TYPE_BY_ENTITY_TYPE).map(([entityType, projectType]) => [
@@ -210,9 +182,7 @@ export function validateSelectionAgainstProjectGraph(
       }
     }
   }
-  for (const [type, selectionKey] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<
-    [EntityType, keyof Selection]
-  >) {
+  for (const [type, selectionKey] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<[EntityType, keyof Selection]>) {
     const projectType = PROJECT_TYPE_BY_ENTITY_TYPE[type];
     if (!projectType) continue;
     const value = selection[selectionKey];
@@ -250,7 +220,7 @@ export function filterGraphToExportedEntities(
   return {
     projects: graph.projects.filter((project) => includedProjectIds.has(project.sourceId)),
     foldSourceConnections: graph.foldSourceConnections.filter((connection) =>
-      includedProjectIds.has(connection.sourceProjectId)
+      includedProjectIds.has(connection.sourceProjectId),
     ),
     globalLinks: graph.globalLinks.filter((link) => {
       if (!isManifestGlobalLinkEntityType(link.entityType)) return false;
@@ -259,26 +229,21 @@ export function filterGraphToExportedEntities(
     }),
     memberships: graph.memberships.filter((membership) => {
       const type = entityTypeByProjectType.get(membership.entityType);
-      return includedProjectIds.has(membership.sourceProjectId) &&
-        (type ? exportedKeys.has(`${type}:${membership.sourceEntityId}`) : false);
+      return (
+        includedProjectIds.has(membership.sourceProjectId) &&
+        (type ? exportedKeys.has(`${type}:${membership.sourceEntityId}`) : false)
+      );
     }),
   };
 }
 
 /** Keep complete graph intent for a known Project subset until entity packing finishes. */
-export function filterGraphToProjects(
-  graph: ExportProjectGraph,
-  projectIds: Iterable<string>,
-): ExportProjectGraph {
+export function filterGraphToProjects(graph: ExportProjectGraph, projectIds: Iterable<string>): ExportProjectGraph {
   const included = new Set(projectIds);
   return {
     projects: graph.projects.filter((project) => included.has(project.sourceId)),
-    memberships: graph.memberships.filter((membership) =>
-      included.has(membership.sourceProjectId)
-    ),
+    memberships: graph.memberships.filter((membership) => included.has(membership.sourceProjectId)),
     globalLinks: graph.globalLinks,
-    foldSourceConnections: graph.foldSourceConnections.filter((connection) =>
-      included.has(connection.sourceProjectId)
-    ),
+    foldSourceConnections: graph.foldSourceConnections.filter((connection) => included.has(connection.sourceProjectId)),
   };
 }

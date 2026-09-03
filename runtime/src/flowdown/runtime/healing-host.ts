@@ -118,18 +118,14 @@ export function getFlowRuntimeHealingHost(): FlowRuntimeHealingHost | undefined 
  * Registering a fallback never touches the host, and registering a host never
  * touches the fallback.
  */
-export function registerFlowRuntimeHealingFallbackBackend(
-  fallback: FlowRuntimeHealingFallbackBackend,
-): void {
+export function registerFlowRuntimeHealingFallbackBackend(fallback: FlowRuntimeHealingFallbackBackend): void {
   const current = slot();
   if (current.fallback) return;
   current.fallback = fallback;
 }
 
 /** The registered fallback, or undefined when nothing has registered one. */
-export function getFlowRuntimeHealingFallbackBackend():
-  | FlowRuntimeHealingFallbackBackend
-  | undefined {
+export function getFlowRuntimeHealingFallbackBackend(): FlowRuntimeHealingFallbackBackend | undefined {
   return slot().fallback;
 }
 

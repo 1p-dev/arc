@@ -18,19 +18,13 @@ describe("parseModelCallbackData", () => {
       ["mdl_back", { type: "back" }],
       ["mdl_list_anthropic_2", { type: "list", provider: "anthropic", page: 2 }],
       ["mdl_list_open-ai_1", { type: "list", provider: "open-ai", page: 1 }],
-      [
-        "mdl_sel_anthropic/claude-sonnet-4-5",
-        { type: "select", provider: "anthropic", model: "claude-sonnet-4-5" },
-      ],
+      ["mdl_sel_anthropic/claude-sonnet-4-5", { type: "select", provider: "anthropic", model: "claude-sonnet-4-5" }],
       ["mdl_sel_openai/gpt-4/turbo", { type: "select", provider: "openai", model: "gpt-4/turbo" }],
       [
         "mdl_sel/us.anthropic.claude-3-5-sonnet-20240620-v1:0",
         { type: "select", model: "us.anthropic.claude-3-5-sonnet-20240620-v1:0" },
       ],
-      [
-        "mdl_sel/anthropic/claude-3-7-sonnet",
-        { type: "select", model: "anthropic/claude-3-7-sonnet" },
-      ],
+      ["mdl_sel/anthropic/claude-3-7-sonnet", { type: "select", model: "anthropic/claude-3-7-sonnet" }],
       ["  mdl_prov  ", { type: "providers" }],
     ] as const;
     for (const [input, expected] of cases) {
@@ -112,9 +106,7 @@ describe("resolveModelSelection", () => {
 
 describe("buildModelSelectionCallbackData", () => {
   it("uses standard callback when under limit and compact callback when needed", () => {
-    expect(buildModelSelectionCallbackData({ provider: "openai", model: "gpt-4.1" })).toBe(
-      "mdl_sel_openai/gpt-4.1",
-    );
+    expect(buildModelSelectionCallbackData({ provider: "openai", model: "gpt-4.1" })).toBe("mdl_sel_openai/gpt-4.1");
     const longModel = "us.anthropic.claude-3-5-sonnet-20240620-v1:0";
     expect(buildModelSelectionCallbackData({ provider: "amazon-bedrock", model: longModel })).toBe(
       `mdl_sel/${longModel}`,

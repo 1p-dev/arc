@@ -141,9 +141,7 @@ describe("exec PATH login shell merge", () => {
         command: "echo ok",
         env: { CLASSPATH: "/tmp/evil-classpath" },
       }),
-    ).rejects.toThrow(
-      /Security Violation: Environment variable 'CLASSPATH' is forbidden during host execution\./,
-    );
+    ).rejects.toThrow(/Security Violation: Environment variable 'CLASSPATH' is forbidden during host execution\./);
   });
 
   it("does not apply login-shell PATH when probe rejects unregistered absolute SHELL", async () => {
@@ -307,9 +305,7 @@ describe("exec host env validation", () => {
         tool
           .execute("call1", args)
           .then(() => null)
-          .catch((error: unknown) =>
-            error instanceof Error ? error.message : String(error),
-          ),
+          .catch((error: unknown) => (error instanceof Error ? error.message : String(error))),
       ),
     );
 

@@ -83,9 +83,7 @@ describe("the large-upload tracker is one store across the plugin loader's secon
     // This is the production shape: the RPC records in the loader's graph, and
     // anything reading from the runtime's own graph must see it.
     expect(hasPendingLargeUploads()).toBe(true);
-    expect(getPendingLargeUploadsForDir(WORKSPACE_ROOT).map((item) => item.path)).toEqual([
-      "inbox/tickets.zip",
-    ]);
+    expect(getPendingLargeUploadsForDir(WORKSPACE_ROOT).map((item) => item.path)).toEqual(["inbox/tickets.zip"]);
   });
 
   it("shows the plugin graph an upload the gateway recorded", () => {
@@ -99,9 +97,9 @@ describe("the large-upload tracker is one store across the plugin loader's secon
     });
 
     expect(pluginGraph.hasPendingLargeUploads()).toBe(true);
-    expect(
-      pluginGraph.getPendingLargeUploadsForDir(WORKSPACE_ROOT).map((item) => item.path),
-    ).toEqual(["inbox/backup.tar.gz"]);
+    expect(pluginGraph.getPendingLargeUploadsForDir(WORKSPACE_ROOT).map((item) => item.path)).toEqual([
+      "inbox/backup.tar.gz",
+    ]);
   });
 
   it("counts one workspace's cap across both graphs rather than five in each", () => {
@@ -156,8 +154,6 @@ describe("the large-upload tracker is one store across the plugin loader's secon
     // only side that can clear; what it clears must be what the plugin wrote.
     clearLargeUploads(dropped);
 
-    expect(
-      pluginGraph.getPendingLargeUploadsForDir(WORKSPACE_ROOT).map((item) => item.path),
-    ).toEqual(["stays.zip"]);
+    expect(pluginGraph.getPendingLargeUploadsForDir(WORKSPACE_ROOT).map((item) => item.path)).toEqual(["stays.zip"]);
   });
 });

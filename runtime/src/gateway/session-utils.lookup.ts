@@ -11,11 +11,7 @@ import {
   type SessionEntry,
   type SessionStoreTarget,
 } from "../config/sessions.js";
-import {
-  normalizeAgentId,
-  normalizeMainKey,
-  parseAgentSessionKey,
-} from "../routing/session-key.js";
+import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 
 /**
  * The session-store lookup cluster: which store and which key hold one session.
@@ -75,10 +71,7 @@ function findStoreMatch(
  * Find all on-disk store keys that match the given key case-insensitively.
  * Returns every key from the store whose lowercased form equals the target's lowercased form.
  */
-export function findStoreKeysIgnoreCase(
-  store: Record<string, unknown>,
-  targetKey: string,
-): string[] {
+export function findStoreKeysIgnoreCase(store: Record<string, unknown>, targetKey: string): string[] {
   const lowered = targetKey.toLowerCase();
   const matches: string[] = [];
   for (const key of Object.keys(store)) {
@@ -162,10 +155,7 @@ export function resolveDefaultStoreAgentId(cfg: EasyConfig): string {
   return normalizeAgentId(resolveDefaultAgentId(cfg));
 }
 
-export function resolveSessionStoreKey(params: {
-  cfg: EasyConfig;
-  sessionKey: string;
-}): string {
+export function resolveSessionStoreKey(params: { cfg: EasyConfig; sessionKey: string }): string {
   const raw = (params.sessionKey ?? "").trim();
   if (!raw) {
     return raw;
@@ -258,10 +248,7 @@ function buildGatewaySessionStoreScanTargets(params: {
   return [...targets];
 }
 
-function resolveGatewaySessionStoreCandidates(
-  cfg: EasyConfig,
-  agentId: string,
-): SessionStoreTarget[] {
+function resolveGatewaySessionStoreCandidates(cfg: EasyConfig, agentId: string): SessionStoreTarget[] {
   const storeConfig = cfg.session?.store;
   const defaultTarget = {
     agentId,
@@ -319,9 +306,7 @@ export function resolveGatewaySessionStoreLookup(params: {
   // one-entry store; the legacy-cleanup caller needs the full map. Mirrors
   // findStoreMatch's exact-first, newest-across-candidates semantics.
   if (params.pointQuery && !params.initialStore && scanTargets.length > 0) {
-    let best:
-      | { storePath: string; key: string; entry: SessionEntry; updatedAt: number }
-      | undefined;
+    let best: { storePath: string; key: string; entry: SessionEntry; updatedAt: number } | undefined;
     for (const candidate of candidates) {
       for (const target of scanTargets) {
         if (!target) {

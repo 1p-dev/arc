@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createBoundDeliveryRouter } from "./bound-delivery-router.js";
-import {
-  __testing,
-  registerSessionBindingAdapter,
-  type SessionBindingRecord,
-} from "./session-binding-service.js";
+import { __testing, registerSessionBindingAdapter, type SessionBindingRecord } from "./session-binding-service.js";
 
 const TARGET_SESSION_KEY = "agent:main:subagent:child";
 
@@ -29,15 +25,11 @@ function createDiscordBinding(
   };
 }
 
-function registerDiscordSessionBindings(
-  targetSessionKey: string,
-  bindings: SessionBindingRecord[],
-): void {
+function registerDiscordSessionBindings(targetSessionKey: string, bindings: SessionBindingRecord[]): void {
   registerSessionBindingAdapter({
     channel: "discord",
     accountId: "runtime",
-    listBySession: (requestedSessionKey) =>
-      requestedSessionKey === targetSessionKey ? bindings : [],
+    listBySession: (requestedSessionKey) => (requestedSessionKey === targetSessionKey ? bindings : []),
     resolveByConversation: () => null,
   });
 }
@@ -128,9 +120,7 @@ describe("bound delivery router", () => {
   });
 
   it("falls back for invalid requester conversation values", () => {
-    registerDiscordSessionBindings(TARGET_SESSION_KEY, [
-      createDiscordBinding(TARGET_SESSION_KEY, "thread-1", 1),
-    ]);
+    registerDiscordSessionBindings(TARGET_SESSION_KEY, [createDiscordBinding(TARGET_SESSION_KEY, "thread-1", 1)]);
 
     const route = createBoundDeliveryRouter().resolveDestination({
       eventKind: "task_completion",

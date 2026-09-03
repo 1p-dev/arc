@@ -30,14 +30,9 @@ describe("resolveRequestedLoginProviderOrThrow", () => {
   });
 
   it("throws when requested provider is not loaded", () => {
-    const loadedProviders = [
-      makeProvider({ id: "google-gemini-cli" }),
-      makeProvider({ id: "qwen-portal" }),
-    ];
+    const loadedProviders = [makeProvider({ id: "google-gemini-cli" }), makeProvider({ id: "qwen-portal" })];
 
-    expect(() =>
-      resolveRequestedLoginProviderOrThrow(loadedProviders, "google-antigravity"),
-    ).toThrowError(
+    expect(() => resolveRequestedLoginProviderOrThrow(loadedProviders, "google-antigravity")).toThrowError(
       'Unknown provider "google-antigravity". Loaded providers: google-gemini-cli, qwen-portal. Verify plugins via `easy plugins list --json`.',
     );
   });

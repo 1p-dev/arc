@@ -45,11 +45,10 @@ function setRuntimeAuthStore(store?: AuthProfileStore) {
     profiles: {},
   };
   ensureAuthProfileStoreMock.mockReturnValue(resolvedStore);
-  listProfilesForProviderMock.mockImplementation(
-    (authStore: AuthProfileStore, providerId: string) =>
-      Object.entries(authStore.profiles)
-        .filter(([, credential]) => credential.provider === providerId)
-        .map(([profileId]) => profileId),
+  listProfilesForProviderMock.mockImplementation((authStore: AuthProfileStore, providerId: string) =>
+    Object.entries(authStore.profiles)
+      .filter(([, credential]) => credential.provider === providerId)
+      .map(([profileId]) => profileId),
   );
 }
 
@@ -186,10 +185,7 @@ describe("provider discovery contract", () => {
       import("../../../extensions/cloudflare-ai-gateway/index.js"),
     ]);
     qwenPortalProvider = requireProvider(registerProviders(qwenPortalPlugin), "qwen-portal");
-    githubCopilotProvider = requireProvider(
-      registerProviders(githubCopilotPlugin),
-      "github-copilot",
-    );
+    githubCopilotProvider = requireProvider(registerProviders(githubCopilotPlugin), "github-copilot");
     ollamaProvider = requireProvider(registerProviders(ollamaPlugin), "ollama");
     vllmProvider = requireProvider(registerProviders(vllmPlugin), "vllm");
     sglangProvider = requireProvider(registerProviders(sglangPlugin), "sglang");

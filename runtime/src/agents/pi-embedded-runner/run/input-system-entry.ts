@@ -7,8 +7,7 @@ import {
   type SystemEntryAgentMessage,
 } from "../../../sessions/system-entry.js";
 
-export const SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE =
-  "[Tool availability] No tools are available on this turn.";
+export const SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE = "[Tool availability] No tools are available on this turn.";
 
 function asMessageRecord(message: unknown): Record<string, unknown> | undefined {
   return message && typeof message === "object" && !Array.isArray(message)
@@ -19,11 +18,7 @@ function asMessageRecord(message: unknown): Record<string, unknown> | undefined 
 function hasIdempotencyKey(message: unknown, idempotencyKey: string): boolean {
   const record = asMessageRecord(message);
   const provenance = asMessageRecord(record?.provenance);
-  return (
-    record?.role === "user" &&
-    record.idempotencyKey === idempotencyKey &&
-    provenance?.kind === "internal_system"
-  );
+  return record?.role === "user" && record.idempotencyKey === idempotencyKey && provenance?.kind === "internal_system";
 }
 
 function appendToolsUnavailableNotice(content: unknown): unknown {
@@ -81,9 +76,7 @@ export function prepareInputSystemEntryRetryForModel(params: {
   if (!params.disableTools) {
     return params.messages;
   }
-  const index = params.messages.findLastIndex((message) =>
-    hasIdempotencyKey(message, params.input.idempotencyKey),
-  );
+  const index = params.messages.findLastIndex((message) => hasIdempotencyKey(message, params.input.idempotencyKey));
   if (index === -1) {
     return params.messages;
   }
@@ -112,9 +105,7 @@ function findExistingEntry(params: {
     .getEntries()
     .filter((entry) => entry.type === "message")
     .map((entry) => entry.message)
-    .findLast((message) => hasIdempotencyKey(message, params.idempotencyKey)) as
-    | SystemEntryAgentMessage
-    | undefined;
+    .findLast((message) => hasIdempotencyKey(message, params.idempotencyKey)) as SystemEntryAgentMessage | undefined;
 }
 
 async function waitForAutomaticRetry(session: AgentSession): Promise<void> {
@@ -184,9 +175,7 @@ export async function runInputSystemEntryTurn(params: {
   if (result.status === "duplicate") {
     return { status: "duplicate", entry: result.entry };
   }
-  const modelEntry = params.disableTools
-    ? withToolsUnavailableModelNotice(result.entry)
-    : result.entry;
+  const modelEntry = params.disableTools ? withToolsUnavailableModelNotice(result.entry) : result.entry;
   params.session.agent.state.messages = [...params.session.agent.state.messages, modelEntry];
 
   await params.session.agent.continue();

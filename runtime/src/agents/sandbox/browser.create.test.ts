@@ -155,9 +155,7 @@ describe("ensureSandboxBrowser create args", () => {
     expect(createArgs).toContain("127.0.0.1::6080");
     const envEntries = collectDockerFlagValues(createArgs ?? [], "-e");
     expect(envEntries).toContain("EASY_BROWSER_NO_SANDBOX=1");
-    const passwordEntry = envEntries.find((entry) =>
-      entry.startsWith("EASY_BROWSER_NOVNC_PASSWORD="),
-    );
+    const passwordEntry = envEntries.find((entry) => entry.startsWith("EASY_BROWSER_NOVNC_PASSWORD="));
     expect(passwordEntry).toMatch(/^EASY_BROWSER_NOVNC_PASSWORD=[A-Za-z0-9]{8}$/);
     expect(result?.noVncUrl).toMatch(/^http:\/\/127\.0\.0\.1:19000\/sandbox\/novnc\?token=/);
     expect(result?.noVncUrl).not.toContain("password=");
@@ -173,9 +171,7 @@ describe("ensureSandboxBrowser create args", () => {
 
     const createArgs = findDockerArgsCall(dockerMocks.execDocker.mock.calls, "create");
     const envEntries = collectDockerFlagValues(createArgs ?? [], "-e");
-    expect(envEntries.some((entry) => entry.startsWith("EASY_BROWSER_NOVNC_PASSWORD="))).toBe(
-      false,
-    );
+    expect(envEntries.some((entry) => entry.startsWith("EASY_BROWSER_NOVNC_PASSWORD="))).toBe(false);
     expect(result?.noVncUrl).toBeUndefined();
   });
 

@@ -30,10 +30,8 @@ export function createEngramStatusTool(): AnyAgentTool {
     async execute(_id = "", rawParams: unknown = {}) {
       const params = rawParams as Record<string, unknown>;
       try {
-        const memoryLimit =
-          typeof params.memoryLimit === "number" ? Math.trunc(params.memoryLimit) : undefined;
-        const memoryOffset =
-          typeof params.memoryOffset === "number" ? Math.trunc(params.memoryOffset) : undefined;
+        const memoryLimit = typeof params.memoryLimit === "number" ? Math.trunc(params.memoryLimit) : undefined;
+        const memoryOffset = typeof params.memoryOffset === "number" ? Math.trunc(params.memoryOffset) : undefined;
         return engramToolResult({
           status: await getEngramCoordinator().snapshot({ memoryLimit, memoryOffset }),
           guidance:

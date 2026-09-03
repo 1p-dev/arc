@@ -111,10 +111,7 @@ process.stdout.write(
   );
 }
 
-async function writeClaudeBundle(params: {
-  pluginRoot: string;
-  serverScriptPath: string;
-}): Promise<void> {
+async function writeClaudeBundle(params: { pluginRoot: string; serverScriptPath: string }): Promise<void> {
   await fs.mkdir(path.join(params.pluginRoot, ".claude-plugin"), { recursive: true });
   await fs.writeFile(
     path.join(params.pluginRoot, ".claude-plugin", "plugin.json"),
@@ -212,13 +209,11 @@ describe.skipIf(!identity.available)("runCliAgent bundle MCP e2e", () => {
         // unprivileged rm cannot scandir it, and `force` does not cover EACCES,
         // so the throw would mask whatever the assertions above found. Remove
         // what belongs to this user and leave the helper's directory behind.
-        await fs
-          .rm(tempHome, { recursive: true, force: true })
-          .catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== "EACCES" && error.code !== "EPERM") {
-              throw error;
-            }
-          });
+        await fs.rm(tempHome, { recursive: true, force: true }).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "EACCES" && error.code !== "EPERM") {
+            throw error;
+          }
+        });
         envSnapshot.restore();
       }
     },

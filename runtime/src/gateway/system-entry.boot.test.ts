@@ -81,10 +81,7 @@ describe("appendBootSystemEntry", () => {
     // The boot variant ensures the session and then hands off. If it ever grows
     // its own writer, these two stop agreeing and the tree has a twin.
     await appendBootSystemEntry(notice("agent:main:main"));
-    const viaBoot = fs.readFileSync(
-      String(loadSessionEntry("agent:main:main").entry?.sessionFile),
-      "utf-8",
-    );
+    const viaBoot = fs.readFileSync(String(loadSessionEntry("agent:main:main").entry?.sessionFile), "utf-8");
 
     const direct = appendSystemEntry({
       ...notice("agent:main:main"),
@@ -92,10 +89,7 @@ describe("appendBootSystemEntry", () => {
     });
 
     expect(direct.ok).toBe(true);
-    const both = fs.readFileSync(
-      String(loadSessionEntry("agent:main:main").entry?.sessionFile),
-      "utf-8",
-    );
+    const both = fs.readFileSync(String(loadSessionEntry("agent:main:main").entry?.sessionFile), "utf-8");
     const lines = both.trim().split("\n");
     // Same writer, same row shape: the only difference between the two rows is
     // the idempotency key each was given.

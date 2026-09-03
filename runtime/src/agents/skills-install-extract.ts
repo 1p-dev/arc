@@ -42,11 +42,7 @@ function commandFailureResult(
   };
 }
 
-function buildTarExtractArgv(params: {
-  archivePath: string;
-  targetDir: string;
-  stripComponents: number;
-}): string[] {
+function buildTarExtractArgv(params: { archivePath: string; targetDir: string; stripComponents: number }): string[] {
   const argv = ["tar", "xf", params.archivePath, "-C", params.targetDir];
   if (params.stripComponents > 0) {
     argv.push("--strip-components", String(params.stripComponents));
@@ -86,9 +82,7 @@ async function readTarPreflight(params: {
   return { entries, metadata };
 }
 
-function isArchiveExtractFailure(
-  value: TarPreflightResult | ArchiveExtractResult,
-): value is ArchiveExtractResult {
+function isArchiveExtractFailure(value: TarPreflightResult | ArchiveExtractResult): value is ArchiveExtractResult {
   return "code" in value;
 }
 

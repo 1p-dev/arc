@@ -54,10 +54,10 @@ export function resolveDefaultDiscordSetupAccountId(cfg: EasyConfig): string {
   return listDiscordSetupAccountIds(cfg)[0] ?? DEFAULT_ACCOUNT_ID;
 }
 
-export function resolveDiscordSetupAccountConfig(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): { accountId: string; config: DiscordAccountConfig } {
+export function resolveDiscordSetupAccountConfig(params: { cfg: EasyConfig; accountId?: string | null }): {
+  accountId: string;
+  config: DiscordAccountConfig;
+} {
   const accountId = normalizeAccountId(params.accountId ?? DEFAULT_ACCOUNT_ID);
   return {
     accountId,
@@ -73,8 +73,7 @@ export function inspectDiscordSetupAccount(params: {
   const enabled = params.cfg.channels?.discord?.enabled !== false && config.enabled !== false;
   const accountConfig = resolveDiscordAccountConfig(params.cfg, accountId);
   const hasAccountToken = Boolean(
-    accountConfig &&
-    Object.prototype.hasOwnProperty.call(accountConfig as Record<string, unknown>, "token"),
+    accountConfig && Object.prototype.hasOwnProperty.call(accountConfig as Record<string, unknown>, "token"),
   );
   const accountToken = inspectConfiguredToken(accountConfig?.token);
   if (accountToken) {

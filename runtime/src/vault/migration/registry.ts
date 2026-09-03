@@ -74,9 +74,7 @@ function entryPoints(action: string): VaultMigrationEntryPoints {
   return slot.current;
 }
 
-export async function scanProviderEnvironmentMigration(
-  runtime: MigrationRuntime,
-): Promise<VaultMigrationScanResult> {
+export async function scanProviderEnvironmentMigration(runtime: MigrationRuntime): Promise<VaultMigrationScanResult> {
   return await entryPoints("scan provider environment").scanProviderEnvironment(runtime);
 }
 
@@ -86,14 +84,10 @@ export async function importProviderEnvironmentMigration(
   return await entryPoints("import provider environment").importProviderEnvironment(runtime);
 }
 
-export async function scanEasyConfigMigration(
-  runtime: ConfigMigrationRuntime,
-): Promise<VaultMigrationScanResult> {
+export async function scanEasyConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationScanResult> {
   return await entryPoints("scan openclaw config").scanEasyConfig(runtime);
 }
 
-export async function importEasyConfigMigration(
-  runtime: ConfigMigrationRuntime,
-): Promise<VaultMigrationImportResult> {
+export async function importEasyConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationImportResult> {
   return await entryPoints("import openclaw config").importEasyConfig(runtime);
 }

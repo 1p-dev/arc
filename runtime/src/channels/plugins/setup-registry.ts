@@ -1,7 +1,4 @@
-import {
-  getActivePluginRegistryVersion,
-  requireActivePluginRegistry,
-} from "../../plugins/runtime.js";
+import { getActivePluginRegistryVersion, requireActivePluginRegistry } from "../../plugins/runtime.js";
 import { CHAT_CHANNEL_ORDER, type ChatChannelId } from "../registry.js";
 import { bundledChannelSetupPlugins } from "./bundled-setups.js";
 import type { ChannelId, ChannelPlugin } from "./types.js";
@@ -56,9 +53,7 @@ function resolveCachedChannelSetupPlugins(): CachedChannelSetupPlugins {
   }
 
   const registryPlugins = (registry.channelSetups ?? []).map((entry) => entry.plugin);
-  const sorted = sortChannelSetupPlugins(
-    registryPlugins.length > 0 ? registryPlugins : bundledChannelSetupPlugins,
-  );
+  const sorted = sortChannelSetupPlugins(registryPlugins.length > 0 ? registryPlugins : bundledChannelSetupPlugins);
   const byId = new Map<string, ChannelPlugin>();
   for (const plugin of sorted) {
     byId.set(plugin.id, plugin);

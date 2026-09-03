@@ -3,10 +3,7 @@ import { collectChannelConfigAssignments } from "./runtime-config-collectors-cha
 import { collectCoreConfigAssignments } from "./runtime-config-collectors-core.js";
 import type { ResolverContext } from "./runtime-shared.js";
 
-export function collectConfigAssignments(params: {
-  config: EasyConfig;
-  context: ResolverContext;
-}): void {
+export function collectConfigAssignments(params: { config: EasyConfig; context: ResolverContext }): void {
   const defaults = params.context.sourceConfig.secrets?.defaults;
 
   collectCoreConfigAssignments({

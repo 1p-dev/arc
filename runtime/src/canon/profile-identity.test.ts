@@ -21,9 +21,7 @@ describe("the three comparator postures", () => {
 
   it("sameOAuthAccount proves identity tier by tier", () => {
     expect(sameOAuthAccount({ accountUserId: "au1" }, { accountUserId: "au1" })).toBe(true);
-    expect(
-      sameOAuthAccount({ userId: "u1", accountId: "w1" }, { userId: "u1", accountId: "w2" }),
-    ).toBe(false);
+    expect(sameOAuthAccount({ userId: "u1", accountId: "w1" }, { userId: "u1", accountId: "w2" })).toBe(false);
     expect(sameOAuthAccount({ userId: "u1" }, { userId: "u1" })).toBe(true);
     expect(sameOAuthAccount({ email: "A@X.com" }, { email: "a@x.com" })).toBe(true);
   });

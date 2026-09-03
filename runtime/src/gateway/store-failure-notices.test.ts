@@ -69,9 +69,7 @@ describe("store failure notices", () => {
     // the store's name -- so a store that genuinely cannot recover is never
     // told it will.
     for (const store of ["routing", "providers"] as const) {
-      expect(formatStoreFailureNotice({ store, error: "x", retries: true })).toContain(
-        "retries by itself",
-      );
+      expect(formatStoreFailureNotice({ store, error: "x", retries: true })).toContain("retries by itself");
       const stuck = formatStoreFailureNotice({ store, error: "x", retries: false });
       expect(stuck).toContain("until the gateway restarts");
       expect(stuck).not.toContain("retries by itself");
@@ -119,9 +117,7 @@ describe("store failure notices", () => {
       append: append as never,
       resolveSessionKey: () => "agent:main:main",
     });
-    expect(() =>
-      emitStoreOpenFailure({ store: "routing", error: "locked", retries: true }),
-    ).not.toThrow();
+    expect(() => emitStoreOpenFailure({ store: "routing", error: "locked", retries: true })).not.toThrow();
     unsub();
   });
 

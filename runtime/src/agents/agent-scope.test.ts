@@ -211,11 +211,7 @@ describe("resolveAgentConfig", () => {
           id: "smart-jobs",
           when: [{ provider: "task", value: "job" }],
           use: {
-            models: [
-              "anthropic/claude-opus-4-8",
-              "anthropic/claude-sonnet-4-6",
-              "openai-codex/gpt-5.5",
-            ],
+            models: ["anthropic/claude-opus-4-8", "anthropic/claude-sonnet-4-6", "openai-codex/gpt-5.5"],
           },
         },
       ],
@@ -231,9 +227,10 @@ describe("resolveAgentConfig", () => {
     const workerKey =
       "agent:general:subagent:job-6a7043f5-8980-4b36-a0a2-4ac49fc2ac21-" +
       "831399df-0b8f-4c00-aa49-ed0dadbfc0b8-f1ed31b2-8157-4abd-823f-8e03d6b161c5";
-    expect(
-      resolveRunModelFallbacksOverride({ cfg, agentId: "general", sessionKey: workerKey }),
-    ).toEqual(["anthropic/claude-sonnet-4-6", "openai-codex/gpt-5.5"]);
+    expect(resolveRunModelFallbacksOverride({ cfg, agentId: "general", sessionKey: workerKey })).toEqual([
+      "anthropic/claude-sonnet-4-6",
+      "openai-codex/gpt-5.5",
+    ]);
 
     // A bare-uuid subagent key derives taskKind="run" -> misses the rule -> the
     // no-fallback default -> no fallbacks (generic spawns stay correct).
@@ -416,9 +413,7 @@ describe("resolveAgentIdByWorkspacePath", () => {
       },
     };
 
-    expect(
-      resolveAgentIdByWorkspacePath(cfg, `/tmp/openclaw-agent-scope-${Date.now()}-unrelated`),
-    ).toBeUndefined();
+    expect(resolveAgentIdByWorkspacePath(cfg, `/tmp/openclaw-agent-scope-${Date.now()}-unrelated`)).toBeUndefined();
   });
 
   it("matches workspace paths through symlink aliases", () => {
@@ -428,11 +423,7 @@ describe("resolveAgentIdByWorkspacePath", () => {
     const aliasWorkspaceRoot = path.join(tempRoot, "alias-root");
     try {
       fs.mkdirSync(path.join(realOpsWorkspace, "src"), { recursive: true });
-      fs.symlinkSync(
-        realWorkspaceRoot,
-        aliasWorkspaceRoot,
-        process.platform === "win32" ? "junction" : "dir",
-      );
+      fs.symlinkSync(realWorkspaceRoot, aliasWorkspaceRoot, process.platform === "win32" ? "junction" : "dir");
 
       const cfg: EasyConfig = {
         agents: {
@@ -443,12 +434,8 @@ describe("resolveAgentIdByWorkspacePath", () => {
         },
       };
 
-      expect(
-        resolveAgentIdByWorkspacePath(cfg, path.join(aliasWorkspaceRoot, "projects", "ops")),
-      ).toBe("ops");
-      expect(
-        resolveAgentIdByWorkspacePath(cfg, path.join(aliasWorkspaceRoot, "projects", "ops", "src")),
-      ).toBe("ops");
+      expect(resolveAgentIdByWorkspacePath(cfg, path.join(aliasWorkspaceRoot, "projects", "ops"))).toBe("ops");
+      expect(resolveAgentIdByWorkspacePath(cfg, path.join(aliasWorkspaceRoot, "projects", "ops", "src"))).toBe("ops");
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
@@ -470,10 +457,6 @@ describe("resolveAgentIdsByWorkspacePath", () => {
       },
     };
 
-    expect(resolveAgentIdsByWorkspacePath(cfg, `${opsDevWorkspace}/pkg`)).toEqual([
-      "ops-dev",
-      "ops",
-      "main",
-    ]);
+    expect(resolveAgentIdsByWorkspacePath(cfg, `${opsDevWorkspace}/pkg`)).toEqual(["ops-dev", "ops", "main"]);
   });
 });

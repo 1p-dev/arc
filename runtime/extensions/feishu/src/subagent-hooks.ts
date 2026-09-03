@@ -34,8 +34,7 @@ function resolveFeishuRequesterConversation(params: {
   const rawTo = params.to?.trim();
   const withoutProviderPrefix = rawTo ? stripProviderPrefix(rawTo) : "";
   const normalizedTarget = rawTo ? normalizeFeishuTarget(rawTo) : null;
-  const threadId =
-    params.threadId != null && params.threadId !== "" ? String(params.threadId).trim() : "";
+  const threadId = params.threadId != null && params.threadId !== "" ? String(params.threadId).trim() : "";
   const isChatTarget = /^(chat|group|channel):/i.test(withoutProviderPrefix);
   const parsedRequesterTopic =
     normalizedTarget && threadId && isChatTarget
@@ -83,10 +82,7 @@ function resolveFeishuRequesterConversation(params: {
             conversationId: entry.conversationId,
             parentConversationId: entry.parentConversationId,
           });
-          return (
-            parsed?.chatId === parsedRequesterTopic.chatId &&
-            parsed?.topicId === parsedRequesterTopic.topicId
-          );
+          return parsed?.chatId === parsedRequesterTopic.chatId && parsed?.topicId === parsedRequesterTopic.topicId;
         });
         if (matchingTopicBindings.length === 1) {
           const existing = matchingTopicBindings[0];
@@ -246,8 +242,7 @@ export function registerFeishuSubagentHooks(api: EasyPluginApi) {
     if (!manager) {
       return {
         status: "error" as const,
-        error:
-          "Feishu current-conversation binding is unavailable because the Feishu account monitor is not active.",
+        error: "Feishu current-conversation binding is unavailable because the Feishu account monitor is not active.",
       };
     }
 
@@ -260,8 +255,7 @@ export function registerFeishuSubagentHooks(api: EasyPluginApi) {
     if (!conversation) {
       return {
         status: "error" as const,
-        error:
-          "Feishu current-conversation binding is only available in direct messages or topic conversations.",
+        error: "Feishu current-conversation binding is only available in direct messages or topic conversations.",
       };
     }
 

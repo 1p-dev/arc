@@ -57,9 +57,7 @@ export function applyExclusiveSlotSelection(params: {
 
   const inferredPrevSlot = prevSlot ?? defaultSlotIdForKey(slotKey);
   if (inferredPrevSlot && inferredPrevSlot !== params.selectedId) {
-    warnings.push(
-      `Exclusive slot "${slotKey}" switched from "${inferredPrevSlot}" to "${params.selectedId}".`,
-    );
+    warnings.push(`Exclusive slot "${slotKey}" switched from "${inferredPrevSlot}" to "${params.selectedId}".`);
   }
 
   const entries = { ...pluginsConfig.entries };
@@ -84,9 +82,7 @@ export function applyExclusiveSlotSelection(params: {
   }
 
   if (disabledIds.length > 0) {
-    warnings.push(
-      `Disabled other "${slotKey}" slot plugins: ${disabledIds.toSorted().join(", ")}.`,
-    );
+    warnings.push(`Disabled other "${slotKey}" slot plugins: ${disabledIds.toSorted().join(", ")}.`);
   }
 
   const changed = prevSlot !== params.selectedId || disabledIds.length > 0;

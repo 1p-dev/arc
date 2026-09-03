@@ -21,9 +21,7 @@ const cleanupDirs: string[] = [];
 const OPENCLAW_META_KEY = "__openclaw" as const;
 
 afterEach(async () => {
-  await Promise.all(
-    cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-  );
+  await Promise.all(cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
 async function createSessionStoreFile(): Promise<string> {
@@ -57,10 +55,7 @@ async function expectNoMessageWithin(params: {
 describe("session.message websocket events", () => {
   test("sends message bodies only to targeted subscribers while preserving broad metadata", async () => {
     const storePath = await createSessionStoreFile();
-    const largeSessionSentinel = Array.from(
-      { length: 100 },
-      (_, index) => `do-not-broadcast-${index}`,
-    );
+    const largeSessionSentinel = Array.from({ length: 100 }, (_, index) => `do-not-broadcast-${index}`);
     await writeSessionStore({
       entries: {
         main: {
@@ -119,26 +114,22 @@ describe("session.message websocket events", () => {
           (message) =>
             message.type === "event" &&
             message.event === "session.message" &&
-            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-              "agent:main:main",
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
         );
         const secondTargetedEvent = onceMessage(
           secondTargetedWs,
           (message) =>
             message.type === "event" &&
             message.event === "session.message" &&
-            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-              "agent:main:main",
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
         );
         const metadataEvent = onceMessage(
           broadWs,
           (message) =>
             message.type === "event" &&
             message.event === "sessions.changed" &&
-            (message.payload as { phase?: string; sessionKey?: string } | undefined)?.phase ===
-              "message" &&
-            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-              "agent:main:main",
+            (message.payload as { phase?: string; sessionKey?: string } | undefined)?.phase === "message" &&
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
         );
 
         const broadBodyEvent = onceMessage(
@@ -181,16 +172,14 @@ describe("session.message websocket events", () => {
           (message) =>
             message.type === "event" &&
             message.event === "session.message" &&
-            (message.payload as { messageId?: string } | undefined)?.messageId ===
-              "after-peer-disconnect",
+            (message.payload as { messageId?: string } | undefined)?.messageId === "after-peer-disconnect",
         );
         const survivingMetadataEvent = onceMessage(
           broadWs,
           (message) =>
             message.type === "event" &&
             message.event === "sessions.changed" &&
-            (message.payload as { messageId?: string } | undefined)?.messageId ===
-              "after-peer-disconnect",
+            (message.payload as { messageId?: string } | undefined)?.messageId === "after-peer-disconnect",
         );
         emitSessionTranscriptUpdate({
           sessionFile: transcriptPath,
@@ -249,8 +238,7 @@ describe("session.message websocket events", () => {
           (message) =>
             message.type === "event" &&
             message.event === "session.message" &&
-            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-              "agent:main:main",
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
         );
 
         const [appended, event] = await Promise.all([appendPromise, eventPromise]);
@@ -259,8 +247,7 @@ describe("session.message websocket events", () => {
           throw new Error(`append failed: ${appended.reason}`);
         }
         expect(
-          (event.payload as { message?: { content?: Array<{ text?: string }> } }).message
-            ?.content?.[0]?.text,
+          (event.payload as { message?: { content?: Array<{ text?: string }> } }).message?.content?.[0]?.text,
         ).toBe("live websocket message");
         expect((event.payload as { messageSeq?: number }).messageSeq).toBe(1);
         expect(
@@ -331,8 +318,7 @@ describe("session.message websocket events", () => {
           (message) =>
             message.type === "event" &&
             message.event === "session.message" &&
-            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-              "agent:main:main",
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
         );
         const appended = await appendAssistantMessageToSessionTranscript({
           sessionKey: "agent:main:main",
@@ -344,9 +330,7 @@ describe("session.message websocket events", () => {
         const event = await eventPromise;
         expect((event.payload as { messageSeq?: number }).messageSeq).toBe(3);
         expect(
-          (event.payload as { message?: { [OPENCLAW_META_KEY]?: { seq?: number } } }).message?.[
-            OPENCLAW_META_KEY
-          ]?.seq,
+          (event.payload as { message?: { [OPENCLAW_META_KEY]?: { seq?: number } } }).message?.[OPENCLAW_META_KEY]?.seq,
         ).toBe(3);
       } finally {
         ws.close();
@@ -382,8 +366,7 @@ describe("session.message websocket events", () => {
           (message) =>
             message.type === "event" &&
             message.event === "session.message" &&
-            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-              "agent:main:main",
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
         );
 
         // The stored inbound user turn carries the AI-facing metadata block that
@@ -412,10 +395,7 @@ describe("session.message websocket events", () => {
 
         const event = await eventPromise;
         const message = (event.payload as { message?: { content?: unknown } }).message;
-        const content =
-          typeof message?.content === "string"
-            ? message.content
-            : JSON.stringify(message?.content ?? "");
+        const content = typeof message?.content === "string" ? message.content : JSON.stringify(message?.content ?? "");
         expect(content).toContain("hello from telegram");
         expect(content).not.toContain("untrusted metadata");
         expect(content).not.toContain("Conversation info");
@@ -460,11 +440,7 @@ describe("session.message websocket events", () => {
 
         await expectNoMessageWithin({
           watch: () =>
-            onceMessage(
-              ws,
-              (message) => message.type === "event" && message.event === "session.message",
-              300,
-            ),
+            onceMessage(ws, (message) => message.type === "event" && message.event === "session.message", 300),
           action: () => {
             emitSessionTranscriptUpdate({
               sessionFile: seeded.sessionFile,
@@ -483,10 +459,7 @@ describe("session.message websocket events", () => {
 
   test("includes live usage metadata on session.message and sessions.changed transcript events", async () => {
     const storePath = await createSessionStoreFile();
-    const largeUsageSentinel = Array.from(
-      { length: 100 },
-      (_, index) => `usage-do-not-broadcast-${index}`,
-    );
+    const largeUsageSentinel = Array.from({ length: 100 }, (_, index) => `usage-do-not-broadcast-${index}`);
     await writeSessionStore({
       entries: {
         main: {
@@ -544,18 +517,15 @@ describe("session.message websocket events", () => {
           (message) =>
             message.type === "event" &&
             message.event === "session.message" &&
-            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-              "agent:main:main",
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
         );
         const changedEventPromise = onceMessage(
           ws,
           (message) =>
             message.type === "event" &&
             message.event === "sessions.changed" &&
-            (message.payload as { phase?: string; sessionKey?: string } | undefined)?.phase ===
-              "message" &&
-            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-              "agent:main:main",
+            (message.payload as { phase?: string; sessionKey?: string } | undefined)?.phase === "message" &&
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
         );
 
         emitSessionTranscriptUpdate({
@@ -566,10 +536,7 @@ describe("session.message websocket events", () => {
           messageSeq: 1,
         });
 
-        const [messageEvent, changedEvent] = await Promise.all([
-          messageEventPromise,
-          changedEventPromise,
-        ]);
+        const [messageEvent, changedEvent] = await Promise.all([messageEventPromise, changedEventPromise]);
         expect(messageEvent.payload).toMatchObject({
           sessionKey: "agent:main:main",
           messageId: "msg-usage",
@@ -619,9 +586,7 @@ describe("session.message websocket events", () => {
         });
         for (const event of [messageEvent, changedEvent]) {
           expect(JSON.stringify(event.payload)).not.toContain("usage-do-not-broadcast-");
-          expect((event.payload as { session?: unknown }).session).not.toHaveProperty(
-            "loadedSkills",
-          );
+          expect((event.payload as { session?: unknown }).session).not.toHaveProperty("loadedSkills");
         }
       } finally {
         ws.close();
@@ -664,8 +629,7 @@ describe("session.message websocket events", () => {
           (message) =>
             message.type === "event" &&
             message.event === "session.message" &&
-            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-              "agent:main:main",
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
         );
         const [mainAppend] = await Promise.all([
           appendAssistantMessageToSessionTranscript({
@@ -684,8 +648,7 @@ describe("session.message websocket events", () => {
               (message) =>
                 message.type === "event" &&
                 message.event === "session.message" &&
-                (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-                  "agent:main:worker",
+                (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:worker",
               300,
             ),
           action: async () => {
@@ -711,8 +674,7 @@ describe("session.message websocket events", () => {
               (message) =>
                 message.type === "event" &&
                 message.event === "session.message" &&
-                (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
-                  "agent:main:main",
+                (message.payload as { sessionKey?: string } | undefined)?.sessionKey === "agent:main:main",
               300,
             ),
           action: async () => {

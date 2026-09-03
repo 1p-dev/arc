@@ -7,11 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import {
-  getReindexSchedulerStats,
-  initializePluginEvents,
-  resetPluginEventsForTests,
-} from "./init.js";
+import { getReindexSchedulerStats, initializePluginEvents, resetPluginEventsForTests } from "./init.js";
 
 /**
  * The boot-time event wiring runs ONCE per process, across the plugin loader's

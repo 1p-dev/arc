@@ -13,9 +13,7 @@ describe("model switch attribution", () => {
   });
 
   it("leaves the operator wording untouched when nobody claims the switch", () => {
-    expect(formatModelSwitchEvent("anthropic/claude-opus-5")).toBe(
-      "Model switched to anthropic/claude-opus-5.",
-    );
+    expect(formatModelSwitchEvent("anthropic/claude-opus-5")).toBe("Model switched to anthropic/claude-opus-5.");
     expect(formatModelSwitchEvent("anthropic/claude-opus-5", "opus")).toBe(
       "Model switched to opus (anthropic/claude-opus-5).",
     );

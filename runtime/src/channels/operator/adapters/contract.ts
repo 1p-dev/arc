@@ -118,10 +118,7 @@ export interface OperatorChannelReturnAdapter {
    * unbind conversations, release aliases, etc. Called once per channel
    * the request was notified on. Safe to be a no-op.
    */
-  onCancel?(params: {
-    request: OperatorRequest;
-    reason: AdapterCancelReason;
-  }): Promise<void>;
+  onCancel?(params: { request: OperatorRequest; reason: AdapterCancelReason }): Promise<void>;
 
   /**
    * Send a short confirmation back to the operator on the same channel
@@ -130,8 +127,5 @@ export interface OperatorChannelReturnAdapter {
    * Best-effort -- the operator's flow is already advancing; the ack is
    * UX. Failures are logged, never thrown.
    */
-  acknowledgeInbound?(params: {
-    request: OperatorRequest;
-    event: OperatorChannelInboundEvent;
-  }): Promise<void>;
+  acknowledgeInbound?(params: { request: OperatorRequest; event: OperatorChannelInboundEvent }): Promise<void>;
 }

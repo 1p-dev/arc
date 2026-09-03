@@ -102,10 +102,7 @@ function expectSourceOmits(subpath: string, names: readonly string[]) {
   expect(present, `${subpath} leaked exports`).toEqual([]);
 }
 
-function expectSourceContract(
-  subpath: string,
-  params: { mentions?: readonly string[]; omits?: readonly string[] },
-) {
+function expectSourceContract(subpath: string, params: { mentions?: readonly string[]; omits?: readonly string[] }) {
   const source = readPluginSdkSource(subpath);
   const missing = (params.mentions ?? []).filter((name) => !sourceMentionsIdentifier(source, name));
   const present = (params.omits ?? []).filter((name) => sourceMentionsIdentifier(source, name));
@@ -176,11 +173,7 @@ describe("plugin-sdk subpath exports", () => {
       "isSecretRef",
       "optionalStringEnum",
     ]);
-    expectSourceOmits("core", [
-      "runPassiveAccountLifecycle",
-      "createLoggerBackedRuntime",
-      "registerSandboxBackend",
-    ]);
+    expectSourceOmits("core", ["runPassiveAccountLifecycle", "createLoggerBackedRuntime", "registerSandboxBackend"]);
     expectSourceContract("routing", {
       mentions: [
         "buildAgentSessionKey",
@@ -409,10 +402,7 @@ describe("plugin-sdk subpath exports", () => {
         "shouldHandleTextCommands",
       ],
     });
-    expectSourceMentions("channel-setup", [
-      "createOptionalChannelSetupSurface",
-      "createTopLevelChannelDmPolicy",
-    ]);
+    expectSourceMentions("channel-setup", ["createOptionalChannelSetupSurface", "createTopLevelChannelDmPolicy"]);
     expectSourceContract("channel-actions", {
       mentions: [
         "createUnionActionGate",
@@ -479,10 +469,7 @@ describe("plugin-sdk subpath exports", () => {
       "shouldComputeCommandAuthorized",
       "shouldHandleTextCommands",
     ]);
-    expectSourceMentions("channel-send-result", [
-      "attachChannelToResult",
-      "buildChannelSendResult",
-    ]);
+    expectSourceMentions("channel-send-result", ["attachChannelToResult", "buildChannelSendResult"]);
 
     expectSourceMentions("conversation-runtime", [
       "DISCORD_THREAD_BINDING_CHANNEL",
@@ -516,10 +503,7 @@ describe("plugin-sdk subpath exports", () => {
       "ssrfPolicyFromAllowPrivateNetwork",
     ]);
 
-    expectSourceMentions("provider-setup", [
-      "buildVllmProvider",
-      "discoverOpenAICompatibleSelfHostedProvider",
-    ]);
+    expectSourceMentions("provider-setup", ["buildVllmProvider", "discoverOpenAICompatibleSelfHostedProvider"]);
     expectSourceMentions("provider-auth", [
       "buildOauthProviderAuthResult",
       "ensureProviderApiKeyProfileWithLock",
@@ -536,12 +520,7 @@ describe("plugin-sdk subpath exports", () => {
     expectSourceOmits("core", ["buildOauthProviderAuthResult"]);
     expectSourceContract("provider-models", {
       mentions: ["applyOpenAIConfig", "buildKilocodeModelDefinition", "discoverHuggingfaceModels"],
-      omits: [
-        "buildMinimaxModelDefinition",
-        "buildMoonshotProvider",
-        "QIANFAN_BASE_URL",
-        "resolveZaiBaseUrl",
-      ],
+      omits: ["buildMinimaxModelDefinition", "buildMoonshotProvider", "QIANFAN_BASE_URL", "resolveZaiBaseUrl"],
     });
 
     expectSourceMentions("setup", [
@@ -618,9 +597,7 @@ describe("plugin-sdk subpath exports", () => {
       importResolvedPluginSdkSubpath("easy/plugin-sdk/channel-lifecycle"),
       importResolvedPluginSdkSubpath("easy/plugin-sdk/channel-pairing"),
       importResolvedPluginSdkSubpath("easy/plugin-sdk/channel-reply-pipeline"),
-      ...representativeRuntimeSmokeSubpaths.map((id) =>
-        importResolvedPluginSdkSubpath(`easy/plugin-sdk/${id}`),
-      ),
+      ...representativeRuntimeSmokeSubpaths.map((id) => importResolvedPluginSdkSubpath(`easy/plugin-sdk/${id}`)),
     ]);
 
     expect(coreSdk.definePluginEntry).toBe(pluginEntrySdk.definePluginEntry);

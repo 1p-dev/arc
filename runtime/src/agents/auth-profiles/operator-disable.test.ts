@@ -50,9 +50,7 @@ describe("operator disable (rulings 19/21)", () => {
 
   it("persists a timed disable, makes the account unusable, and expires by derivation", async () => {
     const now = Date.now();
-    expect(await setOperatorDisable({ profileId: PROFILE_ID, durationMs: 7_200_000, agentDir, now })).toBe(
-      true,
-    );
+    expect(await setOperatorDisable({ profileId: PROFILE_ID, durationMs: 7_200_000, agentDir, now })).toBe(true);
     const onDisk = persistedStore();
     expect(onDisk.operatorDisabled?.[PROFILE_ID]?.until).toBe(now + 7_200_000);
 
@@ -144,9 +142,7 @@ describe("operator disable (rulings 19/21)", () => {
   it("stays visible through a frozen runtime snapshot, set and clear alike ({025}'s find)", async () => {
     const now = Date.now();
     // Snapshot activated BEFORE any disable exists.
-    replaceRuntimeAuthProfileStoreSnapshots([
-      { agentDir, store: ensureAuthProfileStore(agentDir) },
-    ]);
+    replaceRuntimeAuthProfileStoreSnapshots([{ agentDir, store: ensureAuthProfileStore(agentDir) }]);
 
     await setOperatorDisable({ profileId: PROFILE_ID, agentDir, now });
     const afterSet = ensureAuthProfileStore(agentDir);
@@ -204,9 +200,7 @@ describe("operator disable (rulings 19/21)", () => {
     // Maintenance never lifts the disable (only a deliberate reconnect does).
     expect(persisted.operatorDisabled?.[oauthProfileId]).toBeTruthy();
     // And the account stays unselectable for serving throughout.
-    expect(isProfileInCooldown(ensureAuthProfileStore(agentDir), oauthProfileId, now + 1)).toBe(
-      true,
-    );
+    expect(isProfileInCooldown(ensureAuthProfileStore(agentDir), oauthProfileId, now + 1)).toBe(true);
   });
 
   it("is lifted by a deliberate reconnect of the same account (ruling 21)", async () => {

@@ -59,10 +59,7 @@ async function buildGroupVoiceContext(params: {
   });
 }
 
-function expectTranscriptRendered(
-  ctx: Awaited<ReturnType<typeof buildGroupVoiceContext>>,
-  transcript: string,
-) {
+function expectTranscriptRendered(ctx: Awaited<ReturnType<typeof buildGroupVoiceContext>>, transcript: string) {
   expect(ctx).not.toBeNull();
   expect(ctx?.ctxPayload?.BodyForAgent).toBe(transcript);
   expect(ctx?.ctxPayload?.Body).toContain(transcript);
@@ -78,8 +75,7 @@ describe("buildTelegramMessageContext audio transcript body", () => {
   beforeEach(async () => {
     vi.resetModules();
     transcribeFirstAudioMock.mockReset();
-    ({ buildTelegramMessageContextForTest } =
-      await import("./bot-message-context.test-harness.js"));
+    ({ buildTelegramMessageContextForTest } = await import("./bot-message-context.test-harness.js"));
   });
 
   it("uses preflight transcript as BodyForAgent for mention-gated group voice messages", async () => {

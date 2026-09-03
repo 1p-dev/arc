@@ -1,9 +1,6 @@
 import { readdir, readFile, stat } from "fs/promises";
 import path from "path";
-import {
-  getVaultInstallationProfile,
-  type VaultInstallationProfile,
-} from "./installation-profile.js";
+import { getVaultInstallationProfile, type VaultInstallationProfile } from "./installation-profile.js";
 import type { VaultMigrationClaim } from "./runtime.js";
 import type { VaultService } from "./service.js";
 import type { VaultAuthorizationContext } from "./types.js";
@@ -27,13 +24,7 @@ export interface LegacyUserPromptMigrationRecord {
   name: string;
   artifact: "active" | "temporary" | "unknown";
   size?: number;
-  status:
-    | "ready"
-    | "review-required"
-    | "imported"
-    | "already-imported"
-    | "rotated"
-    | "failed";
+  status: "ready" | "review-required" | "imported" | "already-imported" | "rotated" | "failed";
   reason?: "name-collision" | "unsupported-file" | "too-large" | "empty" | "verification-failed";
   ref?: { source: "vault"; provider: "easy"; id: string };
 }
@@ -186,9 +177,7 @@ export async function importLegacyUserPromptCredentials(input: {
 }): Promise<LegacyUserPromptMigrationResult> {
   const { ready, records: discoveryRecords } = await discoverArtifacts(input.root);
   const blockedNames = new Set(
-    discoveryRecords
-      .filter((record) => record.status === "review-required")
-      .map((record) => record.name),
+    discoveryRecords.filter((record) => record.status === "review-required").map((record) => record.name),
   );
   const records = discoveryRecords.filter((record) => blockedNames.has(record.name));
 
@@ -210,9 +199,7 @@ export async function importLegacyUserPromptCredentials(input: {
         input.context,
         userPromptVaultSourceId(artifact.canonicalName),
       );
-      const matchingItems = existing
-        ? await input.service.findItemsWithMaterial(input.context, legacyMaterial)
-        : [];
+      const matchingItems = existing ? await input.service.findItemsWithMaterial(input.context, legacyMaterial) : [];
       if (existing && matchingItems.some((item) => item.id === existing.id)) {
         await ensureTrustedAgentsGrant(input.service, input.context, existing!.id);
         records.push({

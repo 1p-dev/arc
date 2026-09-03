@@ -2,11 +2,7 @@ import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
 import type { DiscordGuildEntry } from "easy/plugin-sdk/config-runtime";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { createEnvPatchedAccountSetupAdapter } from "easy/plugin-sdk/setup-adapter-runtime";
-import type {
-  ChannelSetupAdapter,
-  ChannelSetupDmPolicy,
-  ChannelSetupWizard,
-} from "easy/plugin-sdk/setup-runtime";
+import type { ChannelSetupAdapter, ChannelSetupDmPolicy, ChannelSetupWizard } from "easy/plugin-sdk/setup-runtime";
 import { createStandardChannelSetupStatus } from "easy/plugin-sdk/setup-runtime";
 import { formatDocsLink } from "easy/plugin-sdk/setup-tools";
 import {
@@ -85,12 +81,8 @@ export const discordSetupAdapter: ChannelSetupAdapter = createEnvPatchedAccountS
 
 export function createDiscordSetupWizardBase(handlers: {
   promptAllowFrom: NonNullable<ChannelSetupDmPolicy["promptAllowFrom"]>;
-  resolveAllowFromEntries: NonNullable<
-    NonNullable<ChannelSetupWizard["allowFrom"]>["resolveEntries"]
-  >;
-  resolveGroupAllowlist: NonNullable<
-    NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>
-  >;
+  resolveAllowFromEntries: NonNullable<NonNullable<ChannelSetupWizard["allowFrom"]>["resolveEntries"]>;
+  resolveGroupAllowlist: NonNullable<NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>>;
 }) {
   const discordDmPolicy: ChannelSetupDmPolicy = createLegacyCompatChannelDmPolicy({
     label: "Discord",
@@ -132,10 +124,7 @@ export function createDiscordSetupWizardBase(handlers: {
             accountConfigured: account.configured,
             hasConfiguredValue: account.tokenStatus !== "missing",
             resolvedValue: account.token?.trim() || undefined,
-            envValue:
-              accountId === DEFAULT_ACCOUNT_ID
-                ? process.env.DISCORD_BOT_TOKEN?.trim() || undefined
-                : undefined,
+            envValue: accountId === DEFAULT_ACCOUNT_ID ? process.env.DISCORD_BOT_TOKEN?.trim() || undefined : undefined,
           };
         },
       },
@@ -146,30 +135,23 @@ export function createDiscordSetupWizardBase(handlers: {
       currentPolicy: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) =>
         resolveDiscordSetupAccountConfig({ cfg, accountId }).config.groupPolicy ?? "allowlist",
       currentEntries: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) =>
-        Object.entries(
-          resolveDiscordSetupAccountConfig({ cfg, accountId }).config.guilds ?? {},
-        ).flatMap(([guildKey, value]) => {
-          const channels = value?.channels ?? {};
-          const channelKeys = Object.keys(channels);
-          if (channelKeys.length === 0) {
-            const input = /^\d+$/.test(guildKey) ? `guild:${guildKey}` : guildKey;
-            return [input];
-          }
-          return channelKeys.map((channelKey) => `${guildKey}/${channelKey}`);
-        }),
+        Object.entries(resolveDiscordSetupAccountConfig({ cfg, accountId }).config.guilds ?? {}).flatMap(
+          ([guildKey, value]) => {
+            const channels = value?.channels ?? {};
+            const channelKeys = Object.keys(channels);
+            if (channelKeys.length === 0) {
+              const input = /^\d+$/.test(guildKey) ? `guild:${guildKey}` : guildKey;
+              return [input];
+            }
+            return channelKeys.map((channelKey) => `${guildKey}/${channelKey}`);
+          },
+        ),
       updatePrompt: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) =>
         Boolean(resolveDiscordSetupAccountConfig({ cfg, accountId }).config.guilds),
       resolveAllowlist: handlers.resolveGroupAllowlist,
       fallbackResolved: (entries) => entries.map((input) => ({ input, resolved: false })),
-      applyAllowlist: ({
-        cfg,
-        accountId,
-        resolved,
-      }: {
-        cfg: EasyConfig;
-        accountId: string;
-        resolved: unknown;
-      }) => setDiscordGuildChannelAllowlist(cfg, accountId, resolved as never),
+      applyAllowlist: ({ cfg, accountId, resolved }: { cfg: EasyConfig; accountId: string; resolved: unknown }) =>
+        setDiscordGuildChannelAllowlist(cfg, accountId, resolved as never),
     }),
     allowFrom: createAccountScopedAllowFromSection({
       credentialInputKey: "token",
@@ -185,8 +167,7 @@ export function createDiscordSetupWizardBase(handlers: {
       ],
       message: "Discord allowFrom (usernames or ids)",
       placeholder: "@alice, 123456789012345678",
-      invalidWithoutCredentialNote:
-        "Bot token missing; use numeric user ids (or mention form) only.",
+      invalidWithoutCredentialNote: "Bot token missing; use numeric user ids (or mention form) only.",
       parseId: parseDiscordAllowFromId,
       resolveEntries: handlers.resolveAllowFromEntries,
     }),
@@ -198,7 +179,6 @@ export function createDiscordSetupWizardProxy(loadWizard: () => Promise<ChannelS
   return createAllowlistSetupWizardProxy({
     loadWizard,
     createBase: createDiscordSetupWizardBase,
-    fallbackResolvedGroupAllowlist: (entries) =>
-      entries.map((input) => ({ input, resolved: false })),
+    fallbackResolvedGroupAllowlist: (entries) => entries.map((input) => ({ input, resolved: false })),
   });
 }

@@ -1,20 +1,12 @@
 import { listMatrixDirectoryGroupsLive, listMatrixDirectoryPeersLive } from "./directory-live.js";
 import { isMatrixQualifiedUserId, normalizeMatrixMessagingTarget } from "./matrix/target-ids.js";
-import type {
-  ChannelDirectoryEntry,
-  ChannelResolveKind,
-  ChannelResolveResult,
-  RuntimeEnv,
-} from "./runtime-api.js";
+import type { ChannelDirectoryEntry, ChannelResolveKind, ChannelResolveResult, RuntimeEnv } from "./runtime-api.js";
 
 function normalizeLookupQuery(query: string): string {
   return query.trim().toLowerCase();
 }
 
-function findExactDirectoryMatches(
-  matches: ChannelDirectoryEntry[],
-  query: string,
-): ChannelDirectoryEntry[] {
+function findExactDirectoryMatches(matches: ChannelDirectoryEntry[], query: string): ChannelDirectoryEntry[] {
   const normalized = normalizeLookupQuery(query);
   if (!normalized) {
     return [];
@@ -47,10 +39,7 @@ function pickBestGroupMatch(
   };
 }
 
-function pickBestUserMatch(
-  matches: ChannelDirectoryEntry[],
-  query: string,
-): ChannelDirectoryEntry | undefined {
+function pickBestUserMatch(matches: ChannelDirectoryEntry[], query: string): ChannelDirectoryEntry | undefined {
   if (matches.length === 0) {
     return undefined;
   }

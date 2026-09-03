@@ -53,10 +53,7 @@ export function shouldIncludeHook(params: {
   eligibility?: HookEligibilityContext;
 }): boolean {
   const { entry, config, eligibility } = params;
-  const hookConfig = resolveHookConfig(
-    config,
-    params.entry.metadata?.hookKey ?? params.entry.hook.name,
-  );
+  const hookConfig = resolveHookConfig(config, params.entry.metadata?.hookKey ?? params.entry.hook.name);
   if (!resolveHookEnableState({ entry, config, hookConfig }).enabled) {
     return false;
   }

@@ -59,11 +59,9 @@ describe("matrix account path propagation", () => {
       accountId: "poe",
     });
 
-    expect(sendMessageMatrixMock).toHaveBeenCalledWith(
-      "user:@user:example.org",
-      expect.any(String),
-      { accountId: "poe" },
-    );
+    expect(sendMessageMatrixMock).toHaveBeenCalledWith("user:@user:example.org", expect.any(String), {
+      accountId: "poe",
+    });
   });
 
   it("forwards accountId to matrix probes", async () => {

@@ -2,10 +2,7 @@ import type { EasyConfig } from "../config/config.js";
 import type { SecretInput } from "../config/types.secrets.js";
 import { isSecureWebSocketUrl } from "../gateway/net.js";
 import { discoverGatewayBeacons, type GatewayBonjourBeacon } from "../infra/bonjour-discovery.js";
-import {
-  buildGatewayDiscoveryLabel,
-  buildGatewayDiscoveryTarget,
-} from "../infra/gateway-discovery-targets.js";
+import { buildGatewayDiscoveryLabel, buildGatewayDiscoveryTarget } from "../infra/gateway-discovery-targets.js";
 import { resolveWideAreaDiscoveryDomain } from "../infra/widearea-dns.js";
 import { resolveSecretInputModeForEnvSelection } from "../plugins/provider-auth-mode.js";
 import { promptSecretRefForSetup } from "../plugins/provider-auth-ref.js";

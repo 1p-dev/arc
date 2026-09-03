@@ -87,9 +87,7 @@ describe("retryAsync", () => {
 
   it("clamps attempts to at least 1", async () => {
     const fn = vi.fn().mockRejectedValue(new Error("boom"));
-    await expect(retryAsync(fn, { attempts: 0, minDelayMs: 0, maxDelayMs: 0 })).rejects.toThrow(
-      "boom",
-    );
+    await expect(retryAsync(fn, { attempts: 0, minDelayMs: 0, maxDelayMs: 0 })).rejects.toThrow("boom");
     expect(fn).toHaveBeenCalledTimes(1);
   });
 

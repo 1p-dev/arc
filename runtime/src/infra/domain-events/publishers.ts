@@ -77,11 +77,7 @@ export function emitMailboxUpdated(jobId: string, payload?: Record<string, unkno
   });
 }
 
-export function emitActivityUpdated(
-  jobId: string,
-  taskId?: string,
-  payload?: Record<string, unknown>,
-): void {
+export function emitActivityUpdated(jobId: string, taskId?: string, payload?: Record<string, unknown>): void {
   dispatch({
     type: "activity.updated",
     scopeKey: `job_activity:${jobId}`,
@@ -115,10 +111,7 @@ export function emitWorkspaceDeleted(workspaceId: string, payload?: Record<strin
   });
 }
 
-export function emitWorkspaceFilesUpdated(
-  workspaceId: string,
-  payload?: Record<string, unknown>,
-): void {
+export function emitWorkspaceFilesUpdated(workspaceId: string, payload?: Record<string, unknown>): void {
   dispatch({
     type: "workspace.files.updated",
     scopeKey: `workspace_files:${workspaceId}`,
@@ -129,10 +122,7 @@ export function emitWorkspaceFilesUpdated(
   });
 }
 
-export function emitSessionIndexUpdated(
-  sessionKey: string,
-  payload?: Record<string, unknown>,
-): void {
+export function emitSessionIndexUpdated(sessionKey: string, payload?: Record<string, unknown>): void {
   // Every consumer of this event reacts to a session a user can see: the
   // sidebar refetches its whole list, and the search indexer reingests the
   // transcript. A passthrough run drives both for a session that is never
@@ -173,11 +163,7 @@ export function emitSessionIndexRead(sessionKey: string): void {
  * field ever stands in for a chat: an id that means "a chat" in one event and
  * "everything" in another is the kind of doubled meaning that reads correctly
  * until the next consumer arrives. */
-export function emitSessionIndexReadScope(scope: {
-  projectId?: string;
-  agentId?: string;
-  count: number;
-}): void {
+export function emitSessionIndexReadScope(scope: { projectId?: string; agentId?: string; count: number }): void {
   dispatch({
     type: "session_index.read_scope",
     scopeKey: "session_index",
@@ -206,10 +192,7 @@ export function sessionIndexReadScopeId(scope: { projectId?: string; agentId?: s
  * reconcile the durable typed status row. `payload.trigger` carries
  * `"manual" | "overflow" | "hook"` for downstream classification.
  */
-export function emitChatCompactionStart(
-  sessionKey: string,
-  payload?: Record<string, unknown>,
-): void {
+export function emitChatCompactionStart(sessionKey: string, payload?: Record<string, unknown>): void {
   dispatch({
     type: "chat.compaction.start",
     scopeKey: `chat_compaction:${sessionKey}`,
@@ -270,10 +253,7 @@ export function emitProjectsUpdated(projectId: string, payload?: Record<string, 
   });
 }
 
-export function emitContextConnectionsUpdated(
-  projectIds: string[],
-  payload?: Record<string, unknown>,
-): void {
+export function emitContextConnectionsUpdated(projectIds: string[], payload?: Record<string, unknown>): void {
   dispatch({
     type: "context_connections.updated",
     scopeKey: "context_connections",
@@ -288,11 +268,7 @@ export function emitContextConnectionsUpdated(
  * transition. The UI listens for these and refetches `flow.runs.get` /
  * `flow.runs.events`.
  */
-export function emitFlowRunUpdated(
-  runId: string,
-  workspaceId: string,
-  payload?: Record<string, unknown>,
-): void {
+export function emitFlowRunUpdated(runId: string, workspaceId: string, payload?: Record<string, unknown>): void {
   dispatch({
     type: "flow.run.updated",
     scopeKey: `flow_run:${runId}`,
@@ -304,11 +280,7 @@ export function emitFlowRunUpdated(
   });
 }
 
-export function emitFlowRunCancelled(
-  runId: string,
-  workspaceId: string,
-  payload?: Record<string, unknown>,
-): void {
+export function emitFlowRunCancelled(runId: string, workspaceId: string, payload?: Record<string, unknown>): void {
   dispatch({
     type: "flow.run.cancelled",
     scopeKey: `flow_run:${runId}`,

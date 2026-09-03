@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildOutboundDeliveryJson,
-  formatGatewaySummary,
-  formatOutboundDeliverySummary,
-} from "./format.js";
+import { buildOutboundDeliveryJson, formatGatewaySummary, formatOutboundDeliverySummary } from "./format.js";
 
 describe("formatOutboundDeliverySummary", () => {
   it("formats fallback and provider-specific detail variants", () => {
@@ -63,9 +59,7 @@ describe("formatOutboundDeliverySummary", () => {
     ];
 
     for (const testCase of cases) {
-      expect(formatOutboundDeliverySummary(testCase.channel, testCase.result), testCase.name).toBe(
-        testCase.expected,
-      );
+      expect(formatOutboundDeliverySummary(testCase.channel, testCase.result), testCase.name).toBe(testCase.expected);
     }
   });
 });

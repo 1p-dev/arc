@@ -81,10 +81,8 @@ export function estimateCompactionImmutablePromptTokens(params: {
     typeof params.charsPerToken === "number" && params.charsPerToken > 0
       ? params.charsPerToken
       : CHARS_PER_TOKEN_ESTIMATE;
-  const systemPromptTokens =
-    /* secret-scan-ok -- token count */ Math.ceil(params.systemPrompt.length / charsPerToken);
-  const toolTokens =
-    params.tools.length > 0 ? Math.ceil(safeJsonStringify(params.tools).length / charsPerToken) : 0;
+  const systemPromptTokens = /* secret-scan-ok -- token count */ Math.ceil(params.systemPrompt.length / charsPerToken);
+  const toolTokens = params.tools.length > 0 ? Math.ceil(safeJsonStringify(params.tools).length / charsPerToken) : 0;
   return systemPromptTokens + toolTokens;
 }
 
@@ -112,9 +110,7 @@ export function estimateCompactionImmutablePromptTokens(params: {
 export function providerImmutablePrefixTokens(
   messages: readonly { role?: string; usage?: { cacheRead?: number; cacheWrite?: number } }[],
 ): number | undefined {
-  const first = messages.find(
-    (message) => message?.role === "assistant" && message.usage !== undefined,
-  );
+  const first = messages.find((message) => message?.role === "assistant" && message.usage !== undefined);
   if (!first?.usage) return undefined;
   const read = normalizeNonNegativeInteger(first.usage.cacheRead) ?? 0;
   const written = normalizeNonNegativeInteger(first.usage.cacheWrite) ?? 0;
@@ -146,37 +142,26 @@ function resolveConfiguredModelWindow(params: {
   if (!Array.isArray(models)) {
     return undefined;
   }
-  return normalizePositiveInteger(
-    models.find((candidate) => candidate?.id === params.model)?.contextWindow,
-  );
+  return normalizePositiveInteger(models.find((candidate) => candidate?.id === params.model)?.contextWindow);
 }
 
-export function resolveCompactionBoundaries(
-  params: ResolveCompactionBoundariesParams,
-): CompactionBoundaries {
-  const effectiveContextWindowTokens =
-    normalizePositiveInteger(params.effectiveContextWindowTokens) ?? 1;
+export function resolveCompactionBoundaries(params: ResolveCompactionBoundariesParams): CompactionBoundaries {
+  const effectiveContextWindowTokens = normalizePositiveInteger(params.effectiveContextWindowTokens) ?? 1;
   const configuredContextWindowTokens = resolveConfiguredModelWindow(params); // secret-scan-ok
   const modelContextWindowTokens = normalizePositiveInteger(params.modelContextWindow); // secret-scan-ok
-  const contextWindowTokens =
-    configuredContextWindowTokens ?? modelContextWindowTokens ?? effectiveContextWindowTokens;
+  const contextWindowTokens = configuredContextWindowTokens ?? modelContextWindowTokens ?? effectiveContextWindowTokens;
   const reserveTokens = normalizeNonNegativeInteger(params.compactionReserveTokens) ?? 0; // secret-scan-ok
   const configuredTriggerTokens = normalizeNonNegativeInteger(params.compactionTriggerTokens); // secret-scan-ok
   const managedCompaction = params.managedCompaction === true;
   const estimatedImmutablePromptTokens =
-    /* secret-scan-ok -- token count */ normalizeNonNegativeInteger(
-      params.estimatedImmutablePromptTokens,
-    );
+    /* secret-scan-ok -- token count */ normalizeNonNegativeInteger(params.estimatedImmutablePromptTokens);
   const compactionKeepRecentTokens =
     /* secret-scan-ok -- token count */ normalizePositiveInteger(params.compactionKeepRecentTokens);
   const checkpointOutputAllowanceTokens =
     /* secret-scan-ok -- token count */
-    normalizePositiveInteger(params.checkpointOutputAllowanceTokens) ??
-    DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS;
+    normalizePositiveInteger(params.checkpointOutputAllowanceTokens) ?? DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS;
   const managedViabilityInputsAvailable =
-    managedCompaction &&
-    estimatedImmutablePromptTokens !== undefined &&
-    compactionKeepRecentTokens !== undefined;
+    managedCompaction && estimatedImmutablePromptTokens !== undefined && compactionKeepRecentTokens !== undefined;
   const minimumReplyHeadroomTokens = managedCompaction // secret-scan-ok -- boolean policy
     ? 0
     : Math.min(MINIMUM_REPLY_HEADROOM_TOKENS, Math.max(0, effectiveContextWindowTokens - 1));
@@ -193,21 +178,14 @@ export function resolveCompactionBoundaries(
         checkpointOutputAllowanceTokens +
         MINIMUM_COMPACTION_SAVINGS_TOKENS;
   const impossibleFitReason =
-    managedViabilityInputsAvailable &&
-    estimatedImmutablePromptTokens! >= effectiveContextWindowTokens
+    managedViabilityInputsAvailable && estimatedImmutablePromptTokens! >= effectiveContextWindowTokens
       ? ("base_prompt_exceeds_model_window" as const)
       : undefined;
-  const minimumViableTriggerTokens = Math.min(
-    latestSafeTriggerTokens,
-    requestedMinimumViableTriggerTokens ?? 0,
-  );
+  const minimumViableTriggerTokens = Math.min(latestSafeTriggerTokens, requestedMinimumViableTriggerTokens ?? 0);
   const managedTriggerTokens =
     configuredTriggerTokens === undefined
       ? effectiveContextWindowTokens
-      : Math.max(
-          minimumViableTriggerTokens,
-          Math.min(configuredTriggerTokens, latestSafeTriggerTokens),
-        );
+      : Math.max(minimumViableTriggerTokens, Math.min(configuredTriggerTokens, latestSafeTriggerTokens));
   const nativeDefaultTriggerTokens = Math.max(nativeTriggerTokens, minimumViableTriggerTokens); // secret-scan-ok -- token count
   const nativeConfiguredTriggerTokens = Math.max(
     minimumViableTriggerTokens,
@@ -250,8 +228,7 @@ export function resolveCompactionBoundaries(
     managedCompaction && configuredTriggerTokens === undefined
       ? "compaction_viability:provider_output_allowance_guard"
       : minimumViableTriggerTokens > 0
-        ? configuredTriggerTokens !== undefined &&
-          configuredTriggerTokens < minimumViableTriggerTokens
+        ? configuredTriggerTokens !== undefined && configuredTriggerTokens < minimumViableTriggerTokens
           ? "compaction_viability:checkpoint_reduction_floor_applied"
           : "compaction_viability:configured_trigger_sufficient"
         : "compaction_viability:estimate_unavailable",
@@ -275,21 +252,16 @@ export function resolveCompactionBoundaries(
           diagnostics: {
             contextWindowTokens,
             estimatedImmutablePromptTokens,
-            retainedHistoryTargetTokens:
-              /* secret-scan-ok -- token count */ compactionKeepRecentTokens,
-            checkpointAllowanceTokens:
-              /* secret-scan-ok -- token count */ checkpointOutputAllowanceTokens,
+            retainedHistoryTargetTokens: /* secret-scan-ok -- token count */ compactionKeepRecentTokens,
+            checkpointAllowanceTokens: /* secret-scan-ok -- token count */ checkpointOutputAllowanceTokens,
             replyHeadroomTokens: /* secret-scan-ok -- token count */ minimumReplyHeadroomTokens,
-            minimumSavingsTokens:
-              /* secret-scan-ok -- token count */ MINIMUM_COMPACTION_SAVINGS_TOKENS,
+            minimumSavingsTokens: /* secret-scan-ok -- token count */ MINIMUM_COMPACTION_SAVINGS_TOKENS,
             compactionTriggerTokens,
             reasons: [...reasons],
           },
         }
       : {}),
-    ...(params.openAIResponsesServerCompactionEnabled
-      ? { suppression: "openai_server" as const }
-      : {}),
+    ...(params.openAIResponsesServerCompactionEnabled ? { suppression: "openai_server" as const } : {}),
     reasons,
   };
 }

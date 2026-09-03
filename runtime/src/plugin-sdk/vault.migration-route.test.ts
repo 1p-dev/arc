@@ -14,9 +14,7 @@ import * as seam from "./vault.js";
 describe("the vault seam's migration route", () => {
   it("re-exports the registry's four entry points, not private wrappers", () => {
     expect(seam.scanProviderEnvironmentMigration).toBe(registry.scanProviderEnvironmentMigration);
-    expect(seam.importProviderEnvironmentMigration).toBe(
-      registry.importProviderEnvironmentMigration,
-    );
+    expect(seam.importProviderEnvironmentMigration).toBe(registry.importProviderEnvironmentMigration);
     expect(seam.scanEasyConfigMigration).toBe(registry.scanEasyConfigMigration);
     expect(seam.importEasyConfigMigration).toBe(registry.importEasyConfigMigration);
   });

@@ -51,11 +51,7 @@ function resolveUpdateDbPath(): string | null {
 function readUpdateDbSync(dbPath: string): UpdateDbDoc | null {
   try {
     const parsed = JSON.parse(fs.readFileSync(dbPath, "utf-8")) as unknown;
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      typeof (parsed as UpdateDbDoc).lastVersion === "string"
-    ) {
+    if (parsed && typeof parsed === "object" && typeof (parsed as UpdateDbDoc).lastVersion === "string") {
       return parsed as UpdateDbDoc;
     }
     return null;

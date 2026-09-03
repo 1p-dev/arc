@@ -19,8 +19,8 @@
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import type { EasyConfig } from "../../config/config.js";
-import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
+import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
 
 // Accept ChatAttachment-shaped input (content: unknown) and runtime-check
@@ -54,14 +54,11 @@ interface ChatAttachmentLike {
  * Inline base64 audio belongs to channels and extensions whose own surfaces
  * decide what to transcribe, and must keep working untouched.
  */
-export function webchatTranscribableAttachments<T extends ChatAttachmentLike>(
-  attachments: readonly T[],
-): T[] {
+export function webchatTranscribableAttachments<T extends ChatAttachmentLike>(attachments: readonly T[]): T[] {
   return attachments.filter((attachment) => {
     if (typeof attachment?.mimeType !== "string") return true;
     if (!attachment.mimeType.startsWith("audio/")) return true;
-    const isReference =
-      typeof attachment.workspaceId === "string" && typeof attachment.path === "string";
+    const isReference = typeof attachment.workspaceId === "string" && typeof attachment.path === "string";
     if (!isReference) return true;
     return attachment.origin === "voice-recorder";
   });
@@ -75,13 +72,13 @@ export function webchatTranscribableAttachments<T extends ChatAttachmentLike>(
 type NormalizedAttachment =
   | { kind: "inline"; content: string; mimeType?: string; fileName?: string }
   | {
-    kind: "workspace";
-    workspaceId: string;
-    path: string;
-    size: number;
-    mimeType?: string;
-    fileName?: string;
-  };
+      kind: "workspace";
+      workspaceId: string;
+      path: string;
+      size: number;
+      mimeType?: string;
+      fileName?: string;
+    };
 
 interface TranscribeResult {
   message: string;
@@ -151,20 +148,20 @@ export async function transcribeAudioAttachments(params: {
 
   const transcribeFile = params.transcribeFile ?? transcribeAudioFileWithProvider;
   const transcripts: string[] = [];
-  const agentDir =
-    params.agentDir ?? (params.agentId ? resolveAgentDir(params.cfg, params.agentId) : undefined);
+  const agentDir = params.agentDir ?? (params.agentId ? resolveAgentDir(params.cfg, params.agentId) : undefined);
 
   for (const att of audioAttachments) {
     try {
       const mime = att.mimeType || "audio/webm";
-      const transcribeAt = (filePath: string) => transcribeFile({
-        filePath,
-        cfg: params.cfg,
-        agentDir,
-        mime,
-        provider: "groq",
-        model: "whisper-large-v3-turbo",
-      });
+      const transcribeAt = (filePath: string) =>
+        transcribeFile({
+          filePath,
+          cfg: params.cfg,
+          agentDir,
+          mime,
+          provider: "groq",
+          model: "whisper-large-v3-turbo",
+        });
 
       let result: Awaited<ReturnType<AudioFileTranscriber>>;
       let sourceBytes: number;
@@ -202,14 +199,10 @@ export async function transcribeAudioAttachments(params: {
       const transcript = result.text?.trim();
       if (transcript) {
         transcripts.push(transcript);
-        params.log?.info?.(
-          `audio: transcribed ${sourceBytes} bytes -> ${transcript.length} chars`,
-        );
+        params.log?.info?.(`audio: transcribed ${sourceBytes} bytes -> ${transcript.length} chars`);
       }
     } catch (err) {
-      params.log?.warn?.(
-        `audio: transcription error: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      params.log?.warn?.(`audio: transcription error: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

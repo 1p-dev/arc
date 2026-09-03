@@ -122,10 +122,7 @@ export function sameOAuthAccount(a?: OAuthAccountIdentity, b?: OAuthAccountIdent
  * as different -- callers that must not lose data on partial capture rely on
  * this fail-open shape.
  */
-export function provenDifferentAccount(
-  a: StoredAccountIdentity,
-  b: StoredAccountIdentity,
-): boolean {
+export function provenDifferentAccount(a: StoredAccountIdentity, b: StoredAccountIdentity): boolean {
   if (a.accountId && b.accountId && a.accountId !== b.accountId) {
     return true;
   }
@@ -150,9 +147,9 @@ export function provenDifferentAccount(
 export function sameKnownAccount(a: StoredAccountIdentity, b: StoredAccountIdentity): boolean {
   const hasComparableIdentity = Boolean(
     (a.accountId && b.accountId) ||
-      (a.accountUserId && b.accountUserId) ||
-      (a.userId && b.userId) ||
-      (a.email && b.email),
+    (a.accountUserId && b.accountUserId) ||
+    (a.userId && b.userId) ||
+    (a.email && b.email),
   );
   return hasComparableIdentity && !provenDifferentAccount(a, b);
 }

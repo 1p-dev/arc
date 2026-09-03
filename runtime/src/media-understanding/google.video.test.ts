@@ -106,8 +106,6 @@ describe("describeGeminiVideo", () => {
     const body = JSON.parse(bodyText);
     expect(body.contents?.[0]?.parts?.[0]?.text).toBe("Describe the video.");
     expect(body.contents?.[0]?.parts?.[1]?.inline_data?.mime_type).toBe("video/mp4");
-    expect(body.contents?.[0]?.parts?.[1]?.inline_data?.data).toBe(
-      Buffer.from("video-bytes").toString("base64"),
-    );
+    expect(body.contents?.[0]?.parts?.[1]?.inline_data?.data).toBe(Buffer.from("video-bytes").toString("base64"));
   });
 });

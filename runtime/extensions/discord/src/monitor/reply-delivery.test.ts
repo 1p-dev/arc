@@ -2,10 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../../../src/config/config.js";
 import type { RuntimeEnv } from "../../../../src/runtime.js";
 import { deliverDiscordReply } from "./reply-delivery.js";
-import {
-  __testing as threadBindingTesting,
-  createThreadBindingManager,
-} from "./thread-bindings.js";
+import { __testing as threadBindingTesting, createThreadBindingManager } from "./thread-bindings.js";
 
 const sendMessageDiscordMock = vi.hoisted(() => vi.fn());
 const sendVoiceMessageDiscordMock = vi.hoisted(() => vi.fn());
@@ -211,11 +208,7 @@ describe("deliverDiscordReply", () => {
       textLimit: 2000,
     });
 
-    expect(sendMessageDiscordMock).toHaveBeenCalledWith(
-      "channel:101",
-      "cfg path",
-      expect.objectContaining({ cfg }),
-    );
+    expect(sendMessageDiscordMock).toHaveBeenCalledWith("channel:101", "cfg path", expect.objectContaining({ cfg }));
   });
 
   it("uses replyToId only for the first chunk when replyToMode is first", async () => {
@@ -236,16 +229,8 @@ describe("deliverDiscordReply", () => {
 
     expect(sendMessageDiscordMock).toHaveBeenCalledTimes(2);
     expect(sendMessageDiscordMock.mock.calls).toEqual([
-      expect.arrayContaining([
-        "channel:789",
-        "12345",
-        expect.objectContaining({ replyTo: "reply-1" }),
-      ]),
-      expect.arrayContaining([
-        "channel:789",
-        "67890",
-        expect.not.objectContaining({ replyTo: expect.anything() }),
-      ]),
+      expect.arrayContaining(["channel:789", "12345", expect.objectContaining({ replyTo: "reply-1" })]),
+      expect.arrayContaining(["channel:789", "67890", expect.not.objectContaining({ replyTo: expect.anything() })]),
     ]);
   });
 
@@ -290,12 +275,10 @@ describe("deliverDiscordReply", () => {
   it("sends text chunks in order via sendDiscordText when rest is provided", async () => {
     const fakeRest = {} as import("@buape/carbon").RequestClient;
     const callOrder: string[] = [];
-    sendDiscordTextMock.mockImplementation(
-      async (_rest: unknown, _channelId: unknown, text: string) => {
-        callOrder.push(text);
-        return { id: `msg-${callOrder.length}`, channel_id: "789" };
-      },
-    );
+    sendDiscordTextMock.mockImplementation(async (_rest: unknown, _channelId: unknown, text: string) => {
+      callOrder.push(text);
+      return { id: `msg-${callOrder.length}`, channel_id: "789" };
+    });
 
     await deliverDiscordReply({
       replies: [{ text: "1234567890" }],

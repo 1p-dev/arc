@@ -45,8 +45,7 @@ const buildAttachment = <T extends Record<string, unknown>>(contentType: string,
   contentType,
   ...props,
 });
-const createHtmlAttachment = (content: string) =>
-  buildAttachment(CONTENT_TYPE_TEXT_HTML, { content });
+const createHtmlAttachment = (content: string) => buildAttachment(CONTENT_TYPE_TEXT_HTML, { content });
 const buildHtmlImageTag = (src: string) => `<img src="${src}" />`;
 const createHtmlImageAttachments = (sources: string[], prefix = "") => [
   createHtmlAttachment(`${prefix}${sources.map(buildHtmlImageTag).join("")}`),
@@ -57,18 +56,14 @@ const createImageAttachments = (...contentUrls: string[]) =>
   createContentUrlAttachments(CONTENT_TYPE_IMAGE_PNG, ...contentUrls);
 const createPdfAttachments = (...contentUrls: string[]) =>
   createContentUrlAttachments(CONTENT_TYPE_APPLICATION_PDF, ...contentUrls);
-const createTeamsFileDownloadInfoAttachments = (
-  downloadUrl = createTestUrl("dl"),
-  fileType = "png",
-) => [
+const createTeamsFileDownloadInfoAttachments = (downloadUrl = createTestUrl("dl"), fileType = "png") => [
   buildAttachment(CONTENT_TYPE_TEAMS_FILE_DOWNLOAD_INFO, {
     content: { downloadUrl, fileType },
   }),
 ];
 const createMediaEntriesWithType = (contentType: string, ...paths: string[]) =>
   paths.map((path) => ({ path, contentType }));
-const createImageMediaEntries = (...paths: string[]) =>
-  createMediaEntriesWithType(CONTENT_TYPE_IMAGE_PNG, ...paths);
+const createImageMediaEntries = (...paths: string[]) => createMediaEntriesWithType(CONTENT_TYPE_IMAGE_PNG, ...paths);
 const DEFAULT_CHANNEL_TEAM_ID = "team-id";
 const DEFAULT_CHANNEL_ID = "chan-id";
 const createChannelGraphMessageUrlParams = (params: {

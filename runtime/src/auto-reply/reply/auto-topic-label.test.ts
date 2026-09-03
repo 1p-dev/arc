@@ -55,10 +55,7 @@ describe("resolveAutoTopicLabelConfig", () => {
   });
 
   it("returns enabled with custom prompt (object form)", () => {
-    const result = resolveAutoTopicLabelConfig(
-      { enabled: true, prompt: "Custom prompt" },
-      undefined,
-    );
+    const result = resolveAutoTopicLabelConfig({ enabled: true, prompt: "Custom prompt" }, undefined);
     expect(result).not.toBeNull();
     expect(result!.enabled).toBe(true);
     expect(result!.prompt).toBe("Custom prompt");
@@ -101,10 +98,7 @@ describe("resolveAutoTopicLabelConfig", () => {
   });
 
   it("per-DM custom prompt overrides account prompt", () => {
-    const result = resolveAutoTopicLabelConfig(
-      { prompt: "DM prompt" },
-      { prompt: "Account prompt" },
-    );
+    const result = resolveAutoTopicLabelConfig({ prompt: "DM prompt" }, { prompt: "Account prompt" });
     expect(result).not.toBeNull();
     expect(result!.prompt).toBe("DM prompt");
   });
@@ -153,12 +147,7 @@ describe("generateTopicLabel", () => {
       cfg: {},
       agentId: "billing",
     });
-    expect(resolveModelAsync).toHaveBeenCalledWith(
-      "openai",
-      "gpt-test",
-      "/tmp/agents/billing/agent",
-      {},
-    );
+    expect(resolveModelAsync).toHaveBeenCalledWith("openai", "gpt-test", "/tmp/agents/billing/agent", {});
     expect(getApiKeyForModel).toHaveBeenCalledWith({
       model: { provider: "openai" },
       cfg: {},

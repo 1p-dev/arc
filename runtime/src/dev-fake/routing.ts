@@ -1,8 +1,5 @@
 import { withLoopbackGateway } from "../gateway/loopback/client.js";
-import {
-  applyDevFakeRoutingMutations,
-  type DevFakeRoutingTable,
-} from "./routing-table.js";
+import { applyDevFakeRoutingMutations, type DevFakeRoutingTable } from "./routing-table.js";
 
 type Logger = { info: (message: string) => void; warn: (message: string) => void };
 
@@ -23,9 +20,7 @@ export async function reconcileDevFakeRouting(enabled: boolean, logger: Logger):
       });
       if (changed) {
         logger.info(
-          enabled
-            ? "[dev-fake] pinned fake agents in the model router"
-            : "[dev-fake] removed fake-agent model routes",
+          enabled ? "[dev-fake] pinned fake agents in the model router" : "[dev-fake] removed fake-agent model routes",
         );
       }
       return;

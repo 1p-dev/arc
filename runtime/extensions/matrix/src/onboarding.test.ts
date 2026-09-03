@@ -103,9 +103,7 @@ describe("matrix onboarding", () => {
     }
     expect(
       confirmMessages.some((message) =>
-        message.startsWith(
-          "Matrix env vars detected (MATRIX_OPS_HOMESERVER (+ auth vars)). Use env values?",
-        ),
+        message.startsWith("Matrix env vars detected (MATRIX_OPS_HOMESERVER (+ auth vars)). Use env values?"),
       ),
     ).toBe(true);
   });
@@ -479,9 +477,7 @@ describe("matrix onboarding", () => {
     });
 
     expect(status.configured).toBe(false);
-    expect(status.statusLines).toEqual([
-      'Matrix: set "channels.matrix.defaultAccount" to select a named account',
-    ]);
+    expect(status.statusLines).toEqual(['Matrix: set "channels.matrix.defaultAccount" to select a named account']);
     expect(status.selectionHint).toBe("set defaultAccount");
   });
 });

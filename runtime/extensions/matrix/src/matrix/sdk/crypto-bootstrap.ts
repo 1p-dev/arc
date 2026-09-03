@@ -3,16 +3,8 @@ import type { MatrixDecryptBridge } from "./decrypt-bridge.js";
 import { LogService } from "./logger.js";
 import type { MatrixRecoveryKeyStore } from "./recovery-key-store.js";
 import { isRepairableSecretStorageAccessError } from "./recovery-key-store.js";
-import type {
-  MatrixAuthDict,
-  MatrixCryptoBootstrapApi,
-  MatrixRawEvent,
-  MatrixUiAuthCallback,
-} from "./types.js";
-import type {
-  MatrixVerificationManager,
-  MatrixVerificationRequestLike,
-} from "./verification-manager.js";
+import type { MatrixAuthDict, MatrixCryptoBootstrapApi, MatrixRawEvent, MatrixUiAuthCallback } from "./types.js";
+import type { MatrixVerificationManager, MatrixVerificationRequestLike } from "./verification-manager.js";
 import { isMatrixDeviceOwnerVerified } from "./verification-status.js";
 
 export type MatrixCryptoBootstrapperDeps<TRawEvent extends MatrixRawEvent> = {
@@ -52,20 +44,17 @@ export class MatrixCryptoBootstrapper<TRawEvent extends MatrixRawEvent> {
     this.registerVerificationRequestHandler(crypto);
     await this.bootstrapSecretStorage(crypto, {
       strict,
-      allowSecretStorageRecreateWithoutRecoveryKey:
-        options.allowSecretStorageRecreateWithoutRecoveryKey === true,
+      allowSecretStorageRecreateWithoutRecoveryKey: options.allowSecretStorageRecreateWithoutRecoveryKey === true,
     });
     const crossSigning = await this.bootstrapCrossSigning(crypto, {
       forceResetCrossSigning: options.forceResetCrossSigning === true,
       allowAutomaticCrossSigningReset: options.allowAutomaticCrossSigningReset !== false,
-      allowSecretStorageRecreateWithoutRecoveryKey:
-        options.allowSecretStorageRecreateWithoutRecoveryKey === true,
+      allowSecretStorageRecreateWithoutRecoveryKey: options.allowSecretStorageRecreateWithoutRecoveryKey === true,
       strict,
     });
     await this.bootstrapSecretStorage(crypto, {
       strict,
-      allowSecretStorageRecreateWithoutRecoveryKey:
-        options.allowSecretStorageRecreateWithoutRecoveryKey === true,
+      allowSecretStorageRecreateWithoutRecoveryKey: options.allowSecretStorageRecreateWithoutRecoveryKey === true,
     });
     const ownDeviceVerified = await this.ensureOwnDeviceTrust(crypto, strict);
     return {
@@ -75,10 +64,7 @@ export class MatrixCryptoBootstrapper<TRawEvent extends MatrixRawEvent> {
     };
   }
 
-  private createSigningKeysUiAuthCallback(params: {
-    userId: string;
-    password?: string;
-  }): MatrixUiAuthCallback {
+  private createSigningKeysUiAuthCallback(params: { userId: string; password?: string }): MatrixUiAuthCallback {
     return async <T>(makeRequest: (authData: MatrixAuthDict | null) => Promise<T>): Promise<T> => {
       try {
         return await makeRequest(null);
@@ -175,8 +161,7 @@ export class MatrixCryptoBootstrapper<TRawEvent extends MatrixRawEvent> {
       });
     } catch (err) {
       const shouldRepairSecretStorage =
-        options.allowSecretStorageRecreateWithoutRecoveryKey &&
-        isRepairableSecretStorageAccessError(err);
+        options.allowSecretStorageRecreateWithoutRecoveryKey && isRepairableSecretStorageAccessError(err);
       if (shouldRepairSecretStorage) {
         LogService.warn(
           "MatrixClientLite",
@@ -197,11 +182,7 @@ export class MatrixCryptoBootstrapper<TRawEvent extends MatrixRawEvent> {
         );
         return { ready: false, published: false };
       } else {
-        LogService.warn(
-          "MatrixClientLite",
-          "Initial cross-signing bootstrap failed, trying reset:",
-          err,
-        );
+        LogService.warn("MatrixClientLite", "Initial cross-signing bootstrap failed, trying reset:", err);
         try {
           await crypto.bootstrapCrossSigning({
             setupNewCrossSigning: true,
@@ -254,8 +235,7 @@ export class MatrixCryptoBootstrapper<TRawEvent extends MatrixRawEvent> {
   ): Promise<void> {
     try {
       await this.deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey(crypto, {
-        allowSecretStorageRecreateWithoutRecoveryKey:
-          options.allowSecretStorageRecreateWithoutRecoveryKey,
+        allowSecretStorageRecreateWithoutRecoveryKey: options.allowSecretStorageRecreateWithoutRecoveryKey,
       });
       LogService.info("MatrixClientLite", "Secret storage bootstrap complete");
     } catch (err) {
@@ -294,10 +274,7 @@ export class MatrixCryptoBootstrapper<TRawEvent extends MatrixRawEvent> {
     LogService.info("MatrixClientLite", "Verification request handler registered");
   }
 
-  private async ensureOwnDeviceTrust(
-    crypto: MatrixCryptoBootstrapApi,
-    strict = false,
-  ): Promise<boolean | null> {
+  private async ensureOwnDeviceTrust(crypto: MatrixCryptoBootstrapApi, strict = false): Promise<boolean | null> {
     const deviceId = this.deps.getDeviceId()?.trim();
     if (!deviceId) {
       return null;
@@ -320,9 +297,7 @@ export class MatrixCryptoBootstrapper<TRawEvent extends MatrixRawEvent> {
 
     if (typeof crypto.crossSignDevice === "function") {
       const crossSigningReady =
-        typeof crypto.isCrossSigningReady === "function"
-          ? await crypto.isCrossSigningReady()
-          : true;
+        typeof crypto.isCrossSigningReady === "function" ? await crypto.isCrossSigningReady() : true;
       if (crossSigningReady) {
         await crypto.crossSignDevice(deviceId);
       }

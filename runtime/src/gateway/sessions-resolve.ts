@@ -1,12 +1,7 @@
 import type { EasyConfig } from "../config/config.js";
 import { SessionStore, updateSessionStore } from "../config/sessions.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
-import {
-  ErrorCodes,
-  type ErrorShape,
-  errorShape,
-  type SessionsResolveParams,
-} from "./protocol/index.js";
+import { ErrorCodes, type ErrorShape, errorShape, type SessionsResolveParams } from "./protocol/index.js";
 import {
   listSessionsFromStore,
   loadCombinedSessionStoreForGateway,
@@ -19,10 +14,7 @@ export type SessionsResolveResult = { ok: true; key: string } | { ok: false; err
 type SessionsResolveStore = Parameters<typeof listSessionsFromStore>[0]["store"];
 
 /** Exact-equality candidates for a sessionId lookup (entry sessionId or key). */
-export function filterStoreBySessionId(
-  store: SessionsResolveStore,
-  sessionId: string,
-): SessionsResolveStore {
+export function filterStoreBySessionId(store: SessionsResolveStore, sessionId: string): SessionsResolveStore {
   const candidates: SessionsResolveStore = {};
   for (const [key, entry] of Object.entries(store)) {
     if (key === sessionId || entry?.sessionId === sessionId) {
@@ -47,10 +39,7 @@ export async function resolveSessionKeyFromResolveParams(params: {
   if (selectionCount > 1) {
     return {
       ok: false,
-      error: errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        "Provide either key, sessionId, or label (not multiple)",
-      ),
+      error: errorShape(ErrorCodes.INVALID_REQUEST, "Provide either key, sessionId, or label (not multiple)"),
     };
   }
   if (selectionCount === 0) {
@@ -65,9 +54,7 @@ export async function resolveSessionKeyFromResolveParams(params: {
     if (SessionStore.get(target.storePath, target.canonicalKey)) {
       return { ok: true, key: target.canonicalKey };
     }
-    const legacyKey = target.storeKeys.find((candidate) =>
-      SessionStore.get(target.storePath, candidate),
-    );
+    const legacyKey = target.storeKeys.find((candidate) => SessionStore.get(target.storePath, candidate));
     if (!legacyKey) {
       return {
         ok: false,
@@ -105,9 +92,7 @@ export async function resolveSessionKeyFromResolveParams(params: {
         limit: 8,
       },
     });
-    const matches = list.sessions.filter(
-      (session) => session.sessionId === sessionId || session.key === sessionId,
-    );
+    const matches = list.sessions.filter((session) => session.sessionId === sessionId || session.key === sessionId);
     if (matches.length === 0) {
       return {
         ok: false,
@@ -118,10 +103,7 @@ export async function resolveSessionKeyFromResolveParams(params: {
       const keys = matches.map((session) => session.key).join(", ");
       return {
         ok: false,
-        error: errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `Multiple sessions found for sessionId: ${sessionId} (${keys})`,
-        ),
+        error: errorShape(ErrorCodes.INVALID_REQUEST, `Multiple sessions found for sessionId: ${sessionId} (${keys})`),
       };
     }
     return { ok: true, key: String(matches[0]?.key ?? "") };
@@ -152,10 +134,7 @@ export async function resolveSessionKeyFromResolveParams(params: {
   if (list.sessions.length === 0) {
     return {
       ok: false,
-      error: errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        `No session found with label: ${parsedLabel.label}`,
-      ),
+      error: errorShape(ErrorCodes.INVALID_REQUEST, `No session found with label: ${parsedLabel.label}`),
     };
   }
   if (list.sessions.length > 1) {

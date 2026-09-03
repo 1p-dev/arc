@@ -178,10 +178,7 @@ function chatSource(): string {
         LEFT JOIN session_projects project ON project.session_key = source_chat.sessionKey) chat`;
 }
 
-function commonQueryParts(
-  options: SidebarChatListOptions,
-  includeUnreadFilter: boolean,
-): QueryParts {
+function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: boolean): QueryParts {
   const conditions = [
     "chat.deletedAt IS NULL",
     `NOT EXISTS (
@@ -368,10 +365,7 @@ function readPrefetchedFolderPages(
   });
 }
 
-export function listSidebarChats(
-  options: SidebarChatListOptions,
-  db: DatabaseSync = getEasyDb(),
-): SidebarChatPage {
+export function listSidebarChats(options: SidebarChatListOptions, db: DatabaseSync = getEasyDb()): SidebarChatPage {
   const limit = normalizeLimit(options.limit);
   const projectId = requiredText(options.projectId, "sidebar_project_id_required");
   const folder = options.folder === null ? null : normalizeFolderRef(options.folder);
@@ -387,10 +381,7 @@ export function listSidebarChats(
 
   if (options.cursor) {
     const sortAt = requiredText(options.cursor.sortAt, "sidebar_cursor_sort_at_required");
-    const sessionKey = requiredText(
-      options.cursor.sessionKey,
-      "sidebar_cursor_session_key_required",
-    );
+    const sessionKey = requiredText(options.cursor.sessionKey, "sidebar_cursor_session_key_required");
     query.conditions.push(
       `(COALESCE(chat.lastTextAt, chat.updatedAt) < ?
         OR (COALESCE(chat.lastTextAt, chat.updatedAt) = ? AND chat.sessionKey > ?))`,
@@ -417,12 +408,7 @@ export function listSidebarChats(
      ORDER BY COALESCE(chat.lastTextAt, chat.updatedAt) DESC, chat.sessionKey ASC
         LIMIT ?`,
     )
-    .all(
-      ...folderCteValues(normalizedOptions),
-      DEFAULT_PROJECT_ID,
-      ...query.values,
-      limit + 1,
-    ) as SidebarChatDbRow[];
+    .all(...folderCteValues(normalizedOptions), DEFAULT_PROJECT_ID, ...query.values, limit + 1) as SidebarChatDbRow[];
 
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
@@ -434,12 +420,7 @@ export function listSidebarChats(
     ...(options.includeFolderStats ? { folderStats: readFolderStats(normalizedOptions, db) } : {}),
     ...(options.prefetchFolders
       ? {
-          folderPages: readPrefetchedFolderPages(
-            normalizedOptions,
-            options.prefetchFolders,
-            limit,
-            db,
-          ),
+          folderPages: readPrefetchedFolderPages(normalizedOptions, options.prefetchFolders, limit, db),
         }
       : {}),
   };

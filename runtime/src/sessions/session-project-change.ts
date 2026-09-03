@@ -1,16 +1,12 @@
-import { appendSystemEntry, type AppendSystemEntryResult } from "../gateway/system-entry.js";
-
-import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
-import { getProject, getSessionProjectId } from "../projects/store.js";
 import {
   sessionIndexGet,
   sessionIndexSetProjectIds,
   type SessionProjectAssignment,
 } from "../chat-catalog/session-index.js";
-import {
-  clearSessionSkillStateForProjectChange,
-  type ClearedSessionSkillState,
-} from "./session-skill-state.js";
+import { appendSystemEntry, type AppendSystemEntryResult } from "../gateway/system-entry.js";
+import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
+import { getProject, getSessionProjectId } from "../projects/store.js";
+import { clearSessionSkillStateForProjectChange, type ClearedSessionSkillState } from "./session-skill-state.js";
 
 export type SessionProjectChange = SessionProjectAssignment & {
   previousProjectName: string | null;
@@ -24,23 +20,20 @@ export type SessionProjectChange = SessionProjectAssignment & {
  * clear skills or append a moved-chat notice because no prior Project context
  * has been used. Existing chats must use changeSessionProject instead.
  */
-export function assignInitialSessionProject(
-  sessionKey: string,
-  projectId: string,
-): SessionProjectAssignment {
+export function assignInitialSessionProject(sessionKey: string, projectId: string): SessionProjectAssignment {
   const key = sessionKey.trim();
   if (!key) throw new Error("session_key_required");
   const targetProjectId = projectId.trim();
   if (!targetProjectId) throw new Error("project_id_required");
   const existing = sessionIndexGet(key);
-  const started = existing !== null && (
-    existing.messageCount > 0 ||
-    existing.totalTokens > 0 ||
-    existing.firstText !== null ||
-    existing.lastText !== null ||
-    existing.firstTextAt !== null ||
-    existing.lastTextAt !== null
-  );
+  const started =
+    existing !== null &&
+    (existing.messageCount > 0 ||
+      existing.totalTokens > 0 ||
+      existing.firstText !== null ||
+      existing.lastText !== null ||
+      existing.firstTextAt !== null ||
+      existing.lastTextAt !== null);
   if (started && getSessionProjectId(key) !== targetProjectId) {
     throw new Error("session_already_started_use_set_project");
   }
@@ -53,10 +46,7 @@ export function assignInitialSessionProject(
   return assignment;
 }
 
-function projectChangeNoticeText(
-  previousProjectName: string | null,
-  projectName: string | null,
-): string {
+function projectChangeNoticeText(previousProjectName: string | null, projectName: string | null): string {
   const previous = previousProjectName ?? "the previous project";
   const next = projectName ?? "the destination project";
   return [
@@ -75,10 +65,7 @@ function projectChangeNoticeText(
  * notice. `appendSystemEntry` is transcript-only: this function never submits a
  * user message or starts an agent turn.
  */
-export async function changeSessionProjects(
-  sessionKeys: string[],
-  projectId: string,
-): Promise<SessionProjectChange[]> {
+export async function changeSessionProjects(sessionKeys: string[], projectId: string): Promise<SessionProjectChange[]> {
   const assignments = sessionIndexSetProjectIds(sessionKeys, projectId);
   const changed: SessionProjectChange[] = [];
 
@@ -98,8 +85,7 @@ export async function changeSessionProjects(
       severity: "info",
       text: projectChangeNoticeText(previousProjectName, projectName),
       rollupKey: "project-assignment",
-      idempotencyKey:
-        `project-assignment:${assignment.sessionKey}:${assignment.previousProjectId}:${assignment.projectId}:${changedAt}`,
+      idempotencyKey: `project-assignment:${assignment.sessionKey}:${assignment.previousProjectId}:${assignment.projectId}:${changedAt}`,
       data: {
         source: "project-assignment",
         previousProjectId: assignment.previousProjectId,

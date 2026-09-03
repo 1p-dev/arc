@@ -40,10 +40,7 @@ function getSilentTrailingRegex(token: string): RegExp {
   return regex;
 }
 
-export function isSilentReplyText(
-  text: string | undefined,
-  token: string = SILENT_REPLY_TOKEN,
-): boolean {
+export function isSilentReplyText(text: string | undefined, token: string = SILENT_REPLY_TOKEN): boolean {
   if (!text) {
     return false;
   }
@@ -61,10 +58,7 @@ export function stripSilentToken(text: string, token: string = SILENT_REPLY_TOKE
   return text.replace(getSilentTrailingRegex(token), "").trim();
 }
 
-export function isSilentReplyPrefixText(
-  text: string | undefined,
-  token: string = SILENT_REPLY_TOKEN,
-): boolean {
+export function isSilentReplyPrefixText(text: string | undefined, token: string = SILENT_REPLY_TOKEN): boolean {
   if (!text) {
     return false;
   }

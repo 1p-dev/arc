@@ -905,12 +905,12 @@ let review = resume: captain
 
 ### Validation Rules
 
-| Check                                      | Severity | Message                                                              |
-| ------------------------------------------ | -------- | -------------------------------------------------------------------- |
-| `resume:` on non-persistent agent          | Error    | Agent must have `persist:` property to use `resume:`                 |
-| `resume:` with no existing memory          | Error    | No memory file exists for agent; use `session:` for first invocation |
-| `session:` on persistent agent with memory | Warning  | Will ignore existing memory; use `resume:` to continue               |
-| Undefined agent reference                  | Error    | Agent not defined                                                    |
+| Check | Severity | Message |
+| --- | --- | --- |
+| `resume:` on non-persistent agent | Error | Agent must have `persist:` property to use `resume:` |
+| `resume:` with no existing memory | Error | No memory file exists for agent; use `session:` for first invocation |
+| `session:` on persistent agent with memory | Warning | Will ignore existing memory; use `resume:` to continue |
+| Undefined agent reference | Error | Agent not defined |
 
 ---
 

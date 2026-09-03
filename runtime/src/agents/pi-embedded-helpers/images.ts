@@ -15,9 +15,7 @@ function isThinkingOrRedactedBlock(block: unknown): boolean {
   return rec.type === "thinking" || rec.type === "redacted_thinking";
 }
 
-export function isEmptyAssistantMessageContent(
-  message: Extract<AgentMessage, { role: "assistant" }>,
-): boolean {
+export function isEmptyAssistantMessageContent(message: Extract<AgentMessage, { role: "assistant" }>): boolean {
   const content = message.content;
   if (content == null) {
     return true;
@@ -134,8 +132,7 @@ export async function sanitizeSessionMessagesImages(
           : stripThoughtSignatures(content, options?.sanitizeThoughtSignatures); // Strip for Gemini
 
         const filteredContent =
-          options?.preserveSignatures &&
-          strippedContent.some((block) => isThinkingOrRedactedBlock(block))
+          options?.preserveSignatures && strippedContent.some((block) => isThinkingOrRedactedBlock(block))
             ? strippedContent
             : strippedContent.filter((block) => {
                 if (!block || typeof block !== "object") {

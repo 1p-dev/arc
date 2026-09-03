@@ -4,12 +4,7 @@ import {
   ANTHROPIC_TOKENIZER_PRE_4_7,
   curatedTokenizerFamily,
 } from "../catalog/curated-models.js";
-import {
-  admissionTokens,
-  describeThreadSize,
-  type ModelRef,
-  resolveThreadSize,
-} from "./thread-size.js";
+import { admissionTokens, describeThreadSize, type ModelRef, resolveThreadSize } from "./thread-size.js";
 
 const HAIKU_4_5: ModelRef = { provider: "anthropic", model: "claude-haiku-4-5-20251001" };
 const SONNET_5: ModelRef = { provider: "anthropic", model: "claude-sonnet-5" };
@@ -23,15 +18,9 @@ describe("resolveThreadSize", () => {
   // signal about why. Assert the fixture facts so a future catalogue move fails
   // here first, naming the cause.
   it("pins the tokenizer families the rest of these cases assume", () => {
-    expect(curatedTokenizerFamily(HAIKU_4_5.provider, HAIKU_4_5.model)).toBe(
-      ANTHROPIC_TOKENIZER_PRE_4_7,
-    );
-    expect(curatedTokenizerFamily(SONNET_5.provider, SONNET_5.model)).toBe(
-      ANTHROPIC_TOKENIZER_4_7_PLUS,
-    );
-    expect(curatedTokenizerFamily(OPUS_5.provider, OPUS_5.model)).toBe(
-      ANTHROPIC_TOKENIZER_4_7_PLUS,
-    );
+    expect(curatedTokenizerFamily(HAIKU_4_5.provider, HAIKU_4_5.model)).toBe(ANTHROPIC_TOKENIZER_PRE_4_7);
+    expect(curatedTokenizerFamily(SONNET_5.provider, SONNET_5.model)).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
+    expect(curatedTokenizerFamily(OPUS_5.provider, OPUS_5.model)).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
   });
 
   it("returns a measured size within one tokenizer family", () => {
@@ -158,8 +147,6 @@ describe("resolveThreadSize", () => {
           target: HAIKU_4_5,
         }),
       ),
-    ).toBe(
-      "unknown: tokenizer_family_mismatch, measured 288090 (anthropic-4.7+ -> anthropic-pre-4.7)",
-    );
+    ).toBe("unknown: tokenizer_family_mismatch, measured 288090 (anthropic-4.7+ -> anthropic-pre-4.7)");
   });
 });

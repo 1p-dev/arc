@@ -50,9 +50,7 @@ function main() {
     process.exit(1);
   }
 
-  console.log(
-    `OK: production extension files avoid direct repo src/ imports (${files.length} checked).`,
-  );
+  console.log(`OK: production extension files avoid direct repo src/ imports (${files.length} checked).`);
 }
 
 main();

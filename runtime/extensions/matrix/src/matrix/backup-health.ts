@@ -24,9 +24,7 @@ export type MatrixRoomKeyBackupIssue = {
   message: string | null;
 };
 
-export function resolveMatrixRoomKeyBackupIssue(
-  backup: MatrixRoomKeyBackupStatusLike,
-): MatrixRoomKeyBackupIssue {
+export function resolveMatrixRoomKeyBackupIssue(backup: MatrixRoomKeyBackupStatusLike): MatrixRoomKeyBackupIssue {
   if (!backup.serverVersion) {
     return {
       code: "missing-server-backup",
@@ -46,8 +44,7 @@ export function resolveMatrixRoomKeyBackupIssue(
       return {
         code: "key-not-loaded",
         summary: "present but backup key unavailable on this device",
-        message:
-          "backup decryption key is not loaded on this device (secret storage did not return a key)",
+        message: "backup decryption key is not loaded on this device (secret storage did not return a key)",
       };
     }
     return {
@@ -77,11 +74,7 @@ export function resolveMatrixRoomKeyBackupIssue(
       message: "backup exists but is not active on this device",
     };
   }
-  if (
-    backup.trusted === null ||
-    backup.matchesDecryptionKey === null ||
-    backup.decryptionKeyCached === null
-  ) {
+  if (backup.trusted === null || backup.matchesDecryptionKey === null || backup.decryptionKeyCached === null) {
     return {
       code: "indeterminate",
       summary: "present but trust state unknown",

@@ -55,24 +55,12 @@ const DEFAULT_COUNT = 1;
 const MAX_COUNT = IMAGE_GENERATION_MAX_COUNT;
 const MAX_INPUT_IMAGES = IMAGE_GENERATION_MAX_INPUT_IMAGES;
 const DEFAULT_RESOLUTION: ImageGenerationResolution = "1K";
-const SUPPORTED_ASPECT_RATIOS = new Set([
-  "1:1",
-  "2:3",
-  "3:2",
-  "3:4",
-  "4:3",
-  "4:5",
-  "5:4",
-  "9:16",
-  "16:9",
-  "21:9",
-]);
+const SUPPORTED_ASPECT_RATIOS = new Set(["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]);
 
 const ImageGenerateToolSchema = Type.Object({
   action: Type.Optional(
     Type.String({
-      description:
-        'Optional action: "generate" (default) or "list" to inspect available providers/models.',
+      description: 'Optional action: "generate" (default) or "list" to inspect available providers/models.',
     }),
   ),
   prompt: Type.Optional(Type.String({ description: "Image generation prompt." })),
@@ -86,9 +74,7 @@ const ImageGenerateToolSchema = Type.Object({
       description: `Optional reference images for edit mode (up to ${MAX_INPUT_IMAGES}).`,
     }),
   ),
-  model: Type.Optional(
-    Type.String({ description: "Optional provider/model override, e.g. openai/gpt-image-1." }),
-  ),
+  model: Type.Optional(Type.String({ description: "Optional provider/model override, e.g. openai/gpt-image-1." })),
   filename: Type.Optional(
     Type.String({
       description:
@@ -132,9 +118,7 @@ function getImageGenerationProviderAuthEnvVars(providerId: string): string[] {
   return getProviderEnvVars(providerId);
 }
 
-function resolveImageGenerationModelCandidates(
-  cfg: EasyConfig | undefined,
-): Array<string | undefined> {
+function resolveImageGenerationModelCandidates(cfg: EasyConfig | undefined): Array<string | undefined> {
   const providerDefaults = new Map<string, string>();
   for (const provider of listRuntimeImageGenerationProviders({ config: cfg })) {
     const providerId = provider.id.trim();
@@ -145,12 +129,7 @@ function resolveImageGenerationModelCandidates(
     providerDefaults.set(providerId, `${providerId}/${modelId}`);
   }
 
-  const orderedProviders = [
-    resolveDefaultModelRef(cfg).provider,
-    "openai",
-    "google",
-    ...providerDefaults.keys(),
-  ];
+  const orderedProviders = [resolveDefaultModelRef(cfg).provider, "openai", "google", ...providerDefaults.keys()];
   const orderedRefs: string[] = [];
   const seen = new Set<string>();
   for (const providerId of orderedProviders) {
@@ -222,9 +201,7 @@ function normalizeAspectRatio(raw: string | undefined): string | undefined {
   if (SUPPORTED_ASPECT_RATIOS.has(normalized)) {
     return normalized;
   }
-  throw new ToolInputError(
-    "aspectRatio must be one of 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, or 21:9",
-  );
+  throw new ToolInputError("aspectRatio must be one of 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, or 21:9");
 }
 
 function normalizeReferenceImages(args: Record<string, unknown>): string[] {
@@ -233,9 +210,7 @@ function normalizeReferenceImages(args: Record<string, unknown>): string[] {
     imageCandidates.push(args.image);
   }
   if (Array.isArray(args.images)) {
-    imageCandidates.push(
-      ...args.images.filter((value): value is string => typeof value === "string"),
-    );
+    imageCandidates.push(...args.images.filter((value): value is string => typeof value === "string"));
   }
 
   const seen = new Set<string>();
@@ -257,9 +232,7 @@ function normalizeReferenceImages(args: Record<string, unknown>): string[] {
   return normalized;
 }
 
-function parseImageGenerationModelRef(
-  raw: string | undefined,
-): { provider: string; model: string } | null {
+function parseImageGenerationModelRef(raw: string | undefined): { provider: string; model: string } | null {
   const trimmed = raw?.trim();
   if (!trimmed) {
     return null;
@@ -331,9 +304,7 @@ function buildUnsupportedParamsMessage(params: {
   }
   return [
     lead?.detail ?? "No connected image provider supports the requested parameters.",
-    ...(supportSummaries.length > 0
-      ? [`Connected providers: ${supportSummaries.join("; ")}.`]
-      : []),
+    ...(supportSummaries.length > 0 ? [`Connected providers: ${supportSummaries.join("; ")}.`] : []),
     'Adjust the parameters, pin a capable `model`, or connect a capable provider with the `providers` tool (see action="list").',
   ].join(" ");
 }
@@ -421,9 +392,7 @@ async function loadReferenceImages(params: {
             inboundFallbackDir: "media/inbound",
           })
         : {
-            resolved: resolvedImage.startsWith("file://")
-              ? resolvedImage.slice("file://".length)
-              : resolvedImage,
+            resolved: resolvedImage.startsWith("file://") ? resolvedImage.slice("file://".length) : resolvedImage,
           };
     const resolvedPath = isDataUrl ? null : resolvedPathInfo.resolved;
 
@@ -445,9 +414,7 @@ async function loadReferenceImages(params: {
     }
 
     const mimeType =
-      ("contentType" in media && media.contentType) ||
-      ("mimeType" in media && media.mimeType) ||
-      "image/png";
+      ("contentType" in media && media.contentType) || ("mimeType" in media && media.mimeType) || "image/png";
 
     loaded.push({
       sourceImage: {
@@ -553,21 +520,19 @@ export function createImageGenerateTool(options?: {
       const params = args as Record<string, unknown>;
       const action = resolveAction(params);
       if (action === "list") {
-        const providers = listRuntimeImageGenerationProviders({ config: effectiveCfg }).map(
-          (provider) => ({
-            id: provider.id,
-            ...(provider.label ? { label: provider.label } : {}),
-            ...(provider.defaultModel ? { defaultModel: provider.defaultModel } : {}),
-            models: provider.models ?? (provider.defaultModel ? [provider.defaultModel] : []),
-            authEnvVars: getImageGenerationProviderAuthEnvVars(provider.id),
-            connected: hasAuthForProvider({
-              provider: provider.id,
-              agentDir: options?.agentDir,
-              cfg: effectiveCfg,
-            }),
-            capabilities: provider.capabilities,
+        const providers = listRuntimeImageGenerationProviders({ config: effectiveCfg }).map((provider) => ({
+          id: provider.id,
+          ...(provider.label ? { label: provider.label } : {}),
+          ...(provider.defaultModel ? { defaultModel: provider.defaultModel } : {}),
+          models: provider.models ?? (provider.defaultModel ? [provider.defaultModel] : []),
+          authEnvVars: getImageGenerationProviderAuthEnvVars(provider.id),
+          connected: hasAuthForProvider({
+            provider: provider.id,
+            agentDir: options?.agentDir,
+            cfg: effectiveCfg,
           }),
-        );
+          capabilities: provider.capabilities,
+        }));
         const lines = providers.flatMap((provider) => {
           const caps: string[] = [];
           if (provider.capabilities.edit.enabled) {
@@ -585,18 +550,13 @@ export function createImageGenerateTool(options?: {
           if ((provider.capabilities.geometry?.aspectRatios?.length ?? 0) > 0) {
             caps.push(`aspect ratios ${provider.capabilities.geometry?.aspectRatios?.join(", ")}`);
           }
-          const modelLine =
-            provider.models.length > 0
-              ? `models: ${provider.models.join(", ")}`
-              : "models: unknown";
+          const modelLine = provider.models.length > 0 ? `models: ${provider.models.join(", ")}` : "models: unknown";
           return [
             `${provider.id}${provider.defaultModel ? ` (default ${provider.defaultModel})` : ""} -- ${provider.connected ? "configured with key" : "needs key configuration"}`,
             `  ${modelLine}`,
             ...(provider.connected
               ? []
-              : [
-                  `  to configure: connect ${provider.id} with the \`providers\` tool (or Settings -> Providers)`,
-                ]),
+              : [`  to configure: connect ${provider.id} with the \`providers\` tool (or Settings -> Providers)`]),
             ...(caps.length > 0 ? [`  capabilities: ${caps.join("; ")}`] : []),
           ];
         });
@@ -604,15 +564,11 @@ export function createImageGenerateTool(options?: {
         // key in env OR an auth profile connected via Settings -> Providers) so the
         // agent pins a usable one instead of a "needs key configuration" provider.
         const configuredIds = providers.filter((provider) => provider.connected).map((p) => p.id);
-        const unconfiguredIds = providers
-          .filter((provider) => !provider.connected)
-          .map((p) => p.id);
+        const unconfiguredIds = providers.filter((provider) => !provider.connected).map((p) => p.id);
         lines.unshift(
           configuredIds.length > 0
             ? `Only providers "configured with key" can generate now (${configuredIds.join(", ")}).` +
-                (unconfiguredIds.length > 0
-                  ? ` These "need key configuration": ${unconfiguredIds.join(", ")}.`
-                  : "") +
+                (unconfiguredIds.length > 0 ? ` These "need key configuration": ${unconfiguredIds.join(", ")}.` : "") +
                 ` Pin a model only from a configured provider, or omit "model" to auto-pick one.`
             : `No built-in providers are "configured with key" yet (need key configuration: ${unconfiguredIds.join(", ")}). ` +
                 `Connect one with the \`providers\` tool (ask the user for the key, then action=connect provider=<id>); do not keep retrying unconfigured providers.`,
@@ -709,11 +665,7 @@ export function createImageGenerateTool(options?: {
       const inputImages = loadedReferenceImages.map((entry) => entry.sourceImage);
       const resolution =
         explicitResolution ??
-        (size
-          ? undefined
-          : inputImages.length > 0
-            ? await inferResolutionFromInputImages(inputImages)
-            : undefined);
+        (size ? undefined : inputImages.length > 0 ? await inferResolutionFromInputImages(inputImages) : undefined);
       const resolutionInferred = Boolean(resolution) && !explicitResolution;
       const request: ImageGenerationRequestShape = {
         count,
@@ -749,9 +701,7 @@ export function createImageGenerateTool(options?: {
         // runtime so the credential problem (not a parameter) is the reported
         // failure, and the pinned model is never silently substituted.
         const pinnedRef = parseImageGenerationModelRef(model);
-        const pinnedProvider = pinnedRef
-          ? getImageGenerationProvider(pinnedRef.provider, effectiveCfg)
-          : undefined;
+        const pinnedProvider = pinnedRef ? getImageGenerationProvider(pinnedRef.provider, effectiveCfg) : undefined;
         if (
           pinnedProvider &&
           hasAuthForProvider({
@@ -771,9 +721,7 @@ export function createImageGenerateTool(options?: {
           // a parameter error.
           return buildImageGenerationUnconfiguredResult(effectiveCfg);
         }
-        throw new ToolInputError(
-          buildUnsupportedParamsMessage({ selection, cfg: effectiveCfg, request: planRequest }),
-        );
+        throw new ToolInputError(buildUnsupportedParamsMessage({ selection, cfg: effectiveCfg, request: planRequest }));
       }
 
       const result = await generateImage({
@@ -792,13 +740,7 @@ export function createImageGenerateTool(options?: {
 
       const savedImages = await Promise.all(
         result.images.map((image) =>
-          saveMediaBuffer(
-            image.buffer,
-            image.mimeType,
-            "tool-image-generation",
-            undefined,
-            filename || image.fileName,
-          ),
+          saveMediaBuffer(image.buffer, image.mimeType, "tool-image-generation", undefined, filename || image.fileName),
         ),
       );
 

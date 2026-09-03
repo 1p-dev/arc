@@ -8,11 +8,7 @@ import {
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
 import { formatCliCommand } from "../../cli/command-format.js";
-import {
-  type EasyConfig,
-  readConfigFileSnapshot,
-  writeConfigFile,
-} from "../../config/config.js";
+import { type EasyConfig, readConfigFileSnapshot, writeConfigFile } from "../../config/config.js";
 import { formatConfigIssueLines } from "../../config/issue-format.js";
 import { toAgentModelListLike } from "../../config/model-input.js";
 import type { AgentModelEntryConfig } from "../../config/types.agent-defaults.js";
@@ -53,11 +49,7 @@ export const isLocalBaseUrl = (baseUrl: string) => {
     const url = new URL(baseUrl);
     const host = url.hostname.toLowerCase();
     return (
-      host === "localhost" ||
-      host === "127.0.0.1" ||
-      host === "0.0.0.0" ||
-      host === "::1" ||
-      host.endsWith(".local")
+      host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "::1" || host.endsWith(".local")
     );
   } catch {
     return false;
@@ -73,9 +65,7 @@ export async function loadValidConfigOrThrow(): Promise<EasyConfig> {
   return snapshot.config;
 }
 
-export async function updateConfig(
-  mutator: (cfg: EasyConfig) => EasyConfig,
-): Promise<EasyConfig> {
+export async function updateConfig(mutator: (cfg: EasyConfig) => EasyConfig): Promise<EasyConfig> {
   const config = await loadValidConfigOrThrow();
   const next = mutator(config);
   await writeConfigFile(next);
@@ -101,10 +91,7 @@ export function resolveModelTarget(params: { raw: string; cfg: EasyConfig }): {
   return resolved.ref;
 }
 
-export function resolveModelKeysFromEntries(params: {
-  cfg: EasyConfig;
-  entries: readonly string[];
-}): string[] {
+export function resolveModelKeysFromEntries(params: { cfg: EasyConfig; entries: readonly string[] }): string[] {
   const aliasIndex = buildModelAliasIndex({
     cfg: params.cfg,
     defaultProvider: DEFAULT_PROVIDER,
@@ -145,10 +132,7 @@ export function normalizeAlias(alias: string): string {
   return trimmed;
 }
 
-export function resolveKnownAgentId(params: {
-  cfg: EasyConfig;
-  rawAgentId?: string | null;
-}): string | undefined {
+export function resolveKnownAgentId(params: { cfg: EasyConfig; rawAgentId?: string | null }): string | undefined {
   const raw = params.rawAgentId?.trim();
   if (!raw) {
     return undefined;

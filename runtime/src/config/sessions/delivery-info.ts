@@ -19,8 +19,7 @@ export function parseSessionThreadInfo(sessionKey: string | undefined): {
   const marker = topicIndex > threadIndex ? ":topic:" : ":thread:";
 
   const baseSessionKey = markerIndex === -1 ? sessionKey : sessionKey.slice(0, markerIndex);
-  const threadIdRaw =
-    markerIndex === -1 ? undefined : sessionKey.slice(markerIndex + marker.length);
+  const threadIdRaw = markerIndex === -1 ? undefined : sessionKey.slice(markerIndex + marker.length);
   const threadId = threadIdRaw?.trim() || undefined;
   return { baseSessionKey, threadId };
 }

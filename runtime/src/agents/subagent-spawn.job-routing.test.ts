@@ -194,10 +194,7 @@ describe("a job-spawned worker routes through the router, not a spawn-time pin",
     callGatewayMock.mockReset();
     updateSessionStoreMock.mockReset();
     updateSessionStoreMock.mockImplementation(
-      async (
-        _storePath: string,
-        mutator: (store: Record<string, Record<string, unknown>>) => unknown,
-      ) => {
+      async (_storePath: string, mutator: (store: Record<string, Record<string, unknown>>) => unknown) => {
         const store: Record<string, Record<string, unknown>> = {};
         await mutator(store);
         return store;
@@ -244,8 +241,7 @@ describe("a job-spawned worker routes through the router, not a spawn-time pin",
     // [terra, sol] -- the spawn's pin plus the rule's fallbacks with the pin
     // deduped -- and the anthropic primary the router chose is never tried.
     const route = routeForWorkerRun(patch);
-    const primary =
-      (patch.model as string | undefined) ?? `${route.primary.provider}/${route.primary.model}`;
+    const primary = (patch.model as string | undefined) ?? `${route.primary.provider}/${route.primary.model}`;
     const chain = [primary, ...route.fallbacks.filter((ref) => ref !== primary)];
     expect(chain).toEqual([OPUS, SOL, TERRA]);
 

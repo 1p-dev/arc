@@ -6,11 +6,7 @@ import { isPlainObject } from "../utils.js";
 
 const log = createSubsystemLogger("agents/loop-detection");
 
-export type LoopDetectorKind =
-  | "generic_repeat"
-  | "known_poll_no_progress"
-  | "global_circuit_breaker"
-  | "ping_pong";
+export type LoopDetectorKind = "generic_repeat" | "known_poll_no_progress" | "global_circuit_breaker" | "ping_pong";
 
 export type LoopDetectionResult =
   | { stuck: false }
@@ -68,14 +64,8 @@ function asPositiveInt(value: number | undefined, fallback: number): number {
 }
 
 function resolveLoopDetectionConfig(config?: ToolLoopDetectionConfig): ResolvedLoopDetectionConfig {
-  let warningThreshold = asPositiveInt(
-    config?.warningThreshold,
-    DEFAULT_LOOP_DETECTION_CONFIG.warningThreshold,
-  );
-  let criticalThreshold = asPositiveInt(
-    config?.criticalThreshold,
-    DEFAULT_LOOP_DETECTION_CONFIG.criticalThreshold,
-  );
+  let warningThreshold = asPositiveInt(config?.warningThreshold, DEFAULT_LOOP_DETECTION_CONFIG.warningThreshold);
+  let criticalThreshold = asPositiveInt(config?.criticalThreshold, DEFAULT_LOOP_DETECTION_CONFIG.criticalThreshold);
   let globalCircuitBreakerThreshold = asPositiveInt(
     config?.globalCircuitBreakerThreshold,
     DEFAULT_LOOP_DETECTION_CONFIG.globalCircuitBreakerThreshold,
@@ -95,11 +85,9 @@ function resolveLoopDetectionConfig(config?: ToolLoopDetectionConfig): ResolvedL
     criticalThreshold,
     globalCircuitBreakerThreshold,
     detectors: {
-      genericRepeat:
-        config?.detectors?.genericRepeat ?? DEFAULT_LOOP_DETECTION_CONFIG.detectors.genericRepeat,
+      genericRepeat: config?.detectors?.genericRepeat ?? DEFAULT_LOOP_DETECTION_CONFIG.detectors.genericRepeat,
       knownPollNoProgress:
-        config?.detectors?.knownPollNoProgress ??
-        DEFAULT_LOOP_DETECTION_CONFIG.detectors.knownPollNoProgress,
+        config?.detectors?.knownPollNoProgress ?? DEFAULT_LOOP_DETECTION_CONFIG.detectors.knownPollNoProgress,
       pingPong: config?.detectors?.pingPong ?? DEFAULT_LOOP_DETECTION_CONFIG.detectors.pingPong,
     },
   };
@@ -188,12 +176,7 @@ function formatErrorForHash(error: unknown): string {
   return stableStringify(error);
 }
 
-function hashToolOutcome(
-  toolName: string,
-  params: unknown,
-  result: unknown,
-  error: unknown,
-): string | undefined {
+function hashToolOutcome(toolName: string, params: unknown, result: unknown, error: unknown): string | undefined {
   if (error !== undefined) {
     return `error:${digestStable(formatErrorForHash(error))}`;
   }
@@ -393,9 +376,7 @@ export function detectToolCallLoop(
   const pingPong = getPingPongStreak(history, currentHash);
 
   if (noProgressStreak >= resolvedConfig.globalCircuitBreakerThreshold) {
-    log.error(
-      `Global circuit breaker triggered: ${toolName} repeated ${noProgressStreak} times with no progress`,
-    );
+    log.error(`Global circuit breaker triggered: ${toolName} repeated ${noProgressStreak} times with no progress`);
     return {
       stuck: true,
       level: "critical",
@@ -447,9 +428,7 @@ export function detectToolCallLoop(
     pingPong.count >= resolvedConfig.criticalThreshold &&
     pingPong.noProgressEvidence
   ) {
-    log.error(
-      `Critical ping-pong loop detected: alternating calls count=${pingPong.count} currentTool=${toolName}`,
-    );
+    log.error(`Critical ping-pong loop detected: alternating calls count=${pingPong.count} currentTool=${toolName}`);
     return {
       stuck: true,
       level: "critical",
@@ -462,9 +441,7 @@ export function detectToolCallLoop(
   }
 
   if (resolvedConfig.detectors.pingPong && pingPong.count >= resolvedConfig.warningThreshold) {
-    log.warn(
-      `Ping-pong loop warning: alternating calls count=${pingPong.count} currentTool=${toolName}`,
-    );
+    log.warn(`Ping-pong loop warning: alternating calls count=${pingPong.count} currentTool=${toolName}`);
     return {
       stuck: true,
       level: "warning",
@@ -477,15 +454,9 @@ export function detectToolCallLoop(
   }
 
   // Generic detector: warn-only for repeated identical calls.
-  const recentCount = history.filter(
-    (h) => h.toolName === toolName && h.argsHash === currentHash,
-  ).length;
+  const recentCount = history.filter((h) => h.toolName === toolName && h.argsHash === currentHash).length;
 
-  if (
-    !knownPollTool &&
-    resolvedConfig.detectors.genericRepeat &&
-    recentCount >= resolvedConfig.warningThreshold
-  ) {
+  if (!knownPollTool && resolvedConfig.detectors.genericRepeat && recentCount >= resolvedConfig.warningThreshold) {
     log.warn(`Loop warning: ${toolName} called ${recentCount} times with identical arguments`);
     return {
       stuck: true,
@@ -543,12 +514,7 @@ export function recordToolCallOutcome(
   },
 ): void {
   const resolvedConfig = resolveLoopDetectionConfig(params.config);
-  const resultHash = hashToolOutcome(
-    params.toolName,
-    params.toolParams,
-    params.result,
-    params.error,
-  );
+  const resultHash = hashToolOutcome(params.toolName, params.toolParams, params.result, params.error);
   if (!resultHash) {
     return;
   }

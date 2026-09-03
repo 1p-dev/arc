@@ -9,12 +9,7 @@ import { createTestRegistry } from "../../test-utils/channel-plugins.js";
 import type { TemplateContext } from "../templating.js";
 import { buildThreadingToolContext } from "./agent-runner-utils.js";
 import { applyReplyThreading } from "./reply-payloads.js";
-import {
-  formatRunLabel,
-  formatRunStatus,
-  resolveSubagentLabel,
-  sortSubagentRuns,
-} from "./subagents-utils.js";
+import { formatRunLabel, formatRunStatus, resolveSubagentLabel, sortSubagentRuns } from "./subagents-utils.js";
 
 /**
  * Per-channel threading now lives in the channel plugins
@@ -23,9 +18,7 @@ import {
  * the reference implementation: it owns both surfaces.
  */
 function activateSlackPlugin() {
-  setActivePluginRegistry(
-    createTestRegistry([{ pluginId: "slack", source: "test", plugin: slackPlugin }]),
-  );
+  setActivePluginRegistry(createTestRegistry([{ pluginId: "slack", source: "test", plugin: slackPlugin }]));
 }
 
 afterEach(() => {
@@ -366,9 +359,7 @@ describe("subagents utils", () => {
   it("resolves labels from label, task, or fallback", () => {
     expect(resolveSubagentLabel({ ...baseRun, label: "Label" })).toBe("Label");
     expect(resolveSubagentLabel({ ...baseRun, label: " ", task: "Task" })).toBe("Task");
-    expect(resolveSubagentLabel({ ...baseRun, label: " ", task: " " }, "fallback")).toBe(
-      "fallback",
-    );
+    expect(resolveSubagentLabel({ ...baseRun, label: " ", task: " " }, "fallback")).toBe("fallback");
   });
 
   it("formats run labels with truncation", () => {
@@ -392,9 +383,7 @@ describe("subagents utils", () => {
   it("formats run status from outcome and timestamps", () => {
     expect(formatRunStatus({ ...baseRun })).toBe("running");
     expect(formatRunStatus({ ...baseRun, endedAt: 2000, outcome: { status: "ok" } })).toBe("done");
-    expect(formatRunStatus({ ...baseRun, endedAt: 2000, outcome: { status: "timeout" } })).toBe(
-      "timeout",
-    );
+    expect(formatRunStatus({ ...baseRun, endedAt: 2000, outcome: { status: "timeout" } })).toBe("timeout");
   });
 
   it("formats duration compact for seconds and minutes", () => {

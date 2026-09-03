@@ -37,8 +37,7 @@ vi.mock("../deps.js", () => ({
 
 vi.mock("../../runtime.js", () => ({
   defaultRuntime: runtime,
-  writeRuntimeJson: (targetRuntime: typeof runtime, value: unknown, space = 2) =>
-    targetRuntime.writeJson(value, space),
+  writeRuntimeJson: (targetRuntime: typeof runtime, value: unknown, space = 2) => targetRuntime.writeJson(value, space),
 }));
 
 const mockedModuleIds = [
@@ -55,14 +54,11 @@ function createConfigWriteConflictError(): Error & {
   code: "CONFIG_WRITE_CONFLICT";
   persisted: false;
 } {
-  return Object.assign(
-    new Error("Config changed after it was read; reload the config and retry."),
-    {
-      name: "ConfigWriteConflictError",
-      code: "CONFIG_WRITE_CONFLICT" as const,
-      persisted: false as const,
-    },
-  );
+  return Object.assign(new Error("Config changed after it was read; reload the config and retry."), {
+    name: "ConfigWriteConflictError",
+    code: "CONFIG_WRITE_CONFLICT" as const,
+    persisted: false as const,
+  });
 }
 
 beforeAll(async () => {
@@ -195,17 +191,7 @@ describe("registerAgentCommands", () => {
   });
 
   it("forwards agents bind options", async () => {
-    await runCli([
-      "agents",
-      "bind",
-      "--agent",
-      "ops",
-      "--bind",
-      "matrix:ops",
-      "--bind",
-      "telegram",
-      "--json",
-    ]);
+    await runCli(["agents", "bind", "--agent", "ops", "--bind", "matrix:ops", "--bind", "telegram", "--json"]);
     expect(agentsBindCommandMock).toHaveBeenCalledWith(
       {
         agent: "ops",

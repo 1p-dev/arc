@@ -39,10 +39,7 @@ type ChromeMcpSession = ChromeMcpSessionHandle & {
   activeCalls: number;
 };
 
-type ChromeMcpSessionFactory = (
-  profileName: string,
-  userDataDir?: string,
-) => Promise<ChromeMcpSessionHandle>;
+type ChromeMcpSessionFactory = (profileName: string, userDataDir?: string) => Promise<ChromeMcpSessionHandle>;
 
 type PendingChromeMcpSession = {
   profile: string;
@@ -112,9 +109,7 @@ const log = createSubsystemLogger("browser").child("chrome-mcp");
 export const CHROME_MCP_FAILURE_RETRY_DELAY_MS = 2000;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 function asPages(value: unknown): ChromeMcpStructuredPage[] {
@@ -220,9 +215,7 @@ function extractToolErrorMessage(result: ChromeMcpToolResult, name: string): str
 }
 
 function extractJsonMessage(result: ChromeMcpToolResult): unknown {
-  const candidates = [extractMessageText(result), ...extractTextContent(result)].filter((text) =>
-    text.trim(),
-  );
+  const candidates = [extractMessageText(result), ...extractTextContent(result)].filter((text) => text.trim());
   let lastError: unknown;
   for (const candidate of candidates) {
     try {
@@ -255,9 +248,7 @@ function cacheKeyMatchesProfileName(cacheKey: string, profileName: string): bool
   }
 }
 
-function emptyCloseResult(
-  skippedReason: CloseChromeMcpSessionResult["skippedReason"],
-): CloseChromeMcpSessionResult {
+function emptyCloseResult(skippedReason: CloseChromeMcpSessionResult["skippedReason"]): CloseChromeMcpSessionResult {
   return {
     closed: false,
     skippedReason,
@@ -275,9 +266,7 @@ function assertChromeMcpSessionsAccepting(): void {
   }
 }
 
-async function closeChromeMcpSessionHandle(
-  session: ChromeMcpSession,
-): Promise<CloseChromeMcpSessionResult> {
+async function closeChromeMcpSessionHandle(session: ChromeMcpSession): Promise<CloseChromeMcpSessionResult> {
   await session.client.close().catch(() => {});
   const userDataDir = session.userDataDir;
   if (!userDataDir || !isInsideDirectory(MANAGED_BROWSER_ROOT, userDataDir)) {
@@ -356,9 +345,7 @@ async function closeChromeMcpSessionByKey(
       } catch {
         return {
           closed: true,
-          ownershipProved: Boolean(
-            pending.userDataDir && isInsideDirectory(MANAGED_BROWSER_ROOT, pending.userDataDir),
-          ),
+          ownershipProved: Boolean(pending.userDataDir && isInsideDirectory(MANAGED_BROWSER_ROOT, pending.userDataDir)),
           terminatedPids: [],
           remainingPids: [],
         };
@@ -372,10 +359,7 @@ async function closeChromeMcpSessionByKey(
     if (options?.expectedSession && options.expectedSession !== session) {
       return emptyCloseResult("activity-changed");
     }
-    if (
-      options?.expectedLastUsedAtMs !== undefined &&
-      options.expectedLastUsedAtMs !== session.lastUsedAtMs
-    ) {
+    if (options?.expectedLastUsedAtMs !== undefined && options.expectedLastUsedAtMs !== session.lastUsedAtMs) {
       return emptyCloseResult("activity-changed");
     }
     if (options?.requireInactive && session.activeCalls > 0) {
@@ -389,10 +373,7 @@ async function closeChromeMcpSessionByKey(
   });
 }
 
-async function closeChromeMcpSessionsForProfile(
-  profileName: string,
-  keepKey?: string,
-): Promise<boolean> {
+async function closeChromeMcpSessionsForProfile(profileName: string, keepKey?: string): Promise<boolean> {
   let closed = false;
 
   for (const key of Array.from(failedSessions.keys())) {
@@ -419,10 +400,7 @@ export function buildChromeMcpArgs(userDataDir?: string): string[] {
     : [...DEFAULT_CHROME_MCP_ARGS];
 }
 
-async function createRealSession(
-  profileName: string,
-  userDataDir?: string,
-): Promise<ChromeMcpSessionHandle> {
+async function createRealSession(profileName: string, userDataDir?: string): Promise<ChromeMcpSessionHandle> {
   const transport = new StdioClientTransport({
     command: DEFAULT_CHROME_MCP_COMMAND,
     args: buildChromeMcpArgs(userDataDir),
@@ -502,10 +480,7 @@ async function getSession(profileName: string, userDataDir?: string): Promise<Ch
         userDataDir: normalizedUserDataDir,
         cancelled: false,
         promise: (async () => {
-          const handle = await (chromeMcpState.sessionFactory ?? createRealSession)(
-            profileName,
-            normalizedUserDataDir,
-          );
+          const handle = await (chromeMcpState.sessionFactory ?? createRealSession)(profileName, normalizedUserDataDir);
           const nowMs = Date.now();
           return {
             ...handle,
@@ -577,19 +552,12 @@ async function getSession(profileName: string, userDataDir?: string): Promise<Ch
   }
 }
 
-async function acquireChromeMcpSession(
-  profileName: string,
-  userDataDir?: string,
-): Promise<ChromeMcpSession> {
+async function acquireChromeMcpSession(profileName: string, userDataDir?: string): Promise<ChromeMcpSession> {
   const cacheKey = buildChromeMcpSessionCacheKey(profileName, userDataDir);
   while (true) {
     const session = await getSession(profileName, userDataDir);
     session.activeCalls += 1;
-    if (
-      chromeMcpState.sessionsAccepting &&
-      sessions.get(cacheKey) === session &&
-      !closingSessions.has(cacheKey)
-    ) {
+    if (chromeMcpState.sessionsAccepting && sessions.get(cacheKey) === session && !closingSessions.has(cacheKey)) {
       return session;
     }
     session.activeCalls = Math.max(0, session.activeCalls - 1);
@@ -651,10 +619,7 @@ async function findPageById(
   return page;
 }
 
-export async function ensureChromeMcpAvailable(
-  profileName: string,
-  userDataDir?: string,
-): Promise<void> {
+export async function ensureChromeMcpAvailable(profileName: string, userDataDir?: string): Promise<void> {
   await getSession(profileName, userDataDir);
 }
 
@@ -677,10 +642,7 @@ export function listChromeMcpSessions(nowMs = Date.now()): ChromeMcpSessionInfo[
   return Array.from(sessions.entries(), ([cacheKey, session]) => ({
     profile: session.profile,
     userDataDir: session.userDataDir,
-    transportPid:
-      typeof session.transport.pid === "number" && session.transport.pid > 0
-        ? session.transport.pid
-        : null,
+    transportPid: typeof session.transport.pid === "number" && session.transport.pid > 0 ? session.transport.pid : null,
     createdAtMs: session.createdAtMs,
     lastUsedAtMs: session.lastUsedAtMs,
     ageMs: Math.max(0, nowMs - session.createdAtMs),
@@ -695,10 +657,7 @@ export async function closeChromeMcpSessionVerified(
   userDataDir?: string,
   options?: CloseChromeMcpSessionOptions,
 ): Promise<CloseChromeMcpSessionResult> {
-  return await closeChromeMcpSessionByKey(
-    buildChromeMcpSessionCacheKey(profileName, userDataDir),
-    options,
-  );
+  return await closeChromeMcpSessionByKey(buildChromeMcpSessionCacheKey(profileName, userDataDir), options);
 }
 
 export async function closeChromeMcpSession(profileName: string): Promise<boolean> {
@@ -762,18 +721,11 @@ export async function listChromeMcpPages(
   return extractStructuredPages(result);
 }
 
-export async function listChromeMcpTabs(
-  profileName: string,
-  userDataDir?: string,
-): Promise<BrowserTab[]> {
+export async function listChromeMcpTabs(profileName: string, userDataDir?: string): Promise<BrowserTab[]> {
   return toBrowserTabs(await listChromeMcpPages(profileName, userDataDir));
 }
 
-export async function openChromeMcpTab(
-  profileName: string,
-  url: string,
-  userDataDir?: string,
-): Promise<BrowserTab> {
+export async function openChromeMcpTab(profileName: string, url: string, userDataDir?: string): Promise<BrowserTab> {
   const result = await callTool(profileName, userDataDir, "new_page", { url });
   const pages = extractStructuredPages(result);
   const chosen = pages.find((page) => page.selected) ?? pages.at(-1);
@@ -788,22 +740,14 @@ export async function openChromeMcpTab(
   };
 }
 
-export async function focusChromeMcpTab(
-  profileName: string,
-  targetId: string,
-  userDataDir?: string,
-): Promise<void> {
+export async function focusChromeMcpTab(profileName: string, targetId: string, userDataDir?: string): Promise<void> {
   await callTool(profileName, userDataDir, "select_page", {
     pageId: parsePageId(targetId),
     bringToFront: true,
   });
 }
 
-export async function closeChromeMcpTab(
-  profileName: string,
-  targetId: string,
-  userDataDir?: string,
-): Promise<void> {
+export async function closeChromeMcpTab(profileName: string, targetId: string, userDataDir?: string): Promise<void> {
   await callTool(profileName, userDataDir, "close_page", { pageId: parsePageId(targetId) });
 }
 
@@ -820,11 +764,7 @@ export async function navigateChromeMcpPage(params: {
     url: params.url,
     ...(typeof params.timeoutMs === "number" ? { timeout: params.timeoutMs } : {}),
   });
-  const page = await findPageById(
-    params.profileName,
-    parsePageId(params.targetId),
-    params.userDataDir,
-  );
+  const page = await findPageById(params.profileName, parsePageId(params.targetId), params.userDataDir);
   return { url: page.url ?? params.url };
 }
 

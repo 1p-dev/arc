@@ -24,17 +24,13 @@ function textResponse(body: string): Response {
   } as unknown as Response;
 }
 
-function setMockFetch(
-  impl: FetchMock = async (_input: RequestInfo | URL, _init?: RequestInit) => textResponse(""),
-) {
+function setMockFetch(impl: FetchMock = async (_input: RequestInfo | URL, _init?: RequestInit) => textResponse("")) {
   const fetchSpy = vi.fn<FetchMock>(impl);
   global.fetch = withFetchPreconnect(fetchSpy);
   return fetchSpy;
 }
 
-async function createWebFetchToolForTest(params?: {
-  firecrawl?: { enabled?: boolean; apiKey?: string };
-}) {
+async function createWebFetchToolForTest(params?: { firecrawl?: { enabled?: boolean; apiKey?: string } }) {
   const { createWebFetchTool } = await import("./web-tools.js");
   return createWebFetchTool({
     config: {
@@ -114,9 +110,7 @@ describe("web_fetch SSRF protection", () => {
   it("blocks redirects to private hosts", async () => {
     lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
 
-    const fetchSpy = setMockFetch().mockResolvedValueOnce(
-      redirectResponse("http://127.0.0.1/secret"),
-    );
+    const fetchSpy = setMockFetch().mockResolvedValueOnce(redirectResponse("http://127.0.0.1/secret"));
     const tool = await createWebFetchToolForTest({
       firecrawl: { apiKey: "firecrawl-test" }, // pragma: allowlist secret
     });

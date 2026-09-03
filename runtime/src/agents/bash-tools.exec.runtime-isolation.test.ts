@@ -26,9 +26,8 @@ vi.mock("../infra/exec-runtime.js", () => ({
 }));
 
 vi.mock("../vault/agent-exec-use.js", async (importOriginal) => ({
-  findVaultReferenceOccurrences: (
-    await importOriginal<typeof import("../vault/agent-exec-use.js")>()
-  ).findVaultReferenceOccurrences,
+  findVaultReferenceOccurrences: (await importOriginal<typeof import("../vault/agent-exec-use.js")>())
+    .findVaultReferenceOccurrences,
   findVaultCommandRefs: runtimeMocks.findVaultCommandRefs,
   prepareAgentExecVaultConnection: runtimeMocks.prepareAgentExecVaultConnection,
   prepareAgentExecVaultImport: runtimeMocks.prepareAgentExecVaultImport,
@@ -110,9 +109,9 @@ describe("exec agent runtime isolation", () => {
       allowBackground: false,
     });
 
-    await expect(
-      tool.execute("runtime-vault", { command, vaultBinding: "binding-1" }),
-    ).rejects.toThrow("prepared vault sentinel");
+    await expect(tool.execute("runtime-vault", { command, vaultBinding: "binding-1" })).rejects.toThrow(
+      "prepared vault sentinel",
+    );
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         command,
@@ -139,9 +138,7 @@ describe("exec agent runtime isolation", () => {
       }),
     );
     expect(runtimeMocks.callGatewayTool).not.toHaveBeenCalled();
-    expect(JSON.stringify(runtimeMocks.prepareAgentExecRuntime.mock.calls)).not.toContain(
-      "vault-session:opaque",
-    );
+    expect(JSON.stringify(runtimeMocks.prepareAgentExecRuntime.mock.calls)).not.toContain("vault-session:opaque");
   });
 
   it("captures command stdout into Vault without exposing material to exec", async () => {
@@ -253,9 +250,7 @@ describe("exec agent runtime isolation", () => {
           homeDir: "/home/ocr-secure",
         },
       });
-      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(
-        /^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u,
-      );
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
       expect(env).not.toHaveProperty("EASY_AGENT_CACHE_DIR");
       throw new Error("prepared connection sentinel");
     });
@@ -311,9 +306,7 @@ describe("exec agent runtime isolation", () => {
       expect(env).toMatchObject({
         GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
       });
-      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(
-        /^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u,
-      );
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
       throw new Error("prepared GWS binding sentinel");
     });
     const tool = createExecTool({
@@ -369,9 +362,7 @@ describe("exec agent runtime isolation", () => {
       expect(env).toMatchObject({
         GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
       });
-      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(
-        /^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u,
-      );
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
       throw new Error("prepared automatic GWS sentinel");
     });
     const tool = createExecTool(
@@ -505,9 +496,7 @@ describe("exec agent runtime isolation", () => {
       allowBackground: false,
     });
 
-    await expect(tool.execute("runtime-vault-refs", { command })).rejects.toThrow(
-      "prepared command refs sentinel",
-    );
+    await expect(tool.execute("runtime-vault-refs", { command })).rejects.toThrow("prepared command refs sentinel");
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         command,

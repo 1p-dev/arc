@@ -22,12 +22,7 @@ export function createChannelPairingChallengeIssuer(params: {
   channel: ChannelId;
   upsertPairingRequest: Parameters<typeof issuePairingChallenge>[0]["upsertPairingRequest"];
 }) {
-  return (
-    challenge: Omit<
-      Parameters<typeof issuePairingChallenge>[0],
-      "channel" | "upsertPairingRequest"
-    >,
-  ) =>
+  return (challenge: Omit<Parameters<typeof issuePairingChallenge>[0], "channel" | "upsertPairingRequest">) =>
     issuePairingChallenge({
       channel: params.channel,
       upsertPairingRequest: params.upsertPairingRequest,

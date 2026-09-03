@@ -1,8 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  createPromptCompositionScenarios,
-  type PromptScenario,
-} from "./prompt-composition-scenarios.js";
+import { createPromptCompositionScenarios, type PromptScenario } from "./prompt-composition-scenarios.js";
 
 type ScenarioFixture = Awaited<ReturnType<typeof createPromptCompositionScenarios>>;
 
@@ -71,9 +68,7 @@ describe("prompt composition invariants", () => {
   });
 
   it("keeps maintenance prompts out of the normal stable-turn invariant set", () => {
-    const maintenanceScenario = fixture.scenarios.find(
-      (entry) => entry.scenario === "maintenance-prompts",
-    );
+    const maintenanceScenario = fixture.scenarios.find((entry) => entry.scenario === "maintenance-prompts");
     expect(maintenanceScenario).toBeDefined();
     const refresh = getTurn(maintenanceScenario!, "t1");
     expect(refresh.bodyPrompt).toContain("[Post-compaction context refresh]");

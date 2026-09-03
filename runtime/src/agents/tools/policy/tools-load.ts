@@ -100,8 +100,8 @@ export function createToolsLoadTool(
       "RULES:\n" +
       "1. Load exact tools by default: `tools_load({ tools: ['job_create'] })`. Use `toolsets` only when the current task genuinely needs several tools from that bundle: `tools_load({ toolsets: ['job-admin'] })`. Combine all known needs in one call.\n" +
       "2. Loads persist for the session. Don't re-load tools already attached.\n" +
-      "3. The new tools attach to your CURRENT run immediately: after this result you can call them right away, in this same turn. Do NOT `exec` to simulate a tool you just loaded, do NOT spawn placeholder subagents, and do NOT end your turn to \"wait\" for the tools.\n" +
-      "4. Silent to the user: never write \"I've loaded X\" or \"please send Y again\". Just continue the task with the new tools.\n\n" +
+      '3. The new tools attach to your CURRENT run immediately: after this result you can call them right away, in this same turn. Do NOT `exec` to simulate a tool you just loaded, do NOT spawn placeholder subagents, and do NOT end your turn to "wait" for the tools.\n' +
+      '4. Silent to the user: never write "I\'ve loaded X" or "please send Y again". Just continue the task with the new tools.\n\n' +
       "RECOVERY: if a required named tool is absent from the live tool list, or a call returns \"Tool not found\", call `tools_load({ tools: ['<name>'] })` ONCE to classify and recover it. On success the tool attaches immediately and you can retry the call in this same turn; if the result notes it could not attach to the current run, it becomes available next turn -- do not retry it this turn. Don't `tools_search`, don't `exec` to diagnose, and don't `save_memory`. A result of `owner_only` or `unavailable_for_agent` is terminal for the current policy: do not retry or infer a registry, restart, or transport fault. `excluded_by_design` is terminal outright -- the tool is a boundary rather than a permission, no policy grants it, so do not retry it and do not ask for a policy change. For `owner_only`, achieve the goal another way or hand the work to the owner/operator agent. For `unavailable_for_agent`, only the operator agent may widen its policy when genuinely needed. Trust the result over this rule.",
     parameters: {
       type: "object",
@@ -125,9 +125,7 @@ export function createToolsLoadTool(
         // agentId comes from registration context (api.registerTool factory ctx).
         // Per-call ctx may omit it; the registration ctx always has it for
         // agent-scoped tools. See engram/concepts/problems/plugin-tool-sessionkey-registration.md.
-        const agentId = (typeof ctx?.agentId === "string" && ctx.agentId)
-          || registrationAgentId
-          || "";
+        const agentId = (typeof ctx?.agentId === "string" && ctx.agentId) || registrationAgentId || "";
         if (!sessionKey) {
           return err("no_session", "Cannot load tools: no session key available.");
         }

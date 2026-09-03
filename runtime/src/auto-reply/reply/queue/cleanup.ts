@@ -22,12 +22,10 @@ export const __testing = {
   setDepsForTests(deps: Partial<typeof defaultQueueCleanupDeps> | undefined): void {
     queueCleanupDeps.resolveEmbeddedSessionLane =
       deps?.resolveEmbeddedSessionLane ?? defaultQueueCleanupDeps.resolveEmbeddedSessionLane;
-    queueCleanupDeps.clearCommandLane =
-      deps?.clearCommandLane ?? defaultQueueCleanupDeps.clearCommandLane;
+    queueCleanupDeps.clearCommandLane = deps?.clearCommandLane ?? defaultQueueCleanupDeps.clearCommandLane;
   },
   resetDepsForTests(): void {
-    queueCleanupDeps.resolveEmbeddedSessionLane =
-      defaultQueueCleanupDeps.resolveEmbeddedSessionLane;
+    queueCleanupDeps.resolveEmbeddedSessionLane = defaultQueueCleanupDeps.resolveEmbeddedSessionLane;
     queueCleanupDeps.clearCommandLane = defaultQueueCleanupDeps.clearCommandLane;
   },
 };
@@ -47,9 +45,7 @@ export function clearSessionQueues(keys: Array<string | undefined>): ClearSessio
     clearedKeys.push(cleaned);
     followupCleared += clearFollowupQueue(cleaned);
     clearFollowupDrainCallback(cleaned);
-    laneCleared += queueCleanupDeps.clearCommandLane(
-      queueCleanupDeps.resolveEmbeddedSessionLane(cleaned),
-    );
+    laneCleared += queueCleanupDeps.clearCommandLane(queueCleanupDeps.resolveEmbeddedSessionLane(cleaned));
   }
 
   return { followupCleared, laneCleared, keys: clearedKeys };

@@ -24,17 +24,10 @@ type ResolvePreferredEasyTmpDirOptions = {
 type MaybeNodeError = { code?: string };
 
 function isNodeErrorWithCode(err: unknown, code: string): err is MaybeNodeError {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    (err as MaybeNodeError).code === code
-  );
+  return typeof err === "object" && err !== null && "code" in err && (err as MaybeNodeError).code === code;
 }
 
-export function resolvePreferredEasyTmpDir(
-  options: ResolvePreferredEasyTmpDirOptions = {},
-): string {
+export function resolvePreferredEasyTmpDir(options: ResolvePreferredEasyTmpDirOptions = {}): string {
   const accessSync = options.accessSync ?? fs.accessSync;
   const chmodSync = options.chmodSync ?? fs.chmodSync;
   const lstatSync = options.lstatSync ?? fs.lstatSync;
@@ -162,10 +155,7 @@ export function resolvePreferredEasyTmpDir(
     // Create with a safe default; subsequent callers expect it exists.
     mkdirSync(POSIX_EASY_TMP_DIR, { recursive: true, mode: 0o700 });
     chmodSync(POSIX_EASY_TMP_DIR, 0o700);
-    if (
-      resolveDirState(POSIX_EASY_TMP_DIR) !== "available" &&
-      !tryRepairWritableBits(POSIX_EASY_TMP_DIR)
-    ) {
+    if (resolveDirState(POSIX_EASY_TMP_DIR) !== "available" && !tryRepairWritableBits(POSIX_EASY_TMP_DIR)) {
       return ensureTrustedFallbackDir();
     }
     return POSIX_EASY_TMP_DIR;

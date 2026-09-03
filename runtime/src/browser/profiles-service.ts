@@ -13,13 +13,7 @@ import {
   BrowserValidationError,
 } from "./errors.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
-import {
-  allocateCdpPort,
-  allocateColor,
-  getUsedColors,
-  getUsedPorts,
-  isValidProfileName,
-} from "./profiles.js";
+import { allocateCdpPort, allocateColor, getUsedColors, getUsedPorts, isValidProfileName } from "./profiles.js";
 import type { BrowserRouteContext, ProfileStatus } from "./server-context.js";
 import { movePathToTrash } from "./trash.js";
 
@@ -94,9 +88,7 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
     const driver = params.driver === "existing-session" ? "existing-session" : undefined;
 
     if (!isValidProfileName(name)) {
-      throw new BrowserValidationError(
-        "invalid profile name: use lowercase letters, numbers, and hyphens only",
-      );
+      throw new BrowserValidationError("invalid profile name: use lowercase letters, numbers, and hyphens only");
     }
 
     const state = ctx.state();
@@ -126,19 +118,14 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
     }
 
     const usedColors = getUsedColors(resolvedProfiles);
-    const profileColor =
-      params.color && HEX_COLOR_RE.test(params.color) ? params.color : allocateColor(usedColors);
+    const profileColor = params.color && HEX_COLOR_RE.test(params.color) ? params.color : allocateColor(usedColors);
 
     let profileConfig: BrowserProfileConfig;
     if (normalizedUserDataDir && driver !== "existing-session") {
-      throw new BrowserValidationError(
-        "driver=existing-session is required when userDataDir is provided",
-      );
+      throw new BrowserValidationError("driver=existing-session is required when userDataDir is provided");
     }
     if (normalizedUserDataDir && !fs.existsSync(normalizedUserDataDir)) {
-      throw new BrowserValidationError(
-        `browser user data directory not found: ${normalizedUserDataDir}`,
-      );
+      throw new BrowserValidationError(`browser user data directory not found: ${normalizedUserDataDir}`);
     }
 
     if (rawCdpUrl) {

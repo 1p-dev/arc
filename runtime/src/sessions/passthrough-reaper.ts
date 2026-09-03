@@ -8,10 +8,10 @@
  * file found only by directory enumeration is never a deletion candidate.
  */
 
-import * as fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { relativeWithin } from "../canon/paths.js";
+import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { relativeWithin } from "../canon/paths.js";
 import { getChatCatalogDb } from "../chat-catalog/store.js";
 import { loadConfig } from "../config/io.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
@@ -154,16 +154,8 @@ export type PassthroughReaperDependencies = {
     sessionKey: string,
     expectation: { updatedAt: number; identity: string },
   ) => Promise<"deleted" | "missing" | "conflict" | "unavailable">;
-  restoreStoreEntryIfAbsent: (
-    storePath: string,
-    sessionKey: string,
-    entry: ReaperSessionEntry,
-  ) => Promise<boolean>;
-  listExpiredCatalogueRows: (
-    cutoffIso: string,
-    offset: number,
-    limit: number,
-  ) => Iterable<CatalogueCandidate>;
+  restoreStoreEntryIfAbsent: (storePath: string, sessionKey: string, entry: ReaperSessionEntry) => Promise<boolean>;
+  listExpiredCatalogueRows: (cutoffIso: string, offset: number, limit: number) => Iterable<CatalogueCandidate>;
   captureMetadataIdentity: (sessionKey: string) => MetadataIdentityExpectation;
   deleteMetadataExact: (
     sessionKey: string,
@@ -207,9 +199,7 @@ function cleanSessionId(entry: ReaperSessionEntry | undefined): string {
 }
 
 function cleanSessionFile(entry: ReaperSessionEntry | undefined): string | undefined {
-  return typeof entry?.sessionFile === "string" && entry.sessionFile.trim()
-    ? entry.sessionFile.trim()
-    : undefined;
+  return typeof entry?.sessionFile === "string" && entry.sessionFile.trim() ? entry.sessionFile.trim() : undefined;
 }
 
 function entryTimestamp(entry: ReaperSessionEntry | undefined): number {
@@ -284,9 +274,7 @@ function inspectProof(
 function readMetadataIdentity(sessionKey: string): MetadataIdentityExpectation {
   const db = getChatCatalogDb();
   const catalogue = db
-    .prepare(
-      "SELECT sessionId, agentId, updatedAt, deletedAt FROM session_index WHERE sessionKey = ?",
-    )
+    .prepare("SELECT sessionId, agentId, updatedAt, deletedAt FROM session_index WHERE sessionKey = ?")
     .get(sessionKey) as CatalogueIdentity | undefined;
   const trashRow = db
     .prepare(
@@ -310,8 +298,7 @@ function readMetadataIdentity(sessionKey: string): MetadataIdentityExpectation {
         ...trashRow,
         agentId: typeof snapshot.agentId === "string" ? snapshot.agentId : null,
         sessionKey: typeof snapshot.sessionKey === "string" ? snapshot.sessionKey : null,
-        currentSessionId:
-          typeof snapshot.currentSessionId === "string" ? snapshot.currentSessionId : null,
+        currentSessionId: typeof snapshot.currentSessionId === "string" ? snapshot.currentSessionId : null,
         malformed: false,
       };
     } catch {
@@ -345,11 +332,7 @@ function captureExactMetadataIdentity(sessionKey: string): MetadataIdentityExpec
   return readMetadataIdentity(sessionKey);
 }
 
-function hasFreshOwnedMetadata(
-  sessionKey: string,
-  expectation: MetadataIdentityExpectation,
-  cutoff: number,
-): boolean {
+function hasFreshOwnedMetadata(sessionKey: string, expectation: MetadataIdentityExpectation, cutoff: number): boolean {
   const catalogue = expectation.catalogue;
   if (
     catalogue?.agentId === PASSTHROUGH_AGENT_ID &&
@@ -381,9 +364,7 @@ function deleteMetadataExact(
     const catalogue = expectation.catalogue;
     const cutoffMs = toEpochMs(cutoffIso);
     const catalogueUpdatedAtMs = toEpochMs(catalogue?.updatedAt);
-    const catalogueUpdatedAtMalformed = Boolean(
-      catalogue && !Number.isFinite(Date.parse(catalogue.updatedAt)),
-    );
+    const catalogueUpdatedAtMalformed = Boolean(catalogue && !Number.isFinite(Date.parse(catalogue.updatedAt)));
     const catalogueDeletedAtMs = toEpochMs(catalogue?.deletedAt);
     if (
       catalogue?.agentId === PASSTHROUGH_AGENT_ID &&
@@ -399,13 +380,7 @@ function deleteMetadataExact(
               AND updatedAt = ?
               AND deletedAt IS ?`,
         )
-        .run(
-          sessionKey,
-          PASSTHROUGH_AGENT_ID,
-          catalogue.sessionId,
-          catalogue.updatedAt,
-          catalogue.deletedAt,
-        );
+        .run(sessionKey, PASSTHROUGH_AGENT_ID, catalogue.sessionId, catalogue.updatedAt, catalogue.deletedAt);
       catalogueDeleted = Number(removedCatalogue.changes ?? 0) === 1;
     }
 
@@ -438,20 +413,11 @@ function deleteMetadataExact(
                  WHERE child.entityType = 'chat' AND child.parentKey = ?
               )`,
         )
-        .run(
-          sessionKey,
-          trash.parentKey,
-          trash.deletedAt,
-          trash.snapshotVersion,
-          trash.snapshotJson,
-          sessionKey,
-        );
+        .run(sessionKey, trash.parentKey, trash.deletedAt, trash.snapshotVersion, trash.snapshotJson, sessionKey);
       trashDeleted = Number(removedTrash.changes ?? 0) === 1;
     }
 
-    const remainingCatalogue = db
-      .prepare("SELECT 1 FROM session_index WHERE sessionKey = ?")
-      .get(sessionKey);
+    const remainingCatalogue = db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?").get(sessionKey);
     const reportPruneSessionId = catalogueDeleted
       ? catalogue?.sessionId.trim()
       : trashDeleted
@@ -476,11 +442,7 @@ function deleteMetadataExact(
   }
 }
 
-function listExpiredCatalogueRows(
-  _cutoffIso: string,
-  offset: number,
-  limit: number,
-): Iterable<CatalogueCandidate> {
+function listExpiredCatalogueRows(_cutoffIso: string, offset: number, limit: number): Iterable<CatalogueCandidate> {
   return getChatCatalogDb()
     .prepare(
       `SELECT sessionKey, sessionId, agentId, updatedAt
@@ -494,8 +456,7 @@ function listExpiredCatalogueRows(
 
 const DEFAULT_DEPENDENCIES: PassthroughReaperDependencies = {
   now: Date.now,
-  resolvePassthroughStorePath: () =>
-    resolveStorePath(loadConfig().session?.store, { agentId: PASSTHROUGH_AGENT_ID }),
+  resolvePassthroughStorePath: () => resolveStorePath(loadConfig().session?.store, { agentId: PASSTHROUGH_AGENT_ID }),
   listStoreRows: (storePath, offset, limit) => {
     const page = SessionStore.listPage(storePath, { offset, limit, order: "oldest" });
     return {
@@ -513,9 +474,7 @@ const DEFAULT_DEPENDENCIES: PassthroughReaperDependencies = {
   deleteCorruptStoreEntry: (storePath, sessionKey, expectation) =>
     SessionStore.deleteCorrupt(storePath, sessionKey, expectation),
   restoreStoreEntryIfAbsent: async (storePath, sessionKey, entry) => {
-    await SessionStore.mutate(storePath, sessionKey, (existing) =>
-      existing ? undefined : (entry as SessionEntry),
-    );
+    await SessionStore.mutate(storePath, sessionKey, (existing) => (existing ? undefined : (entry as SessionEntry)));
     return SessionStore.getStrict(storePath, sessionKey).state === "found";
   },
   listExpiredCatalogueRows,
@@ -568,9 +527,7 @@ async function readTranscriptHeaderId(filePath: string): Promise<string | null> 
     const text = buffer.toString("utf8", 0, bytesRead);
     const firstLine = text.slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length);
     const parsed = JSON.parse(firstLine) as { type?: unknown; id?: unknown };
-    return parsed.type === "session" && typeof parsed.id === "string"
-      ? parsed.id.trim() || null
-      : null;
+    return parsed.type === "session" && typeof parsed.id === "string" ? parsed.id.trim() || null : null;
   } catch {
     return null;
   } finally {
@@ -582,10 +539,7 @@ function sameVariantStat(
   stat: Awaited<ReturnType<typeof fs.lstat>>,
   variant: ChatTrashTranscriptVariantProof,
 ): boolean {
-  return (
-    Number(stat.size) === variant.size &&
-    Math.trunc(Number(stat.mtimeMs)) === Math.trunc(variant.mtimeMs)
-  );
+  return Number(stat.size) === variant.size && Math.trunc(Number(stat.mtimeMs)) === Math.trunc(variant.mtimeMs);
 }
 
 function quarantineObservation(stat: Awaited<ReturnType<typeof fs.lstat>>): QuarantineObservation {
@@ -627,9 +581,7 @@ function parseQuarantineManifest(raw: string): QuarantineManifestV1 | null {
       !Number.isInteger(parsed.revalidations) ||
       parsed.revalidations < 0 ||
       (parsed.failures !== undefined &&
-        (typeof parsed.failures !== "number" ||
-          !Number.isInteger(parsed.failures) ||
-          parsed.failures < 0)) ||
+        (typeof parsed.failures !== "number" || !Number.isInteger(parsed.failures) || parsed.failures < 0)) ||
       !observation ||
       ![observation.size, observation.mtimeMs, observation.dev, observation.ino].every(
         (value) => typeof value === "number" && Number.isFinite(value),
@@ -657,10 +609,7 @@ function parseQuarantineManifest(raw: string): QuarantineManifestV1 | null {
   }
 }
 
-async function removeFileBestEffort(
-  filePath: string,
-  deps: PassthroughReaperDependencies,
-): Promise<void> {
+async function removeFileBestEffort(filePath: string, deps: PassthroughReaperDependencies): Promise<void> {
   try {
     await deps.unlink(filePath);
   } catch {
@@ -668,10 +617,7 @@ async function removeFileBestEffort(
   }
 }
 
-async function retireQuarantineManifest(
-  manifestPath: string,
-  deps: PassthroughReaperDependencies,
-): Promise<void> {
+async function retireQuarantineManifest(manifestPath: string, deps: PassthroughReaperDependencies): Promise<void> {
   const terminalPath = `${manifestPath}.${randomUUID()}.preserved`;
   try {
     await deps.rename(manifestPath, terminalPath);
@@ -724,10 +670,7 @@ async function quarantineAndRemoveProofFiles(params: {
   canonicalStoreDirectory: string;
   deps: PassthroughReaperDependencies;
 }): Promise<{ removed: boolean; clean: boolean; historyDeferred: boolean }> {
-  const variants = new Map<
-    string,
-    { generationId: string; variant: ChatTrashTranscriptVariantProof }
-  >();
+  const variants = new Map<string, { generationId: string; variant: ChatTrashTranscriptVariantProof }>();
   for (const generation of params.proof.generations) {
     for (const variant of generation.variants) {
       variants.set(path.resolve(variant.path), { generationId: generation.sessionId, variant });
@@ -765,10 +708,7 @@ async function quarantineAndRemoveProofFiles(params: {
       continue;
     }
 
-    const quarantinePath = path.join(
-      path.dirname(canonicalPath),
-      `.passthrough-reaper-${randomUUID()}.quarantine`,
-    );
+    const quarantinePath = path.join(path.dirname(canonicalPath), `.passthrough-reaper-${randomUUID()}.quarantine`);
     const manifestPath = `${quarantinePath}.json`;
     const manifest: QuarantineManifestV1 = {
       version: 1,
@@ -817,11 +757,7 @@ async function quarantineAndRemoveProofFiles(params: {
     }
     if (!quarantinedSafe || !metadataAbsent) {
       clean = false;
-      const restored = await restoreQuarantinedFileBestEffort(
-        quarantinePath,
-        canonicalPath,
-        params.deps,
-      );
+      const restored = await restoreQuarantinedFileBestEffort(quarantinePath, canonicalPath, params.deps);
       if (restored === "restored") {
         await removeFileBestEffort(manifestPath, params.deps);
       }
@@ -854,10 +790,7 @@ async function quarantineAndRemoveProofFiles(params: {
   return { removed, clean, historyDeferred: quarantined.length > 0 };
 }
 
-function hasAnyMetadataReference(
-  storeEntry: SessionStoreReadResult,
-  metadata: MetadataIdentityExpectation,
-): boolean {
+function hasAnyMetadataReference(storeEntry: SessionStoreReadResult, metadata: MetadataIdentityExpectation): boolean {
   return Boolean(storeEntry.state !== "missing" || metadata.catalogue || metadata.trash);
 }
 
@@ -900,11 +833,7 @@ async function restoreForOwnedReference(params: {
   originalPath: string;
   deps: PassthroughReaperDependencies;
 }): Promise<void> {
-  const restored = await restoreQuarantinedFileBestEffort(
-    params.quarantinePath,
-    params.originalPath,
-    params.deps,
-  );
+  const restored = await restoreQuarantinedFileBestEffort(params.quarantinePath, params.originalPath, params.deps);
   if (restored === "restored") {
     await removeFileBestEffort(params.manifestPath, params.deps);
   } else {
@@ -950,8 +879,7 @@ async function drainQuarantineManifest(params: {
   deps: PassthroughReaperDependencies;
   log: Logger;
 }): Promise<boolean> {
-  const { manifestPath, quarantinePath, now, storePath, canonicalStoreDirectory, deps, log } =
-    params;
+  const { manifestPath, quarantinePath, now, storePath, canonicalStoreDirectory, deps, log } = params;
   let manifest: QuarantineManifestV1;
   try {
     const parsed = parseQuarantineManifest(await deps.readTextFile(manifestPath));
@@ -968,10 +896,7 @@ async function drainQuarantineManifest(params: {
   }
 
   const originalPath = path.resolve(manifest.originalPath);
-  if (
-    originalPath !== manifest.originalPath ||
-    !isInsideDirectory(canonicalStoreDirectory, originalPath)
-  ) {
+  if (originalPath !== manifest.originalPath || !isInsideDirectory(canonicalStoreDirectory, originalPath)) {
     await retireQuarantineManifest(manifestPath, deps);
     return false;
   }
@@ -1145,9 +1070,7 @@ async function drainQuarantineManifest(params: {
           }
         }
       } catch (error) {
-        log.warn(
-          `[passthrough-reaper] delayed history-index cleanup failed: ${errorMessage(error)}`,
-        );
+        log.warn(`[passthrough-reaper] delayed history-index cleanup failed: ${errorMessage(error)}`);
       }
     }
     return true;
@@ -1169,10 +1092,7 @@ async function drainMatureQuarantines(params: {
   let names: string[];
   try {
     names = (await params.deps.listDirectory(params.canonicalStoreDirectory))
-      .filter(
-        (name) =>
-          name.startsWith(".passthrough-reaper-") && name.endsWith(QUARANTINE_MANIFEST_SUFFIX),
-      )
+      .filter((name) => name.startsWith(".passthrough-reaper-") && name.endsWith(QUARANTINE_MANIFEST_SUFFIX))
       .sort((left, right) => left.localeCompare(right));
   } catch (error) {
     if (errorCode(error) !== "ENOENT") {
@@ -1220,15 +1140,11 @@ async function restoreRetrySource(
 ): Promise<void> {
   if (candidate.source !== "store" || !candidate.storeEntry) return;
   try {
-    if (
-      !(await deps.restoreStoreEntryIfAbsent(storePath, candidate.sessionKey, candidate.storeEntry))
-    ) {
+    if (!(await deps.restoreStoreEntryIfAbsent(storePath, candidate.sessionKey, candidate.storeEntry))) {
       log.warn("[passthrough-reaper] failed to restore a retryable runtime marker");
     }
   } catch (error) {
-    log.warn(
-      `[passthrough-reaper] failed to restore a retryable runtime marker: ${errorMessage(error)}`,
-    );
+    log.warn(`[passthrough-reaper] failed to restore a retryable runtime marker: ${errorMessage(error)}`);
   }
 }
 
@@ -1242,8 +1158,7 @@ async function processCandidate(params: {
   deps: PassthroughReaperDependencies;
   log: Logger;
 }): Promise<{ removed: boolean; deferredReason?: string }> {
-  const { candidate, now, cutoff, storePath, canonicalStoreDirectory, captureContext, deps, log } =
-    params;
+  const { candidate, now, cutoff, storePath, canonicalStoreDirectory, captureContext, deps, log } = params;
   let metadataExpectation: MetadataIdentityExpectation;
   try {
     metadataExpectation = deps.captureMetadataIdentity(candidate.sessionKey);
@@ -1251,10 +1166,7 @@ async function processCandidate(params: {
     return { removed: false, deferredReason: `metadata_read:${errorMessage(error)}` };
   }
 
-  if (
-    candidate.source === "catalogue" &&
-    metadataExpectation.catalogue?.agentId !== PASSTHROUGH_AGENT_ID
-  ) {
+  if (candidate.source === "catalogue" && metadataExpectation.catalogue?.agentId !== PASSTHROUGH_AGENT_ID) {
     return { removed: false };
   }
 
@@ -1275,10 +1187,7 @@ async function processCandidate(params: {
     if (trashSessionId) generationIds.add(trashSessionId);
   }
 
-  const proofs = new Map<
-    string,
-    { proof: ChatTrashProofSnapshotV1; disposition: ProofDisposition }
-  >();
+  const proofs = new Map<string, { proof: ChatTrashProofSnapshotV1; disposition: ProofDisposition }>();
   for (const generationId of generationIds) {
     try {
       const proof = deps.captureProof({
@@ -1378,9 +1287,7 @@ async function processCandidate(params: {
     return { removed: removedStoreRow };
   }
 
-  const trashProof = trash?.currentSessionId
-    ? proofs.get(trash.currentSessionId.trim())
-    : undefined;
+  const trashProof = trash?.currentSessionId ? proofs.get(trash.currentSessionId.trim()) : undefined;
   const allowTrashDelete = trashProof?.disposition === "deletable";
   let metadata: MetadataDeleteResult;
   try {
@@ -1402,15 +1309,11 @@ async function processCandidate(params: {
     postMetadata = deps.captureMetadataIdentity(candidate.sessionKey);
     postStoreEntry = deps.readStoreEntry(storePath, candidate.sessionKey);
   } catch (error) {
-    log.warn(
-      `[passthrough-reaper] post-delete identity verification failed: ${errorMessage(error)}`,
-    );
+    log.warn(`[passthrough-reaper] post-delete identity verification failed: ${errorMessage(error)}`);
     return { removed: referencesRemoved };
   }
   if (postStoreEntry.state === "unavailable") {
-    log.warn(
-      "[passthrough-reaper] post-delete identity verification failed: session store unavailable",
-    );
+    log.warn("[passthrough-reaper] post-delete identity verification failed: session store unavailable");
     return { removed: referencesRemoved };
   }
   if (postStoreEntry.state !== "missing" || postMetadata.catalogue || postMetadata.trash) {
@@ -1439,9 +1342,7 @@ async function processCandidate(params: {
         log.warn("[passthrough-reaper] post-delete history-index cleanup was incomplete");
       }
     } catch (error) {
-      log.warn(
-        `[passthrough-reaper] post-delete history-index cleanup failed: ${errorMessage(error)}`,
-      );
+      log.warn(`[passthrough-reaper] post-delete history-index cleanup failed: ${errorMessage(error)}`);
     }
   }
   return { removed: referencesRemoved || removedTranscript };

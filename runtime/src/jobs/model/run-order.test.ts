@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-
-import { orderJobRuns } from "./run-order.js";
 import type { Run } from "../../orchestration/types.js";
+import { orderJobRuns } from "./run-order.js";
 
 function run(id: string, createdAt: string): Run {
   return {
@@ -23,10 +22,12 @@ describe("orderJobRuns", () => {
     const orphanFirst = run("orphan-first", "2026-07-21T13:00:00.000Z");
     const orphanSecond = run("orphan-second", "2026-07-21T14:00:00.000Z");
 
-    const ordered = orderJobRuns(
-      { runs: [trackedFirst.id, "missing-run", trackedSecond.id] },
-      [orphanSecond, trackedSecond, orphanFirst, trackedFirst],
-    );
+    const ordered = orderJobRuns({ runs: [trackedFirst.id, "missing-run", trackedSecond.id] }, [
+      orphanSecond,
+      trackedSecond,
+      orphanFirst,
+      trackedFirst,
+    ]);
 
     expect(ordered.map((candidate) => candidate.id)).toEqual([
       trackedFirst.id,

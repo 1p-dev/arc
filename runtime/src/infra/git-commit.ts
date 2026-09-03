@@ -2,8 +2,8 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveGitHeadPath } from "./git-root.js";
 import { resolveEasyPackageRootSync } from "./easy-root.js";
+import { resolveGitHeadPath } from "./git-root.js";
 
 const formatCommit = (value?: string | null) => {
   if (!value) {
@@ -83,10 +83,7 @@ const resolveGitLookupDepth = (searchDir: string, packageRoot: string | null) =>
   return depth + 1;
 };
 
-const readCommitFromGit = (
-  searchDir: string,
-  packageRoot: string | null,
-): string | null | undefined => {
+const readCommitFromGit = (searchDir: string, packageRoot: string | null): string | null | undefined => {
   const headPath = resolveGitHeadPath(searchDir, {
     maxDepth: resolveGitLookupDepth(searchDir, packageRoot),
   });

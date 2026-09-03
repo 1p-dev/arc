@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import {
-  ACCEPT_PENDING_TTL_MS,
-  clearAcceptPending,
-  markAcceptPending,
-  peekAcceptPending,
-} from "./accept-pending.js";
+import { ACCEPT_PENDING_TTL_MS, clearAcceptPending, markAcceptPending, peekAcceptPending } from "./accept-pending.js";
 
 const KEY = "agent:main:aa:accept-pending-test";
 

@@ -13,7 +13,6 @@
  */
 
 import { spawn as nodeSpawn } from "node:child_process";
-
 import {
   buildCleanAgentChildEnvironment,
   prepareAgentChildLaunch,
@@ -90,10 +89,7 @@ function running(): Map<string, RunningApp> {
 }
 
 /** Default spawner: a real child process with the shutdown-signal bridge attached. */
-export function defaultSpawn(
-  argv: string[],
-  opts: { cwd?: string; env?: Record<string, string> },
-): SpawnedChild {
+export function defaultSpawn(argv: string[], opts: { cwd?: string; env?: Record<string, string> }): SpawnedChild {
   const [cmd, ...args] = argv;
   if (!cmd) throw new Error("app argv is empty");
   const child = nodeSpawn(cmd, args, {

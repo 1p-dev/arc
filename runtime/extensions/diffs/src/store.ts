@@ -286,19 +286,11 @@ export class DiffArtifactStore {
     return path.join(this.artifactDir(id), fileName);
   }
 
-  private async writeJsonMeta(
-    id: string,
-    fileName: ArtifactMetaFileName,
-    data: unknown,
-  ): Promise<void> {
+  private async writeJsonMeta(id: string, fileName: ArtifactMetaFileName, data: unknown): Promise<void> {
     await fs.writeFile(this.metaFilePath(id, fileName), JSON.stringify(data, null, 2), "utf8");
   }
 
-  private async readJsonMeta(
-    id: string,
-    fileName: ArtifactMetaFileName,
-    context: string,
-  ): Promise<unknown | null> {
+  private async readJsonMeta(id: string, fileName: ArtifactMetaFileName, context: string): Promise<unknown | null> {
     try {
       const raw = await fs.readFile(this.metaFilePath(id, fileName), "utf8");
       return JSON.parse(raw) as unknown;
@@ -322,19 +314,14 @@ export class DiffArtifactStore {
   }
 
   private normalizeStoredPath(rawPath: string, label: string): string {
-    const candidate = path.isAbsolute(rawPath)
-      ? path.resolve(rawPath)
-      : path.resolve(this.rootDir, rawPath);
+    const candidate = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(this.rootDir, rawPath);
     this.assertWithinRoot(candidate, label);
     return candidate;
   }
 
   private assertWithinRoot(candidate: string, label = "path"): void {
     const relative = path.relative(this.rootDir, candidate);
-    if (
-      relative === "" ||
-      (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative))
-    ) {
+    if (relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative))) {
       return;
     }
     throw new Error(`Diff artifact ${label} escapes store root: ${candidate}`);

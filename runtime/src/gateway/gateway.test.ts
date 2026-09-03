@@ -77,272 +77,262 @@ describe("gateway e2e", () => {
     ({ writeConfigFile, resolveConfigPath } = await import("../config/config.js"));
   });
 
-  it(
-    "accepts a gateway agent request over ws and returns a run id",
-    { timeout: GATEWAY_E2E_TIMEOUT_MS },
-    async () => {
-      const envSnapshot = captureEnv([
-        "HOME",
-        "EASY_STATE_DIR",
-        "EASY_CONFIG_PATH",
-        "EASY_GATEWAY_TOKEN",
-        "EASY_SKIP_CHANNELS",
-        "EASY_SKIP_GMAIL_WATCHER",
-        "EASY_SKIP_CRON",
-        "EASY_SKIP_CANVAS_HOST",
-        "EASY_SKIP_BROWSER_CONTROL_SERVER",
-      ]);
+  it("accepts a gateway agent request over ws and returns a run id", { timeout: GATEWAY_E2E_TIMEOUT_MS }, async () => {
+    const envSnapshot = captureEnv([
+      "HOME",
+      "EASY_STATE_DIR",
+      "EASY_CONFIG_PATH",
+      "EASY_GATEWAY_TOKEN",
+      "EASY_SKIP_CHANNELS",
+      "EASY_SKIP_GMAIL_WATCHER",
+      "EASY_SKIP_CRON",
+      "EASY_SKIP_CANVAS_HOST",
+      "EASY_SKIP_BROWSER_CONTROL_SERVER",
+    ]);
 
-      const { baseUrl: openaiBaseUrl, restore } = installOpenAiResponsesMock();
+    const { baseUrl: openaiBaseUrl, restore } = installOpenAiResponsesMock();
 
-      const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-gw-mock-home-"));
-      process.env.HOME = tempHome;
-      process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
-      delete process.env.EASY_CONFIG_PATH;
-      process.env.EASY_SKIP_CHANNELS = "1";
-      process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-      process.env.EASY_SKIP_CRON = "1";
-      process.env.EASY_SKIP_CANVAS_HOST = "1";
-      process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
+    const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-gw-mock-home-"));
+    process.env.HOME = tempHome;
+    process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
+    delete process.env.EASY_CONFIG_PATH;
+    process.env.EASY_SKIP_CHANNELS = "1";
+    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
+    process.env.EASY_SKIP_CRON = "1";
+    process.env.EASY_SKIP_CANVAS_HOST = "1";
+    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
 
-      const token = nextGatewayId("test-token");
-      process.env.EASY_GATEWAY_TOKEN = token;
+    const token = nextGatewayId("test-token");
+    process.env.EASY_GATEWAY_TOKEN = token;
 
-      const workspaceDir = path.join(tempHome, "openclaw");
-      await fs.mkdir(workspaceDir, { recursive: true });
+    const workspaceDir = path.join(tempHome, "openclaw");
+    await fs.mkdir(workspaceDir, { recursive: true });
 
-      const configDir = path.join(tempHome, ".openclaw");
-      await fs.mkdir(configDir, { recursive: true });
-      const configPath = path.join(configDir, "openclaw.json");
-      const mockProvider = buildMockOpenAiResponsesProvider(openaiBaseUrl);
+    const configDir = path.join(tempHome, ".openclaw");
+    await fs.mkdir(configDir, { recursive: true });
+    const configPath = path.join(configDir, "openclaw.json");
+    const mockProvider = buildMockOpenAiResponsesProvider(openaiBaseUrl);
 
-      const cfg = {
-        agents: {
-          // The registration-authority gate rejects a session key whose agent is
-          // not in agents.list, so "dev" has to be registered explicitly.
-          list: [{ id: "dev" }],
-          defaults: {
-            workspace: workspaceDir,
-            model: { primary: mockProvider.modelRef },
-            models: {
-              [mockProvider.modelRef]: {
-                params: {
-                  transport: "sse",
-                  openaiWsWarmup: false,
-                },
+    const cfg = {
+      agents: {
+        // The registration-authority gate rejects a session key whose agent is
+        // not in agents.list, so "dev" has to be registered explicitly.
+        list: [{ id: "dev" }],
+        defaults: {
+          workspace: workspaceDir,
+          model: { primary: mockProvider.modelRef },
+          models: {
+            [mockProvider.modelRef]: {
+              params: {
+                transport: "sse",
+                openaiWsWarmup: false,
               },
             },
           },
         },
-        models: {
-          mode: "replace",
-          providers: {
-            [mockProvider.providerId]: mockProvider.config,
-          },
+      },
+      models: {
+        mode: "replace",
+        providers: {
+          [mockProvider.providerId]: mockProvider.config,
         },
-        gateway: { auth: { token } },
-      };
+      },
+      gateway: { auth: { token } },
+    };
 
-      // The cleanup is registered BEFORE the first await on the boot and it
-      // awaits the boot itself, so a test that times out mid-boot is still
-      // fully torn down (server closed, env restored) before the next test
-      // starts.
-      const startPromise = startGatewayWithClient({
-        cfg,
-        configPath,
-        token,
-        clientDisplayName: "vitest-mock-openai",
-      });
-      pendingCleanup = async () => {
-        try {
-          const started = await startPromise.catch(() => null);
-          if (started) {
-            await disconnectGatewayClient(started.client);
-            await started.server.close({ reason: "mock openai test complete" });
-          }
-        } finally {
-          // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
-          // by design) may still be copying the bundled skill trees into this
-          // mock HOME when teardown runs -- the copy is bounded, so retrying
-          // the sweep wins once it finishes. Surfaced when the install
-          // idempotency fix let these boots complete (deploy-63 class).
-          await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
-          restore();
-          envSnapshot.restore();
+    // The cleanup is registered BEFORE the first await on the boot and it
+    // awaits the boot itself, so a test that times out mid-boot is still
+    // fully torn down (server closed, env restored) before the next test
+    // starts.
+    const startPromise = startGatewayWithClient({
+      cfg,
+      configPath,
+      token,
+      clientDisplayName: "vitest-mock-openai",
+    });
+    pendingCleanup = async () => {
+      try {
+        const started = await startPromise.catch(() => null);
+        if (started) {
+          await disconnectGatewayClient(started.client);
+          await started.server.close({ reason: "mock openai test complete" });
         }
-      };
-
-      const { client } = await startPromise;
-      const sessionKey = "agent:dev:mock-openai";
-
-      const runId = nextGatewayId("run");
-      const payload = await client.request<{
-        status?: unknown;
-        runId?: unknown;
-      }>(
-        "agent",
-        {
-          sessionKey,
-          idempotencyKey: `idem-${runId}`,
-          message: "Reply with ok.",
-          deliver: false,
-        },
-        { expectFinal: false },
-      );
-
-      expect(payload?.status).toBe("accepted");
-      expect(typeof payload?.runId).toBe("string");
-    },
-  );
-
-  it(
-    "runs wizard over ws and writes auth token config",
-    { timeout: GATEWAY_E2E_TIMEOUT_MS },
-    async () => {
-      const envSnapshot = captureEnv([
-        "HOME",
-        "EASY_STATE_DIR",
-        "EASY_CONFIG_PATH",
-        "EASY_GATEWAY_TOKEN",
-        "EASY_SKIP_CHANNELS",
-        "EASY_SKIP_GMAIL_WATCHER",
-        "EASY_SKIP_CRON",
-        "EASY_SKIP_CANVAS_HOST",
-        "EASY_SKIP_BROWSER_CONTROL_SERVER",
-      ]);
-
-      process.env.EASY_SKIP_CHANNELS = "1";
-      process.env.EASY_SKIP_GMAIL_WATCHER = "1";
-      process.env.EASY_SKIP_CRON = "1";
-      process.env.EASY_SKIP_CANVAS_HOST = "1";
-      process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
-      delete process.env.EASY_GATEWAY_TOKEN;
-
-      const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-wizard-home-"));
-      process.env.HOME = tempHome;
-      delete process.env.EASY_STATE_DIR;
-      delete process.env.EASY_CONFIG_PATH;
-
-      // Reverse-order teardown, run by the suite's afterEach so it completes
-      // before the next test starts even when this test times out mid-flight.
-      const cleanups: Array<() => Promise<void> | void> = [];
-      pendingCleanup = async () => {
-        for (const fn of cleanups.splice(0).reverse()) {
-          await fn();
-        }
-      };
-      cleanups.push(() => envSnapshot.restore());
-      cleanups.push(async () => {
+      } finally {
         // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
         // by design) may still be copying the bundled skill trees into this
         // mock HOME when teardown runs -- the copy is bounded, so retrying
         // the sweep wins once it finishes. Surfaced when the install
         // idempotency fix let these boots complete (deploy-63 class).
         await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
-      });
+        restore();
+        envSnapshot.restore();
+      }
+    };
 
-      const wizardToken = nextGatewayId("wiz-token");
-      const port = await getFreeGatewayPort();
-      let wizardServer: Awaited<ReturnType<typeof startGatewayServer>> | null = null;
-      let wizardClient: Awaited<ReturnType<typeof connectGatewayClient>> | null = null;
-      cleanups.push(async () => {
-        if (wizardClient) {
-          await disconnectGatewayClient(wizardClient);
-        }
-        if (wizardServer) {
-          await wizardServer.close({ reason: "wizard e2e cleanup" });
-        }
-      });
-      const server = await startGatewayServer(port, {
-        bind: "loopback",
-        auth: { mode: "token", token: wizardToken },
-        controlUiEnabled: false,
-        wizardRunner: async (_opts, _runtime, prompter) => {
-          await prompter.intro("Wizard E2E");
-          await prompter.note("write token");
-          const token = await prompter.text({ message: "token" });
-          await writeConfigFile({
-            gateway: { auth: { mode: "token", token: String(token) } },
-          });
-          await prompter.outro("ok");
-        },
-      });
-      wizardServer = server;
+    const { client } = await startPromise;
+    const sessionKey = "agent:dev:mock-openai";
 
-      const client = await connectGatewayClient({
-        url: `ws://127.0.0.1:${port}`,
-        token: wizardToken,
-        clientDisplayName: "vitest-wizard",
-      });
-      wizardClient = client;
-
+    const runId = nextGatewayId("run");
+    const payload = await client.request<{
+      status?: unknown;
+      runId?: unknown;
+    }>(
+      "agent",
       {
-        const start = await client.request<{
-          sessionId?: string;
-          done: boolean;
-          status: "running" | "done" | "cancelled" | "error";
-          step?: {
-            id: string;
-            type: "note" | "select" | "text" | "confirm" | "multiselect" | "progress";
-          };
-          error?: string;
-        }>("wizard.start", { mode: "local" });
-        const sessionId = start.sessionId;
-        expect(typeof sessionId).toBe("string");
+        sessionKey,
+        idempotencyKey: `idem-${runId}`,
+        message: "Reply with ok.",
+        deliver: false,
+      },
+      { expectFinal: false },
+    );
 
-        let next = start;
-        let didSendToken = false;
-        while (!next.done) {
-          const step = next.step;
-          if (!step) {
-            throw new Error("wizard missing step");
-          }
-          const value = step.type === "text" ? wizardToken : null;
-          if (step.type === "text") {
-            didSendToken = true;
-          }
-          next = await client.request("wizard.next", {
-            sessionId,
-            answer: { stepId: step.id, value },
-          });
+    expect(payload?.status).toBe("accepted");
+    expect(typeof payload?.runId).toBe("string");
+  });
+
+  it("runs wizard over ws and writes auth token config", { timeout: GATEWAY_E2E_TIMEOUT_MS }, async () => {
+    const envSnapshot = captureEnv([
+      "HOME",
+      "EASY_STATE_DIR",
+      "EASY_CONFIG_PATH",
+      "EASY_GATEWAY_TOKEN",
+      "EASY_SKIP_CHANNELS",
+      "EASY_SKIP_GMAIL_WATCHER",
+      "EASY_SKIP_CRON",
+      "EASY_SKIP_CANVAS_HOST",
+      "EASY_SKIP_BROWSER_CONTROL_SERVER",
+    ]);
+
+    process.env.EASY_SKIP_CHANNELS = "1";
+    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
+    process.env.EASY_SKIP_CRON = "1";
+    process.env.EASY_SKIP_CANVAS_HOST = "1";
+    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
+    delete process.env.EASY_GATEWAY_TOKEN;
+
+    const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-wizard-home-"));
+    process.env.HOME = tempHome;
+    delete process.env.EASY_STATE_DIR;
+    delete process.env.EASY_CONFIG_PATH;
+
+    // Reverse-order teardown, run by the suite's afterEach so it completes
+    // before the next test starts even when this test times out mid-flight.
+    const cleanups: Array<() => Promise<void> | void> = [];
+    pendingCleanup = async () => {
+      for (const fn of cleanups.splice(0).reverse()) {
+        await fn();
+      }
+    };
+    cleanups.push(() => envSnapshot.restore());
+    cleanups.push(async () => {
+      // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
+      // by design) may still be copying the bundled skill trees into this
+      // mock HOME when teardown runs -- the copy is bounded, so retrying
+      // the sweep wins once it finishes. Surfaced when the install
+      // idempotency fix let these boots complete (deploy-63 class).
+      await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
+    });
+
+    const wizardToken = nextGatewayId("wiz-token");
+    const port = await getFreeGatewayPort();
+    let wizardServer: Awaited<ReturnType<typeof startGatewayServer>> | null = null;
+    let wizardClient: Awaited<ReturnType<typeof connectGatewayClient>> | null = null;
+    cleanups.push(async () => {
+      if (wizardClient) {
+        await disconnectGatewayClient(wizardClient);
+      }
+      if (wizardServer) {
+        await wizardServer.close({ reason: "wizard e2e cleanup" });
+      }
+    });
+    const server = await startGatewayServer(port, {
+      bind: "loopback",
+      auth: { mode: "token", token: wizardToken },
+      controlUiEnabled: false,
+      wizardRunner: async (_opts, _runtime, prompter) => {
+        await prompter.intro("Wizard E2E");
+        await prompter.note("write token");
+        const token = await prompter.text({ message: "token" });
+        await writeConfigFile({
+          gateway: { auth: { mode: "token", token: String(token) } },
+        });
+        await prompter.outro("ok");
+      },
+    });
+    wizardServer = server;
+
+    const client = await connectGatewayClient({
+      url: `ws://127.0.0.1:${port}`,
+      token: wizardToken,
+      clientDisplayName: "vitest-wizard",
+    });
+    wizardClient = client;
+
+    {
+      const start = await client.request<{
+        sessionId?: string;
+        done: boolean;
+        status: "running" | "done" | "cancelled" | "error";
+        step?: {
+          id: string;
+          type: "note" | "select" | "text" | "confirm" | "multiselect" | "progress";
+        };
+        error?: string;
+      }>("wizard.start", { mode: "local" });
+      const sessionId = start.sessionId;
+      expect(typeof sessionId).toBe("string");
+
+      let next = start;
+      let didSendToken = false;
+      while (!next.done) {
+        const step = next.step;
+        if (!step) {
+          throw new Error("wizard missing step");
         }
-
-        expect(didSendToken).toBe(true);
-        expect(next.status).toBe("done");
-
-        const parsed = JSON.parse(await fs.readFile(resolveConfigPath(), "utf8"));
-        const token = (parsed as Record<string, unknown>)?.gateway as
-          | Record<string, unknown>
-          | undefined;
-        expect((token?.auth as { token?: string } | undefined)?.token).toBe(wizardToken);
+        const value = step.type === "text" ? wizardToken : null;
+        if (step.type === "text") {
+          didSendToken = true;
+        }
+        next = await client.request("wizard.next", {
+          sessionId,
+          answer: { stepId: step.id, value },
+        });
       }
 
-      // Happy-path close of the wizard server, then null the slots so the
-      // afterEach cleanup does not close them a second time.
-      wizardClient = null;
-      wizardServer = null;
-      await disconnectGatewayClient(client);
-      await server.close({ reason: "wizard e2e complete" });
+      expect(didSendToken).toBe(true);
+      expect(next.status).toBe("done");
 
-      const port2 = await getFreeGatewayPort();
-      const server2 = await startGatewayServer(port2, {
-        bind: "loopback",
-        controlUiEnabled: false,
-      });
-      cleanups.push(async () => {
-        await server2.close({ reason: "wizard auth verify" });
-      });
-      const resNoToken = await connectDeviceAuthReq({
-        url: `ws://127.0.0.1:${port2}`,
-      });
-      expect(resNoToken.ok).toBe(false);
-      expect(resNoToken.error?.message ?? "").toContain("unauthorized");
+      const parsed = JSON.parse(await fs.readFile(resolveConfigPath(), "utf8"));
+      const token = (parsed as Record<string, unknown>)?.gateway as Record<string, unknown> | undefined;
+      expect((token?.auth as { token?: string } | undefined)?.token).toBe(wizardToken);
+    }
 
-      const resToken = await connectDeviceAuthReq({
-        url: `ws://127.0.0.1:${port2}`,
-        token: wizardToken,
-      });
-      expect(resToken.ok).toBe(true);
-    },
-  );
+    // Happy-path close of the wizard server, then null the slots so the
+    // afterEach cleanup does not close them a second time.
+    wizardClient = null;
+    wizardServer = null;
+    await disconnectGatewayClient(client);
+    await server.close({ reason: "wizard e2e complete" });
+
+    const port2 = await getFreeGatewayPort();
+    const server2 = await startGatewayServer(port2, {
+      bind: "loopback",
+      controlUiEnabled: false,
+    });
+    cleanups.push(async () => {
+      await server2.close({ reason: "wizard auth verify" });
+    });
+    const resNoToken = await connectDeviceAuthReq({
+      url: `ws://127.0.0.1:${port2}`,
+    });
+    expect(resNoToken.ok).toBe(false);
+    expect(resNoToken.error?.message ?? "").toContain("unauthorized");
+
+    const resToken = await connectDeviceAuthReq({
+      url: `ws://127.0.0.1:${port2}`,
+      token: wizardToken,
+    });
+    expect(resToken.ok).toBe(true);
+  });
 });

@@ -33,19 +33,11 @@ import type {
   MatrixRawEvent,
   MessageEventContent,
 } from "./sdk/types.js";
-import {
-  MatrixVerificationManager,
-  type MatrixVerificationSummary,
-} from "./sdk/verification-manager.js";
+import { MatrixVerificationManager, type MatrixVerificationSummary } from "./sdk/verification-manager.js";
 import { isMatrixDeviceOwnerVerified } from "./sdk/verification-status.js";
 
 export { ConsoleLogger, LogService };
-export type {
-  DimensionalFileInfo,
-  FileWithThumbnailInfo,
-  TimedFileInfo,
-  VideoFileInfo,
-} from "./sdk/types.js";
+export type { DimensionalFileInfo, FileWithThumbnailInfo, TimedFileInfo, VideoFileInfo } from "./sdk/types.js";
 export type {
   EncryptedFile,
   LocationMessageEventContent,
@@ -150,9 +142,7 @@ function isMatrixNotFoundError(err: unknown): boolean {
     return true;
   }
   const message = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  return (
-    message.includes("m_not_found") || message.includes("[404]") || message.includes("not found")
-  );
+  return message.includes("m_not_found") || message.includes("[404]") || message.includes("not found");
 }
 
 function isUnsupportedAuthenticatedMediaEndpointError(err: unknown): boolean {
@@ -234,9 +224,7 @@ export class MatrixClient {
     this.selfUserId = opts.userId?.trim() || null;
     this.autoBootstrapCrypto = opts.autoBootstrapCrypto !== false;
     this.recoveryKeyStore = new MatrixRecoveryKeyStore(opts.recoveryKeyPath);
-    const cryptoCallbacks = this.encryptionEnabled
-      ? this.recoveryKeyStore.buildCryptoCallbacks()
-      : undefined;
+    const cryptoCallbacks = this.encryptionEnabled ? this.recoveryKeyStore.buildCryptoCallbacks() : undefined;
     this.client = createMatrixJsClient({
       baseUrl: homeserver,
       accessToken,
@@ -284,8 +272,7 @@ export class MatrixClient {
         client: this.client,
         verificationManager: this.verificationManager,
         recoveryKeyStore: this.recoveryKeyStore,
-        getRoomStateEvent: (roomId, eventType, stateKey = "") =>
-          this.getRoomStateEvent(roomId, eventType, stateKey),
+        getRoomStateEvent: (roomId, eventType, stateKey = "") => this.getRoomStateEvent(roomId, eventType, stateKey),
         downloadContent: (mxcUrl) => this.downloadContent(mxcUrl),
       });
     }
@@ -422,17 +409,10 @@ export class MatrixClient {
             strict: true,
           });
           if (repaired.crossSigningPublished && repaired.ownDeviceVerified !== false) {
-            LogService.info(
-              "MatrixClientLite",
-              "Cross-signing/bootstrap recovered after forced reset",
-            );
+            LogService.info("MatrixClientLite", "Cross-signing/bootstrap recovered after forced reset");
           }
         } catch (err) {
-          LogService.warn(
-            "MatrixClientLite",
-            "Failed to recover cross-signing/bootstrap with forced reset:",
-            err,
-          );
+          LogService.warn("MatrixClientLite", "Failed to recover cross-signing/bootstrap with forced reset:", err);
         }
       } else {
         LogService.warn(
@@ -510,11 +490,7 @@ export class MatrixClient {
     return Object.keys(joined);
   }
 
-  async getRoomStateEvent(
-    roomId: string,
-    eventType: string,
-    stateKey = "",
-  ): Promise<Record<string, unknown>> {
+  async getRoomStateEvent(roomId: string, eventType: string, stateKey = ""): Promise<Record<string, unknown>> {
     const state = await this.client.getStateEvent(roomId, eventType, stateKey);
     return (state ?? {}) as Record<string, unknown>;
   }
@@ -544,10 +520,7 @@ export class MatrixClient {
     }
   }
 
-  async createDirectRoom(
-    remoteUserId: string,
-    opts: { encrypted?: boolean } = {},
-  ): Promise<string> {
+  async createDirectRoom(remoteUserId: string, opts: { encrypted?: boolean } = {}): Promise<string> {
     const initialState = opts.encrypted
       ? [
           {
@@ -575,11 +548,7 @@ export class MatrixClient {
     });
   }
 
-  async sendEvent(
-    roomId: string,
-    eventType: string,
-    content: Record<string, unknown>,
-  ): Promise<string> {
+  async sendEvent(roomId: string, eventType: string, content: Record<string, unknown>): Promise<string> {
     return await this.runSerializedRoomSend(roomId, async () => {
       const sent = await this.client.sendEvent(roomId, eventType as never, content as never);
       return sent.event_id;
@@ -598,22 +567,12 @@ export class MatrixClient {
     stateKey: string,
     content: Record<string, unknown>,
   ): Promise<string> {
-    const sent = await this.client.sendStateEvent(
-      roomId,
-      eventType as never,
-      content as never,
-      stateKey,
-    );
+    const sent = await this.client.sendStateEvent(roomId, eventType as never, content as never, stateKey);
     return sent.event_id;
   }
 
   async redactEvent(roomId: string, eventId: string, reason?: string): Promise<string> {
-    const sent = await this.client.redactEvent(
-      roomId,
-      eventId,
-      undefined,
-      reason?.trim() ? { reason } : undefined,
-    );
+    const sent = await this.client.redactEvent(roomId, eventId, undefined, reason?.trim() ? { reason } : undefined);
     return sent.event_id;
   }
 
@@ -739,10 +698,7 @@ export class MatrixClient {
     };
   }
 
-  async hydrateEvents(
-    roomId: string,
-    events: Array<Record<string, unknown>>,
-  ): Promise<MatrixRawEvent[]> {
+  async hydrateEvents(roomId: string, events: Array<Record<string, unknown>>): Promise<MatrixRawEvent[]> {
     if (events.length === 0) {
       return [];
     }
@@ -765,9 +721,7 @@ export class MatrixClient {
   async sendReadReceipt(roomId: string, eventId: string): Promise<void> {
     await this.httpClient.requestJson({
       method: "POST",
-      endpoint: `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/receipt/m.read/${encodeURIComponent(
-        eventId,
-      )}`,
+      endpoint: `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/receipt/m.read/${encodeURIComponent(eventId)}`,
       body: {},
       timeoutMs: this.localTimeoutMs,
     });
@@ -801,8 +755,10 @@ export class MatrixClient {
     }
 
     let { activeVersion, decryptionKeyCached } = await this.resolveRoomKeyBackupLocalState(crypto);
-    let { serverVersion, trusted, matchesDecryptionKey } =
-      await this.resolveRoomKeyBackupTrustState(crypto, serverVersionFallback);
+    let { serverVersion, trusted, matchesDecryptionKey } = await this.resolveRoomKeyBackupTrustState(
+      crypto,
+      serverVersionFallback,
+    );
     const shouldLoadBackupKey =
       Boolean(serverVersion) && (decryptionKeyCached === false || matchesDecryptionKey === false);
     const shouldActivateBackup = Boolean(serverVersion) && !activeVersion;
@@ -810,10 +766,7 @@ export class MatrixClient {
     let keyLoadError: string | null = null;
     if (serverVersion && (shouldLoadBackupKey || shouldActivateBackup)) {
       if (shouldLoadBackupKey) {
-        if (
-          typeof crypto.loadSessionBackupPrivateKeyFromSecretStorage ===
-          "function" /* pragma: allowlist secret */
-        ) {
+        if (typeof crypto.loadSessionBackupPrivateKeyFromSecretStorage === "function" /* pragma: allowlist secret */) {
           keyLoadAttempted = true;
           try {
             await crypto.loadSessionBackupPrivateKeyFromSecretStorage(); // pragma: allowlist secret
@@ -821,8 +774,7 @@ export class MatrixClient {
             keyLoadError = err instanceof Error ? err.message : String(err);
           }
         } else {
-          keyLoadError =
-            "Matrix crypto backend does not support loading backup keys from secret storage";
+          keyLoadError = "Matrix crypto backend does not support loading backup keys from secret storage";
         }
       }
       if (!keyLoadError) {
@@ -891,9 +843,7 @@ export class MatrixClient {
     };
   }
 
-  async verifyWithRecoveryKey(
-    rawRecoveryKey: string,
-  ): Promise<MatrixRecoveryKeyVerificationResult> {
+  async verifyWithRecoveryKey(rawRecoveryKey: string): Promise<MatrixRecoveryKeyVerificationResult> {
     const fail = async (error: string): Promise<MatrixRecoveryKeyVerificationResult> => ({
       success: false,
       error,
@@ -1070,10 +1020,7 @@ export class MatrixClient {
     try {
       if (previousVersion) {
         try {
-          await this.doRequest(
-            "DELETE",
-            `/_matrix/client/v3/room_keys/version/${encodeURIComponent(previousVersion)}`,
-          );
+          await this.doRequest("DELETE", `/_matrix/client/v3/room_keys/version/${encodeURIComponent(previousVersion)}`);
         } catch (err) {
           if (!isMatrixNotFoundError(err)) {
             throw err;
@@ -1093,14 +1040,10 @@ export class MatrixClient {
         return await fail("Matrix room key backup is still missing after reset.");
       }
       if (backup.activeVersion !== createdVersion) {
-        return await fail(
-          "Matrix room key backup was recreated on the server but is not active on this device.",
-        );
+        return await fail("Matrix room key backup was recreated on the server but is not active on this device.");
       }
       if (backup.decryptionKeyCached === false) {
-        return await fail(
-          "Matrix room key backup was recreated but its decryption key is not cached on this device.",
-        );
+        return await fail("Matrix room key backup was recreated but its decryption key is not cached on this device.");
       }
       if (backup.matchesDecryptionKey === false) {
         return await fail(
@@ -1108,9 +1051,7 @@ export class MatrixClient {
         );
       }
       if (backup.trusted === false) {
-        return await fail(
-          "Matrix room key backup was recreated but is not trusted on this device.",
-        );
+        return await fail("Matrix room key backup was recreated but is not trusted on this device.");
       }
 
       return {
@@ -1255,9 +1196,7 @@ export class MatrixClient {
       displayName: device.display_name?.trim() || null,
       lastSeenIp: device.last_seen_ip?.trim() || null,
       lastSeenTs:
-        typeof device.last_seen_ts === "number" && Number.isFinite(device.last_seen_ts)
-          ? device.last_seen_ts
-          : null,
+        typeof device.last_seen_ts === "number" && Number.isFinite(device.last_seen_ts) ? device.last_seen_ts : null,
       current: currentDeviceId !== null && device.device_id === currentDeviceId,
     }));
   }
@@ -1308,9 +1247,7 @@ export class MatrixClient {
     };
   }
 
-  private async resolveActiveRoomKeyBackupVersion(
-    crypto: MatrixCryptoBootstrapApi,
-  ): Promise<string | null> {
+  private async resolveActiveRoomKeyBackupVersion(crypto: MatrixCryptoBootstrapApi): Promise<string | null> {
     if (typeof crypto.getActiveSessionBackupVersion !== "function") {
       return null;
     }
@@ -1318,9 +1255,7 @@ export class MatrixClient {
     return normalizeOptionalString(version);
   }
 
-  private async resolveCachedRoomKeyBackupDecryptionKey(
-    crypto: MatrixCryptoBootstrapApi,
-  ): Promise<boolean | null> {
+  private async resolveCachedRoomKeyBackupDecryptionKey(crypto: MatrixCryptoBootstrapApi): Promise<boolean | null> {
     const getSessionBackupPrivateKey = crypto.getSessionBackupPrivateKey; // pragma: allowlist secret
     if (typeof getSessionBackupPrivateKey !== "function") {
       return null;
@@ -1357,9 +1292,7 @@ export class MatrixClient {
         const trustInfo = await crypto.isKeyBackupTrusted(info).catch(() => null);
         trusted = typeof trustInfo?.trusted === "boolean" ? trustInfo.trusted : null;
         matchesDecryptionKey =
-          typeof trustInfo?.matchesDecryptionKey === "boolean"
-            ? trustInfo.matchesDecryptionKey
-            : null;
+          typeof trustInfo?.matchesDecryptionKey === "boolean" ? trustInfo.matchesDecryptionKey : null;
       }
     }
     return { serverVersion, trusted, matchesDecryptionKey };
@@ -1387,9 +1320,7 @@ export class MatrixClient {
     }
   }
 
-  private async enableTrustedRoomKeyBackupIfPossible(
-    crypto: MatrixCryptoBootstrapApi,
-  ): Promise<void> {
+  private async enableTrustedRoomKeyBackupIfPossible(crypto: MatrixCryptoBootstrapApi): Promise<void> {
     if (typeof crypto.checkKeyBackupAndEnable !== "function") {
       return;
     }
@@ -1440,10 +1371,7 @@ export class MatrixClient {
 
       const stateKey = raw.state_key ?? "";
       const selfUserId = this.client.getUserId() ?? this.selfUserId ?? "";
-      const membership =
-        raw.type === "m.room.member"
-          ? (raw.content as { membership?: string }).membership
-          : undefined;
+      const membership = raw.type === "m.room.member" ? (raw.content as { membership?: string }).membership : undefined;
       if (stateKey && selfUserId && stateKey === selfUserId) {
         if (membership === "invite") {
           this.emitter.emit("room.invite", roomId, raw);

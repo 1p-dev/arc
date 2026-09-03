@@ -6,10 +6,7 @@ import {
 import { createChannelPairingController } from "easy/plugin-sdk/channel-pairing";
 import { attachChannelToResult } from "easy/plugin-sdk/channel-send-result";
 import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import {
-  buildPassiveChannelStatusSummary,
-  buildTrafficStatusSummary,
-} from "easy/plugin-sdk/extension-shared";
+import { buildPassiveChannelStatusSummary, buildTrafficStatusSummary } from "easy/plugin-sdk/extension-shared";
 import { createComputedAccountStatusAdapter } from "easy/plugin-sdk/status-helpers";
 import {
   buildChannelConfigSchema,
@@ -117,15 +114,7 @@ const nostrConfigAdapter = createTopLevelChannelConfigAdapter<ResolvedNostrAccou
   listAccountIds: listNostrAccountIds,
   defaultAccountId: resolveDefaultNostrAccountId,
   deleteMode: "clear-fields",
-  clearBaseFields: [
-    "name",
-    "defaultAccount",
-    "privateKey",
-    "relays",
-    "dmPolicy",
-    "allowFrom",
-    "profile",
-  ],
+  clearBaseFields: ["name", "defaultAccount", "privateKey", "relays", "dmPolicy", "allowFrom", "profile"],
   resolveAllowFrom: (account) => account.config.allowFrom,
   formatAllowFrom: (allowFrom) =>
     allowFrom
@@ -223,9 +212,7 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
           accountId: account.accountId,
           publicKey: account.publicKey,
         });
-        ctx.log?.info(
-          `[${account.accountId}] starting Nostr provider (pubkey: ${account.publicKey})`,
-        );
+        ctx.log?.info(`[${account.accountId}] starting Nostr provider (pubkey: ${account.publicKey})`);
 
         if (!account.configured) {
           throw new Error("Nostr private key not configured");
@@ -246,10 +233,8 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
             senderPubkey,
             rawBody,
             runtime: {
-              shouldComputeCommandAuthorized:
-                runtime.channel.commands.shouldComputeCommandAuthorized,
-              resolveCommandAuthorizedFromAuthorizers:
-                runtime.channel.commands.resolveCommandAuthorizedFromAuthorizers,
+              shouldComputeCommandAuthorized: runtime.channel.commands.shouldComputeCommandAuthorized,
+              resolveCommandAuthorizedFromAuthorizers: runtime.channel.commands.resolveCommandAuthorizedFromAuthorizers,
             },
           });
 
@@ -267,9 +252,7 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
                 ctx.log?.debug?.(`[${account.accountId}] nostr pairing request sender=${senderId}`);
               },
               onReplyError: (err) => {
-                ctx.log?.warn?.(
-                  `[${account.accountId}] nostr pairing reply failed for ${senderId}: ${String(err)}`,
-                );
+                ctx.log?.warn?.(`[${account.accountId}] nostr pairing reply failed for ${senderId}: ${String(err)}`);
               },
             });
           },
@@ -282,8 +265,7 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
           accountId: account.accountId,
           privateKey: account.privateKey,
           relays: account.relays,
-          authorizeSender: async ({ senderPubkey, reply }) =>
-            await authorizeSender({ senderId: senderPubkey, reply }),
+          authorizeSender: async ({ senderPubkey, reply }) => await authorizeSender({ senderId: senderPubkey, reply }),
           onMessage: async (senderPubkey, text, reply, meta) => {
             const resolvedAccess = await resolveInboundAccess(senderPubkey, text);
             if (resolvedAccess.access.decision !== "allow") {
@@ -327,14 +309,10 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
                 await reply(runtime.channel.text.convertMarkdownTables(outboundText, tableMode));
               },
               onRecordError: (err) => {
-                ctx.log?.error?.(
-                  `[${account.accountId}] failed recording Nostr inbound session: ${String(err)}`,
-                );
+                ctx.log?.error?.(`[${account.accountId}] failed recording Nostr inbound session: ${String(err)}`);
               },
               onDispatchError: (err, info) => {
-                ctx.log?.error?.(
-                  `[${account.accountId}] Nostr ${info.kind} reply failed: ${String(err)}`,
-                );
+                ctx.log?.error?.(`[${account.accountId}] Nostr ${info.kind} reply failed: ${String(err)}`);
               },
             });
           },
@@ -353,17 +331,11 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
           onMetric: (event: MetricEvent) => {
             // Log significant metrics at appropriate levels
             if (event.name.startsWith("event.rejected.")) {
-              ctx.log?.debug?.(
-                `[${account.accountId}] Metric: ${event.name} ${JSON.stringify(event.labels)}`,
-              );
+              ctx.log?.debug?.(`[${account.accountId}] Metric: ${event.name} ${JSON.stringify(event.labels)}`);
             } else if (event.name === "relay.circuit_breaker.open") {
-              ctx.log?.warn?.(
-                `[${account.accountId}] Circuit breaker opened for relay: ${event.labels?.relay}`,
-              );
+              ctx.log?.warn?.(`[${account.accountId}] Circuit breaker opened for relay: ${event.labels?.relay}`);
             } else if (event.name === "relay.circuit_breaker.close") {
-              ctx.log?.info?.(
-                `[${account.accountId}] Circuit breaker closed for relay: ${event.labels?.relay}`,
-              );
+              ctx.log?.info?.(`[${account.accountId}] Circuit breaker closed for relay: ${event.labels?.relay}`);
             } else if (event.name === "relay.error") {
               ctx.log?.debug?.(`[${account.accountId}] Relay error: ${event.labels?.relay}`);
             }
@@ -379,9 +351,7 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
         // Store the bus handle
         activeBuses.set(account.accountId, bus);
 
-        ctx.log?.info(
-          `[${account.accountId}] Nostr provider started, connected to ${account.relays.length} relay(s)`,
-        );
+        ctx.log?.info(`[${account.accountId}] Nostr provider started, connected to ${account.relays.length} relay(s)`);
 
         // Return cleanup function
         return {
@@ -448,9 +418,7 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
  * Get metrics snapshot for a Nostr account.
  * Returns undefined if account is not running.
  */
-export function getNostrMetrics(
-  accountId: string = DEFAULT_ACCOUNT_ID,
-): MetricsSnapshot | undefined {
+export function getNostrMetrics(accountId: string = DEFAULT_ACCOUNT_ID): MetricsSnapshot | undefined {
   const bus = activeBuses.get(accountId);
   if (bus) {
     return bus.getMetrics();

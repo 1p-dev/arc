@@ -120,10 +120,7 @@ export function parseMetadata(value: unknown): VaultItemMetadata | undefined {
   if (input.provenance !== undefined && !provenance) return undefined;
   return {
     kind: kind as VaultItemKind,
-    exposure:
-      input.exposure === "secure-only" || input.exposure === "legacy-exposed"
-        ? input.exposure
-        : undefined,
+    exposure: input.exposure === "secure-only" || input.exposure === "legacy-exposed" ? input.exposure : undefined,
     title,
     description: nonEmptyString(input.description),
     tags,

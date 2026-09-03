@@ -117,10 +117,7 @@ export function selectProviderTestModel<T extends TestModelCandidate>(
 ): T | undefined {
   const wanted = provider.trim().toLowerCase();
   const candidates = models.filter(
-    (entry) =>
-      entry.provider.toLowerCase() === wanted &&
-      isTextCapable(entry) &&
-      !isFaultInjectionModel(entry),
+    (entry) => entry.provider.toLowerCase() === wanted && isTextCapable(entry) && !isFaultInjectionModel(entry),
   );
   if (candidates.length === 0) {
     return undefined;
@@ -142,8 +139,7 @@ export function selectProviderTestModel<T extends TestModelCandidate>(
     if (byAge !== 0) {
       return byAge;
     }
-    const byWindow =
-      (a.contextWindow ?? Number.MAX_SAFE_INTEGER) - (b.contextWindow ?? Number.MAX_SAFE_INTEGER);
+    const byWindow = (a.contextWindow ?? Number.MAX_SAFE_INTEGER) - (b.contextWindow ?? Number.MAX_SAFE_INTEGER);
     if (byWindow !== 0) {
       return byWindow;
     }

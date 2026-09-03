@@ -1,3 +1,4 @@
+import * as crypto from "crypto";
 /**
  * Materialise — render a brand source into on-disk assets atomically.
  *
@@ -9,8 +10,9 @@
  * startup reconcile call it.
  */
 import * as fs from "fs/promises";
-import * as crypto from "crypto";
+import { buildWebManifest } from "./manifest.js";
 import { brandingDir, brandingFile } from "./paths.js";
+import type { BrandSource } from "./source.js";
 import {
   ICO_FILE,
   ICO_SIZES,
@@ -25,8 +27,6 @@ import {
   USER_AVATAR_MAX_EDGE,
 } from "./spec.js";
 import { buildIco, compressMaster, renderIcon } from "./transcode.js";
-import { buildWebManifest } from "./manifest.js";
-import type { BrandSource } from "./source.js";
 
 export interface BrandingIndex {
   version: number;
@@ -60,12 +60,7 @@ export function brandSourceHash(src: BrandSource): string {
  * un-resized rather than dropping the asset. Each source is independent, so
  * clearing one never wipes another.
  */
-async function materialiseSingle(
-  stateDir: string,
-  bytes: Buffer | null,
-  file: string,
-  maxEdge: number,
-): Promise<void> {
+async function materialiseSingle(stateDir: string, bytes: Buffer | null, file: string, maxEdge: number): Promise<void> {
   if (!bytes) {
     await fs.rm(brandingFile(stateDir, file), { force: true });
     return;
@@ -89,10 +84,7 @@ async function writeAtomic(file: string, data: Buffer | string): Promise<void> {
   await fs.rename(tmp, file);
 }
 
-export async function materialiseBranding(
-  stateDir: string,
-  src: BrandSource,
-): Promise<BrandingIndex> {
+export async function materialiseBranding(stateDir: string, src: BrandSource): Promise<BrandingIndex> {
   await fs.mkdir(brandingDir(stateDir), { recursive: true });
 
   // The proportional display logo is hosted independently and never feeds the
@@ -126,18 +118,12 @@ export async function materialiseBranding(
     } else {
       // Clear stale derivatives from an earlier successful materialisation.
       // Missing known icon paths are served as the square initial SVG.
-      await Promise.all(
-        ICON_RASTER_FILES.map((file) =>
-          fs.rm(brandingFile(stateDir, file), { force: true }),
-        ),
-      );
+      await Promise.all(ICON_RASTER_FILES.map((file) => fs.rm(brandingFile(stateDir, file), { force: true })));
     }
   } else {
     // No custom icon: clear only icon derivatives. The display logo is an
     // independent asset and must remain available.
-    await Promise.all(
-      ICON_RASTER_FILES.map((file) => fs.rm(brandingFile(stateDir, file), { force: true })),
-    );
+    await Promise.all(ICON_RASTER_FILES.map((file) => fs.rm(brandingFile(stateDir, file), { force: true })));
   }
 
   // Operator avatar (square) and topbar wordmark — hosted as single PNGs,
@@ -169,9 +155,7 @@ export async function materialiseBranding(
 
 export async function readBrandingIndex(stateDir: string): Promise<BrandingIndex | null> {
   try {
-    return JSON.parse(
-      await fs.readFile(brandingFile(stateDir, INDEX_FILE), "utf-8"),
-    ) as BrandingIndex;
+    return JSON.parse(await fs.readFile(brandingFile(stateDir, INDEX_FILE), "utf-8")) as BrandingIndex;
   } catch {
     return null;
   }

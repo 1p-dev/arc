@@ -15,11 +15,7 @@ function extractEnumValues(schema: unknown): unknown[] | undefined {
   if ("const" in record) {
     return [record.const];
   }
-  const variants = Array.isArray(record.anyOf)
-    ? record.anyOf
-    : Array.isArray(record.oneOf)
-      ? record.oneOf
-      : null;
+  const variants = Array.isArray(record.anyOf) ? record.anyOf : Array.isArray(record.oneOf) ? record.oneOf : null;
   if (variants) {
     const values = variants.flatMap((variant) => {
       const extracted = extractEnumValues(variant);
@@ -70,9 +66,7 @@ export function normalizeToolParameters(
   options?: { modelProvider?: string; modelId?: string; modelCompat?: ModelCompatConfig },
 ): AnyAgentTool {
   const schema =
-    tool.parameters && typeof tool.parameters === "object"
-      ? (tool.parameters as Record<string, unknown>)
-      : undefined;
+    tool.parameters && typeof tool.parameters === "object" ? (tool.parameters as Record<string, unknown>) : undefined;
   if (!schema) {
     return tool;
   }
@@ -137,11 +131,7 @@ export function normalizeToolParameters(
     };
   }
 
-  const variantKey = Array.isArray(schema.anyOf)
-    ? "anyOf"
-    : Array.isArray(schema.oneOf)
-      ? "oneOf"
-      : null;
+  const variantKey = Array.isArray(schema.anyOf) ? "anyOf" : Array.isArray(schema.oneOf) ? "oneOf" : null;
   if (!variantKey) {
     return tool;
   }
@@ -194,8 +184,7 @@ export function normalizeToolParameters(
     type: "object",
     ...(typeof nextSchema.title === "string" ? { title: nextSchema.title } : {}),
     ...(typeof nextSchema.description === "string" ? { description: nextSchema.description } : {}),
-    properties:
-      Object.keys(mergedProperties).length > 0 ? mergedProperties : (schema.properties ?? {}),
+    properties: Object.keys(mergedProperties).length > 0 ? mergedProperties : (schema.properties ?? {}),
     ...(mergedRequired && mergedRequired.length > 0 ? { required: mergedRequired } : {}),
     additionalProperties: "additionalProperties" in schema ? schema.additionalProperties : true,
   };

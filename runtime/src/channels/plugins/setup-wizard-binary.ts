@@ -1,10 +1,6 @@
 import type { EasyConfig } from "../../config/config.js";
 import { detectBinary as defaultDetectBinary } from "../../plugins/setup-binary.js";
-import type {
-  ChannelSetupWizard,
-  ChannelSetupWizardStatus,
-  ChannelSetupWizardTextInput,
-} from "./setup-wizard.js";
+import type { ChannelSetupWizard, ChannelSetupWizardStatus, ChannelSetupWizardTextInput } from "./setup-wizard.js";
 
 type SetupTextInputParams = Parameters<NonNullable<ChannelSetupWizardTextInput["currentValue"]>>[0];
 type SetupStatusParams = Parameters<NonNullable<ChannelSetupWizardStatus["resolveStatusLines"]>>[0];
@@ -40,13 +36,9 @@ export function createDetectedBinaryStatus(params: {
       ];
     },
     resolveSelectionHint: async ({ cfg }) =>
-      (await detectBinary(params.resolveBinaryPath({ cfg })))
-        ? params.configuredHint
-        : params.unconfiguredHint,
+      (await detectBinary(params.resolveBinaryPath({ cfg }))) ? params.configuredHint : params.unconfiguredHint,
     resolveQuickstartScore: async ({ cfg }) =>
-      (await detectBinary(params.resolveBinaryPath({ cfg })))
-        ? params.configuredScore
-        : params.unconfiguredScore,
+      (await detectBinary(params.resolveBinaryPath({ cfg }))) ? params.configuredScore : params.unconfiguredScore,
   };
 }
 
@@ -73,17 +65,11 @@ export function createCliPathTextInput(params: {
 
 export function createDelegatedSetupWizardStatusResolvers(
   loadWizard: () => Promise<ChannelSetupWizard>,
-): Pick<
-  ChannelSetupWizardStatus,
-  "resolveStatusLines" | "resolveSelectionHint" | "resolveQuickstartScore"
-> {
+): Pick<ChannelSetupWizardStatus, "resolveStatusLines" | "resolveSelectionHint" | "resolveQuickstartScore"> {
   return {
-    resolveStatusLines: async (params) =>
-      (await loadWizard()).status.resolveStatusLines?.(params) ?? [],
-    resolveSelectionHint: async (params) =>
-      await (await loadWizard()).status.resolveSelectionHint?.(params),
-    resolveQuickstartScore: async (params) =>
-      await (await loadWizard()).status.resolveQuickstartScore?.(params),
+    resolveStatusLines: async (params) => (await loadWizard()).status.resolveStatusLines?.(params) ?? [],
+    resolveSelectionHint: async (params) => await (await loadWizard()).status.resolveSelectionHint?.(params),
+    resolveQuickstartScore: async (params) => await (await loadWizard()).status.resolveQuickstartScore?.(params),
   };
 }
 
@@ -92,9 +78,7 @@ export function createDelegatedTextInputShouldPrompt(params: {
   inputKey: ChannelSetupWizardTextInput["inputKey"];
 }): NonNullable<ChannelSetupWizardTextInput["shouldPrompt"]> {
   return async (inputParams) => {
-    const input = (await params.loadWizard()).textInputs?.find(
-      (entry) => entry.inputKey === params.inputKey,
-    );
+    const input = (await params.loadWizard()).textInputs?.find((entry) => entry.inputKey === params.inputKey);
     return (await input?.shouldPrompt?.(inputParams)) ?? false;
   };
 }

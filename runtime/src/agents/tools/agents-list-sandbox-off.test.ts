@@ -171,9 +171,7 @@ describe("agents_list sandbox classification, through the real registry", () => 
       },
     );
     const payload = readJsonResult(await tool.execute("test", {}));
-    const jailed = (payload.agents as Array<Record<string, unknown>>).find(
-      (agent) => agent.id === "jailed",
-    );
+    const jailed = (payload.agents as Array<Record<string, unknown>>).find((agent) => agent.id === "jailed");
     // The sentence is operator-visible text a coordinator acts on, so it is
     // pinned literally rather than by a substring.
     expect(jailed?.notDispatchableReason).toBe(SANDBOXED_REASON);

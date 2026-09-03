@@ -17,15 +17,13 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  */
 
 /** Type-position import only: erased at compile, no graph edge. */
-type ProtocolProxyModelSource =
-  typeof import("../gateway/protocol-proxy-inference.js").listProtocolProxyModels;
+type ProtocolProxyModelSource = typeof import("../gateway/protocol-proxy-inference.js").listProtocolProxyModels;
 
 type SlotState = { source: ProtocolProxyModelSource | undefined };
 
-const state = resolveGlobalSingleton<SlotState>(
-  Symbol.for("easy.agents.protocol-proxy-model-source"),
-  () => ({ source: undefined }),
-);
+const state = resolveGlobalSingleton<SlotState>(Symbol.for("easy.agents.protocol-proxy-model-source"), () => ({
+  source: undefined,
+}));
 
 export function registerProtocolProxyModelSource(source: ProtocolProxyModelSource): void {
   state.source = source;

@@ -100,9 +100,7 @@ describe("markAuthProfileFailure", () => {
       const staleRuntimeStore = ensureAuthProfileStore(agentDir);
       const staleCredential = staleRuntimeStore.profiles["openai:default"];
       expect(staleCredential?.type).toBe("api_key");
-      expect(staleCredential && "key" in staleCredential ? staleCredential.key : undefined).toBe(
-        "sk-expired-old",
-      );
+      expect(staleCredential && "key" in staleCredential ? staleCredential.key : undefined).toBe("sk-expired-old");
 
       await markAuthProfileFailure({
         store: staleRuntimeStore,
@@ -115,9 +113,9 @@ describe("markAuthProfileFailure", () => {
       const reloaded = ensureAuthProfileStore(agentDir);
       const reloadedCredential = reloaded.profiles["openai:default"];
       expect(reloadedCredential?.type).toBe("api_key");
-      expect(
-        reloadedCredential && "key" in reloadedCredential ? reloadedCredential.key : undefined,
-      ).toBe("sk-fresh-new");
+      expect(reloadedCredential && "key" in reloadedCredential ? reloadedCredential.key : undefined).toBe(
+        "sk-fresh-new",
+      );
       expect(typeof reloaded.usageStats?.["openai:default"]?.cooldownUntil).toBe("number");
     } finally {
       clearRuntimeAuthProfileStoreSnapshots();

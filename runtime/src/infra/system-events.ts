@@ -72,10 +72,7 @@ function getOrCreateSessionQueue(sessionKey: string): SessionQueue {
   return created;
 }
 
-export function isSystemEventContextChanged(
-  sessionKey: string,
-  contextKey?: string | null,
-): boolean {
+export function isSystemEventContextChanged(sessionKey: string, contextKey?: string | null): boolean {
   const existing = getSessionQueue(sessionKey);
   const normalized = normalizeContextKey(contextKey);
   return normalized !== (existing?.lastContextKey ?? null);

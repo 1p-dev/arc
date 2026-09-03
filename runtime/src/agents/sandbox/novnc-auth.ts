@@ -71,10 +71,7 @@ export function issueNoVncObserverToken(params: {
   return token;
 }
 
-export function consumeNoVncObserverToken(
-  token: string,
-  nowMs?: number,
-): NoVncObserverTokenPayload | null {
+export function consumeNoVncObserverToken(token: string, nowMs?: number): NoVncObserverTokenPayload | null {
   const now = nowMs ?? Date.now();
   pruneExpiredNoVncObserverTokens(now);
   const normalized = token.trim();

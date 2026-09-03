@@ -22,13 +22,15 @@
 // broken. See engram/concepts/problems/openclaw-plugin-double-evaluation.md.
 
 import { randomUUID } from "node:crypto";
-
-import type { EasyPluginApi } from "../../plugins/types.js";
-
+import {
+  clearAutoBumpPending,
+  markAutoBumpPending,
+  peekAutoBumpPending,
+} from "../../agents/announce-suppression/auto-bump.js";
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
-import { isOperatorEngaged } from "../../sessions/operator-engagement.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { extractGatewayChannelFromSessionKey } from "../../routing/session-key-channel.js";
-import { clearAutoBumpPending, markAutoBumpPending, peekAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
+import { isOperatorEngaged } from "../../sessions/operator-engagement.js";
 
 /**
  * Marker prefix for the reminder message. Mirrors `[[oc:tools-loaded]]`
@@ -48,9 +50,8 @@ interface ReminderEntry {
  * coordinator handle it via its existing recovery ladder. The map is
  * scoped to globalThis so both plugin-evaluation contexts share state.
  */
-const REMINDED: Map<string, ReminderEntry> =
-  ((globalThis as Record<string, unknown>).__g1_silentExitReminded ??=
-    new Map<string, ReminderEntry>()) as Map<string, ReminderEntry>;
+const REMINDED: Map<string, ReminderEntry> = ((globalThis as Record<string, unknown>).__g1_silentExitReminded ??=
+  new Map<string, ReminderEntry>()) as Map<string, ReminderEntry>;
 
 /**
  * Reminder entries auto-expire after this window so stale state from a
@@ -92,9 +93,7 @@ async function handleSubagentEnded(
   // re-arms automatically when the engagement window expires (~10min
   // of no operator messages).
   if (isOperatorEngaged(sessionKey)) {
-    deps.logger.info(
-      `silent-exit-reminder: skipping ${sessionKey} -- operator engaged`,
-    );
+    deps.logger.info(`silent-exit-reminder: skipping ${sessionKey} -- operator engaged`);
     return;
   }
 
@@ -102,9 +101,7 @@ async function handleSubagentEnded(
   try {
     claimed = findClaimedTasksForSession(sessionKey);
   } catch (err) {
-    deps.logger.warn(
-      `silent-exit-reminder: claim lookup failed for ${sessionKey}: ${(err as Error)?.message ?? err}`,
-    );
+    deps.logger.warn(`silent-exit-reminder: claim lookup failed for ${sessionKey}: ${(err as Error)?.message ?? err}`);
     return;
   }
 

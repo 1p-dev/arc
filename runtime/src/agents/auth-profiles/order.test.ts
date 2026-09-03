@@ -46,10 +46,7 @@ describe("resolveAuthProfileOrder", () => {
       order: { groq: ["groq:operator"] },
     };
 
-    expect(resolveAuthProfileOrder({ store, provider: "groq" })).toEqual([
-      "groq:operator",
-      "groq:easy-infrastructure",
-    ]);
+    expect(resolveAuthProfileOrder({ store, provider: "groq" })).toEqual(["groq:operator", "groq:easy-infrastructure"]);
   });
 
   function codexStoreWithRefreshFailure(

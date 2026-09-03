@@ -1,8 +1,5 @@
 import { normalizeAccountId } from "easy/plugin-sdk/account-id";
-import {
-  listConfiguredAccountIds,
-  resolveNormalizedAccountEntry,
-} from "easy/plugin-sdk/account-resolution";
+import { listConfiguredAccountIds, resolveNormalizedAccountEntry } from "easy/plugin-sdk/account-resolution";
 import { DEFAULT_ACCOUNT_ID } from "../runtime-api.js";
 import type { CoreConfig, MatrixAccountConfig, MatrixConfig } from "../types.js";
 
@@ -25,15 +22,8 @@ export function listNormalizedMatrixAccountIds(cfg: CoreConfig): string[] {
   });
 }
 
-export function findMatrixAccountConfig(
-  cfg: CoreConfig,
-  accountId: string,
-): MatrixAccountConfig | undefined {
-  return resolveNormalizedAccountEntry(
-    resolveMatrixAccountsMap(cfg),
-    accountId,
-    normalizeAccountId,
-  );
+export function findMatrixAccountConfig(cfg: CoreConfig, accountId: string): MatrixAccountConfig | undefined {
+  return resolveNormalizedAccountEntry(resolveMatrixAccountsMap(cfg), accountId, normalizeAccountId);
 }
 
 export function hasExplicitMatrixAccountConfig(cfg: CoreConfig, accountId: string): boolean {

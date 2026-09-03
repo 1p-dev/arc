@@ -22,10 +22,7 @@ export async function maybeBootstrapNewEncryptedMatrixAccount(params: {
     accountId: params.accountId,
   });
 
-  if (
-    hasExplicitMatrixAccountConfig(params.previousCfg, params.accountId) ||
-    accountConfig.encryption !== true
-  ) {
+  if (hasExplicitMatrixAccountConfig(params.previousCfg, params.accountId) || accountConfig.encryption !== true) {
     return {
       attempted: false,
       success: false,
@@ -41,9 +38,7 @@ export async function maybeBootstrapNewEncryptedMatrixAccount(params: {
       success: bootstrap.success === true,
       recoveryKeyCreatedAt: bootstrap.verification.recoveryKeyCreatedAt,
       backupVersion: bootstrap.verification.backupVersion,
-      ...(bootstrap.success
-        ? {}
-        : { error: bootstrap.error ?? "Matrix verification bootstrap failed" }),
+      ...(bootstrap.success ? {} : { error: bootstrap.error ?? "Matrix verification bootstrap failed" }),
     };
   } catch (err) {
     return {
@@ -81,9 +76,7 @@ export async function runMatrixSetupBootstrapAfterConfigWrite(params: {
   if (bootstrap.success) {
     params.runtime.log(`Matrix verification bootstrap: complete for "${params.accountId}".`);
     if (bootstrap.backupVersion) {
-      params.runtime.log(
-        `Matrix backup version for "${params.accountId}": ${bootstrap.backupVersion}`,
-      );
+      params.runtime.log(`Matrix backup version for "${params.accountId}": ${bootstrap.backupVersion}`);
     }
     return;
   }

@@ -1,20 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { getAcpSessionManager } from "../../../acp/control-plane/manager.js";
 import { resolveAcpSessionResolutionError } from "../../../acp/control-plane/manager.utils.js";
-import {
-  cleanupFailedAcpSpawn,
-  type AcpSpawnRuntimeCloseHandle,
-} from "../../../acp/control-plane/spawn.js";
+import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../../../acp/control-plane/spawn.js";
 import {
   isAcpEnabledByPolicy,
   resolveAcpAgentPolicyError,
   resolveAcpDispatchPolicyError,
   resolveAcpDispatchPolicyMessage,
 } from "../../../acp/policy.js";
-import {
-  resolveAcpSessionCwd,
-  resolveAcpThreadSessionDetailLines,
-} from "../../../acp/runtime/session-identifiers.js";
+import { resolveAcpSessionCwd, resolveAcpThreadSessionDetailLines } from "../../../acp/runtime/session-identifiers.js";
 import { resolveAcpSpawnRuntimePolicyError } from "../../../agents/acp-spawn.js";
 import {
   resolveThreadBindingIntroText,
@@ -128,8 +122,7 @@ async function bindSpawnedAcpSessionToThread(params: {
   const requiresThreadIdForHere = channel !== "telegram" && channel !== "feishu";
   if (
     threadMode === "here" &&
-    ((requiresThreadIdForHere && !currentThreadId) ||
-      (!requiresThreadIdForHere && !currentConversationId))
+    ((requiresThreadIdForHere && !currentThreadId) || (!requiresThreadIdForHere && !currentConversationId))
   ) {
     return {
       ok: false,
@@ -137,12 +130,7 @@ async function bindSpawnedAcpSessionToThread(params: {
     };
   }
 
-  const placement =
-    channel === "telegram" || channel === "feishu"
-      ? "current"
-      : currentThreadId
-        ? "current"
-        : "child";
+  const placement = channel === "telegram" || channel === "feishu" ? "current" : currentThreadId ? "current" : "child";
   if (!capabilities.placements.includes(placement)) {
     return {
       ok: false,
@@ -162,16 +150,12 @@ async function bindSpawnedAcpSessionToThread(params: {
     channel: spawnPolicy.channel,
     accountId: spawnPolicy.accountId,
     conversationId: currentConversationId,
-    ...(parentConversationId && parentConversationId !== currentConversationId
-      ? { parentConversationId }
-      : {}),
+    ...(parentConversationId && parentConversationId !== currentConversationId ? { parentConversationId } : {}),
   };
   if (placement === "current") {
     const existingBinding = bindingService.resolveByConversation(conversationRef);
     const boundBy =
-      typeof existingBinding?.metadata?.boundBy === "string"
-        ? existingBinding.metadata.boundBy.trim()
-        : "";
+      typeof existingBinding?.metadata?.boundBy === "string" ? existingBinding.metadata.boundBy.trim() : "";
     if (existingBinding && boundBy && boundBy !== "system" && senderId && senderId !== boundBy) {
       return {
         ok: false,
@@ -349,9 +333,7 @@ export async function handleAcpSpawnAction(
     return stopWithText(`⚠️ ACP spawn failed: ${message}`);
   }
 
-  const parts = [
-    `✅ Spawned ACP session ${sessionKey} (${spawn.mode}, backend ${initializedBackend}).`,
-  ];
+  const parts = [`✅ Spawned ACP session ${sessionKey} (${spawn.mode}, backend ${initializedBackend}).`];
   if (binding) {
     const currentConversationId = resolveAcpCommandConversationId(params)?.trim() || "";
     const boundConversationId = binding.conversation.conversationId.trim();
@@ -371,8 +353,7 @@ export async function handleAcpSpawnAction(
   }
 
   const shouldPinBindingNotice =
-    binding?.conversation.channel === "telegram" &&
-    binding.conversation.conversationId.includes(":topic:");
+    binding?.conversation.channel === "telegram" && binding.conversation.conversationId.includes(":topic:");
   if (shouldPinBindingNotice) {
     return {
       shouldContinue: false,

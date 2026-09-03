@@ -2,11 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSessionStore } from "../config/sessions.js";
-import {
-  createNoopLogger,
-  createCronStoreHarness,
-  withCronServiceStateForTest,
-} from "./service.test-harness.js";
+import { createNoopLogger, createCronStoreHarness, withCronServiceStateForTest } from "./service.test-harness.js";
 import { createCronServiceState } from "./service/state.js";
 import { onTimer } from "./service/timer.js";
 import { resetReaperThrottle } from "./session-reaper.js";

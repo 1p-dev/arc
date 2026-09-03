@@ -1,13 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { clearConfigCache, loadConfig, readConfigFileSnapshotForWrite, writeConfigFile } from "./config.js";
-import { withTempHome } from "./home-env.test-harness.js";
 import {
   activateSecretsRuntimeSnapshot,
   clearSecretsRuntimeSnapshot,
   prepareSecretsRuntimeSnapshot,
 } from "../secrets/runtime.js";
+import { clearConfigCache, loadConfig, readConfigFileSnapshotForWrite, writeConfigFile } from "./config.js";
+import { withTempHome } from "./home-env.test-harness.js";
 
 /**
  * openclaw.json should hold what the operator set, and nothing else. Runtime
@@ -53,10 +53,7 @@ describe("config writes persist only what the caller set", () => {
       const disk = JSON.parse(await fs.readFile(configPath, "utf-8")) as Record<string, any>;
       expect(disk.logging).toEqual({ level: "info" });
       // The telegram account keeps exactly the two fields it was given.
-      expect(Object.keys(disk.channels.telegram.accounts.main).sort()).toEqual([
-        "botToken",
-        "enabled",
-      ]);
+      expect(Object.keys(disk.channels.telegram.accounts.main).sort()).toEqual(["botToken", "enabled"]);
       // And no default-only sections appear from nowhere.
       expect(disk.channels.telegram.dmPolicy).toBeUndefined();
       expect(disk.channels.telegram.groupPolicy).toBeUndefined();

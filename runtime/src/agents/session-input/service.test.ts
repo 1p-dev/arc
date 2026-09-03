@@ -74,9 +74,7 @@ describe("session input delivery service", () => {
         }),
     );
     const preprocessing = createHarness({
-      runTurn: preprocessingRun as Parameters<
-        typeof createSessionInputDeliveryService
-      >[0]["runTurn"],
+      runTurn: preprocessingRun as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
     });
     harnesses.push(preprocessing);
     const request = {
@@ -201,13 +199,11 @@ describe("session input delivery service", () => {
   it("steers an interrupt into an active run without waiting for the same-chat queue head", async () => {
     const firstRun = deferred();
     let interruptCallbacks: SessionInputSteerCallbacks | undefined;
-    const trySteer = vi.fn(
-      (item: { idempotencyKey: string }, callbacks: SessionInputSteerCallbacks) => {
-        if (item.idempotencyKey !== "browser-handback-1") return false;
-        interruptCallbacks = callbacks;
-        return true;
-      },
-    );
+    const trySteer = vi.fn((item: { idempotencyKey: string }, callbacks: SessionInputSteerCallbacks) => {
+      if (item.idempotencyKey !== "browser-handback-1") return false;
+      interruptCallbacks = callbacks;
+      return true;
+    });
     const runTurn = vi.fn(async (item: { idempotencyKey: string }) => {
       if (item.idempotencyKey === "connection-callback-1") await firstRun.promise;
     });
@@ -554,10 +550,7 @@ describe("session input delivery service", () => {
     firstRun.resolve();
     await vi.waitFor(() => expect(runTurn).toHaveBeenCalledTimes(2));
     await harness.service.waitForIdle();
-    expect(runTurn.mock.calls.map(([item]) => item.idempotencyKey)).toEqual([
-      "restart-once",
-      "later-input",
-    ]);
+    expect(runTurn.mock.calls.map(([item]) => item.idempotencyKey)).toEqual(["restart-once", "later-input"]);
   });
 
   it("does not retry at-most-once input when its adapter attempt fails", async () => {
@@ -595,9 +588,7 @@ describe("session input delivery service", () => {
     const first = createHarness({
       runTurn: vi.fn(
         async (_item, signal) =>
-          await new Promise<void>((resolve) =>
-            signal.addEventListener("abort", () => resolve(), { once: true }),
-          ),
+          await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true })),
       ),
     });
     harnesses.push(first);
@@ -672,12 +663,7 @@ describe("session input delivery service", () => {
     await harness.service.waitForIdle();
 
     expect(appendFailureNotice).toHaveBeenCalledOnce();
-    expect(runTurn.mock.calls.map(([item]) => item.payload.input.text)).toEqual([
-      "bad",
-      "bad",
-      "bad",
-      "good",
-    ]);
+    expect(runTurn.mock.calls.map(([item]) => item.payload.input.text)).toEqual(["bad", "bad", "bad", "good"]);
     expect(harness.store.countQueued()).toBe(0);
     expect(harness.service.deliver(bad).status).toBe("dropped");
     expect(harness.service.deliver(good).status).toBe("processed");
@@ -754,9 +740,7 @@ describe("session input delivery service", () => {
     const first = createHarness({
       runTurn: vi.fn(
         async (_item, signal) =>
-          await new Promise<void>((resolve) =>
-            signal.addEventListener("abort", () => resolve(), { once: true }),
-          ),
+          await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true })),
       ),
     });
     harnesses.push(first);
@@ -942,8 +926,16 @@ describe("session input capacity is freed at dispatch, not run-end (#595)", () =
     });
     harnesses.push(harness);
 
-    harness.service.deliver({ sessionKey: "agent:main:holder", idempotencyKey: "h-1", input: { kind: "user", text: "h" } });
-    harness.service.deliver({ sessionKey: "agent:main:waiter", idempotencyKey: "w-1", input: { kind: "user", text: "w" } });
+    harness.service.deliver({
+      sessionKey: "agent:main:holder",
+      idempotencyKey: "h-1",
+      input: { kind: "user", text: "h" },
+    });
+    harness.service.deliver({
+      sessionKey: "agent:main:waiter",
+      idempotencyKey: "w-1",
+      input: { kind: "user", text: "w" },
+    });
     await harness.service.drainNow();
 
     harness.advance(6_000); // past the wait-log throttle

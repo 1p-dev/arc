@@ -1,11 +1,7 @@
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import { getActivePluginRegistry } from "../plugins/runtime.js";
 import { COMMAND_ARG_FORMATTERS } from "./commands-args.js";
-import type {
-  ChatCommandDefinition,
-  CommandCategory,
-  CommandScope,
-} from "./commands-registry.types.js";
+import type { ChatCommandDefinition, CommandCategory, CommandScope } from "./commands-registry.types.js";
 import { listThinkingLevels } from "./thinking.js";
 
 type DefineChatCommandInput = {
@@ -27,8 +23,7 @@ function defineChatCommand(command: DefineChatCommandInput): ChatCommandDefiniti
   const aliases = (command.textAliases ?? (command.textAlias ? [command.textAlias] : []))
     .map((alias) => alias.trim())
     .filter(Boolean);
-  const scope =
-    command.scope ?? (command.nativeName ? (aliases.length ? "both" : "native") : "text");
+  const scope = command.scope ?? (command.nativeName ? (aliases.length ? "both" : "native") : "text");
   const acceptsArgs = command.acceptsArgs ?? Boolean(command.args?.length);
   const argsParsing = command.argsParsing ?? (command.args?.length ? "positional" : "none");
   return {
@@ -362,8 +357,7 @@ function buildChatCommands(): ChatCommandDefinition[] {
     defineChatCommand({
       key: "focus",
       nativeName: "focus",
-      description:
-        "Bind this thread (Discord) or topic/conversation (Telegram) to a session target.",
+      description: "Bind this thread (Discord) or topic/conversation (Telegram) to a session target.",
       textAlias: "/focus",
       category: "management",
       args: [

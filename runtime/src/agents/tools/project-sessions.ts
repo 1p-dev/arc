@@ -1,15 +1,19 @@
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { changeSessionProjects } from "../../sessions/session-project-change.js";
-import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 
 type ProjectSessionsAction = "inspect" | "set";
 
 function sessionKeys(value: unknown): string[] {
   if (!Array.isArray(value)) throw new Error("session_keys_required");
-  const keys = [...new Set(value.map((item) => {
-    if (typeof item !== "string" || !item.trim()) throw new Error("session_key_required");
-    return item.trim();
-  }))];
+  const keys = [
+    ...new Set(
+      value.map((item) => {
+        if (typeof item !== "string" || !item.trim()) throw new Error("session_key_required");
+        return item.trim();
+      }),
+    ),
+  ];
   if (keys.length === 0) throw new Error("session_keys_required");
   if (keys.length > 500) throw new Error("session_batch_too_large");
   return keys;
@@ -68,10 +72,12 @@ export function createProjectSessionsTool() {
 
         if (action === "inspect") {
           return {
-            content: [{
-              type: "text" as const,
-              text: JSON.stringify({ ok: true, action, sessions: before }, null, 2),
-            }],
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify({ ok: true, action, sessions: before }, null, 2),
+              },
+            ],
           };
         }
 
@@ -87,33 +93,43 @@ export function createProjectSessionsTool() {
         }
 
         return {
-          content: [{
-            type: "text" as const,
-            text: JSON.stringify({
-              ok: true,
-              action,
-              dryRun,
-              project,
-              changedCount,
-              ...(dryRun ? {} : {
-                resetCount: changes.filter((item) => item.clearedSkillState.changed).length,
-                noticeFailures: changes
-                  .filter((item) => item.notice?.ok === false)
-                  .map((item) => ({ sessionKey: item.sessionKey, error: item.notice.error })),
-              }),
-              sessions: before.map((item) => ({ ...item, projectId })),
-            }, null, 2),
-          }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  ok: true,
+                  action,
+                  dryRun,
+                  project,
+                  changedCount,
+                  ...(dryRun
+                    ? {}
+                    : {
+                        resetCount: changes.filter((item) => item.clearedSkillState.changed).length,
+                        noticeFailures: changes
+                          .filter((item) => item.notice?.ok === false)
+                          .map((item) => ({ sessionKey: item.sessionKey, error: item.notice.error })),
+                      }),
+                  sessions: before.map((item) => ({ ...item, projectId })),
+                },
+                null,
+                2,
+              ),
+            },
+          ],
         };
       } catch (error) {
         return {
-          content: [{
-            type: "text" as const,
-            text: JSON.stringify({
-              ok: false,
-              error: error instanceof Error ? error.message : String(error),
-            }),
-          }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            },
+          ],
           isError: true,
         };
       }

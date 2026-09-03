@@ -85,16 +85,12 @@ describe("matrix legacy encrypted-state migration", () => {
         expect(result.warnings).toEqual([]);
         expect(inspectLegacyStore).toHaveBeenCalledOnce();
 
-        const recovery = JSON.parse(
-          fs.readFileSync(path.join(rootDir, "recovery-key.json"), "utf8"),
-        ) as {
+        const recovery = JSON.parse(fs.readFileSync(path.join(rootDir, "recovery-key.json"), "utf8")) as {
           privateKeyBase64: string;
         };
         expect(recovery.privateKeyBase64).toBe("YWJjZA==");
 
-        const state = JSON.parse(
-          fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8"),
-        ) as {
+        const state = JSON.parse(fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8")) as {
           restoreStatus: string;
           decryptionKeyImported: boolean;
         };
@@ -145,9 +141,7 @@ describe("matrix legacy encrypted-state migration", () => {
       expect(result.warnings).toContain(
         'Legacy Matrix encrypted state for account "default" cannot be fully converted automatically because the old rust crypto store does not expose all local room keys for export.',
       );
-      const state = JSON.parse(
-        fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8"),
-      ) as {
+      const state = JSON.parse(fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8")) as {
         restoreStatus: string;
       };
       expect(state.restoreStatus).toBe("manual-action-required");
@@ -207,10 +201,7 @@ describe("matrix legacy encrypted-state migration", () => {
       async (home) => {
         writeMatrixPluginFixture(path.join(home, "bundled", "matrix"));
         const stateDir = path.join(home, ".openclaw");
-        writeFile(
-          path.join(stateDir, "matrix", "crypto", "bot-sdk.json"),
-          JSON.stringify({ deviceId: "DEVICEOPS" }),
-        );
+        writeFile(path.join(stateDir, "matrix", "crypto", "bot-sdk.json"), JSON.stringify({ deviceId: "DEVICEOPS" }));
         writeFile(
           path.join(stateDir, "credentials", "matrix", "credentials-ops.json"),
           JSON.stringify(
@@ -265,15 +256,11 @@ describe("matrix legacy encrypted-state migration", () => {
 
         expect(result.migrated).toBe(true);
         expect(result.warnings).toEqual([]);
-        const recovery = JSON.parse(
-          fs.readFileSync(path.join(rootDir, "recovery-key.json"), "utf8"),
-        ) as {
+        const recovery = JSON.parse(fs.readFileSync(path.join(rootDir, "recovery-key.json"), "utf8")) as {
           privateKeyBase64: string;
         };
         expect(recovery.privateKeyBase64).toBe("YWJjZA==");
-        const state = JSON.parse(
-          fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8"),
-        ) as {
+        const state = JSON.parse(fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8")) as {
           accountId: string;
         };
         expect(state.accountId).toBe("ops");
@@ -287,10 +274,7 @@ describe("matrix legacy encrypted-state migration", () => {
       async (home) => {
         writeMatrixPluginFixture(path.join(home, "bundled", "matrix"));
         const stateDir = path.join(home, ".openclaw");
-        writeFile(
-          path.join(stateDir, "matrix", "crypto", "bot-sdk.json"),
-          JSON.stringify({ deviceId: "DEVICEOPS" }),
-        );
+        writeFile(path.join(stateDir, "matrix", "crypto", "bot-sdk.json"), JSON.stringify({ deviceId: "DEVICEOPS" }));
 
         const cfg: EasyConfig = {
           channels: {
@@ -329,9 +313,7 @@ describe("matrix legacy encrypted-state migration", () => {
 
         expect(result.migrated).toBe(true);
         expect(result.warnings).toEqual([]);
-        const recovery = JSON.parse(
-          fs.readFileSync(path.join(rootDir, "recovery-key.json"), "utf8"),
-        ) as {
+        const recovery = JSON.parse(fs.readFileSync(path.join(rootDir, "recovery-key.json"), "utf8")) as {
           privateKeyBase64: string;
         };
         expect(recovery.privateKeyBase64).toBe("YWJjZA==");
@@ -350,10 +332,7 @@ describe("matrix legacy encrypted-state migration", () => {
   it("requires channels.matrix.defaultAccount before preparing flat legacy crypto for one of multiple accounts", async () => {
     await withTempHome(async (home) => {
       const stateDir = path.join(home, ".openclaw");
-      writeFile(
-        path.join(stateDir, "matrix", "crypto", "bot-sdk.json"),
-        JSON.stringify({ deviceId: "DEVICEOPS" }),
-      );
+      writeFile(path.join(stateDir, "matrix", "crypto", "bot-sdk.json"), JSON.stringify({ deviceId: "DEVICEOPS" }));
 
       const cfg: EasyConfig = {
         channels: {
@@ -411,10 +390,7 @@ describe("matrix legacy encrypted-state migration", () => {
     await withTempHome(
       async (home) => {
         const stateDir = path.join(home, ".openclaw");
-        writeFile(
-          path.join(stateDir, "matrix", "crypto", "bot-sdk.json"),
-          '{"deviceId":"DEVICE123"}',
-        );
+        writeFile(path.join(stateDir, "matrix", "crypto", "bot-sdk.json"), '{"deviceId":"DEVICE123"}');
 
         const cfg: EasyConfig = {
           channels: {
@@ -433,9 +409,7 @@ describe("matrix legacy encrypted-state migration", () => {
 
         expect(result.migrated).toBe(false);
         expect(
-          result.warnings.filter(
-            (warning) => warning === MATRIX_LEGACY_CRYPTO_INSPECTOR_UNAVAILABLE_MESSAGE,
-          ),
+          result.warnings.filter((warning) => warning === MATRIX_LEGACY_CRYPTO_INSPECTOR_UNAVAILABLE_MESSAGE),
         ).toHaveLength(1);
       },
       {

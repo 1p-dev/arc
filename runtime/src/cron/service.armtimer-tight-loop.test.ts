@@ -58,8 +58,7 @@ describe("CronService - armTimer tight loop prevention", () => {
       nowMs: () => params.now,
       enqueueSystemEvent: vi.fn(),
       requestSentryNow: vi.fn(),
-      runIsolatedAgentJob:
-        params.runIsolatedAgentJob ?? vi.fn().mockResolvedValue({ status: "ok" }),
+      runIsolatedAgentJob: params.runIsolatedAgentJob ?? vi.fn().mockResolvedValue({ status: "ok" }),
     });
   }
 

@@ -4,40 +4,16 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import {
-  collectTypeScriptFilesFromRoots,
-  resolveSourceRoots,
-  runAsScript,
-  toLine,
-} from "./lib/ts-guard-utils.mjs";
+import { collectTypeScriptFilesFromRoots, resolveSourceRoots, runAsScript, toLine } from "./lib/ts-guard-utils.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const scanRoots = resolveSourceRoots(repoRoot, ["src/plugins"]);
-const baselinePath = path.join(
-  repoRoot,
-  "test",
-  "fixtures",
-  "plugin-extension-import-boundary-inventory.json",
-);
+const baselinePath = path.join(repoRoot, "test", "fixtures", "plugin-extension-import-boundary-inventory.json");
 let cachedInventoryPromise = null;
 let cachedExpectedInventoryPromise = null;
 
-const bundledWebSearchProviders = new Set([
-  "brave",
-  "firecrawl",
-  "gemini",
-  "grok",
-  "kimi",
-  "perplexity",
-]);
-const bundledWebSearchPluginIds = new Set([
-  "brave",
-  "firecrawl",
-  "google",
-  "moonshot",
-  "perplexity",
-  "xai",
-]);
+const bundledWebSearchProviders = new Set(["brave", "firecrawl", "gemini", "grok", "kimi", "perplexity"]);
+const bundledWebSearchPluginIds = new Set(["brave", "firecrawl", "google", "moonshot", "perplexity", "xai"]);
 
 function normalizePath(filePath) {
   return path.relative(repoRoot, filePath).split(path.sep).join("/");
@@ -64,12 +40,7 @@ function resolveSpecifier(specifier, importerFile) {
 }
 
 function classifyResolvedExtensionReason(kind, resolvedPath) {
-  const verb =
-    kind === "export"
-      ? "re-exports"
-      : kind === "dynamic-import"
-        ? "dynamically imports"
-        : "imports";
+  const verb = kind === "export" ? "re-exports" : kind === "dynamic-import" ? "dynamically imports" : "imports";
   if (/^extensions\/[^/]+\/src\//.test(resolvedPath)) {
     return `${verb} extension implementation from src/plugins`;
   }
@@ -100,11 +71,7 @@ function scanImportBoundaryViolations(sourceFile, filePath) {
           reason: classifyResolvedExtensionReason("import", resolvedPath),
         });
       }
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       const specifier = node.moduleSpecifier.text;
       const resolvedPath = resolveSpecifier(specifier, filePath);
       if (resolvedPath?.startsWith("extensions/")) {
@@ -216,13 +183,7 @@ export async function collectPluginExtensionImportBoundaryInventory() {
     const inventory = [];
     for (const filePath of files) {
       const source = await fs.readFile(filePath, "utf8");
-      const sourceFile = ts.createSourceFile(
-        filePath,
-        source,
-        ts.ScriptTarget.Latest,
-        true,
-        ts.ScriptKind.TS,
-      );
+      const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
       inventory.push(...scanImportBoundaryViolations(sourceFile, filePath));
       inventory.push(...scanWebSearchRegistrySmells(sourceFile, filePath));
     }
@@ -243,9 +204,7 @@ export async function readExpectedInventory() {
     return cachedExpectedInventoryPromise;
   }
 
-  cachedExpectedInventoryPromise = fs
-    .readFile(baselinePath, "utf8")
-    .then((contents) => JSON.parse(contents));
+  cachedExpectedInventoryPromise = fs.readFile(baselinePath, "utf8").then((contents) => JSON.parse(contents));
   try {
     return await cachedExpectedInventoryPromise;
   } catch (error) {
@@ -258,12 +217,8 @@ export function diffInventory(expected, actual) {
   const expectedKeys = new Set(expected.map((entry) => JSON.stringify(entry)));
   const actualKeys = new Set(actual.map((entry) => JSON.stringify(entry)));
   return {
-    missing: expected
-      .filter((entry) => !actualKeys.has(JSON.stringify(entry)))
-      .toSorted(compareEntries),
-    unexpected: actual
-      .filter((entry) => !expectedKeys.has(JSON.stringify(entry)))
-      .toSorted(compareEntries),
+    missing: expected.filter((entry) => !actualKeys.has(JSON.stringify(entry))).toSorted(compareEntries),
+    unexpected: actual.filter((entry) => !expectedKeys.has(JSON.stringify(entry))).toSorted(compareEntries),
   };
 }
 
@@ -272,10 +227,7 @@ function formatInventoryHuman(inventory) {
     return "Rule: src/plugins/** must not import extensions/**\nNo plugin import boundary violations found.";
   }
 
-  const lines = [
-    "Rule: src/plugins/** must not import extensions/**",
-    "Plugin extension import boundary inventory:",
-  ];
+  const lines = ["Rule: src/plugins/** must not import extensions/**", "Plugin extension import boundary inventory:"];
   let activeFile = "";
   for (const entry of inventory) {
     if (entry.file !== activeFile) {

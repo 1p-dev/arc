@@ -28,9 +28,7 @@ const createMockAdapter = () => {
   };
 };
 
-const createEnabledController = (
-  overrides: Partial<Parameters<typeof createStatusReactionController>[0]> = {},
-) => {
+const createEnabledController = (overrides: Partial<Parameters<typeof createStatusReactionController>[0]> = {}) => {
   const { adapter, calls } = createMockAdapter();
   const controller = createStatusReactionController({
     enabled: true,
@@ -193,16 +191,14 @@ describe("createStatusReactionController", () => {
   const terminalIgnoreCases = [
     {
       name: "ignore setThinking after setDone (terminal state)",
-      terminal: (controller: ReturnType<typeof createStatusReactionController>) =>
-        controller.setDone(),
+      terminal: (controller: ReturnType<typeof createStatusReactionController>) => controller.setDone(),
       followup: (controller: ReturnType<typeof createStatusReactionController>) => {
         void controller.setThinking();
       },
     },
     {
       name: "ignore setTool after setError (terminal state)",
-      terminal: (controller: ReturnType<typeof createStatusReactionController>) =>
-        controller.setError(),
+      terminal: (controller: ReturnType<typeof createStatusReactionController>) => controller.setError(),
       followup: (controller: ReturnType<typeof createStatusReactionController>) => {
         void controller.setTool("exec");
       },

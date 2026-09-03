@@ -74,10 +74,7 @@ export function createHookPackInstallLogger(): {
   };
 }
 
-export function enableInternalHookEntries(
-  config: EasyConfig,
-  hookNames: string[],
-): EasyConfig {
+export function enableInternalHookEntries(config: EasyConfig, hookNames: string[]): EasyConfig {
   const entries = { ...config.hooks?.internal?.entries } as Record<string, HookInternalEntryLike>;
 
   for (const hookName of hookNames) {
@@ -125,10 +122,7 @@ export function extractInstalledNpmHookPackageName(install: HookInstallRecord): 
   );
 }
 
-export function formatPluginInstallWithHookFallbackError(
-  pluginError: string,
-  hookError: string,
-): string {
+export function formatPluginInstallWithHookFallbackError(pluginError: string, hookError: string): string {
   return `${pluginError}\nAlso not a valid hook pack: ${hookError}`;
 }
 
@@ -161,9 +155,7 @@ export const PREFERRED_CLAWHUB_FALLBACK_DECISION = {
 export type PreferredClawHubFallbackDecision =
   (typeof PREFERRED_CLAWHUB_FALLBACK_DECISION)[keyof typeof PREFERRED_CLAWHUB_FALLBACK_DECISION];
 
-export function decidePreferredClawHubFallback(params: {
-  code?: string;
-}): PreferredClawHubFallbackDecision {
+export function decidePreferredClawHubFallback(params: { code?: string }): PreferredClawHubFallbackDecision {
   if (
     params.code === CLAWHUB_INSTALL_ERROR_CODE.PACKAGE_NOT_FOUND ||
     params.code === CLAWHUB_INSTALL_ERROR_CODE.VERSION_NOT_FOUND

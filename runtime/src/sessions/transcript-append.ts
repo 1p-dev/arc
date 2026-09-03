@@ -9,22 +9,17 @@
  */
 import fs from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-
 import { flushSessionManagerWithoutAssistant } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { installSessionTranscriptSeqTracker } from "./transcript-seq.js";
 
-export type TranscriptAppendableMessage = Parameters<
-  ReturnType<(typeof SessionManager)["open"]>["appendMessage"]
->[0];
+export type TranscriptAppendableMessage = Parameters<ReturnType<(typeof SessionManager)["open"]>["appendMessage"]>[0];
 
 function assertTranscriptEntryPersisted(params: {
   sessionFilePath: string;
   sessionManager: SessionManager;
   messageId: string;
 }): void {
-  const entry = params.sessionManager
-    .getEntries()
-    .find((candidate) => candidate.id === params.messageId);
+  const entry = params.sessionManager.getEntries().find((candidate) => candidate.id === params.messageId);
   if (!entry) {
     throw new Error(`Transcript append did not create entry ${params.messageId}`);
   }
@@ -69,10 +64,7 @@ function assertTranscriptEntryPersisted(params: {
  * Append a message to the session transcript at `sessionFilePath` as a child
  * of the current leaf (parentId chain kept intact). Returns the new entry id.
  */
-export function appendTranscriptMessage(
-  sessionFilePath: string,
-  message: TranscriptAppendableMessage,
-): string {
+export function appendTranscriptMessage(sessionFilePath: string, message: TranscriptAppendableMessage): string {
   const sessionManager = SessionManager.open(sessionFilePath);
   installSessionTranscriptSeqTracker(sessionManager);
   const messageId = sessionManager.appendMessage(message);

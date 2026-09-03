@@ -5,11 +5,7 @@ import {
   APNS_RELAY_SIGNED_AT_HEADER,
 } from "../canon/wire-headers.js";
 import type { GatewayConfig } from "../config/types.gateway.js";
-import {
-  loadOrCreateDeviceIdentity,
-  signDevicePayload,
-  type DeviceIdentity,
-} from "./device-identity.js";
+import { loadOrCreateDeviceIdentity, signDevicePayload, type DeviceIdentity } from "./device-identity.js";
 
 export type ApnsRelayPushType = "alert" | "background";
 
@@ -18,9 +14,7 @@ export type ApnsRelayConfig = {
   timeoutMs: number;
 };
 
-export type ApnsRelayConfigResolution =
-  | { ok: true; value: ApnsRelayConfig }
-  | { ok: false; error: string };
+export type ApnsRelayConfigResolution = { ok: true; value: ApnsRelayConfig } | { ok: false; error: string };
 
 export type ApnsRelayPushResponse = {
   ok: boolean;
@@ -62,8 +56,7 @@ function normalizeNonEmptyString(value: string | undefined): string | null {
 }
 
 function normalizeTimeoutMs(value: string | number | undefined): number {
-  const raw =
-    typeof value === "number" ? value : typeof value === "string" ? value.trim() : undefined;
+  const raw = typeof value === "number" ? value : typeof value === "string" ? value.trim() : undefined;
   if (raw === undefined || raw === "") {
     return DEFAULT_APNS_RELAY_TIMEOUT_MS;
   }
@@ -114,14 +107,11 @@ export function resolveApnsRelayConfigFromEnv(
   const envBaseUrl = normalizeNonEmptyString(env.EASY_APNS_RELAY_BASE_URL);
   const configBaseUrl = normalizeNonEmptyString(configuredRelay?.baseUrl);
   const baseUrl = envBaseUrl ?? configBaseUrl;
-  const baseUrlSource = envBaseUrl
-    ? "EASY_APNS_RELAY_BASE_URL"
-    : "gateway.push.apns.relay.baseUrl";
+  const baseUrlSource = envBaseUrl ? "EASY_APNS_RELAY_BASE_URL" : "gateway.push.apns.relay.baseUrl";
   if (!baseUrl) {
     return {
       ok: false,
-      error:
-        "APNs relay config missing: set gateway.push.apns.relay.baseUrl or EASY_APNS_RELAY_BASE_URL",
+      error: "APNs relay config missing: set gateway.push.apns.relay.baseUrl or EASY_APNS_RELAY_BASE_URL",
     };
   }
 
@@ -134,9 +124,7 @@ export function resolveApnsRelayConfigFromEnv(
       throw new Error("host required");
     }
     if (parsed.protocol === "http:" && !readAllowHttp(env.EASY_APNS_RELAY_ALLOW_HTTP)) {
-      throw new Error(
-        "http relay URLs require EASY_APNS_RELAY_ALLOW_HTTP=true (development only)",
-      );
+      throw new Error("http relay URLs require EASY_APNS_RELAY_ALLOW_HTTP=true (development only)");
     }
     if (parsed.protocol === "http:" && !isLoopbackRelayHostname(parsed.hostname)) {
       throw new Error("http relay URLs are limited to loopback hosts");
@@ -151,9 +139,7 @@ export function resolveApnsRelayConfigFromEnv(
       ok: true,
       value: {
         baseUrl: parsed.toString().replace(/\/+$/, ""),
-        timeoutMs: normalizeTimeoutMs(
-          env.EASY_APNS_RELAY_TIMEOUT_MS ?? configuredRelay?.timeoutMs,
-        ),
+        timeoutMs: normalizeTimeoutMs(env.EASY_APNS_RELAY_TIMEOUT_MS ?? configuredRelay?.timeoutMs),
       },
     };
   } catch (err) {
@@ -205,15 +191,10 @@ async function sendApnsRelayRequest(params: {
   } catch {
     json = null;
   }
-  const body =
-    json && typeof json === "object" && !Array.isArray(json)
-      ? (json as Record<string, unknown>)
-      : {};
+  const body = json && typeof json === "object" && !Array.isArray(json) ? (json as Record<string, unknown>) : {};
 
   const status =
-    typeof body.status === "number" && Number.isFinite(body.status)
-      ? Math.trunc(body.status)
-      : response.status;
+    typeof body.status === "number" && Number.isFinite(body.status) ? Math.trunc(body.status) : response.status;
   return {
     ok: typeof body.ok === "boolean" ? body.ok : response.ok && status >= 200 && status < 300,
     status,

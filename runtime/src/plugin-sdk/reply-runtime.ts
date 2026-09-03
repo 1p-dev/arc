@@ -15,10 +15,7 @@ export {
   dispatchInboundMessageWithBufferedDispatcher,
   dispatchInboundMessageWithDispatcher,
 } from "../auto-reply/dispatch.js";
-export {
-  normalizeGroupActivation,
-  parseActivationCommand,
-} from "../auto-reply/group-activation.js";
+export { normalizeGroupActivation, parseActivationCommand } from "../auto-reply/group-activation.js";
 export {
   SENTRY_PROMPT,
   DEFAULT_SENTRY_ACK_MAX_CHARS,
@@ -37,10 +34,7 @@ export {
   dispatchReplyWithBufferedBlockDispatcher,
   dispatchReplyWithDispatcher,
 } from "../auto-reply/reply/provider-dispatcher.js";
-export {
-  createReplyDispatcher,
-  createReplyDispatcherWithTyping,
-} from "../auto-reply/reply/reply-dispatcher.js";
+export { createReplyDispatcher, createReplyDispatcherWithTyping } from "../auto-reply/reply/reply-dispatcher.js";
 export type {
   ReplyDispatcher,
   ReplyDispatcherOptions,
@@ -49,8 +43,5 @@ export type {
 export { createReplyReferencePlanner } from "../auto-reply/reply/reply-reference.js";
 export type { GetReplyOptions, ReplyPayload } from "../auto-reply/types.js";
 export type { FinalizedMsgContext, MsgContext } from "../auto-reply/templating.js";
-export {
-  resolveAutoTopicLabelConfig,
-  generateTopicLabel,
-} from "../auto-reply/reply/auto-topic-label.js";
+export { resolveAutoTopicLabelConfig, generateTopicLabel } from "../auto-reply/reply/auto-topic-label.js";
 export type { AutoTopicLabelParams } from "../auto-reply/reply/auto-topic-label.js";

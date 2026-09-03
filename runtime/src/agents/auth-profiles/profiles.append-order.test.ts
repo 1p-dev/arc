@@ -18,11 +18,7 @@ describe("appendNewProfileToExplicitOrder", () => {
     const store = storeWithOrder({ anthropic: ["anthropic:second", "anthropic:default"] });
     const appended = appendNewProfileToExplicitOrder(store, "anthropic:third", "anthropic");
     expect(appended).toBe(true);
-    expect(store.order?.anthropic).toEqual([
-      "anthropic:second",
-      "anthropic:default",
-      "anthropic:third",
-    ]);
+    expect(store.order?.anthropic).toEqual(["anthropic:second", "anthropic:default", "anthropic:third"]);
   });
 
   it("is a no-op when the profile is already listed", () => {

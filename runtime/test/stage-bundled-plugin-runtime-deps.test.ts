@@ -30,10 +30,7 @@ function manifestDir(manifest: Record<string, unknown>): string {
 }
 
 function readManifest(dir: string): Record<string, unknown> {
-  return JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as Record<
-    string,
-    unknown
-  >;
+  return JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as Record<string, unknown>;
 }
 
 describe("sanitizeBundledManifestForRuntimeInstall", () => {

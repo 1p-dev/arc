@@ -71,9 +71,7 @@ export type ProviderConfigFindings = {
 };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 /**
@@ -130,19 +128,12 @@ function hasDispatchApi(model: unknown): boolean {
  * the RPC write boundary. The value half is this module's, and it is what stops
  * the walk reporting an environment reference as a config secret.
  */
-function collectInlineCredentialPaths(
-  value: unknown,
-  path: string,
-  found: string[],
-  depth = 0,
-): void {
+function collectInlineCredentialPaths(value: unknown, path: string, found: string[], depth = 0): void {
   if (depth > 6) {
     return;
   }
   if (Array.isArray(value)) {
-    value.forEach((item, index) =>
-      collectInlineCredentialPaths(item, `${path}[${index}]`, found, depth + 1),
-    );
+    value.forEach((item, index) => collectInlineCredentialPaths(item, `${path}[${index}]`, found, depth + 1));
     return;
   }
   const record = asRecord(value);
@@ -291,9 +282,7 @@ export async function reportProviderConfigNotices(deps?: {
   const processStart = deps?.now ? deps.now() : PROCESS_START_MS;
   const reported: string[] = [];
   try {
-    const parsed = deps?.readParsedConfig
-      ? await deps.readParsedConfig()
-      : (await readConfigFileSnapshot()).parsed;
+    const parsed = deps?.readParsedConfig ? await deps.readParsedConfig() : (await readConfigFileSnapshot()).parsed;
     const findings = findProviderConfigIssues(parsed);
 
     const notices: Array<{ finding: string; text: string; data: Record<string, unknown> }> = [];

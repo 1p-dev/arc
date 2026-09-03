@@ -7,9 +7,7 @@ export interface ResolvedSessionEffort {
 
 /** Read the runtime's canonical effective effort for a session. Older
  * runtimes do not return provenance, so isOverride remains null there. */
-export async function getResolvedSessionEffort(
-  sessionKey: string,
-): Promise<ResolvedSessionEffort | null> {
+export async function getResolvedSessionEffort(sessionKey: string): Promise<ResolvedSessionEffort | null> {
   if (!sessionKey) return null;
   try {
     return await withLoopbackGateway(async (client) => {
@@ -20,10 +18,7 @@ export async function getResolvedSessionEffort(
       if (typeof payload?.thinkingLevel !== "string" || !payload.thinkingLevel) return null;
       return {
         thinkingLevel: payload.thinkingLevel,
-        isOverride:
-          typeof payload.thinkingLevelIsOverride === "boolean"
-            ? payload.thinkingLevelIsOverride
-            : null,
+        isOverride: typeof payload.thinkingLevelIsOverride === "boolean" ? payload.thinkingLevelIsOverride : null,
       };
     });
   } catch {

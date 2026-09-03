@@ -3,13 +3,7 @@ import { stripSentryToken } from "../auto-reply/sentry.js";
 import { isSilentReplyText } from "../auto-reply/tokens.js";
 
 export const TOOL_RESULT_REAL_CONVERSATION_LOOKBACK = 20;
-const NON_CONVERSATION_BLOCK_TYPES = new Set([
-  "toolCall",
-  "toolUse",
-  "functionCall",
-  "thinking",
-  "reasoning",
-]);
+const NON_CONVERSATION_BLOCK_TYPES = new Set(["toolCall", "toolUse", "functionCall", "thinking", "reasoning"]);
 
 function hasMeaningfulText(text: string): boolean {
   const trimmed = text.trim();
@@ -60,11 +54,7 @@ export function hasMeaningfulConversationContent(message: AgentMessage): boolean
   return sawMeaningfulNonTextBlock;
 }
 
-export function isRealConversationMessage(
-  message: AgentMessage,
-  messages: AgentMessage[],
-  index: number,
-): boolean {
+export function isRealConversationMessage(message: AgentMessage, messages: AgentMessage[], index: number): boolean {
   if (message.role === "user" || message.role === "assistant") {
     return hasMeaningfulConversationContent(message);
   }

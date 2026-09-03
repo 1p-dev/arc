@@ -43,9 +43,7 @@ export function protocolProxyEndpointById(id: ProtocolProxyId): ProtocolProxyEnd
   return found;
 }
 
-export function parseProtocolProxyModel(
-  value: string | undefined,
-): { provider: string; model: string } | undefined {
+export function parseProtocolProxyModel(value: string | undefined): { provider: string; model: string } | undefined {
   const requested = value?.trim();
   if (!requested) {
     return undefined;

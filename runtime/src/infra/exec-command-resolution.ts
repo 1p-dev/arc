@@ -88,9 +88,7 @@ function buildCommandResolution(params: {
   blockedWrapper?: string;
 }): CommandResolution {
   const execution = buildExecutableResolution(params.rawExecutable, params);
-  const policy = params.policyRawExecutable
-    ? buildExecutableResolution(params.policyRawExecutable, params)
-    : execution;
+  const policy = params.policyRawExecutable ? buildExecutableResolution(params.policyRawExecutable, params) : execution;
   const resolution: CommandResolution = {
     execution,
     policy,

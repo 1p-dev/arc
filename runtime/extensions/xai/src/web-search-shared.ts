@@ -68,9 +68,7 @@ export function buildXaiWebSearchPayload(params: {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 export function resolveXaiSearchConfig(searchConfig?: Record<string, unknown>): XaiWebSearchConfig {
@@ -97,10 +95,7 @@ export function extractXaiWebSearchContent(data: XaiWebSearchResponse): {
       for (const block of output.content ?? []) {
         if (block.type === "output_text" && typeof block.text === "string" && block.text) {
           const urls = (block.annotations ?? [])
-            .filter(
-              (annotation) =>
-                annotation.type === "url_citation" && typeof annotation.url === "string",
-            )
+            .filter((annotation) => annotation.type === "url_citation" && typeof annotation.url === "string")
             .map((annotation) => annotation.url as string);
           return { text: block.text, annotationCitations: [...new Set(urls)] };
         }
@@ -109,9 +104,7 @@ export function extractXaiWebSearchContent(data: XaiWebSearchResponse): {
 
     if (output.type === "output_text" && typeof output.text === "string" && output.text) {
       const urls = (output.annotations ?? [])
-        .filter(
-          (annotation) => annotation.type === "url_citation" && typeof annotation.url === "string",
-        )
+        .filter((annotation) => annotation.type === "url_citation" && typeof annotation.url === "string")
         .map((annotation) => annotation.url as string);
       return { text: output.text, annotationCitations: [...new Set(urls)] };
     }
@@ -146,16 +139,12 @@ export async function requestXaiWebSearch(params: {
       const data = (await response.json()) as XaiWebSearchResponse;
       const { text, annotationCitations } = extractXaiWebSearchContent(data);
       const citations =
-        Array.isArray(data.citations) && data.citations.length > 0
-          ? data.citations
-          : annotationCitations;
+        Array.isArray(data.citations) && data.citations.length > 0 ? data.citations : annotationCitations;
       return {
         content: text ?? "No response",
         citations,
         inlineCitations:
-          params.inlineCitations && Array.isArray(data.inline_citations)
-            ? data.inline_citations
-            : undefined,
+          params.inlineCitations && Array.isArray(data.inline_citations) ? data.inline_citations : undefined,
       };
     },
   );

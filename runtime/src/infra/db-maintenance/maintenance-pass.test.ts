@@ -24,11 +24,7 @@ import {
 } from "../../easy-db/orchestration-store.js";
 import { appendDomainEvent } from "../domain-events/store.js";
 import type { DomainEvent } from "../domain-events/types.js";
-import {
-  dbMaintenanceLastRunForTests,
-  runDbMaintenance,
-  setDbMaintenanceLastRunForTests,
-} from "./maintenance-pass.js";
+import { dbMaintenanceLastRunForTests, runDbMaintenance, setDbMaintenanceLastRunForTests } from "./maintenance-pass.js";
 
 /**
  * The pass keeps its "last ran at" outside module scope so the orchestrator's

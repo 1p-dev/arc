@@ -10,10 +10,8 @@ type MatrixTestRuntimeOptions = {
 };
 
 export function installMatrixTestRuntime(options: MatrixTestRuntimeOptions = {}): void {
-  const defaultStateDirResolver: NonNullable<PluginRuntime["state"]>["resolveStateDir"] = (
-    _env,
-    homeDir,
-  ) => options.stateDir ?? (homeDir ?? (() => "/tmp"))();
+  const defaultStateDirResolver: NonNullable<PluginRuntime["state"]>["resolveStateDir"] = (_env, homeDir) =>
+    options.stateDir ?? (homeDir ?? (() => "/tmp"))();
   const logging: PluginRuntime["logging"] | undefined = options.logging
     ? ({
         shouldLogVerbose: () => false,
@@ -43,9 +41,7 @@ type MatrixMonitorTestRuntimeOptions = Pick<MatrixTestRuntimeOptions, "cfg" | "s
   saveMediaBuffer?: NonNullable<NonNullable<PluginRuntime["channel"]>["media"]>["saveMediaBuffer"];
 };
 
-export function installMatrixMonitorTestRuntime(
-  options: MatrixMonitorTestRuntimeOptions = {},
-): void {
+export function installMatrixMonitorTestRuntime(options: MatrixMonitorTestRuntimeOptions = {}): void {
   installMatrixTestRuntime({
     cfg: options.cfg,
     stateDir: options.stateDir,

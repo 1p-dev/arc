@@ -8,10 +8,7 @@ import type { AbortReason } from "../../abort-reason.js";
 import type { EasyCompactionRequest } from "../../compaction-scheduler.js";
 import type { ResolvedProviderAuth } from "../../model-auth.js";
 import type { MessagingToolSend } from "../../pi-embedded-messaging.js";
-import type {
-  AuthProfilesCredentialStore,
-  DiscoveredModelRegistry,
-} from "../../pi-model-discovery.js";
+import type { AuthProfilesCredentialStore, DiscoveredModelRegistry } from "../../pi-model-discovery.js";
 import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 import type { NormalizedUsage } from "../../usage.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";

@@ -23,11 +23,7 @@ import { fetchAllChannels, fetchInitData } from "./discovery.js";
 import { cacheMessage, getChannelHistory, fetchThreadHistory } from "./history.js";
 import { downloadMessageImages } from "./media.js";
 import { createProcessedMessageTracker } from "./processed-messages.js";
-import {
-  applyTlonSettingsOverrides,
-  buildTlonSettingsMigrations,
-  mergeUniqueStrings,
-} from "./settings-helpers.js";
+import { applyTlonSettingsOverrides, buildTlonSettingsMigrations, mergeUniqueStrings } from "./settings-helpers.js";
 import {
   extractMessageText,
   extractCites,
@@ -88,9 +84,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
         runtime.log?.(`[tlon] Attempting authentication to ${accountUrl}...`);
         return await authenticate(accountUrl, accountCode, { ssrfPolicy });
       } catch (error: any) {
-        runtime.error?.(
-          `[tlon] Failed to authenticate (attempt ${attempt}): ${error?.message ?? String(error)}`,
-        );
+        runtime.error?.(`[tlon] Failed to authenticate (attempt ${attempt}): ${error?.message ?? String(error)}`);
         if (attempt >= maxAttempts) {
           throw error;
         }
@@ -145,9 +139,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
   let effectiveAutoAcceptGroupInvites: boolean = account.autoAcceptGroupInvites ?? false;
   let effectiveGroupInviteAllowlist: string[] = account.groupInviteAllowlist;
   let effectiveAutoDiscoverChannels: boolean = account.autoDiscoverChannels ?? false;
-  let effectiveOwnerShip: string | null = account.ownerShip
-    ? normalizeShip(account.ownerShip)
-    : null;
+  let effectiveOwnerShip: string | null = account.ownerShip ? normalizeShip(account.ownerShip) : null;
   let pendingApprovals: PendingApproval[] = [];
   let currentSettings: TlonSettingsStore = {};
 
@@ -182,9 +174,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
     for (const { key, fileValue, settingsValue } of migrations) {
       // Only migrate if file has a value and settings store doesn't
       const hasFileValue = Array.isArray(fileValue) ? fileValue.length > 0 : fileValue != null;
-      const hasSettingsValue = Array.isArray(settingsValue)
-        ? settingsValue.length > 0
-        : settingsValue != null;
+      const hasSettingsValue = Array.isArray(settingsValue) ? settingsValue.length > 0 : settingsValue != null;
 
       if (hasFileValue && !hasSettingsValue) {
         try {
@@ -249,18 +239,14 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
   // Merge manual config with auto-discovered channels
   if (account.groupChannels.length > 0) {
     groupChannels = mergeUniqueStrings(groupChannels, account.groupChannels);
-    runtime.log?.(
-      `[tlon] Added ${account.groupChannels.length} manual groupChannels to monitoring`,
-    );
+    runtime.log?.(`[tlon] Added ${account.groupChannels.length} manual groupChannels to monitoring`);
   }
 
   // Also merge settings store groupChannels (may have been set via tlon settings command)
   groupChannels = mergeUniqueStrings(groupChannels, currentSettings.groupChannels);
 
   if (groupChannels.length > 0) {
-    runtime.log?.(
-      `[tlon] Monitoring ${groupChannels.length} group channel(s): ${groupChannels.join(", ")}`,
-    );
+    runtime.log?.(`[tlon] Monitoring ${groupChannels.length} group channel(s): ${groupChannels.join(", ")}`);
   } else {
     runtime.log?.("[tlon] No group channels to monitor (DMs only)");
   }
@@ -345,9 +331,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
           // Include note about ongoing conversation for agent judgment
           const contextNote = `[Thread conversation - ${threadHistory.length} previous replies. You are participating in this thread. Only respond if relevant or helpful - you don't need to reply to every message.]`;
           messageText = `${contextNote}\n\n[Previous messages]\n${threadContext}\n\n[Current message]\n${messageText}`;
-          runtime?.log?.(
-            `[tlon] Added thread context (${threadHistory.length} replies) to message`,
-          );
+          runtime?.log?.(`[tlon] Added thread context (${threadHistory.length} replies) to message`);
         }
       } catch (error: any) {
         runtime?.log?.(`[tlon] Could not fetch thread context: ${error?.message ?? String(error)}`);
@@ -384,9 +368,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
         }
 
         const historyText = history
-          .map(
-            (msg) => `[${new Date(msg.timestamp).toLocaleString()}] ${msg.author}: ${msg.content}`,
-          )
+          .map((msg) => `[${new Date(msg.timestamp).toLocaleString()}] ${msg.author}: ${msg.content}`)
           .join("\n");
 
         messageText =
@@ -459,24 +441,17 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
             fromShip: botShipName,
             toShip: effectiveOwnerShip,
             text: warningMsg,
-          }).catch((err) =>
-            runtime.error?.(`[tlon] Failed to send security warning to owner: ${err}`),
-          );
+          }).catch((err) => runtime.error?.(`[tlon] Failed to send security warning to owner: ${err}`));
         }
       }
       senders.add(senderShip);
     }
 
     const senderRole = isOwner(senderShip) ? "owner" : "user";
-    const fromLabel = isGroup
-      ? `${senderShip} [${senderRole}] in ${channelNest}`
-      : `${senderShip} [${senderRole}]`;
+    const fromLabel = isGroup ? `${senderShip} [${senderRole}] in ${channelNest}` : `${senderShip} [${senderRole}]`;
 
     // Compute command authorization for slash commands (owner-only)
-    const shouldComputeAuth = core.channel.commands.shouldComputeCommandAuthorized(
-      messageText,
-      cfg,
-    );
+    const shouldComputeAuth = core.channel.commands.shouldComputeCommandAuthorized(messageText, cfg);
     let commandAuthorized = false;
 
     if (shouldComputeAuth) {
@@ -543,10 +518,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
 
     const dispatchStartTime = Date.now();
 
-    const responsePrefix = core.channel.reply.resolveEffectiveMessagesConfig(
-      cfg,
-      route.agentId,
-    ).responsePrefix;
+    const responsePrefix = core.channel.reply.resolveEffectiveMessagesConfig(cfg, route.agentId).responsePrefix;
     const humanDelay = core.channel.reply.resolveHumanDelayConfig(cfg, route.agentId);
 
     await core.channel.reply.dispatchReplyWithBufferedBlockDispatcher({
@@ -606,9 +578,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
         },
         onError: (err, info) => {
           const dispatchDuration = Date.now() - dispatchStartTime;
-          runtime.error?.(
-            `[tlon] ${info.kind} reply failed after ${dispatchDuration}ms: ${String(err)}`,
-          );
+          runtime.error?.(`[tlon] ${info.kind} reply failed after ${dispatchDuration}ms: ${String(err)}`);
         },
       },
     });
@@ -635,61 +605,60 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
     runtime,
   });
 
-  const { queueApprovalRequest, handleApprovalResponse, handleAdminCommand } =
-    createTlonApprovalRuntime({
-      api: {
-        poke: (payload) => api!.poke(payload),
-        scry: (path) => api!.scry(path),
-      },
-      runtime,
-      botShipName,
-      getPendingApprovals: () => pendingApprovals,
-      setPendingApprovals: (approvals) => {
-        pendingApprovals = approvals;
-      },
-      getCurrentSettings: () => currentSettings,
-      setCurrentSettings: (settings) => {
-        currentSettings = settings;
-      },
-      getEffectiveDmAllowlist: () => effectiveDmAllowlist,
-      setEffectiveDmAllowlist: (ships) => {
-        effectiveDmAllowlist = ships;
-      },
-      getEffectiveOwnerShip: () => effectiveOwnerShip,
-      processApprovedMessage: async (approval) => {
-        if (!approval.originalMessage) {
-          return;
-        }
-        if (approval.type === "dm") {
-          await processMessage({
-            messageId: approval.originalMessage.messageId,
-            senderShip: approval.requestingShip,
-            messageText: approval.originalMessage.messageText,
-            messageContent: approval.originalMessage.messageContent,
-            isGroup: false,
-            timestamp: approval.originalMessage.timestamp,
-          });
-          return;
-        }
-        if (approval.type === "channel" && approval.channelNest) {
-          const parsedChannel = parseChannelNest(approval.channelNest);
-          await processMessage({
-            messageId: approval.originalMessage.messageId,
-            senderShip: approval.requestingShip,
-            messageText: approval.originalMessage.messageText,
-            messageContent: approval.originalMessage.messageContent,
-            isGroup: true,
-            channelNest: approval.channelNest,
-            hostShip: parsedChannel?.hostShip,
-            channelName: parsedChannel?.channelName,
-            timestamp: approval.originalMessage.timestamp,
-            parentId: approval.originalMessage.parentId,
-            isThreadReply: approval.originalMessage.isThreadReply,
-          });
-        }
-      },
-      refreshWatchedChannels,
-    });
+  const { queueApprovalRequest, handleApprovalResponse, handleAdminCommand } = createTlonApprovalRuntime({
+    api: {
+      poke: (payload) => api!.poke(payload),
+      scry: (path) => api!.scry(path),
+    },
+    runtime,
+    botShipName,
+    getPendingApprovals: () => pendingApprovals,
+    setPendingApprovals: (approvals) => {
+      pendingApprovals = approvals;
+    },
+    getCurrentSettings: () => currentSettings,
+    setCurrentSettings: (settings) => {
+      currentSettings = settings;
+    },
+    getEffectiveDmAllowlist: () => effectiveDmAllowlist,
+    setEffectiveDmAllowlist: (ships) => {
+      effectiveDmAllowlist = ships;
+    },
+    getEffectiveOwnerShip: () => effectiveOwnerShip,
+    processApprovedMessage: async (approval) => {
+      if (!approval.originalMessage) {
+        return;
+      }
+      if (approval.type === "dm") {
+        await processMessage({
+          messageId: approval.originalMessage.messageId,
+          senderShip: approval.requestingShip,
+          messageText: approval.originalMessage.messageText,
+          messageContent: approval.originalMessage.messageContent,
+          isGroup: false,
+          timestamp: approval.originalMessage.timestamp,
+        });
+        return;
+      }
+      if (approval.type === "channel" && approval.channelNest) {
+        const parsedChannel = parseChannelNest(approval.channelNest);
+        await processMessage({
+          messageId: approval.originalMessage.messageId,
+          senderShip: approval.requestingShip,
+          messageText: approval.originalMessage.messageText,
+          messageContent: approval.originalMessage.messageContent,
+          isGroup: true,
+          channelNest: approval.channelNest,
+          hostShip: parsedChannel?.hostShip,
+          channelName: parsedChannel?.channelName,
+          timestamp: approval.originalMessage.timestamp,
+          parentId: approval.originalMessage.parentId,
+          isThreadReply: approval.originalMessage.isThreadReply,
+        });
+      }
+    },
+    refreshWatchedChannels,
+  });
 
   // Firehose handler for all channel messages (/v2)
   const handleChannelsFirehose = async (event: any) => {
@@ -751,8 +720,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
       // 1. Direct mention always triggers response
       // 2. Thread replies where we've participated - respond if relevant (let agent decide)
       const mentioned = isBotMentioned(rawText, botShipName, botNickname ?? undefined);
-      const inParticipatedThread =
-        isThreadReply && parentId && participatedThreads.has(String(parentId));
+      const inParticipatedThread = isThreadReply && parentId && participatedThreads.has(String(parentId));
 
       if (!mentioned && !inParticipatedThread) {
         return;
@@ -789,9 +757,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
               });
               await queueApprovalRequest(approval);
             } else {
-              runtime.log?.(
-                `[tlon] Access denied: ${senderShip} in ${nest} (allowed: ${allowedShips.join(", ")})`,
-              );
+              runtime.log?.(`[tlon] Access denied: ${senderShip} in ${nest} (allowed: ${allowedShips.join(", ")})`);
             }
             return;
           }
@@ -820,9 +786,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
         isThreadReply,
       });
     } catch (error: any) {
-      runtime.error?.(
-        `[tlon] Error handling channel firehose event: ${error?.message ?? String(error)}`,
-      );
+      runtime.error?.(`[tlon] Error handling channel firehose event: ${error?.message ?? String(error)}`);
     }
   };
 
@@ -917,9 +881,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
 
       // Log mismatch between author and partner for debugging
       if (authorShip && partnerShip && authorShip !== partnerShip) {
-        runtime.log?.(
-          `[tlon] DM ship mismatch (author=${authorShip}, partner=${partnerShip}) - routing to partner`,
-        );
+        runtime.log?.(`[tlon] DM ship mismatch (author=${authorShip}, partner=${partnerShip}) - routing to partner`);
       }
 
       const rawText = extractMessageText(essay.content);
@@ -1002,9 +964,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
         timestamp: essay.sent || Date.now(),
       });
     } catch (error: any) {
-      runtime.error?.(
-        `[tlon] Error handling chat firehose event: ${error?.message ?? String(error)}`,
-      );
+      runtime.error?.(`[tlon] Error handling chat firehose event: ${error?.message ?? String(error)}`);
     }
   };
 
@@ -1057,9 +1017,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
             }
           }
         } catch (error: any) {
-          runtime.error?.(
-            `[tlon] Error handling contacts event: ${error?.message ?? String(error)}`,
-          );
+          runtime.error?.(`[tlon] Error handling contacts event: ${error?.message ?? String(error)}`);
         }
       },
       err: (error) => {
@@ -1135,9 +1093,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
                   // If this is a new channel we're not watching yet, add it
                   if (!watchedChannels.has(channelNest)) {
                     watchedChannels.add(channelNest);
-                    runtime.log?.(
-                      `[tlon] Auto-detected new channel (invite accepted): ${channelNest}`,
-                    );
+                    runtime.log?.(`[tlon] Auto-detected new channel (invite accepted): ${channelNest}`);
 
                     // Persist to settings store so it survives restarts
                     if (effectiveAutoAcceptGroupInvites) {
@@ -1161,9 +1117,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
                           runtime.log?.(`[tlon] Persisted ${channelNest} to settings store`);
                         }
                       } catch (err) {
-                        runtime.error?.(
-                          `[tlon] Failed to persist channel to settings: ${String(err)}`,
-                        );
+                        runtime.error?.(`[tlon] Failed to persist channel to settings: ${String(err)}`);
                       }
                     }
                   }
@@ -1203,9 +1157,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
                             runtime.log?.(`[tlon] Persisted ${channelNest} to settings store`);
                           }
                         } catch (err) {
-                          runtime.error?.(
-                            `[tlon] Failed to persist channel to settings: ${String(err)}`,
-                          );
+                          runtime.error?.(`[tlon] Failed to persist channel to settings: ${String(err)}`);
                         }
                       }
                     }
@@ -1214,9 +1166,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
               }
             }
           } catch (error: any) {
-            runtime.error?.(
-              `[tlon] Error handling groups-ui event: ${error?.message ?? String(error)}`,
-            );
+            runtime.error?.(`[tlon] Error handling groups-ui event: ${error?.message ?? String(error)}`);
           }
         },
         err: (error) => {
@@ -1324,9 +1274,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
               },
             });
             processedGroupInvites.add(groupFlag);
-            runtime.log?.(
-              `[tlon] Auto-accepted group invite: ${groupFlag} (from ${validInvite.from})`,
-            );
+            runtime.log?.(`[tlon] Auto-accepted group invite: ${groupFlag} (from ${validInvite.from})`);
           } catch (err) {
             runtime.error?.(`[tlon] Failed to auto-accept group ${groupFlag}: ${String(err)}`);
           }
@@ -1347,9 +1295,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
               try {
                 await processPendingInvites(data as Foreigns);
               } catch (error: any) {
-                runtime.error?.(
-                  `[tlon] Error handling foreigns event: ${error?.message ?? String(error)}`,
-                );
+                runtime.error?.(`[tlon] Error handling foreigns event: ${error?.message ?? String(error)}`);
               }
             })();
           },
@@ -1360,9 +1306,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
             runtime.log?.("[tlon] Foreigns subscription ended");
           },
         });
-        runtime.log?.(
-          "[tlon] Subscribed to foreigns (/v1/foreigns) for auto-accepting group invites",
-        );
+        runtime.log?.("[tlon] Subscribed to foreigns (/v1/foreigns) for auto-accepting group invites");
       } catch (err) {
         runtime.log?.(`[tlon] Foreigns subscription failed: ${String(err)}`);
       }

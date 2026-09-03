@@ -40,10 +40,7 @@ function makeStore(usageStats: AuthProfileStore["usageStats"]): AuthProfileStore
 
 type Result = { ok: boolean; payload?: unknown; error?: unknown };
 
-async function invoke(
-  method: "cooldowns.list" | "cooldowns.clear",
-  params: Record<string, unknown>,
-): Promise<Result> {
+async function invoke(method: "cooldowns.list" | "cooldowns.clear", params: Record<string, unknown>): Promise<Result> {
   let result: Result | null = null;
   const respond = (ok: boolean, payload?: unknown, error?: unknown) => {
     result = { ok, payload, error };
@@ -141,9 +138,7 @@ describe("cooldowns RPC handlers (per-account)", () => {
     const fired: CooldownEvent[] = [];
     setCooldownEventSink((e) => fired.push(e));
     await invoke("cooldowns.clear", { profileId: "anthropic:work" });
-    expect(fired).toEqual([
-      { type: "cleared", profileId: "anthropic:work", provider: "anthropic" },
-    ]);
+    expect(fired).toEqual([{ type: "cleared", profileId: "anthropic:work", provider: "anthropic" }]);
   });
 
   it("cooldowns.clear rejects when neither profileId nor provider is given", async () => {

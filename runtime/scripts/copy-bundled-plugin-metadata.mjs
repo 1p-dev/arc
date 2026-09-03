@@ -2,15 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { shouldBuildBundledCluster } from "./lib/optional-bundled-clusters.mjs";
-import {
-  PLUGIN_MANIFEST_FILENAMES,
-  resolvePluginManifestPathIn,
-} from "./lib/plugin-manifest-filenames.mjs";
-import {
-  removeFileIfExists,
-  removePathIfExists,
-  writeTextFileIfChanged,
-} from "./runtime-postbuild-shared.mjs";
+import { PLUGIN_MANIFEST_FILENAMES, resolvePluginManifestPathIn } from "./lib/plugin-manifest-filenames.mjs";
+import { removeFileIfExists, removePathIfExists, writeTextFileIfChanged } from "./runtime-postbuild-shared.mjs";
 
 const GENERATED_BUNDLED_SKILLS_DIR = "bundled-skills";
 const TRANSIENT_COPY_ERROR_CODES = new Set(["EEXIST", "ENOENT", "ENOTEMPTY", "EBUSY"]);
@@ -91,10 +84,7 @@ function resolveBundledSkillTarget(rawPath) {
 
 function isTransientCopyError(error) {
   return (
-    !!error &&
-    typeof error === "object" &&
-    typeof error.code === "string" &&
-    TRANSIENT_COPY_ERROR_CODES.has(error.code)
+    !!error && typeof error === "object" && typeof error.code === "string" && TRANSIENT_COPY_ERROR_CODES.has(error.code)
   );
 }
 
@@ -144,9 +134,7 @@ function copyDeclaredPluginSkillPaths(params) {
       continue;
     }
     const targetPath = ensurePathInsideRoot(params.distPluginDir, target.outputPath);
-    const shouldExcludeNestedNodeModules = /^node_modules(?:\/|$)/u.test(
-      normalizeManifestRelativePath(raw),
-    );
+    const shouldExcludeNestedNodeModules = /^node_modules(?:\/|$)/u.test(normalizeManifestRelativePath(raw));
     copySkillPathWithRetry({
       sourcePath,
       targetPath,
@@ -232,9 +220,7 @@ export function copyBundledPluginMetadata(params = {}) {
       distPluginDir,
       repoRoot,
     });
-    const bundledManifest = Array.isArray(manifest.skills)
-      ? { ...manifest, skills: copiedSkills }
-      : manifest;
+    const bundledManifest = Array.isArray(manifest.skills) ? { ...manifest, skills: copiedSkills } : manifest;
     writeTextFileIfChanged(distManifestPath, `${JSON.stringify(bundledManifest, null, 2)}\n`);
 
     if (!fs.existsSync(packageJsonPath)) {

@@ -51,9 +51,7 @@ function sleepUnref(ms: number): Promise<void> {
  * wait is work the platform is broken without, so a wait that could become
  * indefinite would be worse than the overlap it removes.
  */
-export async function waitForBootWindowToClear(
-  opts: BootWindowOptions = {},
-): Promise<BootWindowWait> {
+export async function waitForBootWindowToClear(opts: BootWindowOptions = {}): Promise<BootWindowWait> {
   const readyPollMs = opts.readyPollMs ?? 250;
   const readyCapMs = opts.readyCapMs ?? 60_000;
   const lagProbeMs = opts.lagProbeMs ?? 50;
@@ -64,8 +62,7 @@ export async function waitForBootWindowToClear(
   // transition. Read off globalThis rather than imported: this module is
   // evaluated in the plugin loader's second graph too, and the flag is
   // process-global by construction.
-  const isReady =
-    opts.isReady ?? (() => (globalThis as Record<string, unknown>).__gatewayReady === true);
+  const isReady = opts.isReady ?? (() => (globalThis as Record<string, unknown>).__gatewayReady === true);
 
   const startedAt = Date.now();
   let reason = "ready";

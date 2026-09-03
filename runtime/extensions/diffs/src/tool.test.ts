@@ -473,15 +473,7 @@ function createPngScreenshotter(
   } = {},
 ): DiffScreenshotter {
   const screenshotHtml: DiffScreenshotter["screenshotHtml"] = vi.fn(
-    async ({
-      html,
-      outputPath,
-      image,
-    }: {
-      html: string;
-      outputPath: string;
-      image: DiffRenderOptions["image"];
-    }) => {
+    async ({ html, outputPath, image }: { html: string; outputPath: string; image: DiffRenderOptions["image"] }) => {
       params.assertHtml?.(html);
       params.assertImage?.(image);
       params.assertOutputPath?.(outputPath);
@@ -513,8 +505,7 @@ function createPdfScreenshotter(
 }
 
 function readTextContent(result: unknown, index: number): string {
-  const content = (result as { content?: Array<{ type?: string; text?: string }> } | undefined)
-    ?.content;
+  const content = (result as { content?: Array<{ type?: string; text?: string }> } | undefined)?.content;
   const entry = content?.[index];
   return entry?.type === "text" ? (entry.text ?? "") : "";
 }

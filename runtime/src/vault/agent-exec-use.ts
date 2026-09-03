@@ -55,9 +55,7 @@ export type AgentExecVaultImport = {
   environment: Record<string, string>;
 };
 
-export type AgentExecVaultImportHandler = (
-  input: AgentExecVaultImportInput,
-) => Promise<AgentExecVaultImport>;
+export type AgentExecVaultImportHandler = (input: AgentExecVaultImportInput) => Promise<AgentExecVaultImport>;
 
 export type AgentExecVaultConnectionHandler = (
   input: AgentExecVaultConnectionInput,
@@ -74,13 +72,9 @@ export type AgentExecVaultReferenceUseInput = {
   runtimeIdentity: string;
 };
 
-export type AgentExecVaultReferenceUseHandler = (
-  input: AgentExecVaultReferenceUseInput,
-) => Promise<AgentExecVaultUse>;
+export type AgentExecVaultReferenceUseHandler = (input: AgentExecVaultReferenceUseInput) => Promise<AgentExecVaultUse>;
 
-export type AgentExecVaultUseHandler = (
-  input: AgentExecVaultUseInput,
-) => Promise<AgentExecVaultUse>;
+export type AgentExecVaultUseHandler = (input: AgentExecVaultUseInput) => Promise<AgentExecVaultUse>;
 
 export type AgentExecVaultReleaseInput = {
   sessionIds: string[];
@@ -110,13 +104,9 @@ type AgentExecVaultBridges = {
  */
 const AGENT_EXEC_VAULT_BRIDGES_KEY = Symbol.for("openclaw.vault.agentExecBridges");
 
-const bridges = resolveGlobalSingleton<AgentExecVaultBridges>(
-  AGENT_EXEC_VAULT_BRIDGES_KEY,
-  () => ({}),
-);
+const bridges = resolveGlobalSingleton<AgentExecVaultBridges>(AGENT_EXEC_VAULT_BRIDGES_KEY, () => ({}));
 
-const EASY_VAULT_COMMAND_PATTERN =
-  /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?easy-vault['"]?(?=$|[\s;&|()])/u;
+const EASY_VAULT_COMMAND_PATTERN = /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?easy-vault['"]?(?=$|[\s;&|()])/u;
 const VAULT_COMMAND_REF_PATTERN =
   /vault:\{([^{}\r\n]{1,200})\}|vault:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gu;
 
@@ -164,15 +154,11 @@ export function registerAgentExecVaultUseHandler(next: AgentExecVaultUseHandler)
   return registerBridge("use", next);
 }
 
-export function registerAgentExecVaultReferenceUseHandler(
-  next: AgentExecVaultReferenceUseHandler,
-): () => void {
+export function registerAgentExecVaultReferenceUseHandler(next: AgentExecVaultReferenceUseHandler): () => void {
   return registerBridge("reference", next);
 }
 
-export function registerAgentExecVaultConnectionHandler(
-  next: AgentExecVaultConnectionHandler,
-): () => void {
+export function registerAgentExecVaultConnectionHandler(next: AgentExecVaultConnectionHandler): () => void {
   return registerBridge("connection", next);
 }
 
@@ -180,16 +166,12 @@ export function registerAgentExecVaultImportHandler(next: AgentExecVaultImportHa
   return registerBridge("import", next);
 }
 
-export function registerAgentExecVaultReleaseHandler(
-  next: AgentExecVaultReleaseHandler,
-): () => void {
+export function registerAgentExecVaultReleaseHandler(next: AgentExecVaultReleaseHandler): () => void {
   return registerBridge("release", next);
 }
 
 /** Prepare an approved broker binding without exposing item material to exec. */
-export async function prepareAgentExecVaultUse(
-  input: AgentExecVaultUseInput,
-): Promise<AgentExecVaultUse> {
+export async function prepareAgentExecVaultUse(input: AgentExecVaultUseInput): Promise<AgentExecVaultUse> {
   if (!bridges.use) {
     throw new Error("Secure vault use is unavailable because the broker bridge is not registered");
   }
@@ -200,9 +182,7 @@ export async function prepareAgentExecVaultReferenceUse(
   input: AgentExecVaultReferenceUseInput,
 ): Promise<AgentExecVaultUse> {
   if (!bridges.reference) {
-    throw new Error(
-      "Secure vault use is unavailable because the reference bridge is not registered",
-    );
+    throw new Error("Secure vault use is unavailable because the reference bridge is not registered");
   }
   return await bridges.reference(input);
 }
@@ -218,13 +198,9 @@ export async function prepareAgentExecVaultConnection(
 }
 
 /** Prepare a one-use, write-only capture for command-generated secret material. */
-export async function prepareAgentExecVaultImport(
-  input: AgentExecVaultImportInput,
-): Promise<AgentExecVaultImport> {
+export async function prepareAgentExecVaultImport(input: AgentExecVaultImportInput): Promise<AgentExecVaultImport> {
   if (!bridges.import) {
-    throw new Error(
-      "Secure vault import is unavailable because the capture bridge is not registered",
-    );
+    throw new Error("Secure vault import is unavailable because the capture bridge is not registered");
   }
   return await bridges.import(input);
 }
@@ -232,18 +208,13 @@ export async function prepareAgentExecVaultImport(
 /** Close broker sessions after their owning process has actually settled. */
 export async function releaseAgentExecVaultUse(input: AgentExecVaultReleaseInput): Promise<void> {
   if (!bridges.release) {
-    throw new Error(
-      "Secure vault cleanup is unavailable because the broker bridge is not registered",
-    );
+    throw new Error("Secure vault cleanup is unavailable because the broker bridge is not registered");
   }
   await bridges.release(input);
 }
 
 /** Keep internal Vault authority alive until the owning process settles, then close it once. */
-export async function settleAgentExecVaultUse<T>(
-  process: Promise<T>,
-  cleanup: () => Promise<void>,
-): Promise<T> {
+export async function settleAgentExecVaultUse<T>(process: Promise<T>, cleanup: () => Promise<void>): Promise<T> {
   try {
     return await process;
   } finally {

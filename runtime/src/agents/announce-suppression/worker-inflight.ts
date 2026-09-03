@@ -62,13 +62,10 @@ interface InFlightState {
   coordinatorWorkers: Map<string, Set<string>>;
 }
 
-const state: InFlightState = resolveGlobalSingleton(
-  Symbol.for("easy.announce-suppression.worker-in-flight"),
-  () => ({
-    workerToCoordinator: new Map<string, InFlightEntry>(),
-    coordinatorWorkers: new Map<string, Set<string>>(),
-  }),
-);
+const state: InFlightState = resolveGlobalSingleton(Symbol.for("easy.announce-suppression.worker-in-flight"), () => ({
+  workerToCoordinator: new Map<string, InFlightEntry>(),
+  coordinatorWorkers: new Map<string, Set<string>>(),
+}));
 
 function getState(): InFlightState {
   return state;

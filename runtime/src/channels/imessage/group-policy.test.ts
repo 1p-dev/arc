@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveIMessageGroupRequireMention,
-  resolveIMessageGroupToolPolicy,
-} from "./group-policy.js";
+import { resolveIMessageGroupRequireMention, resolveIMessageGroupToolPolicy } from "./group-policy.js";
 
 describe("imessage group policy", () => {
   it("uses generic channel group policy helpers", () => {

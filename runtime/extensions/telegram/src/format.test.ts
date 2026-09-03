@@ -68,24 +68,16 @@ describe("markdownToTelegramHtml", () => {
   });
 
   it("renders ++underline++ as a Telegram <u> tag", () => {
-    expect(markdownToTelegramHtml("an ++underlined++ word")).toBe(
-      "an <u>underlined</u> word",
-    );
+    expect(markdownToTelegramHtml("an ++underlined++ word")).toBe("an <u>underlined</u> word");
   });
 
   it("does not treat C++ or version bumps as underline", () => {
-    expect(markdownToTelegramHtml("I love C++ and D++ a lot")).toBe(
-      "I love C++ and D++ a lot",
-    );
-    expect(markdownToTelegramHtml("counter++ then other++")).toBe(
-      "counter++ then other++",
-    );
+    expect(markdownToTelegramHtml("I love C++ and D++ a lot")).toBe("I love C++ and D++ a lot");
+    expect(markdownToTelegramHtml("counter++ then other++")).toBe("counter++ then other++");
   });
 
   it("renders underline nested with other inline formatting", () => {
-    expect(markdownToTelegramHtml("++**bold** under++")).toBe(
-      "<u><b>bold</b> under</u>",
-    );
+    expect(markdownToTelegramHtml("++**bold** under++")).toBe("<u><b>bold</b> under</u>");
   });
 
   it("auto-collapses long blockquotes into an expandable Telegram blockquote", () => {
@@ -109,9 +101,7 @@ describe("markdownToTelegramHtml", () => {
 
   it("properly nests overlapping bold and autolink (#4071)", () => {
     const res = markdownToTelegramHtml("**start https://example.com** end");
-    expect(res).toMatch(
-      /<b>start <a href="https:\/\/example\.com">https:\/\/example\.com<\/a><\/b> end/,
-    );
+    expect(res).toMatch(/<b>start <a href="https:\/\/example\.com">https:\/\/example\.com<\/a><\/b> end/);
   });
 
   it("properly nests link inside bold", () => {

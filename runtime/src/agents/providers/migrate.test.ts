@@ -76,9 +76,7 @@ describe("migrateProvidersStore", () => {
       },
       "operator",
     );
-    migrateProvidersStore(
-      cfgWith({ vllm: { baseUrl: "http://config-url", api: "openai-completions" } }),
-    );
+    migrateProvidersStore(cfgWith({ vllm: { baseUrl: "http://config-url", api: "openai-completions" } }));
     expect(readProviders().find((p) => p.id === "vllm")?.baseUrl).toBe("http://operator-url");
   });
 
@@ -106,7 +104,11 @@ describe("migrateProvidersStore", () => {
     resetProvidersStoreFailure();
     seedProvidersStoreAfterRecovery(cfg);
 
-    expect(readProviders().map((p) => p.id).toSorted()).toEqual(["anthropic", "vllm"]);
+    expect(
+      readProviders()
+        .map((p) => p.id)
+        .toSorted(),
+    ).toEqual(["anthropic", "vllm"]);
     expect(providersStoreMigratedFrom()).toBe("models.providers");
   });
 

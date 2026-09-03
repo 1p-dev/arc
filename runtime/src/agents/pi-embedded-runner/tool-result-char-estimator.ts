@@ -124,9 +124,7 @@ function estimateMessageChars(msg: AgentMessage): number {
     let chars = estimateContentBlockChars(content);
     const details = (msg as { details?: unknown }).details;
     chars += estimateUnknownChars(details);
-    const weightedChars = Math.ceil(
-      chars * (CHARS_PER_TOKEN_ESTIMATE / TOOL_RESULT_CHARS_PER_TOKEN_ESTIMATE),
-    );
+    const weightedChars = Math.ceil(chars * (CHARS_PER_TOKEN_ESTIMATE / TOOL_RESULT_CHARS_PER_TOKEN_ESTIMATE));
     return Math.max(chars, weightedChars);
   }
 
@@ -137,10 +135,7 @@ export function createMessageCharEstimateCache(): MessageCharEstimateCache {
   return new WeakMap<AgentMessage, number>();
 }
 
-export function estimateMessageCharsCached(
-  msg: AgentMessage,
-  cache: MessageCharEstimateCache,
-): number {
+export function estimateMessageCharsCached(msg: AgentMessage, cache: MessageCharEstimateCache): number {
   const hit = cache.get(msg);
   if (hit !== undefined) {
     return hit;
@@ -150,16 +145,10 @@ export function estimateMessageCharsCached(
   return estimated;
 }
 
-export function estimateContextChars(
-  messages: AgentMessage[],
-  cache: MessageCharEstimateCache,
-): number {
+export function estimateContextChars(messages: AgentMessage[], cache: MessageCharEstimateCache): number {
   return messages.reduce((sum, msg) => sum + estimateMessageCharsCached(msg, cache), 0);
 }
 
-export function invalidateMessageCharsCacheEntry(
-  cache: MessageCharEstimateCache,
-  msg: AgentMessage,
-): void {
+export function invalidateMessageCharsCacheEntry(cache: MessageCharEstimateCache, msg: AgentMessage): void {
   cache.delete(msg);
 }

@@ -1,5 +1,11 @@
-import { listFlows as flowListFlows } from "./list.js";
 import { relativeWithin } from "../canon/paths.js";
+import { workspaceGet } from "../workspaces/manager.js";
+import {
+  resolveFlow as flowResolverResolve,
+  invalidateWorkspaceIndex as flowResolverInvalidate,
+} from "./lib/resolver.js";
+import { listFlows as flowListFlows } from "./list.js";
+import { stopArtifactRun } from "./runtime/artifact-runner.js";
 import {
   countRuns as flowCountRuns,
   getRun as flowGetRun,
@@ -7,12 +13,6 @@ import {
   listEvents as flowListEvents,
   listRuns as flowListRuns,
 } from "./store/runs.js";
-import { stopArtifactRun } from "./runtime/artifact-runner.js";
-import {
-  resolveFlow as flowResolverResolve,
-  invalidateWorkspaceIndex as flowResolverInvalidate,
-} from "./lib/resolver.js";
-import { workspaceGet } from "../workspaces/manager.js";
 
 /**
  * The host's method registrar, narrowed to the one call this module makes.
@@ -96,8 +96,7 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   api.registerGatewayMethod("flowdown.respondToWait", async ({ params: _params, respond }: any) => {
     respond(false, {
       error: "flowdown_interpreter_removed",
-      message:
-        "Flowdown v1 operator waits were removed. Compiled artifacts must use the Flowdown v2 runtime API.",
+      message: "Flowdown v1 operator waits were removed. Compiled artifacts must use the Flowdown v2 runtime API.",
     });
   });
   api.registerGatewayMethod("flowdown.cancelRun", async ({ params, respond }: any) => {
@@ -182,15 +181,10 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   api.registerGatewayMethod("provider.test", async ({ params, respond }: any) => {
     const { url, body, method: httpMethod } = params ?? {};
     if (!url) return respond(false, { error: "missing_params", message: "url required" });
-    if (
-      params?.authKey !== undefined ||
-      params?.apiKey !== undefined ||
-      params?.token !== undefined
-    ) {
+    if (params?.authKey !== undefined || params?.apiKey !== undefined || params?.token !== undefined) {
       return respond(false, {
         error: "raw_credential_rejected",
-        message:
-          "Raw provider credentials are forbidden. Use providers.discover with credentialRef.",
+        message: "Raw provider credentials are forbidden. Use providers.discover with credentialRef.",
       });
     }
     try {

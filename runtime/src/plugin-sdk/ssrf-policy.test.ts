@@ -48,51 +48,33 @@ describe("assertHttpUrlTargetsPrivateNetwork", () => {
       assertHttpUrlTargetsPrivateNetwork("http://matrix.example.org:8008", {
         allowPrivateNetwork: true,
         lookupFn: createLookupFn([{ address: "93.184.216.34", family: 4 }]),
-        errorMessage:
-          "Matrix homeserver must use https:// unless it targets a private or loopback host",
+        errorMessage: "Matrix homeserver must use https:// unless it targets a private or loopback host",
       }),
-    ).rejects.toThrow(
-      "Matrix homeserver must use https:// unless it targets a private or loopback host",
-    );
+    ).rejects.toThrow("Matrix homeserver must use https:// unless it targets a private or loopback host");
   });
 });
 
 describe("normalizeHostnameSuffixAllowlist", () => {
   it("uses defaults when input is missing", () => {
-    expect(normalizeHostnameSuffixAllowlist(undefined, ["GRAPH.MICROSOFT.COM"])).toEqual([
-      "graph.microsoft.com",
-    ]);
+    expect(normalizeHostnameSuffixAllowlist(undefined, ["GRAPH.MICROSOFT.COM"])).toEqual(["graph.microsoft.com"]);
   });
 
   it("normalizes wildcard prefixes and deduplicates", () => {
-    expect(
-      normalizeHostnameSuffixAllowlist([
-        "*.TrafficManager.NET",
-        ".trafficmanager.net.",
-        " * ",
-        "x",
-      ]),
-    ).toEqual(["*"]);
+    expect(normalizeHostnameSuffixAllowlist(["*.TrafficManager.NET", ".trafficmanager.net.", " * ", "x"])).toEqual([
+      "*",
+    ]);
   });
 });
 
 describe("isHttpsUrlAllowedByHostnameSuffixAllowlist", () => {
   it("requires https", () => {
-    expect(
-      isHttpsUrlAllowedByHostnameSuffixAllowlist("http://a.example.com/x", ["example.com"]),
-    ).toBe(false);
+    expect(isHttpsUrlAllowedByHostnameSuffixAllowlist("http://a.example.com/x", ["example.com"])).toBe(false);
   });
 
   it("supports exact and suffix match", () => {
-    expect(
-      isHttpsUrlAllowedByHostnameSuffixAllowlist("https://example.com/x", ["example.com"]),
-    ).toBe(true);
-    expect(
-      isHttpsUrlAllowedByHostnameSuffixAllowlist("https://a.example.com/x", ["example.com"]),
-    ).toBe(true);
-    expect(isHttpsUrlAllowedByHostnameSuffixAllowlist("https://evil.com/x", ["example.com"])).toBe(
-      false,
-    );
+    expect(isHttpsUrlAllowedByHostnameSuffixAllowlist("https://example.com/x", ["example.com"])).toBe(true);
+    expect(isHttpsUrlAllowedByHostnameSuffixAllowlist("https://a.example.com/x", ["example.com"])).toBe(true);
+    expect(isHttpsUrlAllowedByHostnameSuffixAllowlist("https://evil.com/x", ["example.com"])).toBe(false);
   });
 
   it("supports wildcard allowlist", () => {

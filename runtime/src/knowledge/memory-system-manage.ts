@@ -11,10 +11,19 @@
  */
 
 import * as fs from "fs/promises";
-import * as path from "path";
-
 import { existsSync } from "node:fs";
-
+import * as path from "path";
+import {
+  deleteCoordinatedMemory,
+  readCoordinatedMemoryState,
+  readCoordinatedMemoryStates,
+  readCoordinatedMemorySettings,
+  triggerCoordinatedSleep,
+  writeCoordinatedMemorySettings,
+} from "../engram/coordinator-bridge.js";
+import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
+import { getGlobalMemoryAccess, listGlobalMemoryAccesses } from "../projects/memory-access.js";
+import { validateLegacyMemoryAccessUpdate } from "./memory-system-access.js";
 import {
   contractFilesPresent,
   countInboxFiles,
@@ -29,20 +38,6 @@ import {
   type AccessJson,
   type MemorySystemSettings,
 } from "./memory-systems.js";
-import {
-  deleteCoordinatedMemory,
-  readCoordinatedMemoryState,
-  readCoordinatedMemoryStates,
-  readCoordinatedMemorySettings,
-  triggerCoordinatedSleep,
-  writeCoordinatedMemorySettings,
-} from "../engram/coordinator-bridge.js";
-import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
-import { validateLegacyMemoryAccessUpdate } from "./memory-system-access.js";
-import {
-  getGlobalMemoryAccess,
-  listGlobalMemoryAccesses,
-} from "../projects/memory-access.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -93,17 +88,16 @@ export function createMemorySystemListTool() {
             is_legacy_engram: r.is_legacy_engram,
             space_kind: r.space_kind,
             owner_agent_id: r.owner_agent_id,
-            global_access: r.space_kind === "shared"
-              ? globalAccessByMemory.get(r.slug) ?? {
-                  enabled: false,
-                  linkPolicy: "use" as const,
-                }
-              : { enabled: false, linkPolicy: "use" as const },
+            global_access:
+              r.space_kind === "shared"
+                ? (globalAccessByMemory.get(r.slug) ?? {
+                    enabled: false,
+                    linkPolicy: "use" as const,
+                  })
+                : { enabled: false, linkPolicy: "use" as const },
           };
         });
-        const runningSlugs = rows
-          .filter((row) => row.sleep_running)
-          .map((row) => row.slug);
+        const runningSlugs = rows.filter((row) => row.sleep_running).map((row) => row.slug);
         return ok({
           systems: rows,
           count: rows.length,
@@ -221,11 +215,13 @@ export function createMemorySystemSettingsSetTool() {
         slug: { type: "string", description: "Memory system slug." },
         threshold_files: {
           type: "integer",
-          description: "Inbox file count that triggers sleep (>= 1). Lower = faster turnaround; higher = larger batches per pass.",
+          description:
+            "Inbox file count that triggers sleep (>= 1). Lower = faster turnaround; higher = larger batches per pass.",
         },
         threshold_minutes: {
           type: "integer",
-          description: "Minutes since last sleep that make work eligible (>= 1). The separate one-hour start floor still applies.",
+          description:
+            "Minutes since last sleep that make work eligible (>= 1). The separate one-hour start floor still applies.",
         },
         enabled: {
           type: "boolean",
@@ -242,8 +238,14 @@ export function createMemorySystemSettingsSetTool() {
         const current = await readCoordinatedMemorySettings(slug);
         const next: MemorySystemSettings = {
           sleep: {
-            threshold_files: typeof params.threshold_files === "number" ? Math.max(1, Math.floor(params.threshold_files)) : current.sleep.threshold_files,
-            threshold_minutes: typeof params.threshold_minutes === "number" ? Math.max(1, Math.floor(params.threshold_minutes)) : current.sleep.threshold_minutes,
+            threshold_files:
+              typeof params.threshold_files === "number"
+                ? Math.max(1, Math.floor(params.threshold_files))
+                : current.sleep.threshold_files,
+            threshold_minutes:
+              typeof params.threshold_minutes === "number"
+                ? Math.max(1, Math.floor(params.threshold_minutes))
+                : current.sleep.threshold_minutes,
             enabled: typeof params.enabled === "boolean" ? params.enabled : current.sleep.enabled,
           },
           // Preserve obsolete metadata so a settings-only edit never rewrites
@@ -254,7 +256,12 @@ export function createMemorySystemSettingsSetTool() {
           owner_agent_id: current.owner_agent_id,
         };
         const settings = await writeCoordinatedMemorySettings(slug, next);
-        log("settings_set", { slug, threshold_files: next.sleep.threshold_files, threshold_minutes: next.sleep.threshold_minutes, enabled: next.sleep.enabled });
+        log("settings_set", {
+          slug,
+          threshold_files: next.sleep.threshold_files,
+          threshold_minutes: next.sleep.threshold_minutes,
+          enabled: next.sleep.enabled,
+        });
         emitMemorySystemsUpdated(slug, { action: "settings_set" });
         return ok({ settings, message: `Updated settings for "${slug}".` });
       } catch (e: any) {
@@ -277,7 +284,8 @@ export function createMemorySystemUpdateAccessTool() {
         slug: { type: "string", description: "Memory system slug." },
         access: {
           type: "object",
-          description: "Complete legacy access.json. Existing named r/w/s rows may be maintained or removed; new named agent rows are rejected. The '*' row is required but does not create global Memory scope.",
+          description:
+            "Complete legacy access.json. Existing named r/w/s rows may be maintained or removed; new named agent rows are rejected. The '*' row is required but does not create global Memory scope.",
         },
         actor: {
           type: "string",
@@ -305,7 +313,12 @@ export function createMemorySystemUpdateAccessTool() {
         if (!permitted.ok) return err(permitted.code, permitted.message);
         const actor = typeof params.actor === "string" ? params.actor.trim() : "agent";
         const row = updateAccessJson(slug, validated.value as AccessJson, actor || "agent");
-        log("update_access", { slug, actor: actor || "agent", audience: row.audience, agents: Object.keys(row.access_json.agents).length });
+        log("update_access", {
+          slug,
+          actor: actor || "agent",
+          audience: row.audience,
+          agents: Object.keys(row.access_json.agents).length,
+        });
         emitMemorySystemsUpdated(slug, { action: "update_access" });
         return ok({ system: row, message: `Access updated for "${slug}" by ${actor || "agent"}.` });
       } catch (e: any) {
@@ -336,35 +349,43 @@ export function createMemorySystemRegisterTool() {
       properties: {
         slug: {
           type: "string",
-          description: "Registry slug for the memory system itself (NOT the Fold project slug). Use 'engram' for the workspace's primary internal engram; for other workspaces' engrams use '<agent>-engram' (e.g. 'lena-engram', 'coordinator-engram') because the registry slug is global. For non-engram memory systems use a kebab-case identifier matching the folder name.",
+          description:
+            "Registry slug for the memory system itself (NOT the Fold project slug). Use 'engram' for the workspace's primary internal engram; for other workspaces' engrams use '<agent>-engram' (e.g. 'lena-engram', 'coordinator-engram') because the registry slug is global. For non-engram memory systems use a kebab-case identifier matching the folder name.",
         },
         workspace_path: {
           type: "string",
-          description: "Absolute path to the Easy workspace this memory belongs to (e.g. <home>/.openclaw/workspaces/main).",
+          description:
+            "Absolute path to the Easy workspace this memory belongs to (e.g. <home>/.openclaw/workspaces/main).",
         },
         system_root: {
           type: "string",
-          description: "Absolute path to the memory system folder. Must contain README.md, READ.md, WRITE.md, and access.json (under system/ or at root).",
+          description:
+            "Absolute path to the memory system folder. Must contain README.md, READ.md, WRITE.md, and access.json (under system/ or at root).",
         },
         fold_project: {
           type: "string",
-          description: "Fold project SLUG (e.g. 'agency-agent', 'lena'). This is the human-readable identity that feeds `fold:<slug>` source IDs everywhere else in the system, so prefer storing this. Read from `context_sources.config.slug` matching the workspace's foldProjectId. Null/omit if Fold isn't attached yet.",
+          description:
+            "Fold project SLUG (e.g. 'agency-agent', 'lena'). This is the human-readable identity that feeds `fold:<slug>` source IDs everywhere else in the system, so prefer storing this. Read from `context_sources.config.slug` matching the workspace's foldProjectId. Null/omit if Fold isn't attached yet.",
         },
         fold_project_id: {
           type: "string",
-          description: "Optional companion to `fold_project`: the Fold UUID (e.g. '4c4e01fd-3f1b-40e3-8d99-44d4e1c00e35'). Read from `workspaces.foldProjectId` or `context_sources.config.projectId`. Stored alongside the slug as a fallback identity in case the slug ever gets renamed Fold-side. Either value alone is enough to resolve the source at search time; passing both makes the binding more durable.",
+          description:
+            "Optional companion to `fold_project`: the Fold UUID (e.g. '4c4e01fd-3f1b-40e3-8d99-44d4e1c00e35'). Read from `workspaces.foldProjectId` or `context_sources.config.projectId`. Stored alongside the slug as a fallback identity in case the slug ever gets renamed Fold-side. Either value alone is enough to resolve the source at search time; passing both makes the binding more durable.",
         },
         fold_endpoint_url: {
           type: "string",
-          description: "Optional. Fold endpoint URL (e.g. 'https://fold.example.com'). Read from `context_sources.config.url`. Disambiguates multi-endpoint setups. The tool will enrich this from context_sources if you pass slug or UUID without it.",
+          description:
+            "Optional. Fold endpoint URL (e.g. 'https://fold.example.com'). Read from `context_sources.config.url`. Disambiguates multi-endpoint setups. The tool will enrich this from context_sources if you pass slug or UUID without it.",
         },
         fold_token_var: {
           type: "string",
-          description: "Optional. Env var name holding the Fold API token (e.g. 'FOLD_TOKEN'). Read from `context_sources.config.tokenVar`. Same enrichment behaviour as fold_endpoint_url.",
+          description:
+            "Optional. Env var name holding the Fold API token (e.g. 'FOLD_TOKEN'). Read from `context_sources.config.tokenVar`. Same enrichment behaviour as fold_endpoint_url.",
         },
         is_legacy_engram: {
           type: "boolean",
-          description: "Set true when registering a legacy engram (root-level inbox/concepts/events layout, no memory/ subdir). The Memories UI and sleep agent use this flag to apply legacy-path resolution.",
+          description:
+            "Set true when registering a legacy engram (root-level inbox/concepts/events layout, no memory/ subdir). The Memories UI and sleep agent use this flag to apply legacy-path resolution.",
         },
       },
     },
@@ -377,12 +398,21 @@ export function createMemorySystemRegisterTool() {
         if (!wsPath) return err("invalid_workspace", "workspace_path required");
         if (!systemRoot) return err("invalid_system_root", "system_root required");
         if (!contractFilesPresent(systemRoot)) {
-          return err("contract_files_missing", `Contract files missing at ${systemRoot}. Need README.md, READ.md, WRITE.md, and access.json (at <root>/system/access.json or <root>/access.json). Write those first, then register.`);
+          return err(
+            "contract_files_missing",
+            `Contract files missing at ${systemRoot}. Need README.md, READ.md, WRITE.md, and access.json (at <root>/system/access.json or <root>/access.json). Write those first, then register.`,
+          );
         }
-        let foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project.trim() : null;
-        let foldProjectId = typeof params.fold_project_id === "string" && params.fold_project_id ? params.fold_project_id.trim() : null;
-        let foldEndpointUrl = typeof params.fold_endpoint_url === "string" && params.fold_endpoint_url ? params.fold_endpoint_url.trim() : null;
-        let foldTokenVar = typeof params.fold_token_var === "string" && params.fold_token_var ? params.fold_token_var.trim() : null;
+        let foldProject =
+          typeof params.fold_project === "string" && params.fold_project ? params.fold_project.trim() : null;
+        let foldProjectId =
+          typeof params.fold_project_id === "string" && params.fold_project_id ? params.fold_project_id.trim() : null;
+        let foldEndpointUrl =
+          typeof params.fold_endpoint_url === "string" && params.fold_endpoint_url
+            ? params.fold_endpoint_url.trim()
+            : null;
+        let foldTokenVar =
+          typeof params.fold_token_var === "string" && params.fold_token_var ? params.fold_token_var.trim() : null;
         const isLegacy = params.is_legacy_engram === true;
 
         // Enrich the Fold binding from context_sources so the row carries the
@@ -449,7 +479,13 @@ export function createMemorySystemRegisterTool() {
           fold_uuid: foldProjectId,
         });
         emitMemorySystemsUpdated(slug, { action: "register" });
-        return ok({ slug, system_root: systemRoot, is_legacy_engram: isLegacy, row, message: `Registered "${slug}" from ${systemRoot}.` });
+        return ok({
+          slug,
+          system_root: systemRoot,
+          is_legacy_engram: isLegacy,
+          row,
+          message: `Registered "${slug}" from ${systemRoot}.`,
+        });
       } catch (e: any) {
         return err("register_failed", e?.message ?? String(e));
       }
@@ -470,7 +506,8 @@ export function createMemorySystemDeleteTool() {
         slug: { type: "string", description: "Memory system slug to delete." },
         trash: {
           type: "boolean",
-          description: "Default false (unregister only). Set true to also move the on-disk folder to <workspace>/.trash/memory-systems/<slug>-<timestamp>/. Recoverable. Use this when the operator says 'remove the files too' or 'I won't need it back' but still wants safety.",
+          description:
+            "Default false (unregister only). Set true to also move the on-disk folder to <workspace>/.trash/memory-systems/<slug>-<timestamp>/. Recoverable. Use this when the operator says 'remove the files too' or 'I won't need it back' but still wants safety.",
         },
       },
     },
@@ -588,15 +625,18 @@ export function createFoldRelocateTool() {
         slug: { type: "string", description: "Memory system slug to relocate." },
         new_system_root: {
           type: "string",
-          description: "Absolute path to the system's NEW root — the folder you just moved it to. The Fold-indexed content is resolved as <new_system_root>/memory/.",
+          description:
+            "Absolute path to the system's NEW root — the folder you just moved it to. The Fold-indexed content is resolved as <new_system_root>/memory/.",
         },
         new_workspace_path: {
           type: "string",
-          description: "Optional. Absolute path to the Easy workspace the system now belongs to (e.g. the shared 'Memory systems' workspace, or an agent's own workspace). Omit to keep the current workspace_path.",
+          description:
+            "Optional. Absolute path to the Easy workspace the system now belongs to (e.g. the shared 'Memory systems' workspace, or an agent's own workspace). Omit to keep the current workspace_path.",
         },
         reindex: {
           type: "boolean",
-          description: "Default false (pure metadata move). Set true only if files may have changed during the move — queues a cheap incremental reconcile that hash-skips unchanged files. Never triggers a full re-embed.",
+          description:
+            "Default false (pure metadata move). Set true only if files may have changed during the move — queues a cheap incremental reconcile that hash-skips unchanged files. Never triggers a full re-embed.",
         },
       },
     },
@@ -614,7 +654,13 @@ export function createFoldRelocateTool() {
 
         const { relocateFoldForMemorySystem } = await import("./fold-manager.js");
         const out = await relocateFoldForMemorySystem({ slug, newSystemRoot, newWorkspacePath, reindex });
-        log("fold_relocate", { slug, new_system_root: newSystemRoot, root_path: out.rootPath, reindex, job_id: out.jobId });
+        log("fold_relocate", {
+          slug,
+          new_system_root: newSystemRoot,
+          root_path: out.rootPath,
+          reindex,
+          job_id: out.jobId,
+        });
         emitMemorySystemsUpdated(slug, { action: "fold_relocate" });
         return ok({
           slug,
@@ -626,12 +672,15 @@ export function createFoldRelocateTool() {
       } catch (e: any) {
         const msg = e?.message ?? String(e);
         // Map known throw reasons to stable codes so the skill can branch.
-        const code =
-          /fold_not_configured/.test(msg) ? "fold_not_configured"
-          : /memory_system_not_found/.test(msg) ? "not_found"
-          : /fold_not_bound/.test(msg) ? "fold_not_bound"
-          : /new_root_missing/.test(msg) ? "new_root_missing"
-          : "relocate_failed";
+        const code = /fold_not_configured/.test(msg)
+          ? "fold_not_configured"
+          : /memory_system_not_found/.test(msg)
+            ? "not_found"
+            : /fold_not_bound/.test(msg)
+              ? "fold_not_bound"
+              : /new_root_missing/.test(msg)
+                ? "new_root_missing"
+                : "relocate_failed";
         return err(code, msg);
       }
     },
@@ -658,7 +707,8 @@ export function createMemorySystemRescanTool() {
       properties: {
         slug: {
           type: "string",
-          description: "Optional. Rescan only this system (refresh its derived fields from disk). Omit to rescan every registered system AND discover unregistered ones.",
+          description:
+            "Optional. Rescan only this system (refresh its derived fields from disk). Omit to rescan every registered system AND discover unregistered ones.",
         },
       },
     },
@@ -701,8 +751,12 @@ export function createMemorySystemRescanTool() {
         if (!one) {
           const known = new Set(listMemorySystems().map((r) => r.slug));
           const { getOrchestrationDb: getDb } = await import("../easy-db/orchestration-store.js");
-          const wsRows = getDb().prepare("SELECT localPath FROM workspaces").all() as Array<{ localPath: string | null }>;
-          const paths = wsRows.map((w) => w.localPath).filter((p): p is string => typeof p === "string" && p.length > 0);
+          const wsRows = getDb().prepare("SELECT localPath FROM workspaces").all() as Array<{
+            localPath: string | null;
+          }>;
+          const paths = wsRows
+            .map((w) => w.localPath)
+            .filter((p): p is string => typeof p === "string" && p.length > 0);
           const report = scanForMemorySystems(paths);
           discovered = report.registered.filter((s) => !known.has(s));
           skipped_v1_engrams = report.skipped_v1_engrams;
@@ -710,7 +764,13 @@ export function createMemorySystemRescanTool() {
           for (const e of report.errors) errors.push({ slug: e.path, reason: e.reason });
         }
 
-        log("rescan", { scope: one ?? "all", refreshed: refreshed.length, discovered: discovered.length, duplicates: skipped_duplicates.length, errors: errors.length });
+        log("rescan", {
+          scope: one ?? "all",
+          refreshed: refreshed.length,
+          discovered: discovered.length,
+          duplicates: skipped_duplicates.length,
+          errors: errors.length,
+        });
         emitMemorySystemsUpdated("*", { action: "scan" });
         return ok({
           refreshed,
@@ -723,7 +783,9 @@ export function createMemorySystemRescanTool() {
             `Rescanned ${refreshed.length} system(s)` +
             (titles_changed.length ? `; ${titles_changed.length} title(s) refreshed` : "") +
             (discovered.length ? `; discovered + registered: ${discovered.join(", ")}` : "") +
-            (skipped_duplicates.length ? `; ${skipped_duplicates.length} duplicate cop(y/ies) ignored (slug already live elsewhere — see skipped_duplicates[]; delete the orphan dir to silence this)` : "") +
+            (skipped_duplicates.length
+              ? `; ${skipped_duplicates.length} duplicate cop(y/ies) ignored (slug already live elsewhere — see skipped_duplicates[]; delete the orphan dir to silence this)`
+              : "") +
             (errors.length ? `; ${errors.length} error(s) — see errors[]` : "") +
             ".",
         });
@@ -755,7 +817,10 @@ export function createMemorySystemAttachFoldTool() {
       type: "object",
       required: ["slug"],
       properties: {
-        slug: { type: "string", description: "Memory system slug (from memory_system_list) to attach a Fold project to." },
+        slug: {
+          type: "string",
+          description: "Memory system slug (from memory_system_list) to attach a Fold project to.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
@@ -764,7 +829,8 @@ export function createMemorySystemAttachFoldTool() {
         if (!slug) return err("invalid_slug", "slug required");
 
         const { isFoldConfigured } = await import("./fold-client.js");
-        if (!isFoldConfigured()) return err("fold_not_configured", "Fold is not configured on this install (no FOLD_URL).");
+        if (!isFoldConfigured())
+          return err("fold_not_configured", "Fold is not configured on this install (no FOLD_URL).");
 
         const row = getMemorySystem(slug);
         if (!row) return err("not_found", `memory system not found: ${slug}`);
@@ -779,7 +845,10 @@ export function createMemorySystemAttachFoldTool() {
         const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
         const project = await attachFoldToMemorySystem(slug);
         if (!project) {
-          return err("attach_failed", `Fold attach for "${slug}" did not complete — check the gateway log ([memory-systems]/[fold]) and retry.`);
+          return err(
+            "attach_failed",
+            `Fold attach for "${slug}" did not complete — check the gateway log ([memory-systems]/[fold]) and retry.`,
+          );
         }
 
         // Trigger + verify initial indexing: local fold projects get no scan
@@ -788,7 +857,14 @@ export function createMemorySystemAttachFoldTool() {
         const indexing = await ensureMemorySystemIndexed(slug, { poll: true, timeoutMs: 15_000 });
         const indexingFailed = indexing.status === "verify_failed" || indexing.status === "error";
 
-        log("attach_fold", { slug, fold_project: project.slug, fold_project_id: project.id, root_path: project.root_path, verified_existing: hadBinding, indexing: indexing.status });
+        log("attach_fold", {
+          slug,
+          fold_project: project.slug,
+          fold_project_id: project.id,
+          root_path: project.root_path,
+          verified_existing: hadBinding,
+          indexing: indexing.status,
+        });
         emitMemorySystemsUpdated(slug, { action: "attach_fold" });
         return ok({
           slug,
@@ -797,10 +873,11 @@ export function createMemorySystemAttachFoldTool() {
           root_path: project.root_path,
           verified_existing: hadBinding,
           indexing,
-          message: (hadBinding
-            ? `Verified "${slug}"'s Fold binding (project "${project.slug}", root ${project.root_path}) — checked against the system's current home and repaired if it was stale.`
-            : `Attached Fold project "${project.slug}" to memory system "${slug}".`)
-            + (indexingFailed
+          message:
+            (hadBinding
+              ? `Verified "${slug}"'s Fold binding (project "${project.slug}", root ${project.root_path}) — checked against the system's current home and repaired if it was stale.`
+              : `Attached Fold project "${project.slug}" to memory system "${slug}".`) +
+            (indexingFailed
               ? ` WARNING: index verification FAILED — ${indexing.error ?? "unknown"}. Search will find nothing until this is resolved.`
               : indexing.status === "verified" || indexing.status === "reindex_queued"
                 ? ` Indexing was triggered (${indexing.source_files} source file(s)${indexing.memory_count != null ? `, ${indexing.memory_count} memories so far` : ""}); give it a little while before judging search results.`

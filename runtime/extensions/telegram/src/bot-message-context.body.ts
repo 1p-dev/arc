@@ -1,8 +1,4 @@
-import {
-  findModelInCatalog,
-  loadModelCatalog,
-  modelSupportsVision,
-} from "easy/plugin-sdk/agent-runtime";
+import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "easy/plugin-sdk/agent-runtime";
 import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
 import {
   buildMentionRegexes,
@@ -15,24 +11,13 @@ import {
 import { resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
 import { hasControlCommand } from "easy/plugin-sdk/command-auth";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type {
-  TelegramDirectConfig,
-  TelegramGroupConfig,
-  TelegramTopicConfig,
-} from "easy/plugin-sdk/config-runtime";
-import {
-  recordPendingHistoryEntryIfEnabled,
-  type HistoryEntry,
-} from "easy/plugin-sdk/reply-history";
+import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "easy/plugin-sdk/config-runtime";
+import { recordPendingHistoryEntryIfEnabled, type HistoryEntry } from "easy/plugin-sdk/reply-history";
 import type { MsgContext } from "easy/plugin-sdk/reply-runtime";
 import { logVerbose } from "easy/plugin-sdk/runtime-env";
 import type { NormalizedAllowFrom } from "./bot-access.js";
 import { isSenderAllowed } from "./bot-access.js";
-import type {
-  TelegramLogger,
-  TelegramMediaRef,
-  TelegramMessageContextOptions,
-} from "./bot-message-context.types.js";
+import type { TelegramLogger, TelegramMediaRef, TelegramMessageContextOptions } from "./bot-message-context.types.js";
 import {
   buildSenderLabel,
   buildTelegramGroupPeerId,
@@ -57,10 +42,7 @@ export type TelegramInboundBodyResult = {
   locationData?: NormalizedLocation;
 };
 
-async function resolveStickerVisionSupport(params: {
-  cfg: EasyConfig;
-  agentId?: string;
-}): Promise<boolean> {
+async function resolveStickerVisionSupport(params: { cfg: EasyConfig; agentId?: string }): Promise<boolean> {
   try {
     const catalog = await loadModelCatalog({ config: params.cfg });
     const defaultModel = resolveDefaultModelForAgent({
@@ -143,9 +125,7 @@ export async function resolveTelegramInboundBody(params: {
 
   let placeholder = resolveTelegramMediaPlaceholder(msg) ?? "";
   const cachedStickerDescription = allMedia[0]?.stickerMetadata?.cachedDescription;
-  const stickerSupportsVision = msg.sticker
-    ? await resolveStickerVisionSupport({ cfg, agentId: routeAgentId })
-    : false;
+  const stickerSupportsVision = msg.sticker ? await resolveStickerVisionSupport({ cfg, agentId: routeAgentId }) : false;
   const stickerCacheHit = Boolean(cachedStickerDescription) && !stickerSupportsVision;
   if (stickerCacheHit) {
     const emoji = allMedia[0]?.stickerMetadata?.emoji;
@@ -169,27 +149,19 @@ export async function resolveTelegramInboundBody(params: {
   let bodyText = rawBody;
   const hasAudio = allMedia.some((media) => media.contentType?.startsWith("audio/"));
   const disableAudioPreflight =
-    (topicConfig?.disableAudioPreflight ??
-      (groupConfig as TelegramGroupConfig | undefined)?.disableAudioPreflight) === true;
+    (topicConfig?.disableAudioPreflight ?? (groupConfig as TelegramGroupConfig | undefined)?.disableAudioPreflight) ===
+    true;
 
   let preflightTranscript: string | undefined;
   const needsPreflightTranscription =
-    isGroup &&
-    requireMention &&
-    hasAudio &&
-    !hasUserText &&
-    mentionRegexes.length > 0 &&
-    !disableAudioPreflight;
+    isGroup && requireMention && hasAudio && !hasUserText && mentionRegexes.length > 0 && !disableAudioPreflight;
 
   if (needsPreflightTranscription) {
     try {
       const { transcribeFirstAudio } = await import("./media-understanding.runtime.js");
       const tempCtx: MsgContext = {
         MediaPaths: allMedia.length > 0 ? allMedia.map((m) => m.path) : undefined,
-        MediaTypes:
-          allMedia.length > 0
-            ? (allMedia.map((m) => m.contentType).filter(Boolean) as string[])
-            : undefined,
+        MediaTypes: allMedia.length > 0 ? (allMedia.map((m) => m.contentType).filter(Boolean) as string[]) : undefined,
       };
       preflightTranscript = await transcribeFirstAudio({
         ctx: tempCtx,
@@ -240,8 +212,7 @@ export async function resolveTelegramInboundBody(params: {
   const botId = primaryCtx.me?.id;
   const replyFromId = msg.reply_to_message?.from?.id;
   const replyToBotMessage = botId != null && replyFromId === botId;
-  const isReplyToServiceMessage =
-    replyToBotMessage && isTelegramForumServiceMessage(msg.reply_to_message);
+  const isReplyToServiceMessage = replyToBotMessage && isTelegramForumServiceMessage(msg.reply_to_message);
   const implicitMention = replyToBotMessage && !isReplyToServiceMessage;
   const canDetectMention = Boolean(botUsername) || mentionRegexes.length > 0;
   const mentionGate = resolveMentionGatingWithBypass({

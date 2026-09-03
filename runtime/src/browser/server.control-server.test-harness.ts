@@ -155,9 +155,7 @@ const chromeMcpMocks = vi.hoisted(() => ({
   focusChromeMcpTab: vi.fn(async () => {}),
   getChromeMcpPid: vi.fn(() => 4321),
   hoverChromeMcpElement: vi.fn(async () => {}),
-  listChromeMcpTabs: vi.fn(async () => [
-    { targetId: "7", title: "", url: "https://example.com", type: "page" },
-  ]),
+  listChromeMcpTabs: vi.fn(async () => [{ targetId: "7", title: "", url: "https://example.com", type: "page" }]),
   navigateChromeMcpPage: vi.fn(async ({ url }: { url: string }) => ({ url })),
   openChromeMcpTab: vi.fn(async (_profile: string, url: string) => ({
     targetId: "8",
@@ -241,9 +239,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
         headless: true,
         defaultProfile: state.cfgDefaultProfile,
         profiles:
-          Object.keys(state.cfgProfiles).length > 0
-            ? state.cfgProfiles
-            : defaultProfilesForState(state.testPort),
+          Object.keys(state.cfgProfiles).length > 0 ? state.cfgProfiles : defaultProfilesForState(state.testPort),
       },
     };
   };
@@ -339,10 +335,7 @@ export async function stopBrowserControlServer(): Promise<void> {
   await server.stopBrowserControlServer();
 }
 
-export function makeResponse(
-  body: unknown,
-  init?: { ok?: boolean; status?: number; text?: string },
-): Response {
+export function makeResponse(body: unknown, init?: { ok?: boolean; status?: number; text?: string }): Response {
   const ok = init?.ok ?? true;
   const status = init?.status ?? 200;
   const text = init?.text ?? "";

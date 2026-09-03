@@ -90,11 +90,7 @@ function makeMoonshotConfig(home: string, storePath: string) {
 describe("directive behavior", () => {
   installDirectiveBehaviorE2EHooks();
 
-  async function runMoonshotModelDirective(params: {
-    home: string;
-    storePath: string;
-    body: string;
-  }) {
+  async function runMoonshotModelDirective(params: { home: string; storePath: string; body: string }) {
     return await getReplyFromConfig(
       { Body: params.body, From: "+1222", To: "+1222", CommandAuthorized: true },
       {},
@@ -280,9 +276,7 @@ describe("directive behavior", () => {
       // Auth resolution is single-store by default: it reads ONE canonical
       // HOME-relative file rather than the per-agent copy. Ask the platform
       // resolver where the store lives instead of rebuilding the layout here.
-      const authStorePath = resolveAuthStorePath(
-        path.join(home, ".openclaw", "agents", "main", "agent"),
-      );
+      const authStorePath = resolveAuthStorePath(path.join(home, ".openclaw", "agents", "main", "agent"));
       await fs.mkdir(path.dirname(authStorePath), { recursive: true, mode: 0o700 });
       await fs.writeFile(
         authStorePath,

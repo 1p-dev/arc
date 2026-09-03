@@ -17,8 +17,4 @@ import { installAssistantImagesHook } from "../../sessions/assistant-images-hook
 import { installAgentBootstrapHook } from "./bootstrap-hook.js";
 import { installPromptBuilderHook } from "./builder-hook.js";
 
-registerCoreHookInstallers([
-  installAgentBootstrapHook,
-  installAssistantImagesHook,
-  installPromptBuilderHook,
-]);
+registerCoreHookInstallers([installAgentBootstrapHook, installAssistantImagesHook, installPromptBuilderHook]);

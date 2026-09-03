@@ -9,11 +9,7 @@ import {
 } from "../../agents/auth-profiles.js";
 import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../../agents/model-auth.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
-import {
-  findNormalizedProviderValue,
-  normalizeProviderId,
-  parseModelRef,
-} from "../../agents/model-selection.js";
+import { findNormalizedProviderValue, normalizeProviderId, parseModelRef } from "../../agents/model-selection.js";
 import {
   mapFailoverReasonToProbeStatus,
   MIN_PROVIDER_PROBE_OUTPUT_TOKENS,
@@ -116,9 +112,7 @@ function selectProbeModel(params: {
   return null;
 }
 
-function mapEligibilityReasonToProbeReasonCode(
-  reasonCode: AuthProfileEligibilityReasonCode,
-): AuthProbeReasonCode {
+function mapEligibilityReasonToProbeReasonCode(reasonCode: AuthProfileEligibilityReasonCode): AuthProbeReasonCode {
   if (reasonCode === "missing_credential") {
     return "missing_credential";
   }
@@ -240,9 +234,7 @@ export async function buildProbeTargets(params: {
       explicitOrder && explicitOrder.length > 0
         ? new Set(resolveAuthProfileOrder({ cfg, store, provider: providerKey }))
         : null;
-    const filteredProfiles = profileFilter.size
-      ? profileIds.filter((id) => profileFilter.has(id))
-      : profileIds;
+    const filteredProfiles = profileFilter.size ? profileIds.filter((id) => profileFilter.has(id)) : profileIds;
 
     if (filteredProfiles.length > 0) {
       for (const profileId of filteredProfiles) {

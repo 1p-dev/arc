@@ -39,12 +39,8 @@ describe("archive helpers", () => {
     await fs.writeFile(path.join(markerDir, "package.json"), "{}", "utf8");
 
     await expect(resolvePackedRootDir(directDir)).resolves.toBe(path.join(directDir, "package"));
-    await expect(resolvePackedRootDir(fallbackDir)).resolves.toBe(
-      path.join(fallbackDir, "bundle-root"),
-    );
-    await expect(resolvePackedRootDir(markerDir, { rootMarkers: ["package.json"] })).resolves.toBe(
-      markerDir,
-    );
+    await expect(resolvePackedRootDir(fallbackDir)).resolves.toBe(path.join(fallbackDir, "bundle-root"));
+    await expect(resolvePackedRootDir(markerDir, { rootMarkers: ["package.json"] })).resolves.toBe(markerDir);
   });
 
   it("rejects unexpected packed root layouts", async () => {
@@ -60,9 +56,7 @@ describe("archive helpers", () => {
 
   it("returns work results and propagates errors before timeout", async () => {
     await expect(withTimeout(Promise.resolve("ok"), 100, "extract zip")).resolves.toBe("ok");
-    await expect(
-      withTimeout(Promise.reject(new Error("boom")), 100, "extract zip"),
-    ).rejects.toThrow("boom");
+    await expect(withTimeout(Promise.reject(new Error("boom")), 100, "extract zip")).rejects.toThrow("boom");
   });
 
   it("rejects when archive work exceeds the timeout", async () => {
@@ -87,9 +81,7 @@ describe("archive helpers", () => {
     expect(() => checker({ path: "package/link", type: "SymbolicLink", size: 0 })).toThrow(
       "tar entry is a link: package/link",
     );
-    expect(() => checker({ path: "../escape.txt", type: "File", size: 1 })).toThrow(
-      /escapes destination|absolute/i,
-    );
+    expect(() => checker({ path: "../escape.txt", type: "File", size: 1 })).toThrow(/escapes destination|absolute/i);
 
     checker({ path: "package/ok.txt", type: "File", size: 8 });
     expect(() => checker({ path: "package/second.txt", type: "File", size: 1 })).toThrow(

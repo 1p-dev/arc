@@ -13,20 +13,14 @@ import { deliverSlackSlashReplies as deliverSlackSlashRepliesImpl } from "./repl
 
 type ResolveChunkMode = typeof import("easy/plugin-sdk/reply-runtime").resolveChunkMode;
 type FinalizeInboundContext = typeof import("easy/plugin-sdk/reply-runtime").finalizeInboundContext;
-type DispatchReplyWithDispatcher =
-  typeof import("easy/plugin-sdk/reply-runtime").dispatchReplyWithDispatcher;
-type ResolveConversationLabel =
-  typeof import("easy/plugin-sdk/conversation-runtime").resolveConversationLabel;
-type RecordInboundSessionMetaSafe =
-  typeof import("easy/plugin-sdk/conversation-runtime").recordInboundSessionMetaSafe;
-type ResolveMarkdownTableMode =
-  typeof import("easy/plugin-sdk/config-runtime").resolveMarkdownTableMode;
+type DispatchReplyWithDispatcher = typeof import("easy/plugin-sdk/reply-runtime").dispatchReplyWithDispatcher;
+type ResolveConversationLabel = typeof import("easy/plugin-sdk/conversation-runtime").resolveConversationLabel;
+type RecordInboundSessionMetaSafe = typeof import("easy/plugin-sdk/conversation-runtime").recordInboundSessionMetaSafe;
+type ResolveMarkdownTableMode = typeof import("easy/plugin-sdk/config-runtime").resolveMarkdownTableMode;
 type ResolveAgentRoute = typeof import("easy/plugin-sdk/routing").resolveAgentRoute;
 type DeliverSlackSlashReplies = typeof import("./replies.js").deliverSlackSlashReplies;
 
-export function resolveChunkMode(
-  ...args: Parameters<ResolveChunkMode>
-): ReturnType<ResolveChunkMode> {
+export function resolveChunkMode(...args: Parameters<ResolveChunkMode>): ReturnType<ResolveChunkMode> {
   return resolveChunkModeImpl(...args);
 }
 
@@ -60,9 +54,7 @@ export function resolveMarkdownTableMode(
   return resolveMarkdownTableModeImpl(...args);
 }
 
-export function resolveAgentRoute(
-  ...args: Parameters<ResolveAgentRoute>
-): ReturnType<ResolveAgentRoute> {
+export function resolveAgentRoute(...args: Parameters<ResolveAgentRoute>): ReturnType<ResolveAgentRoute> {
   return resolveAgentRouteImpl(...args);
 }
 

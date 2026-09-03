@@ -1,10 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../plugins/sdk-alias.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import {
   clearVaultMigrationEntryPointsForTests,
   registerVaultMigrationEntryPoints,
@@ -34,9 +31,7 @@ describe("the migration entry-point registry across plugin loader module graphs"
       ...buildPluginLoaderJitiOptions(buildPluginLoaderAliasMap(modulePath)),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
-      fileURLToPath(new URL("./registry.ts", import.meta.url)),
-    )) as Registry;
+    pluginGraph = (await jiti.import(fileURLToPath(new URL("./registry.ts", import.meta.url)))) as Registry;
   });
 
   afterEach(() => {
@@ -46,9 +41,7 @@ describe("the migration entry-point registry across plugin loader module graphs"
 
   it("loads a genuinely separate copy of the module", () => {
     // Without this the convergence checks below would be trivially true.
-    expect(pluginGraph.registerVaultMigrationEntryPoints).not.toBe(
-      registerVaultMigrationEntryPoints,
-    );
+    expect(pluginGraph.registerVaultMigrationEntryPoints).not.toBe(registerVaultMigrationEntryPoints);
   });
 
   it("registers in one graph and reads in the other", async () => {

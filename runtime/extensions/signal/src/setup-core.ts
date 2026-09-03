@@ -19,11 +19,7 @@ import type {
   ChannelSetupWizardTextInput,
 } from "easy/plugin-sdk/setup";
 import { formatCliCommand, formatDocsLink } from "easy/plugin-sdk/setup-tools";
-import {
-  listSignalAccountIds,
-  resolveDefaultSignalAccountId,
-  resolveSignalAccount,
-} from "./accounts.js";
+import { listSignalAccountIds, resolveDefaultSignalAccountId, resolveSignalAccount } from "./accounts.js";
 
 const channel = "signal" as const;
 const MIN_E164_DIGITS = 5;
@@ -110,8 +106,7 @@ export async function promptSignalAllowFrom(params: {
     message: "Signal allowFrom (E.164 or uuid)",
     placeholder: "+15555550123, uuid:123e4567-e89b-12d3-a456-426614174000",
     parseEntries: parseSignalAllowFromEntries,
-    getExistingAllowFrom: ({ cfg, accountId }) =>
-      resolveSignalAccount({ cfg, accountId }).config.allowFrom ?? [],
+    getExistingAllowFrom: ({ cfg, accountId }) => resolveSignalAccount({ cfg, accountId }).config.allowFrom ?? [],
     applyAllowFrom: ({ cfg, accountId, allowFrom }) =>
       setAccountAllowFromForChannel({
         cfg,
@@ -143,9 +138,7 @@ function resolveSignalCliPath(params: {
   credentialValues: Record<string, unknown>;
 }) {
   return (
-    (typeof params.credentialValues.cliPath === "string"
-      ? params.credentialValues.cliPath
-      : undefined) ??
+    (typeof params.credentialValues.cliPath === "string" ? params.credentialValues.cliPath : undefined) ??
     resolveSignalAccount({ cfg: params.cfg, accountId: params.accountId }).config.cliPath ??
     "signal-cli"
   );
@@ -157,13 +150,10 @@ export function createSignalCliPathTextInput(
   return createCliPathTextInput({
     inputKey: "cliPath",
     message: "signal-cli path",
-    resolvePath: ({ cfg, accountId, credentialValues }) =>
-      resolveSignalCliPath({ cfg, accountId, credentialValues }),
+    resolvePath: ({ cfg, accountId, credentialValues }) => resolveSignalCliPath({ cfg, accountId, credentialValues }),
     shouldPrompt,
     helpTitle: "Signal",
-    helpLines: [
-      "signal-cli not found. Install it, then rerun this step or set channels.signal.cliPath.",
-    ],
+    helpLines: ["signal-cli not found. Install it, then rerun this step or set channels.signal.cliPath."],
   });
 }
 
@@ -171,11 +161,9 @@ export const signalNumberTextInput: ChannelSetupWizardTextInput = {
   inputKey: "signalNumber",
   message: "Signal bot number (E.164)",
   currentValue: ({ cfg, accountId }) =>
-    normalizeSignalAccountInput(resolveSignalAccount({ cfg, accountId }).config.account) ??
-    undefined,
+    normalizeSignalAccountInput(resolveSignalAccount({ cfg, accountId }).config.account) ?? undefined,
   keepPrompt: (value) => `Signal account set (${value}). Keep it?`,
-  validate: ({ value }) =>
-    normalizeSignalAccountInput(value) ? undefined : INVALID_SIGNAL_ACCOUNT_ERROR,
+  validate: ({ value }) => (normalizeSignalAccountInput(value) ? undefined : INVALID_SIGNAL_ACCOUNT_ERROR),
   normalizeValue: ({ value }) => normalizeSignalAccountInput(value) ?? value,
 };
 
@@ -192,13 +180,7 @@ export const signalCompletionNote = {
 export const signalSetupAdapter: ChannelSetupAdapter = createPatchedAccountSetupAdapter({
   channelKey: channel,
   validateInput: ({ input }) => {
-    if (
-      !input.signalNumber &&
-      !input.httpUrl &&
-      !input.httpHost &&
-      !input.httpPort &&
-      !input.cliPath
-    ) {
+    if (!input.signalNumber && !input.httpUrl && !input.httpHost && !input.httpPort && !input.cliPath) {
       return "Signal requires --signal-number or --http-url/--http-host/--http-port/--cli-path.";
     }
     return null;

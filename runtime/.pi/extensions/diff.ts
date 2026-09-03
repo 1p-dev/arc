@@ -84,13 +84,9 @@ export default function (pi: ExtensionAPI) {
             return;
           }
 
-          const diffResult = await pi.exec(
-            "git",
-            ["difftool", "-y", "--tool=vscode", fileInfo.file],
-            {
-              cwd: ctx.cwd,
-            },
-          );
+          const diffResult = await pi.exec("git", ["difftool", "-y", "--tool=vscode", fileInfo.file], {
+            cwd: ctx.cwd,
+          });
           if (diffResult.code !== 0) {
             await pi.exec("code", ["-g", fileInfo.file], { cwd: ctx.cwd });
           }

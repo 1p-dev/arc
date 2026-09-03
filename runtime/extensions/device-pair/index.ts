@@ -194,10 +194,7 @@ function resolveGatewayPort(cfg: EasyPluginApi["config"]): number {
   return DEFAULT_GATEWAY_PORT;
 }
 
-function resolveScheme(
-  cfg: EasyPluginApi["config"],
-  opts?: { forceSecure?: boolean },
-): "ws" | "wss" {
+function resolveScheme(cfg: EasyPluginApi["config"], opts?: { forceSecure?: boolean }): "ws" | "wss" {
   if (opts?.forceSecure) {
     return "wss";
   }
@@ -287,11 +284,8 @@ async function resolveTailnetHost(): Promise<string | null> {
 
 function resolveAuthLabel(cfg: EasyPluginApi["config"]): ResolveAuthLabelResult {
   const mode = cfg.gateway?.auth?.mode;
-  const token =
-    pickFirstDefined([process.env.OPENCLAW_GATEWAY_TOKEN, cfg.gateway?.auth?.token]) ?? undefined;
-  const password =
-    pickFirstDefined([process.env.OPENCLAW_GATEWAY_PASSWORD, cfg.gateway?.auth?.password]) ??
-    undefined;
+  const token = pickFirstDefined([process.env.OPENCLAW_GATEWAY_TOKEN, cfg.gateway?.auth?.token]) ?? undefined;
+  const password = pickFirstDefined([process.env.OPENCLAW_GATEWAY_PASSWORD, cfg.gateway?.auth?.password]) ?? undefined;
 
   if (mode === "token" || mode === "password") {
     return resolveRequiredAuthLabel(mode, { token, password });
@@ -323,9 +317,7 @@ function resolveRequiredAuthLabel(
   values: { token?: string; password?: string },
 ): ResolveAuthLabelResult {
   if (mode === "token") {
-    return values.token
-      ? { label: "token" }
-      : { error: "Gateway auth is set to token, but no token is configured." };
+    return values.token ? { label: "token" } : { error: "Gateway auth is set to token, but no token is configured." };
   }
   return values.password
     ? { label: "password" }
@@ -506,9 +498,7 @@ function resolveQrReplyTarget(ctx: QrCommandContext): string {
   if (ctx.channel === "discord") {
     const senderId = ctx.senderId?.trim() ?? "";
     if (senderId) {
-      return senderId.startsWith("user:") || senderId.startsWith("channel:")
-        ? senderId
-        : `user:${senderId}`;
+      return senderId.startsWith("user:") || senderId.startsWith("channel:") ? senderId : `user:${senderId}`;
     }
   }
   return ctx.senderId?.trim() || ctx.from?.trim() || ctx.to?.trim() || "";
@@ -570,9 +560,7 @@ export default definePluginEntry({
         const args = ctx.args?.trim() ?? "";
         const tokens = args.split(/\s+/).filter(Boolean);
         const action = tokens[0]?.toLowerCase() ?? "";
-        const gatewayClientScopes = Array.isArray(ctx.gatewayClientScopes)
-          ? ctx.gatewayClientScopes
-          : null;
+        const gatewayClientScopes = Array.isArray(ctx.gatewayClientScopes) ? ctx.gatewayClientScopes : null;
         api.logger.info?.(
           `device-pair: /pair invoked channel=${ctx.channel} sender=${ctx.senderId ?? "unknown"} action=${
             action || "new"
@@ -672,9 +660,7 @@ export default definePluginEntry({
               autoNotifyArmed = await armPairNotifyOnce({ api, ctx });
             } catch (err) {
               api.logger.warn?.(
-                `device-pair: failed to arm one-shot pairing notify (${String(
-                  (err as Error)?.message ?? err,
-                )})`,
+                `device-pair: failed to arm one-shot pairing notify (${String((err as Error)?.message ?? err)})`,
               );
             }
           }
@@ -697,9 +683,7 @@ export default definePluginEntry({
                 api,
                 ctx,
                 target,
-                caption: ["Scan this QR code with the OpenClaw iOS app:", "", ...infoLines].join(
-                  "\n",
-                ),
+                caption: ["Scan this QR code with the OpenClaw iOS app:", "", ...infoLines].join("\n"),
                 qrFilePath,
               });
               if (sent) {
@@ -721,9 +705,7 @@ export default definePluginEntry({
               setupCode = encodeSetupCode(payload);
             } finally {
               if (qrFilePath) {
-                await rm(path.dirname(qrFilePath), { recursive: true, force: true }).catch(
-                  () => {},
-                );
+                await rm(path.dirname(qrFilePath), { recursive: true, force: true }).catch(() => {});
               }
             }
           }
@@ -735,9 +717,7 @@ export default definePluginEntry({
               qrDataUrl = await renderQrDataUrl(setupCode);
             } catch (err) {
               api.logger.warn?.(
-                `device-pair: webchat QR render failed, falling back (${String(
-                  (err as Error)?.message ?? err,
-                )})`,
+                `device-pair: webchat QR render failed, falling back (${String((err as Error)?.message ?? err)})`,
               );
               await revokeDeviceBootstrapToken({ token: payload.bootstrapToken }).catch(() => {});
               payload = await issueSetupPayload(urlResult.url);
@@ -791,9 +771,7 @@ export default definePluginEntry({
               );
             }
             await send(target, formatSetupInstructions(payload.expiresAtMs), {
-              ...(typeof ctx.messageThreadId === "number"
-                ? { messageThreadId: ctx.messageThreadId }
-                : {}),
+              ...(typeof ctx.messageThreadId === "number" ? { messageThreadId: ctx.messageThreadId } : {}),
               ...(ctx.accountId ? { accountId: ctx.accountId } : {}),
             });
             api.logger.info?.(

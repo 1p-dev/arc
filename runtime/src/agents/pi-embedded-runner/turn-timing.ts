@@ -82,10 +82,7 @@ export function markGatewayEntry(sessionKey: string | undefined): void {
 }
 
 /** Re-key a gateway-entry mark once the canonical session key is known. */
-export function aliasGatewayEntry(
-  rawKey: string | undefined,
-  canonicalKey: string | undefined,
-): void {
+export function aliasGatewayEntry(rawKey: string | undefined, canonicalKey: string | undefined): void {
   if (!turnTimingEnabled() || !rawKey || !canonicalKey || rawKey === canonicalKey) return;
   const m = getMarks();
   const e = m.get(rawKey);
@@ -159,36 +156,31 @@ function instrumentFirstEvent<T extends StreamLike>(stream: T, requestAt: number
   let eventLogged = false;
   let tokenLogged = false;
   const originalAsyncIterator = stream[Symbol.asyncIterator].bind(stream);
-  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] =
-    function () {
-      const iterator = originalAsyncIterator();
-      return {
-        async next() {
-          const result = await iterator.next();
-          if (!result.done && result.value && (!eventLogged || !tokenLogged)) {
-            if (!eventLogged) {
-              eventLogged = true;
-              log.info(
-                `[turn-timing] session=${tag} llm-request->first-event=${Date.now() - requestAt}ms`,
-              );
-            }
-            const type = (result.value as { type?: unknown }).type;
-            if (!tokenLogged && typeof type === "string" && CONTENT_EVENT_RE.test(type)) {
-              tokenLogged = true;
-              log.info(
-                `[turn-timing] session=${tag} llm-request->first-token=${Date.now() - requestAt}ms`,
-              );
-            }
+  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] = function () {
+    const iterator = originalAsyncIterator();
+    return {
+      async next() {
+        const result = await iterator.next();
+        if (!result.done && result.value && (!eventLogged || !tokenLogged)) {
+          if (!eventLogged) {
+            eventLogged = true;
+            log.info(`[turn-timing] session=${tag} llm-request->first-event=${Date.now() - requestAt}ms`);
           }
-          return result;
-        },
-        async return(value?: unknown) {
-          return iterator.return?.(value) ?? { done: true as const, value: undefined };
-        },
-        async throw(error?: unknown) {
-          return iterator.throw?.(error) ?? { done: true as const, value: undefined };
-        },
-      };
+          const type = (result.value as { type?: unknown }).type;
+          if (!tokenLogged && typeof type === "string" && CONTENT_EVENT_RE.test(type)) {
+            tokenLogged = true;
+            log.info(`[turn-timing] session=${tag} llm-request->first-token=${Date.now() - requestAt}ms`);
+          }
+        }
+        return result;
+      },
+      async return(value?: unknown) {
+        return iterator.return?.(value) ?? { done: true as const, value: undefined };
+      },
+      async throw(error?: unknown) {
+        return iterator.throw?.(error) ?? { done: true as const, value: undefined };
+      },
     };
+  };
   return stream;
 }

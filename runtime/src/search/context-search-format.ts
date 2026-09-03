@@ -7,21 +7,10 @@
  * like. Split out of `context-search.ts` on 2026-08-30. Bodies verbatim.
  */
 
-import {
-  type MemoryProvenance,
-} from "../context-sources/service.js";
-import {
-  toChatReference,
-} from "../sessions/chat-reference.js";
-import {
-  MAX_SEARCH_SOURCES,
-} from "./context-search-scope.js";
-import {
-  FOLD_SECTIONS_SHOWN,
-  MAX_SESSION_RESULTS_PER_CHAT,
-  UnifiedResult,
-  truncate,
-} from "./context-search-shared.js";
+import { type MemoryProvenance } from "../context-sources/service.js";
+import { toChatReference } from "../sessions/chat-reference.js";
+import { MAX_SEARCH_SOURCES } from "./context-search-scope.js";
+import { FOLD_SECTIONS_SHOWN, MAX_SESSION_RESULTS_PER_CHAT, UnifiedResult, truncate } from "./context-search-shared.js";
 
 // ---------------------------------------------------------------------------
 // Output formatting
@@ -38,14 +27,9 @@ export function formatResultProviderTag(
   if (result.provider.split("+").includes("fts5") && result.session) {
     return "fts5:sessions";
   }
-  const base =
-    result.type && result.provider === "fts5"
-      ? `${result.provider}:${result.type}`
-      : result.provider;
+  const base = result.type && result.provider === "fts5" ? `${result.provider}:${result.type}` : result.provider;
   const foldSlug = foldProjectSlugFromProvider(result.provider);
-  const memorySlug = foldSlug
-    ? memoryProvenanceByFoldSlug.get(foldSlug)?.slug
-    : undefined;
+  const memorySlug = foldSlug ? memoryProvenanceByFoldSlug.get(foldSlug)?.slug : undefined;
   return memorySlug ? `${base} memory-space:${memorySlug}` : base;
 }
 
@@ -54,9 +38,7 @@ export function formatFoldSourceTag(
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>,
 ): string {
   const memorySlug = memoryProvenanceByFoldSlug.get(foldSlug)?.slug;
-  return memorySlug
-    ? `fold:${foldSlug} memory-space:${memorySlug}`
-    : `fold:${foldSlug}`;
+  return memorySlug ? `fold:${foldSlug} memory-space:${memorySlug}` : `fold:${foldSlug}`;
 }
 
 export function appendSessionResultGroups(
@@ -78,13 +60,7 @@ export function appendSessionResultGroups(
     const locator = matches.find((match) => match.session?.sessionTitle)?.session;
     const title = truncate(locator?.sessionTitle ?? "Untitled chat", 120);
     const agentLabel = locator?.agentId ? ` (${locator.agentId})` : "";
-    const lineages = [
-      ...new Set(
-        matches.flatMap((match) =>
-          match.session?.lineage ? [match.session.lineage] : [],
-        ),
-      ),
-    ];
+    const lineages = [...new Set(matches.flatMap((match) => (match.session?.lineage ? [match.session.lineage] : [])))];
     const sharedLineage = lineages.length === 1 ? lineages[0] : undefined;
     lines.push(`- ${title}${agentLabel}`);
     lines.push(`  chat: ${toChatReference(sessionKey)}`);
@@ -104,9 +80,7 @@ export function appendSessionResultGroups(
             ...(session.seq === undefined ? [] : [`seq=${session.seq}`]),
             ...(session.entryTs === undefined ? [] : [`entryTs=${session.entryTs}`]),
             ...(session.turnNo === undefined ? [] : [`turnNo=${session.turnNo}`]),
-            ...(detail && !sharedLineage && session.lineage
-              ? [`lineage=${session.lineage}`]
-              : []),
+            ...(detail && !sharedLineage && session.lineage ? [`lineage=${session.lineage}`] : []),
           ].join(" ")
         : "no entry marker (session-level result)";
       lines.push(`    - ${score ? `${score} | ` : ""}${kind} | ${marker}`);
@@ -156,9 +130,7 @@ export function formatResults(opts: {
 
   const totalResults = opts.results.length;
   const sessionResults = opts.results.filter((result) => result.session?.sessionKey);
-  const sessionChatCount = new Set(
-    sessionResults.map((result) => result.session!.sessionKey),
-  ).size;
+  const sessionChatCount = new Set(sessionResults.map((result) => result.session!.sessionKey)).size;
   const topLevelResults = totalResults - sessionResults.length + sessionChatCount;
   const totalErrors = opts.buckets.reduce((n, b) => n + b.errors.length, 0);
 
@@ -214,7 +186,8 @@ export function formatResults(opts: {
     }
     if (seen.size > 0) {
       const labels = [...seen.values()].map(
-        (info) => `[fold:${info.foldProject} memory-space:${info.slug}] ${info.title ?? info.slug} (${info.audience})${info.summary ? ` — ${info.summary}` : ""}`,
+        (info) =>
+          `[fold:${info.foldProject} memory-space:${info.slug}] ${info.title ?? info.slug} (${info.audience})${info.summary ? ` — ${info.summary}` : ""}`,
       );
       lines.push(`Memory sources: ${labels.join(" · ")}`);
       lines.push("");
@@ -246,11 +219,7 @@ export function formatResults(opts: {
       continue;
     }
     for (const r of results) {
-      const score = multi
-        ? formatQueryMatches(r.queryMatches).trim()
-        : r.score != null
-          ? r.score.toFixed(2)
-          : "";
+      const score = multi ? formatQueryMatches(r.queryMatches).trim() : r.score != null ? r.score.toFixed(2) : "";
       lines.push(`- ${score ? `${score} | ` : ""}${r.path}`);
       if (r.snippet.includes("\n")) {
         // Multi-line snippet (verbose template sections, catalogue listings):
@@ -270,8 +239,7 @@ export function formatResults(opts: {
       if (r.sections && r.sections.length > 0) {
         const ordered = [...r.sections].sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
         const shown = ordered.slice(0, FOLD_SECTIONS_SHOWN);
-        const overflow =
-          ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : "";
+        const overflow = ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : "";
         if (shown.some((s) => s.snippet)) {
           lines.push(`  ↳ also in this file${overflow}:`);
           for (const s of shown) {
@@ -279,9 +247,7 @@ export function formatResults(opts: {
             lines.push(`    ${s.range}${sectionScore}${s.snippet ? ` — ${s.snippet}` : ""}`);
           }
         } else {
-          const spans = shown
-            .map((s) => `${s.range}${s.score != null ? ` ${s.score.toFixed(2)}` : ""}`)
-            .join(", ");
+          const spans = shown.map((s) => `${s.range}${s.score != null ? ` ${s.score.toFixed(2)}` : ""}`).join(", ");
           lines.push(`  ↳ also in this file: ${spans}${overflow}`);
         }
       }
@@ -309,9 +275,7 @@ export function formatResults(opts: {
     if (!foldSlug) continue;
     const label = formatFoldSourceTag(foldSlug, opts.memoryProvenanceByFoldSlug);
     const rootPath =
-      opts.memoryProvenanceByFoldSlug.get(foldSlug)?.indexedRoot ??
-      opts.foldRootPathBySlug.get(foldSlug) ??
-      null;
+      opts.memoryProvenanceByFoldSlug.get(foldSlug)?.indexedRoot ?? opts.foldRootPathBySlug.get(foldSlug) ?? null;
     if (!roots.has(label) || (roots.get(label) === null && rootPath !== null)) {
       roots.set(label, rootPath);
     }
@@ -338,10 +302,6 @@ export function formatQueryMatches(matches: UnifiedResult["queryMatches"]): stri
   const hasScore = matches.some((match) => match.score != null);
   if (matches.length === 1 && !hasScore) return "";
   return ` ${matches
-    .map((match) =>
-      match.score == null
-        ? `q${match.angle + 1}`
-        : `q${match.angle + 1}:${match.score.toFixed(2)}`,
-    )
+    .map((match) => (match.score == null ? `q${match.angle + 1}` : `q${match.angle + 1}:${match.score.toFixed(2)}`))
     .join(" ")}`;
 }

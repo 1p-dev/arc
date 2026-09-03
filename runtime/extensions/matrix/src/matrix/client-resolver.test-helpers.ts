@@ -8,9 +8,7 @@ type MatrixClientResolverMocks = {
   acquireSharedMatrixClientMock: Mock<(...args: unknown[]) => Promise<MatrixClient>>;
   releaseSharedClientInstanceMock: Mock<(...args: unknown[]) => Promise<boolean>>;
   isBunRuntimeMock: Mock<() => boolean>;
-  resolveMatrixAuthContextMock: Mock<
-    (params: { cfg: unknown; accountId?: string | null }) => unknown
-  >;
+  resolveMatrixAuthContextMock: Mock<(params: { cfg: unknown; accountId?: string | null }) => unknown>;
 };
 
 export const matrixClientResolverMocks: MatrixClientResolverMocks = {
@@ -72,13 +70,7 @@ export function primeMatrixClientResolverMocks(params?: {
   isBunRuntimeMock.mockReturnValue(false);
   releaseSharedClientInstanceMock.mockReset().mockResolvedValue(true);
   resolveMatrixAuthContextMock.mockImplementation(
-    ({
-      cfg: explicitCfg,
-      accountId: explicitAccountId,
-    }: {
-      cfg: unknown;
-      accountId?: string | null;
-    }) => ({
+    ({ cfg: explicitCfg, accountId: explicitAccountId }: { cfg: unknown; accountId?: string | null }) => ({
       cfg: explicitCfg,
       env: process.env,
       accountId: explicitAccountId ?? accountId,

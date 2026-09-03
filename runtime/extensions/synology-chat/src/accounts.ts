@@ -10,11 +10,7 @@ import {
   type EasyConfig,
 } from "easy/plugin-sdk/account-resolution";
 import { resolveDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
-import type {
-  SynologyChatChannelConfig,
-  ResolvedSynologyChatAccount,
-  SynologyWebhookPathSource,
-} from "./types.js";
+import type { SynologyChatChannelConfig, ResolvedSynologyChatAccount, SynologyWebhookPathSource } from "./types.js";
 
 /** Extract the channel config from the full OpenClaw config object. */
 function getChannelConfig(cfg: EasyConfig): SynologyChatChannelConfig | undefined {
@@ -25,10 +21,7 @@ function resolveImplicitAccountId(channelCfg: SynologyChatChannelConfig): string
   return channelCfg.token || process.env.SYNOLOGY_CHAT_TOKEN ? DEFAULT_ACCOUNT_ID : undefined;
 }
 
-function getRawAccountConfig(
-  channelCfg: SynologyChatChannelConfig,
-  accountId: string,
-): SynologyChatChannelConfig {
+function getRawAccountConfig(channelCfg: SynologyChatChannelConfig, accountId: string): SynologyChatChannelConfig {
   if (accountId === DEFAULT_ACCOUNT_ID) {
     return channelCfg;
   }
@@ -94,14 +87,10 @@ export function listAccountIds(cfg: EasyConfig): string[] {
  * Resolve a specific account by ID with full defaults applied.
  * Falls back to env vars for the "default" account.
  */
-export function resolveAccount(
-  cfg: EasyConfig,
-  accountId?: string | null,
-): ResolvedSynologyChatAccount {
+export function resolveAccount(cfg: EasyConfig, accountId?: string | null): ResolvedSynologyChatAccount {
   const channelCfg = getChannelConfig(cfg) ?? {};
   const id = accountId || DEFAULT_ACCOUNT_ID;
-  const accountOverrides =
-    id === DEFAULT_ACCOUNT_ID ? undefined : (channelCfg.accounts?.[id] ?? undefined);
+  const accountOverrides = id === DEFAULT_ACCOUNT_ID ? undefined : (channelCfg.accounts?.[id] ?? undefined);
   const rawAccount = getRawAccountConfig(channelCfg, id);
   const merged = resolveMergedAccountConfig<Record<string, unknown> & SynologyChatChannelConfig>({
     channelConfig: channelCfg as Record<string, unknown> & SynologyChatChannelConfig,
@@ -120,9 +109,7 @@ export function resolveAccount(
   const envBotName = process.env.OPENCLAW_BOT_NAME ?? "OpenClaw";
   const webhookPathSource = resolveWebhookPathSource({ accountId: id, channelCfg, rawAccount });
   const dangerouslyAllowInheritedWebhookPath =
-    rawAccount.dangerouslyAllowInheritedWebhookPath ??
-    channelCfg.dangerouslyAllowInheritedWebhookPath ??
-    false;
+    rawAccount.dangerouslyAllowInheritedWebhookPath ?? channelCfg.dangerouslyAllowInheritedWebhookPath ?? false;
 
   // Merge: account override > base channel config > env var
   return {

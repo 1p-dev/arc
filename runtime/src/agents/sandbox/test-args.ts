@@ -1,7 +1,5 @@
 export function findDockerArgsCall(calls: unknown[][], command: string): string[] | undefined {
-  return calls.find((call) => Array.isArray(call[0]) && call[0][0] === command)?.[0] as
-    | string[]
-    | undefined;
+  return calls.find((call) => Array.isArray(call[0]) && call[0][0] === command)?.[0] as string[] | undefined;
 }
 
 export function collectDockerFlagValues(args: string[], flag: string): string[] {

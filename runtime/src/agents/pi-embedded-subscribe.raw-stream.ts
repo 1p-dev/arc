@@ -5,8 +5,7 @@ import { isTruthyEnvValue } from "../infra/env.js";
 
 const RAW_STREAM_ENABLED = isTruthyEnvValue(process.env.EASY_RAW_STREAM);
 const RAW_STREAM_PATH =
-  process.env.EASY_RAW_STREAM_PATH?.trim() ||
-  path.join(resolveStateDir(), "logs", "raw-stream.jsonl");
+  process.env.EASY_RAW_STREAM_PATH?.trim() || path.join(resolveStateDir(), "logs", "raw-stream.jsonl");
 
 let rawStreamReady = false;
 

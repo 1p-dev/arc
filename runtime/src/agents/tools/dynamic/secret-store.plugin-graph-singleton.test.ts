@@ -4,10 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../../plugins/sdk-alias.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../../plugins/sdk-alias.js";
 import { resetDynamicToolSecretStoreForTests } from "./secret-store.js";
 
 /**
@@ -56,8 +53,17 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "dynamic", "secret-store.ts"),
-  )) as typeof import("../../../agents/tools/dynamic/secret-store.js");
+      path.join(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "..",
+        "..",
+        "agents",
+        "tools",
+        "dynamic",
+        "secret-store.ts",
+      ),
+    )) as typeof import("../../../agents/tools/dynamic/secret-store.js");
   }, 120_000);
 
   afterAll(() => {

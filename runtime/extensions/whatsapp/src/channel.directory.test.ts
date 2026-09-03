@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  createDirectoryTestRuntime,
-  expectDirectorySurface,
-} from "../../../test/helpers/extensions/directory.ts";
+import { createDirectoryTestRuntime, expectDirectorySurface } from "../../../test/helpers/extensions/directory.ts";
 import { whatsappPlugin } from "./channel.js";
 import type { EasyConfig } from "./runtime-api.js";
 
@@ -14,11 +11,7 @@ describe("whatsapp directory", () => {
       channels: {
         whatsapp: {
           authDir: "/tmp/wa-auth",
-          allowFrom: [
-            "whatsapp:+15551230001",
-            "15551230002@s.whatsapp.net",
-            "120363999999999999@g.us",
-          ],
+          allowFrom: ["whatsapp:+15551230001", "15551230002@s.whatsapp.net", "120363999999999999@g.us"],
           groups: {
             "120363111111111111@g.us": {},
             "120363222222222222@g.us": {},

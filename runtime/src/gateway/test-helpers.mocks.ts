@@ -173,9 +173,7 @@ const createStubPluginRegistry = (): PluginRegistry => ({
   diagnostics: [],
 });
 
-const GATEWAY_TEST_PLUGIN_REGISTRY_STATE_KEY = Symbol.for(
-  "openclaw.gatewayTestHelpers.pluginRegistryState",
-);
+const GATEWAY_TEST_PLUGIN_REGISTRY_STATE_KEY = Symbol.for("openclaw.gatewayTestHelpers.pluginRegistryState");
 const GATEWAY_TEST_CONFIG_ROOT_KEY = Symbol.for("openclaw.gatewayTestHelpers.configRoot");
 
 const hoisted = vi.hoisted(() => {
@@ -345,8 +343,7 @@ vi.mock("../agents/pi-model-discovery.js", async () => {
 });
 
 vi.mock("../cron/isolated-agent.js", () => ({
-  runCronIsolatedAgentTurn: (...args: unknown[]) =>
-    (cronIsolatedRun as (...args: unknown[]) => unknown)(...args),
+  runCronIsolatedAgentTurn: (...args: unknown[]) => (cronIsolatedRun as (...args: unknown[]) => unknown)(...args),
 }));
 
 vi.mock("../infra/tailnet.js", () => ({
@@ -355,8 +352,7 @@ vi.mock("../infra/tailnet.js", () => ({
 }));
 
 vi.mock("../infra/tailscale.js", async () => {
-  const actual =
-    await vi.importActual<typeof import("../infra/tailscale.js")>("../infra/tailscale.js");
+  const actual = await vi.importActual<typeof import("../infra/tailscale.js")>("../infra/tailscale.js");
   return {
     ...actual,
     readTailscaleWhoisIdentity: async () => testTailscaleWhois.value,
@@ -364,8 +360,7 @@ vi.mock("../infra/tailscale.js", async () => {
 });
 
 vi.mock("../config/sessions.js", async () => {
-  const actual =
-    await vi.importActual<typeof import("../config/sessions.js")>("../config/sessions.js");
+  const actual = await vi.importActual<typeof import("../config/sessions.js")>("../config/sessions.js");
   return {
     ...actual,
     saveSessionStore: vi.fn(async (storePath: string, store: unknown) => {
@@ -452,15 +447,11 @@ vi.mock("../config/config.js", async () => {
 
   const composeTestConfig = (baseConfig: Record<string, unknown>) => {
     const fileAgents =
-      baseConfig.agents &&
-      typeof baseConfig.agents === "object" &&
-      !Array.isArray(baseConfig.agents)
+      baseConfig.agents && typeof baseConfig.agents === "object" && !Array.isArray(baseConfig.agents)
         ? (baseConfig.agents as Record<string, unknown>)
         : {};
     const fileDefaults =
-      fileAgents.defaults &&
-      typeof fileAgents.defaults === "object" &&
-      !Array.isArray(fileAgents.defaults)
+      fileAgents.defaults && typeof fileAgents.defaults === "object" && !Array.isArray(fileAgents.defaults)
         ? (fileAgents.defaults as Record<string, unknown>)
         : {};
     const defaults = {
@@ -473,20 +464,14 @@ vi.mock("../config/config.js", async () => {
       ? { ...fileAgents, ...testState.agentsConfig, defaults }
       : { ...fileAgents, defaults };
 
-    const fileBindings = Array.isArray(baseConfig.bindings)
-      ? (baseConfig.bindings as AgentBinding[])
-      : undefined;
+    const fileBindings = Array.isArray(baseConfig.bindings) ? (baseConfig.bindings as AgentBinding[]) : undefined;
 
     const fileChannels =
-      baseConfig.channels &&
-      typeof baseConfig.channels === "object" &&
-      !Array.isArray(baseConfig.channels)
+      baseConfig.channels && typeof baseConfig.channels === "object" && !Array.isArray(baseConfig.channels)
         ? ({ ...(baseConfig.channels as Record<string, unknown>) } as Record<string, unknown>)
         : {};
     const overrideChannels =
-      testState.channelsConfig && typeof testState.channelsConfig === "object"
-        ? { ...testState.channelsConfig }
-        : {};
+      testState.channelsConfig && typeof testState.channelsConfig === "object" ? { ...testState.channelsConfig } : {};
     const mergedChannels = { ...fileChannels, ...overrideChannels };
     if (testState.allowFrom !== undefined) {
       const existing =
@@ -503,9 +488,7 @@ vi.mock("../config/config.js", async () => {
     const channels = Object.keys(mergedChannels).length > 0 ? mergedChannels : undefined;
 
     const fileSession =
-      baseConfig.session &&
-      typeof baseConfig.session === "object" &&
-      !Array.isArray(baseConfig.session)
+      baseConfig.session && typeof baseConfig.session === "object" && !Array.isArray(baseConfig.session)
         ? (baseConfig.session as Record<string, unknown>)
         : {};
     const session: Record<string, unknown> = {
@@ -520,9 +503,7 @@ vi.mock("../config/config.js", async () => {
     }
 
     const fileGateway =
-      baseConfig.gateway &&
-      typeof baseConfig.gateway === "object" &&
-      !Array.isArray(baseConfig.gateway)
+      baseConfig.gateway && typeof baseConfig.gateway === "object" && !Array.isArray(baseConfig.gateway)
         ? ({ ...(baseConfig.gateway as Record<string, unknown>) } as Record<string, unknown>)
         : {};
     if (testState.gatewayBind) {
@@ -537,9 +518,7 @@ vi.mock("../config/config.js", async () => {
     const gateway = Object.keys(fileGateway).length > 0 ? fileGateway : undefined;
 
     const fileCanvasHost =
-      baseConfig.canvasHost &&
-      typeof baseConfig.canvasHost === "object" &&
-      !Array.isArray(baseConfig.canvasHost)
+      baseConfig.canvasHost && typeof baseConfig.canvasHost === "object" && !Array.isArray(baseConfig.canvasHost)
         ? ({ ...(baseConfig.canvasHost as Record<string, unknown>) } as Record<string, unknown>)
         : {};
     if (typeof testState.canvasHostPort === "number") {
@@ -596,8 +575,7 @@ vi.mock("../config/config.js", async () => {
       config: testState.migrationConfig ?? (raw as Record<string, unknown>),
       changes: testState.migrationChanges,
     }),
-    applyConfigOverrides: (cfg: EasyConfig) =>
-      composeTestConfig(cfg as Record<string, unknown>),
+    applyConfigOverrides: (cfg: EasyConfig) => composeTestConfig(cfg as Record<string, unknown>),
     loadConfig: () => {
       const configPath = resolveConfigPath();
       let fileConfig: Record<string, unknown> = {};
@@ -638,9 +616,7 @@ vi.mock("../config/config.js", async () => {
 });
 
 vi.mock("../agents/pi-embedded.js", async () => {
-  const actual = await vi.importActual<typeof import("../agents/pi-embedded.js")>(
-    "../agents/pi-embedded.js",
-  );
+  const actual = await vi.importActual<typeof import("../agents/pi-embedded.js")>("../agents/pi-embedded.js");
   return {
     ...actual,
     isEmbeddedPiRunActive: (sessionId: string) => embeddedRunMock.activeIds.has(sessionId),
@@ -656,9 +632,7 @@ vi.mock("../agents/pi-embedded.js", async () => {
 });
 
 vi.mock("/src/agents/pi-embedded.js", async () => {
-  const actual = await vi.importActual<typeof import("../agents/pi-embedded.js")>(
-    "../agents/pi-embedded.js",
-  );
+  const actual = await vi.importActual<typeof import("../agents/pi-embedded.js")>("../agents/pi-embedded.js");
   return {
     ...actual,
     isEmbeddedPiRunActive: (sessionId: string) => embeddedRunMock.activeIds.has(sessionId),
@@ -721,19 +695,14 @@ vi.mock("../commands/status.js", () => ({
   getStatusSummary: vi.fn().mockResolvedValue({ ok: true }),
 }));
 vi.mock("../../extensions/whatsapp/runtime-api.js", () => ({
-  sendMessageWhatsApp: (...args: unknown[]) =>
-    (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
-  sendPollWhatsApp: (...args: unknown[]) =>
-    (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
+  sendMessageWhatsApp: (...args: unknown[]) => (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
+  sendPollWhatsApp: (...args: unknown[]) => (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
 }));
 vi.mock("../channels/web/index.js", async () => {
-  const actual = await vi.importActual<typeof import("../channels/web/index.js")>(
-    "../channels/web/index.js",
-  );
+  const actual = await vi.importActual<typeof import("../channels/web/index.js")>("../channels/web/index.js");
   return {
     ...actual,
-    sendMessageWhatsApp: (...args: unknown[]) =>
-      (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
+    sendMessageWhatsApp: (...args: unknown[]) => (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
   };
 });
 vi.mock("../commands/agent.js", () => ({
@@ -741,31 +710,23 @@ vi.mock("../commands/agent.js", () => ({
   agentCommandFromIngress: agentCommand,
 }));
 vi.mock("../auto-reply/dispatch.js", async () => {
-  return await vi.importActual<typeof import("../auto-reply/dispatch.js")>(
-    "../auto-reply/dispatch.js",
-  );
+  return await vi.importActual<typeof import("../auto-reply/dispatch.js")>("../auto-reply/dispatch.js");
 });
 vi.mock("/src/auto-reply/dispatch.js", async () => {
-  return await vi.importActual<typeof import("../auto-reply/dispatch.js")>(
-    "../auto-reply/dispatch.js",
-  );
+  return await vi.importActual<typeof import("../auto-reply/dispatch.js")>("../auto-reply/dispatch.js");
 });
 vi.mock("../auto-reply/reply.js", () => ({
-  getReplyFromConfig: (...args: Parameters<GetReplyFromConfigFn>) =>
-    hoisted.getReplyFromConfig(...args),
+  getReplyFromConfig: (...args: Parameters<GetReplyFromConfigFn>) => hoisted.getReplyFromConfig(...args),
 }));
 
 vi.mock("/src/auto-reply/reply.js", () => ({
-  getReplyFromConfig: (...args: Parameters<GetReplyFromConfigFn>) =>
-    hoisted.getReplyFromConfig(...args),
+  getReplyFromConfig: (...args: Parameters<GetReplyFromConfigFn>) => hoisted.getReplyFromConfig(...args),
 }));
 vi.mock("../auto-reply/reply/get-reply-from-config.runtime.js", () => ({
-  getReplyFromConfig: (...args: Parameters<GetReplyFromConfigFn>) =>
-    hoisted.getReplyFromConfig(...args),
+  getReplyFromConfig: (...args: Parameters<GetReplyFromConfigFn>) => hoisted.getReplyFromConfig(...args),
 }));
 vi.mock("/src/auto-reply/reply/get-reply-from-config.runtime.js", () => ({
-  getReplyFromConfig: (...args: Parameters<GetReplyFromConfigFn>) =>
-    hoisted.getReplyFromConfig(...args),
+  getReplyFromConfig: (...args: Parameters<GetReplyFromConfigFn>) => hoisted.getReplyFromConfig(...args),
 }));
 vi.mock("../cli/deps.js", async () => {
   const actual = await vi.importActual<typeof import("../cli/deps.js")>("../cli/deps.js");
@@ -781,20 +742,17 @@ vi.mock("../cli/deps.js", async () => {
 });
 
 vi.mock("../plugins/loader.js", async () => {
-  const actual =
-    await vi.importActual<typeof import("../plugins/loader.js")>("../plugins/loader.js");
+  const actual = await vi.importActual<typeof import("../plugins/loader.js")>("../plugins/loader.js");
   return {
     ...actual,
     loadEasyPlugins: () => pluginRegistryState.registry,
   };
 });
 vi.mock("../plugins/runtime/runtime-whatsapp-boundary.js", () => ({
-  sendMessageWhatsApp: (...args: unknown[]) =>
-    (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
+  sendMessageWhatsApp: (...args: unknown[]) => (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
 }));
 vi.mock("/src/plugins/runtime/runtime-whatsapp-boundary.js", () => ({
-  sendMessageWhatsApp: (...args: unknown[]) =>
-    (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
+  sendMessageWhatsApp: (...args: unknown[]) => (hoisted.sendWhatsAppMock as (...args: unknown[]) => unknown)(...args),
 }));
 
 process.env.EASY_SKIP_CHANNELS = "1";

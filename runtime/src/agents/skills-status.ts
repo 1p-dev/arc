@@ -67,8 +67,7 @@ function selectPreferredInstallSpec(
   }
 
   const indexed = install.map((spec, index) => ({ spec, index }));
-  const findKind = (kind: SkillInstallSpec["kind"]) =>
-    indexed.find((item) => item.spec.kind === kind);
+  const findKind = (kind: SkillInstallSpec["kind"]) => indexed.find((item) => item.spec.kind === kind);
 
   const brewSpec = findKind("brew");
   const nodeSpec = findKind("node");
@@ -102,10 +101,7 @@ function selectPreferredInstallSpec(
   return undefined;
 }
 
-function normalizeInstallOptions(
-  entry: SkillEntry,
-  prefs: SkillsInstallPreferences,
-): SkillInstallOption[] {
+function normalizeInstallOptions(entry: SkillEntry, prefs: SkillsInstallPreferences): SkillInstallOption[] {
   // If the skill is explicitly OS-scoped, don't surface install actions on unsupported platforms.
   // (Installers run locally; remote OS eligibility is handled separately.)
   const requiredOs = entry.metadata?.os ?? [];

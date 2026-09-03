@@ -1,14 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import {
-  parseSessionArchiveTimestamp,
-  parseUsageCountedSessionIdFromFileName,
-} from "../config/sessions/artifacts.js";
+import { parseSessionArchiveTimestamp, parseUsageCountedSessionIdFromFileName } from "../config/sessions/artifacts.js";
 import { dropIndex } from "./chat-history-index.js";
-import {
-  resolveSessionTranscriptCandidates,
-  restoreExactDeletedSessionTranscript,
-} from "./session-utils.fs.js";
+import { resolveSessionTranscriptCandidates, restoreExactDeletedSessionTranscript } from "./session-utils.fs.js";
 
 export const CHAT_TRASH_PROOF_VERSION = 1 as const;
 
@@ -182,11 +176,7 @@ function canonicalPath(filePath: string): string {
   return path.resolve(filePath);
 }
 
-function addMissing(
-  evidence: MutableEvidence,
-  filePath: string,
-  operation: ChatTrashMissingProbe["operation"],
-): void {
+function addMissing(evidence: MutableEvidence, filePath: string, operation: ChatTrashMissingProbe["operation"]): void {
   const key = `${operation}\0${filePath}`;
   if (evidence.missingKeys.has(key)) return;
   evidence.missingKeys.add(key);
@@ -248,10 +238,7 @@ function parsedHeader(record: unknown): ChatTrashTranscriptHeaderProof | null {
     id: row.id.trim(),
     timestamp,
     timestampMs,
-    parentSession:
-      typeof row.parentSession === "string" && row.parentSession.trim()
-        ? row.parentSession.trim()
-        : null,
+    parentSession: typeof row.parentSession === "string" && row.parentSession.trim() ? row.parentSession.trim() : null,
   };
 }
 
@@ -261,10 +248,7 @@ function parsedHeader(record: unknown): ChatTrashTranscriptHeaderProof | null {
  * the runner-owned header matching the transcript filename. No user or agent
  * content may appear under the fabricated identity.
  */
-function knownGatewayRestartHeaderRace(
-  text: string,
-  expectedSessionId: string,
-): HeaderReadResult | null {
+function knownGatewayRestartHeaderRace(text: string, expectedSessionId: string): HeaderReadResult | null {
   const lines = text.split(/\r?\n/).slice(0, 3);
   if (lines.length < 3 || lines.some((line) => !line.trim())) return null;
 
@@ -296,9 +280,7 @@ function knownGatewayRestartHeaderRace(
 
   const notice = noticeRecord as Record<string, unknown>;
   const message =
-    notice.message && typeof notice.message === "object"
-      ? (notice.message as Record<string, unknown>)
-      : null;
+    notice.message && typeof notice.message === "object" ? (notice.message as Record<string, unknown>) : null;
   const provenance =
     message?.provenance && typeof message.provenance === "object"
       ? (message.provenance as Record<string, unknown>)
@@ -307,10 +289,7 @@ function knownGatewayRestartHeaderRace(
     message?.openclawSystem && typeof message.openclawSystem === "object"
       ? (message.openclawSystem as Record<string, unknown>)
       : null;
-  const data =
-    system?.data && typeof system.data === "object"
-      ? (system.data as Record<string, unknown>)
-      : null;
+  const data = system?.data && typeof system.data === "object" ? (system.data as Record<string, unknown>) : null;
   const runId = typeof data?.runId === "string" ? data.runId.trim() : "";
   const restartId = typeof data?.restartId === "string" ? data.restartId.trim() : "";
   const rootRunId = typeof data?.rootRunId === "string" ? data.rootRunId.trim() : "";
@@ -418,9 +397,7 @@ function readTranscriptHeader(
         timestamp,
         timestampMs,
         parentSession:
-          typeof parsed.parentSession === "string" && parsed.parentSession.trim()
-            ? parsed.parentSession.trim()
-            : null,
+          typeof parsed.parentSession === "string" && parsed.parentSession.trim() ? parsed.parentSession.trim() : null,
       },
     };
   } catch (error) {
@@ -431,11 +408,7 @@ function readTranscriptHeader(
   }
 }
 
-function readVariant(
-  filePath: string,
-  expectedSessionId: string,
-  evidence: MutableEvidence,
-): VariantReadResult {
+function readVariant(filePath: string, expectedSessionId: string, evidence: MutableEvidence): VariantReadResult {
   let stat: fs.Stats;
   try {
     stat = fs.lstatSync(filePath);
@@ -444,12 +417,7 @@ function readVariant(
     return errorCode(error) === "ENOENT" ? { status: "missing" } : { status: "error" };
   }
   if (!stat.isFile() || stat.isSymbolicLink()) {
-    addProbeError(
-      evidence,
-      filePath,
-      "stat",
-      new Error("Transcript candidate is not a non-symbolic regular file."),
-    );
+    addProbeError(evidence, filePath, "stat", new Error("Transcript candidate is not a non-symbolic regular file."));
     return { status: "error" };
   }
   const header = readTranscriptHeader(filePath, expectedSessionId, evidence);
@@ -529,11 +497,7 @@ function scanDirectory(
       const deletedMarker = name.lastIndexOf(".deleted.");
       const resetMarker = name.lastIndexOf(".reset.");
       const archiveMarker = Math.max(deletedMarker, resetMarker);
-      addName(
-        inventory.namesByCandidateBase,
-        archiveMarker > 0 ? name.slice(0, archiveMarker) : name,
-        name,
-      );
+      addName(inventory.namesByCandidateBase, archiveMarker > 0 ? name.slice(0, archiveMarker) : name, name);
       const resetTimestamp = parseSessionArchiveTimestamp(name, "reset");
       if (resetTimestamp !== null) {
         addName(inventory.resetNamesByTimestamp, resetTimestamp, name);
@@ -606,13 +570,7 @@ function collectGeneration(
   knownPaths: ReadonlySet<string>,
   evidence: MutableEvidence,
 ): ChatTrashGenerationProof {
-  const candidatePaths = resolveCandidates(
-    params,
-    sessionId,
-    inventories,
-    evidence,
-    params.captureContext,
-  );
+  const candidatePaths = resolveCandidates(params, sessionId, inventories, evidence, params.captureContext);
   const variants: ChatTrashTranscriptVariantProof[] = [];
   for (const filePath of collectGenerationPaths(
     sessionId,
@@ -624,13 +582,11 @@ function collectGeneration(
     const result = readVariant(filePath, sessionId, evidence);
     if (result.status === "ok") variants.push(result.proof);
   }
-  const uniqueVariants = [
-    ...new Map(variants.map((variant) => [variant.path, variant])).values(),
-  ].sort((left, right) => left.path.localeCompare(right.path));
+  const uniqueVariants = [...new Map(variants.map((variant) => [variant.path, variant])).values()].sort((left, right) =>
+    left.path.localeCompare(right.path),
+  );
   const timestamps = [
-    ...new Map(
-      uniqueVariants.map((variant) => [variant.header.timestampMs, variant.header.timestamp]),
-    ).entries(),
+    ...new Map(uniqueVariants.map((variant) => [variant.header.timestampMs, variant.header.timestamp])).entries(),
   ];
   if (timestamps.length > 1) {
     addIssue(evidence, {
@@ -716,9 +672,7 @@ function resolveLineageStatus(params: {
  * predecessor that can be proven through reset archive timestamps and headers.
  * The helper never mutates transcripts, indexes, or session-store state.
  */
-export function captureChatTrashProof(
-  paramsValue: CaptureChatTrashProofParams,
-): ChatTrashProofSnapshotV1 {
+export function captureChatTrashProof(paramsValue: CaptureChatTrashProofParams): ChatTrashProofSnapshotV1 {
   const params: CaptureChatTrashProofParams = {
     ...paramsValue,
     sessionKey: cleanRequired(paramsValue.sessionKey, "session_key"),
@@ -791,9 +745,7 @@ export function captureChatTrashProof(
     agentId: params.agentId,
     currentSessionId: params.currentSessionId,
     parent:
-      params.parentKey && params.parentRelation
-        ? { key: params.parentKey, relation: params.parentRelation }
-        : null,
+      params.parentKey && params.parentRelation ? { key: params.parentKey, relation: params.parentRelation } : null,
     generationIds,
     generations,
     lineageStatus: resolveLineageStatus({ current, evidence }),
@@ -810,10 +762,7 @@ export type ChatTrashDeletedArchiveRestoreResult = Readonly<{
   snapshot: ChatTrashProofSnapshotV1;
 }>;
 
-function sameParent(
-  left: ChatTrashParentProof | null,
-  right: ChatTrashParentProof | null,
-): boolean {
+function sameParent(left: ChatTrashParentProof | null, right: ChatTrashParentProof | null): boolean {
   return left?.key === right?.key && left?.relation === right?.relation;
 }
 
@@ -832,27 +781,19 @@ export function restoreCapturedDeletedChatTranscript(params: {
   if (snapshot.version !== CHAT_TRASH_PROOF_VERSION) {
     throw new Error("unsupported_trash_proof_version");
   }
-  if (
-    snapshot.lineageStatus !== "complete" ||
-    snapshot.probeErrors.length > 0 ||
-    snapshot.issues.length > 0
-  ) {
+  if (snapshot.lineageStatus !== "complete" || snapshot.probeErrors.length > 0 || snapshot.issues.length > 0) {
     throw new Error("deleted_archive_proof_is_not_complete");
   }
   const current = snapshot.generations[0];
   if (!current || current.sessionId !== snapshot.currentSessionId) {
     throw new Error("deleted_archive_current_generation_mismatch");
   }
-  if (
-    current.variants.length === 0 ||
-    current.variants.some((variant) => variant.kind !== "deleted")
-  ) {
+  if (current.variants.length === 0 || current.variants.some((variant) => variant.kind !== "deleted")) {
     throw new Error("deleted_archive_current_variants_are_not_exclusively_deleted");
   }
   const deletedVariant = [...current.variants].sort(
     (left, right) =>
-      (right.archiveTimestampMs ?? -1) - (left.archiveTimestampMs ?? -1) ||
-      right.path.localeCompare(left.path),
+      (right.archiveTimestampMs ?? -1) - (left.archiveTimestampMs ?? -1) || right.path.localeCompare(left.path),
   )[0]!;
   if (deletedVariant.header.id !== snapshot.currentSessionId) {
     throw new Error("deleted_archive_header_identity_mismatch");
@@ -907,9 +848,7 @@ export function restoreCapturedDeletedChatTranscript(params: {
     throw new Error("deleted_archive_identity_changed_after_restore");
   }
   for (let index = 1; index < snapshot.generations.length; index += 1) {
-    if (
-      JSON.stringify(refreshed.generations[index]) !== JSON.stringify(snapshot.generations[index])
-    ) {
+    if (JSON.stringify(refreshed.generations[index]) !== JSON.stringify(snapshot.generations[index])) {
       throw new Error("deleted_archive_lineage_changed_after_restore");
     }
   }
@@ -1001,10 +940,7 @@ export function verifyChatTrashProofIdentity(params: {
       actual: runtime.agentId,
     };
   }
-  if (
-    runtime.parent !== undefined &&
-    parentIdentity(runtime.parent) !== parentIdentity(snapshot.parent)
-  ) {
+  if (runtime.parent !== undefined && parentIdentity(runtime.parent) !== parentIdentity(snapshot.parent)) {
     return {
       ok: false,
       code: "runtime_parent_mismatch",

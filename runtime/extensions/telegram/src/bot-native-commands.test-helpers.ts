@@ -11,15 +11,12 @@ import {
 import type { RegisterTelegramNativeCommandsParams } from "./bot-native-commands.js";
 import { registerTelegramNativeCommands } from "./bot-native-commands.js";
 
-type GetPluginCommandSpecsFn =
-  typeof import("easy/plugin-sdk/plugin-runtime").getPluginCommandSpecs;
+type GetPluginCommandSpecsFn = typeof import("easy/plugin-sdk/plugin-runtime").getPluginCommandSpecs;
 type MatchPluginCommandFn = typeof import("easy/plugin-sdk/plugin-runtime").matchPluginCommand;
 type ExecutePluginCommandFn = typeof import("easy/plugin-sdk/plugin-runtime").executePluginCommand;
 type DispatchReplyWithBufferedBlockDispatcherFn =
   typeof import("easy/plugin-sdk/reply-runtime").dispatchReplyWithBufferedBlockDispatcher;
-type DispatchReplyWithBufferedBlockDispatcherResult = Awaited<
-  ReturnType<DispatchReplyWithBufferedBlockDispatcherFn>
->;
+type DispatchReplyWithBufferedBlockDispatcherResult = Awaited<ReturnType<DispatchReplyWithBufferedBlockDispatcherFn>>;
 type RecordInboundSessionMetaSafeFn =
   typeof import("easy/plugin-sdk/conversation-runtime").recordInboundSessionMetaSafe;
 type AnyMock = MockFn<(...args: unknown[]) => unknown>;
@@ -61,16 +58,14 @@ const replyPipelineMocks = vi.hoisted(() => {
     recordInboundSessionMetaSafe: vi.fn<RecordInboundSessionMetaSafeFn>(async () => undefined),
   };
 });
-export const dispatchReplyWithBufferedBlockDispatcher =
-  replyPipelineMocks.dispatchReplyWithBufferedBlockDispatcher;
+export const dispatchReplyWithBufferedBlockDispatcher = replyPipelineMocks.dispatchReplyWithBufferedBlockDispatcher;
 
 vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
     finalizeInboundContext: replyPipelineMocks.finalizeInboundContext,
-    dispatchReplyWithBufferedBlockDispatcher:
-      replyPipelineMocks.dispatchReplyWithBufferedBlockDispatcher,
+    dispatchReplyWithBufferedBlockDispatcher: replyPipelineMocks.dispatchReplyWithBufferedBlockDispatcher,
   };
 });
 vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
@@ -118,8 +113,7 @@ export function createNativeCommandsHarness(params?: {
     readChannelAllowFromStore: vi.fn(async () => []),
     upsertChannelPairingRequest: vi.fn(async () => ({ code: "PAIRCODE", created: true })),
     enqueueSystemEvent: vi.fn(),
-    dispatchReplyWithBufferedBlockDispatcher:
-      replyPipelineMocks.dispatchReplyWithBufferedBlockDispatcher,
+    dispatchReplyWithBufferedBlockDispatcher: replyPipelineMocks.dispatchReplyWithBufferedBlockDispatcher,
     buildModelsProviderData: vi.fn(async () => ({
       byProvider: new Map<string, Set<string>>(),
       providers: [],
@@ -192,7 +186,5 @@ export function createTelegramGroupCommandContext(params?: {
 }
 
 export function findNotAuthorizedCalls(sendMessage: AnyAsyncMock) {
-  return sendMessage.mock.calls.filter(
-    (call) => typeof call[1] === "string" && call[1].includes("not authorized"),
-  );
+  return sendMessage.mock.calls.filter((call) => typeof call[1] === "string" && call[1].includes("not authorized"));
 }

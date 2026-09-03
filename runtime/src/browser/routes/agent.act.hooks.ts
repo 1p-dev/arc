@@ -1,20 +1,12 @@
 import { evaluateChromeMcpScript, uploadChromeMcpFile } from "../chrome-mcp.js";
 import { getBrowserProfileCapabilities } from "../profile-capabilities.js";
 import type { BrowserRouteContext } from "../server-context.js";
-import {
-  readBody,
-  requirePwAi,
-  resolveTargetIdFromBody,
-  withRouteTabContext,
-} from "./agent.shared.js";
+import { readBody, requirePwAi, resolveTargetIdFromBody, withRouteTabContext } from "./agent.shared.js";
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "./path-output.js";
 import type { BrowserRouteRegistrar } from "./types.js";
 import { jsonError, toBoolean, toNumber, toStringArray, toStringOrEmpty } from "./utils.js";
 
-export function registerBrowserAgentActHookRoutes(
-  app: BrowserRouteRegistrar,
-  ctx: BrowserRouteContext,
-) {
+export function registerBrowserAgentActHookRoutes(app: BrowserRouteRegistrar, ctx: BrowserRouteContext) {
   app.post("/hooks/file-chooser", async (req, res) => {
     const body = readBody(req);
     const targetId = resolveTargetIdFromBody(body);
@@ -53,11 +45,7 @@ export function registerBrowserAgentActHookRoutes(
             );
           }
           if (resolvedPaths.length !== 1) {
-            return jsonError(
-              res,
-              501,
-              "existing-session file uploads currently support one file at a time.",
-            );
+            return jsonError(res, 501, "existing-session file uploads currently support one file at a time.");
           }
           const uid = inputRef || ref;
           if (!uid) {
@@ -127,11 +115,7 @@ export function registerBrowserAgentActHookRoutes(
       run: async ({ profileCtx, cdpUrl, tab }) => {
         if (getBrowserProfileCapabilities(profileCtx.profile).usesChromeMcp) {
           if (timeoutMs) {
-            return jsonError(
-              res,
-              501,
-              "existing-session dialog handling does not support timeoutMs.",
-            );
+            return jsonError(res, 501, "existing-session dialog handling does not support timeoutMs.");
           }
           await evaluateChromeMcpScript({
             profileName: profileCtx.profile.name,

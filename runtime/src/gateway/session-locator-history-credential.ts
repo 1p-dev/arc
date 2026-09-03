@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -11,12 +12,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
 import { resolveStateDir } from "../config/paths.js";
-import {
-  ensureHistoryReadServiceApiKey,
-  type ApiKeyRecord,
-} from "./api-keys-store.js";
+import { ensureHistoryReadServiceApiKey, type ApiKeyRecord } from "./api-keys-store.js";
 
 export const HISTORY_READ_SERVICE_CREDENTIAL_RELATIVE_PATH = path.join(
   "service-credentials",
@@ -40,12 +37,12 @@ export function resolveHistoryReadServiceCredentialPath(stateDir = resolveStateD
  * history.read row. A missing or unprovable file rotates only the reserved,
  * least-privilege row; broader same-name operator keys remain untouched.
  */
-export function provisionHistoryReadServiceCredential(params: {
-  credentialPath?: string;
-} = {}): HistoryReadServiceCredentialProvision {
-  const credentialPath = path.resolve(
-    params.credentialPath ?? resolveHistoryReadServiceCredentialPath(),
-  );
+export function provisionHistoryReadServiceCredential(
+  params: {
+    credentialPath?: string;
+  } = {},
+): HistoryReadServiceCredentialProvision {
+  const credentialPath = path.resolve(params.credentialPath ?? resolveHistoryReadServiceCredentialPath());
   const directory = path.dirname(credentialPath);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
@@ -107,9 +104,6 @@ function writeCredentialAtomic(credentialPath: string, token: string): void {
 
 function isMissingFileError(error: unknown): boolean {
   return Boolean(
-    error &&
-      typeof error === "object" &&
-      "code" in error &&
-      (error as { code?: unknown }).code === "ENOENT",
+    error && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === "ENOENT",
   );
 }

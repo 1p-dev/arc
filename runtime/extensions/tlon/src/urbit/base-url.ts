@@ -1,8 +1,6 @@
 import { isBlockedHostnameOrIp } from "easy/plugin-sdk/infra-runtime";
 
-export type UrbitBaseUrlValidation =
-  | { ok: true; baseUrl: string; hostname: string }
-  | { ok: false; error: string };
+export type UrbitBaseUrlValidation = { ok: true; baseUrl: string; hostname: string } | { ok: false; error: string };
 
 function hasScheme(value: string): boolean {
   return /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(value);

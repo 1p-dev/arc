@@ -1,16 +1,10 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
-import type {
-  PluginHookBeforeMessageWriteEvent,
-  PluginHookBeforeMessageWriteResult,
-} from "../plugins/types.js";
+import type { PluginHookBeforeMessageWriteEvent, PluginHookBeforeMessageWriteResult } from "../plugins/types.js";
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
-import {
-  buildTeamChatTranscriptMessage,
-  extractTeamChatMessageDescriptors,
-} from "../sessions/team-chat.js";
+import { buildTeamChatTranscriptMessage, extractTeamChatMessageDescriptors } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import {
   readDisplayedMidTurnText,
@@ -19,23 +13,14 @@ import {
   readMidTurnReplyToMessageFlag,
   readMidTurnTeamChatRecord,
 } from "../sessions/transcript-records.js";
-import {
-  getSessionTranscriptSeqForEntry,
-  installSessionTranscriptSeqTracker,
-} from "../sessions/transcript-seq.js";
-import {
-  stampExternalUserCustomMessageTurn,
-  stampExternalUserMessageTurn,
-} from "../sessions/turn-stamping.js";
-import {
-  HARD_MAX_TOOL_RESULT_CHARS,
-  truncateToolResultMessage,
-} from "./pi-embedded-runner/tool-result-truncation.js";
+import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../sessions/transcript-seq.js";
+import { stampExternalUserCustomMessageTurn, stampExternalUserMessageTurn } from "../sessions/turn-stamping.js";
+import { HARD_MAX_TOOL_RESULT_CHARS, truncateToolResultMessage } from "./pi-embedded-runner/tool-result-truncation.js";
 import { redactSensitiveToolResult } from "./sensitive-tool-result.js";
-import { capToolCallInputSize } from "./tool-call-input-bounds.js";
 import { createPendingToolCallState } from "./session-tool-result-state.js";
 import { makeMissingToolResult, sanitizeToolCallInputs } from "./session-transcript-repair.js";
 import { extractToolCallsFromAssistant, extractToolResultId } from "./tool-call-id.js";
+import { capToolCallInputSize } from "./tool-call-input-bounds.js";
 
 const GUARD_TRUNCATION_SUFFIX =
   "\n\n⚠️ [Content truncated during persistence — original exceeded size limit. " +
@@ -71,10 +56,7 @@ function trimNonEmptyString(value: unknown): string | undefined {
   return trimmed || undefined;
 }
 
-function normalizePersistedToolResultName(
-  message: AgentMessage,
-  fallbackName?: string,
-): AgentMessage {
+function normalizePersistedToolResultName(message: AgentMessage, fallbackName?: string): AgentMessage {
   if ((message as { role?: unknown }).role !== "toolResult") {
     return message;
   }
@@ -102,9 +84,7 @@ function normalizePersistedToolResultName(
 /**
  * Return the unguarded appendMessage implementation for a session manager.
  */
-export function getRawSessionAppendMessage(
-  sessionManager: SessionManager,
-): SessionManager["appendMessage"] {
+export function getRawSessionAppendMessage(sessionManager: SessionManager): SessionManager["appendMessage"] {
   const rawAppend = (sessionManager as SessionManagerWithRawAppend)[RAW_APPEND_MESSAGE];
   return rawAppend ?? sessionManager.appendMessage.bind(sessionManager);
 }
@@ -143,11 +123,7 @@ export function installSessionToolResultGuard(
      * Runs only after a real tool result has been appended to the transcript.
      * Callback failures never roll back or hide the persisted result.
      */
-    onToolResultPersisted?: (event: {
-      message: AgentMessage;
-      toolCallId?: string;
-      toolName?: string;
-    }) => void;
+    onToolResultPersisted?: (event: { message: AgentMessage; toolCallId?: string; toolName?: string }) => void;
   },
 ): {
   flushPendingToolResults: () => void;
@@ -159,8 +135,7 @@ export function installSessionToolResultGuard(
   const managerWithRawAppend = sessionManager as SessionManagerWithRawAppend;
   managerWithRawAppend[RAW_APPEND_MESSAGE] = originalAppend;
   const originalAppendCustomMessage =
-    managerWithRawAppend[RAW_APPEND_CUSTOM_MESSAGE] ??
-    sessionManager.appendCustomMessageEntry.bind(sessionManager);
+    managerWithRawAppend[RAW_APPEND_CUSTOM_MESSAGE] ?? sessionManager.appendCustomMessageEntry.bind(sessionManager);
   managerWithRawAppend[RAW_APPEND_CUSTOM_MESSAGE] = originalAppendCustomMessage;
   const pendingState = createPendingToolCallState();
   const persistMessage = (message: AgentMessage) => {
@@ -278,9 +253,7 @@ export function installSessionToolResultGuard(
         // Persistence already succeeded. Follow-up observers must not alter its result.
       }
       for (const descriptor of teamChatExtraction.descriptors) {
-        const adjacent = applyBeforeWriteHook(
-          persistMessage(buildTeamChatTranscriptMessage(descriptor)),
-        );
+        const adjacent = applyBeforeWriteHook(persistMessage(buildTeamChatTranscriptMessage(descriptor)));
         if (!adjacent) {
           continue;
         }
@@ -290,14 +263,10 @@ export function installSessionToolResultGuard(
           message: adjacent,
         });
         const adjacentResult = originalAppend(stampedAdjacent as never);
-        const sessionFile = (
-          sessionManager as { getSessionFile?: () => string | null }
-        ).getSessionFile?.();
+        const sessionFile = (sessionManager as { getSessionFile?: () => string | null }).getSessionFile?.();
         if (sessionFile) {
           const messageId = typeof adjacentResult === "string" ? adjacentResult : undefined;
-          const messageSeq = messageId
-            ? getSessionTranscriptSeqForEntry(sessionManager, messageId)
-            : undefined;
+          const messageSeq = messageId ? getSessionTranscriptSeqForEntry(sessionManager, messageId) : undefined;
           emitSessionTranscriptUpdate({
             sessionFile,
             sessionKey: opts?.sessionKey,
@@ -347,14 +316,10 @@ export function installSessionToolResultGuard(
     });
     const result = originalAppend(stampedMessage as never);
 
-    const sessionFile = (
-      sessionManager as { getSessionFile?: () => string | null }
-    ).getSessionFile?.();
+    const sessionFile = (sessionManager as { getSessionFile?: () => string | null }).getSessionFile?.();
     if (sessionFile && !isAssistantMessageHidden(stampedMessage)) {
       const messageId = typeof result === "string" ? result : undefined;
-      const messageSeq = messageId
-        ? getSessionTranscriptSeqForEntry(sessionManager, messageId)
-        : undefined;
+      const messageSeq = messageId ? getSessionTranscriptSeqForEntry(sessionManager, messageId) : undefined;
       emitSessionTranscriptUpdate({
         sessionFile,
         sessionKey: opts?.sessionKey,
@@ -378,12 +343,7 @@ export function installSessionToolResultGuard(
   // bypassing appendMessage. Publish the clean projection only after the real
   // custom record has been written, with its durable id/sequence. This keeps
   // the live feed and paged history on the same identity.
-  const appendCustomMessage: SessionManager["appendCustomMessageEntry"] = (
-    customType,
-    content,
-    display,
-    details,
-  ) => {
+  const appendCustomMessage: SessionManager["appendCustomMessageEntry"] = (customType, content, display, details) => {
     const timestamp = Date.now();
     const stampedDetails = stampExternalUserCustomMessageTurn({
       sessionManager,
@@ -391,12 +351,7 @@ export function installSessionToolResultGuard(
       customType,
       details,
     });
-    const messageId = originalAppendCustomMessage(
-      customType,
-      content,
-      display,
-      stampedDetails as never,
-    );
+    const messageId = originalAppendCustomMessage(customType, content, display, stampedDetails as never);
     const customRecord = { customType, details: stampedDetails };
     const displayText = readDisplayedMidTurnText(customRecord);
     const clientMessageId = readMidTurnClientMessageId(customRecord);

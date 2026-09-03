@@ -8,10 +8,7 @@ import {
 } from "easy/plugin-sdk/infra-runtime";
 import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
 import { Agent, EnvHttpProxyAgent, ProxyAgent, fetch as undiciFetch } from "undici";
-import {
-  resolveTelegramAutoSelectFamilyDecision,
-  resolveTelegramDnsResultOrderDecision,
-} from "./network-config.js";
+import { resolveTelegramAutoSelectFamilyDecision, resolveTelegramDnsResultOrderDecision } from "./network-config.js";
 import { getProxyUrlFromFetch } from "./proxy.js";
 
 const log = createSubsystemLogger("telegram/network");
@@ -91,24 +88,14 @@ function normalizeDnsResultOrder(value: string | null): TelegramDnsResultOrder |
   return null;
 }
 
-function createDnsResultOrderLookup(
-  order: TelegramDnsResultOrder | null,
-): LookupFunction | undefined {
+function createDnsResultOrderLookup(order: TelegramDnsResultOrder | null): LookupFunction | undefined {
   if (!order) {
     return undefined;
   }
-  const lookup = dns.lookup as unknown as (
-    hostname: string,
-    options: LookupOptions,
-    callback: LookupCallback,
-  ) => void;
+  const lookup = dns.lookup as unknown as (hostname: string, options: LookupOptions, callback: LookupCallback) => void;
   return (hostname, options, callback) => {
     const baseOptions: LookupOptions =
-      typeof options === "number"
-        ? { family: options }
-        : options
-          ? { ...(options as LookupOptions) }
-          : {};
+      typeof options === "number" ? { family: options } : options ? { ...(options as LookupOptions) } : {};
     const lookupOptions: LookupOptions = {
       ...baseOptions,
       order,
@@ -173,10 +160,7 @@ function shouldBypassEnvProxyForTelegramApi(env: NodeJS.ProcessEnv = process.env
     if (entryPort && entryPort !== targetPort) {
       continue;
     }
-    if (
-      targetHostname === entryHostname ||
-      targetHostname.slice(-(entryHostname.length + 1)) === `.${entryHostname}`
-    ) {
+    if (targetHostname === entryHostname || targetHostname.slice(-(entryHostname.length + 1)) === `.${entryHostname}`) {
       return true;
     }
   }
@@ -345,9 +329,7 @@ function logResolverNetworkDecisions(params: {
   dnsDecision: ReturnType<typeof resolveTelegramDnsResultOrderDecision>;
 }): void {
   if (params.autoSelectDecision.value !== null) {
-    const sourceLabel = params.autoSelectDecision.source
-      ? ` (${params.autoSelectDecision.source})`
-      : "";
+    const sourceLabel = params.autoSelectDecision.source ? ` (${params.autoSelectDecision.source})` : "";
     log.info(`autoSelectFamily=${params.autoSelectDecision.value}${sourceLabel}`);
   }
   if (params.dnsDecision.value !== null) {
@@ -397,8 +379,7 @@ function formatErrorCodes(err: unknown): string {
 
 function shouldUseTelegramTransportFallback(err: unknown): boolean {
   const ctx: TelegramTransportFallbackContext = {
-    message:
-      err && typeof err === "object" && "message" in err ? String(err.message).toLowerCase() : "",
+    message: err && typeof err === "object" && "message" in err ? String(err.message).toLowerCase() : "",
     codes: collectErrorCodes(err),
   };
   for (const rule of TELEGRAM_TRANSPORT_FALLBACK_RULES) {
@@ -512,8 +493,7 @@ export function resolveTelegramTransport(
   const defaultDispatcher = createTelegramDispatcher(defaultDispatcherResolution.policy);
   const shouldBypassEnvProxy = shouldBypassEnvProxyForTelegramApi();
   const allowStickyFallback =
-    defaultDispatcher.mode === "direct" ||
-    (defaultDispatcher.mode === "env-proxy" && shouldBypassEnvProxy);
+    defaultDispatcher.mode === "direct" || (defaultDispatcher.mode === "env-proxy" && shouldBypassEnvProxy);
   const fallbackDispatcherPolicy = allowStickyFallback
     ? resolveTelegramDispatcherPolicy({
         autoSelectFamily: false,
@@ -531,17 +511,12 @@ export function resolveTelegramTransport(
 
   let stickyAttemptIndex = 0;
   const resolvedFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const callerProvidedDispatcher = Boolean(
-      (init as RequestInitWithDispatcher | undefined)?.dispatcher,
-    );
+    const callerProvidedDispatcher = Boolean((init as RequestInitWithDispatcher | undefined)?.dispatcher);
     const startIndex = Math.min(stickyAttemptIndex, transportAttempts.length - 1);
     let err: unknown;
 
     try {
-      return await sourceFetch(
-        input,
-        withDispatcherIfMissing(init, transportAttempts[startIndex].createDispatcher()),
-      );
+      return await sourceFetch(input, withDispatcherIfMissing(init, transportAttempts[startIndex].createDispatcher()));
     } catch (caught) {
       err = caught;
     }
@@ -559,10 +534,7 @@ export function resolveTelegramTransport(
         log.warn(`${nextAttempt.logMessage} (codes=${formatErrorCodes(err)})`);
       }
       try {
-        const response = await sourceFetch(
-          input,
-          withDispatcherIfMissing(init, nextAttempt.createDispatcher()),
-        );
+        const response = await sourceFetch(input, withDispatcherIfMissing(init, nextAttempt.createDispatcher()));
         stickyAttemptIndex = nextIndex;
         return response;
       } catch (caught) {

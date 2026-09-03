@@ -14,16 +14,10 @@
  * env scrub and the three fail-closed paths.
  */
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
-import {
-  getVaultInstallationProfile,
-  type VaultInstallationProfile,
-} from "../vault/installation-profile.js";
-import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
-import {
-  prepareAgentExecRuntime,
-  type PreparedAgentExecRuntime,
-} from "../infra/exec-runtime.js";
+import { prepareAgentExecRuntime, type PreparedAgentExecRuntime } from "../infra/exec-runtime.js";
 import type { IsolatedAgentRuntimePrincipal } from "../runtime-principals/provision.js";
+import { getVaultInstallationProfile, type VaultInstallationProfile } from "../vault/installation-profile.js";
+import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 
 const PORTABLE_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const SENSITIVE_ENV_KEY_PATTERNS: readonly RegExp[] = [
@@ -56,9 +50,7 @@ export type PrepareAgentChildLaunchInput = {
   platform?: NodeJS.Platform;
   requireIsolation?: boolean;
   legacyCredentialAccess?: boolean;
-  augmentEnvironment?: (
-    context: AgentChildEnvironmentAugmentContext,
-  ) => Promise<Record<string, string>>;
+  augmentEnvironment?: (context: AgentChildEnvironmentAugmentContext) => Promise<Record<string, string>>;
 };
 
 export type PreparedAgentChildLaunch = {
@@ -91,11 +83,8 @@ function validateEnvironmentValue(key: string, value: string): void {
 }
 
 /** Build a clean child environment without projecting runtime credentials. */
-export function buildCleanAgentChildEnvironment(
-  input: AgentChildEnvironmentInput = {},
-): Record<string, string> {
-  const installationProfile =
-    input.installationProfile ?? getVaultInstallationProfile().profile;
+export function buildCleanAgentChildEnvironment(input: AgentChildEnvironmentInput = {}): Record<string, string> {
+  const installationProfile = input.installationProfile ?? getVaultInstallationProfile().profile;
   const env = buildAgentRuntimeBaseEnv({
     sourceEnv: input.sourceEnv ?? process.env,
     platform: input.platform ?? process.platform,
@@ -199,9 +188,7 @@ export async function prepareAgentChildLaunch(
 
   if (runtime.mode !== "isolated") {
     if (privileged || (input.platform ?? process.platform) === "linux") {
-      throw new Error(
-        `Agent child execution requires OS identity separation (${runtime.identityReason})`,
-      );
+      throw new Error(`Agent child execution requires OS identity separation (${runtime.identityReason})`);
     }
     return directLaunch(input, runtime.identityStatus, runtime.identityReason, runtime.env);
   }

@@ -18,13 +18,7 @@ import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
 import type { DomainEvent } from "../../infra/domain-events/types.js";
 import { appendActivity, buildActivity, listActivities } from "./activities.js";
 import { appendMessage, listMessages, markMessagesRead, saveMessages } from "./mailbox.js";
-import {
-  dropTempStore,
-  makeTempStoreDir,
-  mkActivity,
-  mkMessage,
-  T0,
-} from "./store-test-support.js";
+import { dropTempStore, makeTempStoreDir, mkActivity, mkMessage, T0 } from "./store-test-support.js";
 
 const JOB = "job-mailbox";
 
@@ -195,10 +189,7 @@ describe("saveMessages -- the bulk write", () => {
     await appendMessage(JOB, mkMessage("m1", JOB));
     seen.length = 0;
 
-    await saveMessages(JOB, [
-      mkMessage("m2", JOB),
-      mkMessage("m3", JOB, { sentAt: "2026-08-02T00:00:00.000Z" }),
-    ]);
+    await saveMessages(JOB, [mkMessage("m2", JOB), mkMessage("m3", JOB, { sentAt: "2026-08-02T00:00:00.000Z" })]);
 
     expect((await listMessages(JOB)).map((m) => m.id)).toEqual(["m2", "m3"]);
     expect(types()).toEqual(["mailbox.updated"]);
@@ -214,9 +205,7 @@ describe("saveMessages -- the bulk write", () => {
     await saveMessages(JOB, [mkMessage("keep", JOB)]);
     seen.length = 0;
 
-    await expect(
-      saveMessages(JOB, [mkMessage("dup", JOB), mkMessage("dup", JOB)]),
-    ).rejects.toThrow();
+    await expect(saveMessages(JOB, [mkMessage("dup", JOB), mkMessage("dup", JOB)])).rejects.toThrow();
 
     expect((await listMessages(JOB)).map((m) => m.id)).toEqual(["keep"]);
     expect(types()).toEqual([]);
@@ -225,14 +214,8 @@ describe("saveMessages -- the bulk write", () => {
 
 describe("activities", () => {
   it("lists a job's activities oldest first", async () => {
-    await appendActivity(
-      JOB,
-      mkActivity("b", JOB, "t1", { timestamp: "2026-08-02T00:00:00.000Z" }),
-    );
-    await appendActivity(
-      JOB,
-      mkActivity("a", JOB, "t1", { timestamp: "2026-08-01T00:00:00.000Z" }),
-    );
+    await appendActivity(JOB, mkActivity("b", JOB, "t1", { timestamp: "2026-08-02T00:00:00.000Z" }));
+    await appendActivity(JOB, mkActivity("a", JOB, "t1", { timestamp: "2026-08-01T00:00:00.000Z" }));
 
     expect((await listActivities(JOB)).map((a) => a.id)).toEqual(["a", "b"]);
   });
@@ -262,10 +245,7 @@ describe("activities", () => {
   });
 
   it("publishes activity.updated carrying the task, the kind and the session", async () => {
-    await appendActivity(
-      JOB,
-      mkActivity("a1", JOB, "t1", { kind: "failed", sessionKey: "agent:w:1" }),
-    );
+    await appendActivity(JOB, mkActivity("a1", JOB, "t1", { kind: "failed", sessionKey: "agent:w:1" }));
 
     expect(types()).toEqual(["activity.updated"]);
     expect(seen[0]).toMatchObject({

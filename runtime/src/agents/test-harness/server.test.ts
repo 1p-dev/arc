@@ -13,11 +13,7 @@ import { wrapStreamFnRepairMalformedToolCallArguments } from "../pi-embedded-run
 import { TEST_HARNESS_MODELS, TEST_HARNESS_PROVIDER_ID, testHarnessBaseUrl } from "./catalog.js";
 import { buildTestHarnessProviderConfig } from "./registry.js";
 import { TestHarnessState, parseTestHarnessScenario, type TestHarnessStep } from "./scenario.js";
-import {
-  createTestHarnessServer,
-  parseTestHarnessCommand,
-  type TestHarnessServerHandle,
-} from "./server.js";
+import { createTestHarnessServer, parseTestHarnessCommand, type TestHarnessServerHandle } from "./server.js";
 import { createTestHarnessContextWrapper, testHarnessContextHeaders } from "./stream-wrapper.js";
 
 describe("test harness scenario controls", () => {
@@ -39,15 +35,11 @@ describe("test harness scenario controls", () => {
 
   it("rejects invalid scenario shapes before storing them", () => {
     expect(() => parseTestHarnessScenario({ steps: [] })).toThrow("between 1 and 100");
-    expect(() => parseTestHarnessScenario({ steps: [{ type: "fail", status: 200 }] })).toThrow(
-      "between 400 and 599",
+    expect(() => parseTestHarnessScenario({ steps: [{ type: "fail", status: 200 }] })).toThrow("between 400 and 599");
+    expect(() => parseTestHarnessScenario({ steps: [{ type: "tool_call", name: "read", arguments: [] }] })).toThrow(
+      "object or string",
     );
-    expect(() =>
-      parseTestHarnessScenario({ steps: [{ type: "tool_call", name: "read", arguments: [] }] }),
-    ).toThrow("object or string");
-    expect(() => parseTestHarnessScenario({ steps: [{ type: "cooldown", minutes: 0 }] })).toThrow(
-      "positive number",
-    );
+    expect(() => parseTestHarnessScenario({ steps: [{ type: "cooldown", minutes: 0 }] })).toThrow("positive number");
   });
 
   it("expires cooldowns against an injected clock", () => {
@@ -71,14 +63,8 @@ describe("test harness command shorthand", () => {
     ["DISCONNECT", { type: "disconnect", afterChunks: 1 }],
     ["REFUSAL no", { type: "refusal", stop: "refusal", explanation: "no" }],
     ["SENSITIVE", { type: "refusal", stop: "sensitive", explanation: undefined }],
-    [
-      'TOOL read {"path":"README.md"}',
-      { type: "tool_call", name: "read", arguments: { path: "README.md" } },
-    ],
-    [
-      "MALFORMED_TOOL read {broken",
-      { type: "malformed_tool_call", name: "read", arguments: "{broken" },
-    ],
+    ['TOOL read {"path":"README.md"}', { type: "tool_call", name: "read", arguments: { path: "README.md" } }],
+    ["MALFORMED_TOOL read {broken", { type: "malformed_tool_call", name: "read", arguments: "{broken" }],
   ])("parses %s", (command, expected) => {
     expect(parseTestHarnessCommand(command)).toEqual(expected);
   });
@@ -100,9 +86,7 @@ describe("test harness catalogue and request context", () => {
       baseUrl: "http://127.0.0.1:23456/v1",
       compat: { supportsToolSearch: true },
     });
-    expect(config.models?.find((model) => model.id === "anthropic-128k")?.baseUrl).toBe(
-      "http://127.0.0.1:23456",
-    );
+    expect(config.models?.find((model) => model.id === "anthropic-128k")?.baseUrl).toBe("http://127.0.0.1:23456");
   });
 
   it("registers a tool-less variant per wire API for the fallback tool-support path", () => {
@@ -148,11 +132,7 @@ describe("test harness catalogue and request context", () => {
       sessionKey: "agent:test:session",
       runId: "run-123",
     });
-    wrapped(
-      { provider: TEST_HARNESS_PROVIDER_ID } as any,
-      {} as any,
-      { headers: { existing: "kept" } } as any,
-    );
+    wrapped({ provider: TEST_HARNESS_PROVIDER_ID } as any, {} as any, { headers: { existing: "kept" } } as any);
     expect(underlying.mock.calls[0][2].headers).toEqual({
       existing: "kept",
       "x-easy-harness-session": "agent:test:session",
@@ -172,9 +152,9 @@ describe("test harness catalogue and request context", () => {
         { sessionKey: "agent:test:session", runId: "run-123" },
       ),
     ).toEqual({ "x-easy-harness-session": "agent:test:session", "x-easy-harness-run": "run-123" });
-    expect(
-      testHarnessContextHeaders({ provider: TEST_HARNESS_PROVIDER_ID }, { runId: "run-123" }),
-    ).toEqual({ "x-easy-harness-run": "run-123" });
+    expect(testHarnessContextHeaders({ provider: TEST_HARNESS_PROVIDER_ID }, { runId: "run-123" })).toEqual({
+      "x-easy-harness-run": "run-123",
+    });
     expect(testHarnessContextHeaders({ provider: "anthropic" }, { runId: "run-123" })).toEqual({});
   });
 });
@@ -273,22 +253,19 @@ describe("test harness HTTP provider", () => {
         total: body.usage.input_tokens + body.usage.output_tokens,
       }),
     },
-  ])(
-    "generates exact character-based usage for $name",
-    async ({ path, body, output, readUsage }) => {
-      const { origin } = await start();
-      const response = await post(`${origin}${path}`, body);
-      expect(response.status).toBe(200);
-      const responseBody = await response.json();
-      const input = Math.ceil(JSON.stringify(body).length / 4);
-      const outputTokens = Math.ceil(output.length / 4); // secret-scan-ok: simulated usage count
-      expect(readUsage(responseBody)).toEqual({
-        input,
-        output: outputTokens,
-        total: input + outputTokens,
-      });
-    },
-  );
+  ])("generates exact character-based usage for $name", async ({ path, body, output, readUsage }) => {
+    const { origin } = await start();
+    const response = await post(`${origin}${path}`, body);
+    expect(response.status).toBe(200);
+    const responseBody = await response.json();
+    const input = Math.ceil(JSON.stringify(body).length / 4);
+    const outputTokens = Math.ceil(output.length / 4); // secret-scan-ok: simulated usage count
+    expect(readUsage(responseBody)).toEqual({
+      input,
+      output: outputTokens,
+      total: input + outputTokens,
+    });
+  });
 
   it("scripts OpenAI Responses usage and exposes the exact captured request", async () => {
     const { origin } = await start();
@@ -329,9 +306,7 @@ describe("test harness HTTP provider", () => {
       contextWindow: 128_000,
       responseStatus: 200,
     });
-    expect(captured.requests[0].rawHeaders).toEqual(
-      expect.arrayContaining(["x-easy-harness-session", "session:test"]),
-    );
+    expect(captured.requests[0].rawHeaders).toEqual(expect.arrayContaining(["x-easy-harness-session", "session:test"]));
     expect(captured.requests[0].body.tools[0]).toEqual({
       type: "function",
       name: "read",
@@ -519,13 +494,9 @@ describe("test harness HTTP provider", () => {
         headers: { "x-easy-harness-session": "pi-session" },
       },
     ).result();
-    expect(result.content).toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: "text", text: reply })]),
-    );
+    expect(result.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "text", text: reply })]));
     const captures = (await (
-      await fetch(
-        `${testHarnessBaseUrl(row.api, port).replace(/\/v1$/, "")}/control/requests/pi-session`,
-      )
+      await fetch(`${testHarnessBaseUrl(row.api, port).replace(/\/v1$/, "")}/control/requests/pi-session`)
     ).json()) as any;
     const requestBody = captures.requests[0].body;
     const input = Math.ceil(JSON.stringify(requestBody).length / 4);
@@ -670,10 +641,7 @@ describe("test harness HTTP provider", () => {
       arguments: '{"command": "echo hello world"}xx',
     };
     handle.state.setScenario("pi-raw-418", parseTestHarnessScenario({ steps: [malformedStep] }));
-    handle.state.setScenario(
-      "pi-wrapped-418",
-      parseTestHarnessScenario({ steps: [malformedStep] }),
-    );
+    handle.state.setScenario("pi-wrapped-418", parseTestHarnessScenario({ steps: [malformedStep] }));
     const row = TEST_HARNESS_MODELS.find((entry) => entry.id === "anthropic-128k")!;
     const model: Model<any> = {
       id: row.id,
@@ -698,15 +666,13 @@ describe("test harness HTTP provider", () => {
       // Drain like the embedded runner does.
     }
     const rawResult = await rawStream.result();
-    const rawCall = rawResult.content.find(
-      (block) => (block as { type?: string }).type === "toolCall",
-    ) as { arguments?: unknown } | undefined;
+    const rawCall = rawResult.content.find((block) => (block as { type?: string }).type === "toolCall") as
+      | { arguments?: unknown }
+      | undefined;
     expect(rawCall).toBeDefined();
     expect(rawCall?.arguments).toEqual({ command: "echo hello world" });
 
-    const wrappedStreamFn = wrapStreamFnRepairMalformedToolCallArguments(
-      streamSimple as never,
-    ) as typeof streamSimple;
+    const wrappedStreamFn = wrapStreamFnRepairMalformedToolCallArguments(streamSimple as never) as typeof streamSimple;
     const stream = wrappedStreamFn(
       model,
       { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
@@ -800,8 +766,7 @@ describe("test harness HTTP provider", () => {
         expect(readText(wholeBody)).toBe(longReply);
         expect(readStop(wholeBody)).toBe(whole);
 
-        const captures = (await (await fetch(`${origin}/control/requests/session%3Acap`)).json())
-          .requests as any[];
+        const captures = (await (await fetch(`${origin}/control/requests/session%3Acap`)).json()).requests as any[];
         expect(captures.map((c) => [c.outputCap, c.outputTruncated])).toEqual([
           [cap, true],
           [10_000, false],
@@ -815,10 +780,7 @@ describe("test harness HTTP provider", () => {
       ["anthropic-128k", "anthropic-messages"],
     ] as const)("reaches pi as stopReason length through the %s adapter", async (modelId, api) => {
       const { handle, port } = await start();
-      handle.state.setScenario(
-        "pi-cap",
-        parseTestHarnessScenario({ steps: [{ type: "text", text: longReply }] }),
-      );
+      handle.state.setScenario("pi-cap", parseTestHarnessScenario({ steps: [{ type: "text", text: longReply }] }));
       const row = TEST_HARNESS_MODELS.find((entry) => entry.id === modelId)!;
       const model: Model<any> = {
         id: row.id,
@@ -841,9 +803,7 @@ describe("test harness HTTP provider", () => {
         { apiKey: "test", maxTokens: cap, headers: { "x-easy-harness-session": "pi-cap" } }, // secret-scan-ok: output cap
       ).result();
       expect(result.stopReason).toBe("length");
-      expect(result.content).toEqual([
-        expect.objectContaining({ type: "text", text: longReply.slice(0, cap * 4) }),
-      ]);
+      expect(result.content).toEqual([expect.objectContaining({ type: "text", text: longReply.slice(0, cap * 4) })]);
       expect(`${api}:${result.usage.output}`).toBe(`${api}:${cap}`);
     });
   });
@@ -896,8 +856,7 @@ describe("test harness HTTP provider", () => {
       expect(text).toContain('{"fromEntryId":"entry-first","toEntryId":"entry-last"}');
       expect(text).not.toContain("<easy-entry");
 
-      const captures = (await (await fetch(`${origin}/control/requests/session%3Acp`)).json())
-        .requests as any[];
+      const captures = (await (await fetch(`${origin}/control/requests/session%3Acp`)).json()).requests as any[];
       expect(captures[0].compactionRequest).toBe(true);
     });
 
@@ -971,9 +930,7 @@ describe("test harness HTTP provider", () => {
       // Scripted for the compactor alone. An agent turn on the same session
       // must not consume it, or a test could not script the compaction without
       // knowing exactly which turn triggers it.
-      await putScenario(origin, "session:split#compaction", [
-        { type: "checkpoint", shape: "untagged" },
-      ]);
+      await putScenario(origin, "session:split#compaction", [{ type: "checkpoint", shape: "untagged" }]);
       await putScenario(origin, "session:split", [{ type: "text", text: "ordinary turn" }]);
 
       const ordinary = await post(
@@ -983,11 +940,7 @@ describe("test harness HTTP provider", () => {
       );
       expect((await ordinary.json()).choices[0].message.content).toBe("ordinary turn");
 
-      const compaction = await post(
-        `${origin}/v1/chat/completions`,
-        compactionChat(),
-        "session:split",
-      );
+      const compaction = await post(`${origin}/v1/chat/completions`, compactionChat(), "session:split");
       const text = (await compaction.json()).choices[0].message.content as string;
       expect(text).not.toContain("<easy-checkpoint>");
       expect(text).toContain("## Goal");
@@ -999,13 +952,12 @@ describe("test harness HTTP provider", () => {
     });
 
     it("rejects a checkpoint step with an unknown shape", () => {
-      expect(() =>
-        parseTestHarnessScenario({ steps: [{ type: "checkpoint", shape: "mangled" }] }),
-      ).toThrow('"valid", "unclosed" or "untagged"');
-      expect(
-        parseTestHarnessScenario({ steps: [{ type: "checkpoint", padTokens: 10, delayMs: 5 }] })
-          .steps[0],
-      ).toEqual({ type: "checkpoint", padTokens: 10, delayMs: 5 });
+      expect(() => parseTestHarnessScenario({ steps: [{ type: "checkpoint", shape: "mangled" }] })).toThrow(
+        '"valid", "unclosed" or "untagged"',
+      );
+      expect(parseTestHarnessScenario({ steps: [{ type: "checkpoint", padTokens: 10, delayMs: 5 }] }).steps[0]).toEqual(
+        { type: "checkpoint", padTokens: 10, delayMs: 5 },
+      );
     });
   });
 });

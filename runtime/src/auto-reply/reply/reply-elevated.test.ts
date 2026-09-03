@@ -27,11 +27,7 @@ function buildContext(overrides?: Partial<MsgContext>): MsgContext {
   } as MsgContext;
 }
 
-function expectAllowFromDecision(params: {
-  allowFrom: string[];
-  ctx?: Partial<MsgContext>;
-  allowed: boolean;
-}) {
+function expectAllowFromDecision(params: { allowFrom: string[]; ctx?: Partial<MsgContext>; allowed: boolean }) {
   const result = resolveElevatedPermissions({
     cfg: buildConfig(params.allowFrom),
     agentId: "main",

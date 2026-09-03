@@ -170,8 +170,7 @@ export const SandboxDockerSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["network"],
-        message:
-          'Sandbox security: network mode "host" is blocked. Use "bridge" or "none" instead.',
+        message: 'Sandbox security: network mode "host" is blocked. Use "bridge" or "none" instead.',
       });
     }
     if (blockedNetworkReason === "container_namespace_join") {
@@ -364,11 +363,7 @@ type AllowlistPolicy = {
   alsoAllow?: string[];
 };
 
-function addAllowAlsoAllowConflictIssue(
-  value: AllowlistPolicy,
-  ctx: z.RefinementCtx,
-  message: string,
-): void {
+function addAllowAlsoAllowConflictIssue(value: AllowlistPolicy, ctx: z.RefinementCtx, message: string): void {
   if (value.allow && value.allow.length > 0 && value.alsoAllow && value.alsoAllow.length > 0) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -394,9 +389,7 @@ export const ToolPolicyWithProfileSchema = z
   });
 
 // Provider docking: allowlists keyed by provider id (no schema updates when adding providers).
-export const ElevatedAllowFromSchema = z
-  .record(z.string(), z.array(z.union([z.string(), z.number()])))
-  .optional();
+export const ElevatedAllowFromSchema = z.record(z.string(), z.array(z.union([z.string(), z.number()]))).optional();
 
 const ToolExecApplyPatchSchema = z
   .object({
@@ -490,8 +483,7 @@ const ToolLoopDetectionSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["globalCircuitBreakerThreshold"],
-        message:
-          "tools.loopDetection.criticalThreshold must be lower than globalCircuitBreakerThreshold.",
+        message: "tools.loopDetection.criticalThreshold must be lower than globalCircuitBreakerThreshold.",
       });
     }
   })
@@ -592,9 +584,7 @@ export const MemorySearchSchema = z
     multimodal: z
       .object({
         enabled: z.boolean().optional(),
-        modalities: z
-          .array(z.union([z.literal("image"), z.literal("audio"), z.literal("all")]))
-          .optional(),
+        modalities: z.array(z.union([z.literal("image"), z.literal("audio"), z.literal("all")])).optional(),
         maxFileBytes: z.number().int().positive().optional(),
       })
       .strict()
@@ -771,9 +761,7 @@ export const AgentEntrySchema = z
     // (agent predicate). Kept parseable for fail-open migration; removed by
     // the boot migration on success. Do not add new readers.
     model: AgentModelSchema.optional(),
-    thinkingDefault: z
-      .enum(["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"])
-      .optional(),
+    thinkingDefault: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"]).optional(),
     reasoningDefault: z.enum(["on", "off", "stream"]).optional(),
     fastModeDefault: z.boolean().optional(),
     skills: z.array(z.string()).optional(),

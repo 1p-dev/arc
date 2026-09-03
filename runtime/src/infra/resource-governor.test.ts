@@ -255,21 +255,15 @@ describe("resource-guard exemption", () => {
   it("exempts the guard chat by idempotency key and session key shape at halt", () => {
     start({ mode: "enforce" });
     setResourceMonitorSnapshotForTests(snapshot("critical"));
-    expect(
-      checkGovernor("subagent-spawn", { idempotencyKey: "resource-pressure-guard-abc123" }).allow,
-    ).toBe(true);
-    expect(
-      checkGovernor("subagent-spawn", { sessionKey: "agent:main:aa:pressure-m3x9k2" }).allow,
-    ).toBe(true);
+    expect(checkGovernor("subagent-spawn", { idempotencyKey: "resource-pressure-guard-abc123" }).allow).toBe(true);
+    expect(checkGovernor("subagent-spawn", { sessionKey: "agent:main:aa:pressure-m3x9k2" }).allow).toBe(true);
     expect(
       checkGovernor("subagent-spawn", {
         requesterSessionKey: "agent:main:aa:pressure-m3x9k2",
       }).allow,
     ).toBe(true);
     // A non-guard spawn at halt is still denied.
-    expect(checkGovernor("subagent-spawn", { sessionKey: "agent:main:subagent:job-1" }).allow).toBe(
-      false,
-    );
+    expect(checkGovernor("subagent-spawn", { sessionKey: "agent:main:subagent:job-1" }).allow).toBe(false);
   });
 });
 

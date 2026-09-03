@@ -7,33 +7,19 @@ import {
 
 describe("resolveInlineCommandMatch", () => {
   it("extracts the next token for exact inline-command flags", () => {
-    expect(
-      resolveInlineCommandMatch(["bash", "-lc", "echo hi"], POSIX_INLINE_COMMAND_FLAGS),
-    ).toEqual({
+    expect(resolveInlineCommandMatch(["bash", "-lc", "echo hi"], POSIX_INLINE_COMMAND_FLAGS)).toEqual({
       command: "echo hi",
       valueTokenIndex: 2,
     });
-    expect(
-      resolveInlineCommandMatch(
-        ["pwsh", "-Command", "Get-ChildItem"],
-        POWERSHELL_INLINE_COMMAND_FLAGS,
-      ),
-    ).toEqual({
+    expect(resolveInlineCommandMatch(["pwsh", "-Command", "Get-ChildItem"], POWERSHELL_INLINE_COMMAND_FLAGS)).toEqual({
       command: "Get-ChildItem",
       valueTokenIndex: 2,
     });
-    expect(
-      resolveInlineCommandMatch(["pwsh", "-File", "script.ps1"], POWERSHELL_INLINE_COMMAND_FLAGS),
-    ).toEqual({
+    expect(resolveInlineCommandMatch(["pwsh", "-File", "script.ps1"], POWERSHELL_INLINE_COMMAND_FLAGS)).toEqual({
       command: "script.ps1",
       valueTokenIndex: 2,
     });
-    expect(
-      resolveInlineCommandMatch(
-        ["powershell", "-f", "script.ps1"],
-        POWERSHELL_INLINE_COMMAND_FLAGS,
-      ),
-    ).toEqual({
+    expect(resolveInlineCommandMatch(["powershell", "-f", "script.ps1"], POWERSHELL_INLINE_COMMAND_FLAGS)).toEqual({
       command: "script.ps1",
       valueTokenIndex: 2,
     });
@@ -70,9 +56,7 @@ describe("resolveInlineCommandMatch", () => {
   });
 
   it("stops parsing after --", () => {
-    expect(
-      resolveInlineCommandMatch(["bash", "--", "-lc", "echo hi"], POSIX_INLINE_COMMAND_FLAGS),
-    ).toEqual({
+    expect(resolveInlineCommandMatch(["bash", "--", "-lc", "echo hi"], POSIX_INLINE_COMMAND_FLAGS)).toEqual({
       command: null,
       valueTokenIndex: null,
     });

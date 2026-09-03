@@ -113,10 +113,7 @@ describe("the catalogue answers xhigh; nobody hardcodes model ids", () => {
   it("leaves github-copilot's uncurated ids to its own extension hook", () => {
     // Core no longer carries a copy. The extension is the single owner, and
     // this is what makes removing core's duplicate behaviour-neutral.
-    const extensionIds = readStringArrayConst(
-      "extensions/github-copilot/index.ts",
-      "COPILOT_XHIGH_MODEL_IDS",
-    );
+    const extensionIds = readStringArrayConst("extensions/github-copilot/index.ts", "COPILOT_XHIGH_MODEL_IDS");
     expect(extensionIds.length).toBeGreaterThan(0);
     const hook = findContractProvider("github-copilot").supportsXHighThinking;
     expect(typeof hook).toBe("function");

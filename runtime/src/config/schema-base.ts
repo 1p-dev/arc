@@ -54,9 +54,7 @@ function stripChannelSchema(schema: ConfigSchema): ConfigSchema {
   return next;
 }
 
-export function computeBaseConfigSchemaResponse(params?: {
-  generatedAt?: string;
-}): BaseConfigSchemaResponse {
+export function computeBaseConfigSchemaResponse(params?: { generatedAt?: string }): BaseConfigSchemaResponse {
   const schema = EasySchema.toJSONSchema({
     target: "draft-07",
     unrepresentable: "any",

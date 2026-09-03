@@ -62,10 +62,7 @@ afterEach(() => {
  */
 const TERMINAL_REFRESH = "dead-refresh-token";
 
-async function writeOAuthStore(
-  agentDir: string,
-  params: { accounts: string[]; terminal: string[] },
-): Promise<void> {
+async function writeOAuthStore(agentDir: string, params: { accounts: string[]; terminal: string[] }): Promise<void> {
   // Two things make this fixture arm the trap, and BOTH were wrong on my first
   // attempt -- caught only because the revert-proof showed three of four cases
   // passing against pre-fix code, i.e. proving nothing:
@@ -89,10 +86,7 @@ async function writeOAuthStore(
       : { type: "api_key", provider: "openai", key: `sk-${index}` };
     usageStats[id] = { lastUsed: index + 1, ...(isDead ? { oauthRefreshFailure: evidence } : {}) };
   });
-  await fs.writeFile(
-    path.join(agentDir, "auth-profiles.json"),
-    JSON.stringify({ version: 1, profiles, usageStats }),
-  );
+  await fs.writeFile(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, profiles, usageStats }));
 
   // Self-check: assert the gate actually fires. A fixture that silently fails
   // to arm is the failure this whole audit is about.

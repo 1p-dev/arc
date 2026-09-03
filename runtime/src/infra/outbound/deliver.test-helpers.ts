@@ -1,9 +1,5 @@
 import { vi } from "vitest";
-import {
-  signalOutbound,
-  telegramOutbound,
-  whatsappOutbound,
-} from "../../../test/channel-outbounds.js";
+import { signalOutbound, telegramOutbound, whatsappOutbound } from "../../../test/channel-outbounds.js";
 import type { EasyConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../../test-utils/channel-plugins.js";
@@ -70,9 +66,7 @@ const _mocks = vi.hoisted(() => ({
 const _hookMocks = vi.hoisted(() => ({
   runner: {
     hasHooks: vi.fn(() => deliverMocks.hooks.runner.hasHooks()),
-    runMessageSent: vi.fn(
-      async (...args: unknown[]) => await deliverMocks.hooks.runner.runMessageSent(...args),
-    ),
+    runMessageSent: vi.fn(async (...args: unknown[]) => await deliverMocks.hooks.runner.runMessageSent(...args)),
   },
 }));
 const _internalHookMocks = vi.hoisted(() => ({
@@ -84,9 +78,7 @@ const _internalHookMocks = vi.hoisted(() => ({
   ),
 }));
 const _queueMocks = vi.hoisted(() => ({
-  enqueueDelivery: vi.fn(
-    async (...args: unknown[]) => await deliverMocks.queue.enqueueDelivery(...args),
-  ),
+  enqueueDelivery: vi.fn(async (...args: unknown[]) => await deliverMocks.queue.enqueueDelivery(...args)),
   ackDelivery: vi.fn(async (...args: unknown[]) => await deliverMocks.queue.ackDelivery(...args)),
   failDelivery: vi.fn(async (...args: unknown[]) => await deliverMocks.queue.failDelivery(...args)),
 }));
@@ -101,9 +93,7 @@ export const queueMocks = _queueMocks;
 export const logMocks = _logMocks;
 
 vi.mock("../../config/sessions.js", async () => {
-  const actual = await vi.importActual<typeof import("../../config/sessions.js")>(
-    "../../config/sessions.js",
-  );
+  const actual = await vi.importActual<typeof import("../../config/sessions.js")>("../../config/sessions.js");
   return {
     ...actual,
     appendAssistantMessageToSessionTranscript: _mocks.appendAssistantMessageToSessionTranscript,
@@ -216,15 +206,11 @@ export function resetDeliverTestMocks(params?: { includeSessionMocks?: boolean }
 }
 
 export async function runChunkedWhatsAppDelivery(params: {
-  deliverOutboundPayloads: (
-    params: DeliverOutboundPayloadsParams,
-  ) => Promise<OutboundDeliveryResult[]>;
+  deliverOutboundPayloads: (params: DeliverOutboundPayloadsParams) => Promise<OutboundDeliveryResult[]>;
   mirror?: DeliverOutboundPayloadsParams["mirror"];
 }) {
   const sendWhatsApp = vi
-    .fn<
-      (to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>
-    >()
+    .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
     .mockResolvedValueOnce({ messageId: "w1", toJid: "jid" })
     .mockResolvedValueOnce({ messageId: "w2", toJid: "jid" });
   const cfg: EasyConfig = {

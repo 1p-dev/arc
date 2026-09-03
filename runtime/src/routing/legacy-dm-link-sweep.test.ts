@@ -10,9 +10,7 @@ type TestSnapshotRead = {
   writeOptions: TestWriteOptions;
 };
 
-const writeConfigFileMock = vi.hoisted(() =>
-  vi.fn<(cfg: unknown, options?: unknown) => Promise<void>>(async () => {}),
-);
+const writeConfigFileMock = vi.hoisted(() => vi.fn<(cfg: unknown, options?: unknown) => Promise<void>>(async () => {}));
 const readForWriteMock = vi.hoisted(() =>
   vi.fn<() => Promise<TestSnapshotRead>>(async () => ({
     snapshot: { valid: true, resolved: {} as EasyConfig },

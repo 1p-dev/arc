@@ -1,8 +1,4 @@
-import {
-  definePluginEntry,
-  type ProviderAuthContext,
-  type ProviderAuthResult,
-} from "./runtime-api.js";
+import { definePluginEntry, type ProviderAuthContext, type ProviderAuthResult } from "./runtime-api.js";
 
 const DEFAULT_BASE_URL = "http://localhost:3000/v1";
 const DEFAULT_API_KEY = "n/a";
@@ -129,9 +125,7 @@ export default definePluginEntry({
                 },
                 agents: {
                   defaults: {
-                    models: Object.fromEntries(
-                      modelIds.map((modelId) => [`copilot-proxy/${modelId}`, {}]),
-                    ),
+                    models: Object.fromEntries(modelIds.map((modelId) => [`copilot-proxy/${modelId}`, {}])),
                   },
                 },
               },

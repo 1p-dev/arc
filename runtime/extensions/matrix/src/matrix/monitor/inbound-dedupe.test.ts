@@ -133,9 +133,7 @@ describe("Matrix inbound event dedupe", () => {
       storagePath: path.join(blockingPath, "nested", "inbound-dedupe.json"),
     });
 
-    expect(deduper.claimEvent({ roomId: "!room:example.org", eventId: "$persist-fail" })).toBe(
-      true,
-    );
+    expect(deduper.claimEvent({ roomId: "!room:example.org", eventId: "$persist-fail" })).toBe(true);
     await deduper.commitEvent({
       roomId: "!room:example.org",
       eventId: "$persist-fail",

@@ -22,9 +22,7 @@ describe("resolveEmptyTurnReason", () => {
   });
 
   it("reports an aborted run as interrupted", () => {
-    expect(resolveEmptyTurnReason({ result: { meta: { aborted: true } }, producedText: "" })).toBe(
-      "interrupted",
-    );
+    expect(resolveEmptyTurnReason({ result: { meta: { aborted: true } }, producedText: "" })).toBe("interrupted");
   });
 
   it("prefers interrupted over tool_only: the abort is the thing that happened", () => {
@@ -37,9 +35,9 @@ describe("resolveEmptyTurnReason", () => {
   });
 
   it("reports a tool-only turn from either signal the run gives", () => {
-    expect(
-      resolveEmptyTurnReason({ result: { meta: { stopReason: "tool_calls" } }, producedText: "" }),
-    ).toBe("tool_only");
+    expect(resolveEmptyTurnReason({ result: { meta: { stopReason: "tool_calls" } }, producedText: "" })).toBe(
+      "tool_only",
+    );
     expect(
       resolveEmptyTurnReason({
         result: { meta: { pendingToolCalls: [{ id: "t1", name: "read" }] } },

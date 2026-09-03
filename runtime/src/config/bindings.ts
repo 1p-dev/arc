@@ -1,11 +1,6 @@
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { EasyConfig } from "./config.js";
-import type {
-  AgentAcpBinding,
-  AgentBinding,
-  AgentDeliveryBinding,
-  AgentRouteBinding,
-} from "./types.agents.js";
+import type { AgentAcpBinding, AgentBinding, AgentDeliveryBinding, AgentRouteBinding } from "./types.agents.js";
 
 export type ConfiguredBindingRule = AgentBinding;
 
@@ -120,9 +115,7 @@ export function partitionBindingsForDeletedAgent(
  * neither, so every surface that asks "which agent is bound to what" must narrow
  * through this rather than reading fields off the raw union.
  */
-export function isAgentTargetedBinding(
-  binding: AgentBinding,
-): binding is AgentRouteBinding | AgentAcpBinding {
+export function isAgentTargetedBinding(binding: AgentBinding): binding is AgentRouteBinding | AgentAcpBinding {
   return !isDeliveryBinding(binding);
 }
 

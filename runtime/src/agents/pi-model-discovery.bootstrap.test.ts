@@ -2,11 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  AuthProfilesCredentialStore,
-  discoverModels,
-  type DiscoveredModelRegistry,
-} from "./pi-model-discovery.js";
+import { AuthProfilesCredentialStore, discoverModels, type DiscoveredModelRegistry } from "./pi-model-discovery.js";
 
 const DEFER_BOOTSTRAP_ENV = "EASY_PI_DEFER_MODEL_RUNTIME_BOOTSTRAP";
 

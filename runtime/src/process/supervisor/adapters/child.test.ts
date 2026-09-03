@@ -30,11 +30,7 @@ function createStubChild(pid = 1234) {
   return { child, killMock };
 }
 
-async function createAdapterHarness(params?: {
-  pid?: number;
-  argv?: string[];
-  env?: NodeJS.ProcessEnv;
-}) {
+async function createAdapterHarness(params?: { pid?: number; argv?: string[]; env?: NodeJS.ProcessEnv }) {
   const { child, killMock } = createStubChild(params?.pid);
   spawnWithFallbackMock.mockResolvedValue({
     child,

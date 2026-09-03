@@ -1,12 +1,9 @@
 import fs from "node:fs/promises";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
-import { drainSystemEvents, peekSystemEvents } from "../infra/system-events.js";
-import {
-  createEndpoint,
-  setEndpointEnabled,
-} from "../infra/webhook-endpoints.js";
 import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { drainSystemEvents, peekSystemEvents } from "../infra/system-events.js";
+import { createEndpoint, setEndpointEnabled } from "../infra/webhook-endpoints.js";
 import { DEDUPE_TTL_MS } from "./server-constants.js";
 import {
   cronIsolatedRun,
@@ -75,11 +72,7 @@ function mockIsolatedRunOk(): void {
   });
 }
 
-async function postAgentHookWithIdempotency(
-  port: number,
-  idempotencyKey: string,
-  headers?: Record<string, string>,
-) {
+async function postAgentHookWithIdempotency(port: number, idempotencyKey: string, headers?: Record<string, string>) {
   const response = await postHook(
     port,
     "/hooks/agent",
@@ -90,11 +83,7 @@ async function postAgentHookWithIdempotency(
   return response;
 }
 
-async function expectFirstHookDelivery(
-  port: number,
-  idempotencyKey: string,
-  headers?: Record<string, string>,
-) {
+async function expectFirstHookDelivery(port: number, idempotencyKey: string, headers?: Record<string, string>) {
   const first = await postAgentHookWithIdempotency(port, idempotencyKey, headers);
   const firstBody = (await first.json()) as { runId?: string };
   expect(firstBody.runId).toBeTruthy();
@@ -172,12 +161,7 @@ describe("gateway server hooks", () => {
       expect(fallbackCall?.job?.agentId).toBe("main");
       drainSystemEvents(resolveMainKey());
 
-      const resQuery = await postHook(
-        port,
-        "/hooks/wake?token=hook-secret",
-        { text: "Query auth" },
-        { token: null },
-      );
+      const resQuery = await postHook(port, "/hooks/wake?token=hook-secret", { text: "Query auth" }, { token: null });
       expect(resQuery.status).toBe(400);
 
       const resBadChannel = await postHook(port, "/hooks/agent", {
@@ -381,11 +365,7 @@ describe("gateway server hooks", () => {
     testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
     const configPath = process.env.EASY_CONFIG_PATH;
     expect(configPath).toBeTruthy();
-    await fs.writeFile(
-      configPath!,
-      JSON.stringify({ gateway: { trustedProxies: ["127.0.0.1"] } }, null, 2),
-      "utf-8",
-    );
+    await fs.writeFile(configPath!, JSON.stringify({ gateway: { trustedProxies: ["127.0.0.1"] } }, null, 2), "utf-8");
 
     await withGatewayServer(async ({ port }) => {
       mockIsolatedRunOk();
@@ -536,12 +516,7 @@ describe("gateway server hooks", () => {
   test("throttles repeated hook auth failures and resets after success", async () => {
     testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
     await withGatewayServer(async ({ port }) => {
-      const firstFail = await postHook(
-        port,
-        "/hooks/wake",
-        { text: "blocked" },
-        { token: "wrong" },
-      );
+      const firstFail = await postHook(port, "/hooks/wake", { text: "blocked" }, { token: "wrong" });
       expect(firstFail.status).toBe(401);
 
       let throttled: Response | null = null;
@@ -556,12 +531,7 @@ describe("gateway server hooks", () => {
       await waitForSystemEvent();
       drainSystemEvents(resolveMainKey());
 
-      const failAfterSuccess = await postHook(
-        port,
-        "/hooks/wake",
-        { text: "blocked" },
-        { token: "wrong" },
-      );
+      const failAfterSuccess = await postHook(port, "/hooks/wake", { text: "blocked" }, { token: "wrong" });
       expect(failAfterSuccess.status).toBe(401);
     });
   });
@@ -617,12 +587,7 @@ describe("gateway server hooks", () => {
   test("leaves unknown /webhooks names to the plugin ingress", async () => {
     testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
     await withGatewayServer(async ({ port }) => {
-      const unowned = await postHook(
-        port,
-        "/webhooks/not-a-gateway-endpoint",
-        { hello: "world" },
-        { token: null },
-      );
+      const unowned = await postHook(port, "/webhooks/not-a-gateway-endpoint", { hello: "world" }, { token: null });
       expect(unowned.status).not.toBe(401);
       expect(unowned.status).not.toBe(405);
 

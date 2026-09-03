@@ -84,7 +84,8 @@ const TOOLSET_LIST: readonly Toolset[] = [
   {
     id: "job-admin",
     label: "Job admin",
-    description: "Create, list, close, and inspect jobs. Top-level job lifecycle. Includes teammate because job_create starts its coordinator through the canonical agent-chat transport.",
+    description:
+      "Create, list, close, and inspect jobs. Top-level job lifecycle. Includes teammate because job_create starts its coordinator through the canonical agent-chat transport.",
     tools: [
       "job_create",
       "job_cancel",
@@ -104,7 +105,8 @@ const TOOLSET_LIST: readonly Toolset[] = [
   {
     id: "job-manage",
     label: "Job task management",
-    description: "Task lifecycle inside a job: claim, plan, log, complete, fail, and atomic claim-and-spawn for delegated workers.",
+    description:
+      "Task lifecycle inside a job: claim, plan, log, complete, fail, and atomic claim-and-spawn for delegated workers.",
     tools: [
       ...TOOLS_WORKER_TASK,
       "task_approve_plan",
@@ -124,8 +126,17 @@ const TOOLSET_LIST: readonly Toolset[] = [
   {
     id: "job-debug",
     label: "Job debugging",
-    description: "Inspect prior sessions and trace job runs for diagnostics, including identifying the current chat with chat_info.",
-    tools: ["chat_info", "debug_session_list", "debug_session_read", "debug_job_trace", "logs_query", "worker_list", "worker_status"],
+    description:
+      "Inspect prior sessions and trace job runs for diagnostics, including identifying the current chat with chat_info.",
+    tools: [
+      "chat_info",
+      "debug_session_list",
+      "debug_session_read",
+      "debug_job_trace",
+      "logs_query",
+      "worker_list",
+      "worker_status",
+    ],
   },
   {
     id: "flowdown-coordinator",
@@ -204,8 +215,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
   {
     id: "web",
     label: "Web access",
-    description:
-      "Search the web, fetch pages, drive a browser, and open browser handoffs in the preview pane.",
+    description: "Search the web, fetch pages, drive a browser, and open browser handoffs in the preview pane.",
     tools: ["web_search", "web_fetch", "oc_browser", "preview_url"],
   },
 
@@ -219,7 +229,8 @@ const TOOLSET_LIST: readonly Toolset[] = [
   {
     id: "audio",
     label: "Inline audio reply",
-    description: "Generate a short TTS clip and embed it as an inline audio player in the chat reply (different from oc_tts, which attaches audio for messaging channels and is unavailable on live voice calls).",
+    description:
+      "Generate a short TTS clip and embed it as an inline audio player in the chat reply (different from oc_tts, which attaches audio for messaging channels and is unavailable on live voice calls).",
     tools: ["audio_say"],
   },
 
@@ -354,12 +365,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
       "list, unregister-by-flow without deleting FLOW.md, pause/resume, manually fire. " +
       "Accepted builds auto-sync trigger rows with the new manifest, so pre-build " +
       "cleanup is NOT needed and not in this toolset. `killAll` is UI-only.",
-    tools: [
-      "flow_triggers_list",
-      "flow_triggers_unregister_flow",
-      "flow_triggers_set_state",
-      "flow_triggers_fire",
-    ],
+    tools: ["flow_triggers_list", "flow_triggers_unregister_flow", "flow_triggers_set_state", "flow_triggers_fire"],
   },
 ];
 

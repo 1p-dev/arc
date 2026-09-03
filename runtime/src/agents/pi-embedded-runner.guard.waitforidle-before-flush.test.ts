@@ -66,9 +66,7 @@ describe("flushPendingToolResultsAfterIdle", () => {
     const messages = getMessages(sm);
     expect(messages.map((m) => m.role)).toEqual(["assistant", "toolResult"]);
     expect((messages[1] as { isError?: boolean }).isError).not.toBe(true);
-    expect((messages[1] as { content?: Array<{ text?: string }> }).content?.[0]?.text).toBe(
-      "command output here",
-    );
+    expect((messages[1] as { content?: Array<{ text?: string }> }).content?.[0]?.text).toBe("command output here");
   });
 
   it("flushes pending tool call after timeout when idle never resolves", async () => {
@@ -92,9 +90,7 @@ describe("flushPendingToolResultsAfterIdle", () => {
     expect(entries.length).toBe(2);
     expect(entries[1].role).toBe("toolResult");
     expect((entries[1] as { isError?: boolean }).isError).toBe(true);
-    expect((entries[1] as { content?: Array<{ text?: string }> }).content?.[0]?.text).toContain(
-      "missing tool result",
-    );
+    expect((entries[1] as { content?: Array<{ text?: string }> }).content?.[0]?.text).toContain("missing tool result");
   });
 
   it("clears pending without synthetic flush when timeout cleanup is requested", async () => {

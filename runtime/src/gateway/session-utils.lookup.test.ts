@@ -4,11 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  resolveSessionEntryByKey,
-  saveSessionStore,
-  type SessionEntry,
-} from "../config/sessions.js";
+import { resolveSessionEntryByKey, saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import {
@@ -94,12 +90,8 @@ describe("resolveSessionStoreKey", () => {
       session: { mainKey: "main" },
       agents: { list: [{ id: "ops", default: true }] },
     } as EasyConfig;
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "discord:group:123" })).toBe(
-      "agent:ops:discord:group:123",
-    );
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:alpha:main" })).toBe(
-      "agent:alpha:main",
-    );
+    expect(resolveSessionStoreKey({ cfg, sessionKey: "discord:group:123" })).toBe("agent:ops:discord:group:123");
+    expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:alpha:main" })).toBe("agent:alpha:main");
   });
 
   test("falls back to first list entry when no agent is marked default", () => {
@@ -108,9 +100,7 @@ describe("resolveSessionStoreKey", () => {
       agents: { list: [{ id: "ops" }, { id: "review" }] },
     } as EasyConfig;
     expect(resolveSessionStoreKey({ cfg, sessionKey: "main" })).toBe("agent:ops:main");
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "discord:group:123" })).toBe(
-      "agent:ops:discord:group:123",
-    );
+    expect(resolveSessionStoreKey({ cfg, sessionKey: "discord:group:123" })).toBe("agent:ops:discord:group:123");
   });
 
   test("falls back to main when agents.list is missing", () => {
@@ -127,15 +117,11 @@ describe("resolveSessionStoreKey", () => {
       agents: { list: [{ id: "ops", default: true }] },
     } as EasyConfig;
     // Bare keys with different casing must resolve to the same canonical key
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "CoP" })).toBe(
-      resolveSessionStoreKey({ cfg, sessionKey: "cop" }),
-    );
+    expect(resolveSessionStoreKey({ cfg, sessionKey: "CoP" })).toBe(resolveSessionStoreKey({ cfg, sessionKey: "cop" }));
     expect(resolveSessionStoreKey({ cfg, sessionKey: "MySession" })).toBe("agent:ops:mysession");
     // Prefixed agent keys with mixed-case rest must also normalize
     expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:ops:CoP" })).toBe("agent:ops:cop");
-    expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:alpha:MySession" })).toBe(
-      "agent:alpha:mysession",
-    );
+    expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:alpha:MySession" })).toBe("agent:alpha:mysession");
   });
 
   test("honors global scope", () => {
@@ -162,12 +148,7 @@ describe("resolveSessionStoreKey", () => {
 
 describe("resolveGatewaySessionStoreTarget", () => {
   test("uses canonical key for main alias", () => {
-    const storeTemplate = path.join(
-      os.tmpdir(),
-      "easy-session-utils",
-      "{agentId}",
-      "sessions.json",
-    );
+    const storeTemplate = path.join(os.tmpdir(), "easy-session-utils", "{agentId}", "sessions.json");
     const cfg = {
       session: { mainKey: "main", store: storeTemplate },
       agents: { list: [{ id: "ops", default: true }] },
@@ -194,9 +175,7 @@ describe("resolveGatewaySessionStoreTarget", () => {
     // so there is no mixed-case ghost left to enumerate -- but the legacy entry
     // must still be reachable under the canonical key.
     expect(target.storeKeys).toEqual(expect.arrayContaining(["agent:ops:mysession"]));
-    const found = target.storeKeys.some((k) =>
-      Boolean(resolveSessionEntryByKey(storePath, k)?.entry),
-    );
+    const found = target.storeKeys.some((k) => Boolean(resolveSessionEntryByKey(storePath, k)?.entry));
     expect(found).toBe(true);
     expect(resolveSessionEntryByKey(storePath, "agent:ops:MySession")?.entry?.sessionId).toBe("s1");
   });
@@ -218,12 +197,8 @@ describe("resolveGatewaySessionStoreTarget", () => {
     // ever has one key to act on and no duplicate can survive the migration.
     expect(target.storeKeys).toEqual(["agent:ops:mysession"]);
     // The newer of the two duplicates is the one that survives.
-    expect(resolveSessionEntryByKey(storePath, "agent:ops:mysession")?.entry?.sessionId).toBe(
-      "s-lower",
-    );
-    expect(resolveSessionEntryByKey(storePath, "agent:ops:MySession")?.entry?.sessionId).toBe(
-      "s-lower",
-    );
+    expect(resolveSessionEntryByKey(storePath, "agent:ops:mysession")?.entry?.sessionId).toBe("s-lower");
+    expect(resolveSessionEntryByKey(storePath, "agent:ops:MySession")?.entry?.sessionId).toBe("s-lower");
   });
 
   test("finds legacy main alias key when mainKey is customized", () => {
@@ -242,13 +217,7 @@ describe("resolveGatewaySessionStoreTarget", () => {
 
   test("preserves discovered store paths for non-round-tripping agent dirs", async () => {
     await withStateDirEnv("session-utils-discovered-store-", async ({ stateDir }) => {
-      const retiredStorePath = path.join(
-        stateDir,
-        "agents",
-        "Retired Agent",
-        "sessions",
-        "sessions.json",
-      );
+      const retiredStorePath = path.join(stateDir, "agents", "Retired Agent", "sessions", "sessions.json");
       writeJsonStore(retiredStorePath, {
         "agent:retired-agent:main": { sessionId: "sess-retired", updatedAt: 1 },
       });
@@ -306,13 +275,8 @@ describe("resolveGatewaySessionStoreTarget", () => {
       session: { scope: "global", mainKey: "work", store: path.join(os.tmpdir(), "x.json") },
       agents: { list: [{ id: "ops", default: true }] },
     } as EasyConfig;
-    expect(resolveGatewaySessionStoreTarget({ cfg, key: "main", store: {} }).storeKeys).toEqual([
-      "global",
-      "main",
-    ]);
-    expect(resolveGatewaySessionStoreTarget({ cfg, key: "global", store: {} }).storeKeys).toEqual([
-      "global",
-    ]);
+    expect(resolveGatewaySessionStoreTarget({ cfg, key: "main", store: {} }).storeKeys).toEqual(["global", "main"]);
+    expect(resolveGatewaySessionStoreTarget({ cfg, key: "global", store: {} }).storeKeys).toEqual(["global"]);
   });
 });
 
@@ -485,9 +449,7 @@ describe("loadSessionEntry", () => {
       ({ stateDir }) => {
         const loaded = loadSessionEntry("agent:retired-agent:main");
         expect(loaded.storePath).toBe(
-          resolveSyncRealpath(
-            path.join(stateDir, "agents", "Retired Agent", "sessions", "sessions.json"),
-          ),
+          resolveSyncRealpath(path.join(stateDir, "agents", "Retired Agent", "sessions", "sessions.json")),
         );
         expect(loaded.entry?.sessionId).toBe("sess-retired");
       },
@@ -537,9 +499,7 @@ describe("loadSessionEntry", () => {
               loaded: { storePath: loaded.storePath, entry: loaded.entry },
             });
             expect(loaded.entry?.sessionId, diagnostics).toBe(expected.sessionId);
-            expect(loaded.storePath, diagnostics).toBe(
-              resolveSyncRealpath(expected.storePath(stateDir)),
-            );
+            expect(loaded.storePath, diagnostics).toBe(resolveSyncRealpath(expected.storePath(stateDir)));
           } finally {
             setSessionsDbPathForTests(null);
           }
@@ -656,11 +616,7 @@ describe("canonicalizeSpawnedByForAgent", () => {
   });
 
   test("keeps another agent's prefix and resolves that agent's main alias", () => {
-    expect(canonicalizeSpawnedByForAgent(cfg, "ops", "agent:review:main")).toBe(
-      "agent:review:work",
-    );
-    expect(canonicalizeSpawnedByForAgent(cfg, "ops", "agent:review:thread")).toBe(
-      "agent:review:thread",
-    );
+    expect(canonicalizeSpawnedByForAgent(cfg, "ops", "agent:review:main")).toBe("agent:review:work");
+    expect(canonicalizeSpawnedByForAgent(cfg, "ops", "agent:review:thread")).toBe("agent:review:thread");
   });
 });

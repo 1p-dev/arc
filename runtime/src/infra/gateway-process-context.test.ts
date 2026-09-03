@@ -55,10 +55,7 @@ describe("gateway process context", () => {
     const claim = claimGatewayProcessOwnership();
     const child = spawnSync(
       process.execPath,
-      [
-        "-e",
-        'process.stdout.write(String(Boolean(globalThis[Symbol.for("openclaw.gatewayProcessOwnership")])))',
-      ],
+      ["-e", 'process.stdout.write(String(Boolean(globalThis[Symbol.for("openclaw.gatewayProcessOwnership")])))'],
       { encoding: "utf8" },
     );
 

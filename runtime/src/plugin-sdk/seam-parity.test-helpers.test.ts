@@ -4,7 +4,6 @@
  * rather than trusted.
  */
 import { describe, expect, it } from "vitest";
-
 import { ambientDeclaredNames } from "./seam-parity.test-helpers.js";
 
 const BLOCK = `declare module "easy/plugin-sdk/example" {
@@ -18,11 +17,7 @@ const BLOCK = `declare module "easy/plugin-sdk/example" {
 
 describe("ambientDeclaredNames", () => {
   it("returns the declared exports and nothing else", () => {
-    expect(ambientDeclaredNames(BLOCK)).toEqual([
-      "BrandingIndexLike",
-      "readSiteSettings",
-      "SOME_CONSTANT",
-    ]);
+    expect(ambientDeclaredNames(BLOCK)).toEqual(["BrandingIndexLike", "readSiteSettings", "SOME_CONSTANT"]);
   });
 
   it("does not trip on a forbidden name that appears only in a comment", () => {

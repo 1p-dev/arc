@@ -1,3 +1,4 @@
+import { easyConfigHomePath } from "../canon/paths.js";
 import type { BrowserConfig, BrowserProfileConfig, EasyConfig } from "../config/config.js";
 import { resolveGatewayPort } from "../config/paths.js";
 import {
@@ -8,7 +9,6 @@ import {
 import { isLoopbackHost } from "../gateway/net.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveUserPath } from "../utils.js";
-import { easyConfigHomePath } from "../canon/paths.js";
 import {
   DEFAULT_EASY_BROWSER_COLOR,
   DEFAULT_EASY_BROWSER_ENABLED,
@@ -91,15 +91,8 @@ function resolveBrowserIdleFailsafe(cfg: BrowserConfig | undefined): {
   };
 }
 
-function resolveCdpPortRangeStart(
-  rawStart: number | undefined,
-  fallbackStart: number,
-  rangeSpan: number,
-) {
-  const start =
-    typeof rawStart === "number" && Number.isFinite(rawStart)
-      ? Math.floor(rawStart)
-      : fallbackStart;
+function resolveCdpPortRangeStart(rawStart: number | undefined, fallbackStart: number, rangeSpan: number) {
+  const start = typeof rawStart === "number" && Number.isFinite(rawStart) ? Math.floor(rawStart) : fallbackStart;
   if (start < 1 || start > 65535) {
     throw new Error(`browser.cdpPortRangeStart must be between 1 and 65535, got: ${start}`);
   }
@@ -116,9 +109,7 @@ function normalizeStringList(raw: string[] | undefined): string[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) {
     return undefined;
   }
-  const values = raw
-    .map((value) => value.trim())
-    .filter((value): value is string => value.length > 0);
+  const values = raw.map((value) => value.trim()).filter((value): value is string => value.length > 0);
   return values.length > 0 ? values : undefined;
 }
 
@@ -127,20 +118,12 @@ function resolveBrowserSsrFPolicy(cfg: BrowserConfig | undefined): SsrFPolicy | 
   const dangerouslyAllowPrivateNetwork = cfg?.ssrfPolicy?.dangerouslyAllowPrivateNetwork;
   const allowedHostnames = normalizeStringList(cfg?.ssrfPolicy?.allowedHostnames);
   const hostnameAllowlist = normalizeStringList(cfg?.ssrfPolicy?.hostnameAllowlist);
-  const hasExplicitPrivateSetting =
-    allowPrivateNetwork !== undefined || dangerouslyAllowPrivateNetwork !== undefined;
+  const hasExplicitPrivateSetting = allowPrivateNetwork !== undefined || dangerouslyAllowPrivateNetwork !== undefined;
   // Browser defaults to trusted-network mode unless explicitly disabled by policy.
   const resolvedAllowPrivateNetwork =
-    dangerouslyAllowPrivateNetwork === true ||
-    allowPrivateNetwork === true ||
-    !hasExplicitPrivateSetting;
+    dangerouslyAllowPrivateNetwork === true || allowPrivateNetwork === true || !hasExplicitPrivateSetting;
 
-  if (
-    !resolvedAllowPrivateNetwork &&
-    !hasExplicitPrivateSetting &&
-    !allowedHostnames &&
-    !hostnameAllowlist
-  ) {
+  if (!resolvedAllowPrivateNetwork && !hasExplicitPrivateSetting && !allowedHostnames && !hostnameAllowlist) {
     return undefined;
   }
 
@@ -161,11 +144,7 @@ export function parseHttpUrl(raw: string, label: string) {
 
   const isSecure = parsed.protocol === "https:" || parsed.protocol === "wss:";
   const port =
-    parsed.port && Number.parseInt(parsed.port, 10) > 0
-      ? Number.parseInt(parsed.port, 10)
-      : isSecure
-        ? 443
-        : 80;
+    parsed.port && Number.parseInt(parsed.port, 10) > 0 ? Number.parseInt(parsed.port, 10) : isSecure ? 443 : 80;
 
   if (Number.isNaN(port) || port <= 0 || port > 65535) {
     throw new Error(`${label} has invalid port: ${parsed.port}`);
@@ -206,8 +185,7 @@ function ensureDefaultProfile(
       // still keeps its own directory, which is the point of the `??`:
       // authenticated sessions survive the rename.
       userDataDir:
-        legacyProfile?.userDataDir ??
-        easyConfigHomePath("browser", LEGACY_OPENCLAW_BROWSER_PROFILE_NAME, "user-data"),
+        legacyProfile?.userDataDir ?? easyConfigHomePath("browser", LEGACY_OPENCLAW_BROWSER_PROFILE_NAME, "user-data"),
       // Preserve the full cdpUrl for ws/wss endpoints so resolveProfile()
       // doesn't reconstruct from cdpProtocol/cdpHost/cdpPort (which drops
       // the WebSocket protocol and query params like API keys).
@@ -236,10 +214,7 @@ function ensureDefaultUserBrowserProfile(
   return result;
 }
 
-export function resolveBrowserConfig(
-  cfg: BrowserConfig | undefined,
-  rootConfig?: EasyConfig,
-): ResolvedBrowserConfig {
+export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?: EasyConfig): ResolvedBrowserConfig {
   const enabled = cfg?.enabled ?? DEFAULT_EASY_BROWSER_ENABLED;
   const evaluateEnabled = cfg?.evaluateEnabled ?? DEFAULT_BROWSER_EVALUATE_ENABLED;
   const gatewayPort = resolveGatewayPort(rootConfig);
@@ -253,11 +228,7 @@ export function resolveBrowserConfig(
 
   const derivedCdpRange = deriveDefaultBrowserCdpPortRange(controlPort);
   const cdpRangeSpan = derivedCdpRange.end - derivedCdpRange.start;
-  const cdpPortRangeStart = resolveCdpPortRangeStart(
-    cfg?.cdpPortRangeStart,
-    derivedCdpRange.start,
-    cdpRangeSpan,
-  );
+  const cdpPortRangeStart = resolveCdpPortRangeStart(cfg?.cdpPortRangeStart, derivedCdpRange.start, cdpRangeSpan);
   const cdpPortRangeEnd = cdpPortRangeStart + cdpRangeSpan;
 
   const rawCdpUrl = (cfg?.cdpUrl ?? "").trim();
@@ -273,9 +244,7 @@ export function resolveBrowserConfig(
   } else {
     const derivedPort = controlPort + 1;
     if (derivedPort > 65535) {
-      throw new Error(
-        `Derived CDP port (${derivedPort}) is too high; check gateway port configuration.`,
-      );
+      throw new Error(`Derived CDP port (${derivedPort}) is too high; check gateway port configuration.`);
     }
     const derived = new URL(`http://127.0.0.1:${derivedPort}`);
     cdpInfo = {
@@ -300,13 +269,7 @@ export function resolveBrowserConfig(
   const isWsUrl = cdpInfo.parsed.protocol === "ws:" || cdpInfo.parsed.protocol === "wss:";
   const legacyCdpUrl = rawCdpUrl && isWsUrl ? cdpInfo.normalized : undefined;
   const profiles = ensureDefaultUserBrowserProfile(
-    ensureDefaultProfile(
-      cfg?.profiles,
-      defaultColor,
-      legacyCdpPort,
-      cdpPortRangeStart,
-      legacyCdpUrl,
-    ),
+    ensureDefaultProfile(cfg?.profiles, defaultColor, legacyCdpPort, cdpPortRangeStart, legacyCdpUrl),
   );
   const cdpProtocol = cdpInfo.parsed.protocol === "https:" ? "https" : "http";
 
@@ -351,10 +314,7 @@ export function resolveBrowserConfig(
  * Resolve a profile by name from the config.
  * Returns null if the profile doesn't exist.
  */
-export function resolveProfile(
-  resolved: ResolvedBrowserConfig,
-  profileName: string,
-): ResolvedBrowserProfile | null {
+export function resolveProfile(resolved: ResolvedBrowserConfig, profileName: string): ResolvedBrowserProfile | null {
   const resolvedProfileName =
     !resolved.profiles[profileName] && profileName === LEGACY_OPENCLAW_BROWSER_PROFILE_NAME
       ? DEFAULT_EASY_BROWSER_PROFILE_NAME

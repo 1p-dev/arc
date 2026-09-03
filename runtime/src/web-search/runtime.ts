@@ -1,10 +1,7 @@
 import type { EasyConfig } from "../config/config.js";
 import { normalizeResolvedSecretInputString } from "../config/types.secrets.js";
 import { logVerbose } from "../globals.js";
-import type {
-  PluginWebSearchProviderEntry,
-  WebSearchProviderToolDefinition,
-} from "../plugins/types.js";
+import type { PluginWebSearchProviderEntry, WebSearchProviderToolDefinition } from "../plugins/types.js";
 import { resolveBundledPluginWebSearchProviders } from "../plugins/web-search-providers.js";
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
 import { resolveRuntimeWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
@@ -38,10 +35,7 @@ function resolveSearchConfig(cfg?: EasyConfig): WebSearchConfig {
   return search as WebSearchConfig;
 }
 
-export function resolveWebSearchEnabled(params: {
-  search?: WebSearchConfig;
-  sandboxed?: boolean;
-}): boolean {
+export function resolveWebSearchEnabled(params: { search?: WebSearchConfig; sandboxed?: boolean }): boolean {
   if (typeof params.search?.enabled === "boolean") {
     return params.search.enabled;
   }
@@ -61,20 +55,14 @@ function readProviderEnvValue(envVars: string[]): string | undefined {
   return undefined;
 }
 
-function providerRequiresCredential(
-  provider: Pick<PluginWebSearchProviderEntry, "requiresCredential">,
-): boolean {
+function providerRequiresCredential(provider: Pick<PluginWebSearchProviderEntry, "requiresCredential">): boolean {
   return provider.requiresCredential !== false;
 }
 
 function hasEntryCredential(
   provider: Pick<
     PluginWebSearchProviderEntry,
-    | "credentialPath"
-    | "envVars"
-    | "getConfiguredCredentialValue"
-    | "getCredentialValue"
-    | "requiresCredential"
+    "credentialPath" | "envVars" | "getConfiguredCredentialValue" | "getCredentialValue" | "requiresCredential"
   >,
   config: EasyConfig | undefined,
   search: WebSearchConfig | undefined,
@@ -94,18 +82,14 @@ function hasEntryCredential(
   return Boolean(fromConfig || readProviderEnvValue(provider.envVars));
 }
 
-export function listWebSearchProviders(params?: {
-  config?: EasyConfig;
-}): PluginWebSearchProviderEntry[] {
+export function listWebSearchProviders(params?: { config?: EasyConfig }): PluginWebSearchProviderEntry[] {
   return resolveRuntimeWebSearchProviders({
     config: params?.config,
     bundledAllowlistCompat: true,
   });
 }
 
-export function listConfiguredWebSearchProviders(params?: {
-  config?: EasyConfig;
-}): PluginWebSearchProviderEntry[] {
+export function listConfiguredWebSearchProviders(params?: { config?: EasyConfig }): PluginWebSearchProviderEntry[] {
   return resolvePluginWebSearchProviders({
     config: params?.config,
     bundledAllowlistCompat: true,
@@ -146,9 +130,7 @@ export function resolveWebSearchProviderId(params: {
       if (!hasEntryCredential(provider, params.config, params.search)) {
         continue;
       }
-      logVerbose(
-        `web_search: no provider configured, auto-detected "${provider.id}" from available API keys`,
-      );
+      logVerbose(`web_search: no provider configured, auto-detected "${provider.id}" from available API keys`);
       return provider.id;
     }
     if (keylessFallbackProviderId) {
@@ -193,8 +175,7 @@ export function resolveWebSearchDefinition(
   const provider =
     providers.find((entry) => entry.id === providerId) ??
     providers.find(
-      (entry) =>
-        entry.id === resolveWebSearchProviderId({ config: options?.config, search, providers }),
+      (entry) => entry.id === resolveWebSearchProviderId({ config: options?.config, search, providers }),
     ) ??
     providers[0];
   if (!provider) {

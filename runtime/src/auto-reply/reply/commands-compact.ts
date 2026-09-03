@@ -30,11 +30,7 @@ function isBenignCompactionSkip(reason?: string): boolean {
   if (!text) {
     return false;
   }
-  return (
-    text.includes("already compacted") ||
-    text.includes("nothing to compact") ||
-    text.includes("below threshold")
-  );
+  return text.includes("already compacted") || text.includes("nothing to compact") || text.includes("below threshold");
 }
 
 function extractCompactInstructions(params: {
@@ -45,9 +41,7 @@ function extractCompactInstructions(params: {
   isGroup: boolean;
 }): string | undefined {
   const raw = stripStructuralPrefixes(params.rawBody ?? "");
-  const stripped = params.isGroup
-    ? stripMentions(raw, params.ctx, params.cfg, params.agentId)
-    : raw;
+  const stripped = params.isGroup ? stripMentions(raw, params.ctx, params.cfg, params.agentId) : raw;
   const trimmed = stripped.trim();
   if (!trimmed) {
     return undefined;
@@ -66,15 +60,12 @@ function extractCompactInstructions(params: {
 
 export const handleCompactCommand: CommandHandler = async (params) => {
   const compactRequested =
-    params.command.commandBodyNormalized === "/compact" ||
-    params.command.commandBodyNormalized.startsWith("/compact ");
+    params.command.commandBodyNormalized === "/compact" || params.command.commandBodyNormalized.startsWith("/compact ");
   if (!compactRequested) {
     return null;
   }
   if (!params.command.isAuthorizedSender) {
-    logVerbose(
-      `Ignoring /compact from unauthorized sender: ${params.command.senderId || "<unknown>"}`,
-    );
+    logVerbose(`Ignoring /compact from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
   if (!params.sessionEntry?.sessionId) {
@@ -91,9 +82,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg: params.cfg,
     provider: params.provider,
-    agentDir:
-      params.agentDir ??
-      resolveAgentDir(params.cfg, params.agentId ?? resolveDefaultAgentId(params.cfg)),
+    agentDir: params.agentDir ?? resolveAgentDir(params.cfg, params.agentId ?? resolveDefaultAgentId(params.cfg)),
     sessionEntry: params.sessionEntry,
     sessionStore: params.sessionStore,
     sessionKey: params.sessionKey,
@@ -182,11 +171,8 @@ export const handleCompactCommand: CommandHandler = async (params) => {
   // rate_limit_error JSON blob). Humanise it so the user sees a clean line
   // instead of leaked JSON. Benign skips ("below threshold", "nothing to
   // compact") are already clean prose, so pass those through untouched.
-  const reason =
-    rawReason && !result.ok && !benignSkip ? formatCompactionFailureReason(rawReason) : rawReason;
-  const line = reason
-    ? `${compactLabel}: ${reason} • ${contextSummary}`
-    : `${compactLabel} • ${contextSummary}`;
+  const reason = rawReason && !result.ok && !benignSkip ? formatCompactionFailureReason(rawReason) : rawReason;
+  const line = reason ? `${compactLabel}: ${reason} • ${contextSummary}` : `${compactLabel} • ${contextSummary}`;
   enqueueSystemEvent(line, { sessionKey: params.sessionKey });
   return { shouldContinue: false, reply: { text: `⚙️ ${line}` } };
 };

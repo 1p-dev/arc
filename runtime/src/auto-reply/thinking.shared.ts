@@ -1,14 +1,6 @@
 import { curatedEffortSpec, uncuratedFamilyEffortDefault } from "../catalog/curated-models.js";
 
-export type ThinkLevel =
-  | "off"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max"
-  | "adaptive";
+export type ThinkLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive";
 export type VerboseLevel = "off" | "on" | "full";
 export type NoticeLevel = "off" | "on" | "full";
 export type ElevatedLevel = "off" | "on" | "ask" | "full";
@@ -43,10 +35,7 @@ export function isBinaryThinkingProvider(provider?: string | null): boolean {
   return normalizeProviderId(provider) === "zai";
 }
 
-export function supportsBuiltInXHighThinking(
-  provider?: string | null,
-  model?: string | null,
-): boolean {
+export function supportsBuiltInXHighThinking(provider?: string | null, model?: string | null): boolean {
   const providerId = normalizeProviderId(provider);
   const modelId = model?.trim().toLowerCase();
   if (!providerId || !modelId) {
@@ -137,11 +126,7 @@ export function listThinkingLevelLabels(provider?: string | null, model?: string
   return listThinkingLevels(provider, model);
 }
 
-export function formatThinkingLevels(
-  provider?: string | null,
-  model?: string | null,
-  separator = ", ",
-): string {
+export function formatThinkingLevels(provider?: string | null, model?: string | null, separator = ", "): string {
   return listThinkingLevelLabels(provider, model).join(separator);
 }
 
@@ -170,9 +155,7 @@ export function resolveThinkingDefaultForModel(params: {
     return familyDefault;
   }
   // Anything else: a reasoning model starts at low, everything else off.
-  const candidate = params.catalog?.find(
-    (entry) => entry.provider === params.provider && entry.id === params.model,
-  );
+  const candidate = params.catalog?.find((entry) => entry.provider === params.provider && entry.id === params.model);
   if (candidate?.reasoning) {
     return "low";
   }

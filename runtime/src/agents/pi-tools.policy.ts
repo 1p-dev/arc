@@ -10,10 +10,7 @@ import { resolveAgentConfig, resolveAgentIdFromSessionKey } from "./agent-scope.
 import type { AnyAgentTool } from "./pi-tools.types.js";
 import { pickSandboxToolPolicy } from "./sandbox-tool-policy.js";
 import type { SandboxToolPolicy } from "./sandbox.js";
-import {
-  resolveStoredSubagentCapabilities,
-  type SubagentSessionRole,
-} from "./subagent-capabilities.js";
+import { resolveStoredSubagentCapabilities, type SubagentSessionRole } from "./subagent-capabilities.js";
 import { isToolAllowedByPolicies, isToolAllowedByPolicyName } from "./tool-policy-match.js";
 import { normalizeToolName } from "./tool-policy.js";
 
@@ -78,8 +75,7 @@ function resolveSubagentDenyListForRole(role: SubagentSessionRole): string[] {
 
 export function resolveSubagentToolPolicy(cfg?: EasyConfig, depth?: number): SandboxToolPolicy {
   const configured = cfg?.tools?.subagents?.tools;
-  const maxSpawnDepth =
-    cfg?.agents?.defaults?.subagents?.maxSpawnDepth ?? DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
+  const maxSpawnDepth = cfg?.agents?.defaults?.subagents?.maxSpawnDepth ?? DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
   const effectiveDepth = typeof depth === "number" && depth >= 0 ? depth : 1;
   const baseDeny = resolveSubagentDenyList(effectiveDepth, maxSpawnDepth);
   const allow = Array.isArray(configured?.allow) ? configured.allow : undefined;
@@ -188,8 +184,7 @@ function resolveProviderToolPolicy(params: {
 
   const normalizedProvider = normalizeProviderKey(provider);
   const rawModelId = params.modelId?.trim().toLowerCase();
-  const fullModelId =
-    rawModelId && !rawModelId.includes("/") ? `${normalizedProvider}/${rawModelId}` : rawModelId;
+  const fullModelId = rawModelId && !rawModelId.includes("/") ? `${normalizedProvider}/${rawModelId}` : rawModelId;
 
   const candidates = [...(fullModelId ? [fullModelId] : []), normalizedProvider];
 
@@ -215,17 +210,11 @@ function resolveImplicitProfileAlsoAllow(params: {
   agentTools?: AgentToolsConfig;
 }): string[] | undefined {
   const implicit = new Set<string>();
-  if (
-    hasExplicitToolSection(params.agentTools?.exec) ||
-    hasExplicitToolSection(params.globalTools?.exec)
-  ) {
+  if (hasExplicitToolSection(params.agentTools?.exec) || hasExplicitToolSection(params.globalTools?.exec)) {
     implicit.add("exec");
     implicit.add("process");
   }
-  if (
-    hasExplicitToolSection(params.agentTools?.fs) ||
-    hasExplicitToolSection(params.globalTools?.fs)
-  ) {
+  if (hasExplicitToolSection(params.agentTools?.fs) || hasExplicitToolSection(params.globalTools?.fs)) {
     implicit.add("read");
     implicit.add("write");
     implicit.add("edit");
@@ -241,14 +230,9 @@ export function resolveEffectiveToolPolicy(params: {
   modelId?: string;
 }) {
   const explicitAgentId =
-    typeof params.agentId === "string" && params.agentId.trim()
-      ? normalizeAgentId(params.agentId)
-      : undefined;
-  const agentId =
-    explicitAgentId ??
-    (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
-  const agentConfig =
-    params.config && agentId ? resolveAgentConfig(params.config, agentId) : undefined;
+    typeof params.agentId === "string" && params.agentId.trim() ? normalizeAgentId(params.agentId) : undefined;
+  const agentId = explicitAgentId ?? (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
+  const agentConfig = params.config && agentId ? resolveAgentConfig(params.config, agentId) : undefined;
   const agentTools = agentConfig?.tools;
   const globalTools = params.config?.tools;
 
@@ -268,9 +252,7 @@ export function resolveEffectiveToolPolicy(params: {
   const implicitProfileAlsoAllow = resolveImplicitProfileAlsoAllow({ globalTools, agentTools });
   const profileAlsoAllow =
     explicitProfileAlsoAllow || implicitProfileAlsoAllow
-      ? Array.from(
-          new Set([...(explicitProfileAlsoAllow ?? []), ...(implicitProfileAlsoAllow ?? [])]),
-        )
+      ? Array.from(new Set([...(explicitProfileAlsoAllow ?? []), ...(implicitProfileAlsoAllow ?? [])]))
       : undefined;
   return {
     agentId,

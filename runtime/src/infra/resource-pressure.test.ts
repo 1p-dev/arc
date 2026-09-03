@@ -27,12 +27,8 @@ describe("PressureTracker", () => {
   it("escalates immediately when a threshold is crossed", () => {
     const tracker = new PressureTracker();
     expect(feed(tracker, [0.5, 0.76]).state).toBe("elevated");
-    expect(tracker.update({ atMs: 30_000, usedBytes: 0.86 * LIMIT, limitBytes: LIMIT }).state).toBe(
-      "high",
-    );
-    expect(tracker.update({ atMs: 40_000, usedBytes: 0.93 * LIMIT, limitBytes: LIMIT }).state).toBe(
-      "critical",
-    );
+    expect(tracker.update({ atMs: 30_000, usedBytes: 0.86 * LIMIT, limitBytes: LIMIT }).state).toBe("high");
+    expect(tracker.update({ atMs: 40_000, usedBytes: 0.93 * LIMIT, limitBytes: LIMIT }).state).toBe("critical");
   });
 
   it("can jump multiple levels in one sample", () => {
@@ -143,9 +139,7 @@ describe("PressureTracker", () => {
   it("honors custom thresholds", () => {
     const tracker = new PressureTracker({ elevated: 0.5, high: 0.6, critical: 0.7 });
     expect(feed(tracker, [0.4, 0.55]).state).toBe("elevated");
-    expect(tracker.update({ atMs: 30_000, usedBytes: 0.71 * LIMIT, limitBytes: LIMIT }).state).toBe(
-      "critical",
-    );
+    expect(tracker.update({ atMs: 30_000, usedBytes: 0.71 * LIMIT, limitBytes: LIMIT }).state).toBe("critical");
   });
 
   it("reports changed transitions exactly once", () => {
@@ -332,9 +326,21 @@ describe("starvation arm (#575)", () => {
   it("flapping produces one escalation and one recovery, not a train", () => {
     const tracker = new PressureTracker();
     const sequence = [
-      ON_TIME, STARVED, STARVED,
-      ON_TIME, STARVED, ON_TIME, STARVED, ON_TIME, STARVED, ON_TIME, STARVED,
-      ON_TIME, ON_TIME, ON_TIME, ON_TIME,
+      ON_TIME,
+      STARVED,
+      STARVED,
+      ON_TIME,
+      STARVED,
+      ON_TIME,
+      STARVED,
+      ON_TIME,
+      STARVED,
+      ON_TIME,
+      STARVED,
+      ON_TIME,
+      ON_TIME,
+      ON_TIME,
+      ON_TIME,
     ];
     const out = drive(tracker, sequence);
 

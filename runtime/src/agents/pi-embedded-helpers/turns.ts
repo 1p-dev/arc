@@ -37,9 +37,7 @@ function stripDanglingAnthropicToolUses(messages: AgentMessage[]): AgentMessage[
     // Get the next message to check for tool_result blocks
     const nextMsg = messages[i + 1];
     const nextMsgRole =
-      nextMsg && typeof nextMsg === "object"
-        ? ((nextMsg as { role?: unknown }).role as string | undefined)
-        : undefined;
+      nextMsg && typeof nextMsg === "object" ? ((nextMsg as { role?: unknown }).role as string | undefined) : undefined;
 
     // If next message is not user, keep the assistant message as-is
     if (nextMsgRole !== "user") {
@@ -236,10 +234,7 @@ export function sanitizeAnthropicErrorToolResults(messages: AgentMessage[]): Age
       out.push(message);
       continue;
     }
-    if (
-      !hasNonTextContentBlock(toolResult.content) &&
-      !carriesLoadedToolNames(toolResult.addedToolNames)
-    ) {
+    if (!hasNonTextContentBlock(toolResult.content) && !carriesLoadedToolNames(toolResult.addedToolNames)) {
       out.push(message);
       continue;
     }
@@ -313,7 +308,6 @@ export function validateAnthropicTurns(messages: AgentMessage[]): AgentMessage[]
     // The provider adapter may promote this exact entry to Anthropic's
     // mid-conversation system role. Merging it with teammate speech would
     // incorrectly promote both and destroy the durable two-entry boundary.
-    shouldMerge: (previous, current) =>
-      !isTeamChatGuidanceBoundary(previous) && !isTeamChatGuidanceBoundary(current),
+    shouldMerge: (previous, current) => !isTeamChatGuidanceBoundary(previous) && !isTeamChatGuidanceBoundary(current),
   });
 }

@@ -70,9 +70,7 @@ type MatrixOnboardingAdapter = {
     options?: unknown;
     accountOverrides: MatrixAccountOverrides;
   }) => Promise<MatrixOnboardingStatus>;
-  configure: (
-    ctx: MatrixOnboardingConfigureContext,
-  ) => Promise<{ cfg: CoreConfig; accountId?: string }>;
+  configure: (ctx: MatrixOnboardingConfigureContext) => Promise<{ cfg: CoreConfig; accountId?: string }>;
   configureInteractive?: (
     ctx: MatrixOnboardingInteractiveContext,
   ) => Promise<{ cfg: CoreConfig; accountId?: string } | "skip">;
@@ -87,9 +85,7 @@ type MatrixOnboardingAdapter = {
 };
 
 function resolveMatrixOnboardingAccountId(cfg: CoreConfig, accountId?: string): string {
-  return normalizeAccountId(
-    accountId?.trim() || resolveDefaultMatrixAccountId(cfg) || DEFAULT_ACCOUNT_ID,
-  );
+  return normalizeAccountId(accountId?.trim() || resolveDefaultMatrixAccountId(cfg) || DEFAULT_ACCOUNT_ID);
 }
 
 function setMatrixDmPolicy(cfg: CoreConfig, policy: DmPolicy, accountId?: string) {
@@ -199,10 +195,7 @@ async function promptMatrixAllowFrom(params: {
 
     if (unresolved.length > 0) {
       const details = unresolvedNotes.length > 0 ? unresolvedNotes : unresolved;
-      await prompter.note(
-        `Could not resolve:\n${details.join("\n")}\nUse full @user:server IDs.`,
-        "Matrix allowlist",
-      );
+      await prompter.note(`Could not resolve:\n${details.join("\n")}\nUse full @user:server IDs.`, "Matrix allowlist");
       continue;
     }
 
@@ -217,11 +210,7 @@ async function promptMatrixAllowFrom(params: {
   }
 }
 
-function setMatrixGroupPolicy(
-  cfg: CoreConfig,
-  groupPolicy: "open" | "allowlist" | "disabled",
-  accountId?: string,
-) {
+function setMatrixGroupPolicy(cfg: CoreConfig, groupPolicy: "open" | "allowlist" | "disabled", accountId?: string) {
   return updateMatrixAccountConfig(cfg, resolveMatrixOnboardingAccountId(cfg, accountId), {
     groupPolicy,
   });
@@ -244,11 +233,7 @@ const dmPolicy: ChannelSetupDmPolicy = {
     const effectiveAccountId = resolveMatrixOnboardingAccountId(cfg as CoreConfig, accountId);
     return {
       policyKey: resolveMatrixConfigFieldPath(cfg as CoreConfig, effectiveAccountId, "dm.policy"),
-      allowFromKey: resolveMatrixConfigFieldPath(
-        cfg as CoreConfig,
-        effectiveAccountId,
-        "dm.allowFrom",
-      ),
+      allowFromKey: resolveMatrixConfigFieldPath(cfg as CoreConfig, effectiveAccountId, "dm.allowFrom"),
     };
   },
   getCurrent: (cfg, accountId) =>
@@ -327,13 +312,7 @@ async function runMatrixConfigure(params: {
   const envHomeserver = envReadiness.homeserver;
   const envUserId = envReadiness.userId;
 
-  if (
-    envReady &&
-    !existing.homeserver &&
-    !existing.userId &&
-    !existing.accessToken &&
-    !existing.password
-  ) {
+  if (envReady && !existing.homeserver && !existing.userId && !existing.accessToken && !existing.password) {
     const useEnv = await params.prompter.confirm({
       message: `Matrix env vars detected (${envReadiness.sourceHint}). Use env values?`,
       initialValue: true,
@@ -368,8 +347,7 @@ async function runMatrixConfigure(params: {
     }),
   ).trim();
   const requiresAllowPrivateNetwork = requiresMatrixPrivateNetworkOptIn(homeserver);
-  const shouldPromptAllowPrivateNetwork =
-    requiresAllowPrivateNetwork || existing.allowPrivateNetwork === true;
+  const shouldPromptAllowPrivateNetwork = requiresAllowPrivateNetwork || existing.allowPrivateNetwork === true;
   const allowPrivateNetwork = shouldPromptAllowPrivateNetwork
     ? await params.prompter.confirm({
         message: "Allow private/internal Matrix homeserver traffic for this account?",
@@ -377,9 +355,7 @@ async function runMatrixConfigure(params: {
       })
     : false;
   if (requiresAllowPrivateNetwork && !allowPrivateNetwork) {
-    throw new Error(
-      "Matrix homeserver requires allowPrivateNetwork for trusted private/internal access",
-    );
+    throw new Error("Matrix homeserver requires allowPrivateNetwork for trusted private/internal access");
   }
   await resolveValidatedMatrixHomeserverUrl(homeserver, {
     allowPrivateNetwork,
@@ -462,9 +438,7 @@ async function runMatrixConfigure(params: {
   next = updateMatrixAccountConfig(next, accountId, {
     enabled: true,
     homeserver,
-    ...(shouldPromptAllowPrivateNetwork
-      ? { allowPrivateNetwork: allowPrivateNetwork ? true : null }
-      : {}),
+    ...(shouldPromptAllowPrivateNetwork ? { allowPrivateNetwork: allowPrivateNetwork ? true : null } : {}),
     userId: userId || null,
     accessToken: accessToken || null,
     password: password || null,
@@ -515,9 +489,7 @@ async function runMatrixConfigure(params: {
               query: trimmed,
               limit: 10,
             });
-            const exact = matches.find(
-              (match) => (match.name ?? "").toLowerCase() === trimmed.toLowerCase(),
-            );
+            const exact = matches.find((match) => (match.name ?? "").toLowerCase() === trimmed.toLowerCase());
             const best = exact ?? matches[0];
             if (best?.id) {
               resolvedIds.push(best.id);
@@ -530,9 +502,7 @@ async function runMatrixConfigure(params: {
             await params.prompter.note(
               [
                 resolvedIds.length > 0 ? `Resolved: ${resolvedIds.join(", ")}` : undefined,
-                unresolved.length > 0
-                  ? `Unresolved (kept as typed): ${unresolved.join(", ")}`
-                  : undefined,
+                unresolved.length > 0 ? `Unresolved (kept as typed): ${unresolved.join(", ")}` : undefined,
               ]
                 .filter(Boolean)
                 .join("\n"),
@@ -540,10 +510,7 @@ async function runMatrixConfigure(params: {
             );
           }
         } catch (err) {
-          await params.prompter.note(
-            `Room lookup failed; keeping entries as typed. ${String(err)}`,
-            "Matrix rooms",
-          );
+          await params.prompter.note(`Room lookup failed; keeping entries as typed. ${String(err)}`, "Matrix rooms");
         }
       }
       next = setMatrixGroupPolicy(next, "allowlist", accountId);
@@ -575,20 +542,11 @@ export const matrixOnboardingAdapter: MatrixOnboardingAdapter = {
     return {
       channel,
       configured,
-      statusLines: [
-        `Matrix: ${configured ? "configured" : "needs homeserver + access token or password"}`,
-      ],
+      statusLines: [`Matrix: ${configured ? "configured" : "needs homeserver + access token or password"}`],
       selectionHint: !sdkReady ? "install matrix-js-sdk" : configured ? "configured" : "needs auth",
     };
   },
-  configure: async ({
-    cfg,
-    runtime,
-    prompter,
-    forceAllowFrom,
-    accountOverrides,
-    shouldPromptAccountIds,
-  }) =>
+  configure: async ({ cfg, runtime, prompter, forceAllowFrom, accountOverrides, shouldPromptAccountIds }) =>
     await runMatrixConfigure({
       cfg: cfg as CoreConfig,
       runtime,

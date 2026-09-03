@@ -52,16 +52,11 @@ export function resolveBundledPluginsDir(env: NodeJS.ProcessEnv = process.env): 
     const packageRoots = [
       resolveEasyPackageRootSync({ cwd: process.cwd() }),
       resolveEasyPackageRootSync({ moduleUrl: import.meta.url }),
-    ].filter(
-      (entry, index, all): entry is string => Boolean(entry) && all.indexOf(entry) === index,
-    );
+    ].filter((entry, index, all): entry is string => Boolean(entry) && all.indexOf(entry) === index);
     for (const packageRoot of packageRoots) {
       const sourceExtensionsDir = path.join(packageRoot, "extensions");
       const builtExtensionsDir = path.join(packageRoot, "dist", "extensions");
-      if (
-        (preferSourceCheckout || isSourceCheckoutRoot(packageRoot)) &&
-        fs.existsSync(sourceExtensionsDir)
-      ) {
+      if ((preferSourceCheckout || isSourceCheckoutRoot(packageRoot)) && fs.existsSync(sourceExtensionsDir)) {
         return sourceExtensionsDir;
       }
       // Local source checkouts stage a runtime-complete bundled plugin tree under

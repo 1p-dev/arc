@@ -13,9 +13,7 @@ import { getSoonestCooldownExpiry, isProfileInCooldown } from "./usage.js";
  * so a caller that is deciding whether to wait must escalate instead of
  * sleeping on a window that never arrives.
  */
-export type ProviderCapacity =
-  | { status: "available" }
-  | { status: "exhausted"; retryAt: number | null };
+export type ProviderCapacity = { status: "available" } | { status: "exhausted"; retryAt: number | null };
 
 /**
  * Ask the coarse, instance-wide question: is there any capacity at all?
@@ -41,10 +39,7 @@ export type ProviderCapacity =
  * plus model resolution, which is why it runs once per resume tick and only
  * after this cheap question has said yes -- never per dispatch.
  */
-export function resolveProviderCapacity(params: {
-  store: AuthProfileStore;
-  now?: number;
-}): ProviderCapacity {
+export function resolveProviderCapacity(params: { store: AuthProfileStore; now?: number }): ProviderCapacity {
   const profileIds = Object.keys(params.store.profiles ?? {});
   if (profileIds.length === 0) {
     return { status: "available" };
@@ -85,9 +80,7 @@ export function resolveProviderCapacity(params: {
  * `available`, for the same reason the instance-wide question does: absence of
  * evidence is not a cooldown.
  */
-export type ChainCapacity =
-  | { status: "available" }
-  | { status: "exhausted"; retryAt: number | null; chain: string[] };
+export type ChainCapacity = { status: "available" } | { status: "exhausted"; retryAt: number | null; chain: string[] };
 
 export function resolveChainCapacity(params: {
   store: AuthProfileStore;

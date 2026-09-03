@@ -18,9 +18,7 @@ function createProjectorHarness(cfgOverrides?: Parameters<typeof createCfg>[0]) 
   return { deliveries, projector };
 }
 
-function createLiveCfgOverrides(
-  streamOverrides: Record<string, unknown>,
-): Parameters<typeof createCfg>[0] {
+function createLiveCfgOverrides(streamOverrides: Record<string, unknown>): Parameters<typeof createCfg>[0] {
   return {
     acp: {
       enabled: true,
@@ -32,9 +30,7 @@ function createLiveCfgOverrides(
   } as Parameters<typeof createCfg>[0];
 }
 
-function createHiddenBoundaryCfg(
-  streamOverrides: Record<string, unknown> = {},
-): Parameters<typeof createCfg>[0] {
+function createHiddenBoundaryCfg(streamOverrides: Record<string, unknown> = {}): Parameters<typeof createCfg>[0] {
   return createLiveCfgOverrides({
     coalesceIdleMs: 0,
     maxChunkChars: 256,
@@ -469,8 +465,7 @@ describe("createAcpReplyProjector", () => {
       maxSessionUpdateChars: 48,
     });
 
-    const longTitle =
-      "Run an intentionally long command title that truncates before lifecycle status is visible";
+    const longTitle = "Run an intentionally long command title that truncates before lifecycle status is visible";
     await emitToolLifecycleEvent(projector, {
       tag: "tool_call",
       toolCallId: "call_truncated_status",

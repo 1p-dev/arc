@@ -4,7 +4,4 @@ export {
   resolveConfiguredFromCredentialStatuses,
   resolveConfiguredFromRequiredCredentialStatuses,
 } from "../channels/account-snapshot-fields.js";
-export {
-  buildComputedAccountStatusSnapshot,
-  buildTokenChannelStatusSummary,
-} from "./status-helpers.js";
+export { buildComputedAccountStatusSnapshot, buildTokenChannelStatusSummary } from "./status-helpers.js";

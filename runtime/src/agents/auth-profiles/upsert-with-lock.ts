@@ -1,11 +1,7 @@
 import { saveJsonFileAtomic } from "../../infra/json-file.js";
 import { AUTH_STORE_VERSION, log } from "./constants.js";
 import { resolveAuthStorePath } from "./paths.js";
-import {
-  collectForeignStoreKeys,
-  readAuthStoreFileStrict,
-  withAuthProfileStoreLock,
-} from "./store.js";
+import { collectForeignStoreKeys, readAuthStoreFileStrict, withAuthProfileStoreLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
 function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
@@ -27,9 +23,7 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
       ? (record.usageStats as Record<string, ProfileUsageStats>)
       : undefined;
   const operatorDisabled =
-    record.operatorDisabled &&
-    typeof record.operatorDisabled === "object" &&
-    !Array.isArray(record.operatorDisabled)
+    record.operatorDisabled && typeof record.operatorDisabled === "object" && !Array.isArray(record.operatorDisabled)
       ? (record.operatorDisabled as AuthProfileStore["operatorDisabled"])
       : undefined;
 
@@ -38,9 +32,7 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     // doesn't strip them -- see collectForeignStoreKeys in store.ts.
     ...collectForeignStoreKeys(record),
     version:
-      typeof record.version === "number" && Number.isFinite(record.version)
-        ? record.version
-        : AUTH_STORE_VERSION,
+      typeof record.version === "number" && Number.isFinite(record.version) ? record.version : AUTH_STORE_VERSION,
     profiles,
     ...(order ? { order } : {}),
     ...(lastGood ? { lastGood } : {}),
@@ -66,15 +58,12 @@ export async function upsertAuthProfileWithLock(params: {
           // EMPTY store, and saveJsonFileAtomic would then drop every existing
           // profile -- the exact whole-store wipe we must never cause. Refuse the
           // upsert rather than clobber; the caller (login/refresh) sees null.
-          log.error(
-            "refusing to upsert auth profile into an unreadable store (would drop existing profiles)",
-            {
-              path: authPath,
-              code: read.code,
-              detail: read.message,
-              profileId: params.profileId,
-            },
-          );
+          log.error("refusing to upsert auth profile into an unreadable store (would drop existing profiles)", {
+            path: authPath,
+            code: read.code,
+            detail: read.message,
+            profileId: params.profileId,
+          });
           return null;
         }
         const store = coerceAuthProfileStore(read.kind === "ok" ? read.raw : {});

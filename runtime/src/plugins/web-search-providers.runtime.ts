@@ -5,10 +5,7 @@ import type { PluginLoadOptions } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
 import { getActivePluginRegistry } from "./runtime.js";
 import type { PluginWebSearchProviderEntry } from "./types.js";
-import {
-  resolveBundledWebSearchResolutionConfig,
-  sortWebSearchProviders,
-} from "./web-search-providers.shared.js";
+import { resolveBundledWebSearchResolutionConfig, sortWebSearchProviders } from "./web-search-providers.shared.js";
 
 const log = createSubsystemLogger("plugins");
 type WebSearchProviderSnapshotCacheEntry = {
@@ -42,14 +39,8 @@ function shouldUseWebSearchProviderSnapshotCache(env: NodeJS.ProcessEnv): boolea
 }
 
 function resolveWebSearchProviderSnapshotCacheTtlMs(env: NodeJS.ProcessEnv): number {
-  const discoveryCacheMs = resolveCacheMs(
-    env.EASY_PLUGIN_DISCOVERY_CACHE_MS,
-    DEFAULT_DISCOVERY_CACHE_MS,
-  );
-  const manifestCacheMs = resolveCacheMs(
-    env.EASY_PLUGIN_MANIFEST_CACHE_MS,
-    DEFAULT_MANIFEST_CACHE_MS,
-  );
+  const discoveryCacheMs = resolveCacheMs(env.EASY_PLUGIN_DISCOVERY_CACHE_MS, DEFAULT_DISCOVERY_CACHE_MS);
+  const manifestCacheMs = resolveCacheMs(env.EASY_PLUGIN_MANIFEST_CACHE_MS, DEFAULT_MANIFEST_CACHE_MS);
   return Math.min(discoveryCacheMs, manifestCacheMs);
 }
 
@@ -81,10 +72,8 @@ function buildWebSearchSnapshotCacheKey(params: {
     config: params.config ?? null,
     env: {
       EASY_BUNDLED_PLUGINS_DIR: params.env.EASY_BUNDLED_PLUGINS_DIR ?? "",
-      EASY_DISABLE_PLUGIN_DISCOVERY_CACHE:
-        params.env.EASY_DISABLE_PLUGIN_DISCOVERY_CACHE ?? "",
-      EASY_DISABLE_PLUGIN_MANIFEST_CACHE:
-        params.env.EASY_DISABLE_PLUGIN_MANIFEST_CACHE ?? "",
+      EASY_DISABLE_PLUGIN_DISCOVERY_CACHE: params.env.EASY_DISABLE_PLUGIN_DISCOVERY_CACHE ?? "",
+      EASY_DISABLE_PLUGIN_MANIFEST_CACHE: params.env.EASY_DISABLE_PLUGIN_MANIFEST_CACHE ?? "",
       EASY_PLUGIN_DISCOVERY_CACHE_MS: params.env.EASY_PLUGIN_DISCOVERY_CACHE_MS ?? "",
       EASY_PLUGIN_MANIFEST_CACHE_MS: params.env.EASY_PLUGIN_MANIFEST_CACHE_MS ?? "",
       EASY_HOME: params.env.EASY_HOME ?? "",
@@ -108,9 +97,7 @@ export function resolvePluginWebSearchProviders(params: {
   const env = params.env ?? process.env;
   const cacheOwnerConfig = params.config;
   const shouldMemoizeSnapshot =
-    params.activate !== true &&
-    params.cache !== true &&
-    shouldUseWebSearchProviderSnapshotCache(env);
+    params.activate !== true && params.cache !== true && shouldUseWebSearchProviderSnapshotCache(env);
   const cacheKey = buildWebSearchSnapshotCacheKey({
     config: cacheOwnerConfig,
     workspaceDir: params.workspaceDir,
@@ -148,10 +135,7 @@ export function resolvePluginWebSearchProviders(params: {
     const ttlMs = resolveWebSearchProviderSnapshotCacheTtlMs(env);
     let configCache = webSearchProviderSnapshotCache.get(cacheOwnerConfig);
     if (!configCache) {
-      configCache = new WeakMap<
-        NodeJS.ProcessEnv,
-        Map<string, WebSearchProviderSnapshotCacheEntry>
-      >();
+      configCache = new WeakMap<NodeJS.ProcessEnv, Map<string, WebSearchProviderSnapshotCacheEntry>>();
       webSearchProviderSnapshotCache.set(cacheOwnerConfig, configCache);
     }
     let envCache = configCache.get(env);

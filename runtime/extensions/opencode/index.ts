@@ -1,9 +1,6 @@
 import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
-import {
-  isMiniMaxModernModelId,
-  OPENCODE_ZEN_DEFAULT_MODEL,
-} from "easy/plugin-sdk/provider-models";
+import { isMiniMaxModernModelId, OPENCODE_ZEN_DEFAULT_MODEL } from "easy/plugin-sdk/provider-models";
 import { applyOpencodeZenConfig } from "./onboard.js";
 
 const PROVIDER_ID = "opencode";

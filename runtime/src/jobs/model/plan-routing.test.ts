@@ -11,9 +11,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-
-import { planLifecycleRejection, type PlanLifecycleAction } from "./plan-routing.js";
 import type { Task } from "../../orchestration/types.js";
+import { planLifecycleRejection, type PlanLifecycleAction } from "./plan-routing.js";
 
 const STATUSES: Task["status"][] = [
   "pending",

@@ -21,10 +21,10 @@
  * so this union is declared but not yet load-bearing -- zero behavior change.
  */
 export type PackSourceHandle =
-  | { kind: "bundled"; id: string }                 // a catalogue pack id
-  | { kind: "synthesised"; dir: string }            // a freshly synthesised pack dir
-  | { kind: "remote"; url: string; hash?: string }  // future marketplace (deferred)
-  | { kind: "manual" };                             // hand-crafted, no pack dir
+  | { kind: "bundled"; id: string } // a catalogue pack id
+  | { kind: "synthesised"; dir: string } // a freshly synthesised pack dir
+  | { kind: "remote"; url: string; hash?: string } // future marketplace (deferred)
+  | { kind: "manual" }; // hand-crafted, no pack dir
 
 export interface AgentSpec {
   id?: string;

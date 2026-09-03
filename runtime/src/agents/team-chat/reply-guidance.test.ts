@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  __testing,
-  decideTeamChatReplyGuidance,
-  resolveTeamChatReplyGuidanceClass,
-} from "./reply-guidance.js";
+import { __testing, decideTeamChatReplyGuidance, resolveTeamChatReplyGuidanceClass } from "./reply-guidance.js";
 
 describe("team-chat reply guidance cadence", () => {
   beforeEach(() => __testing.reset());
@@ -42,9 +38,7 @@ describe("team-chat reply guidance cadence", () => {
 
   it("selects chat-class policies programmatically", () => {
     expect(resolveTeamChatReplyGuidanceClass({ threadId: "a", threadKind: "pair" })).toBe("pair");
-    expect(resolveTeamChatReplyGuidanceClass({ threadId: "a", threadKind: "explicit" })).toBe(
-      "explicit",
-    );
+    expect(resolveTeamChatReplyGuidanceClass({ threadId: "a", threadKind: "explicit" })).toBe("explicit");
     expect(
       resolveTeamChatReplyGuidanceClass({
         threadId: "a",

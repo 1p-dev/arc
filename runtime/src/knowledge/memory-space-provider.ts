@@ -1,7 +1,13 @@
 import { statSync } from "node:fs";
-import { isWithin, relativeWithin } from "../canon/paths.js";
 import * as path from "node:path";
-import type { EasyPluginApi } from "../plugins/types.js";
+import { isWithin, relativeWithin } from "../canon/paths.js";
+import { resolveMemorySystemFoldSourceId } from "../context-sources/service.js";
+import {
+  MEMORY_SPACE_BASELINE_LOCK_PATHS,
+  canonicalMemorySpaceRoot,
+  maintainMemorySpaceBaseline,
+  memorySpaceRootFingerprint,
+} from "../memory-spaces/baseline.js";
 import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
 import type {
   MemorySpaceDescriptor,
@@ -10,7 +16,23 @@ import type {
   MemorySpaceSelector,
   MemorySpaceSnapshot,
 } from "../memory-spaces/provider.js";
-import { resolveMemorySystemFoldSourceId } from "../context-sources/service.js";
+import type { WorkspaceRef } from "../orchestration/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
+import { getGlobalMemoryConnection, listProjectMemoryConnections } from "../projects/memory-connections.js";
+import { listProjects, listProjectsForEntity } from "../projects/store.js";
+import { handleSearchWithHits } from "../search/context-search.js";
+import {
+  createWorkspaceDirectory,
+  deleteWorkspaceDirectory,
+  deleteWorkspaceFile,
+  inspectWorkspaceTree,
+  listWorkspaceDirectory,
+  moveWorkspaceFile,
+  readWorkspaceFileForDownload,
+  searchWorkspace,
+  writeWorkspaceFileFromBase64,
+} from "../workspaces/files.js";
+import { workspaceList } from "../workspaces/manager.js";
 import {
   getMemorySystem,
   listMemorySystems,
@@ -27,34 +49,6 @@ import {
   type MemorySystemRow,
   type PendingWork,
 } from "./memory-systems.js";
-import {
-  MEMORY_SPACE_BASELINE_LOCK_PATHS,
-  canonicalMemorySpaceRoot,
-  maintainMemorySpaceBaseline,
-  memorySpaceRootFingerprint,
-} from "../memory-spaces/baseline.js";
-import {
-  getGlobalMemoryConnection,
-  listProjectMemoryConnections,
-} from "../projects/memory-connections.js";
-import {
-  listProjects,
-  listProjectsForEntity,
-} from "../projects/store.js";
-import { handleSearchWithHits } from "../search/context-search.js";
-import { workspaceList } from "../workspaces/manager.js";
-import type { WorkspaceRef } from "../orchestration/types.js";
-import {
-  createWorkspaceDirectory,
-  deleteWorkspaceDirectory,
-  deleteWorkspaceFile,
-  inspectWorkspaceTree,
-  listWorkspaceDirectory,
-  moveWorkspaceFile,
-  readWorkspaceFileForDownload,
-  searchWorkspace,
-  writeWorkspaceFileFromBase64,
-} from "../workspaces/files.js";
 
 const TEXT_MIME_PREFIXES = [
   "text/",
@@ -102,9 +96,7 @@ function projectAssociations(row: MemorySystemRow): Array<{ id: string; name: st
       ? listProjectsForEntity("agent", row.owner_agent_id)
       : [
           ...listProjects().filter((project) =>
-            listProjectMemoryConnections(project.id).some(
-              (connection) => connection.memoryId === row.slug,
-            ),
+            listProjectMemoryConnections(project.id).some((connection) => connection.memoryId === row.slug),
           ),
           ...listProjectsForEntity("memory", row.slug),
         ];
@@ -188,8 +180,7 @@ function permanentTargetFaultDetails(
       category: "contract",
       code: "memory_contract_missing",
       reason: `Memory Space ${row.slug} is missing a required sleep contract.`,
-      remediation:
-        "Restore README.md, READ.md and WRITE.md as regular files, then re-enable Sleep.",
+      remediation: "Restore README.md, READ.md and WRITE.md as regular files, then re-enable Sleep.",
     };
   }
   if (machineCode === "engram_sleep_contract_unsafe") {
@@ -227,8 +218,7 @@ function permanentTargetFaultDetails(
       category: "pending_input",
       code: "memory_pending_layout_unsafe",
       reason: `Memory Space ${row.slug} has an unsafe pending-work layout or entry.`,
-      remediation:
-        "Repair the unsafe path, link or manifest inside the Memory Space, then re-enable Sleep.",
+      remediation: "Repair the unsafe path, link or manifest inside the Memory Space, then re-enable Sleep.",
     };
   }
   // `physicalMemorySystemRoot` catches the original filesystem error and rethrows
@@ -247,16 +237,14 @@ function permanentTargetFaultDetails(
     };
   }
   if (machineCode === "memory_system_physical_root_ambiguous") {
-    const conflicting =
-      error instanceof Error ? error.message.slice(machineCode.length + 1).trim() : "";
+    const conflicting = error instanceof Error ? error.message.slice(machineCode.length + 1).trim() : "";
     return {
       category: "configuration",
       code: "memory_space_root_ambiguous",
       reason: conflicting
         ? `Memory Space ${row.slug} resolves to the same physical root as ${conflicting}.`
         : `Memory Space ${row.slug} resolves to the same physical root as another registered Space.`,
-      remediation:
-        "Remove or re-register the duplicate Memory Space so each root resolves once, then re-enable Sleep.",
+      remediation: "Remove or re-register the duplicate Memory Space so each root resolves once, then re-enable Sleep.",
     };
   }
   if (
@@ -439,9 +427,7 @@ function refFor(row: MemorySystemRow): WorkspaceRef {
   return { provider: "local", uri: row.system_root };
 }
 
-function commitCallback(
-  beforeCommit: (() => void | PromiseLike<void>) | undefined,
-): () => Promise<void> {
+function commitCallback(beforeCommit: (() => void | PromiseLike<void>) | undefined): () => Promise<void> {
   return async () => void (await beforeCommit?.());
 }
 
@@ -468,10 +454,7 @@ async function withMutationLock<T>(key: string, operation: () => Promise<T>): Pr
   }
 }
 
-async function withMutationLocks<T>(
-  keys: readonly string[],
-  operation: () => Promise<T>,
-): Promise<T> {
+async function withMutationLocks<T>(keys: readonly string[], operation: () => Promise<T>): Promise<T> {
   const ordered = [...new Set(keys)].sort((left, right) => left.localeCompare(right));
   const acquire = async (index: number): Promise<T> => {
     const key = ordered[index];
@@ -492,9 +475,7 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
       const row = requireRow(request.selector);
       return await withPermanentTargetFaultBoundary(row, () =>
         withMutationLocks(
-          MEMORY_SPACE_BASELINE_LOCK_PATHS.map((relativePath) =>
-            mutationLockKey(row, relativePath),
-          ),
+          MEMORY_SPACE_BASELINE_LOCK_PATHS.map((relativePath) => mutationLockKey(row, relativePath)),
           () => maintainMemorySpaceBaseline(row, request.expectedIdentity),
         ),
       );
@@ -618,9 +599,7 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
           mimeType: result.mimeType,
           size: result.size,
           encoding: text ? "utf-8" : "base64",
-          content: text
-            ? Buffer.from(result.contentBase64, "base64").toString("utf8")
-            : result.contentBase64,
+          content: text ? Buffer.from(result.contentBase64, "base64").toString("utf8") : result.contentBase64,
         };
       },
       async write({ selector, path: relativePath, content, overwrite = true, beforeCommit }) {
@@ -636,14 +615,7 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
           ),
         );
       },
-      async edit({
-        selector,
-        path: relativePath,
-        oldString,
-        newString,
-        replaceAll = false,
-        beforeCommit,
-      }) {
+      async edit({ selector, path: relativePath, oldString, newString, replaceAll = false, beforeCommit }) {
         if (!oldString) throw new Error("memory_space_edit_old_string_empty");
         if (oldString === newString) throw new Error("memory_space_edit_noop");
         const row = requireRow(selector);
@@ -666,9 +638,7 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
           if (occurrences > 1 && !replaceAll) {
             throw new Error(`memory_space_edit_old_string_not_unique:${occurrences}`);
           }
-          const updated = replaceAll
-            ? current.split(oldString).join(newString)
-            : current.replace(oldString, newString);
+          const updated = replaceAll ? current.split(oldString).join(newString) : current.replace(oldString, newString);
           const result = await writeWorkspaceFileFromBase64(
             ref,
             relativePath,
@@ -686,13 +656,7 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
         assertTargetPathAvailable(destinationPath, nestedRoots);
         return await withMutationLocks(
           [mutationLockKey(row, relativePath), mutationLockKey(row, destinationPath)],
-          () =>
-            moveWorkspaceFile(
-              refFor(row),
-              relativePath,
-              destinationPath,
-              commitCallback(beforeCommit),
-            ),
+          () => moveWorkspaceFile(refFor(row), relativePath, destinationPath, commitCallback(beforeCommit)),
         );
       },
       async delete({ selector, path: relativePath, beforeCommit }) {
@@ -706,18 +670,16 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
         const row = requireRow(selector);
         assertTargetPathAvailable(relativePath, resolveNestedMemorySystemRoots(row));
         const parentPath = path.dirname(relativePath);
-        return await withMutationLocks(
-          [mutationLockKey(row, parentPath), mutationLockKey(row, relativePath)],
-          () => createWorkspaceDirectory(refFor(row), relativePath, commitCallback(beforeCommit)),
+        return await withMutationLocks([mutationLockKey(row, parentPath), mutationLockKey(row, relativePath)], () =>
+          createWorkspaceDirectory(refFor(row), relativePath, commitCallback(beforeCommit)),
         );
       },
       async deleteDirectory({ selector, path: relativePath, beforeCommit }) {
         const row = requireRow(selector);
         assertTargetPathAvailable(relativePath, resolveNestedMemorySystemRoots(row));
         const parentPath = path.dirname(relativePath);
-        return await withMutationLocks(
-          [mutationLockKey(row, parentPath), mutationLockKey(row, relativePath)],
-          () => deleteWorkspaceDirectory(refFor(row), relativePath, commitCallback(beforeCommit)),
+        return await withMutationLocks([mutationLockKey(row, parentPath), mutationLockKey(row, relativePath)], () =>
+          deleteWorkspaceDirectory(refFor(row), relativePath, commitCallback(beforeCommit)),
         );
       },
     },

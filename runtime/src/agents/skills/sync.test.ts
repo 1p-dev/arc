@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 /**
  * The sync engine, driven end to end through its boot entry point.
  *
@@ -16,17 +17,11 @@
  * directory passed in the way the plugin wrapper passes its own.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
-import {
-  ensureOrchestrationSkills,
-  getSearchIndex,
-  resetSearchIndexForTest,
-  searchSkills,
-} from "./sync.js";
+import { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest, searchSkills } from "./sync.js";
 
 let home: string;
 let bundle: string;
@@ -43,12 +38,7 @@ function md5(text: string): string {
 }
 
 /** Write a SKILL.md under the bundle and return its index row. */
-function ship(
-  dir: string,
-  name: string,
-  kind: "universal" | "child" | "role",
-  role?: string,
-): Record<string, unknown> {
+function ship(dir: string, name: string, kind: "universal" | "child" | "role", role?: string): Record<string, unknown> {
   const content = body(name, `${name} does a thing`);
   mkdirSync(join(dir, name), { recursive: true });
   writeFileSync(join(dir, name, "SKILL.md"), content, "utf8");

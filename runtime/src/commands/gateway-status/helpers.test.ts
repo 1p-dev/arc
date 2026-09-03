@@ -146,11 +146,7 @@ describe("resolveAuthForTarget", () => {
         REMOTE_GATEWAY_TOKEN: "resolved-remote-token",
       },
       async () => {
-        const auth = await resolveAuthForTarget(
-          createRemoteGatewayTargetConfig(),
-          createConfigRemoteTarget(),
-          {},
-        );
+        const auth = await resolveAuthForTarget(createRemoteGatewayTargetConfig(), createConfigRemoteTarget(), {});
 
         expect(auth).toEqual({ token: "resolved-remote-token", password: undefined });
       },

@@ -1,7 +1,4 @@
-import type {
-  AuthProfileCredential,
-  ResolvedOAuthCredential,
-} from "../agents/auth-profiles/types.js";
+import type { AuthProfileCredential, ResolvedOAuthCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveOwningPluginIdsForProvider } from "./providers.js";
@@ -38,19 +35,10 @@ function matchesProviderId(provider: ProviderPlugin, providerId: string): boolea
   return (provider.aliases ?? []).some((alias) => normalizeProviderId(alias) === normalized);
 }
 
-let cachedHookProvidersWithoutConfig = new WeakMap<
-  NodeJS.ProcessEnv,
-  Map<string, ProviderPlugin[]>
->();
-let cachedHookProvidersByConfig = new WeakMap<
-  EasyConfig,
-  WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>
->();
+let cachedHookProvidersWithoutConfig = new WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>();
+let cachedHookProvidersByConfig = new WeakMap<EasyConfig, WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>>();
 
-function resolveHookProviderCacheBucket(params: {
-  config?: EasyConfig;
-  env: NodeJS.ProcessEnv;
-}) {
+function resolveHookProviderCacheBucket(params: { config?: EasyConfig; env: NodeJS.ProcessEnv }) {
   if (!params.config) {
     let bucket = cachedHookProvidersWithoutConfig.get(params.env);
     if (!bucket) {
@@ -86,14 +74,8 @@ function buildHookProviderCacheKey(params: {
 }
 
 export function clearProviderRuntimeHookCache(): void {
-  cachedHookProvidersWithoutConfig = new WeakMap<
-    NodeJS.ProcessEnv,
-    Map<string, ProviderPlugin[]>
-  >();
-  cachedHookProvidersByConfig = new WeakMap<
-    EasyConfig,
-    WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>
-  >();
+  cachedHookProvidersWithoutConfig = new WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>();
+  cachedHookProvidersByConfig = new WeakMap<EasyConfig, WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>>();
 }
 
 export function resetProviderRuntimeHookCacheForTest(): void {
@@ -203,9 +185,7 @@ export function normalizeProviderResolvedModelWithPlugin(params: {
     model: ProviderRuntimeModel;
   };
 }): ProviderRuntimeModel | undefined {
-  return (
-    resolveProviderRuntimePlugin(params)?.normalizeResolvedModel?.(params.context) ?? undefined
-  );
+  return resolveProviderRuntimePlugin(params)?.normalizeResolvedModel?.(params.context) ?? undefined;
 }
 
 export function resolveProviderCapabilitiesWithPlugin(params: {
@@ -363,9 +343,7 @@ export function buildProviderMissingAuthMessageWithPlugin(params: {
   env?: NodeJS.ProcessEnv;
   context: ProviderBuildMissingAuthMessageContext;
 }) {
-  return (
-    resolveProviderRuntimePlugin(params)?.buildMissingAuthMessage?.(params.context) ?? undefined
-  );
+  return resolveProviderRuntimePlugin(params)?.buildMissingAuthMessage?.(params.context) ?? undefined;
 }
 
 export function resolveProviderBuiltInModelSuppression(params: {

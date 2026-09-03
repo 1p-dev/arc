@@ -18,9 +18,7 @@ import { maskApiKey } from "./list.format.js";
 import type { ProviderAuthOverview } from "./list.types.js";
 
 function formatMarkerOrSecret(value: string): string {
-  return isNonSecretApiKeyMarker(value, { includeEnvVarName: false })
-    ? `marker(${value.trim()})`
-    : maskApiKey(value);
+  return isNonSecretApiKeyMarker(value, { includeEnvVarName: false }) ? `marker(${value.trim()})` : maskApiKey(value);
 }
 
 function formatProfileSecretLabel(params: {
@@ -113,8 +111,7 @@ export function resolveProviderAuthOverview(params: {
       };
     }
     if (envKey) {
-      const isOAuthEnv =
-        envKey.source.includes("OAUTH_TOKEN") || envKey.source.toLowerCase().includes("oauth");
+      const isOAuthEnv = envKey.source.includes("OAUTH_TOKEN") || envKey.source.toLowerCase().includes("oauth");
       return {
         kind: "env",
         detail: isOAuthEnv ? "OAuth (env)" : maskApiKey(envKey.apiKey),

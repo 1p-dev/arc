@@ -1,5 +1,4 @@
 import { Type } from "@sinclair/typebox";
-
 import {
   assignChatsToFolder,
   createChatFolder,
@@ -17,16 +16,7 @@ import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, jsonResult, readStringArrayParam, readStringParam, ToolInputError } from "./common.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./sessions-helpers.js";
 
-const CHAT_FOLDER_ACTIONS = [
-  "list",
-  "list_chats",
-  "create",
-  "rename",
-  "move",
-  "reorder",
-  "delete",
-  "assign",
-] as const;
+const CHAT_FOLDER_ACTIONS = ["list", "list_chats", "create", "rename", "move", "reorder", "delete", "assign"] as const;
 
 const ChatFoldersToolSchema = Type.Object({
   action: stringEnum([...CHAT_FOLDER_ACTIONS], {
@@ -35,8 +25,7 @@ const ChatFoldersToolSchema = Type.Object({
   }),
   folder: Type.Optional(
     Type.String({
-      description:
-        "Folder id or exact name. Omit for unfiled chats with list_chats or assign.",
+      description: "Folder id or exact name. Omit for unfiled chats with list_chats or assign.",
     }),
   ),
   name: Type.Optional(
@@ -46,8 +35,7 @@ const ChatFoldersToolSchema = Type.Object({
   ),
   parent: Type.Optional(
     Type.String({
-      description:
-        "create/move: parent folder id or exact name. Omit with move to return the folder to the top level.",
+      description: "create/move: parent folder id or exact name. Omit with move to return the folder to the top level.",
     }),
   ),
   target: Type.Optional(
@@ -61,8 +49,7 @@ const ChatFoldersToolSchema = Type.Object({
   sessionKeys: Type.Optional(
     Type.Array(Type.String(), {
       maxItems: MAX_CHAT_FOLDER_ASSIGNMENTS_PER_CALL,
-      description:
-        "create/assign: exact chat session keys. create can make and fill a folder atomically.",
+      description: "create/assign: exact chat session keys. create can make and fill a folder atomically.",
     }),
   ),
   confirm: Type.Optional(
@@ -118,10 +105,7 @@ const DEFAULT_DEPENDENCIES: ChatFoldersToolDependencies = {
   assignChatsToFolder,
 };
 
-function requireSessionKey(
-  agentSessionKey: string | undefined,
-  dependencies: ChatFoldersToolDependencies,
-): string {
+function requireSessionKey(agentSessionKey: string | undefined, dependencies: ChatFoldersToolDependencies): string {
   if (!agentSessionKey?.trim()) {
     throw new ToolInputError("chat_folders requires a current chat session");
   }
@@ -160,16 +144,12 @@ export function createChatFoldersTool(
         case "list_chats": {
           const folder = readOptionalString(params, "folder") ?? null;
           const limit =
-            typeof params.limit === "number" && Number.isSafeInteger(params.limit)
-              ? params.limit
-              : undefined;
+            typeof params.limit === "number" && Number.isSafeInteger(params.limit) ? params.limit : undefined;
           const cursor =
             params.cursor && typeof params.cursor === "object" && !Array.isArray(params.cursor)
-              ? params.cursor as { sortAt: string; sessionKey: string }
+              ? (params.cursor as { sortAt: string; sessionKey: string })
               : undefined;
-          return jsonResult(
-            dependencies.listChatFolderChats(projectId, { folder, limit, cursor }),
-          );
+          return jsonResult(dependencies.listChatFolderChats(projectId, { folder, limit, cursor }));
         }
         case "create": {
           const name = readStringParam(params, "name", { required: true });
@@ -211,9 +191,7 @@ export function createChatFoldersTool(
         }
         case "delete": {
           if (params.confirm !== true) {
-            throw new ToolInputError(
-              "delete requires confirm=true after confirming the folder subtree",
-            );
+            throw new ToolInputError("delete requires confirm=true after confirming the folder subtree");
           }
           const folder = readStringParam(params, "folder", { required: true });
           const result = dependencies.deleteChatFolder(projectId, folder);
@@ -230,7 +208,7 @@ export function createChatFoldersTool(
           const sessionKeys = readStringArrayParam(params, "sessionKeys", { required: true });
           const folder = readOptionalString(params, "folder") ?? null;
           const state = dependencies.assignChatsToFolder(projectId, sessionKeys, folder);
-          const folderId = folder ? state.assign[sessionKeys[0]] ?? null : null;
+          const folderId = folder ? (state.assign[sessionKeys[0]] ?? null) : null;
           return jsonResult({
             ok: true,
             projectId,

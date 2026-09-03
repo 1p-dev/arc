@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  createConnectedChannelStatusPatch,
-  createTransportActivityStatusPatch,
-} from "./channel-status-patches.js";
+import { createConnectedChannelStatusPatch, createTransportActivityStatusPatch } from "./channel-status-patches.js";
 
 describe("createConnectedChannelStatusPatch", () => {
   it("uses one timestamp for connected event-liveness state", () => {

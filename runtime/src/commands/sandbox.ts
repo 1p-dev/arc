@@ -40,10 +40,7 @@ type FilteredContainers = {
 
 // --- List Command ---
 
-export async function sandboxListCommand(
-  opts: SandboxListOptions,
-  runtime: RuntimeEnv,
-): Promise<void> {
+export async function sandboxListCommand(opts: SandboxListOptions, runtime: RuntimeEnv): Promise<void> {
   const containers = opts.browser ? [] : await listSandboxContainers().catch(() => []);
   const browsers = opts.browser ? await listSandboxBrowsers().catch(() => []) : [];
 
@@ -63,10 +60,7 @@ export async function sandboxListCommand(
 
 // --- Recreate Command ---
 
-export async function sandboxRecreateCommand(
-  opts: SandboxRecreateOptions,
-  runtime: RuntimeEnv,
-): Promise<void> {
+export async function sandboxRecreateCommand(opts: SandboxRecreateOptions, runtime: RuntimeEnv): Promise<void> {
   if (!validateRecreateOptions(opts, runtime)) {
     return;
   }
@@ -135,8 +129,7 @@ async function fetchAndFilterContainers(opts: SandboxRecreateOptions): Promise<F
 
 function createAgentMatcher(agentId: string) {
   const agentPrefix = `agent:${agentId}`;
-  return (item: ContainerItem) =>
-    item.sessionKey === agentPrefix || item.sessionKey.startsWith(`${agentPrefix}:`);
+  return (item: ContainerItem) => item.sessionKey === agentPrefix || item.sessionKey.startsWith(`${agentPrefix}:`);
 }
 
 // --- Container Operations ---
@@ -169,11 +162,7 @@ async function removeContainers(
   }
 
   for (const browser of filtered.browsers) {
-    const result = await removeContainer(
-      browser.containerName,
-      removeSandboxBrowserContainer,
-      runtime,
-    );
+    const result = await removeContainer(browser.containerName, removeSandboxBrowserContainer, runtime);
     if (result.success) {
       successCount++;
     } else {

@@ -34,13 +34,7 @@ const HERMETIC_REAL_FETCH = globalThis.fetch;
 // never match anything and IPv6 loopback reads as an external host. Both forms
 // are listed, and hermeticHostname() strips brackets as well, so neither spelling
 // depends on the other staying correct.
-const HERMETIC_LOOPBACK_HOSTS = new Set([
-  "localhost",
-  "127.0.0.1",
-  "::1",
-  "[::1]",
-  "0.0.0.0",
-]);
+const HERMETIC_LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
 
 function hermeticHostname(input: RequestInfo | URL): string | undefined {
   try {
@@ -58,16 +52,11 @@ function hermeticHostname(input: RequestInfo | URL): string | undefined {
 // Strip the brackets Node puts around IPv6 literals so "[::1]" and "::1" are the
 // same host to the loopback check.
 function hermeticNormalizeHost(hostname: string): string {
-  return hostname.startsWith("[") && hostname.endsWith("]")
-    ? hostname.slice(1, -1)
-    : hostname;
+  return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
 }
 
 if (process.env.OPENCLAW_TEST_ALLOW_NETWORK !== "1" && typeof HERMETIC_REAL_FETCH === "function") {
-  globalThis.fetch = function hermeticGuardedFetch(
-    input: RequestInfo | URL,
-    init?: RequestInit,
-  ): Promise<Response> {
+  globalThis.fetch = function hermeticGuardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const hostname = hermeticHostname(input);
     if (hostname && !HERMETIC_LOOPBACK_HOSTS.has(hermeticNormalizeHost(hostname))) {
       return Promise.reject(
@@ -101,11 +90,7 @@ if (process.getMaxListeners() > 0 && process.getMaxListeners() < TEST_PROCESS_MA
 // imports are fine (they erase at compile time). Runtime helpers are imported
 // lazily inside hooks below, which run after the test file's mocks exist.
 import { createTopLevelChannelReplyToModeResolver } from "../src/channels/plugins/threading-helpers.js"; // type-only deps; safe
-import type {
-  ChannelId,
-  ChannelOutboundAdapter,
-  ChannelPlugin,
-} from "../src/channels/plugins/types.js";
+import type { ChannelId, ChannelOutboundAdapter, ChannelPlugin } from "../src/channels/plugins/types.js";
 import type { EasyConfig } from "../src/config/config.js";
 import type { OutboundSendDeps } from "../src/infra/outbound/deliver.js";
 import type { PluginRegistry } from "../src/plugins/registry.js";
@@ -139,22 +124,13 @@ async function runLazyTestResets(): Promise<void> {
   await Promise.all([
     callOptionalReset(() => import("../src/agents/context.js"), "resetContextWindowCacheForTest"),
     callOptionalReset(() => import("../src/infra/file-lock.js"), "resetFileLockStateForTest"),
-    callOptionalReset(
-      () => import("../src/agents/models-config.js"),
-      "resetModelsJsonReadyCacheForTest",
-    ),
-    callOptionalReset(
-      () => import("../src/agents/session-write-lock.js"),
-      "resetSessionWriteLockStateForTest",
-    ),
+    callOptionalReset(() => import("../src/agents/models-config.js"), "resetModelsJsonReadyCacheForTest"),
+    callOptionalReset(() => import("../src/agents/session-write-lock.js"), "resetSessionWriteLockStateForTest"),
     // Reset the SQLite session store + migration markers between tests. The
     // test DB is a shared :memory: instance and every fixture shares the
     // "main" agent namespace, so without this a prior test's migration marker
     // + rows leak.
-    callOptionalReset(
-      () => import("../src/config/sessions/store.js"),
-      "clearSessionStoreCacheForTest",
-    ),
+    callOptionalReset(() => import("../src/config/sessions/store.js"), "clearSessionStoreCacheForTest"),
   ]);
 }
 
@@ -194,30 +170,21 @@ const pickSendFn = (id: ChannelId, deps?: OutboundSendDeps) => {
   return deps?.[id] as ((...args: unknown[]) => Promise<unknown>) | undefined;
 };
 
-function resolveSlackStubReplyToMode(params: {
-  cfg: EasyConfig;
-  chatType?: string | null;
-}): "off" | "first" | "all" {
+function resolveSlackStubReplyToMode(params: { cfg: EasyConfig; chatType?: string | null }): "off" | "first" | "all" {
   const entry = (
     params.cfg.channels as
       | Record<
           string,
           {
             replyToMode?: "off" | "first" | "all";
-            replyToModeByChatType?: Partial<
-              Record<"direct" | "group" | "channel", "off" | "first" | "all">
-            >;
+            replyToModeByChatType?: Partial<Record<"direct" | "group" | "channel", "off" | "first" | "all">>;
             dm?: { replyToMode?: "off" | "first" | "all" };
           }
         >
       | undefined
   )?.slack;
   const normalizedChatType = params.chatType?.trim().toLowerCase();
-  if (
-    normalizedChatType === "direct" ||
-    normalizedChatType === "group" ||
-    normalizedChatType === "channel"
-  ) {
+  if (normalizedChatType === "direct" || normalizedChatType === "group" || normalizedChatType === "channel") {
     const byChatType = entry?.replyToModeByChatType?.[normalizedChatType];
     if (byChatType) {
       return byChatType;
@@ -441,10 +408,7 @@ function installDefaultPluginRegistry(): void {
 }
 
 beforeAll(async () => {
-  await callOptionalReset(
-    () => import("../src/infra/warning-filter.js"),
-    "installProcessWarningFilter",
-  );
+  await callOptionalReset(() => import("../src/infra/warning-filter.js"), "installProcessWarningFilter");
   installDefaultPluginRegistry();
 });
 
@@ -460,9 +424,6 @@ afterEach(async () => {
 afterAll(async () => {
   await Promise.all([
     callOptionalReset(() => import("../src/infra/file-lock.js"), "resetFileLockStateForTest"),
-    callOptionalReset(
-      () => import("../src/agents/session-write-lock.js"),
-      "resetSessionWriteLockStateForTest",
-    ),
+    callOptionalReset(() => import("../src/agents/session-write-lock.js"), "resetSessionWriteLockStateForTest"),
   ]);
 });

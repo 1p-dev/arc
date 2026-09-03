@@ -2,10 +2,7 @@ import { resolveMatrixRoomId } from "../send.js";
 import { withResolvedActionClient, withResolvedRoomAction } from "./client.js";
 import { EventType, type MatrixActionClientOpts } from "./types.js";
 
-export async function getMatrixMemberInfo(
-  userId: string,
-  opts: MatrixActionClientOpts & { roomId?: string } = {},
-) {
+export async function getMatrixMemberInfo(userId: string, opts: MatrixActionClientOpts & { roomId?: string } = {}) {
   return await withResolvedActionClient(opts, async (client) => {
     const roomId = opts.roomId ? await resolveMatrixRoomId(client, opts.roomId) : undefined;
     const profile = await client.getUserProfile(userId);

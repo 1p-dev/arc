@@ -6,12 +6,7 @@ vi.mock("./server-startup-matrix-migration.js", () => ({
   runStartupMatrixMigration: runStartupMatrixMigrationMock,
 }));
 
-import {
-  getFreePort,
-  installGatewayTestHooks,
-  startGatewayServer,
-  testState,
-} from "./test-helpers.js";
+import { getFreePort, installGatewayTestHooks, startGatewayServer, testState } from "./test-helpers.js";
 
 installGatewayTestHooks({ scope: "suite" });
 

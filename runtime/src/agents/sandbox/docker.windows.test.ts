@@ -59,8 +59,6 @@ describe("resolveDockerSpawnInvocation", () => {
         env: { PATH: dir, PATHEXT: ".CMD;.EXE;.BAT" },
         execPath: "C:\\node\\node.exe",
       }),
-    ).toThrow(
-      /wrapper resolved, but no executable\/Node entrypoint could be resolved without shell execution\./i,
-    );
+    ).toThrow(/wrapper resolved, but no executable\/Node entrypoint could be resolved without shell execution\./i);
   });
 });

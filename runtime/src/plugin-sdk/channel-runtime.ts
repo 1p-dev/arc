@@ -15,8 +15,4 @@ export {
   isWhatsAppUserTarget,
   normalizeWhatsAppTarget,
 } from "../../extensions/whatsapp/src/normalize-target.js";
-export {
-  createAccountStatusSink,
-  keepHttpServerTaskAlive,
-  waitUntilAbort,
-} from "./channel-lifecycle.js";
+export { createAccountStatusSink, keepHttpServerTaskAlive, waitUntilAbort } from "./channel-lifecycle.js";

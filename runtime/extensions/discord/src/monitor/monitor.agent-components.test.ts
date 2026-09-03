@@ -66,9 +66,7 @@ describe("agent components", () => {
   };
 
   const createDmButtonInteraction = (overrides: Partial<ButtonInteraction> = {}) => {
-    const { interaction, defer, reply } = createBaseDmInteraction(
-      overrides as Record<string, unknown>,
-    );
+    const { interaction, defer, reply } = createBaseDmInteraction(overrides as Record<string, unknown>);
     return {
       interaction: interaction as unknown as ButtonInteraction,
       defer,

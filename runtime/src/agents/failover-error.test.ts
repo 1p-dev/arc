@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GatewayDrainingError } from "../process/command-queue.js";
 import {
   coerceToFailoverError,
   describeFailoverError,
@@ -6,7 +7,6 @@ import {
   resolveFailoverReasonFromError,
   resolveFailoverStatus,
 } from "./failover-error.js";
-import { GatewayDrainingError } from "../process/command-queue.js";
 
 // OpenAI 429 example shape: https://help.openai.com/en/articles/5955604-how-can-i-solve-429-too-many-requests-errors
 const OPENAI_RATE_LIMIT_MESSAGE =
@@ -15,12 +15,10 @@ const OPENAI_RATE_LIMIT_MESSAGE =
 const ANTHROPIC_OVERLOADED_PAYLOAD =
   '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"},"request_id":"req_test"}';
 // Gemini RESOURCE_EXHAUSTED troubleshooting example: https://ai.google.dev/gemini-api/docs/troubleshooting
-const GEMINI_RESOURCE_EXHAUSTED_MESSAGE =
-  "RESOURCE_EXHAUSTED: Resource has been exhausted (e.g. check quota).";
+const GEMINI_RESOURCE_EXHAUSTED_MESSAGE = "RESOURCE_EXHAUSTED: Resource has been exhausted (e.g. check quota).";
 // OpenRouter 402 billing example: https://openrouter.ai/docs/api-reference/errors
 const OPENROUTER_CREDITS_MESSAGE = "Payment Required: insufficient credits";
-const OPENROUTER_NO_ENDPOINTS_MESSAGE =
-  "404 No endpoints found for orcea-ai/trinity-large-preview:free";
+const OPENROUTER_NO_ENDPOINTS_MESSAGE = "404 No endpoints found for orcea-ai/trinity-large-preview:free";
 const TOGETHER_MONTHLY_SPEND_CAP_MESSAGE =
   "The account associated with this API key has reached its maximum allowed monthly spending limit.";
 // Issue-backed Anthropic/OpenAI-compatible insufficient_quota payload under HTTP 400:
@@ -38,8 +36,7 @@ const BEDROCK_THROTTLING_EXCEPTION_MESSAGE =
 const BEDROCK_SERVICE_UNAVAILABLE_MESSAGE =
   "ServiceUnavailable: The service is temporarily unable to handle the request.";
 // Groq error codes examples: https://console.groq.com/docs/errors
-const GROQ_TOO_MANY_REQUESTS_MESSAGE =
-  "429 Too Many Requests: Too many requests were sent in a given timeframe.";
+const GROQ_TOO_MANY_REQUESTS_MESSAGE = "429 Too Many Requests: Too many requests were sent in a given timeframe.";
 const GROQ_SERVICE_UNAVAILABLE_MESSAGE =
   "503 Service Unavailable: The server is temporarily unable to handle the request due to overloading or maintenance.";
 
@@ -346,35 +343,25 @@ describe("failover-error", () => {
   });
 
   it("infers timeout from abort/error stop-reason messages", () => {
-    expect(resolveFailoverReasonFromError({ message: "Unhandled stop reason: abort" })).toBe(
-      "timeout",
-    );
-    expect(resolveFailoverReasonFromError({ message: "Unhandled stop reason: error" })).toBe(
-      "timeout",
-    );
+    expect(resolveFailoverReasonFromError({ message: "Unhandled stop reason: abort" })).toBe("timeout");
+    expect(resolveFailoverReasonFromError({ message: "Unhandled stop reason: error" })).toBe("timeout");
     expect(resolveFailoverReasonFromError({ message: "stop reason: abort" })).toBe("timeout");
     expect(resolveFailoverReasonFromError({ message: "stop reason: error" })).toBe("timeout");
     expect(resolveFailoverReasonFromError({ message: "reason: abort" })).toBe("timeout");
     expect(resolveFailoverReasonFromError({ message: "reason: error" })).toBe("timeout");
-    expect(
-      resolveFailoverReasonFromError({ message: "Unhandled stop reason: network_error" }),
-    ).toBe("timeout");
+    expect(resolveFailoverReasonFromError({ message: "Unhandled stop reason: network_error" })).toBe("timeout");
   });
 
   it("infers timeout from connection/network error messages", () => {
     expect(resolveFailoverReasonFromError({ message: "Connection error." })).toBe("timeout");
     expect(resolveFailoverReasonFromError({ message: "fetch failed" })).toBe("timeout");
-    expect(resolveFailoverReasonFromError({ message: "Network error: ECONNREFUSED" })).toBe(
-      "timeout",
-    );
+    expect(resolveFailoverReasonFromError({ message: "Network error: ECONNREFUSED" })).toBe("timeout");
     expect(
       resolveFailoverReasonFromError({
         message: "dial tcp: lookup api.example.com: no such host (ENOTFOUND)",
       }),
     ).toBe("timeout");
-    expect(resolveFailoverReasonFromError({ message: "temporary dns failure EAI_AGAIN" })).toBe(
-      "timeout",
-    );
+    expect(resolveFailoverReasonFromError({ message: "temporary dns failure EAI_AGAIN" })).toBe("timeout");
   });
 
   it("treats AbortError reason=abort as timeout", () => {
@@ -436,21 +423,17 @@ describe("failover-error", () => {
     expect(
       resolveFailoverReasonFromError({
         status: 403,
-        message: 'The model grok-4.5 is not available in your region.',
+        message: "The model grok-4.5 is not available in your region.",
       }),
     ).toBe("model_not_found");
   });
 
   it("401 with permanent auth message returns auth_permanent", () => {
-    expect(resolveFailoverReasonFromError({ status: 401, message: "invalid_api_key" })).toBe(
-      "auth_permanent",
-    );
+    expect(resolveFailoverReasonFromError({ status: 401, message: "invalid_api_key" })).toBe("auth_permanent");
   });
 
   it("403 with revoked key message returns auth_permanent", () => {
-    expect(resolveFailoverReasonFromError({ status: 403, message: "api key revoked" })).toBe(
-      "auth_permanent",
-    );
+    expect(resolveFailoverReasonFromError({ status: 403, message: "api key revoked" })).toBe("auth_permanent");
   });
 
   it("resolveFailoverStatus maps auth_permanent to 403", () => {
@@ -470,8 +453,7 @@ describe("failover-error", () => {
     expect(
       resolveFailoverReasonFromError({
         status: 403,
-        message:
-          "permission_error: OAuth authentication is currently not allowed for this organization.",
+        message: "permission_error: OAuth authentication is currently not allowed for this organization.",
       }),
     ).toBe("auth_permanent");
   });
@@ -485,10 +467,10 @@ describe("failover-error", () => {
   });
 
   it("'not allowed for this organization' classifies as auth_permanent", () => {
-    const err = coerceToFailoverError(
-      "OAuth authentication is currently not allowed for this organization",
-      { provider: "anthropic", model: "claude-opus-4-6" },
-    );
+    const err = coerceToFailoverError("OAuth authentication is currently not allowed for this organization", {
+      provider: "anthropic",
+      model: "claude-opus-4-6",
+    });
     expect(err?.reason).toBe("auth_permanent");
   });
 

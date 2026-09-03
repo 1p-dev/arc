@@ -1,7 +1,6 @@
 import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
 
-type TestPluginApiInput = Partial<EasyPluginApi> &
-  Pick<EasyPluginApi, "id" | "name" | "source" | "config" | "runtime">;
+type TestPluginApiInput = Partial<EasyPluginApi> & Pick<EasyPluginApi, "id" | "name" | "source" | "config" | "runtime">;
 
 export function createTestPluginApi(api: TestPluginApiInput): EasyPluginApi {
   return {

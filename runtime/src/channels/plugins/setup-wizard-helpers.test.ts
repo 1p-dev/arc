@@ -243,10 +243,7 @@ describe("promptResolvedAllowFrom", () => {
     });
 
     expect(result).toEqual(["U234"]);
-    expect(prompter.note).toHaveBeenCalledWith(
-      "Failed to resolve usernames. Try again.",
-      "allowlist",
-    );
+    expect(prompter.note).toHaveBeenCalledWith("Failed to resolve usernames. Try again.", "allowlist");
     expect(resolveEntries).toHaveBeenCalledTimes(2);
   });
 });
@@ -520,8 +517,7 @@ describe("promptParsedAllowFromForScopedChannel", () => {
       noteLines: ["line1", "line2"],
       message: "msg",
       placeholder: "placeholder",
-      parseEntries: (raw) =>
-        parseSetupEntriesWithParser(raw, (entry) => ({ value: entry.toLowerCase() })),
+      parseEntries: (raw) => parseSetupEntriesWithParser(raw, (entry) => ({ value: entry.toLowerCase() })),
       getExistingAllowFrom: ({ cfg }) => cfg.channels?.imessage?.allowFrom ?? [],
     });
 
@@ -554,8 +550,7 @@ describe("promptParsedAllowFromForScopedChannel", () => {
       message: "msg",
       placeholder: "placeholder",
       parseEntries: (raw) => ({ entries: [raw.trim()] }),
-      getExistingAllowFrom: ({ cfg, accountId }) =>
-        cfg.channels?.signal?.accounts?.[accountId]?.allowFrom ?? [],
+      getExistingAllowFrom: ({ cfg, accountId }) => cfg.channels?.signal?.accounts?.[accountId]?.allowFrom ?? [],
     });
 
     expect(next.channels?.signal?.accounts?.alt?.allowFrom).toEqual(["+15555550124"]);
@@ -583,9 +578,7 @@ describe("promptParsedAllowFromForScopedChannel", () => {
       message: "msg",
       placeholder: "placeholder",
       parseEntries: (raw) =>
-        raw.trim() === "bad"
-          ? { entries: [], error: "bad entry" }
-          : { entries: [raw.trim().toLowerCase()] },
+        raw.trim() === "bad" ? { entries: [], error: "bad entry" } : { entries: [raw.trim().toLowerCase()] },
       getExistingAllowFrom: () => [],
     });
 
@@ -616,10 +609,8 @@ describe("promptParsedAllowFromForAccount", () => {
       noteLines: ["line"],
       message: "msg",
       placeholder: "placeholder",
-      parseEntries: (raw) =>
-        parseSetupEntriesWithParser(raw, (entry) => ({ value: entry.toLowerCase() })),
-      getExistingAllowFrom: ({ cfg, accountId }) =>
-        cfg.channels?.bluebubbles?.accounts?.[accountId]?.allowFrom ?? [],
+      parseEntries: (raw) => parseSetupEntriesWithParser(raw, (entry) => ({ value: entry.toLowerCase() })),
+      getExistingAllowFrom: ({ cfg, accountId }) => cfg.channels?.bluebubbles?.accounts?.[accountId]?.allowFrom ?? [],
       applyAllowFrom: ({ cfg, accountId, allowFrom }) =>
         patchChannelConfigForAccount({
           cfg,
@@ -670,8 +661,7 @@ describe("createPromptParsedAllowFromForAccount", () => {
       message: "msg",
       placeholder: "placeholder",
       parseEntries: (raw) => ({ entries: [raw.trim().toLowerCase()] }),
-      getExistingAllowFrom: ({ cfg, accountId }) =>
-        cfg.channels?.bluebubbles?.accounts?.[accountId]?.allowFrom ?? [],
+      getExistingAllowFrom: ({ cfg, accountId }) => cfg.channels?.bluebubbles?.accounts?.[accountId]?.allowFrom ?? [],
       applyAllowFrom: ({ cfg, accountId, allowFrom }) =>
         patchChannelConfigForAccount({
           cfg,
@@ -1195,8 +1185,7 @@ describe("setTopLevelChannelDmPolicyWithAllowFrom", () => {
       cfg,
       channel: "nextcloud-talk",
       dmPolicy: "open",
-      getAllowFrom: (inputCfg) =>
-        normalizeAllowFromEntries(inputCfg.channels?.["nextcloud-talk"]?.allowFrom ?? []),
+      getAllowFrom: (inputCfg) => normalizeAllowFromEntries(inputCfg.channels?.["nextcloud-talk"]?.allowFrom ?? []),
     });
     expect(next.channels?.["nextcloud-talk"]?.allowFrom).toEqual(["alice", "*"]);
   });

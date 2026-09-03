@@ -12,9 +12,7 @@ export function createCommandWorkspaceHarness(prefix: string) {
       return dir;
     },
     async cleanupWorkspaces() {
-      await Promise.all(
-        tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-      );
+      await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
     },
   };
 }

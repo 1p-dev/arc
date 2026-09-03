@@ -1,7 +1,4 @@
-import type {
-  DeliverSessionInputParams,
-  SessionInputRunDelivery,
-} from "../agents/session-input/types.js";
+import type { DeliverSessionInputParams, SessionInputRunDelivery } from "../agents/session-input/types.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 
 export const TOOL_CALL_RECOVERY_MAX_ATTEMPTS = 3;
@@ -17,9 +14,7 @@ export type ToolCallRecoveryRunContext = {
 };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function cleanString(value: unknown, maxLength: number): string | undefined {
@@ -28,9 +23,7 @@ function cleanString(value: unknown, maxLength: number): string | undefined {
   return text ? text.slice(0, maxLength) : undefined;
 }
 
-export function normalizeMalformedToolCallLifecycleData(
-  value: unknown,
-): MalformedToolCallLifecycleData | undefined {
+export function normalizeMalformedToolCallLifecycleData(value: unknown): MalformedToolCallLifecycleData | undefined {
   const record = asRecord(value);
   const parseError = cleanString(record?.parseError, 500);
   if (!record || !parseError) return undefined;
@@ -44,10 +37,7 @@ export function normalizeMalformedToolCallLifecycleData(
 
 function readCurrentRecovery(
   input: InputSystemEntry | undefined,
-):
-  | { kind: "fresh" }
-  | { kind: "continuation"; attempt: number; rootRunId: string }
-  | { kind: "invalid" } {
+): { kind: "fresh" } | { kind: "continuation"; attempt: number; rootRunId: string } | { kind: "invalid" } {
   if (input?.type !== "tool-call-recovery") return { kind: "fresh" };
   const data = input.data;
   const attempt = data?.attempt;

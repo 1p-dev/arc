@@ -67,10 +67,7 @@ export function removeStore(store: string): void {
 }
 
 export async function runSessionsJson<T>(
-  run: (
-    opts: { json?: boolean; store?: string; active?: string },
-    runtime: RuntimeEnv,
-  ) => Promise<void>,
+  run: (opts: { json?: boolean; store?: string; active?: string }, runtime: RuntimeEnv) => Promise<void>,
   store: string,
   options?: {
     active?: string;

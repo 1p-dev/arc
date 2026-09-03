@@ -140,10 +140,7 @@ type CandidateBlockIssue = {
   expectedUid?: number;
 };
 
-function checkSourceEscapesRoot(params: {
-  source: string;
-  rootDir: string;
-}): CandidateBlockIssue | null {
+function checkSourceEscapesRoot(params: { source: string; rootDir: string }): CandidateBlockIssue | null {
   const sourceRealPath = safeRealpathSync(params.source);
   const rootRealPath = safeRealpathSync(params.rootDir);
   if (!sourceRealPath || !rootRealPath) {
@@ -343,11 +340,7 @@ function readPackageManifest(dir: string, rejectHardlinks = true): PackageManife
   }
 }
 
-function deriveIdHint(params: {
-  filePath: string;
-  packageName?: string;
-  hasMultipleExtensions: boolean;
-}): string {
+function deriveIdHint(params: { filePath: string; packageName?: string; hasMultipleExtensions: boolean }): string {
   const base = path.basename(params.filePath, path.extname(params.filePath));
   const rawPackageName = params.packageName?.trim();
   if (!rawPackageName) {
@@ -356,9 +349,7 @@ function deriveIdHint(params: {
 
   // Prefer the unscoped name so config keys stay stable even when the npm
   // package is scoped (example: @openclaw/voice-call -> voice-call).
-  const unscoped = rawPackageName.includes("/")
-    ? (rawPackageName.split("/").pop() ?? rawPackageName)
-    : rawPackageName;
+  const unscoped = rawPackageName.includes("/") ? (rawPackageName.split("/").pop() ?? rawPackageName) : rawPackageName;
   const canonicalPackageId = CANONICAL_PACKAGE_ID_ALIASES[unscoped] ?? unscoped;
   const normalizedPackageId =
     canonicalPackageId.endsWith("-provider") && canonicalPackageId.length > "-provider".length
@@ -857,15 +848,9 @@ function discoverBundledMetadataInDirectory(params: {
       manifest: {
         ...packageManifest,
         ...(!packageManifest?.name && entry.packageName ? { name: entry.packageName } : {}),
-        ...(!packageManifest?.version && entry.packageVersion
-          ? { version: entry.packageVersion }
-          : {}),
-        ...(!packageManifest?.description && entry.packageDescription
-          ? { description: entry.packageDescription }
-          : {}),
-        ...(!packageManifest?.openclaw && entry.packageManifest
-          ? { openclaw: entry.packageManifest }
-          : {}),
+        ...(!packageManifest?.version && entry.packageVersion ? { version: entry.packageVersion } : {}),
+        ...(!packageManifest?.description && entry.packageDescription ? { description: entry.packageDescription } : {}),
+        ...(!packageManifest?.openclaw && entry.packageManifest ? { openclaw: entry.packageManifest } : {}),
       },
       packageDir: rootDir,
       bundledManifest: entry.manifest,

@@ -10,9 +10,7 @@ export type NetworkInterfaceEntryInput = {
   netmask?: string;
 };
 
-export function makeNetworkInterfaceEntry(
-  input: NetworkInterfaceEntryInput,
-): NetworkInterfaceEntry {
+export function makeNetworkInterfaceEntry(input: NetworkInterfaceEntryInput): NetworkInterfaceEntry {
   if (input.family === "IPv6") {
     return {
       address: input.address,
@@ -39,9 +37,6 @@ export function makeNetworkInterfacesSnapshot(
   snapshot: Record<string, NetworkInterfaceEntryInput[]>,
 ): NetworkInterfacesSnapshot {
   return Object.fromEntries(
-    Object.entries(snapshot).map(([name, entries]) => [
-      name,
-      entries.map((entry) => makeNetworkInterfaceEntry(entry)),
-    ]),
+    Object.entries(snapshot).map(([name, entries]) => [name, entries.map((entry) => makeNetworkInterfaceEntry(entry))]),
   );
 }

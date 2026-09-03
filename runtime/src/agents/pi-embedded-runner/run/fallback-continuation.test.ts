@@ -171,8 +171,7 @@ describe("fallback continuation", () => {
       (entry) =>
         entry.type === "message" &&
         entry.message.role === "user" &&
-        (entry.message as { provenance?: { kind?: unknown } }).provenance?.kind !==
-          "internal_system",
+        (entry.message as { provenance?: { kind?: unknown } }).provenance?.kind !== "internal_system",
     );
     expect(ordinaryUserMessages).toHaveLength(1);
   });
@@ -306,8 +305,7 @@ describe("fallback continuation", () => {
         (entry) =>
           entry.type === "message" &&
           entry.message.role === "user" &&
-          (entry.message as { provenance?: { kind?: unknown } }).provenance?.kind !==
-            "internal_system",
+          (entry.message as { provenance?: { kind?: unknown } }).provenance?.kind !== "internal_system",
       );
     expect(ordinaryUserMessages).toHaveLength(1);
     expect(currentMessages).toEqual([userMessage]);

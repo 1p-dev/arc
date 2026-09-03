@@ -1,8 +1,5 @@
 import type { EasyConfig } from "../../config/config.js";
-import {
-  resolveAgentModelFallbackValues,
-  resolveAgentModelPrimaryValue,
-} from "../../config/model-input.js";
+import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { AgentModelConfig } from "../../config/types.agents-shared.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import { hasStaticProviderAuth } from "../model-auth.js";
@@ -11,9 +8,7 @@ import { resolveConfiguredModelRef } from "../model-selection.js";
 export type ToolModelConfig = { primary?: string; fallbacks?: string[] };
 
 export function hasToolModelConfig(model: ToolModelConfig | undefined): boolean {
-  return Boolean(
-    model?.primary?.trim() || (model?.fallbacks ?? []).some((entry) => entry.trim().length > 0),
-  );
+  return Boolean(model?.primary?.trim() || (model?.fallbacks ?? []).some((entry) => entry.trim().length > 0));
 }
 
 export function resolveDefaultModelRef(cfg?: EasyConfig): { provider: string; model: string } {
@@ -28,11 +23,7 @@ export function resolveDefaultModelRef(cfg?: EasyConfig): { provider: string; mo
   return { provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL };
 }
 
-export function hasAuthForProvider(params: {
-  provider: string;
-  agentDir?: string;
-  cfg?: EasyConfig;
-}): boolean {
+export function hasAuthForProvider(params: { provider: string; agentDir?: string; cfg?: EasyConfig }): boolean {
   return hasStaticProviderAuth(params);
 }
 
@@ -62,10 +53,7 @@ export function buildToolModelConfigFromCandidates(params: {
       continue;
     }
     const provider = trimmed.slice(0, trimmed.indexOf("/")).trim();
-    if (
-      !provider ||
-      !hasAuthForProvider({ provider, agentDir: params.agentDir, cfg: params.cfg })
-    ) {
+    if (!provider || !hasAuthForProvider({ provider, agentDir: params.agentDir, cfg: params.cfg })) {
       continue;
     }
     if (!deduped.includes(trimmed)) {

@@ -34,16 +34,12 @@ describe("credential degradation notices (#442)", () => {
   });
 
   it("names consumers the way a person would", () => {
-    expect(describeCredentialConsumer("channels.telegram.accounts.main.botToken")).toBe(
-      "Telegram (main)",
-    );
+    expect(describeCredentialConsumer("channels.telegram.accounts.main.botToken")).toBe("Telegram (main)");
     expect(describeCredentialConsumer("channels.slack.botToken")).toBe("Slack");
     expect(describeCredentialConsumer("channels.slack.appToken")).toBe("Slack");
     expect(describeCredentialConsumer("gateway.auth.token")).toBe("Gateway auth");
     expect(describeCredentialConsumer("models.providers.openai.apiKey")).toBe("Openai provider");
-    expect(describeCredentialConsumer("plugins.entries.brave.config.webSearch.apiKey")).toBe(
-      "Brave plugin",
-    );
+    expect(describeCredentialConsumer("plugins.entries.brave.config.webSearch.apiKey")).toBe("Brave plugin");
     expect(describeCredentialConsumer("talk.apiKey")).toBe("Talk");
     expect(describeCredentialConsumer("agents.defaults.memorySearch.remote.apiKey")).toBe(
       "Agents Defaults Memory Search Remote",
@@ -56,9 +52,7 @@ describe("credential degradation notices (#442)", () => {
     expect(text).toContain("channels.telegram.accounts.main.botToken");
     expect(text).toContain("native Easy Vault item is unavailable");
     expect(text).toContain("at start-up");
-    expect(formatCredentialDegradationNotice(event.consumers[0]!, "reload")).toContain(
-      "after a configuration reload",
-    );
+    expect(formatCredentialDegradationNotice(event.consumers[0]!, "reload")).toContain("after a configuration reload");
   });
 
   it("names the path once even though the secrets warning begins with it", () => {
@@ -87,9 +81,7 @@ describe("credential degradation notices (#442)", () => {
     expect(first.type).toBe("connection-status");
     expect(first.severity).toBe("error");
     expect(first.rollupKey).toBe("credential:channels.telegram.accounts.main.botToken");
-    expect(first.idempotencyKey).toBe(
-      `credential-degraded:${event.atMs}:channels.telegram.accounts.main.botToken`,
-    );
+    expect(first.idempotencyKey).toBe(`credential-degraded:${event.atMs}:channels.telegram.accounts.main.botToken`);
     expect(first.data).toMatchObject({
       source: "credentials",
       status: "failed",

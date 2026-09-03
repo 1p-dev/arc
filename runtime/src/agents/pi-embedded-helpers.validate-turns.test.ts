@@ -214,10 +214,7 @@ describe("validateAnthropicTurns", () => {
     });
     expect(guidance).toBeDefined();
     const rendered = finalizeSystemMessagesForModel(
-      asMessages([
-        { role: "user", content: [{ type: "text", text: "Reply with exactly 42" }] },
-        guidance,
-      ]),
+      asMessages([{ role: "user", content: [{ type: "text", text: "Reply with exactly 42" }] }, guidance]),
     );
 
     const result = validateAnthropicTurns(rendered);
@@ -267,9 +264,7 @@ describe("validateAnthropicTurns", () => {
     expect(result).toHaveLength(1);
     const merged = result[0];
     expect(merged.timestamp).toBe(2000);
-    expect((merged as { attachments?: unknown[] }).attachments).toEqual([
-      { type: "image", url: "new.png" },
-    ]);
+    expect((merged as { attachments?: unknown[] }).attachments).toEqual([{ type: "image", url: "new.png" }]);
     expect((merged as { someCustomField?: string }).someCustomField).toBe("keep-me");
     expect(merged.content).toEqual([
       { type: "text", text: "Old" },
@@ -374,9 +369,7 @@ describe("mergeConsecutiveUserTurns", () => {
       { type: "text", text: "before" },
       { type: "text", text: "after" },
     ]);
-    expect((merged as { attachments?: unknown[] }).attachments).toEqual([
-      { type: "image", url: "new.png" },
-    ]);
+    expect((merged as { attachments?: unknown[] }).attachments).toEqual([{ type: "image", url: "new.png" }]);
     expect((merged as { someCustomField?: string }).someCustomField).toBe("keep-me");
     expect(merged.timestamp).toBe(2000);
   });
@@ -627,9 +620,7 @@ describe("sanitizeAnthropicErrorToolResults", () => {
   });
 
   it("leaves a successful result carrying loaded tool names untouched", () => {
-    const msgs = asMessages([
-      makeErrorToolResult({ isError: false, addedToolNames: ["calendar_create"] }),
-    ]);
+    const msgs = asMessages([makeErrorToolResult({ isError: false, addedToolNames: ["calendar_create"] })]);
 
     expect(sanitizeAnthropicErrorToolResults(msgs)).toBe(msgs);
   });
@@ -648,9 +639,7 @@ describe("sanitizeAnthropicErrorToolResults", () => {
   });
 
   it("does not crash when an error result has non-array content", () => {
-    const msgs = asMessages([
-      makeErrorToolResult({ content: "legacy-content", addedToolNames: ["calendar_create"] }),
-    ]);
+    const msgs = asMessages([makeErrorToolResult({ content: "legacy-content", addedToolNames: ["calendar_create"] })]);
 
     const result = sanitizeAnthropicErrorToolResults(msgs);
 

@@ -8,8 +8,7 @@ function getLegacyRouting(config: unknown) {
 }
 
 function getChannelConfig(config: unknown, provider: string) {
-  const channels = (config as { channels?: Record<string, Record<string, unknown>> } | undefined)
-    ?.channels;
+  const channels = (config as { channels?: Record<string, Record<string, unknown>> } | undefined)?.channels;
   return channels?.[provider];
 }
 
@@ -88,21 +87,15 @@ describe("legacy config detection", () => {
         expect(res.changes, testCase.name).toContain(
           'Moved routing.groupChat.requireMention → channels.whatsapp.groups."*".requireMention.',
         );
-        expect(res.config?.channels?.whatsapp?.groups?.["*"]?.requireMention, testCase.name).toBe(
-          false,
-        );
+        expect(res.config?.channels?.whatsapp?.groups?.["*"]?.requireMention, testCase.name).toBe(false);
       } else {
         expect(res.changes, testCase.name).not.toContain(
           'Moved routing.groupChat.requireMention → channels.whatsapp.groups."*".requireMention.',
         );
         expect(res.config?.channels?.whatsapp, testCase.name).toBeUndefined();
       }
-      expect(res.config?.channels?.telegram?.groups?.["*"]?.requireMention, testCase.name).toBe(
-        false,
-      );
-      expect(res.config?.channels?.imessage?.groups?.["*"]?.requireMention, testCase.name).toBe(
-        false,
-      );
+      expect(res.config?.channels?.telegram?.groups?.["*"]?.requireMention, testCase.name).toBe(false);
+      expect(res.config?.channels?.imessage?.groups?.["*"]?.requireMention, testCase.name).toBe(false);
       expect(getLegacyRouting(res.config)?.groupChat, testCase.name).toBeUndefined();
     }
   });
@@ -110,9 +103,7 @@ describe("legacy config detection", () => {
     const res = migrateLegacyConfig({
       routing: { groupChat: { mentionPatterns: ["@openclaw"] } },
     });
-    expect(res.changes).toContain(
-      "Moved routing.groupChat.mentionPatterns → messages.groupChat.mentionPatterns.",
-    );
+    expect(res.changes).toContain("Moved routing.groupChat.mentionPatterns → messages.groupChat.mentionPatterns.");
     expect(res.config?.messages?.groupChat?.mentionPatterns).toEqual(["@openclaw"]);
     expect(getLegacyRouting(res.config)?.groupChat).toBeUndefined();
   });
@@ -381,9 +372,7 @@ describe("legacy config detection", () => {
       const res = migrateLegacyConfig({
         gateway: { bind: testCase.input },
       });
-      expect(res.changes).toContain(
-        `Normalized gateway.bind "${testCase.input}" → "${testCase.expected}".`,
-      );
+      expect(res.changes).toContain(`Normalized gateway.bind "${testCase.input}" → "${testCase.expected}".`);
       expect(res.config?.gateway?.bind).toBe(testCase.expected);
 
       const validated = validateConfigObject(res.config);
@@ -511,22 +500,14 @@ describe("legacy config detection", () => {
       expect(res.ok, testCase.name).toBe(true);
       if (res.ok) {
         if ("expectedTopLevel" in testCase && testCase.expectedTopLevel !== undefined) {
-          expect(res.config.channels?.telegram?.streaming, testCase.name).toBe(
-            testCase.expectedTopLevel,
-          );
+          expect(res.config.channels?.telegram?.streaming, testCase.name).toBe(testCase.expectedTopLevel);
           expect(res.config.channels?.telegram?.streamMode, testCase.name).toBeUndefined();
         }
-        if (
-          "expectedAccountStreaming" in testCase &&
-          testCase.expectedAccountStreaming !== undefined
-        ) {
+        if ("expectedAccountStreaming" in testCase && testCase.expectedAccountStreaming !== undefined) {
           expect(res.config.channels?.telegram?.accounts?.ops?.streaming, testCase.name).toBe(
             testCase.expectedAccountStreaming,
           );
-          expect(
-            res.config.channels?.telegram?.accounts?.ops?.streamMode,
-            testCase.name,
-          ).toBeUndefined();
+          expect(res.config.channels?.telegram?.accounts?.ops?.streamMode, testCase.name).toBeUndefined();
         }
       }
     }
@@ -555,9 +536,7 @@ describe("legacy config detection", () => {
       for (const expectedChange of testCase.expectedChanges) {
         expect(res.changes, testCase.name).toContain(expectedChange);
       }
-      expect(res.config?.channels?.discord?.streaming, testCase.name).toBe(
-        testCase.expectedStreaming,
-      );
+      expect(res.config?.channels?.discord?.streaming, testCase.name).toBe(testCase.expectedStreaming);
       expect(res.config?.channels?.discord?.streamMode, testCase.name).toBeUndefined();
     }
   });
@@ -584,9 +563,7 @@ describe("legacy config detection", () => {
       const res = validateConfigObject(testCase.input);
       expect(res.ok, testCase.name).toBe(true);
       if (res.ok) {
-        expect(res.config.channels?.discord?.streaming, testCase.name).toBe(
-          testCase.expectedStreaming,
-        );
+        expect(res.config.channels?.discord?.streaming, testCase.name).toBe(testCase.expectedStreaming);
         expect(res.config.channels?.discord?.streamMode, testCase.name).toBeUndefined();
       }
     }

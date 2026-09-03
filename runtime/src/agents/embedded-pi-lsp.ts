@@ -7,10 +7,7 @@ export type EmbeddedPiLspConfig = {
   diagnostics: Array<{ pluginId: string; message: string }>;
 };
 
-export function loadEmbeddedPiLspConfig(params: {
-  workspaceDir: string;
-  cfg?: EasyConfig;
-}): EmbeddedPiLspConfig {
+export function loadEmbeddedPiLspConfig(params: { workspaceDir: string; cfg?: EasyConfig }): EmbeddedPiLspConfig {
   const bundleLsp = loadEnabledBundleLspConfig({
     workspaceDir: params.workspaceDir,
     cfg: params.cfg,

@@ -7,9 +7,7 @@ vi.mock("./chrome-mcp.js", () => ({
   closeChromeMcpSession: vi.fn(async () => true),
   ensureChromeMcpAvailable: vi.fn(async () => {}),
   focusChromeMcpTab: vi.fn(async () => {}),
-  listChromeMcpTabs: vi.fn(async () => [
-    { targetId: "7", title: "", url: "https://example.com", type: "page" },
-  ]),
+  listChromeMcpTabs: vi.fn(async () => [{ targetId: "7", title: "", url: "https://example.com", type: "page" }]),
   openChromeMcpTab: vi.fn(async () => ({
     targetId: "8",
     title: "",
@@ -100,12 +98,8 @@ describe("browser server-context existing-session profile", () => {
     const live = ctx.forProfile("chrome-live");
 
     vi.mocked(chromeMcp.listChromeMcpTabs)
-      .mockResolvedValueOnce([
-        { targetId: "7", title: "", url: "https://example.com", type: "page" },
-      ])
-      .mockResolvedValueOnce([
-        { targetId: "7", title: "", url: "https://example.com", type: "page" },
-      ])
+      .mockResolvedValueOnce([{ targetId: "7", title: "", url: "https://example.com", type: "page" }])
+      .mockResolvedValueOnce([{ targetId: "7", title: "", url: "https://example.com", type: "page" }])
       .mockResolvedValueOnce([
         { targetId: "7", title: "", url: "https://example.com", type: "page" },
         { targetId: "8", title: "", url: "https://openclaw.ai", type: "page" },
@@ -132,21 +126,10 @@ describe("browser server-context existing-session profile", () => {
     await live.focusTab("7");
     await live.stopRunningBrowser();
 
-    expect(chromeMcp.ensureChromeMcpAvailable).toHaveBeenCalledWith(
-      "chrome-live",
-      expectedUserDataDir,
-    );
+    expect(chromeMcp.ensureChromeMcpAvailable).toHaveBeenCalledWith("chrome-live", expectedUserDataDir);
     expect(chromeMcp.listChromeMcpTabs).toHaveBeenCalledWith("chrome-live", expectedUserDataDir);
-    expect(chromeMcp.openChromeMcpTab).toHaveBeenCalledWith(
-      "chrome-live",
-      "https://openclaw.ai",
-      expectedUserDataDir,
-    );
-    expect(chromeMcp.focusChromeMcpTab).toHaveBeenCalledWith(
-      "chrome-live",
-      "7",
-      expectedUserDataDir,
-    );
+    expect(chromeMcp.openChromeMcpTab).toHaveBeenCalledWith("chrome-live", "https://openclaw.ai", expectedUserDataDir);
+    expect(chromeMcp.focusChromeMcpTab).toHaveBeenCalledWith("chrome-live", "7", expectedUserDataDir);
     expect(chromeMcp.closeChromeMcpSession).toHaveBeenCalledWith("chrome-live");
   });
 });

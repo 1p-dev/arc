@@ -5,10 +5,7 @@ import { emitSessionTranscriptUpdate } from "../../../sessions/transcript-events
 import { invalidateSessionTranscriptMutation } from "../../../sessions/transcript-mutations.js";
 import { markSessionTranscriptSeqFullRewrite } from "../../../sessions/transcript-seq.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
-import {
-  EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE,
-  type EasyCompactionRequest,
-} from "../../compaction-scheduler.js";
+import { EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE, type EasyCompactionRequest } from "../../compaction-scheduler.js";
 
 export const ATTEMPT_CACHE_TTL_CUSTOM_TYPE = "openclaw.cache-ttl";
 
@@ -28,10 +25,7 @@ type EasyCompactionSafeSeamFileEntry = {
   message?: AgentMessage;
 };
 
-type EasyCompactionSafeSeamSessionManager = Pick<
-  SessionManager,
-  "getLeafEntry" | "getLeafId" | "getSessionFile"
->;
+type EasyCompactionSafeSeamSessionManager = Pick<SessionManager, "getLeafEntry" | "getLeafId" | "getSessionFile">;
 
 type EasyCompactionSafeSeamSessionManagerInternals = EasyCompactionSafeSeamSessionManager & {
   fileEntries?: EasyCompactionSafeSeamFileEntry[];
@@ -71,8 +65,7 @@ function isPiEasyCompactionSafeSeamAssistant(params: {
   }
   const textBlock = content[0] as Record<string, unknown> | undefined;
   const hasExpectedContent =
-    content.length === 0 ||
-    (content.length === 1 && textBlock?.type === "text" && textBlock.text === "");
+    content.length === 0 || (content.length === 1 && textBlock?.type === "text" && textBlock.text === "");
   const usageRecord = usage as Record<string, unknown>;
   const cost = usageRecord.cost;
   if (!cost || typeof cost !== "object") {
@@ -215,10 +208,9 @@ export function composeSystemPromptWithHookContext(params: {
   if (!prependSystem && !appendSystem) {
     return undefined;
   }
-  return joinPresentTextSegments(
-    [params.prependSystemContext, params.baseSystemPrompt, params.appendSystemContext],
-    { trim: true },
-  );
+  return joinPresentTextSegments([params.prependSystemContext, params.baseSystemPrompt, params.appendSystemContext], {
+    trim: true,
+  });
 }
 
 export function composeSystemPromptTerminalContext(params: {
@@ -227,10 +219,9 @@ export function composeSystemPromptTerminalContext(params: {
   finalSystemContext?: string;
 }): string {
   return (
-    joinPresentTextSegments(
-      [params.baseSystemPrompt, params.standingSystemContext, params.finalSystemContext],
-      { trim: true },
-    ) ?? ""
+    joinPresentTextSegments([params.baseSystemPrompt, params.standingSystemContext, params.finalSystemContext], {
+      trim: true,
+    }) ?? ""
   );
 }
 
@@ -241,9 +232,7 @@ export function resolveAttemptSpawnWorkspaceDir(params: {
   } | null;
   resolvedWorkspace: string;
 }): string | undefined {
-  return params.sandbox?.enabled && params.sandbox.workspaceAccess !== "rw"
-    ? params.resolvedWorkspace
-    : undefined;
+  return params.sandbox?.enabled && params.sandbox.workspaceAccess !== "rw" ? params.resolvedWorkspace : undefined;
 }
 
 export function shouldAppendAttemptCacheTtl(params: {

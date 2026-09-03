@@ -8,22 +8,16 @@ import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { relativeWithin } from "../canon/paths.js";
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
-import {
-  getMemorySystem,
-  listMemorySystems,
-} from "../knowledge/memory-systems.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { listContactLists } from "../flowdown/runtime/contacts.js";
-import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
-import { redactSecrets } from "./redact.js";
+import { getMemorySystem, listMemorySystems } from "../knowledge/memory-systems.js";
 import { depId } from "./manifest.js";
-import { sha256Buffer } from "./zip-stream.js";
 import { walkFilesAsync } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+import { redactSecrets } from "./redact.js";
+import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
+import { sha256Buffer } from "./zip-stream.js";
 
 // ---------------------------------------------------------------------------
 // Memory Spaces: portable contracts, settings and durable content. Absolute
@@ -61,9 +55,9 @@ export function memoryWorkspace(row: { workspace_path: string; system_root: stri
   id: string;
   rootRelativeToWorkspace: string;
 } {
-  const workspace = getDb().prepare(
-    "SELECT id, localPath FROM workspaces WHERE localPath = ? LIMIT 1",
-  ).get(...sqlParams(row.workspace_path)) as { id: string; localPath: string } | undefined;
+  const workspace = getDb()
+    .prepare("SELECT id, localPath FROM workspaces WHERE localPath = ? LIMIT 1")
+    .get(...sqlParams(row.workspace_path)) as { id: string; localPath: string } | undefined;
   if (!workspace) throw new Error(`memory space workspace is not registered: ${row.workspace_path}`);
   // Two independently PERSISTED columns for one tree: `workspaces.localPath`
   // and `memory_systems.system_root`, written at different times and so
@@ -142,9 +136,7 @@ export const contactListPacker: EntityPacker = {
   list(selection) {
     const rows = listContactLists();
     const wanted = selection === "all" ? null : new Set(selection);
-    return rows
-      .filter((row) => !wanted || wanted.has(row.id))
-      .map((row) => ({ id: row.id, name: row.name }));
+    return rows.filter((row) => !wanted || wanted.has(row.id)).map((row) => ({ id: row.id, name: row.name }));
   },
   deps() {
     return [];
@@ -155,9 +147,12 @@ export const contactListPacker: EntityPacker = {
       | Record<string, unknown>
       | undefined;
     if (!list) throw new Error(`contact list not found: ${id}`);
-    const contacts = db.prepare("SELECT * FROM contacts WHERE listId = ? ORDER BY id")
-      .all(...sqlParams(id)) as Record<string, unknown>[];
-    const channels = db.prepare("SELECT * FROM contact_channels WHERE listId = ? ORDER BY id")
+    const contacts = db.prepare("SELECT * FROM contacts WHERE listId = ? ORDER BY id").all(...sqlParams(id)) as Record<
+      string,
+      unknown
+    >[];
+    const channels = db
+      .prepare("SELECT * FROM contact_channels WHERE listId = ? ORDER BY id")
       .all(...sqlParams(id)) as Record<string, unknown>[];
     const portableChannels = channels.map((channel) => ({ ...channel, account: null }));
     const payload = ctx.includeSecrets
@@ -190,12 +185,8 @@ export function portableScheduledTask(source: Record<string, unknown>): {
   requiresDeliveryReconnect: boolean;
 } {
   const job = structuredClone(source);
-  const state = job.state && typeof job.state === "object"
-    ? job.state as Record<string, unknown>
-    : {};
-  job.state = typeof state.attemptCount === "number"
-    ? { attemptCount: state.attemptCount }
-    : {};
+  const state = job.state && typeof job.state === "object" ? (job.state as Record<string, unknown>) : {};
+  job.state = typeof state.attemptCount === "number" ? { attemptCount: state.attemptCount } : {};
   let requiresDeliveryReconnect = false;
   const stripAccount = (value: unknown): void => {
     if (!value || typeof value !== "object") return;
@@ -223,9 +214,7 @@ export const scheduledTaskPacker: EntityPacker = {
   },
   deps(id) {
     const row = getScheduledTaskAdapter().getJob(id);
-    return row && typeof row.agentId === "string" && row.agentId
-      ? [depId("agent", row.agentId)]
-      : [];
+    return row && typeof row.agentId === "string" && row.agentId ? [depId("agent", row.agentId)] : [];
   },
   async pack(id, ctx) {
     const row = getScheduledTaskAdapter().getJob(id);
@@ -247,4 +236,3 @@ export const scheduledTaskPacker: EntityPacker = {
     };
   },
 };
-

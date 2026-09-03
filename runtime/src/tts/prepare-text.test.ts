@@ -16,15 +16,11 @@ describe("TTS text preparation – stripMarkdown", () => {
   });
 
   it("strips bold and italic markers before TTS", () => {
-    expect(stripMarkdown("This is **important** and *useful*")).toBe(
-      "This is important and useful",
-    );
+    expect(stripMarkdown("This is **important** and *useful*")).toBe("This is important and useful");
   });
 
   it("strips inline code markers before TTS", () => {
-    expect(stripMarkdown("Use `consistent hashing` for distribution")).toBe(
-      "Use consistent hashing for distribution",
-    );
+    expect(stripMarkdown("Use `consistent hashing` for distribution")).toBe("Use consistent hashing for distribution");
   });
 
   it("handles a typical LLM reply with mixed markdown", () => {

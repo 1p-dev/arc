@@ -44,10 +44,7 @@ export function projectEntityTypesWithPresenceCheck(): ProjectEntityType[] {
  * booting or its store is unavailable: refusing writes there would be a far
  * worse failure than the stale row this guard exists to prevent.
  */
-export function projectEntityPresence(
-  entityType: ProjectEntityType,
-  entityId: string,
-): ProjectEntityPresence {
+export function projectEntityPresence(entityType: ProjectEntityType, entityId: string): ProjectEntityPresence {
   const check = presenceChecks.get(entityType);
   if (!check) return "unknown";
   try {

@@ -75,10 +75,7 @@ function resolveBindingsPath(params: {
 }
 
 async function loadBindingsFromDisk(filePath: string, accountId: string) {
-  const { value } = await readJsonFileWithFallback<StoredMatrixThreadBindingState | null>(
-    filePath,
-    null,
-  );
+  const { value } = await readJsonFileWithFallback<StoredMatrixThreadBindingState | null>(filePath, null);
   if (value?.version !== STORE_VERSION || !Array.isArray(value.bindings)) {
     return [];
   }
@@ -91,9 +88,7 @@ async function loadBindingsFromDisk(filePath: string, accountId: string) {
       continue;
     }
     const boundAt =
-      typeof entry?.boundAt === "number" && Number.isFinite(entry.boundAt)
-        ? Math.floor(entry.boundAt)
-        : Date.now();
+      typeof entry?.boundAt === "number" && Number.isFinite(entry.boundAt) ? Math.floor(entry.boundAt) : Date.now();
     const lastActivityAt =
       typeof entry?.lastActivityAt === "number" && Number.isFinite(entry.lastActivityAt)
         ? Math.floor(entry.lastActivityAt)
@@ -122,34 +117,24 @@ async function loadBindingsFromDisk(filePath: string, accountId: string) {
   return loaded;
 }
 
-function toStoredBindingsState(
-  bindings: MatrixThreadBindingRecord[],
-): StoredMatrixThreadBindingState {
+function toStoredBindingsState(bindings: MatrixThreadBindingRecord[]): StoredMatrixThreadBindingState {
   return {
     version: STORE_VERSION,
     bindings: [...bindings].sort((a, b) => a.boundAt - b.boundAt),
   };
 }
 
-async function persistBindingsSnapshot(
-  filePath: string,
-  bindings: MatrixThreadBindingRecord[],
-): Promise<void> {
+async function persistBindingsSnapshot(filePath: string, bindings: MatrixThreadBindingRecord[]): Promise<void> {
   await writeJsonFileAtomically(filePath, toStoredBindingsState(bindings));
 }
 
-function buildMatrixBindingIntroText(params: {
-  metadata?: Record<string, unknown>;
-  targetSessionKey: string;
-}): string {
+function buildMatrixBindingIntroText(params: { metadata?: Record<string, unknown>; targetSessionKey: string }): string {
   const introText = normalizeText(params.metadata?.introText);
   if (introText) {
     return introText;
   }
   const label = normalizeText(params.metadata?.label);
-  const agentId =
-    normalizeText(params.metadata?.agentId) ||
-    resolveAgentIdFromSessionKey(params.targetSessionKey);
+  const agentId = normalizeText(params.metadata?.agentId) || resolveAgentIdFromSessionKey(params.targetSessionKey);
   const base = label || agentId || "session";
   return `⚙️ ${base} session active. Messages here go directly to this session.`;
 }
@@ -183,11 +168,8 @@ async function sendFarewellMessage(params: {
 }): Promise<void> {
   const roomId = params.record.parentConversationId ?? params.record.conversationId;
   const idleTimeoutMs =
-    typeof params.record.idleTimeoutMs === "number"
-      ? params.record.idleTimeoutMs
-      : params.defaultIdleTimeoutMs;
-  const maxAgeMs =
-    typeof params.record.maxAgeMs === "number" ? params.record.maxAgeMs : params.defaultMaxAgeMs;
+    typeof params.record.idleTimeoutMs === "number" ? params.record.idleTimeoutMs : params.defaultIdleTimeoutMs;
+  const maxAgeMs = typeof params.record.maxAgeMs === "number" ? params.record.maxAgeMs : params.defaultMaxAgeMs;
   const farewellText = resolveThreadBindingFarewellText({
     reason: params.reason,
     idleTimeoutMs,
@@ -198,8 +180,7 @@ async function sendFarewellMessage(params: {
     accountId: params.accountId,
     roomId,
     threadId:
-      params.record.parentConversationId &&
-      params.record.parentConversationId !== params.record.conversationId
+      params.record.parentConversationId && params.record.parentConversationId !== params.record.conversationId
         ? params.record.conversationId
         : undefined,
     text: farewellText,
@@ -312,9 +293,7 @@ export async function createMatrixThreadBindingManager(params: {
         return (entry.parentConversationId ?? "") === parentConversationId.trim();
       }),
     listBySessionKey: (targetSessionKey) =>
-      listBindingsForAccount(params.accountId).filter(
-        (entry) => entry.targetSessionKey === targetSessionKey.trim(),
-      ),
+      listBindingsForAccount(params.accountId).filter((entry) => entry.targetSessionKey === targetSessionKey.trim()),
     listBindings: () => listBindingsForAccount(params.accountId),
     touchBinding: (bindingId, at) => {
       const record = listBindingsForAccount(params.accountId).find(
@@ -326,9 +305,7 @@ export async function createMatrixThreadBindingManager(params: {
       const nextRecord = {
         ...record,
         lastActivityAt:
-          typeof at === "number" && Number.isFinite(at)
-            ? Math.max(record.lastActivityAt, Math.floor(at))
-            : Date.now(),
+          typeof at === "number" && Number.isFinite(at) ? Math.max(record.lastActivityAt, Math.floor(at)) : Date.now(),
       };
       setBindingRecord(nextRecord);
       schedulePersist(TOUCH_PERSIST_DELAY_MS);
@@ -456,8 +433,7 @@ export async function createMatrixThreadBindingManager(params: {
         ...(boundParentConversationId ? { parentConversationId: boundParentConversationId } : {}),
         targetKind: toMatrixBindingTargetKind(input.targetKind),
         targetSessionKey,
-        agentId:
-          normalizeText(input.metadata?.agentId) || resolveAgentIdFromSessionKey(targetSessionKey),
+        agentId: normalizeText(input.metadata?.agentId) || resolveAgentIdFromSessionKey(targetSessionKey),
         label: normalizeText(input.metadata?.label) || undefined,
         boundBy: normalizeText(input.metadata?.boundBy) || "system",
         boundAt: now,
@@ -486,9 +462,7 @@ export async function createMatrixThreadBindingManager(params: {
       return toSessionBindingRecord(record, defaults);
     },
     listBySession: (targetSessionKey) =>
-      manager
-        .listBySessionKey(targetSessionKey)
-        .map((record) => toSessionBindingRecord(record, defaults)),
+      manager.listBySessionKey(targetSessionKey).map((record) => toSessionBindingRecord(record, defaults)),
     resolveByConversation: (ref) => {
       const record = manager.getByConversation({
         conversationId: ref.conversationId,
@@ -554,14 +528,10 @@ export async function createMatrixThreadBindingManager(params: {
         }
         for (const record of removed) {
           const reason = reasonByBindingKey.get(resolveBindingKey(record));
-          params.logVerboseMessage?.(
-            `matrix: auto-unbinding ${record.conversationId} due to ${reason}`,
-          );
+          params.logVerboseMessage?.(`matrix: auto-unbinding ${record.conversationId} due to ${reason}`);
         }
         await persist();
-        await sendFarewellMessages(removed, (record) =>
-          reasonByBindingKey.get(resolveBindingKey(record)),
-        );
+        await sendFarewellMessages(removed, (record) => reasonByBindingKey.get(resolveBindingKey(record)));
       })().catch((err) => {
         params.logVerboseMessage?.(
           `matrix: failed auto-unbinding expired bindings account=${params.accountId}: ${String(err)}`,

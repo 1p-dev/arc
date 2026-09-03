@@ -49,9 +49,7 @@ describe("matrix migration snapshots", () => {
         }),
       );
 
-      const marker = JSON.parse(
-        fs.readFileSync(resolveMatrixMigrationSnapshotMarkerPath(process.env), "utf8"),
-      ) as {
+      const marker = JSON.parse(fs.readFileSync(resolveMatrixMigrationSnapshotMarkerPath(process.env), "utf8")) as {
         archivePath: string;
         trigger: string;
       };
@@ -90,12 +88,7 @@ describe("matrix migration snapshots", () => {
   it("recreates the snapshot when the marker exists but the archive is missing", async () => {
     await withTempHome(async (home) => {
       const markerPath = resolveMatrixMigrationSnapshotMarkerPath(process.env);
-      const replacementArchivePath = path.join(
-        home,
-        "Backups",
-        "openclaw-migrations",
-        "replacement.tar.gz",
-      );
+      const replacementArchivePath = path.join(home, "Backups", "openclaw-migrations", "replacement.tar.gz");
       fs.mkdirSync(path.dirname(markerPath), { recursive: true });
       fs.mkdirSync(path.dirname(replacementArchivePath), { recursive: true });
       fs.writeFileSync(
@@ -128,9 +121,7 @@ describe("matrix migration snapshots", () => {
     await withTempHome(async () => {
       createBackupArchiveMock.mockRejectedValueOnce(new Error("backup failed"));
 
-      await expect(maybeCreateMatrixMigrationSnapshot({ trigger: "unit-test" })).rejects.toThrow(
-        "backup failed",
-      );
+      await expect(maybeCreateMatrixMigrationSnapshot({ trigger: "unit-test" })).rejects.toThrow("backup failed");
       expect(fs.existsSync(resolveMatrixMigrationSnapshotMarkerPath(process.env))).toBe(false);
     });
   });
@@ -139,11 +130,7 @@ describe("matrix migration snapshots", () => {
     await withTempHome(async (home) => {
       const stateDir = path.join(home, ".openclaw");
       fs.mkdirSync(path.join(stateDir, "matrix", "crypto"), { recursive: true });
-      fs.writeFileSync(
-        path.join(stateDir, "matrix", "bot-storage.json"),
-        '{"legacy":true}',
-        "utf8",
-      );
+      fs.writeFileSync(path.join(stateDir, "matrix", "bot-storage.json"), '{"legacy":true}', "utf8");
       fs.writeFileSync(
         path.join(stateDir, "openclaw.json"),
         JSON.stringify({
@@ -175,11 +162,7 @@ describe("matrix migration snapshots", () => {
     await withTempHome(async (home) => {
       const stateDir = path.join(home, ".openclaw");
       fs.mkdirSync(path.join(stateDir, "matrix"), { recursive: true });
-      fs.writeFileSync(
-        path.join(stateDir, "matrix", "bot-storage.json"),
-        '{"legacy":true}',
-        "utf8",
-      );
+      fs.writeFileSync(path.join(stateDir, "matrix", "bot-storage.json"), '{"legacy":true}', "utf8");
 
       expect(
         hasActionableMatrixMigration({

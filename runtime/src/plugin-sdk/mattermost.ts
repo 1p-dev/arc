@@ -16,10 +16,7 @@ export { resolveControlCommandGate } from "../channels/command-gating.js";
 export { logInboundDrop, logTypingFailure } from "../channels/logging.js";
 export { resolveAllowlistMatchSimple } from "../channels/plugins/allowlist-match.js";
 export { normalizeProviderId } from "../agents/model-selection.js";
-export {
-  buildModelsProviderData,
-  type ModelsProviderData,
-} from "../auto-reply/reply/commands-models.js";
+export { buildModelsProviderData, type ModelsProviderData } from "../auto-reply/reply/commands-models.js";
 export { resolveStoredModelOverride } from "../auto-reply/reply/model-selection.js";
 export {
   deleteAccountFromConfigSection,
@@ -75,11 +72,7 @@ export { registerPluginHttpRoute } from "../plugins/http-registry.js";
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 export type { PluginRuntime } from "../plugins/runtime/types.js";
 export type { EasyPluginApi } from "../plugins/types.js";
-export {
-  DEFAULT_ACCOUNT_ID,
-  normalizeAccountId,
-  resolveThreadSessionKeys,
-} from "../routing/session-key.js";
+export { DEFAULT_ACCOUNT_ID, normalizeAccountId, resolveThreadSessionKeys } from "../routing/session-key.js";
 export type { RuntimeEnv } from "../runtime.js";
 export {
   DM_GROUP_ACCESS_REASON,

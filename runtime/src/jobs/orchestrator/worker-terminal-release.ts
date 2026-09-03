@@ -18,22 +18,20 @@
  * a source of lost work.
  */
 
-import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
+import { clearWorkerInFlight } from "../../agents/announce-suppression/worker-inflight.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { appendActivity, buildActivity } from "../store/activities.js";
 import { findClaimedTasksForSession, recordTaskSession } from "../store/task-sessions.js";
 import { updateTaskFields } from "../store/tasks.js";
-import { clearWorkerInFlight } from "../../agents/announce-suppression/worker-inflight.js";
 import { getWorkerRunBySession, workerStatusFromHookOutcome } from "../store/worker-ledger.js";
+import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
 
 const log = getTaggedLogger("worker-terminal-release");
 
 /** What the task board records when a worker dies without reporting. */
 function failureReason(error: string | null | undefined): string {
   const detail = (error ?? "").trim();
-  return detail
-    ? `Worker ended without reporting: ${detail}`
-    : "Worker ended without reporting a terminal outcome.";
+  return detail ? `Worker ended without reporting: ${detail}` : "Worker ended without reporting a terminal outcome.";
 }
 
 /**
@@ -67,8 +65,7 @@ export async function releaseClaimsForTerminalWorker(params: {
   // fifteen minutes. The hook that just fired is the only witness to THIS
   // ending, so it is used where the row cannot speak, and nowhere else.
   const hookSaysFailed =
-    params.hookOutcome !== undefined
-    && workerStatusFromHookOutcome(params.hookOutcome) === "failed";
+    params.hookOutcome !== undefined && workerStatusFromHookOutcome(params.hookOutcome) === "failed";
 
   const released: Array<{ jobId: string; taskId: string; title: string; reason: string }> = [];
 
@@ -125,10 +122,7 @@ export async function releaseClaimsForTerminalWorker(params: {
         logger: log,
       });
     } catch (err) {
-      log.warn(
-        { evt: "task-released-wake-failed", job: jobId, task: taskId },
-        (err as Error)?.message ?? String(err),
-      );
+      log.warn({ evt: "task-released-wake-failed", job: jobId, task: taskId }, (err as Error)?.message ?? String(err));
     }
   }
 

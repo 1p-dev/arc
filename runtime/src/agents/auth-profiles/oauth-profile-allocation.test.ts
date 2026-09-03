@@ -5,17 +5,15 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import type { AuthProfileStore, OAuthCredential } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
-  storeOAuthCredential: vi.fn(
-    async ({ profileId, credential }: { profileId: string; credential: OAuthCredential }) => {
-      const ref = { source: "vault" as const, provider: "easy", id: `item:${profileId}` };
-      const { access: _access, refresh: _refresh, ...publicCredential } = credential;
-      return {
-        credential: { ...publicCredential, oauthRef: ref },
-        item: { id: ref.id },
-        ref,
-      };
-    },
-  ),
+  storeOAuthCredential: vi.fn(async ({ profileId, credential }: { profileId: string; credential: OAuthCredential }) => {
+    const ref = { source: "vault" as const, provider: "easy", id: `item:${profileId}` };
+    const { access: _access, refresh: _refresh, ...publicCredential } = credential;
+    return {
+      credential: { ...publicCredential, oauthRef: ref },
+      item: { id: ref.id },
+      ref,
+    };
+  }),
 }));
 
 vi.mock("../../vault/oauth-credentials.js", () => ({
@@ -174,9 +172,7 @@ describe("upsertOAuthAccountProfileVaultBacked", () => {
       }),
     ]);
 
-    expect(new Set([first.profileId, second.profileId])).toEqual(
-      new Set(["xai:default", "xai:user-b"]),
-    );
+    expect(new Set([first.profileId, second.profileId])).toEqual(new Set(["xai:default", "xai:user-b"]));
     const persisted = JSON.parse(
       fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
     ) as AuthProfileStore & { accounts?: Record<string, { userId?: string }> };
@@ -203,10 +199,7 @@ describe("upsertOAuthAccountProfileVaultBacked", () => {
       }),
     ]);
 
-    expect(results.map((result) => result.profileId)).toEqual([
-      "anthropic:default",
-      "anthropic:default",
-    ]);
+    expect(results.map((result) => result.profileId)).toEqual(["anthropic:default", "anthropic:default"]);
     const persisted = JSON.parse(
       fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
     ) as AuthProfileStore;

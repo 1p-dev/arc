@@ -87,8 +87,7 @@ vi.mock("../onboard-helpers.js", () => ({
   openUrl: mocks.openUrl,
 }));
 
-const { modelsAuthLoginCommand, modelsAuthPasteTokenCommand, modelsAuthSetupTokenCommand } =
-  await import("./auth.js");
+const { modelsAuthLoginCommand, modelsAuthPasteTokenCommand, modelsAuthSetupTokenCommand } = await import("./auth.js");
 
 function createRuntime(): RuntimeEnv {
   return {
@@ -148,9 +147,7 @@ describe("modelsAuthLoginCommand", () => {
     lastUpdatedConfig = null;
     mocks.clackCancel.mockReset();
     mocks.clackConfirm.mockReset();
-    mocks.clackIsCancel.mockImplementation(
-      (value: unknown) => value === Symbol.for("clack:cancel"),
-    );
+    mocks.clackIsCancel.mockImplementation((value: unknown) => value === Symbol.for("clack:cancel"));
     mocks.clackSelect.mockReset();
     mocks.clackText.mockReset();
     mocks.upsertAuthProfileVaultBacked.mockReset();
@@ -159,13 +156,10 @@ describe("modelsAuthLoginCommand", () => {
     );
     mocks.storeProviderAuthProfile.mockReset();
     mocks.storeProviderAuthProfile.mockImplementation(
-      async ({
-        preferredProfileId,
+      async ({ preferredProfileId, credential }: { preferredProfileId: string; credential: unknown }) => ({
+        profileId: preferredProfileId,
         credential,
-      }: {
-        preferredProfileId: string;
-        credential: unknown;
-      }) => ({ profileId: preferredProfileId, credential }),
+      }),
     );
 
     mocks.resolveDefaultAgentId.mockReturnValue("main");
@@ -233,9 +227,7 @@ describe("modelsAuthLoginCommand", () => {
       provider: "openai-codex",
       mode: "oauth",
     });
-    expect(runtime.log).toHaveBeenCalledWith(
-      "Auth profile: openai-codex:user@example.com (openai-codex/oauth)",
-    );
+    expect(runtime.log).toHaveBeenCalledWith("Auth profile: openai-codex:user@example.com (openai-codex/oauth)");
     expect(runtime.log).toHaveBeenCalledWith(
       "Default model available: openai-codex/gpt-5.4 (use --set-default to apply)",
     );
@@ -316,9 +308,7 @@ describe("modelsAuthLoginCommand", () => {
 
   it("does not persist a cancelled manual token entry", async () => {
     const runtime = createRuntime();
-    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((
-      code?: string | number | null,
-    ) => {
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: string | number | null) => {
       throw new Error(`exit:${String(code ?? "")}`);
     }) as typeof process.exit);
     try {
@@ -326,9 +316,7 @@ describe("modelsAuthLoginCommand", () => {
       mocks.clackText.mockResolvedValue(cancelSymbol);
       mocks.clackIsCancel.mockImplementation((value: unknown) => value === cancelSymbol);
 
-      await expect(modelsAuthPasteTokenCommand({ provider: "openai" }, runtime)).rejects.toThrow(
-        "exit:0",
-      );
+      await expect(modelsAuthPasteTokenCommand({ provider: "openai" }, runtime)).rejects.toThrow("exit:0");
 
       expect(mocks.upsertAuthProfileVaultBacked).not.toHaveBeenCalled();
       expect(mocks.updateConfig).not.toHaveBeenCalled();

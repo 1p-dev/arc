@@ -23,12 +23,7 @@ export async function ensureSandboxWorkspace(
   await fs.mkdir(workspaceDir, { recursive: true });
   if (seedFrom) {
     const seed = resolveUserPath(seedFrom);
-    const files = [
-      DEFAULT_AGENTS_FILENAME,
-      DEFAULT_USER_FILENAME,
-      DEFAULT_BOOTSTRAP_FILENAME,
-      DEFAULT_SENTRY_FILENAME,
-    ];
+    const files = [DEFAULT_AGENTS_FILENAME, DEFAULT_USER_FILENAME, DEFAULT_BOOTSTRAP_FILENAME, DEFAULT_SENTRY_FILENAME];
     for (const name of files) {
       const src = path.join(seed, name);
       const dest = path.join(workspaceDir, name);

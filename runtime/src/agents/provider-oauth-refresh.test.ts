@@ -14,10 +14,7 @@ vi.mock("./chutes-oauth.js", () => chutes);
 vi.mock("./pi-native-providers.js", () => pi);
 
 import { isTerminalOAuthRefreshExchangeError } from "./auth-profiles/oauth-refresh-failure.js";
-import {
-  exchangeProviderOAuthCredential,
-  ProviderOAuthRefreshNotSupportedError,
-} from "./provider-oauth-refresh.js";
+import { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError } from "./provider-oauth-refresh.js";
 
 function credential(provider: string) {
   return {
@@ -39,16 +36,14 @@ describe("exchangeProviderOAuthCredential", () => {
   it("prefers the provider hook and forwards the coordinator abort signal", async () => {
     const input = credential("xai");
     const signal = new AbortController().signal;
-    providerRuntime.refreshProviderOAuthCredentialWithPlugin.mockImplementation(
-      async ({ context }) => {
-        context.access = "provider-mutated-clone";
-        return {
-          access: "fresh-access",
-          refresh: "fresh-refresh",
-          expires: Date.now() + 60_000,
-        };
-      },
-    );
+    providerRuntime.refreshProviderOAuthCredentialWithPlugin.mockImplementation(async ({ context }) => {
+      context.access = "provider-mutated-clone";
+      return {
+        access: "fresh-access",
+        refresh: "fresh-refresh",
+        expires: Date.now() + 60_000,
+      };
+    });
 
     await expect(exchangeProviderOAuthCredential({ credential: input, signal })).resolves.toEqual({
       access: "fresh-access",
@@ -120,9 +115,7 @@ describe("exchangeProviderOAuthCredential", () => {
     providerRuntime.refreshProviderOAuthCredentialWithPlugin.mockRejectedValue(loadFailure);
     pi.isPiOAuthProviderId.mockReturnValue(true);
 
-    await expect(exchangeProviderOAuthCredential({ credential: credential("xai") })).rejects.toBe(
-      loadFailure,
-    );
+    await expect(exchangeProviderOAuthCredential({ credential: credential("xai") })).rejects.toBe(loadFailure);
     expect(pi.refreshPiOAuthCredential).not.toHaveBeenCalled();
   });
 });

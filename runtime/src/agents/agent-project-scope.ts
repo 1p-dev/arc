@@ -23,13 +23,11 @@ export function resolveAgentProjectScope(
   },
   dependencies: Partial<AgentProjectScopeDependencies> = {},
 ): { projectId: string; agentIds: Set<string> } {
-  const projectId = (dependencies.getSessionProjectId ?? getSessionProjectId)(
-    params.requesterSessionKey,
-  );
+  const projectId = (dependencies.getSessionProjectId ?? getSessionProjectId)(params.requesterSessionKey);
   const registeredIds = new Set(listAgentIds(params.cfg));
   const memberIds = new Set(
-    Array.from((dependencies.projectMembershipSet ?? projectMembershipSet)(projectId, "agent")).map(
-      (id) => normalizeAgentId(id),
+    Array.from((dependencies.projectMembershipSet ?? projectMembershipSet)(projectId, "agent")).map((id) =>
+      normalizeAgentId(id),
     ),
   );
   const agentIds = new Set(Array.from(registeredIds).filter((id) => memberIds.has(id)));

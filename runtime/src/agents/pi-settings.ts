@@ -71,10 +71,7 @@ export function applyPiCompactionSettingsFromConfig(params: {
   const configuredKeepRecentTokens = toPositiveInt(compactionCfg?.keepRecentTokens);
   const reserveTokensFloor = resolveCompactionReserveTokensFloor(params.cfg);
 
-  const targetReserveTokens = Math.max(
-    configuredReserveTokens ?? currentReserveTokens,
-    reserveTokensFloor,
-  );
+  const targetReserveTokens = Math.max(configuredReserveTokens ?? currentReserveTokens, reserveTokensFloor);
   const targetKeepRecentTokens =
     configuredKeepRecentTokens ??
     (isEasyManagedCompactionMode(compactionCfg?.mode)

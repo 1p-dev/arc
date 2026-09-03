@@ -88,9 +88,9 @@ describe("browser tab ownership across chats", () => {
 
     await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("TAB_B"));
 
-    await expect(
-      withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_B")),
-    ).rejects.toThrow(/belongs to another chat/i);
+    await expect(withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_B"))).rejects.toThrow(
+      /belongs to another chat/i,
+    );
   });
 
   it("opens a fresh tab when every existing tab belongs to another chat", async () => {
@@ -110,9 +110,7 @@ describe("browser tab ownership across chats", () => {
 
     // A tab opened by a person (or before a runtime restart) has no owner, so a
     // chat may still address it; the first chat to use it claims it.
-    const a = await withAgentBrowserExecution(CHAT_A, () =>
-      remote.ensureTabAvailable("TAB_HUMAN"),
-    );
+    const a = await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_HUMAN"));
     expect(a.targetId).toBe("TAB_HUMAN");
   });
 
@@ -143,9 +141,7 @@ describe("browser tab ownership across chats", () => {
 
     await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"));
 
-    const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () =>
-      remote.ensureTabAvailable("TAB_A"),
-    );
+    const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A"));
     expect(helper.targetId).toBe("TAB_A");
   });
 
@@ -155,9 +151,9 @@ describe("browser tab ownership across chats", () => {
 
     await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("TAB_B"));
 
-    await expect(
-      withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_B")),
-    ).rejects.toThrow(/belongs to another chat/i);
+    await expect(withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_B"))).rejects.toThrow(
+      /belongs to another chat/i,
+    );
   });
 
   it("falls back to its own chat's tab before opening a new one", async () => {
@@ -170,9 +166,7 @@ describe("browser tab ownership across chats", () => {
     await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"));
     await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("TAB_B"));
 
-    const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () =>
-      remote.ensureTabAvailable(),
-    );
+    const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable());
     expect(helper.targetId).toBe("TAB_A");
     expect(createPageViaPlaywright).not.toHaveBeenCalled();
   });
@@ -182,9 +176,7 @@ describe("browser tab ownership across chats", () => {
     const { remote } = createRemoteRouteHarness();
 
     await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"));
-    const helperTab = await withAgentBrowserExecution(CHAT_A_HELPER, () =>
-      remote.ensureTabAvailable(),
-    );
+    const helperTab = await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable());
     expect(helperTab.targetId).toBe("TAB_A");
 
     const closed: string[] = [];
@@ -218,9 +210,9 @@ describe("browser tab ownership across chats", () => {
       await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"));
       claimTrackedTargetForSession({ sessionKey: CHAT_B, targetId: "TAB_A", profile: "remote" });
 
-      await expect(
-        withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A")),
-      ).rejects.toThrow(/belongs to another chat/i);
+      await expect(withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"))).rejects.toThrow(
+        /belongs to another chat/i,
+      );
       const b = await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("TAB_A"));
       expect(b.targetId).toBe("TAB_A");
     });
@@ -232,9 +224,9 @@ describe("browser tab ownership across chats", () => {
       await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A"));
       claimTrackedTargetForSession({ sessionKey: CHAT_B, targetId: "TAB_A", profile: "remote" });
 
-      await expect(
-        withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A")),
-      ).rejects.toThrow(/belongs to another chat/i);
+      await expect(withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A"))).rejects.toThrow(
+        /belongs to another chat/i,
+      );
     });
 
     it("changes nothing when the claim came from the tab's own chat", async () => {
@@ -246,9 +238,7 @@ describe("browser tab ownership across chats", () => {
       await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A"));
       claimTrackedTargetForSession({ sessionKey: CHAT_A, targetId: "TAB_A", profile: "remote" });
 
-      const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () =>
-        remote.ensureTabAvailable("TAB_A"),
-      );
+      const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A"));
       expect(helper.targetId).toBe("TAB_A");
     });
   });

@@ -5,8 +5,8 @@ import { listActivities } from "../jobs/store/activities.js";
 import { getJob } from "../jobs/store/jobs.js";
 import { listRuns } from "../jobs/store/runs.js";
 import { listTasks } from "../jobs/store/tasks.js";
-import { workspaceGet, workspaceList } from "../workspaces/manager.js";
 import type { Job, Run, Task, TaskActivity } from "../orchestration/types.js";
+import { workspaceGet, workspaceList } from "../workspaces/manager.js";
 
 export type SearchDocumentType = "job" | "task" | "workspace_file";
 
@@ -34,18 +34,20 @@ export async function buildJobSearchDocuments(jobId: string): Promise<SearchDocu
   if (!job) return [];
   const runs = await listRuns(jobId);
 
-  return [{
-    id: `job:${job.id}`,
-    type: "job",
-    source_id: job.id,
-    title: job.title || job.id,
-    body: buildJobBody(job, runs),
-    scope_key: `job:${job.id}`,
-    created_at: job.createdAt,
-    updated_at: job.updatedAt,
-    job_id: job.id,
-    tags: compactTags(["job", job.status]),
-  }];
+  return [
+    {
+      id: `job:${job.id}`,
+      type: "job",
+      source_id: job.id,
+      title: job.title || job.id,
+      body: buildJobBody(job, runs),
+      scope_key: `job:${job.id}`,
+      created_at: job.createdAt,
+      updated_at: job.updatedAt,
+      job_id: job.id,
+      tags: compactTags(["job", job.status]),
+    },
+  ];
 }
 
 export async function buildTaskSearchDocuments(jobId: string): Promise<SearchDocument[]> {
@@ -158,7 +160,9 @@ export async function buildWorkspaceFileSearchScope(workspaceId: string): Promis
   // crawlWorkspaceFiles walks a stack, so its order depends on directory
   // iteration and is not stable between runs. Sort before hashing or an
   // unchanged tree would fingerprint differently each pass.
-  const ordered = [...entries].sort((a, b) => (a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0));
+  const ordered = [...entries].sort((a, b) =>
+    a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0,
+  );
   const metaLine = `${workspace.name ?? ""}\u0000${workspace.slug ?? ""}\u0000${workspace.description ?? ""}\n`;
   const hash = crypto.createHash("sha256");
   hash.update(metaLine);
@@ -175,12 +179,7 @@ export async function buildWorkspaceFileSearchScope(workspaceId: string): Promis
     type: "workspace_file",
     source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
     title: entry.name,
-    body: [
-      entry.relativePath,
-      workspace.name,
-      workspace.slug,
-      workspace.description,
-    ].filter(Boolean).join("\n"),
+    body: [entry.relativePath, workspace.name, workspace.slug, workspace.description].filter(Boolean).join("\n"),
     scope_key: `workspace_files:${workspaceId}`,
     updated_at: entry.modifiedAt,
     workspace_id: workspaceId,
@@ -228,36 +227,112 @@ export async function findOwningWorkspaceIdForLocalPath(localPath: string): Prom
 /** Extensions we can usefully full-text index. */
 const TEXT_EXTENSIONS = new Set([
   // prose / docs
-  "md", "txt", "rst", "adoc", "org", "tex", "rtf",
+  "md",
+  "txt",
+  "rst",
+  "adoc",
+  "org",
+  "tex",
+  "rtf",
   // data / config
-  "csv", "tsv", "json", "jsonl", "ndjson",
-  "yaml", "yml", "toml", "ini", "cfg", "conf", "properties",
-  "xml", "html", "htm", "svg",
+  "csv",
+  "tsv",
+  "json",
+  "jsonl",
+  "ndjson",
+  "yaml",
+  "yml",
+  "toml",
+  "ini",
+  "cfg",
+  "conf",
+  "properties",
+  "xml",
+  "html",
+  "htm",
+  "svg",
   // code
-  "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx",
-  "py", "rb", "go", "rs", "java", "kt", "scala",
-  "c", "h", "cpp", "hpp", "cc", "cs", "fs",
-  "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd",
-  "sql", "graphql", "gql", "prisma",
-  "css", "scss", "less", "sass",
-  "lua", "r", "jl", "ex", "exs", "erl", "hs",
-  "swift", "m", "mm", "dart", "v", "zig",
-  "tf", "hcl", "nix", "dhall",
+  "js",
+  "mjs",
+  "cjs",
+  "ts",
+  "mts",
+  "cts",
+  "jsx",
+  "tsx",
+  "py",
+  "rb",
+  "go",
+  "rs",
+  "java",
+  "kt",
+  "scala",
+  "c",
+  "h",
+  "cpp",
+  "hpp",
+  "cc",
+  "cs",
+  "fs",
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "ps1",
+  "bat",
+  "cmd",
+  "sql",
+  "graphql",
+  "gql",
+  "prisma",
+  "css",
+  "scss",
+  "less",
+  "sass",
+  "lua",
+  "r",
+  "jl",
+  "ex",
+  "exs",
+  "erl",
+  "hs",
+  "swift",
+  "m",
+  "mm",
+  "dart",
+  "v",
+  "zig",
+  "tf",
+  "hcl",
+  "nix",
+  "dhall",
   // misc text
-  "log", "env", "makefile", "dockerfile",
+  "log",
+  "env",
+  "makefile",
+  "dockerfile",
 ]);
 
 /** Names (no extension) we treat as text. */
 const TEXT_NAMES = new Set([
-  "makefile", "dockerfile", "rakefile", "gemfile",
-  "procfile", "brewfile", "justfile", "vagrantfile",
-  "license", "licence", "readme", "changelog", "authors",
-  "todo", "contributing",
+  "makefile",
+  "dockerfile",
+  "rakefile",
+  "gemfile",
+  "procfile",
+  "brewfile",
+  "justfile",
+  "vagrantfile",
+  "license",
+  "licence",
+  "readme",
+  "changelog",
+  "authors",
+  "todo",
+  "contributing",
 ]);
 
-const SKIP_DIRS = new Set([
-  "node_modules", "__pycache__", ".venv", "venv",
-]);
+const SKIP_DIRS = new Set(["node_modules", "__pycache__", ".venv", "venv"]);
 
 const MAX_WORKSPACE_FILES = 5000;
 
@@ -282,13 +357,15 @@ function isTextFile(name: string): boolean {
  */
 const YIELD_EVERY_ENTRIES = 256;
 
-async function crawlWorkspaceFiles(root: string): Promise<Array<{
-  relativePath: string;
-  name: string;
-  extension: string;
-  modifiedAt: string;
-  size: number;
-}>> {
+async function crawlWorkspaceFiles(root: string): Promise<
+  Array<{
+    relativePath: string;
+    name: string;
+    extension: string;
+    modifiedAt: string;
+    size: number;
+  }>
+> {
   const results: Array<{
     relativePath: string;
     name: string;
@@ -359,9 +436,7 @@ async function crawlWorkspaceFiles(root: string): Promise<Array<{
   // stats to MAX_WORKSPACE_FILES. The cost is holding the full path listing before
   // truncating, which is strings rather than stats and is the price of a subset
   // that is defined by the tree rather than by the walk.
-  candidates.sort((a, b) =>
-    a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0,
-  );
+  candidates.sort((a, b) => (a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0));
 
   for (const candidate of candidates.slice(0, MAX_WORKSPACE_FILES)) {
     let stat: fs.Stats;
@@ -432,22 +507,15 @@ function buildJobBody(job: Job, runs: Run[]): string {
     job.description,
     job.workspaces.length > 0
       ? `Workspaces:\n${job.workspaces
-          .map((workspace) => [
-            workspace.label,
-            workspace.uri,
-            workspace.provider,
-            workspace.mountPath,
-          ].filter(Boolean).join(" | "))
+          .map((workspace) =>
+            [workspace.label, workspace.uri, workspace.provider, workspace.mountPath].filter(Boolean).join(" | "),
+          )
           .filter(Boolean)
           .join("\n")}`
       : undefined,
     job.team.members.length > 0
       ? `Team:\n${job.team.members
-          .map((member) => [
-            member.agentId,
-            member.role,
-            ...(member.capabilities ?? []),
-          ].filter(Boolean).join(" | "))
+          .map((member) => [member.agentId, member.role, ...(member.capabilities ?? [])].filter(Boolean).join(" | "))
           .filter(Boolean)
           .join("\n")}`
       : undefined,
@@ -462,12 +530,7 @@ function buildJobBody(job: Job, runs: Run[]): string {
   return sections.filter(Boolean).join("\n\n");
 }
 
-function buildTaskBody(params: {
-  task: Task;
-  job?: Job;
-  run?: Run;
-  activities: TaskActivity[];
-}): string {
+function buildTaskBody(params: { task: Task; job?: Job; run?: Run; activities: TaskActivity[] }): string {
   const sections = [
     params.task.description,
     params.task.plan,

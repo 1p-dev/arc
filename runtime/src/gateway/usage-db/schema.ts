@@ -1,5 +1,4 @@
 import type { DatabaseSync } from "node:sqlite";
-
 import { getEasyDb } from "../../easy-db/database.js";
 
 // Schema for usage.db: one append-only event per billable call, plus permanent
@@ -56,9 +55,7 @@ function ensureTurnColumns(db: DatabaseSync): void {
  * upgrade that introduces the new sources; never moved afterwards.
  */
 function ensureMeteringStamp(db: DatabaseSync, now: number): void {
-  db.prepare("INSERT OR IGNORE INTO usage_meta (key, value) VALUES ('metering_changed_at', ?)").run(
-    String(now),
-  );
+  db.prepare("INSERT OR IGNORE INTO usage_meta (key, value) VALUES ('metering_changed_at', ?)").run(String(now));
 }
 
 /** Epoch ms when system-call metering began here, or null on a store predating the stamp. */
@@ -71,16 +68,14 @@ export function readMeteringChangedAt(db: DatabaseSync): number | null {
 }
 
 function tableExists(db: DatabaseSync, name: string): boolean {
-  const row = db
-    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`)
-    .get(name) as { name?: string } | undefined;
+  const row = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) as
+    | { name?: string }
+    | undefined;
   return Boolean(row?.name);
 }
 
 function readMeta(db: DatabaseSync, key: string): string | null {
-  const row = db.prepare(`SELECT value FROM usage_meta WHERE key = ?`).get(key) as
-    | { value?: string }
-    | undefined;
+  const row = db.prepare(`SELECT value FROM usage_meta WHERE key = ?`).get(key) as { value?: string } | undefined;
   return typeof row?.value === "string" ? row.value : null;
 }
 

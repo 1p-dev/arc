@@ -80,8 +80,7 @@ function resolveConfiguredModelForTest(cfg: Record<string, unknown>): {
   provider: string;
   model: string;
 } {
-  const modelValue = (cfg.agents as { defaults?: { model?: unknown } } | undefined)?.defaults
-    ?.model;
+  const modelValue = (cfg.agents as { defaults?: { model?: unknown } } | undefined)?.defaults?.model;
   const rawModel =
     typeof modelValue === "string"
       ? modelValue
@@ -121,10 +120,7 @@ async function selectModel(options: SelectModelOptions = {}) {
   });
 }
 
-async function expectSelectedModel(
-  options: SelectModelOptions,
-  expected: { provider: string; model: string },
-) {
+async function expectSelectedModel(options: SelectModelOptions, expected: { provider: string; model: string }) {
   const result = await selectModel(options);
   expect(result).toEqual({ ok: true, ...expected });
 }

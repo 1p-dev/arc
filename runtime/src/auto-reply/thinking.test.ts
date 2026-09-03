@@ -73,8 +73,7 @@ describe("listThinkingLevels", () => {
   it("includes xhigh for provider-advertised models", () => {
     providerRuntimeMocks.resolveActiveProviderXHighThinking.mockImplementation(({ provider, context }) =>
       (provider === "openai" && ["gpt-5.2", "gpt-5.4", "gpt-5.4-pro"].includes(context.modelId)) ||
-      (provider === "openai-codex" &&
-        ["gpt-5.2-codex", "gpt-5.4", "gpt-5.3-codex-spark"].includes(context.modelId)) ||
+      (provider === "openai-codex" && ["gpt-5.2-codex", "gpt-5.4", "gpt-5.3-codex-spark"].includes(context.modelId)) ||
       (provider === "github-copilot" && ["gpt-5.2", "gpt-5.2-codex"].includes(context.modelId))
         ? true
         : undefined,
@@ -130,42 +129,28 @@ describe("resolveThinkingDefaultForModel", () => {
   it("uses provider runtime hooks for default thinking levels", () => {
     providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockReturnValue("adaptive");
 
-    expect(resolveThinkingDefaultForModel({ provider: "demo", model: "demo-model" })).toBe(
-      "adaptive",
-    );
+    expect(resolveThinkingDefaultForModel({ provider: "demo", model: "demo-model" })).toBe("adaptive");
   });
 
   it("uses provider-advertised adaptive defaults", () => {
-    providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockImplementation(
-      ({ provider, context }) =>
-        provider === "anthropic" && context.modelId === "claude-opus-4-6" ? "adaptive" : undefined,
+    providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockImplementation(({ provider, context }) =>
+      provider === "anthropic" && context.modelId === "claude-opus-4-6" ? "adaptive" : undefined,
     );
 
-    expect(
-      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-6" }),
-    ).toBe("adaptive");
+    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-6" })).toBe("adaptive");
   });
 
   it("uses provider-advertised adaptive defaults for Bedrock aliases", () => {
-    providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockImplementation(
-      ({ provider, context }) =>
-        provider === "amazon-bedrock" && context.modelId === "claude-sonnet-4-6"
-          ? "adaptive"
-          : undefined,
+    providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockImplementation(({ provider, context }) =>
+      provider === "amazon-bedrock" && context.modelId === "claude-sonnet-4-6" ? "adaptive" : undefined,
     );
 
-    expect(
-      resolveThinkingDefaultForModel({ provider: "aws-bedrock", model: "claude-sonnet-4-6" }),
-    ).toBe("adaptive");
+    expect(resolveThinkingDefaultForModel({ provider: "aws-bedrock", model: "claude-sonnet-4-6" })).toBe("adaptive");
   });
 
   it("keeps built-in adaptive defaults without provider runtime", () => {
-    expect(
-      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-6" }),
-    ).toBe("adaptive");
-    expect(
-      resolveThinkingDefaultForModel({ provider: "aws-bedrock", model: "claude-sonnet-4-6" }),
-    ).toBe("adaptive");
+    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-6" })).toBe("adaptive");
+    expect(resolveThinkingDefaultForModel({ provider: "aws-bedrock", model: "claude-sonnet-4-6" })).toBe("adaptive");
   });
 
   it("defaults reasoning-capable catalog models to low", () => {

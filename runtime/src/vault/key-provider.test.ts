@@ -193,10 +193,7 @@ describe("vault key providers", () => {
     const encoded = key(6).toString("base64url");
     const options = { stateDir: root, vaultDbPath: path.join(root, "vault.db") };
     expect(
-      loadVaultKeyProviderFromEnvironment(
-        { OPENCLAW_VAULT_KEY: encoded, EASY_VAULT_AUTO_INIT: "0" },
-        options,
-      ),
+      loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY: encoded, EASY_VAULT_AUTO_INIT: "0" }, options),
     ).toBeUndefined();
     expect(
       loadVaultKeyProviderFromEnvironment(
@@ -240,10 +237,9 @@ describe("vault key providers", () => {
         { OPENCLAW_VAULT_KEY: encoded, EASY_VAULT_ALLOW_ENV_KEY: "1" },
       ]) {
         const { options } = envOptions();
-        expect(
-          loadVaultKeyProviderFromEnvironment(env, options)?.protection,
-          Object.keys(env).join("+"),
-        ).toBe("environment");
+        expect(loadVaultKeyProviderFromEnvironment(env, options)?.protection, Object.keys(env).join("+")).toBe(
+          "environment",
+        );
       }
     });
 
@@ -281,19 +277,16 @@ describe("vault key providers", () => {
     it("takes the key-file path under the legacy spelling", () => {
       const { root, options } = envOptions();
       const keyPath = path.join(root, "legacy-named", "vault-key.json");
-      expect(
-        loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY_FILE: keyPath }, options)
-          ?.protection,
-      ).toBe("mounted-file");
+      expect(loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY_FILE: keyPath }, options)?.protection).toBe(
+        "mounted-file",
+      );
       expect(fs.existsSync(keyPath)).toBe(true);
     });
 
     it("takes the auto-init switch under the legacy spelling", () => {
       const { root, options } = envOptions();
       const defaultKeyRing = path.join(root, "vault-keys", "keyring.json");
-      expect(
-        loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_AUTO_INIT: "0" }, options),
-      ).toBeUndefined();
+      expect(loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_AUTO_INIT: "0" }, options)).toBeUndefined();
       expect(fs.existsSync(defaultKeyRing)).toBe(false);
       // The control on the same fixture: with the switch absent it does create
       // one, so "wrote nothing" above is a refusal and not an inert fixture.
@@ -319,9 +312,7 @@ describe("vault key providers", () => {
     );
     fs.symlinkSync(target, keyPath);
 
-    expect(() =>
-      loadVaultKeyProviderFromEnvironment({ EASY_VAULT_KEY_FILE: keyPath }),
-    ).toThrow();
+    expect(() => loadVaultKeyProviderFromEnvironment({ EASY_VAULT_KEY_FILE: keyPath })).toThrow();
   });
 
   it("auto-initializes a durable default key ring without environment configuration", () => {
@@ -348,9 +339,7 @@ describe("vault key providers", () => {
     const dbPath = path.join(root, "vault.db");
     fs.writeFileSync(dbPath, "existing-vault");
 
-    expect(
-      loadVaultKeyProviderFromEnvironment({}, { stateDir: root, vaultDbPath: dbPath }),
-    ).toBeUndefined();
+    expect(loadVaultKeyProviderFromEnvironment({}, { stateDir: root, vaultDbPath: dbPath })).toBeUndefined();
     expect(fs.existsSync(resolveDefaultVaultKeyRingPath(root))).toBe(false);
   });
 

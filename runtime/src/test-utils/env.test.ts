@@ -153,16 +153,12 @@ describe("env test utils", () => {
     process.env.EASY_HOME = "/srv/openclaw-home";
 
     try {
-      const seen = withPathResolutionEnv(
-        homeDir,
-        { EASY_BUNDLED_PLUGINS_DIR: "~/bundled" },
-        (env) => ({
-          processHome: process.env.HOME,
-          processEasyHome: process.env.EASY_HOME,
-          processBundledDir: process.env.EASY_BUNDLED_PLUGINS_DIR,
-          envBundledDir: env.EASY_BUNDLED_PLUGINS_DIR,
-        }),
-      );
+      const seen = withPathResolutionEnv(homeDir, { EASY_BUNDLED_PLUGINS_DIR: "~/bundled" }, (env) => ({
+        processHome: process.env.HOME,
+        processEasyHome: process.env.EASY_HOME,
+        processBundledDir: process.env.EASY_BUNDLED_PLUGINS_DIR,
+        envBundledDir: env.EASY_BUNDLED_PLUGINS_DIR,
+      }));
 
       expect(seen).toEqual({
         processHome: resolvedHomeDir,
@@ -219,9 +215,7 @@ describe("env test utils: canon-paired names", () => {
     process.env[stateDir.legacy] = "/legacy-state";
 
     try {
-      const seen = withEnv({ [stateDir.easy]: undefined }, () =>
-        readEasyEnv(process.env, stateDir),
-      );
+      const seen = withEnv({ [stateDir.easy]: undefined }, () => readEasyEnv(process.env, stateDir));
 
       expect(seen).toBeUndefined();
       expect(process.env[stateDir.easy]).toBe("/easy-state");
@@ -237,13 +231,10 @@ describe("env test utils: canon-paired names", () => {
     const prevLegacy = process.env[stateDir.legacy];
 
     try {
-      const seen = withEnv(
-        { [stateDir.easy]: undefined, [stateDir.legacy]: "/legacy-only" },
-        () => ({
-          read: readEasyEnv(process.env, stateDir),
-          legacy: process.env[stateDir.legacy],
-        }),
-      );
+      const seen = withEnv({ [stateDir.easy]: undefined, [stateDir.legacy]: "/legacy-only" }, () => ({
+        read: readEasyEnv(process.env, stateDir),
+        legacy: process.env[stateDir.legacy],
+      }));
 
       expect(seen).toEqual({ read: "/legacy-only", legacy: "/legacy-only" });
     } finally {

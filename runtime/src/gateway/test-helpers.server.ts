@@ -4,11 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import { WebSocket } from "ws";
-import {
-  clearConfigCache,
-  clearRuntimeConfigSnapshot,
-  parseConfigJson5,
-} from "../config/config.js";
+import { clearConfigCache, clearRuntimeConfigSnapshot, parseConfigJson5 } from "../config/config.js";
 import {
   clearSessionStoreCacheForTest,
   resolveMainSessionKeyFromConfig,
@@ -130,12 +126,7 @@ async function persistTestSessionConfig(): Promise<void> {
     try {
       const raw = await fs.readFile(configPath, "utf-8");
       const parsed = parseConfigJson5(raw);
-      if (
-        parsed.ok &&
-        parsed.parsed &&
-        typeof parsed.parsed === "object" &&
-        !Array.isArray(parsed.parsed)
-      ) {
+      if (parsed.ok && parsed.parsed && typeof parsed.parsed === "object" && !Array.isArray(parsed.parsed)) {
         config = parsed.parsed as Record<string, unknown>;
       }
     } catch {
@@ -484,8 +475,7 @@ export function onceMessage<T extends GatewayTestMessage = GatewayTestMessage>(
 
 export async function startGatewayServer(port: number, opts?: GatewayServerOptions) {
   const mod = await getServerModule();
-  const resolvedOpts =
-    opts?.controlUiEnabled === undefined ? { ...opts, controlUiEnabled: false } : opts;
+  const resolvedOpts = opts?.controlUiEnabled === undefined ? { ...opts, controlUiEnabled: false } : opts;
   return await mod.startGatewayServer(port, resolvedOpts);
 }
 
@@ -538,14 +528,8 @@ async function waitForWebSocketOpen(ws: WebSocket, timeoutMs = 10_000): Promise<
   });
 }
 
-async function openTrackedWebSocket(params: {
-  port: number;
-  headers?: Record<string, string>;
-}): Promise<WebSocket> {
-  const ws = new WebSocket(
-    `ws://127.0.0.1:${params.port}`,
-    params.headers ? { headers: params.headers } : undefined,
-  );
+async function openTrackedWebSocket(params: { port: number; headers?: Record<string, string> }): Promise<WebSocket> {
+  const ws = new WebSocket(`ws://127.0.0.1:${params.port}`, params.headers ? { headers: params.headers } : undefined);
   trackConnectChallengeNonce(ws);
   await waitForWebSocketOpen(ws);
   return ws;
@@ -656,10 +640,7 @@ function resolveDefaultTestDeviceIdentityPath(params: {
   return path.join(suiteRoot, "test-device-identities", `${safe}.json`);
 }
 
-export async function readConnectChallengeNonce(
-  ws: WebSocket,
-  timeoutMs = 2_000,
-): Promise<string | undefined> {
+export async function readConnectChallengeNonce(ws: WebSocket, timeoutMs = 2_000): Promise<string | undefined> {
   const cached = getTrackedConnectChallengeNonce(ws);
   if (cached) {
     return cached;
@@ -743,16 +724,11 @@ export async function connectReq(
   const deviceToken = opts?.deviceToken?.trim() || undefined;
   const password = opts?.password ?? defaultPassword;
   const authTokenForSignature = token ?? deviceToken;
-  const requestedScopes = Array.isArray(opts?.scopes)
-    ? opts.scopes
-    : role === "operator"
-      ? ["operator.admin"]
-      : [];
+  const requestedScopes = Array.isArray(opts?.scopes) ? opts.scopes : role === "operator" ? ["operator.admin"] : [];
   if (opts?.skipConnectChallengeNonce && opts?.device === undefined) {
     throw new Error("skipConnectChallengeNonce requires an explicit device override");
   }
-  const connectChallengeNonce =
-    opts?.device !== undefined ? undefined : await readConnectChallengeNonce(ws);
+  const connectChallengeNonce = opts?.device !== undefined ? undefined : await readConnectChallengeNonce(ws);
   const device = (() => {
     if (opts?.device === null) {
       return undefined;
@@ -919,10 +895,7 @@ export async function rpcReq<T extends Record<string, unknown>>(
  * Pass `match` when waiting for a specific event: without it the first queued
  * batch wins, which races any unrelated system event the runtime emits first.
  */
-export async function waitForSystemEvent(
-  timeoutMs = 2000,
-  opts?: { match?: (event: string) => boolean },
-) {
+export async function waitForSystemEvent(timeoutMs = 2000, opts?: { match?: (event: string) => boolean }) {
   const sessionKeys = resolveGatewayTestMainSessionKeys();
   const match = opts?.match;
   const deadline = Date.now() + timeoutMs;

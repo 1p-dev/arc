@@ -28,12 +28,10 @@ export function resolveExecApprovalCommandDisplay(request: ExecApprovalRequestPa
   commandPreview: string | null;
 } {
   const commandTextSource =
-    request.command ||
-    (request.host === "node" && request.systemRunPlan ? request.systemRunPlan.commandText : "");
+    request.command || (request.host === "node" && request.systemRunPlan ? request.systemRunPlan.commandText : "");
   const commandText = sanitizeExecApprovalDisplayText(commandTextSource);
   const previewSource =
-    request.commandPreview ??
-    (request.host === "node" ? (request.systemRunPlan?.commandPreview ?? null) : null);
+    request.commandPreview ?? (request.host === "node" ? (request.systemRunPlan?.commandPreview ?? null) : null);
   return {
     commandText,
     commandPreview: normalizePreview(commandText, previewSource),

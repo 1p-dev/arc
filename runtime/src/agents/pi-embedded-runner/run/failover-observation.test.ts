@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeFailoverDecisionObservationBase } from "./failover-observation.js";
 
-function normalizeObservation(
-  overrides: Partial<Parameters<typeof normalizeFailoverDecisionObservationBase>[0]>,
-) {
+function normalizeObservation(overrides: Partial<Parameters<typeof normalizeFailoverDecisionObservationBase>[0]>) {
   return normalizeFailoverDecisionObservationBase({
     stage: "assistant",
     runId: "run:base",

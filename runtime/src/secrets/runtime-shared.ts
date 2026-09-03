@@ -50,10 +50,7 @@ export type ResolverContext = {
 
 export type SecretDefaults = NonNullable<EasyConfig["secrets"]>["defaults"];
 
-export function createResolverContext(params: {
-  sourceConfig: EasyConfig;
-  env: NodeJS.ProcessEnv;
-}): ResolverContext {
+export function createResolverContext(params: { sourceConfig: EasyConfig; env: NodeJS.ProcessEnv }): ResolverContext {
   return {
     sourceConfig: params.sourceConfig,
     env: params.env,
@@ -77,11 +74,7 @@ export function pushWarning(context: ResolverContext, warning: SecretResolverWar
   context.warnings.push(warning);
 }
 
-export function pushInactiveSurfaceWarning(params: {
-  context: ResolverContext;
-  path: string;
-  details?: string;
-}): void {
+export function pushInactiveSurfaceWarning(params: { context: ResolverContext; path: string; details?: string }): void {
   pushWarning(params.context, {
     code: "SECRETS_REF_IGNORED_INACTIVE_SURFACE",
     path: params.path,

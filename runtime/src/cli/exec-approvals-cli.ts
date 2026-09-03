@@ -51,10 +51,7 @@ async function resolveTargetNodeId(opts: ExecApprovalsCliOpts): Promise<string |
   return await resolveNodeId(opts as NodesRpcOpts, raw);
 }
 
-async function loadSnapshot(
-  opts: ExecApprovalsCliOpts,
-  nodeId: string | null,
-): Promise<ExecApprovalsSnapshot> {
+async function loadSnapshot(opts: ExecApprovalsCliOpts, nodeId: string | null): Promise<ExecApprovalsSnapshot> {
   const method = nodeId ? "exec.approvals.node.get" : "exec.approvals.get";
   const params = nodeId ? { nodeId } : {};
   const snapshot = (await callGatewayFromCli(method, opts, params)) as ExecApprovalsSnapshot;
@@ -159,13 +156,10 @@ function renderApprovalsSnapshot(snapshot: ExecApprovalsSnapshot, targetLabel: s
     defaults.security ? `security=${defaults.security}` : null,
     defaults.ask ? `ask=${defaults.ask}` : null,
     defaults.askFallback ? `askFallback=${defaults.askFallback}` : null,
-    typeof defaults.autoAllowSkills === "boolean"
-      ? `autoAllowSkills=${defaults.autoAllowSkills ? "on" : "off"}`
-      : null,
+    typeof defaults.autoAllowSkills === "boolean" ? `autoAllowSkills=${defaults.autoAllowSkills ? "on" : "off"}` : null,
   ].filter(Boolean) as string[];
   const agents = file.agents ?? {};
-  const allowlistRows: Array<{ Target: string; Agent: string; Pattern: string; LastUsed: string }> =
-    [];
+  const allowlistRows: Array<{ Target: string; Agent: string; Pattern: string; LastUsed: string }> = [];
   const now = Date.now();
   for (const [agentId, agent] of Object.entries(agents)) {
     const allowlist = Array.isArray(agent.allowlist) ? agent.allowlist : [];
@@ -262,11 +256,7 @@ function ensureAgent(file: ExecApprovalsFile, agentKey: string): ExecApprovalsAg
 function isEmptyAgent(agent: ExecApprovalsAgent): boolean {
   const allowlist = Array.isArray(agent.allowlist) ? agent.allowlist : [];
   return (
-    !agent.security &&
-    !agent.ask &&
-    !agent.askFallback &&
-    agent.autoAllowSkills === undefined &&
-    allowlist.length === 0
+    !agent.security && !agent.ask && !agent.askFallback && agent.autoAllowSkills === undefined && allowlist.length === 0
   );
 }
 
@@ -280,8 +270,7 @@ async function loadWritableAllowlistAgent(opts: ExecApprovalsCliOpts): Promise<{
   agent: ExecApprovalsAgent;
   allowlistEntries: NonNullable<ExecApprovalsAgent["allowlist"]>;
 }> {
-  const { snapshot, nodeId, source, targetLabel, baseHash } =
-    await loadWritableSnapshotTarget(opts);
+  const { snapshot, nodeId, source, targetLabel, baseHash } = await loadWritableSnapshotTarget(opts);
   const file = snapshot.file ?? { version: 1 };
   file.version = 1;
 
@@ -343,8 +332,7 @@ function registerAllowlistMutationCommand(params: {
 }
 
 export function registerExecApprovalsCli(program: Command) {
-  const formatExample = (cmd: string, desc: string) =>
-    `  ${theme.command(cmd)}\n    ${theme.muted(desc)}`;
+  const formatExample = (cmd: string, desc: string) => `  ${theme.command(cmd)}\n    ${theme.muted(desc)}`;
 
   const approvals = program
     .command("approvals")
@@ -352,8 +340,7 @@ export function registerExecApprovalsCli(program: Command) {
     .description("Manage exec approvals (gateway or node host)")
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/approvals", "docs.openclaw.ai/cli/approvals")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/approvals", "docs.openclaw.ai/cli/approvals")}\n`,
     );
 
   const getCmd = approvals
@@ -457,9 +444,7 @@ export function registerExecApprovalsCli(program: Command) {
     name: "remove",
     description: "Remove a glob pattern from an allowlist",
     mutate: ({ trimmedPattern, file, agent, agentKey, allowlistEntries }) => {
-      const nextEntries = allowlistEntries.filter(
-        (entry) => normalizeAllowlistEntry(entry) !== trimmedPattern,
-      );
+      const nextEntries = allowlistEntries.filter((entry) => normalizeAllowlistEntry(entry) !== trimmedPattern);
       if (nextEntries.length === allowlistEntries.length) {
         defaultRuntime.log("Pattern not found.");
         return false;

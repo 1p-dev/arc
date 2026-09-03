@@ -738,8 +738,7 @@ The same agent name can exist as both project-scoped and execution-scoped withou
 
 Project-scoped agents should store generalizable knowledge that accumulates:
 
-**DO store:** User preferences, project context, learned patterns, decision rationale
-**DO NOT store:** Run-specific details, time-sensitive information, large data
+**DO store:** User preferences, project context, learned patterns, decision rationale **DO NOT store:** Run-specific details, time-sensitive information, large data
 
 ### Agent Cleanup
 
@@ -846,20 +845,20 @@ The database is your workspace. Use it.
 
 ## Comparison with Other Modes
 
-| Aspect                 | filesystem.md             | in-context.md        | sqlite.md                   | postgres.md           |
-| ---------------------- | ------------------------- | -------------------- | --------------------------- | --------------------- |
-| **State location**     | `.prose/runs/{id}/` files | Conversation history | `.prose/runs/{id}/state.db` | PostgreSQL database   |
-| **Queryable**          | Via file reads            | No                   | Yes (SQL)                   | Yes (SQL)             |
-| **Atomic updates**     | No                        | N/A                  | Yes (transactions)          | Yes (ACID)            |
-| **Concurrent writes**  | Yes (different files)     | N/A                  | **No (table locks)**        | **Yes (row locks)**   |
-| **Network access**     | No                        | No                   | No                          | **Yes**               |
-| **Team collaboration** | Via file sync             | No                   | Via file sync               | **Yes**               |
-| **Schema flexibility** | Rigid file structure      | N/A                  | Flexible                    | Very flexible (JSONB) |
-| **Resumption**         | Read state.md             | Re-read conversation | Query database              | Query database        |
-| **Complexity ceiling** | High                      | Low (<30 statements) | High                        | **Very high**         |
-| **Dependency**         | None                      | None                 | sqlite3 CLI                 | psql CLI + PostgreSQL |
-| **Setup friction**     | Zero                      | Zero                 | Low                         | Medium-High           |
-| **Status**             | Stable                    | Stable               | Experimental                | **Experimental**      |
+| Aspect | filesystem.md | in-context.md | sqlite.md | postgres.md |
+| --- | --- | --- | --- | --- |
+| **State location** | `.prose/runs/{id}/` files | Conversation history | `.prose/runs/{id}/state.db` | PostgreSQL database |
+| **Queryable** | Via file reads | No | Yes (SQL) | Yes (SQL) |
+| **Atomic updates** | No | N/A | Yes (transactions) | Yes (ACID) |
+| **Concurrent writes** | Yes (different files) | N/A | **No (table locks)** | **Yes (row locks)** |
+| **Network access** | No | No | No | **Yes** |
+| **Team collaboration** | Via file sync | No | Via file sync | **Yes** |
+| **Schema flexibility** | Rigid file structure | N/A | Flexible | Very flexible (JSONB) |
+| **Resumption** | Read state.md | Re-read conversation | Query database | Query database |
+| **Complexity ceiling** | High | Low (<30 statements) | High | **Very high** |
+| **Dependency** | None | None | sqlite3 CLI | psql CLI + PostgreSQL |
+| **Setup friction** | Zero | Zero | Low | Medium-High |
+| **Status** | Stable | Stable | Experimental | **Experimental** |
 
 ---
 

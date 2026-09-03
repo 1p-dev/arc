@@ -1,12 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-
-import { checkAndFixModelRouting } from "./model-routing-check.js";
+import * as nodePath from "node:path";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 // Curated id lists now live on the runtime-owned catalogue, read through the
 // plugin-SDK subpath (aliased to ../runtime/dist/plugin-sdk in vitest.config).
 import { recommendedModelForProvider } from "./curated-models.js";
+import { checkAndFixModelRouting } from "./model-routing-check.js";
 
 // Flagships are each provider's `recommended: true` row (NOT array[0], which is
 // presentation-ordered) -- the exact value model-routing-check rewrites stale
@@ -173,9 +172,7 @@ describe("checkAndFixModelRouting", () => {
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
       expect(result.edits).toHaveLength(1);
       expect(result.edits[0].path).toBe("channels.modelByChannel.telegram.primary");
-      expect(readConfig().channels.modelByChannel.telegram.primary).toBe(
-        `openai/${OPENAI_FLAGSHIP}`,
-      );
+      expect(readConfig().channels.modelByChannel.telegram.primary).toBe(`openai/${OPENAI_FLAGSHIP}`);
     });
 
     it("leaves deprecated compaction.model unchanged while migrating heartbeat.model", async () => {
@@ -203,11 +200,7 @@ describe("checkAndFixModelRouting", () => {
           defaults: {
             model: {
               primary: `anthropic/${ANTHROPIC_FLAGSHIP}`,
-              fallbacks: [
-                `anthropic/${ANTHROPIC_FLAGSHIP}`,
-                "anthropic/claude-opus-4-5",
-                "openai/gpt-5",
-              ],
+              fallbacks: [`anthropic/${ANTHROPIC_FLAGSHIP}`, "anthropic/claude-opus-4-5", "openai/gpt-5"],
             },
           },
         },
@@ -413,9 +406,7 @@ describe("checkAndFixModelRouting", () => {
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
       expect(result.edits).toHaveLength(1);
       expect(result.edits[0]).toMatchObject({ action: "drop", reason: "removed" });
-      expect(readConfig().agents.defaults.model.fallbacks).toEqual([
-        `anthropic/${ANTHROPIC_FLAGSHIP}`,
-      ]);
+      expect(readConfig().agents.defaults.model.fallbacks).toEqual([`anthropic/${ANTHROPIC_FLAGSHIP}`]);
     });
 
     it("leaves a withdrawn id in deprecated compaction.model unchanged", async () => {
@@ -474,10 +465,7 @@ describe("checkAndFixModelRouting", () => {
       const cfg = readConfig();
       expect(cfg.agents.defaults.imageGenerationModel.primary).toBeUndefined();
       expect(cfg.agents.defaults.model.primary).toBeUndefined();
-      expect(cfg.agents.defaults.model.fallbacks).toEqual([
-        "ollama/qwen3-coder:480b",
-        "qwen3-coder:480b",
-      ]);
+      expect(cfg.agents.defaults.model.fallbacks).toEqual(["ollama/qwen3-coder:480b", "qwen3-coder:480b"]);
     });
   });
 });

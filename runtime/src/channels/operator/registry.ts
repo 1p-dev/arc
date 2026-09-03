@@ -35,11 +35,7 @@ import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
 
 export type Urgency = "critical" | "normal" | "fyi";
 
-export type OperatorRequestStatus =
-  | "pending"
-  | "answered"
-  | "timed_out"
-  | "cancelled";
+export type OperatorRequestStatus = "pending" | "answered" | "timed_out" | "cancelled";
 
 export type OperatorRequestSource =
   | { kind: "flow"; runId: string; dispatchId: string; stepName: string }
@@ -133,8 +129,9 @@ export function normaliseChannelTargets(raw: unknown): OperatorChannelTargets {
   const out: OperatorChannelTargets = {};
   for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
     if (Array.isArray(value)) {
-      out[id] = value.filter((v): v is OperatorChannelTarget => v !== null && typeof v === "object")
-                     .map((v) => stringify(v));
+      out[id] = value
+        .filter((v): v is OperatorChannelTarget => v !== null && typeof v === "object")
+        .map((v) => stringify(v));
     } else if (value && typeof value === "object") {
       out[id] = [stringify(value as Record<string, unknown>)];
     }
@@ -201,16 +198,13 @@ type OperatorRegistryState = {
   openChatAgentExists: ((agentId: string) => boolean) | null;
 };
 
-const state = resolveGlobalSingleton<OperatorRegistryState>(
-  Symbol.for("easy.operator-channel.registry"),
-  () => ({
-    sender: null,
-    configReader: null,
-    sourceCallbacks: new Map(),
-    channelAdapters: new Map(),
-    openChatAgentExists: null,
-  }),
-);
+const state = resolveGlobalSingleton<OperatorRegistryState>(Symbol.for("easy.operator-channel.registry"), () => ({
+  sender: null,
+  configReader: null,
+  sourceCallbacks: new Map(),
+  channelAdapters: new Map(),
+  openChatAgentExists: null,
+}));
 
 export function setOperatorOutboundSender(sender: OperatorOutboundSender | null): void {
   state.sender = sender;
@@ -220,10 +214,7 @@ export function setOperatorConfigReader(reader: (() => OperatorConfig) | null): 
   state.configReader = reader;
 }
 
-export function registerOperatorSourceCallback(
-  kind: OperatorRequestSource["kind"],
-  cb: OperatorSourceCallback,
-): void {
+export function registerOperatorSourceCallback(kind: OperatorRequestSource["kind"], cb: OperatorSourceCallback): void {
   state.sourceCallbacks.set(kind, cb);
 }
 
@@ -239,15 +230,11 @@ export function registerOperatorSourceCallback(
  * re-register cleanly on every agent-level register() call without
  * accumulating stale adapters.
  */
-export function registerOperatorChannelAdapter(
-  adapter: OperatorChannelReturnAdapter,
-): void {
+export function registerOperatorChannelAdapter(adapter: OperatorChannelReturnAdapter): void {
   state.channelAdapters.set(adapter.id, adapter);
 }
 
-export function getOperatorChannelAdapter(
-  channelId: string,
-): OperatorChannelReturnAdapter | null {
+export function getOperatorChannelAdapter(channelId: string): OperatorChannelReturnAdapter | null {
   return state.channelAdapters.get(channelId) ?? null;
 }
 
@@ -294,7 +281,10 @@ function readConfig(): OperatorConfig {
 
 /** Opaque request token retained for programmatic API compatibility. */
 function generateToken(): string {
-  return randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 8);
+  return randomBytes(6)
+    .toString("base64url")
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, 8);
 }
 
 function generateRequestId(): string {
@@ -336,15 +326,7 @@ const MARKDOWN_NATIVE_CHANNELS = new Set(["in-app", "telegram"]);
  *
  * The in-app inbox uses its own reply UI and needs no instruction.
  */
-const PROMPT_FOOTER_CHANNELS = new Set([
-  "telegram",
-  "whatsapp",
-  "slack",
-  "discord",
-  "signal",
-  "imessage",
-  "line",
-]);
+const PROMPT_FOOTER_CHANNELS = new Set(["telegram", "whatsapp", "slack", "discord", "signal", "imessage", "line"]);
 
 /**
  * Outbound prompt footer. Kept tight -- just enough to orient operators
@@ -357,8 +339,8 @@ const PROMPT_FOOTER_CHANNELS = new Set([
  * Stripped channels lose the markers but the text reads fine.
  */
 const PROMPT_FOOTER =
-  "\n\n—\n"
-  + "_Reply here to answer. To answer an older prompt specifically, use your channel's Reply feature on that message._";
+  "\n\n—\n" +
+  "_Reply here to answer. To answer an older prompt specifically, use your channel's Reply feature on that message._";
 
 /** Turn escaped `\n` / `\t` sequences into their literal characters. */
 function normaliseEscapes(text: string): string {
@@ -370,26 +352,31 @@ function normaliseEscapes(text: string): string {
 
 /** Strip the common markdown decorations while keeping the prose intact. */
 function stripMarkdown(text: string): string {
-  return text
-    // ```fenced code``` -> body
-    .replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, "$1")
-    // **bold** / __bold__
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/__([^_]+)__/g, "$1")
-    // *italic* / _italic_  -- only when balanced and not adjacent to word chars
-    .replace(/(^|[^*\w])\*([^*\n]+)\*(?=$|[^*\w])/g, "$1$2")
-    .replace(/(^|[^_\w])_([^_\n]+)_(?=$|[^_\w])/g, "$1$2")
-    // `inline code` -> code
-    .replace(/`([^`\n]+)`/g, "$1")
-    // [text](url) -> text (url)
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
-    // simple html tags
-    .replace(/<\/?[a-zA-Z][^>]*>/g, "");
+  return (
+    text
+      // ```fenced code``` -> body
+      .replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, "$1")
+      // **bold** / __bold__
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/__([^_]+)__/g, "$1")
+      // *italic* / _italic_  -- only when balanced and not adjacent to word chars
+      .replace(/(^|[^*\w])\*([^*\n]+)\*(?=$|[^*\w])/g, "$1$2")
+      .replace(/(^|[^_\w])_([^_\n]+)_(?=$|[^_\w])/g, "$1$2")
+      // `inline code` -> code
+      .replace(/`([^`\n]+)`/g, "$1")
+      // [text](url) -> text (url)
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
+      // simple html tags
+      .replace(/<\/?[a-zA-Z][^>]*>/g, "")
+  );
 }
 
 /** Collapse runs of 3+ newlines so output stays tight. */
 function tightenWhitespace(text: string): string {
-  return text.replace(/\n{3,}/g, "\n\n").replace(/[ \t]+\n/g, "\n").trimEnd();
+  return text
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .trimEnd();
 }
 
 /**
@@ -401,9 +388,7 @@ function tightenWhitespace(text: string): string {
  */
 export function formatForChannel(text: string, channelId: string): string {
   const normalised = normaliseEscapes(text);
-  const stripped = MARKDOWN_NATIVE_CHANNELS.has(channelId)
-    ? normalised
-    : stripMarkdown(normalised);
+  const stripped = MARKDOWN_NATIVE_CHANNELS.has(channelId) ? normalised : stripMarkdown(normalised);
   return tightenWhitespace(stripped);
 }
 
@@ -572,25 +557,27 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   };
 
   const db = getDb();
-  const insert = db.prepare(
-    `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
+  const insert = db
+    .prepare(
+      `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
       (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
-  ).run(
-    ...sqlParams(
-      id,
-      token,
-      params.question,
-      params.context ?? null,
-      JSON.stringify(params.source),
-      urgency,
-      JSON.stringify(channels),
-      params.action ? JSON.stringify(params.action) : null,
-      params.dedupeKey ?? null,
-      createdAt,
-      deadline,
-    ),
-  );
+    )
+    .run(
+      ...sqlParams(
+        id,
+        token,
+        params.question,
+        params.context ?? null,
+        JSON.stringify(params.source),
+        urgency,
+        JSON.stringify(channels),
+        params.action ? JSON.stringify(params.action) : null,
+        params.dedupeKey ?? null,
+        createdAt,
+        deadline,
+      ),
+    );
 
   if (params.dedupeKey && insert.changes === 0) {
     const existing = db
@@ -644,15 +631,17 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     // notifications (operator_notify) pass expectReply: false so the text
     // reads as an alert, not an approval ask with a dangling instruction.
     const expectReply = params.expectReply !== false;
-    const withFooter = expectReply && PROMPT_FOOTER_CHANNELS.has(channelId)
-      ? `${text}${PROMPT_FOOTER}`
-      : text;
+    const withFooter = expectReply && PROMPT_FOOTER_CHANNELS.has(channelId) ? `${text}${PROMPT_FOOTER}` : text;
     const channelText = formatForChannel(withFooter, channelId);
     let channelOk = false;
     let successfulTarget: OperatorChannelTarget | null = null;
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i];
-      const tag = target.label ? `${channelId}[${target.label}]` : targets.length > 1 ? `${channelId}[#${i}]` : channelId;
+      const tag = target.label
+        ? `${channelId}[${target.label}]`
+        : targets.length > 1
+          ? `${channelId}[#${i}]`
+          : channelId;
       try {
         const result = await sender({ channel: channelId, target, text: channelText, request });
         if (result.ok) {
@@ -788,9 +777,7 @@ async function notifyInAppAction(
  *     prompt: "Explain the new memory systems layout and how I can use it?",
  *   });
  */
-export function setOpenChatAgentExistsReaderForTests(
-  reader: ((agentId: string) => boolean) | null,
-): void {
+export function setOpenChatAgentExistsReaderForTests(reader: ((agentId: string) => boolean) | null): void {
   state.openChatAgentExists = reader;
 }
 
@@ -800,9 +787,7 @@ function openChatAgentExists(agentId: string): boolean {
   return getAgentProfile(agentId) !== undefined;
 }
 
-export async function notifyOpenChat(
-  params: NotifyOpenChatParams,
-): Promise<NotifyInAppActionResult> {
+export async function notifyOpenChat(params: NotifyOpenChatParams): Promise<NotifyInAppActionResult> {
   // Validate the target at mint time (#477). A notification pointing at an
   // unknown agent is a dead end for the operator: the click opens a chat
   // whose every send the runtime rejects. Refusing here surfaces the mistake
@@ -813,7 +798,7 @@ export async function notifyOpenChat(
   if (target && target !== "main" && !openChatAgentExists(target)) {
     throw new Error(
       `unknown agent id "${target}": the open-chat notification was not created. ` +
-      `Use a registered agent id, or omit agentId to open the main agent.`,
+        `Use a registered agent id, or omit agentId to open the main agent.`,
     );
   }
   return notifyInAppAction(params, {
@@ -827,9 +812,7 @@ export async function notifyOpenChat(
 }
 
 /** Create a one-click notification that opens the Help panel with a prompt. */
-export async function notifySiteAssist(
-  params: NotifySiteAssistParams,
-): Promise<NotifyInAppActionResult> {
+export async function notifySiteAssist(params: NotifySiteAssistParams): Promise<NotifyInAppActionResult> {
   return notifyInAppAction(params, {
     kind: "site_assist",
     prompt: params.prompt,
@@ -855,22 +838,13 @@ export type OperatorActionClaimResult =
   | { ok: true; claim: OperatorActionClaim }
   | {
       ok: false;
-      error:
-        | "not_found"
-        | "not_pending"
-        | "not_actionable"
-        | "action_already_claimed";
+      error: "not_found" | "not_pending" | "not_actionable" | "action_already_claimed";
       leaseExpiresAt?: string;
     };
 
 type ActionClaimStateRow = Pick<
   Row,
-  | "status"
-  | "action"
-  | "actionClaimToken"
-  | "actionClaimedAt"
-  | "actionClaimExpiresAt"
-  | "cancelReason"
+  "status" | "action" | "actionClaimToken" | "actionClaimedAt" | "actionClaimExpiresAt" | "cancelReason"
 >;
 
 function generateActionClaimToken(): string {
@@ -884,21 +858,18 @@ function generateActionClaimToken(): string {
  * returned only to the winning claimant and is never included in ordinary
  * request list/get responses.
  */
-export function claimOperatorRequestAction(params: {
-  requestId: string;
-}): OperatorActionClaimResult {
+export function claimOperatorRequestAction(params: { requestId: string }): OperatorActionClaimResult {
   const requestId = params.requestId.trim();
   if (!requestId) return { ok: false, error: "not_found" };
 
   const now = new Date();
   const claimedAt = now.toISOString();
-  const leaseExpiresAt = new Date(
-    now.getTime() + OPERATOR_ACTION_CLAIM_LEASE_MS,
-  ).toISOString();
+  const leaseExpiresAt = new Date(now.getTime() + OPERATOR_ACTION_CLAIM_LEASE_MS).toISOString();
   const claimToken = generateActionClaimToken(); // secret-scan-ok -- short-lived action lease
   const db = getDb();
-  const changed = db.prepare(
-    `UPDATE operator_requests
+  const changed = db
+    .prepare(
+      `UPDATE operator_requests
      SET actionClaimToken = ?, actionClaimedAt = ?, actionClaimExpiresAt = ?
      WHERE id = ?
        AND status = 'pending'
@@ -908,15 +879,8 @@ export function claimOperatorRequestAction(params: {
          OR actionClaimExpiresAt IS NULL
          OR actionClaimExpiresAt <= ?
        )`,
-  ).run(
-    ...sqlParams(
-      claimToken,
-      claimedAt,
-      leaseExpiresAt,
-      requestId,
-      claimedAt,
-    ),
-  ).changes;
+    )
+    .run(...sqlParams(claimToken, claimedAt, leaseExpiresAt, requestId, claimedAt)).changes;
 
   if (changed > 0) {
     return {
@@ -925,20 +889,20 @@ export function claimOperatorRequestAction(params: {
     };
   }
 
-  const existing = db.prepare(
-    `SELECT status, action, actionClaimToken, actionClaimedAt,
+  const existing = db
+    .prepare(
+      `SELECT status, action, actionClaimToken, actionClaimedAt,
             actionClaimExpiresAt, cancelReason
      FROM operator_requests WHERE id = ?`,
-  ).get(...sqlParams(requestId)) as ActionClaimStateRow | undefined;
+    )
+    .get(...sqlParams(requestId)) as ActionClaimStateRow | undefined;
   if (!existing) return { ok: false, error: "not_found" };
   if (existing.status !== "pending") return { ok: false, error: "not_pending" };
   if (!existing.action) return { ok: false, error: "not_actionable" };
   return {
     ok: false,
     error: "action_already_claimed",
-    ...(existing.actionClaimExpiresAt
-      ? { leaseExpiresAt: existing.actionClaimExpiresAt }
-      : {}),
+    ...(existing.actionClaimExpiresAt ? { leaseExpiresAt: existing.actionClaimExpiresAt } : {}),
   };
 }
 
@@ -946,11 +910,7 @@ export type OperatorActionClaimMutationResult =
   | { ok: true; idempotent?: boolean }
   | {
       ok: false;
-      error:
-        | "not_found"
-        | "not_pending"
-        | "claim_lost"
-        | "claim_expired";
+      error: "not_found" | "not_pending" | "claim_lost" | "claim_expired";
     };
 
 /** Consume a claimed action. A successful retry with the same token is safe. */
@@ -964,14 +924,11 @@ export async function finaliseOperatorRequestAction(params: {
   if (!claimToken) return { ok: false, error: "claim_lost" };
 
   const db = getDb();
-  const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?")
-    .get(...sqlParams(requestId)) as Row | undefined;
+  const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(requestId)) as
+    | Row
+    | undefined;
   if (!row) return { ok: false, error: "not_found" };
-  if (
-    row.status === "cancelled" &&
-    row.cancelReason === "action_opened" &&
-    row.actionClaimToken === claimToken
-  ) {
+  if (row.status === "cancelled" && row.cancelReason === "action_opened" && row.actionClaimToken === claimToken) {
     return { ok: true, idempotent: true };
   }
   if (row.status !== "pending") return { ok: false, error: "not_pending" };
@@ -983,14 +940,16 @@ export async function finaliseOperatorRequestAction(params: {
   if (!row.actionClaimExpiresAt || row.actionClaimExpiresAt <= now) {
     return { ok: false, error: "claim_expired" };
   }
-  const changed = db.prepare(
-    `UPDATE operator_requests
+  const changed = db
+    .prepare(
+      `UPDATE operator_requests
      SET status = 'cancelled', cancelledAt = ?, cancelReason = 'action_opened'
      WHERE id = ?
        AND status = 'pending'
        AND actionClaimToken = ?
        AND actionClaimExpiresAt > ?`,
-  ).run(...sqlParams(now, requestId, claimToken, now)).changes;
+    )
+    .run(...sqlParams(now, requestId, claimToken, now)).changes;
   if (changed === 0) return { ok: false, error: "claim_lost" };
 
   await runCancelAdapters(rowToRequest(row), "cancelled");
@@ -1008,20 +967,24 @@ export function releaseOperatorRequestAction(params: {
   if (!claimToken) return { ok: false, error: "claim_lost" };
 
   const db = getDb();
-  const changed = db.prepare(
-    `UPDATE operator_requests
+  const changed = db
+    .prepare(
+      `UPDATE operator_requests
      SET actionClaimToken = NULL,
          actionClaimedAt = NULL,
          actionClaimExpiresAt = NULL
      WHERE id = ? AND status = 'pending' AND actionClaimToken = ?`,
-  ).run(...sqlParams(requestId, claimToken)).changes;
+    )
+    .run(...sqlParams(requestId, claimToken)).changes;
   if (changed > 0) return { ok: true };
 
-  const existing = db.prepare(
-    `SELECT status, action, actionClaimToken, actionClaimedAt,
+  const existing = db
+    .prepare(
+      `SELECT status, action, actionClaimToken, actionClaimedAt,
             actionClaimExpiresAt, cancelReason
      FROM operator_requests WHERE id = ?`,
-  ).get(...sqlParams(requestId)) as ActionClaimStateRow | undefined;
+    )
+    .get(...sqlParams(requestId)) as ActionClaimStateRow | undefined;
   if (!existing) return { ok: false, error: "not_found" };
   if (existing.status !== "pending") return { ok: false, error: "not_pending" };
   if (existing.actionClaimToken === null) return { ok: true, idempotent: true };
@@ -1054,12 +1017,12 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
 
   const db = getDb();
   const row = params.requestId
-    ? (db
-        .prepare("SELECT * FROM operator_requests WHERE id = ?")
-        .get(...sqlParams(params.requestId)) as Row | undefined)
-    : (db
-        .prepare("SELECT * FROM operator_requests WHERE token = ?")
-        .get(...sqlParams(params.token!)) as Row | undefined);
+    ? (db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
+        | Row
+        | undefined)
+    : (db.prepare("SELECT * FROM operator_requests WHERE token = ?").get(...sqlParams(params.token!)) as
+        | Row
+        | undefined);
 
   if (!row) return { ok: false, sourceHandled: false, error: "not_found" };
 
@@ -1074,13 +1037,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
      SET status = 'answered', answer = ?, answeredAt = ?, answeredVia = ?, answeredFrom = ?
      WHERE id = ?`,
   ).run(
-    ...sqlParams(
-      params.answer,
-      answeredAt,
-      params.via,
-      params.from ? JSON.stringify(params.from) : null,
-      existing.id,
-    ),
+    ...sqlParams(params.answer, answeredAt, params.via, params.from ? JSON.stringify(params.from) : null, existing.id),
   );
 
   const updated: OperatorRequest = {
@@ -1125,9 +1082,9 @@ export async function cancelOperatorRequest(params: {
   reason: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM operator_requests WHERE id = ?")
-    .get(...sqlParams(params.requestId)) as Row | undefined;
+  const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
+    | Row
+    | undefined;
   if (!row) return { ok: false, error: "not_found" };
   if (row.status !== "pending") return { ok: false, error: `already_${row.status}` };
 
@@ -1176,16 +1133,17 @@ export async function cancelOperatorRequestByDedupeKey(params: {
 export async function cancelPromptsForFlowRun(runId: string, reason: string): Promise<{ cancelled: number }> {
   const db = getDb();
   // Pull full rows so we can hand them to adapter.onCancel below.
-  const rows = db
-    .prepare("SELECT * FROM operator_requests WHERE status = 'pending'")
-    .all() as Row[];
+  const rows = db.prepare("SELECT * FROM operator_requests WHERE status = 'pending'").all() as Row[];
   let count = 0;
   const cancelledAt = new Date().toISOString();
   const toNotify: OperatorRequest[] = [];
   for (const row of rows) {
     let source: OperatorRequestSource;
-    try { source = JSON.parse(row.source) as OperatorRequestSource; }
-    catch { continue; }
+    try {
+      source = JSON.parse(row.source) as OperatorRequestSource;
+    } catch {
+      continue;
+    }
     if (source.kind !== "flow" || source.runId !== runId) continue;
     db.prepare(
       `UPDATE operator_requests
@@ -1205,35 +1163,33 @@ export async function cancelPromptsForFlowRun(runId: string, reason: string): Pr
 // Queries
 // ---------------------------------------------------------------------------
 
-export function listOperatorRequests(params: {
-  status?: OperatorRequestStatus;
-  limit?: number;
-} = {}): OperatorRequest[] {
+export function listOperatorRequests(
+  params: {
+    status?: OperatorRequestStatus;
+    limit?: number;
+  } = {},
+): OperatorRequest[] {
   const db = getDb();
   const limit = params.limit ?? 100;
   const rows = params.status
     ? (db
         .prepare("SELECT * FROM operator_requests WHERE status = ? ORDER BY createdAt DESC LIMIT ?")
         .all(...sqlParams(params.status, limit)) as Row[])
-    : (db
-        .prepare("SELECT * FROM operator_requests ORDER BY createdAt DESC LIMIT ?")
-        .all(...sqlParams(limit)) as Row[]);
+    : (db.prepare("SELECT * FROM operator_requests ORDER BY createdAt DESC LIMIT ?").all(...sqlParams(limit)) as Row[]);
   return rows.map(rowToRequest);
 }
 
 export function getOperatorRequest(requestId: string): OperatorRequest | null {
   const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM operator_requests WHERE id = ?")
-    .get(...sqlParams(requestId)) as Row | undefined;
+  const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(requestId)) as
+    | Row
+    | undefined;
   return row ? rowToRequest(row) : null;
 }
 
 export function getOperatorRequestByToken(token: string): OperatorRequest | null {
   const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM operator_requests WHERE token = ?")
-    .get(...sqlParams(token)) as Row | undefined;
+  const row = db.prepare("SELECT * FROM operator_requests WHERE token = ?").get(...sqlParams(token)) as Row | undefined;
   return row ? rowToRequest(row) : null;
 }
 
@@ -1277,14 +1233,9 @@ export function isConfiguredOperatorChannelTarget(params: {
   if (!configuredTargets || configuredTargets.length === 0) return false;
   const inboundAccount = params.accountId?.trim().toLowerCase();
   return configuredTargets.some((target) => {
-    const candidates = [
-      target.chat_id,
-      target.user_id,
-      target.address,
-      target.jid,
-      target.phone,
-      target.to,
-    ].filter((value): value is string => typeof value === "string");
+    const candidates = [target.chat_id, target.user_id, target.address, target.jid, target.phone, target.to].filter(
+      (value): value is string => typeof value === "string",
+    );
     if (!candidates.includes(params.conversationId)) return false;
     const configuredAccount = (target.account ?? target.accountId)?.trim().toLowerCase();
     return !configuredAccount || !inboundAccount || configuredAccount === inboundAccount;
@@ -1321,9 +1272,7 @@ export function findSolePendingForChannelTarget(params: {
        ORDER BY r.createdAt DESC
        LIMIT 50`,
     )
-    .all(
-      ...sqlParams(channel, accountId, conversationId, new Date(ageCutoff).toISOString()),
-    ) as Row[];
+    .all(...sqlParams(channel, accountId, conversationId, new Date(ageCutoff).toISOString())) as Row[];
   const matches = rows.map(rowToRequest);
   return matches.length === 1 ? matches[0] : null;
 }
@@ -1359,9 +1308,7 @@ export function findLatestPendingForChannelTarget(params: {
   const db = getDb();
   const ageCutoff = Date.now() - (params.maxAgeMs ?? 24 * 60 * 60 * 1000);
   const rows = db
-    .prepare(
-      "SELECT * FROM operator_requests WHERE status = 'pending' ORDER BY createdAt DESC LIMIT 50",
-    )
+    .prepare("SELECT * FROM operator_requests WHERE status = 'pending' ORDER BY createdAt DESC LIMIT 50")
     .all() as Row[];
 
   for (const row of rows) {
@@ -1390,17 +1337,15 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
   const db = getDb();
   const now = new Date().toISOString();
   const rows = db
-    .prepare(
-      "SELECT * FROM operator_requests WHERE status = 'pending' AND deadline IS NOT NULL AND deadline <= ?",
-    )
+    .prepare("SELECT * FROM operator_requests WHERE status = 'pending' AND deadline IS NOT NULL AND deadline <= ?")
     .all(...sqlParams(now)) as Row[];
 
   let count = 0;
   const timedOut: OperatorRequest[] = [];
   for (const row of rows) {
-    const changes = db.prepare(
-      "UPDATE operator_requests SET status = 'timed_out', timedOutAt = ? WHERE id = ? AND status = 'pending'",
-    ).run(...sqlParams(now, row.id)).changes;
+    const changes = db
+      .prepare("UPDATE operator_requests SET status = 'timed_out', timedOutAt = ? WHERE id = ? AND status = 'pending'")
+      .run(...sqlParams(now, row.id)).changes;
     if (changes > 0) {
       count++;
       timedOut.push(rowToRequest(row));

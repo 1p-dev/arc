@@ -28,15 +28,21 @@
  * runtime restart. Pass `ttlMinutes` to auto-expire; omit for indefinite.
  */
 
+import * as crypto from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as crypto from "crypto";
-
 import { HOST_SITE_POST_TOKEN_HEADER } from "../../canon/wire-headers.js";
+import {
+  createPluginSubagentBackend,
+  createLoopbackGatewaySubagentBackend,
+  shouldFallbackToLoopbackSubagent,
+} from "../../gateway/loopback/subagent-backend.js";
 import { writeFileAtomic } from "../../infra/atomic-write.js";
+import { createEasyAdminClientFromEnv } from "../../platform/easy-admin/client.js";
+import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
-import type { AppSpec, AppState, AppUrlBinding, SiteKind } from "./host-app/types.js";
-import { DEFAULT_RESPAWN_POLICY } from "./host-app/types.js";
+import { ensureStableBinding, releasePublicAllocation } from "./host-app/easy-admin-binding.js";
+import { shouldAutostart } from "./host-app/reconciler.js";
 import {
   appLogs,
   appRuntime,
@@ -46,18 +52,8 @@ import {
   stopApp,
   type SupervisorDeps,
 } from "./host-app/supervisor.js";
-import { shouldAutostart } from "./host-app/reconciler.js";
-import { createEasyAdminClientFromEnv } from "../../platform/easy-admin/client.js";
-import { ensureStableBinding, releasePublicAllocation } from "./host-app/easy-admin-binding.js";
-import {
-  createPluginSubagentBackend,
-  createLoopbackGatewaySubagentBackend,
-  shouldFallbackToLoopbackSubagent,
-} from "../../gateway/loopback/subagent-backend.js";
-import {
-  requireWorkspaceBasePathAccess,
-  type WorkspaceCallerContext,
-} from "../../workspaces/access.js";
+import type { AppSpec, AppState, AppUrlBinding, SiteKind } from "./host-app/types.js";
+import { DEFAULT_RESPAWN_POLICY } from "./host-app/types.js";
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -159,9 +155,7 @@ function warnRegistryFault(action: string, err: unknown): void {
     return;
   }
   const repeated =
-    last?.signature === signature && last.suppressed > 0
-      ? ` (and ${last.suppressed} more since the last line)`
-      : "";
+    last?.signature === signature && last.suppressed > 0 ? ` (and ${last.suppressed} more since the last line)` : "";
   gs.__hostSiteLastFault = { signature, atMs: now, suppressed: 0 };
   warnHosting(`[easy] hosting: registry ${action} failed at ${where}: ${reason}${repeated}`);
 }
@@ -323,9 +317,7 @@ export async function hostSiteMigrationStatus(): Promise<MigrationStatus> {
   if (map.size === 0 || legacyCount === 0) {
     // New install, or every record is already current -> nothing to migrate.
     await writeMigrationMarker(
-      map.size === 0
-        ? "fresh install: no legacy hosting records"
-        : "all hosting records already current",
+      map.size === 0 ? "fresh install: no legacy hosting records" : "all hosting records already current",
     );
     return { needed: false, legacyCount: 0 };
   }
@@ -598,7 +590,11 @@ async function readBody(req: any, maxBytes: number): Promise<Buffer> {
       total += chunk.length;
       if (total > maxBytes) {
         reject(new Error("body_too_large"));
-        try { req.destroy(); } catch { /* ignore */ }
+        try {
+          req.destroy();
+        } catch {
+          /* ignore */
+        }
         return;
       }
       chunks.push(chunk);
@@ -712,9 +708,7 @@ export async function tryServeMountedSitePost(
     }
   } else {
     const dataBlock =
-      payload.data !== undefined
-        ? `\n\n\`\`\`json\n${JSON.stringify(payload.data, null, 2)}\n\`\`\``
-        : "";
+      payload.data !== undefined ? `\n\n\`\`\`json\n${JSON.stringify(payload.data, null, 2)}\n\`\`\`` : "";
     injectedMessage = `[[e:web-page-reply mount=${mount.id}]]\n${text}${dataBlock}`;
   }
 
@@ -838,9 +832,7 @@ async function injectOwnerNotice(ownerSessionKey: string | undefined, text: stri
       await backend.run(runRequest);
     }
   } catch (err) {
-    api.logger?.warn?.(
-      `[hosting] owner notice failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    api.logger?.warn?.(`[hosting] owner notice failed: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
     await backend.close().catch(() => undefined);
   }
@@ -899,9 +891,7 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
           // Losing a working public URL is not a best-effort outcome, and the
           // registry must not keep advertising one. Mark it and say so loudly.
           const reason = err instanceof Error ? err.message : String(err);
-          g().__hostSiteApi?.logger?.error?.(
-            `[hosting] URL re-register failed for ${m.id}: ${reason}`,
-          );
+          g().__hostSiteApi?.logger?.error?.(`[hosting] URL re-register failed for ${m.id}: ${reason}`);
           if (m.app?.urlBinding) {
             await setAppUrlBinding(m.id, {
               ...m.app.urlBinding,
@@ -943,8 +933,7 @@ const HostSiteInput = {
     },
     dirPath: {
       type: "string",
-      description:
-        "Path inside the workspace to host. Empty/omitted = workspace root. Must stay inside the workspace.",
+      description: "Path inside the workspace to host. Empty/omitted = workspace root. Must stay inside the workspace.",
     },
     name: {
       type: "string",
@@ -967,11 +956,12 @@ const HostSiteInput = {
     argv: {
       type: "array",
       items: { type: "string" },
-      description: "host-app: the server command as an argv array, e.g. [\"npx\",\"-y\",\"serve\",\"-l\",\"5173\",\"-s\",\".\"].",
+      description: 'host-app: the server command as an argv array, e.g. ["npx","-y","serve","-l","5173","-s","."].',
     },
     command: {
       type: "string",
-      description: "host-app: convenience alternative to argv -- a command string split on whitespace (no shell quoting).",
+      description:
+        "host-app: convenience alternative to argv -- a command string split on whitespace (no shell quoting).",
     },
     port: {
       type: "number",
@@ -1027,11 +1017,11 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
       "Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. " +
       "Use for multi-file sites (HTML + CSS + JS + images + fonts) where sibling assets need " +
       "to resolve relative to each other -- the case workspace_preview cannot cover. The browser " +
-      "loads index.html by default; relative refs like <link href=\"style.css\"> and <img src=\"logo.png\"> " +
+      'loads index.html by default; relative refs like <link href="style.css"> and <img src="logo.png"> ' +
       "resolve under the mount. JS runs in a real browser context (no preview-sandbox limitations). " +
       "Mounts are persistent across gateway restart by default; pass ttlMinutes to auto-expire. " +
       "Files are read live from the workspace on each request, so edits show up on browser reload. " +
-      "By default the mount exposes an interactive-page wiring: the page can <script src=\"__easy.js\"></script> " +
+      'By default the mount exposes an interactive-page wiring: the page can <script src="__easy.js"></script> ' +
       "and call Easy.message(text, data) / Easy.reply(text, data) to send something back into your chat session. " +
       "See the interactive-page skill for the full pattern. Pass interactive:false for a pure static site. " +
       "The GUID is the access token -- anyone with the URL can fetch. Hand it only to the operator. " +
@@ -1053,12 +1043,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const rawDir = (params.dirPath as string | undefined)?.trim() ?? "";
             let workspaceAccess;
             try {
-              workspaceAccess = await requireWorkspaceBasePathAccess(
-                workspaceId,
-                rawDir || undefined,
-                ctx,
-                "manage",
-              );
+              workspaceAccess = await requireWorkspaceBasePathAccess(workspaceId, rawDir || undefined, ctx, "manage");
             } catch (error) {
               return fail("workspace_access_denied", (error as Error).message);
             }
@@ -1098,10 +1083,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               kind: "static",
               name: (params.name as string | undefined)?.trim() || undefined,
               createdAt: now,
-              expiresAt:
-                typeof ttlMin === "number" && ttlMin > 0
-                  ? now + ttlMin * 60_000
-                  : undefined,
+              expiresAt: typeof ttlMin === "number" && ttlMin > 0 ? now + ttlMin * 60_000 : undefined,
               postToken: interactive ? crypto.randomBytes(16).toString("hex") : undefined,
               ownerSessionKey: interactive ? ownerSessionKey : undefined,
               ownerAgentId: interactive ? ownerAgentId : undefined,
@@ -1123,14 +1105,20 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               previewButtonMarkdown:
                 "[Open in wide preview](preview-url://" +
                 encodeURIComponent("https://<gateway-host>/__files__/" + id + "/") +
-                "?mode=wide&workspaceId=" + ws.id + ")",
+                "?mode=wide&workspaceId=" +
+                ws.id +
+                ")",
               hint:
                 "TWO things to do for the operator -- BOTH every time: " +
-                "(1) call `preview_url({ url: <full URL>, mode: \"wide\", workspaceId: \"" + ws.id + "\" })` to auto-open " +
+                '(1) call `preview_url({ url: <full URL>, mode: "wide", workspaceId: "' +
+                ws.id +
+                '" })` to auto-open ' +
                 "the pane right now. Passing workspaceId enables live-reload -- the iframe will auto-refresh whenever " +
                 "you edit a file in that workspace, so the operator sees your edits without manually refreshing. " +
                 "(2) ALSO emit a clickable chat button using the preview-url:// markdown convention -- " +
-                "`[Open in wide preview](preview-url://<url-encoded-full-URL>?mode=wide&workspaceId=" + ws.id + ")`. " +
+                "`[Open in wide preview](preview-url://<url-encoded-full-URL>?mode=wide&workspaceId=" +
+                ws.id +
+                ")`. " +
                 "The button matters because preview_url's auto-open can be missed and the operator may close the pane -- " +
                 "they need a chat-side way to reopen it on demand. A plain markdown link (https://...) opens a new tab, " +
                 "NOT the preview pane; only preview-url:// triggers the wide pane. The workspaceId in the link makes " +
@@ -1139,7 +1127,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                 "tenant subdomain, etc). Index.html loads by default; sibling assets resolve relative to the " +
                 "mount; the trailing slash matters." +
                 (interactive
-                  ? " Interactive wiring is ON: include <script src=\"__easy.js\"></script> in your HTML, then call Easy.message(text, data) or Easy.reply(text, data) from page JS to send something back into this chat. See the interactive-page skill."
+                  ? ' Interactive wiring is ON: include <script src="__easy.js"></script> in your HTML, then call Easy.message(text, data) or Easy.reply(text, data) from page JS to send something back into this chat. See the interactive-page skill.'
                   : interactiveRequested
                     ? " Interactive wiring DISABLED -- no sessionKey was captured at tool registration."
                     : " Interactive wiring disabled (interactive:false)."),
@@ -1159,12 +1147,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                 continue;
               }
               try {
-                await requireWorkspaceBasePathAccess(
-                  mount.workspaceId,
-                  mount.dirPath || undefined,
-                  ctx,
-                  "use",
-                );
+                await requireWorkspaceBasePathAccess(mount.workspaceId, mount.dirPath || undefined, ctx, "use");
               } catch {
                 continue;
               }
@@ -1189,9 +1172,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                           ? "restarting"
                           : (mount.appState?.status ?? "stopped"),
                       pid: rt?.pid ?? null,
-                      publicUrl: mount.app?.urlBinding
-                        ? `https://${mount.app.urlBinding.domain}/`
-                        : null,
+                      publicUrl: mount.app?.urlBinding ? `https://${mount.app.urlBinding.domain}/` : null,
                       // Say when the URL above resolves but routes nowhere. The
                       // four-surface diagnosis depends on surfaces disagreeing
                       // out loud; a bare publicUrl here hid the one surface that
@@ -1235,12 +1216,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const rawDir = (params.dirPath as string | undefined)?.trim() ?? "";
             let workspaceAccess;
             try {
-              workspaceAccess = await requireWorkspaceBasePathAccess(
-                workspaceId,
-                rawDir || undefined,
-                ctx,
-                "manage",
-              );
+              workspaceAccess = await requireWorkspaceBasePathAccess(workspaceId, rawDir || undefined, ctx, "manage");
             } catch (error) {
               return fail("workspace_access_denied", (error as Error).message);
             }
@@ -1262,7 +1238,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             // to a public URL.
             const port = typeof params.port === "number" ? params.port : undefined;
             if (port !== undefined && port <= 0) {
-              return fail("missing_params", "port must be a positive number (omit it entirely for a background service)");
+              return fail(
+                "missing_params",
+                "port must be a positive number (omit it entirely for a background service)",
+              );
             }
             if (params.public && !port) {
               return fail(
@@ -1351,12 +1330,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const m = map.get(id);
             if (!m) return fail("not_found", `No mount with id: ${id}`);
             try {
-              await requireWorkspaceBasePathAccess(
-                m.workspaceId,
-                m.dirPath || undefined,
-                ctx,
-                "manage",
-              );
+              await requireWorkspaceBasePathAccess(m.workspaceId, m.dirPath || undefined, ctx, "manage");
             } catch (error) {
               return fail("workspace_access_denied", (error as Error).message);
             }
@@ -1383,12 +1357,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const m = map.get(id);
             if (!m) return fail("not_found", `No mount with id: ${id}`);
             try {
-              await requireWorkspaceBasePathAccess(
-                m.workspaceId,
-                m.dirPath || undefined,
-                ctx,
-                "manage",
-              );
+              await requireWorkspaceBasePathAccess(m.workspaceId, m.dirPath || undefined, ctx, "manage");
             } catch (error) {
               return fail("workspace_access_denied", (error as Error).message);
             }
@@ -1403,12 +1372,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const m = map.get(id);
             if (!m || m.kind !== "app") return fail("not_app", `Mount ${id} is not a managed app`);
             try {
-              await requireWorkspaceBasePathAccess(
-                m.workspaceId,
-                m.dirPath || undefined,
-                ctx,
-                "manage",
-              );
+              await requireWorkspaceBasePathAccess(m.workspaceId, m.dirPath || undefined, ctx, "manage");
             } catch (error) {
               return fail("workspace_access_denied", (error as Error).message);
             }
@@ -1427,12 +1391,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const m = map.get(id);
             if (!m) return fail("not_found", `No mount with id: ${id}`);
             try {
-              await requireWorkspaceBasePathAccess(
-                m.workspaceId,
-                m.dirPath || undefined,
-                ctx,
-                "use",
-              );
+              await requireWorkspaceBasePathAccess(m.workspaceId, m.dirPath || undefined, ctx, "use");
             } catch (error) {
               return fail("workspace_access_denied", (error as Error).message);
             }
@@ -1473,15 +1432,10 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                   // Stops the site (the plan's quota unit) and drops a custom
                   // binding. Surfaced rather than swallowed: an unreported
                   // failure here leaks the tenant's site quota (#188).
-                  const released = await releasePublicAllocation(
-                    existing.app.urlBinding,
-                    easyAdmin,
-                  );
+                  const released = await releasePublicAllocation(existing.app.urlBinding, easyAdmin);
                   releaseErrors.push(...released.errors);
                 } else {
-                  releaseErrors.push(
-                    "Easy Admin is not configured here, so the public allocation was not released.",
-                  );
+                  releaseErrors.push("Easy Admin is not configured here, so the public allocation was not released.");
                 }
               }
             }

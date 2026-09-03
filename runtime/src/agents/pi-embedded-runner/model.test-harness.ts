@@ -54,9 +54,7 @@ export function buildOpenAICodexForwardCompatExpectation(
     baseUrl: "https://chatgpt.com/backend-api",
     reasoning: true,
     input: isSpark ? ["text"] : ["text", "image"],
-    cost: isSpark
-      ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-      : OPENAI_CODEX_TEMPLATE_MODEL.cost,
+    cost: isSpark ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } : OPENAI_CODEX_TEMPLATE_MODEL.cost,
     contextWindow: isHighContextCodex ? 1_050_000 : isSpark ? 128_000 : 272000,
     maxTokens: 128000,
   };
@@ -89,19 +87,11 @@ export const GOOGLE_GEMINI_CLI_FLASH_TEMPLATE_MODEL = {
 };
 
 export function mockGoogleGeminiCliProTemplateModel(): void {
-  mockTemplateModel(
-    "google-gemini-cli",
-    "gemini-3-pro-preview",
-    GOOGLE_GEMINI_CLI_PRO_TEMPLATE_MODEL,
-  );
+  mockTemplateModel("google-gemini-cli", "gemini-3-pro-preview", GOOGLE_GEMINI_CLI_PRO_TEMPLATE_MODEL);
 }
 
 export function mockGoogleGeminiCliFlashTemplateModel(): void {
-  mockTemplateModel(
-    "google-gemini-cli",
-    "gemini-3-flash-preview",
-    GOOGLE_GEMINI_CLI_FLASH_TEMPLATE_MODEL,
-  );
+  mockTemplateModel("google-gemini-cli", "gemini-3-flash-preview", GOOGLE_GEMINI_CLI_FLASH_TEMPLATE_MODEL);
 }
 
 export function resetMockDiscoverModels(): void {
@@ -110,11 +100,7 @@ export function resetMockDiscoverModels(): void {
   } as unknown as ReturnType<typeof discoverModels>);
 }
 
-export function mockDiscoveredModel(params: {
-  provider: string;
-  modelId: string;
-  templateModel: unknown;
-}): void {
+export function mockDiscoveredModel(params: { provider: string; modelId: string; templateModel: unknown }): void {
   vi.mocked(discoverModels).mockReturnValue({
     find: vi.fn((provider: string, modelId: string) => {
       if (provider === params.provider && modelId === params.modelId) {

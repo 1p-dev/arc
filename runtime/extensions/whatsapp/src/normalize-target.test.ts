@@ -1,17 +1,11 @@
 import { describe, expect, it } from "vitest";
-import {
-  isWhatsAppGroupJid,
-  isWhatsAppUserTarget,
-  normalizeWhatsAppTarget,
-} from "./normalize-target.js";
+import { isWhatsAppGroupJid, isWhatsAppUserTarget, normalizeWhatsAppTarget } from "./normalize-target.js";
 
 describe("normalizeWhatsAppTarget", () => {
   it("preserves group JIDs", () => {
     expect(normalizeWhatsAppTarget("120363401234567890@g.us")).toBe("120363401234567890@g.us");
     expect(normalizeWhatsAppTarget("123456789-987654321@g.us")).toBe("123456789-987654321@g.us");
-    expect(normalizeWhatsAppTarget("whatsapp:120363401234567890@g.us")).toBe(
-      "120363401234567890@g.us",
-    );
+    expect(normalizeWhatsAppTarget("whatsapp:120363401234567890@g.us")).toBe("120363401234567890@g.us");
   });
 
   it("normalizes direct JIDs to E.164", () => {

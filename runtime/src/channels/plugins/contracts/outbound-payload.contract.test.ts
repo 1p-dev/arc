@@ -12,10 +12,7 @@ import { sendPayloadWithChunkedTextAndMedia as sendZalouserPayloadWithChunkedTex
 import { slackOutbound } from "../../../../test/channel-outbounds.js";
 import type { ReplyPayload } from "../../../auto-reply/types.js";
 import { createDirectTextMediaOutbound } from "../outbound/direct-text-media.js";
-import {
-  installChannelOutboundPayloadContractSuite,
-  primeChannelOutboundSendMock,
-} from "./suites.js";
+import { installChannelOutboundPayloadContractSuite, primeChannelOutboundSendMock } from "./suites.js";
 
 vi.mock("../../../../extensions/zalo/src/send.js", () => ({
   sendMessageZalo: vi.fn().mockResolvedValue({ ok: true, messageId: "zl-1" }),
@@ -107,11 +104,7 @@ function createSlackHarness(params: PayloadHarnessParams) {
 
 function createDiscordHarness(params: PayloadHarnessParams) {
   const sendDiscord = vi.fn();
-  primeChannelOutboundSendMock(
-    sendDiscord,
-    { messageId: "dc-1", channelId: "123456" },
-    params.sendResults,
-  );
+  primeChannelOutboundSendMock(sendDiscord, { messageId: "dc-1", channelId: "123456" }, params.sendResults);
   const ctx = {
     cfg: {},
     to: "channel:123456",
@@ -209,11 +202,7 @@ function createZaloHarness(params: PayloadHarnessParams) {
 }
 
 function createZalouserHarness(params: PayloadHarnessParams) {
-  primeChannelOutboundSendMock(
-    mockedSendZalouser,
-    { ok: true, messageId: "zlu-1" },
-    params.sendResults,
-  );
+  primeChannelOutboundSendMock(mockedSendZalouser, { ok: true, messageId: "zlu-1" }, params.sendResults);
   const ctx = {
     cfg: {},
     to: "user:987654321",

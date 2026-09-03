@@ -42,7 +42,12 @@ export function normalizeTagList(raw: string | undefined): string[] {
   return raw
     .replace(/^\[|\]$/g, "")
     .split(",")
-    .map((t) => t.trim().replace(/^["']|["']$/g, "").trim())
+    .map((t) =>
+      t
+        .trim()
+        .replace(/^["']|["']$/g, "")
+        .trim(),
+    )
     .filter(Boolean);
 }
 

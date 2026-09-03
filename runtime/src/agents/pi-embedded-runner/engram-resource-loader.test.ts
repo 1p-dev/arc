@@ -3,18 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type Model } from "@earendil-works/pi-ai";
-import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
+import type { ExtensionFactory, ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
+import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
-import type { ExtensionFactory, ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestModelRuntime } from "../test-helpers/pi-test-model-runtime.js";
-import {
-  assertEngramSessionIsolation,
-  createEmbeddedResourceLoader,
-} from "./engram-resource-loader.js";
+import { assertEngramSessionIsolation, createEmbeddedResourceLoader } from "./engram-resource-loader.js";
 import { applySystemPromptOverrideToSession } from "./system-prompt.js";
 
 const model: Model<"openai-completions"> = {

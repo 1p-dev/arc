@@ -58,18 +58,14 @@ export function verifyRuntimeIdentity(
   } catch (error) {
     return {
       ok: false,
-      error: `chat session generation could not be verified: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      error: `chat session generation could not be verified: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
   const currentSessionId = current?.sessionId?.trim();
   if (currentSessionId !== identity.sessionId) {
     return {
       ok: false,
-      error: `chat session generation changed from ${identity.sessionId} to ${
-        currentSessionId || "missing"
-      }`,
+      error: `chat session generation changed from ${identity.sessionId} to ${currentSessionId || "missing"}`,
     };
   }
 
@@ -91,10 +87,7 @@ export function verifyRuntimeIdentity(
       }`,
     };
   }
-  if (
-    normalizedPathForComparison(currentTranscriptPath) !==
-    normalizedPathForComparison(identity.transcriptPath)
-  ) {
+  if (normalizedPathForComparison(currentTranscriptPath) !== normalizedPathForComparison(identity.transcriptPath)) {
     return {
       ok: false,
       error: "chat session transcript identity changed before persistence",
@@ -150,9 +143,7 @@ export function verifySessionTranscriptIdentity(params: {
   } catch (error) {
     return {
       ok: false,
-      error: `chat session transcript could not be verified: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      error: `chat session transcript could not be verified: ${error instanceof Error ? error.message : String(error)}`,
     };
   } finally {
     if (descriptor !== undefined) {
@@ -166,9 +157,7 @@ export function ensureSessionTranscriptIdentityFile(
 ): { ok: true; created: boolean } | { ok: false; error: string } {
   let created = false;
   try {
-    const existingSize = fs.existsSync(identity.transcriptPath)
-      ? fs.statSync(identity.transcriptPath).size
-      : 0;
+    const existingSize = fs.existsSync(identity.transcriptPath) ? fs.statSync(identity.transcriptPath).size : 0;
     if (existingSize === 0) {
       fs.mkdirSync(path.dirname(identity.transcriptPath), { recursive: true });
       const header = createSessionTranscriptHeader({
@@ -184,9 +173,7 @@ export function ensureSessionTranscriptIdentityFile(
   } catch (error) {
     return {
       ok: false,
-      error: `chat session transcript could not be created: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      error: `chat session transcript could not be created: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
   const verified = verifySessionTranscriptIdentity(identity);
@@ -210,10 +197,7 @@ export function ensureAndBindSessionGeneration(
     requireCatalogueRow?: boolean;
     bindCatalogueIdentity?: (
       identity: SessionGenerationIdentity,
-    ) =>
-      | BindChatSessionIdentityResult
-      | EnsureBoundChatSessionIdentityResult
-      | TransitionChatSessionIdentityResult;
+    ) => BindChatSessionIdentityResult | EnsureBoundChatSessionIdentityResult | TransitionChatSessionIdentityResult;
   } = {},
 ):
   | {
@@ -254,9 +238,7 @@ export function ensureAndBindSessionGeneration(
     }
     return {
       ok: false,
-      error: `chat catalogue identity could not be bound: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      error: `chat catalogue identity could not be bound: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
   if (binding === "conflict" || (binding === "missing" && options.requireCatalogueRow)) {

@@ -14,10 +14,7 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getEasyDb } from "../../easy-db/database.js";
-import {
-  closeOrchestrationDb,
-  setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
 import { createProject, linkEntity } from "../../projects/store.js";
 import { resolveJobProjectScope, validateJobAgentMembership } from "./project-scope.js";
 
@@ -59,9 +56,7 @@ describe("resolveJobProjectScope", () => {
       return;
     }
     expect(scope.project.id).toBe(project.id);
-    expect([...scope.agentIds].toSorted()).toEqual(
-      [...SYSTEM_AGENTS, "worker-a", "worker-b"].toSorted(),
-    );
+    expect([...scope.agentIds].toSorted()).toEqual([...SYSTEM_AGENTS, "worker-a", "worker-b"].toSorted());
   });
 
   it("always carries the system agents, so the roster is never empty", () => {
@@ -88,8 +83,7 @@ describe("resolveJobProjectScope", () => {
     expect(scope).toEqual({
       ok: false,
       error: "job_project_binding_invalid",
-      message:
-        "Job job-unbound must belong to exactly one Project before agents can be selected or assigned. Found 0.",
+      message: "Job job-unbound must belong to exactly one Project before agents can be selected or assigned. Found 0.",
     });
   });
 
@@ -107,9 +101,7 @@ describe("resolveJobProjectScope", () => {
     linkEntity("job", "job-1", a.id);
 
     // A list of two is refused outright...
-    expect(() => linkEntity("job", "job-1", [a.id, b.id])).toThrow(
-      /project_single_assignment_required/,
-    );
+    expect(() => linkEntity("job", "job-1", [a.id, b.id])).toThrow(/project_single_assignment_required/);
     // ...and a single id MOVES the job rather than adding a second binding.
     linkEntity("job", "job-1", b.id);
     // ...and the row itself cannot be forced in underneath the API.

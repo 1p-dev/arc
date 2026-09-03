@@ -12,9 +12,7 @@ export function normalizeJoinedMatrixMembers(joinedMembers: unknown): string[] {
   if (!Array.isArray(joinedMembers)) {
     return [];
   }
-  return joinedMembers
-    .map((entry) => trimMaybeString(entry))
-    .filter((entry): entry is string => Boolean(entry));
+  return joinedMembers.map((entry) => trimMaybeString(entry)).filter((entry): entry is string => Boolean(entry));
 }
 
 export function isStrictDirectMembership(params: {
@@ -34,10 +32,7 @@ export function isStrictDirectMembership(params: {
   );
 }
 
-export async function readJoinedMatrixMembers(
-  client: MatrixClient,
-  roomId: string,
-): Promise<string[] | null> {
+export async function readJoinedMatrixMembers(client: MatrixClient, roomId: string): Promise<string[] | null> {
   try {
     return normalizeJoinedMatrixMembers(await client.getJoinedRoomMembers(roomId));
   } catch {
@@ -52,8 +47,7 @@ export async function isStrictDirectRoom(params: {
   selfUserId?: string | null;
 }): Promise<boolean> {
   const selfUserId =
-    trimMaybeString(params.selfUserId) ??
-    trimMaybeString(await params.client.getUserId().catch(() => null));
+    trimMaybeString(params.selfUserId) ?? trimMaybeString(await params.client.getUserId().catch(() => null));
   if (!selfUserId) {
     return false;
   }

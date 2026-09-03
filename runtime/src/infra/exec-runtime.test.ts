@@ -75,9 +75,7 @@ describe("agent exec runtime", () => {
         "ssh",
         "-T",
         "-i",
-        isolatedPrincipal.status === "isolated"
-          ? isolatedPrincipal.principal.identityFile
-          : "unreachable",
+        isolatedPrincipal.status === "isolated" ? isolatedPrincipal.principal.identityFile : "unreachable",
         "ocr-aaaaaaaaaaaaaaaaaaaaaaaa@127.0.0.1",
       ]),
     );
@@ -140,8 +138,7 @@ describe("agent exec runtime", () => {
     await prepareAgentExecRuntime({
       ...baseParams(),
       canonicalCliCredential: "codex",
-      canonicalCliCredentialSource:
-        "/state/runtime-credential-staging/cli-example/.codex/auth.json",
+      canonicalCliCredentialSource: "/state/runtime-credential-staging/cli-example/.codex/auth.json",
       canonicalCliCredentialScope: "session-0123456789abcdefabcd",
       resolvePrincipal,
     });
@@ -149,8 +146,7 @@ describe("agent exec runtime", () => {
     expect(resolvePrincipal).toHaveBeenCalledWith(
       expect.objectContaining({
         canonicalCliCredential: "codex",
-        canonicalCliCredentialSource:
-          "/state/runtime-credential-staging/cli-example/.codex/auth.json",
+        canonicalCliCredentialSource: "/state/runtime-credential-staging/cli-example/.codex/auth.json",
         canonicalCliCredentialScope: "session-0123456789abcdefabcd",
       }),
     );
@@ -193,7 +189,10 @@ describe("agent exec runtime", () => {
     // assembly path would let the late finisher observe the other's pins.
     let releaseA: (value: RuntimePrincipalResolution) => void = () => {};
     const resolveA = vi.fn(
-      () => new Promise<RuntimePrincipalResolution>((resolve) => { releaseA = resolve; }),
+      () =>
+        new Promise<RuntimePrincipalResolution>((resolve) => {
+          releaseA = resolve;
+        }),
     );
     const resolveB = vi.fn(async () => principalB);
 
@@ -216,8 +215,7 @@ describe("agent exec runtime", () => {
     expect(resultA.env).toMatchObject({
       HOME: "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
       USER: "ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
-      CODEX_HOME:
-        "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa/.codex-sessions/session-aaaaaaaaaaaaaaaaaaaa",
+      CODEX_HOME: "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa/.codex-sessions/session-aaaaaaaaaaaaaaaaaaaa",
     });
     expect(resultB.env).toMatchObject({
       HOME: "/home/ocr-bbbbbbbbbbbbbbbbbbbbbbbb",

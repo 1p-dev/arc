@@ -80,9 +80,7 @@ describe("runCronIsolatedAgentTurn", () => {
   it("does not fan out telegram cron delivery across allowFrom entries", async () => {
     await withTempHome(async (home) => {
       const { storePath, deps } = await createTelegramDeliveryFixture(home);
-      mockEmbeddedAgentPayloads([
-        { text: "HEARTBEAT_OK", mediaUrl: "https://example.com/img.png" },
-      ]);
+      mockEmbeddedAgentPayloads([{ text: "HEARTBEAT_OK", mediaUrl: "https://example.com/img.png" }]);
 
       const cfg = makeCfg(home, storePath, {
         channels: {
@@ -183,9 +181,7 @@ describe("runCronIsolatedAgentTurn", () => {
     await withTempHome(async (home) => {
       const { storePath, deps } = await createTelegramDeliveryFixture(home);
 
-      mockEmbeddedAgentPayloads([
-        { text: "HEARTBEAT_OK", mediaUrl: "https://example.com/img.png" },
-      ]);
+      mockEmbeddedAgentPayloads([{ text: "HEARTBEAT_OK", mediaUrl: "https://example.com/img.png" }]);
 
       const mediaRes = await runTelegramAnnounceTurn({
         home,
@@ -309,9 +305,7 @@ describe("runCronIsolatedAgentTurn", () => {
       const controller = new AbortController();
       controller.abort("cron: job execution timed out");
 
-      mockEmbeddedAgentPayloads([
-        { text: "HEARTBEAT_OK", mediaUrl: "https://example.com/img.png" },
-      ]);
+      mockEmbeddedAgentPayloads([{ text: "HEARTBEAT_OK", mediaUrl: "https://example.com/img.png" }]);
 
       const res = await runTelegramAnnounceTurn({
         home,

@@ -7,10 +7,7 @@ import {
 import { isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  resolveAgentModelFallbackValues,
-  resolveAgentModelPrimaryValue,
-} from "../config/model-input.js";
+import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -110,9 +107,7 @@ const STICKY_FALLBACK_REASONS: ReadonlySet<string> = new Set([
  * one-off/unknown blip. Structural attempt shape so both the agent-command and
  * auto-reply fallback-result types satisfy it.
  */
-export function shouldPromoteFallback(
-  attempts: ReadonlyArray<{ reason?: string | null }>,
-): boolean {
+export function shouldPromoteFallback(attempts: ReadonlyArray<{ reason?: string | null }>): boolean {
   const first = attempts[0];
   if (!first) return false;
   return STICKY_FALLBACK_REASONS.has(String(first.reason ?? "").trim());
@@ -143,16 +138,13 @@ export function maybeForceDevRateLimit(provider: string, model: string): void {
       .filter(Boolean),
   );
   if (forced.has(`${provider}/${model}`) || forced.has(model)) {
-    throw new FailoverError(
-      `dev forced rate limit (EASY_DEV_RATELIMIT_MODELS) for ${provider}/${model}`,
-      {
-        reason: "rate_limit",
-        provider,
-        model,
-        status: 429,
-        code: DEV_FORCED_RATE_LIMIT_ERROR_CODE,
-      },
-    );
+    throw new FailoverError(`dev forced rate limit (EASY_DEV_RATELIMIT_MODELS) for ${provider}/${model}`, {
+      reason: "rate_limit",
+      provider,
+      model,
+      status: 429,
+      code: DEV_FORCED_RATE_LIMIT_ERROR_CODE,
+    });
   }
 }
 
@@ -304,11 +296,7 @@ function resolveFallbackCandidateTimeoutMs(): number {
   return 0;
 }
 
-type ModelFallbackRunFn<T> = (
-  provider: string,
-  model: string,
-  options?: ModelFallbackRunOptions,
-) => Promise<T>;
+type ModelFallbackRunFn<T> = (provider: string, model: string, options?: ModelFallbackRunOptions) => Promise<T>;
 
 /**
  * Fallback abort check. Only treats explicit AbortError names as user aborts.
@@ -390,10 +378,7 @@ export function shouldFlagRouteCandidateUnavailable(
   if (!isFailoverError(error)) {
     return true;
   }
-  if (
-    error.provider &&
-    error.provider.trim().toLowerCase() !== candidate.provider.trim().toLowerCase()
-  ) {
+  if (error.provider && error.provider.trim().toLowerCase() !== candidate.provider.trim().toLowerCase()) {
     return false;
   }
   if (error.model) {
@@ -498,10 +483,7 @@ export function resolveSessionActiveModelCandidate(
 function sameActiveModelCandidate(a: ModelCandidate, b: ModelCandidate): boolean {
   const normalizedA = normalizeModelRef(a.provider, a.model);
   const normalizedB = normalizeModelRef(b.provider, b.model);
-  return (
-    modelKey(normalizedA.provider, normalizedA.model) ===
-    modelKey(normalizedB.provider, normalizedB.model)
-  );
+  return modelKey(normalizedA.provider, normalizedA.model) === modelKey(normalizedB.provider, normalizedB.model);
 }
 
 /**
@@ -562,11 +544,7 @@ function candidateAcceptsImageInput(params: {
   primaryDeclaresNoImageInput: boolean;
   candidateInputs: ModelInputType[] | undefined;
 }): boolean {
-  if (
-    !params.requiresImageInput ||
-    params.isRequestedPrimary ||
-    params.primaryDeclaresNoImageInput
-  ) {
+  if (!params.requiresImageInput || params.isRequestedPrimary || params.primaryDeclaresNoImageInput) {
     return true;
   }
   return !declaresNoImageInput(params.candidateInputs);
@@ -648,8 +626,7 @@ function buildFallbackFailureSummaryText(params: {
   label: string;
   formatAttempt: (attempt: FallbackAttempt) => string;
 }): string {
-  const summary =
-    params.attempts.length > 0 ? params.attempts.map(params.formatAttempt).join(" | ") : "unknown";
+  const summary = params.attempts.length > 0 ? params.attempts.map(params.formatAttempt).join(" | ") : "unknown";
   return `All ${params.label} failed (${params.attempts.length || params.candidates.length}): ${summary}`;
 }
 
@@ -675,9 +652,7 @@ function resolveAvailableProvidersOutsideChain(params: {
   if (!params.authStore) {
     return [];
   }
-  const configuredProviders = new Set(
-    params.candidates.map((candidate) => normalizeProviderId(candidate.provider)),
-  );
+  const configuredProviders = new Set(params.candidates.map((candidate) => normalizeProviderId(candidate.provider)));
   const availableProviders = new Set<string>();
   for (const [profileId, credential] of Object.entries(params.authStore.profiles)) {
     const provider = normalizeProviderId(credential.provider);
@@ -706,8 +681,7 @@ function resolveImageFallbackCandidates(params: {
     cfg: params.cfg,
     defaultProvider: params.defaultProvider,
   });
-  const { candidates, addExplicitCandidate, addAllowlistedCandidate } =
-    createModelCandidateCollector(allowlist);
+  const { candidates, addExplicitCandidate, addAllowlistedCandidate } = createModelCandidateCollector(allowlist);
 
   const addRaw = (raw: string, opts?: { allowlist?: boolean }) => {
     const resolved = resolveModelRefFromString({
@@ -784,9 +758,7 @@ function resolveFallbackCandidates(params: {
     // No explicit override: the configured chain comes from the Model Router
     // (routing store). Callers normally pass the route's fallbacks; this
     // branch is the backstop for direct runWithModelFallback callers.
-    const configuredFallbacks = params.cfg
-      ? resolveRoute({ cfg: params.cfg, context: {} }).fallbacks
-      : [];
+    const configuredFallbacks = params.cfg ? resolveRoute({ cfg: params.cfg, context: {} }).fallbacks : [];
     // When user runs a different provider than config, only use configured fallbacks
     // if the current model is already in that chain (e.g. session on first fallback).
     if (normalizedPrimary.provider !== configuredPrimary.provider) {
@@ -975,11 +947,7 @@ function resolveCooldownDecision(params: {
   // catching an early recovery actually needs. `everyProfileInsideProbeFloor`
   // fails open on a missing or lapsed floor, so nothing here can withhold a
   // request that today's code would make for any other reason.
-  const probeFloorClosed = everyProfileInsideProbeFloor(
-    params.authStore,
-    params.profileIds,
-    params.now,
-  );
+  const probeFloorClosed = everyProfileInsideProbeFloor(params.authStore, params.profileIds, params.now);
   const declineForProbeFloor = (reason: FailoverReason): CooldownDecision => {
     const until = getSoonestProbeFloor(params.authStore, params.profileIds);
     // Carry the same account detail the ordinary cooldown skip carries. A
@@ -1034,9 +1002,7 @@ function resolveCooldownDecision(params: {
   // exist, only probe near cooldown expiry so the fallback chain stays preferred.
   if (inferredReason === "billing") {
     const shouldProbeSingleProviderBilling =
-      params.isPrimary &&
-      !params.hasFallbackCandidates &&
-      isProbeThrottleOpen(params.now, params.probeThrottleKey);
+      params.isPrimary && !params.hasFallbackCandidates && isProbeThrottleOpen(params.now, params.probeThrottleKey);
     if (params.isPrimary && (shouldProbe || shouldProbeSingleProviderBilling)) {
       return probeFloorClosed
         ? declineForProbeFloor(inferredReason)
@@ -1069,15 +1035,12 @@ function resolveCooldownDecision(params: {
   // 213.7 s of provider calls before failing with the message the primary had
   // already produced in 195 ms.
   const siblingCannotEscapeAccountWideCeiling =
-    !params.isPrimary &&
-    everyProfileUnderProviderStatedUsageWindow(params.authStore, params.profileIds, params.now);
+    !params.isPrimary && everyProfileUnderProviderStatedUsageWindow(params.authStore, params.profileIds, params.now);
   const shouldAttemptDespiteCooldown =
     (params.isPrimary && (!params.requestedModel || shouldProbe)) ||
     (!params.isPrimary &&
       !siblingCannotEscapeAccountWideCeiling &&
-      (inferredReason === "rate_limit" ||
-        inferredReason === "overloaded" ||
-        inferredReason === "unknown"));
+      (inferredReason === "rate_limit" || inferredReason === "overloaded" || inferredReason === "unknown"));
   if (!shouldAttemptDespiteCooldown) {
     // Name the usage-limited account(s) and the reset time in the attempt
     // record -- "in cooldown (all profiles unavailable)" told a user with one
@@ -1154,9 +1117,7 @@ export async function runWithModelFallback<T>(params: {
    */
   requiresImageInput?: boolean;
   /** Compact immediately before dispatching a deferred undersized candidate. */
-  beforeUndersizedCandidate?: (
-    candidate: BeforeUndersizedCandidateParams,
-  ) => Promise<BeforeUndersizedCandidateResult>;
+  beforeUndersizedCandidate?: (candidate: BeforeUndersizedCandidateParams) => Promise<BeforeUndersizedCandidateResult>;
   /** Final caller-owned generation guard, outside candidate error recovery. */
   beforeCandidateDispatch?: (candidate: ModelCandidate) => Promise<void> | void;
   /**
@@ -1178,9 +1139,7 @@ export async function runWithModelFallback<T>(params: {
     model: params.model,
     fallbacksOverride: params.fallbacksOverride,
   });
-  const authStore = params.cfg
-    ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false })
-    : null;
+  const authStore = params.cfg ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
   const attempts: FallbackAttempt[] = [];
   let lastError: unknown;
   let fallbackTransitionAttempt = 0;
@@ -1242,9 +1201,7 @@ export async function runWithModelFallback<T>(params: {
       catalogContextTokens: getPrimedContextWindow(candidate.provider, candidate.model), // secret-scan-ok -- context size, not a credential
       allowAsyncLoad: false,
     });
-  const currentContextWindow = activeCandidate
-    ? resolveCandidateContextWindow(activeCandidate)
-    : undefined;
+  const currentContextWindow = activeCandidate ? resolveCandidateContextWindow(activeCandidate) : undefined;
 
   const hasFallbackCandidates = candidates.length > 1;
   // A chain whose primary is itself tool-less has no tool surface to preserve,
@@ -1252,27 +1209,18 @@ export async function runWithModelFallback<T>(params: {
   const requiresTools = params.requiresTools !== false;
   const primaryCandidate = candidates[0];
   const primaryDeclaresNoToolUse = primaryCandidate
-    ? capabilitiesDeclareNoToolUse(
-        getPrimedCapabilities(primaryCandidate.provider, primaryCandidate.model),
-      )
+    ? capabilitiesDeclareNoToolUse(getPrimedCapabilities(primaryCandidate.provider, primaryCandidate.model))
     : false;
   // Same shape for image input: a chain whose primary already cannot take the
   // image has nothing to preserve, so it must keep working exactly as before.
   const requiresImageInput = params.requiresImageInput === true;
   const primaryDeclaresNoImageInput = primaryCandidate
-    ? declaresNoImageInput(
-        getPrimedInputModalities(primaryCandidate.provider, primaryCandidate.model),
-      )
+    ? declaresNoImageInput(getPrimedInputModalities(primaryCandidate.provider, primaryCandidate.model))
     : false;
 
-  while (
-    sourceCandidateIndex < candidates.length ||
-    deferredCandidateIndex < deferredUndersizedCandidates.length
-  ) {
+  while (sourceCandidateIndex < candidates.length || deferredCandidateIndex < deferredUndersizedCandidates.length) {
     const fromDeferredQueue = sourceCandidateIndex >= candidates.length;
-    const deferred = fromDeferredQueue
-      ? deferredUndersizedCandidates[deferredCandidateIndex++]
-      : undefined;
+    const deferred = fromDeferredQueue ? deferredUndersizedCandidates[deferredCandidateIndex++] : undefined;
     const originalIndex = deferred?.originalIndex ?? sourceCandidateIndex;
     const candidate = deferred?.candidate ?? candidates[sourceCandidateIndex++];
     if (!candidate) {
@@ -1280,8 +1228,7 @@ export async function runWithModelFallback<T>(params: {
     }
     const i = originalIndex;
     const isPrimary = originalIndex === 0;
-    const requestedModel =
-      params.provider === candidate.provider && params.model === candidate.model;
+    const requestedModel = params.provider === candidate.provider && params.model === candidate.model;
 
     const isRequestedPrimary = isPrimary;
 
@@ -1535,9 +1482,7 @@ export async function runWithModelFallback<T>(params: {
             projectedInputTokens = Math.floor(compaction.projectedInputTokens);
           }
           requiredTokens = readProjectedInputTokens();
-          fits =
-            compaction.compacted &&
-            candidatePhysicallyFits({ requiredTokens, candidateContextWindow });
+          fits = compaction.compacted && candidatePhysicallyFits({ requiredTokens, candidateContextWindow });
         } catch (error) {
           compactionError = error;
           lastError = error;
@@ -1607,10 +1552,7 @@ export async function runWithModelFallback<T>(params: {
       // The explainer rides the hop: the walk so far -- candidates deferred
       // on context fit (never dispatched) and attempts, in candidate order --
       // plus this candidate as the one serving, and the composed why.
-      const trace = toFallbackTraceSteps(attempts, candidate, [
-        ...(params.priorTrace ?? []),
-        ...deferredTraceRows(),
-      ]);
+      const trace = toFallbackTraceSteps(attempts, candidate, [...(params.priorTrace ?? []), ...deferredTraceRows()]);
       const chosenRef = `${params.provider}/${params.model}`;
       const now = Date.now();
       const explained = explainDisplacement({
@@ -1706,8 +1648,8 @@ export async function runWithModelFallback<T>(params: {
         // (#497 -- the line read reason=unknown while the walk knew).
         const requestedDisplacedReason = requestedModel
           ? undefined
-          : (attempts.find((a) => a.provider === params.provider && a.model === params.model)
-              ?.reason ?? (requestedPrimaryDeferredOnFit ? "context_too_small" : undefined));
+          : (attempts.find((a) => a.provider === params.provider && a.model === params.model)?.reason ??
+            (requestedPrimaryDeferredOnFit ? "context_too_small" : undefined));
         logModelFallbackDecision({
           decision: "candidate_succeeded",
           runId: params.runId,
@@ -1723,8 +1665,7 @@ export async function runWithModelFallback<T>(params: {
           fallbackConfigured: hasFallbackCandidates,
         });
       }
-      const notFoundAttempt =
-        i > 0 ? attempts.find((a) => a.reason === "model_not_found") : undefined;
+      const notFoundAttempt = i > 0 ? attempts.find((a) => a.reason === "model_not_found") : undefined;
       if (notFoundAttempt) {
         log.warn(
           `Model "${sanitizeForLog(notFoundAttempt.provider)}/${sanitizeForLog(notFoundAttempt.model)}" not found. Fell back to "${sanitizeForLog(candidate.provider)}/${sanitizeForLog(candidate.model)}".`,
@@ -1845,9 +1786,7 @@ export async function runWithModelFallback<T>(params: {
   // error. Command/auto-reply boundaries may defer its delivery while they
   // persist the input or retry a complete fallback cycle.
   const formatModelAttempt = (attempt: FallbackAttempt) =>
-    `${attempt.provider}/${attempt.model}: ${attempt.error}${
-      attempt.reason ? ` (${attempt.reason})` : ""
-    }`;
+    `${attempt.provider}/${attempt.model}: ${attempt.error}${attempt.reason ? ` (${attempt.reason})` : ""}`;
   const rawError = buildFallbackFailureSummaryText({
     attempts,
     candidates,

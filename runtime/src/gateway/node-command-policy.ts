@@ -14,13 +14,7 @@ import type { NodeSession } from "./node-registry.js";
 // implements them is refused by name -- "command not allowlisted" -- rather
 // than being sent to a renderer that no longer exists. An operator who still
 // wants them can put them back through gateway.nodes.allowCommands.
-const CANVAS_COMMANDS = [
-  "canvas.present",
-  "canvas.hide",
-  "canvas.navigate",
-  "canvas.eval",
-  "canvas.snapshot",
-];
+const CANVAS_COMMANDS = ["canvas.present", "canvas.hide", "canvas.navigate", "canvas.eval", "canvas.snapshot"];
 
 const CAMERA_COMMANDS = ["camera.list"];
 const CAMERA_DANGEROUS_COMMANDS = ["camera.snap", "camera.clip"];
@@ -55,11 +49,7 @@ const SMS_DANGEROUS_COMMANDS = ["sms.send"];
 // iOS nodes don't implement system.run/which, but they do support notifications.
 const IOS_SYSTEM_COMMANDS = [NODE_SYSTEM_NOTIFY_COMMAND];
 
-const SYSTEM_COMMANDS = [
-  ...NODE_SYSTEM_RUN_COMMANDS,
-  NODE_SYSTEM_NOTIFY_COMMAND,
-  NODE_BROWSER_PROXY_COMMAND,
-];
+const SYSTEM_COMMANDS = [...NODE_SYSTEM_RUN_COMMANDS, NODE_SYSTEM_NOTIFY_COMMAND, NODE_BROWSER_PROXY_COMMAND];
 const UNKNOWN_PLATFORM_COMMANDS = [
   ...CANVAS_COMMANDS,
   ...CAMERA_COMMANDS,
@@ -157,9 +147,7 @@ function resolvePlatformIdByPrefix(value: string): Exclude<PlatformId, "unknown"
   return undefined;
 }
 
-function resolvePlatformIdByDeviceFamily(
-  value: string,
-): Exclude<PlatformId, "unknown"> | undefined {
+function resolvePlatformIdByDeviceFamily(value: string): Exclude<PlatformId, "unknown"> | undefined {
   for (const rule of DEVICE_FAMILY_TOKEN_RULES) {
     if (rule.tokens.some((token) => value.includes(token))) {
       return rule.id;

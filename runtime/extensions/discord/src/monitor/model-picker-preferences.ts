@@ -45,9 +45,7 @@ function normalizeId(value?: string): string {
   return value?.trim() ?? "";
 }
 
-export function buildDiscordModelPickerPreferenceKey(
-  scope: DiscordModelPickerPreferenceScope,
-): string | null {
+export function buildDiscordModelPickerPreferenceKey(scope: DiscordModelPickerPreferenceScope): string | null {
   const userId = normalizeId(scope.userId);
   if (!userId) {
     return null;
@@ -147,10 +145,7 @@ export async function recordDiscordModelPickerRecentModel(params: {
   await withFileLock(filePath, MODEL_PICKER_PREFERENCES_LOCK_OPTIONS, async () => {
     const store = await readPreferencesStore(filePath);
     const existing = sanitizeRecentModels(store.entries[key]?.recent, limit);
-    const next = [
-      normalizedModelRef,
-      ...existing.filter((entry) => entry !== normalizedModelRef),
-    ].slice(0, limit);
+    const next = [normalizedModelRef, ...existing.filter((entry) => entry !== normalizedModelRef)].slice(0, limit);
 
     store.entries[key] = {
       recent: next,

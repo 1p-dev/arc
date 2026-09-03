@@ -59,9 +59,7 @@ describe("assertNoHardlinkedFinalPath", () => {
             root,
             boundaryLabel: "workspace",
           }),
-        ).rejects.toThrow(
-          `Hardlinked path is not allowed under workspace (~): ${expectedLinkedPath}`,
-        );
+        ).rejects.toThrow(`Hardlinked path is not allowed under workspace (~): ${expectedLinkedPath}`);
       } finally {
         homedirSpy.mockRestore();
       }

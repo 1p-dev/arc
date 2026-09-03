@@ -30,19 +30,12 @@ describe("MS Teams poll id: easy emitted, openclaw accepted", () => {
   });
 
   it("reads a vote from a card built under either spelling", () => {
-    expect(
-      extractMSTeamsPollVote({ value: { easyPollId: "poll-1", choices: "0" } })?.pollId,
-    ).toBe("poll-1");
-    expect(
-      extractMSTeamsPollVote({ value: { openclawPollId: "poll-1", choices: "0" } })?.pollId,
-    ).toBe("poll-1");
-    expect(
-      extractMSTeamsPollVote({ value: { data: { easyPollId: "poll-1", choices: "0" } } })?.pollId,
-    ).toBe("poll-1");
-    expect(
-      extractMSTeamsPollVote({ value: { data: { openclawPollId: "poll-1", choices: "0" } } })
-        ?.pollId,
-    ).toBe("poll-1");
+    expect(extractMSTeamsPollVote({ value: { easyPollId: "poll-1", choices: "0" } })?.pollId).toBe("poll-1");
+    expect(extractMSTeamsPollVote({ value: { openclawPollId: "poll-1", choices: "0" } })?.pollId).toBe("poll-1");
+    expect(extractMSTeamsPollVote({ value: { data: { easyPollId: "poll-1", choices: "0" } } })?.pollId).toBe("poll-1");
+    expect(extractMSTeamsPollVote({ value: { data: { openclawPollId: "poll-1", choices: "0" } } })?.pollId).toBe(
+      "poll-1",
+    );
     // Control: a payload with no poll id at all is still not a vote.
     expect(extractMSTeamsPollVote({ value: { choices: "0" } })).toBeNull();
   });

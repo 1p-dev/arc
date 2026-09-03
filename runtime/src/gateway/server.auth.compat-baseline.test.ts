@@ -37,10 +37,7 @@ function expectAuthErrorDetails(params: {
   }
 }
 
-async function expectSharedOperatorScopesCleared(
-  port: number,
-  auth: { token?: string; password?: string },
-) {
+async function expectSharedOperatorScopesCleared(port: number, auth: { token?: string; password?: string }) {
   const ws = await openWs(port);
   try {
     const res = await connectReq(ws, {
@@ -149,12 +146,8 @@ describe("gateway auth compatibility baseline", () => {
     });
 
     test("keeps local backend device-token reconnects out of pairing", async () => {
-      const identityPath = path.join(
-        os.tmpdir(),
-        `easy-backend-device-${process.pid}-${port}.json`,
-      );
-      const { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem } =
-        await import("../infra/device-identity.js");
+      const identityPath = path.join(os.tmpdir(), `easy-backend-device-${process.pid}-${port}.json`);
+      const { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem } = await import("../infra/device-identity.js");
       const { approveDevicePairing, requestDevicePairing, rotateDeviceToken } =
         await import("../infra/device-pairing.js");
 

@@ -9,11 +9,7 @@ import { describeBinding } from "./agents.bindings.js";
 import { requireValidConfig } from "./agents.command-shared.js";
 import type { AgentSummary } from "./agents.config.js";
 import { buildAgentSummaries } from "./agents.config.js";
-import {
-  buildProviderStatusIndex,
-  listProvidersForAgent,
-  summarizeBindings,
-} from "./agents.providers.js";
+import { buildProviderStatusIndex, listProvidersForAgent, summarizeBindings } from "./agents.providers.js";
 
 type AgentsListOptions = {
   json?: boolean;
@@ -67,10 +63,7 @@ function formatSummary(summary: AgentSummary) {
   return lines.join("\n");
 }
 
-export async function agentsListCommand(
-  opts: AgentsListOptions,
-  runtime: RuntimeEnv = defaultRuntime,
-) {
+export async function agentsListCommand(opts: AgentsListOptions, runtime: RuntimeEnv = defaultRuntime) {
   const cfg = await requireValidConfig(runtime);
   if (!cfg) {
     return;

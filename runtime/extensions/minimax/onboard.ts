@@ -4,11 +4,7 @@ import {
   type ModelProviderConfig,
   type EasyConfig,
 } from "easy/plugin-sdk/provider-onboard";
-import {
-  buildMinimaxApiModelDefinition,
-  MINIMAX_API_BASE_URL,
-  MINIMAX_CN_API_BASE_URL,
-} from "./model-definitions.js";
+import { buildMinimaxApiModelDefinition, MINIMAX_API_BASE_URL, MINIMAX_CN_API_BASE_URL } from "./model-definitions.js";
 
 type MinimaxApiProviderConfigParams = {
   providerId: string;
@@ -16,10 +12,7 @@ type MinimaxApiProviderConfigParams = {
   baseUrl: string;
 };
 
-function applyMinimaxApiProviderConfigWithBaseUrl(
-  cfg: EasyConfig,
-  params: MinimaxApiProviderConfigParams,
-): EasyConfig {
+function applyMinimaxApiProviderConfigWithBaseUrl(cfg: EasyConfig, params: MinimaxApiProviderConfigParams): EasyConfig {
   const providers = { ...cfg.models?.providers } as Record<string, ModelProviderConfig>;
   const existingProvider = providers[params.providerId];
   const existingModels = existingProvider?.models ?? [];
@@ -51,18 +44,12 @@ function applyMinimaxApiProviderConfigWithBaseUrl(
   return applyOnboardAuthAgentModelsAndProviders(cfg, { agentModels: models, providers });
 }
 
-function applyMinimaxApiConfigWithBaseUrl(
-  cfg: EasyConfig,
-  params: MinimaxApiProviderConfigParams,
-): EasyConfig {
+function applyMinimaxApiConfigWithBaseUrl(cfg: EasyConfig, params: MinimaxApiProviderConfigParams): EasyConfig {
   const next = applyMinimaxApiProviderConfigWithBaseUrl(cfg, params);
   return applyAgentDefaultModelPrimary(next, `${params.providerId}/${params.modelId}`);
 }
 
-export function applyMinimaxApiProviderConfig(
-  cfg: EasyConfig,
-  modelId: string = "MiniMax-M2.7",
-): EasyConfig {
+export function applyMinimaxApiProviderConfig(cfg: EasyConfig, modelId: string = "MiniMax-M2.7"): EasyConfig {
   return applyMinimaxApiProviderConfigWithBaseUrl(cfg, {
     providerId: "minimax",
     modelId,
@@ -70,10 +57,7 @@ export function applyMinimaxApiProviderConfig(
   });
 }
 
-export function applyMinimaxApiConfig(
-  cfg: EasyConfig,
-  modelId: string = "MiniMax-M2.7",
-): EasyConfig {
+export function applyMinimaxApiConfig(cfg: EasyConfig, modelId: string = "MiniMax-M2.7"): EasyConfig {
   return applyMinimaxApiConfigWithBaseUrl(cfg, {
     providerId: "minimax",
     modelId,
@@ -81,10 +65,7 @@ export function applyMinimaxApiConfig(
   });
 }
 
-export function applyMinimaxApiProviderConfigCn(
-  cfg: EasyConfig,
-  modelId: string = "MiniMax-M2.7",
-): EasyConfig {
+export function applyMinimaxApiProviderConfigCn(cfg: EasyConfig, modelId: string = "MiniMax-M2.7"): EasyConfig {
   return applyMinimaxApiProviderConfigWithBaseUrl(cfg, {
     providerId: "minimax",
     modelId,
@@ -92,10 +73,7 @@ export function applyMinimaxApiProviderConfigCn(
   });
 }
 
-export function applyMinimaxApiConfigCn(
-  cfg: EasyConfig,
-  modelId: string = "MiniMax-M2.7",
-): EasyConfig {
+export function applyMinimaxApiConfigCn(cfg: EasyConfig, modelId: string = "MiniMax-M2.7"): EasyConfig {
   return applyMinimaxApiConfigWithBaseUrl(cfg, {
     providerId: "minimax",
     modelId,

@@ -30,9 +30,7 @@ export type { SessionStoreDiscoveryIssue } from "./targets.js";
 
 export type SessionStoreNamespaceState = "ready" | "empty" | "absent" | "blocked";
 
-export type SessionStoreInspectionIssue =
-  | SessionDbInspectionIssue
-  | SessionStoreLegacyMigrationIssue;
+export type SessionStoreInspectionIssue = SessionDbInspectionIssue | SessionStoreLegacyMigrationIssue;
 
 export type SessionStoreNamespaceInspection = {
   agentId: string;
@@ -70,9 +68,7 @@ function stableIssues(issues: SessionStoreInspectionIssue[]): SessionStoreInspec
 
 function isCanonicalAgentNamespace(namespace: string): boolean {
   return (
-    namespace === namespace.toLowerCase() &&
-    isValidAgentId(namespace) &&
-    normalizeAgentId(namespace) === namespace
+    namespace === namespace.toLowerCase() && isValidAgentId(namespace) && normalizeAgentId(namespace) === namespace
   );
 }
 
@@ -139,9 +135,7 @@ export function inspectSessionStoreNamespacesSync(
   const env = options.env ?? process.env;
   const discovered = resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(cfg, { env });
   const discoveryIssues = [...discovered.issues];
-  const targetsByAgentId = new Map(
-    discovered.targets.map((target) => [target.agentId, target] as const),
-  );
+  const targetsByAgentId = new Map(discovered.targets.map((target) => [target.agentId, target] as const));
 
   for (const rawAgentId of options.additionalAgentIds ?? []) {
     if (!rawAgentId.trim()) {
@@ -251,8 +245,7 @@ export function inspectSessionStoreNamespacesSync(
       const targets = resolvedTargets.map(inspectTarget);
       sortDiscoveryIssues(discoveryIssues);
       return {
-        complete:
-          discoveryIssues.length === 0 && targets.every((target) => target.state !== "blocked"),
+        complete: discoveryIssues.length === 0 && targets.every((target) => target.state !== "blocked"),
         targets,
         discoveryIssues,
         databaseIssues: [],

@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GovernorPostureChangeEvent } from "../infra/resource-governor.js";
-import type {
-  ResourceDiskAlertEvent,
-  ResourcePressureAlertEvent,
-} from "../infra/resource-monitor.js";
+import type { ResourceDiskAlertEvent, ResourcePressureAlertEvent } from "../infra/resource-monitor.js";
 import {
   formatDiskPressureNotice,
   formatGovernorNotice,
@@ -99,9 +96,7 @@ describe("formatPressureNotice", () => {
   });
 
   it("formats the open-chat action as an engagement notice", () => {
-    const { text, severity } = formatPressureNotice(
-      event({ kind: "open-chat", level: "critical" }),
-    );
+    const { text, severity } = formatPressureNotice(event({ kind: "open-chat", level: "critical" }));
     expect(severity).toBe("error");
     expect(text).toContain("Opening a chat");
   });
@@ -186,9 +181,7 @@ describe("formatDiskPressureNotice", () => {
   });
 
   it("formats critical open-chat as an engagement error card", () => {
-    const { text, severity } = formatDiskPressureNotice(
-      diskEvent({ kind: "open-chat", level: "critical" }),
-    );
+    const { text, severity } = formatDiskPressureNotice(diskEvent({ kind: "open-chat", level: "critical" }));
     expect(severity).toBe("error");
     expect(text).toContain("Disk critically full");
     // "Requesting", never "opening": an older plugin may not perform the
@@ -206,18 +199,14 @@ describe("formatDiskPressureNotice", () => {
   });
 
   it("formats elevated as info without the attribution table noise", () => {
-    const { text, severity } = formatDiskPressureNotice(
-      diskEvent({ kind: "notify", level: "elevated" }),
-    );
+    const { text, severity } = formatDiskPressureNotice(diskEvent({ kind: "notify", level: "elevated" }));
     expect(severity).toBe("info");
     expect(text).toContain("elevated");
     expect(text).not.toContain("Largest consumers:");
   });
 
   it("formats recovery as an all-clear", () => {
-    const { text, severity } = formatDiskPressureNotice(
-      diskEvent({ kind: "recovered", level: "ok" }),
-    );
+    const { text, severity } = formatDiskPressureNotice(diskEvent({ kind: "recovered", level: "ok" }));
     expect(severity).toBe("info");
     expect(text).toContain("cleared");
   });
@@ -267,9 +256,7 @@ describe("formatGovernorNotice", () => {
   });
 
   it("formats release to normal, naming stale decay when that caused it", () => {
-    const cleared = formatGovernorNotice(
-      governorEvent({ posture: "normal", previous: "shed", pressureState: "ok" }),
-    );
+    const cleared = formatGovernorNotice(governorEvent({ posture: "normal", previous: "shed", pressureState: "ok" }));
     expect(cleared.severity).toBe("info");
     expect(cleared.text).toContain("restrictions lifted");
     expect(cleared.text).toContain("pressure cleared");
@@ -281,17 +268,13 @@ describe("formatGovernorNotice", () => {
   });
 
   it("does not claim restrictions were lifted after a dark-mode episode", () => {
-    const { text } = formatGovernorNotice(
-      governorEvent({ posture: "normal", previous: "shed", mode: "dark" }),
-    );
+    const { text } = formatGovernorNotice(governorEvent({ posture: "normal", previous: "shed", mode: "dark" }));
     expect(text).toContain("nothing was restricted");
     expect(text).not.toContain("restrictions lifted");
   });
 
   it("names the kill switch instead of claiming pressure cleared", () => {
-    const { text } = formatGovernorNotice(
-      governorEvent({ posture: "normal", previous: "halt", cause: "disabled" }),
-    );
+    const { text } = formatGovernorNotice(governorEvent({ posture: "normal", previous: "halt", cause: "disabled" }));
     expect(text).toContain("disabled by config");
     expect(text).not.toContain("pressure cleared");
   });

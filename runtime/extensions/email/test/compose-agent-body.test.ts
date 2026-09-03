@@ -29,10 +29,10 @@ describe("composeAgentBody", () => {
     const body = composeAgentBody(makeEmail());
     expect(body).toBe(
       "Subject: Quote request\n" +
-      "From: Alice Example <alice@example.com>\n" +
-      "Auth: dmarc=pass spf=pass dkim=pass\n" +
-      "\n" +
-      "Hi, can you send me a quote?",
+        "From: Alice Example <alice@example.com>\n" +
+        "Auth: dmarc=pass spf=pass dkim=pass\n" +
+        "\n" +
+        "Hi, can you send me a quote?",
     );
   });
 
@@ -64,13 +64,15 @@ describe("composeAgentBody", () => {
   });
 
   it("returns empty string when both stripped and raw body are empty AND no header fields", () => {
-    const body = composeAgentBody(makeEmail({
-      subject: "",
-      from: { address: "", name: null },
-      authResults: undefined as unknown as NormalisedInboundEmail["authResults"],
-      strippedBodyText: "",
-      bodyText: "",
-    }));
+    const body = composeAgentBody(
+      makeEmail({
+        subject: "",
+        from: { address: "", name: null },
+        authResults: undefined as unknown as NormalisedInboundEmail["authResults"],
+        strippedBodyText: "",
+        bodyText: "",
+      }),
+    );
     expect(body).toBe("");
   });
 });

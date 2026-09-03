@@ -44,26 +44,17 @@ type LegacyCompatKey = (typeof LEGACY_COMPAT_PARAMS)[number];
 type LegacyCompatParamMap = Partial<Record<LegacyCompatKey, unknown>>;
 
 function isSessionKeyCompatMethodName(value: PropertyKey): value is SessionKeyCompatMethodName {
-  return (
-    typeof value === "string" && (SESSION_KEY_COMPAT_METHODS as readonly string[]).includes(value)
-  );
+  return typeof value === "string" && (SESSION_KEY_COMPAT_METHODS as readonly string[]).includes(value);
 }
 
 function hasOwnLegacyCompatKey<K extends LegacyCompatKey>(
   params: unknown,
   key: K,
 ): params is SessionKeyCompatParams & Required<Pick<LegacyCompatParamMap, K>> {
-  return (
-    params !== null &&
-    typeof params === "object" &&
-    Object.prototype.hasOwnProperty.call(params, key)
-  );
+  return params !== null && typeof params === "object" && Object.prototype.hasOwnProperty.call(params, key);
 }
 
-function withoutLegacyCompatKeys<T extends SessionKeyCompatParams>(
-  params: T,
-  keys: Iterable<LegacyCompatKey>,
-): T {
+function withoutLegacyCompatKeys<T extends SessionKeyCompatParams>(params: T, keys: Iterable<LegacyCompatKey>): T {
   const legacyParams = { ...params };
   for (const key of keys) {
     delete legacyParams[key];
@@ -126,10 +117,7 @@ const LEGACY_UNKNOWN_FIELD_PATTERNS: Record<LegacyCompatKey, readonly RegExp[]> 
   ],
 } as const;
 
-function isLegacyCompatUnknownFieldValidationMessage(
-  message: string,
-  key: LegacyCompatKey,
-): boolean {
+function isLegacyCompatUnknownFieldValidationMessage(message: string, key: LegacyCompatKey): boolean {
   return LEGACY_UNKNOWN_FIELD_PATTERNS[key].some((pattern) => pattern.test(message));
 }
 
@@ -184,10 +172,7 @@ function isLegacyCompatErrorForKey(error: unknown, key: LegacyCompatKey): boolea
   return false;
 }
 
-function detectRejectedLegacyCompatKeys(
-  error: unknown,
-  allowedKeys: readonly LegacyCompatKey[],
-): Set<LegacyCompatKey> {
+function detectRejectedLegacyCompatKeys(error: unknown, allowedKeys: readonly LegacyCompatKey[]): Set<LegacyCompatKey> {
   const rejectedKeys = new Set<LegacyCompatKey>();
   for (const key of allowedKeys) {
     if (isLegacyCompatErrorForKey(error, key)) {
@@ -213,8 +198,7 @@ async function invokeWithLegacyCompat<TResult, TParams extends SessionKeyCompatP
     return await method(params);
   }
 
-  let currentParams =
-    activeRejectedKeys.size > 0 ? withoutLegacyCompatKeys(params, activeRejectedKeys) : params;
+  let currentParams = activeRejectedKeys.size > 0 ? withoutLegacyCompatKeys(params, activeRejectedKeys) : params;
 
   try {
     return await method(currentParams);
@@ -275,10 +259,7 @@ function wrapContextEngineWithSessionKeyCompat(engine: ContextEngine): ContextEn
       return (params: SessionKeyCompatParams) => {
         const method = value.bind(target) as (params: SessionKeyCompatParams) => unknown;
         const allowedKeys = LEGACY_COMPAT_METHOD_KEYS[property];
-        if (
-          isLegacy &&
-          allowedKeys.some((key) => rejectedKeys.has(key) && hasOwnLegacyCompatKey(params, key))
-        ) {
+        if (isLegacy && allowedKeys.some((key) => rejectedKeys.has(key) && hasOwnLegacyCompatKey(params, key))) {
           return method(withoutLegacyCompatKeys(params, rejectedKeys));
         }
         return invokeWithLegacyCompat(method, params, allowedKeys, {
@@ -332,9 +313,7 @@ function getContextEngineRegistryState(): ContextEngineRegistryState {
 function requireContextEngineOwner(owner: string): string {
   const normalizedOwner = owner.trim();
   if (!normalizedOwner) {
-    throw new Error(
-      `registerContextEngineForOwner: owner must be a non-empty string, got ${JSON.stringify(owner)}`,
-    );
+    throw new Error(`registerContextEngineForOwner: owner must be a non-empty string, got ${JSON.stringify(owner)}`);
   }
   return normalizedOwner;
 }
@@ -351,10 +330,7 @@ export function registerContextEngineForOwner(
   const normalizedOwner = requireContextEngineOwner(owner);
   const registry = getContextEngineRegistryState().engines;
   const existing = registry.get(id);
-  if (
-    id === defaultSlotIdForKey("contextEngine") &&
-    normalizedOwner !== CORE_CONTEXT_ENGINE_OWNER
-  ) {
+  if (id === defaultSlotIdForKey("contextEngine") && normalizedOwner !== CORE_CONTEXT_ENGINE_OWNER) {
     return { ok: false, existingOwner: CORE_CONTEXT_ENGINE_OWNER };
   }
   if (existing && existing.owner !== normalizedOwner) {
@@ -374,10 +350,7 @@ export function registerContextEngineForOwner(
  * it cannot safely refresh an existing registration because the caller's
  * identity is not authenticated.
  */
-export function registerContextEngine(
-  id: string,
-  factory: ContextEngineFactory,
-): ContextEngineRegistrationResult {
+export function registerContextEngine(id: string, factory: ContextEngineFactory): ContextEngineRegistrationResult {
   return registerContextEngineForOwner(id, factory, PUBLIC_CONTEXT_ENGINE_OWNER);
 }
 
@@ -411,9 +384,7 @@ export function listContextEngineIds(): string[] {
 export async function resolveContextEngine(config?: EasyConfig): Promise<ContextEngine> {
   const slotValue = config?.plugins?.slots?.contextEngine;
   const engineId =
-    typeof slotValue === "string" && slotValue.trim()
-      ? slotValue.trim()
-      : defaultSlotIdForKey("contextEngine");
+    typeof slotValue === "string" && slotValue.trim() ? slotValue.trim() : defaultSlotIdForKey("contextEngine");
 
   const entry = getContextEngineRegistryState().engines.get(engineId);
   if (!entry) {

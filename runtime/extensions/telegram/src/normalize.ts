@@ -25,9 +25,7 @@ function normalizeTelegramTargetBody(raw: string): string | undefined {
   if (parsed.messageThreadId == null) {
     return chatSegment;
   }
-  const threadSuffix = hasTopicSuffix
-    ? `:topic:${parsed.messageThreadId}`
-    : `:${parsed.messageThreadId}`;
+  const threadSuffix = hasTopicSuffix ? `:topic:${parsed.messageThreadId}` : `:${parsed.messageThreadId}`;
   return `${chatSegment}${threadSuffix}`;
 }
 

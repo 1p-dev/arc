@@ -1,8 +1,8 @@
 // Unit-level coverage for the monitor lifecycle with a fake ImapClient.
 // Live IMAP integration (MailHog/Greenmail) is step 7.
 
-import { describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
+import { describe, expect, it, vi } from "vitest";
 import {
   ImapMonitor,
   type CursorHooks,
@@ -34,12 +34,17 @@ const fastRetryPolicy = {
  * Tiny in-memory cursor hooks for tests. Mirrors the caller-owned
  * storage pattern the real host uses (a file), without the I/O.
  */
-function makeCursorHooks(): { hooks: CursorHooks; get: () => { lastProcessedUid: number; uidValidity: number | null } | null } {
+function makeCursorHooks(): {
+  hooks: CursorHooks;
+  get: () => { lastProcessedUid: number; uidValidity: number | null } | null;
+} {
   let cursor: { lastProcessedUid: number; uidValidity: number | null } | null = null;
   return {
     hooks: {
       getCursor: async () => cursor,
-      setCursor: async (_id, c) => { cursor = c; },
+      setCursor: async (_id, c) => {
+        cursor = c;
+      },
     },
     get: () => cursor,
   };
@@ -93,7 +98,12 @@ function makeAccount(overrides: Partial<ResolvedEmailAccount["inbound"]> = {}): 
   };
 }
 
-interface FakeMsg { uid: number; raw: string; internalDate: Date; seq: number }
+interface FakeMsg {
+  uid: number;
+  raw: string;
+  internalDate: Date;
+  seq: number;
+}
 
 class FakeImapClient extends EventEmitter implements ImapClient {
   connectCalls = 0;
@@ -349,9 +359,7 @@ describe("ImapMonitor (fake client, polling path)", () => {
     await monitor.stop();
     expect(sleeps[0]).toBe(500);
     expect(phases[0]).toBe("cooldown");
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("phase=cooldown"),
-    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("phase=cooldown"));
 
     attempts = 0;
     state = { ...state, retryPhase: null, nextRetryAt: null, failedAt: 900 };
@@ -387,7 +395,11 @@ describe("ImapMonitor (fake client, polling path)", () => {
     const monitor = new ImapMonitor(
       makeAccount(),
       async () => {},
-      { onState: () => { stateCount += 1; } },
+      {
+        onState: () => {
+          stateCount += 1;
+        },
+      },
       () => {
         const fake = new FakeImapClient();
         fake.connect = async () => {
@@ -496,7 +508,9 @@ describe("ImapMonitor (fake client, polling path)", () => {
           };
         } else {
           fake.idle = async () => {
-            await new Promise<void>((resolve) => { releaseWatch = resolve; });
+            await new Promise<void>((resolve) => {
+              releaseWatch = resolve;
+            });
           };
         }
         clients.push(fake);
@@ -505,7 +519,9 @@ describe("ImapMonitor (fake client, polling path)", () => {
       {},
       {
         fingerprint: "same",
-        clearFailureState: async () => { cleared += 1; },
+        clearFailureState: async () => {
+          cleared += 1;
+        },
       },
       {
         retryPolicy: { ...fastRetryPolicy, stableAfterMs: 5 },
@@ -546,7 +562,9 @@ describe("ImapMonitor (fake client, polling path)", () => {
       {
         fingerprint: "new",
         getFailureState: async () => saved,
-        clearFailureState: async () => { cleared += 1; },
+        clearFailureState: async () => {
+          cleared += 1;
+        },
       },
       { retryPolicy: fastRetryPolicy },
     );
@@ -635,7 +653,9 @@ describe("ImapMonitor (fake client, polling path)", () => {
     ]);
 
     const delivered: number[] = [];
-    const handler = vi.fn(async (msg) => { delivered.push(msg.uid); });
+    const handler = vi.fn(async (msg) => {
+      delivered.push(msg.uid);
+    });
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
@@ -736,7 +756,9 @@ describe("ImapMonitor (fake client, polling path)", () => {
     ]);
 
     const delivered: number[] = [];
-    const handler = vi.fn(async (msg) => { delivered.push(msg.uid); });
+    const handler = vi.fn(async (msg) => {
+      delivered.push(msg.uid);
+    });
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
@@ -1043,7 +1065,9 @@ function waitFor(pred: () => boolean | Promise<boolean>, timeoutMs: number): Pro
     const tick = async () => {
       try {
         if (await pred()) return resolve();
-      } catch (err) { return reject(err as Error); }
+      } catch (err) {
+        return reject(err as Error);
+      }
       if (Date.now() - start > timeoutMs) return reject(new Error("waitFor timeout"));
       setTimeout(tick, 10);
     };

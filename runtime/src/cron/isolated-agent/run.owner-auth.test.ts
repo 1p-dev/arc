@@ -145,9 +145,7 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     });
 
     await runCronIsolatedAgentTurn({ ...makeParams(), abortSignal: caller.signal });
-    const embeddedSignal = runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.abortSignal as
-      | AbortSignal
-      | undefined;
+    const embeddedSignal = runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.abortSignal as AbortSignal | undefined;
     candidate.abort("candidate_timeout");
 
     expect(embeddedSignal).toBeDefined();

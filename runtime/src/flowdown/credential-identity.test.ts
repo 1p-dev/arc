@@ -105,8 +105,7 @@ describe("#604 credential identity in the sealed workflow", () => {
       name: "gmail_readonly",
       bindingId: "8eb56b09-90ec-45d2-b7fc-77ff355597f8",
       consumer: "google-workspace",
-      purpose:
-        "Compile and run Inbox Day Count Proof using read-only Gmail message listing for a single date count.",
+      purpose: "Compile and run Inbox Day Count Proof using read-only Gmail message listing for a single date count.",
     };
 
     it("refuses a catalogue-backed credential sealed as a bindingId, and says why", () => {
@@ -132,27 +131,25 @@ describe("#604 credential identity in the sealed workflow", () => {
         consumer: "zendesk",
         purpose: "create notes",
       };
-      expect(
-        checkFlowdownCredentialIdentities([zendesk], { catalogueAdapters: ["google-workspace"] }),
-      ).toEqual({ ok: true, credentials: [zendesk] });
+      expect(checkFlowdownCredentialIdentities([zendesk], { catalogueAdapters: ["google-workspace"] })).toEqual({
+        ok: true,
+        credentials: [zendesk],
+      });
     });
 
     it("fails open when the catalogue cannot be read", () => {
       // An empty catalogue means "cannot tell", not "none are catalogue-backed".
       // Refusing here would block every build whenever the runtime facade is
       // absent. The acceptance dry-open (part 2) is the guard for that case.
-      expect(
-        checkFlowdownCredentialIdentities([WHAT_GOT_ACCEPTED_AND_DENIED], { catalogueAdapters: [] })
-          .ok,
-      ).toBe(true);
+      expect(checkFlowdownCredentialIdentities([WHAT_GOT_ACCEPTED_AND_DENIED], { catalogueAdapters: [] }).ok).toBe(
+        true,
+      );
       expect(checkFlowdownCredentialIdentities([WHAT_GOT_ACCEPTED_AND_DENIED]).ok).toBe(true);
     });
 
     it("matches the adapter case-insensitively, as the runtime does", () => {
       const shouty = { ...WHAT_GOT_ACCEPTED_AND_DENIED, consumer: "Google-Workspace" };
-      expect(
-        checkFlowdownCredentialIdentities([shouty], { catalogueAdapters: ["google-workspace"] }).ok,
-      ).toBe(false);
+      expect(checkFlowdownCredentialIdentities([shouty], { catalogueAdapters: ["google-workspace"] }).ok).toBe(false);
     });
   });
 
@@ -180,9 +177,7 @@ describe("#604 credential identity in the sealed workflow", () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.error).toBe("flowdown_credential_capability_unoffered");
-      expect(result.message).toContain(
-        "'google-workspace' does not offer capability 'gmail.readonly'",
-      );
+      expect(result.message).toContain("'google-workspace' does not offer capability 'gmail.readonly'");
       expect(result.message).toContain("'gmail'");
       expect(result.message).toContain("'calendar'");
       // The guess is named for what it is: an id with the access level folded in.

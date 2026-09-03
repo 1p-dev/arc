@@ -17,7 +17,6 @@
 
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { getProject, getSessionProjectId } from "../../projects/store.js";
 import {
   AGENT_INSTRUCTIONS_FILENAME,
   ALL_AGENTS_FILENAME,
@@ -26,6 +25,7 @@ import {
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
 } from "../../instructions/store.js";
+import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 
 /**
@@ -55,10 +55,7 @@ export const INSTRUCTION_RENDER_MAX_CHARS = 20_000;
  * Passthrough never reaches either call site: its base prompt is suppressed
  * upstream.
  */
-export function rendersInstructionHierarchy(params: {
-  agentId: string;
-  sandboxed: boolean;
-}): boolean {
+export function rendersInstructionHierarchy(params: { agentId: string; sandboxed: boolean }): boolean {
   return !params.sandboxed && params.agentId !== ENGRAM_AGENT_ID;
 }
 
@@ -79,7 +76,10 @@ export type PersistentInstructionsResult = {
   scopes: InstructionScopeRender[];
 };
 
-function truncateForPrompt(fileName: string, content: string): {
+function truncateForPrompt(
+  fileName: string,
+  content: string,
+): {
   content: string;
   truncated: boolean;
 } {
@@ -134,9 +134,7 @@ function renderScope(
   }
   // A file that exists but holds only comments or its own title adds nothing to
   // the prompt, so say it is empty rather than claiming it does not exist.
-  const state = read.exists
-    ? "currently empty"
-    : "not created yet";
+  const state = read.exists ? "currently empty" : "not created yet";
   lines.push(
     `File: \`${scope.filePath}\` — ${state}. Write to it only for a standing rule this whole scope needs on every turn.`,
   );
@@ -204,12 +202,8 @@ export async function buildPersistentInstructionsSection(params: {
     });
   }
 
-  const contents = await Promise.all(
-    specs.map((spec) => readScope(spec.filePath, spec.fileName)),
-  );
-  const rendered = specs.map((spec, index) =>
-    renderScope(spec, contents[index] ?? { exists: false, content: null }),
-  );
+  const contents = await Promise.all(specs.map((spec) => readScope(spec.filePath, spec.fileName)));
+  const rendered = specs.map((spec, index) => renderScope(spec, contents[index] ?? { exists: false, content: null }));
 
   return {
     text: rendered.map((entry) => entry.block).join("\n\n"),

@@ -157,49 +157,46 @@ describe("ensureEasyCliOnPath", () => {
       envValue: "1",
       allowProjectLocalBin: undefined,
     },
-  ])(
-    "only appends project-local node_modules/.bin when enabled via $name",
-    ({ envValue, allowProjectLocalBin }) => {
-      const { tmp, appCli } = setupAppCliRoot("case-project-local");
-      const localBinDir = path.join(tmp, "node_modules", ".bin");
-      const localCli = path.join(localBinDir, "openclaw");
-      setDir(path.join(tmp, "node_modules"));
-      setDir(localBinDir);
-      setExe(localCli);
+  ])("only appends project-local node_modules/.bin when enabled via $name", ({ envValue, allowProjectLocalBin }) => {
+    const { tmp, appCli } = setupAppCliRoot("case-project-local");
+    const localBinDir = path.join(tmp, "node_modules", ".bin");
+    const localCli = path.join(localBinDir, "openclaw");
+    setDir(path.join(tmp, "node_modules"));
+    setDir(localBinDir);
+    setExe(localCli);
 
-      process.env.PATH = "/usr/bin";
-      delete process.env.EASY_PATH_BOOTSTRAPPED;
+    process.env.PATH = "/usr/bin";
+    delete process.env.EASY_PATH_BOOTSTRAPPED;
+    delete process.env.EASY_ALLOW_PROJECT_LOCAL_BIN;
+
+    const withoutOptIn = bootstrapPath({
+      execPath: appCli,
+      cwd: tmp,
+      homeDir: tmp,
+      platform: "darwin",
+    });
+    expect(withoutOptIn.includes(localBinDir)).toBe(false);
+
+    process.env.PATH = "/usr/bin";
+    delete process.env.EASY_PATH_BOOTSTRAPPED;
+    if (envValue === undefined) {
       delete process.env.EASY_ALLOW_PROJECT_LOCAL_BIN;
+    } else {
+      process.env.EASY_ALLOW_PROJECT_LOCAL_BIN = envValue;
+    }
 
-      const withoutOptIn = bootstrapPath({
-        execPath: appCli,
-        cwd: tmp,
-        homeDir: tmp,
-        platform: "darwin",
-      });
-      expect(withoutOptIn.includes(localBinDir)).toBe(false);
-
-      process.env.PATH = "/usr/bin";
-      delete process.env.EASY_PATH_BOOTSTRAPPED;
-      if (envValue === undefined) {
-        delete process.env.EASY_ALLOW_PROJECT_LOCAL_BIN;
-      } else {
-        process.env.EASY_ALLOW_PROJECT_LOCAL_BIN = envValue;
-      }
-
-      const withOptIn = bootstrapPath({
-        execPath: appCli,
-        cwd: tmp,
-        homeDir: tmp,
-        platform: "darwin",
-        ...(allowProjectLocalBin === undefined ? {} : { allowProjectLocalBin }),
-      });
-      const usrBinIndex = withOptIn.indexOf("/usr/bin");
-      const localIndex = withOptIn.indexOf(localBinDir);
-      expect(usrBinIndex).toBeGreaterThanOrEqual(0);
-      expect(localIndex).toBeGreaterThan(usrBinIndex);
-    },
-  );
+    const withOptIn = bootstrapPath({
+      execPath: appCli,
+      cwd: tmp,
+      homeDir: tmp,
+      platform: "darwin",
+      ...(allowProjectLocalBin === undefined ? {} : { allowProjectLocalBin }),
+    });
+    const usrBinIndex = withOptIn.indexOf("/usr/bin");
+    const localIndex = withOptIn.indexOf(localBinDir);
+    expect(usrBinIndex).toBeGreaterThanOrEqual(0);
+    expect(localIndex).toBeGreaterThan(usrBinIndex);
+  });
 
   it("prepends XDG_BIN_HOME ahead of other user bin fallbacks", () => {
     const { tmp, appCli } = setupAppCliRoot("case-xdg-bin-home");

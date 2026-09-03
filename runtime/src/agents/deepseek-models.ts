@@ -34,9 +34,7 @@ export const DEEPSEEK_MODEL_CATALOG: ModelDefinitionConfig[] = [
   },
 ];
 
-export function buildDeepSeekModelDefinition(
-  model: (typeof DEEPSEEK_MODEL_CATALOG)[number],
-): ModelDefinitionConfig {
+export function buildDeepSeekModelDefinition(model: (typeof DEEPSEEK_MODEL_CATALOG)[number]): ModelDefinitionConfig {
   return {
     ...model,
     api: "openai-completions",

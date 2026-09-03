@@ -11,11 +11,7 @@ import {
   mockNpmPackMetadataResult,
 } from "../test-utils/npm-spec-install-test-helpers.js";
 import { isAddressInUseError } from "./gmail-watcher-errors.js";
-import {
-  installHooksFromArchive,
-  installHooksFromNpmSpec,
-  installHooksFromPath,
-} from "./install.js";
+import { installHooksFromArchive, installHooksFromNpmSpec, installHooksFromPath } from "./install.js";
 
 const fixtureRoot = path.join(process.cwd(), ".tmp", `easy-hook-install-${randomUUID()}`);
 const sharedArchiveDir = path.join(fixtureRoot, "_archives");
@@ -75,10 +71,7 @@ function writeArchiveFixture(params: { fileName: string; contents: Buffer }) {
   };
 }
 
-function expectInstallFailureContains(
-  result: Awaited<ReturnType<typeof installHooksFromArchive>>,
-  snippets: string[],
-) {
+function expectInstallFailureContains(result: Awaited<ReturnType<typeof installHooksFromArchive>>, snippets: string[]) {
   expect(result.ok).toBe(false);
   if (result.ok) {
     throw new Error("expected install failure");
@@ -88,11 +81,7 @@ function expectInstallFailureContains(
   }
 }
 
-function writeHookPackManifest(params: {
-  pkgDir: string;
-  hooks: string[];
-  dependencies?: Record<string, string>;
-}) {
+function writeHookPackManifest(params: { pkgDir: string; hooks: string[]; dependencies?: Record<string, string> }) {
   fs.writeFileSync(
     path.join(params.pkgDir, "package.json"),
     JSON.stringify({
@@ -114,10 +103,7 @@ async function installArchiveFixture(params: { fileName: string; contents: Buffe
   return { fixture, result };
 }
 
-function expectPathInstallFailureContains(
-  result: Awaited<ReturnType<typeof installHooksFromPath>>,
-  snippet: string,
-) {
+function expectPathInstallFailureContains(result: Awaited<ReturnType<typeof installHooksFromPath>>, snippet: string) {
   expect(result.ok).toBe(false);
   if (result.ok) {
     throw new Error("expected install failure");
@@ -154,9 +140,7 @@ describe("installHooksFromArchive", () => {
     expect(result.hookPackId).toBe(tc.expectedPackId);
     expect(result.hooks).toContain(tc.expectedHook);
     expect(result.targetDir).toBe(path.join(fixture.stateDir, "hooks", tc.expectedPackId));
-    expect(fs.existsSync(path.join(result.targetDir, "hooks", tc.expectedHook, "HOOK.md"))).toBe(
-      true,
-    );
+    expect(fs.existsSync(path.join(result.targetDir, "hooks", tc.expectedHook, "HOOK.md"))).toBe(true);
   });
 
   it.each([
@@ -222,11 +206,7 @@ describe("installHooksFromPath", () => {
       ].join("\n"),
       "utf-8",
     );
-    fs.writeFileSync(
-      path.join(pkgDir, "hooks", "one-hook", "handler.ts"),
-      "export default async () => {};\n",
-      "utf-8",
-    );
+    fs.writeFileSync(path.join(pkgDir, "hooks", "one-hook", "handler.ts"), "export default async () => {};\n", "utf-8");
 
     const run = vi.mocked(runCommandWithTimeout);
     await expectInstallUsesIgnoreScripts({
@@ -295,18 +275,10 @@ describe("installHooksFromPath", () => {
       fs.mkdirSync(pkgDir, { recursive: true });
       fs.mkdirSync(outsideHookDir, { recursive: true });
       fs.writeFileSync(path.join(outsideHookDir, "HOOK.md"), "---\nname: outside\n---\n", "utf-8");
-      fs.writeFileSync(
-        path.join(outsideHookDir, "handler.ts"),
-        "export default async () => {};\n",
-        "utf-8",
-      );
+      fs.writeFileSync(path.join(outsideHookDir, "handler.ts"), "export default async () => {};\n", "utf-8");
       if (testCase.setupLink) {
         try {
-          fs.symlinkSync(
-            outsideHookDir,
-            linkedDir,
-            process.platform === "win32" ? "junction" : "dir",
-          );
+          fs.symlinkSync(outsideHookDir, linkedDir, process.platform === "win32" ? "junction" : "dir");
         } catch {
           continue;
         }
@@ -434,9 +406,7 @@ describe("installHooksFromNpmSpec", () => {
 
 describe("gmail watcher", () => {
   it("detects address already in use errors", () => {
-    expect(isAddressInUseError("listen tcp 127.0.0.1:8788: bind: address already in use")).toBe(
-      true,
-    );
+    expect(isAddressInUseError("listen tcp 127.0.0.1:8788: bind: address already in use")).toBe(true);
     expect(isAddressInUseError("EADDRINUSE: address already in use")).toBe(true);
     expect(isAddressInUseError("some other error")).toBe(false);
   });

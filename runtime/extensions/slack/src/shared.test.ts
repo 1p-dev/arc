@@ -38,8 +38,7 @@ type SlackManifest = {
 };
 
 function readGeneratedManifest(botName?: string): SlackManifest {
-  const manifestJson =
-    botName === undefined ? buildSlackSetupLines().at(-1) : buildSlackSetupLines(botName).at(-1);
+  const manifestJson = botName === undefined ? buildSlackSetupLines().at(-1) : buildSlackSetupLines(botName).at(-1);
   if (!manifestJson) {
     throw new Error("Slack setup did not include a manifest");
   }

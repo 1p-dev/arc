@@ -101,17 +101,11 @@ export function linkProjectBrowserProfile(input: {
   return listProjectBrowserProfiles(projectId).find((entry) => entry.profileName === profileName)!;
 }
 
-export function setProjectDefaultBrowserProfile(
-  projectId: string,
-  profileName: string,
-): ProjectBrowserProfile {
+export function setProjectDefaultBrowserProfile(projectId: string, profileName: string): ProjectBrowserProfile {
   return linkProjectBrowserProfile({ projectId, profileName, makeDefault: true });
 }
 
-export function unlinkProjectBrowserProfile(
-  projectIdValue: string,
-  profileNameValue: string,
-): boolean {
+export function unlinkProjectBrowserProfile(projectIdValue: string, profileNameValue: string): boolean {
   const projectId = assertProject(projectIdValue);
   const profileName = normalizeProfileName(profileNameValue);
   const changed = Number(
@@ -126,9 +120,7 @@ export function unlinkProjectBrowserProfile(
 export function removeBrowserProfileBindings(profileNameValue: string): number {
   const profileName = normalizeProfileName(profileNameValue);
   const changed = Number(
-    getEasyDb()
-      .prepare("DELETE FROM project_browser_profiles WHERE profile_name = ?")
-      .run(profileName).changes ?? 0,
+    getEasyDb().prepare("DELETE FROM project_browser_profiles WHERE profile_name = ?").run(profileName).changes ?? 0,
   );
   if (changed > 0) emitProjectsChanged({ action: "browser_profile_delete" });
   return changed;

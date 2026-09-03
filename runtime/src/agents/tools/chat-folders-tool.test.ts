@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-
 import type { EasyConfig } from "../../config/config.js";
 import { createChatFoldersTool, type ChatFoldersToolDependencies } from "./chat-folders-tool.js";
 
@@ -10,9 +9,7 @@ function readJsonResult(result: unknown): Record<string, unknown> {
   return JSON.parse(text) as Record<string, unknown>;
 }
 
-function dependencies(
-  overrides: Partial<ChatFoldersToolDependencies> = {},
-): ChatFoldersToolDependencies {
+function dependencies(overrides: Partial<ChatFoldersToolDependencies> = {}): ChatFoldersToolDependencies {
   return {
     loadConfig: () => ({}) as EasyConfig,
     getSessionProjectId: vi.fn(() => "project-a"),
@@ -35,10 +32,7 @@ function dependencies(
 describe("chat_folders agent tool", () => {
   it("scopes reads to the caller's current Project", async () => {
     const deps = dependencies();
-    const tool = createChatFoldersTool(
-      { agentSessionKey: "agent:main:main" },
-      deps,
-    );
+    const tool = createChatFoldersTool({ agentSessionKey: "agent:main:main" }, deps);
 
     const payload = readJsonResult(await tool.execute("test", { action: "list" }));
 
@@ -56,10 +50,7 @@ describe("chat_folders agent tool", () => {
       foldersHidden: false,
     }));
     const deps = dependencies({ assignChatsToFolder });
-    const tool = createChatFoldersTool(
-      { agentSessionKey: "agent:main:main" },
-      deps,
-    );
+    const tool = createChatFoldersTool({ agentSessionKey: "agent:main:main" }, deps);
 
     const payload = readJsonResult(
       await tool.execute("test", {
@@ -68,11 +59,7 @@ describe("chat_folders agent tool", () => {
       }),
     );
 
-    expect(assignChatsToFolder).toHaveBeenCalledWith(
-      "project-a",
-      ["agent:main:one", "agent:main:two"],
-      null,
-    );
+    expect(assignChatsToFolder).toHaveBeenCalledWith("project-a", ["agent:main:one", "agent:main:two"], null);
     expect(payload).toMatchObject({
       ok: true,
       projectId: "project-a",
@@ -84,14 +71,11 @@ describe("chat_folders agent tool", () => {
   it("requires explicit confirmation before deleting a folder subtree", async () => {
     const deleteChatFolder = vi.fn();
     const deps = dependencies({ deleteChatFolder });
-    const tool = createChatFoldersTool(
-      { agentSessionKey: "agent:main:main" },
-      deps,
-    );
+    const tool = createChatFoldersTool({ agentSessionKey: "agent:main:main" }, deps);
 
-    await expect(
-      tool.execute("test", { action: "delete", folder: "Work" }),
-    ).rejects.toThrow("delete requires confirm=true");
+    await expect(tool.execute("test", { action: "delete", folder: "Work" })).rejects.toThrow(
+      "delete requires confirm=true",
+    );
     expect(deleteChatFolder).not.toHaveBeenCalled();
   });
 

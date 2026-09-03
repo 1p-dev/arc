@@ -7,11 +7,7 @@ import { detectPackageManager } from "./detect-package-manager.js";
 describe("detectPackageManager", () => {
   it("prefers packageManager from package.json when supported", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-detect-pm-"));
-    await fs.writeFile(
-      path.join(root, "package.json"),
-      JSON.stringify({ packageManager: "pnpm@10.8.1" }),
-      "utf8",
-    );
+    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ packageManager: "pnpm@10.8.1" }), "utf8");
     await fs.writeFile(path.join(root, "package-lock.json"), "", "utf8");
 
     await expect(detectPackageManager(root)).resolves.toBe("pnpm");
@@ -27,11 +23,7 @@ describe("detectPackageManager", () => {
     await expect(detectPackageManager(legacyBunRoot)).resolves.toBe("bun");
 
     const npmRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-detect-pm-"));
-    await fs.writeFile(
-      path.join(npmRoot, "package.json"),
-      JSON.stringify({ packageManager: "yarn@4.0.0" }),
-      "utf8",
-    );
+    await fs.writeFile(path.join(npmRoot, "package.json"), JSON.stringify({ packageManager: "yarn@4.0.0" }), "utf8");
     await fs.writeFile(path.join(npmRoot, "package-lock.json"), "", "utf8");
     await expect(detectPackageManager(npmRoot)).resolves.toBe("npm");
   });

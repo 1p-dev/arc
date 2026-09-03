@@ -43,17 +43,12 @@ export function isAuthSingleStoreEnabled(): boolean {
   }
   if (!isAuthSingleStoreConfigured()) {
     singleStoreDecision = false;
-    log.info(
-      "auth single-store disabled by EASY_AUTH_SINGLE_STORE opt-out; using per-agent resolution",
-    );
+    log.info("auth single-store disabled by EASY_AUTH_SINGLE_STORE opt-out; using per-agent resolution");
     return false;
   }
   try {
     const canonical = resolveCanonicalAuthStorePath();
-    const stateDefault = path.join(
-      resolveUserPath(resolveEasyCodingAgentDir()),
-      AUTH_PROFILE_FILENAME,
-    );
+    const stateDefault = path.join(resolveUserPath(resolveEasyCodingAgentDir()), AUTH_PROFILE_FILENAME);
     const stateExists = fs.existsSync(stateDefault);
     const canonicalExists = fs.existsSync(canonical);
     if (path.resolve(stateDefault) === path.resolve(canonical)) {

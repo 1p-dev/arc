@@ -22,12 +22,7 @@ import {
   resolveDefaultSecretProviderAlias,
   secretRefKey,
 } from "./ref-contract.js";
-import {
-  describeUnknownError,
-  isNonEmptyString,
-  isRecord,
-  normalizePositiveInt,
-} from "./shared.js";
+import { describeUnknownError, isNonEmptyString, isRecord, normalizePositiveInt } from "./shared.js";
 
 const DEFAULT_PROVIDER_CONCURRENCY = 4;
 const DEFAULT_MAX_REFS_PER_PROVIDER = 512;
@@ -66,12 +61,7 @@ export class SecretProviderResolutionError extends Error {
   readonly source: SecretRefSource;
   readonly provider: string;
 
-  constructor(params: {
-    source: SecretRefSource;
-    provider: string;
-    message: string;
-    cause?: unknown;
-  }) {
+  constructor(params: { source: SecretRefSource; provider: string; message: string; cause?: unknown }) {
     super(params.message, params.cause !== undefined ? { cause: params.cause } : undefined);
     this.name = "SecretProviderResolutionError";
     this.source = params.source;
@@ -85,13 +75,7 @@ export class SecretRefResolutionError extends Error {
   readonly provider: string;
   readonly refId: string;
 
-  constructor(params: {
-    source: SecretRefSource;
-    provider: string;
-    refId: string;
-    message: string;
-    cause?: unknown;
-  }) {
+  constructor(params: { source: SecretRefSource; provider: string; refId: string; message: string; cause?: unknown }) {
     super(params.message, params.cause !== undefined ? { cause: params.cause } : undefined);
     this.name = "SecretRefResolutionError";
     this.source = params.source;
@@ -100,9 +84,7 @@ export class SecretRefResolutionError extends Error {
   }
 }
 
-export function isProviderScopedSecretResolutionError(
-  value: unknown,
-): value is SecretProviderResolutionError {
+export function isProviderScopedSecretResolutionError(value: unknown): value is SecretProviderResolutionError {
   return value instanceof SecretProviderResolutionError;
 }
 
@@ -119,12 +101,8 @@ export function describeSafeSecretResolutionError(value: unknown): string | unde
     : undefined;
 }
 
-function isSecretResolutionError(
-  value: unknown,
-): value is SecretProviderResolutionError | SecretRefResolutionError {
-  return (
-    value instanceof SecretProviderResolutionError || value instanceof SecretRefResolutionError
-  );
+function isSecretResolutionError(value: unknown): value is SecretProviderResolutionError | SecretRefResolutionError {
+  return value instanceof SecretProviderResolutionError || value instanceof SecretRefResolutionError;
 }
 
 function providerResolutionError(params: {
@@ -174,24 +152,14 @@ async function readFileStatOrThrow(pathname: string, label: string) {
 }
 
 function isAbsolutePathname(value: string): boolean {
-  return (
-    path.isAbsolute(value) ||
-    WINDOWS_ABS_PATH_PATTERN.test(value) ||
-    WINDOWS_UNC_PATH_PATTERN.test(value)
-  );
+  return path.isAbsolute(value) || WINDOWS_ABS_PATH_PATTERN.test(value) || WINDOWS_UNC_PATH_PATTERN.test(value);
 }
 
 function resolveResolutionLimits(config: EasyConfig): ResolutionLimits {
   const resolution = config.secrets?.resolution;
   return {
-    maxProviderConcurrency: normalizePositiveInt(
-      resolution?.maxProviderConcurrency,
-      DEFAULT_PROVIDER_CONCURRENCY,
-    ),
-    maxRefsPerProvider: normalizePositiveInt(
-      resolution?.maxRefsPerProvider,
-      DEFAULT_MAX_REFS_PER_PROVIDER,
-    ),
+    maxProviderConcurrency: normalizePositiveInt(resolution?.maxProviderConcurrency, DEFAULT_PROVIDER_CONCURRENCY),
+    maxRefsPerProvider: normalizePositiveInt(resolution?.maxRefsPerProvider, DEFAULT_MAX_REFS_PER_PROVIDER),
     maxBatchBytes: normalizePositiveInt(resolution?.maxBatchBytes, DEFAULT_MAX_BATCH_BYTES),
   };
 }
@@ -200,10 +168,7 @@ function toProviderKey(source: SecretRefSource, provider: string): string {
   return `${source}:${provider}`;
 }
 
-function resolveConfiguredProvider(
-  ref: SecretRef,
-  config: EasyConfig,
-): SecretProviderConfig | undefined {
+function resolveConfiguredProvider(ref: SecretRef, config: EasyConfig): SecretProviderConfig | undefined {
   if (ref.source === "vault") {
     if (ref.provider !== "easy") {
       throw providerResolutionError({
@@ -291,10 +256,7 @@ async function assertSecurePath(params: {
     perms.groupReadable &&
     !perms.worldReadable &&
     allowsLegacyCredentialGroupRead({ targetPath: effectivePath });
-  if (
-    writableByOthers ||
-    (!params.allowReadableByOthers && readableByOthers && !permittedLegacyGroupRead)
-  ) {
+  if (writableByOthers || (!params.allowReadableByOthers && readableByOthers && !permittedLegacyGroupRead)) {
     const detail =
       perms.source === "posix"
         ? `mode=${formatOctal(perms.bits)}; expected owner-only mode 600`
@@ -311,9 +273,7 @@ async function assertSecurePath(params: {
   if (process.platform !== "win32" && typeof process.getuid === "function" && stat.uid != null) {
     const uid = process.getuid();
     if (stat.uid !== uid) {
-      throw new Error(
-        `${params.label} must be owned by the current user (uid=${uid}): ${effectivePath}`,
-      );
+      throw new Error(`${params.label} must be owned by the current user (uid=${uid}): ${effectivePath}`);
     }
   }
   return effectivePath;
@@ -337,10 +297,7 @@ async function readFileProviderPayload(params: {
       label: `secrets.providers.${params.providerName}.path`,
       allowLegacyCredentialGroupRead: true,
     });
-    const timeoutMs = normalizePositiveInt(
-      params.providerConfig.timeoutMs,
-      DEFAULT_FILE_TIMEOUT_MS,
-    );
+    const timeoutMs = normalizePositiveInt(params.providerConfig.timeoutMs, DEFAULT_FILE_TIMEOUT_MS);
     const maxBytes = normalizePositiveInt(params.providerConfig.maxBytes, DEFAULT_FILE_MAX_BYTES);
     const abortController = new AbortController();
     const timeoutErrorMessage = `File provider "${params.providerName}" timed out after ${timeoutMs}ms.`;
@@ -394,9 +351,7 @@ async function resolveEnvRefs(params: {
   env: NodeJS.ProcessEnv;
 }): Promise<ProviderResolutionOutput> {
   const resolved = new Map<string, unknown>();
-  const allowlist = params.providerConfig.allowlist
-    ? new Set(params.providerConfig.allowlist)
-    : null;
+  const allowlist = params.providerConfig.allowlist ? new Set(params.providerConfig.allowlist) : null;
   for (const ref of params.refs) {
     if (allowlist && !allowlist.has(ref.id)) {
       throw refResolutionError({
@@ -545,9 +500,7 @@ async function runExecResolver(params: {
         if (!settled) {
           settled = true;
           clearTimers();
-          reject(
-            new Error(`Exec provider output exceeded maxOutputBytes (${params.maxOutputBytes}).`),
-          );
+          reject(new Error(`Exec provider output exceeded maxOutputBytes (${params.maxOutputBytes}).`));
         }
         return;
       }
@@ -755,14 +708,8 @@ async function resolveExecRefs(params: {
   }
 
   const timeoutMs = normalizePositiveInt(params.providerConfig.timeoutMs, DEFAULT_EXEC_TIMEOUT_MS);
-  const noOutputTimeoutMs = normalizePositiveInt(
-    params.providerConfig.noOutputTimeoutMs,
-    timeoutMs,
-  );
-  const maxOutputBytes = normalizePositiveInt(
-    params.providerConfig.maxOutputBytes,
-    DEFAULT_EXEC_MAX_OUTPUT_BYTES,
-  );
+  const noOutputTimeoutMs = normalizePositiveInt(params.providerConfig.noOutputTimeoutMs, timeoutMs);
+  const maxOutputBytes = normalizePositiveInt(params.providerConfig.maxOutputBytes, DEFAULT_EXEC_MAX_OUTPUT_BYTES);
   const jsonOnly = params.providerConfig.jsonOnly ?? true;
 
   let result: ExecRunResult;
@@ -922,17 +869,12 @@ export async function resolveSecretRefValues(
       throw new Error("Secret reference id is empty.");
     }
     if (ref.source === "exec" && !isValidExecSecretRefId(id)) {
-      throw new Error(
-        `${formatExecSecretRefIdValidationMessage()} (ref: ${ref.source}:${ref.provider}:${id}).`,
-      );
+      throw new Error(`${formatExecSecretRefIdValidationMessage()} (ref: ${ref.source}:${ref.provider}:${id}).`);
     }
     uniqueRefs.set(secretRefKey(ref), { ...ref, id });
   }
 
-  const grouped = new Map<
-    string,
-    { source: SecretRefSource; providerName: string; refs: SecretRef[] }
-  >();
+  const grouped = new Map<string, { source: SecretRefSource; providerName: string; refs: SecretRef[] }>();
   for (const ref of uniqueRefs.values()) {
     const key = toProviderKey(ref.source, ref.provider);
     const existing = grouped.get(key);
@@ -991,10 +933,7 @@ export async function resolveSecretRefValues(
   return resolved;
 }
 
-export async function resolveSecretRefValue(
-  ref: SecretRef,
-  options: ResolveSecretRefOptions,
-): Promise<unknown> {
+export async function resolveSecretRefValue(ref: SecretRef, options: ResolveSecretRefOptions): Promise<unknown> {
   const cache = options.cache;
   const key = secretRefKey(ref);
   const mayUseSharedCache = ref.source !== "vault";
@@ -1022,10 +961,7 @@ export async function resolveSecretRefValue(
   return await promise;
 }
 
-export async function resolveSecretRefString(
-  ref: SecretRef,
-  options: ResolveSecretRefOptions,
-): Promise<string> {
+export async function resolveSecretRefString(ref: SecretRef, options: ResolveSecretRefOptions): Promise<string> {
   const resolved = await resolveSecretRefValue(ref, options);
   if (!isNonEmptyString(resolved)) {
     throw new Error(

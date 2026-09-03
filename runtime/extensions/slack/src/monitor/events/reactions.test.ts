@@ -3,8 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const reactionQueueMock = vi.hoisted(() => vi.fn());
 let registerSlackReactionEvents: typeof import("./reactions.js").registerSlackReactionEvents;
 let createSlackSystemEventTestHarness: typeof import("./system-event-test-harness.js").createSlackSystemEventTestHarness;
-type SlackSystemEventTestOverrides =
-  import("./system-event-test-harness.js").SlackSystemEventTestOverrides;
+type SlackSystemEventTestOverrides = import("./system-event-test-harness.js").SlackSystemEventTestOverrides;
 
 vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/infra-runtime")>();
@@ -147,23 +146,20 @@ describe("registerSlackReactionEvents", () => {
     expect(trackEvent).not.toHaveBeenCalled();
   });
 
-  it.each(["added", "removed"] as const)(
-    "ignores the Slack bot's own reactions when %s",
-    async (handler) => {
-      const trackEvent = vi.fn();
-      await executeReactionCase({
-        handler,
-        trackEvent,
-        event: {
-          ...buildReactionEvent({ user: "UBOT" }),
-          type: handler === "added" ? "reaction_added" : "reaction_removed",
-        },
-      });
+  it.each(["added", "removed"] as const)("ignores the Slack bot's own reactions when %s", async (handler) => {
+    const trackEvent = vi.fn();
+    await executeReactionCase({
+      handler,
+      trackEvent,
+      event: {
+        ...buildReactionEvent({ user: "UBOT" }),
+        type: handler === "added" ? "reaction_added" : "reaction_removed",
+      },
+    });
 
-      expect(trackEvent).not.toHaveBeenCalled();
-      expect(reactionQueueMock).not.toHaveBeenCalled();
-    },
-  );
+    expect(trackEvent).not.toHaveBeenCalled();
+    expect(reactionQueueMock).not.toHaveBeenCalled();
+  });
 
   it("tracks accepted message reactions", async () => {
     const trackEvent = vi.fn();

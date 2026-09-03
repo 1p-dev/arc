@@ -28,15 +28,7 @@
  */
 
 import { createHash, randomUUID } from "node:crypto";
-import {
-  existsSync,
-  linkSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, linkSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -51,24 +43,19 @@ export const PI_CODING_AGENT_PATCH_PATH = "patches/@earendil-works__pi-coding-ag
 // three must be re-stamped in ONE commit. `pnpm check:pi-patch-pins` verifies
 // them statically; without it npm fails closed at postinstall while pnpm fails
 // OPEN, silently installing the previous patch.
-export const PI_CODING_AGENT_PATCH_SHA256 =
-  "d46358b7c6ebb6c2864198e326f12f8de1af1a3a1d1ec18c6acb780b55327805";
-export const PI_CODING_AGENT_PATCH_CONTRACT =
-  "planning/coding-harness/pi-headless-runtime-patch.md";
+export const PI_CODING_AGENT_PATCH_SHA256 = "d46358b7c6ebb6c2864198e326f12f8de1af1a3a1d1ec18c6acb780b55327805";
+export const PI_CODING_AGENT_PATCH_CONTRACT = "planning/coding-harness/pi-headless-runtime-patch.md";
 export const PI_CODING_AGENT_PATCH_CONTRACT_URL =
   "https://github.com/agency-agent/agency-agent/blob/main/planning/coding-harness/pi-headless-runtime-patch.md";
 
-const PI_CODING_AGENT_INSTALL_ROOTS = [
-  path.join("node_modules", "@earendil-works", "pi-coding-agent"),
-];
+const PI_CODING_AGENT_INSTALL_ROOTS = [path.join("node_modules", "@earendil-works", "pi-coding-agent")];
 
 export const PI_AI_VERSION = "0.82.0";
 export const PI_AI_PATCH_PATH = "patches/@earendil-works__pi-ai@0.82.0.patch"; // pii-ok: scoped package path
 // PINNED (1 of 3), exactly as the pi-coding-agent hash above: the same value is
 // in pnpm-lock.yaml under patchedDependencies and is the hash of the patch file
 // itself. `pnpm check:pi-patch-pins` verifies all three.
-export const PI_AI_PATCH_SHA256 =
-  "1af066befb459bd386a8c625b72d4c76ad3277bf67d06507e03014dc333f7e5f";
+export const PI_AI_PATCH_SHA256 = "1af066befb459bd386a8c625b72d4c76ad3277bf67d06507e03014dc333f7e5f";
 
 // npm nests duplicate pi-ai copies under the other pi packages, and module
 // resolution picks the NEAREST one, so a patch applied only to the top-level
@@ -78,22 +65,8 @@ export const PI_AI_PATCH_SHA256 =
 // nested paths simply do not exist there.
 const PI_AI_INSTALL_ROOTS = [
   path.join("node_modules", "@earendil-works", "pi-ai"),
-  path.join(
-    "node_modules",
-    "@earendil-works",
-    "pi-coding-agent",
-    "node_modules",
-    "@earendil-works",
-    "pi-ai",
-  ),
-  path.join(
-    "node_modules",
-    "@earendil-works",
-    "pi-agent-core",
-    "node_modules",
-    "@earendil-works",
-    "pi-ai",
-  ),
+  path.join("node_modules", "@earendil-works", "pi-coding-agent", "node_modules", "@earendil-works", "pi-ai"),
+  path.join("node_modules", "@earendil-works", "pi-agent-core", "node_modules", "@earendil-works", "pi-ai"),
 ];
 
 // PINNED per file, like PI_CODING_AGENT_PATCH_TARGETS. The pristine hash is the
@@ -308,9 +281,7 @@ function parseHunks(patchText, targetPath) {
     throw new Error(`Pi patch does not contain ${targetPath}.`);
   }
 
-  const sectionEnd = lines.findIndex(
-    (line, index) => index > sectionStart && line.startsWith("diff --git "),
-  );
+  const sectionEnd = lines.findIndex((line, index) => index > sectionStart && line.startsWith("diff --git "));
   const section = lines.slice(sectionStart + 1, sectionEnd < 0 ? lines.length : sectionEnd);
   const hunks = [];
   let oldHasTrailingNewline = section.includes("--- /dev/null") ? false : undefined;
@@ -417,9 +388,7 @@ export function applyUnifiedFilePatch(sourceText, patchText, targetPath, options
       if (operation === " " || operation === "-") {
         const actual = source.lines[sourceIndex];
         if (actual !== expected) {
-          throw new Error(
-            `Pi patch context mismatch in ${targetPath} at source line ${sourceIndex + 1}.`,
-          );
+          throw new Error(`Pi patch context mismatch in ${targetPath} at source line ${sourceIndex + 1}.`);
         }
         sourceIndex += 1;
       }
@@ -430,9 +399,7 @@ export function applyUnifiedFilePatch(sourceText, patchText, targetPath, options
   }
 
   output.push(...source.lines.slice(sourceIndex));
-  const targetHasTrailingNewline = reverse
-    ? parsed.oldHasTrailingNewline
-    : parsed.newHasTrailingNewline;
+  const targetHasTrailingNewline = reverse ? parsed.oldHasTrailingNewline : parsed.newHasTrailingNewline;
   const preserveTrailingNewline = targetHasTrailingNewline ?? source.hasTrailingNewline;
   return output.join("\n") + (output.length > 0 && preserveTrailingNewline ? "\n" : "");
 }
@@ -503,9 +470,7 @@ function replacePreparedTargets(prepared, options) {
     for (const entry of entries) {
       const actualSha256 = sha256(readFileSync(entry.targetPath));
       if (actualSha256 !== entry.expectedSha256) {
-        throw new Error(
-          `Pi patch verification failed for ${entry.relativePath}: got ${actualSha256}.`,
-        );
+        throw new Error(`Pi patch verification failed for ${entry.relativePath}: got ${actualSha256}.`);
       }
     }
   } catch (error) {
@@ -579,14 +544,12 @@ function replacePreparedTargets(prepared, options) {
 }
 
 function assertPatchManifestMatches(patchText, targets) {
-  const patchTargets = [...patchText.matchAll(/^diff --git a\/(.+) b\/(.+)$/gmu)].map(
-    ([, oldPath, newPath]) => {
-      if (oldPath !== newPath) {
-        throw new Error(`Pi patch renames are unsupported: ${oldPath} -> ${newPath}.`);
-      }
-      return oldPath;
-    },
-  );
+  const patchTargets = [...patchText.matchAll(/^diff --git a\/(.+) b\/(.+)$/gmu)].map(([, oldPath, newPath]) => {
+    if (oldPath !== newPath) {
+      throw new Error(`Pi patch renames are unsupported: ${oldPath} -> ${newPath}.`);
+    }
+    return oldPath;
+  });
   const manifestTargets = targets.map((target) => target.relativePath);
   if (
     patchTargets.length !== manifestTargets.length ||
@@ -781,9 +744,7 @@ function applyPiPatchEntryImpl(packageRoot, entry, options) {
   const patchContent = readFileSync(patchPath);
   const patchSha256 = sha256(patchContent);
   if (patchSha256 !== entry.patchSha256) {
-    throw new Error(
-      `Refusing to apply Pi patch with SHA-256 ${patchSha256}; expected ${entry.patchSha256}.`,
-    );
+    throw new Error(`Refusing to apply Pi patch with SHA-256 ${patchSha256}; expected ${entry.patchSha256}.`);
   }
   const patchText = patchContent.toString("utf8");
   assertPatchManifestMatches(patchText, entry.targets);
@@ -797,14 +758,10 @@ function applyPiPatchEntryImpl(packageRoot, entry, options) {
     );
   }
 
-  const roots = present.map((installRoot) =>
-    applyEntryAtRoot(packageRoot, entry, installRoot, patchText, options),
-  );
+  const roots = present.map((installRoot) => applyEntryAtRoot(packageRoot, entry, installRoot, patchText, options));
   return {
     id: entry.id,
-    status: roots.every((root) => root.status === "already-patched")
-      ? "already-patched"
-      : "applied",
+    status: roots.every((root) => root.status === "already-patched") ? "already-patched" : "applied",
     roots,
     files: roots.flatMap((root) => root.files),
   };
@@ -815,10 +772,9 @@ function decorate(error) {
   if (message.includes(PI_CODING_AGENT_PATCH_CONTRACT)) {
     return error;
   }
-  return new Error(
-    `${message} See ${PI_CODING_AGENT_PATCH_CONTRACT} (${PI_CODING_AGENT_PATCH_CONTRACT_URL}).`,
-    { cause: error },
-  );
+  return new Error(`${message} See ${PI_CODING_AGENT_PATCH_CONTRACT} (${PI_CODING_AGENT_PATCH_CONTRACT_URL}).`, {
+    cause: error,
+  });
 }
 
 export function applyPiPatchEntry(entry, packageRoot = DEFAULT_PACKAGE_ROOT, options = {}) {
@@ -849,10 +805,7 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
   try {
     for (const result of applyPiPatches()) {
       const roots = result.roots
-        .map(
-          (root) =>
-            `${root.installRoot}=${root.status}${root.decidedBy === "hunks" ? " (by hunks)" : ""}`,
-        )
+        .map((root) => `${root.installRoot}=${root.status}${root.decidedBy === "hunks" ? " (by hunks)" : ""}`)
         .join(", ");
       console.log(`patch-pi: ${result.id}: ${result.status} [${roots}]`);
     }

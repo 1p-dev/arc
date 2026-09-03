@@ -122,10 +122,7 @@ export function resolveQualifiedModelOverride(
   return provider && qualified ? { provider, model: qualified } : undefined;
 }
 
-export function resolveAgentIdForRequest(params: {
-  req: IncomingMessage;
-  model: string | undefined;
-}): string {
+export function resolveAgentIdForRequest(params: { req: IncomingMessage; model: string | undefined }): string {
   const fromHeader = resolveAgentIdFromHeader(params.req);
   if (fromHeader) {
     return fromHeader;
@@ -168,9 +165,8 @@ export function resolveGatewayRequestContext(params: {
   });
 
   const messageChannel = params.useMessageChannelHeader
-    ? (normalizeMessageChannel(
-        readWireHeader(wireHeaderReader(params.req), MESSAGE_CHANNEL_HEADER),
-      ) ?? params.defaultMessageChannel)
+    ? (normalizeMessageChannel(readWireHeader(wireHeaderReader(params.req), MESSAGE_CHANNEL_HEADER)) ??
+      params.defaultMessageChannel)
     : params.defaultMessageChannel;
 
   return { agentId, sessionKey, messageChannel };

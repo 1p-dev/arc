@@ -56,9 +56,7 @@ async function withBrokenArchiveFixture(
       };
     }),
   );
-  const payloadEntryPathBySource = new Map(
-    payloadSpecs.map((payload) => [payload.path, payload.archivePath]),
-  );
+  const payloadEntryPathBySource = new Map(payloadSpecs.map((payload) => [payload.path, payload.archivePath]));
 
   try {
     await fs.writeFile(
@@ -165,10 +163,7 @@ describe("backupVerifyCommand", () => {
           },
         ],
       };
-      await fs.writeFile(
-        path.join(root, "manifest.json"),
-        `${JSON.stringify(manifest, null, 2)}\n`,
-      );
+      await fs.writeFile(path.join(root, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
       await tar.c({ file: archivePath, gzip: true, cwd: tempDir }, [rootName]);
 
       const runtime = createBackupVerifyRuntime();
@@ -207,9 +202,7 @@ describe("backupVerifyCommand", () => {
       },
       async (archivePath) => {
         const runtime = createBackupVerifyRuntime();
-        await expect(backupVerifyCommand(runtime, { archive: archivePath })).rejects.toThrow(
-          /forward slashes/i,
-        );
+        await expect(backupVerifyCommand(runtime, { archive: archivePath })).rejects.toThrow(/forward slashes/i);
       },
     );
   });
@@ -264,11 +257,7 @@ describe("backupVerifyCommand", () => {
         tempPrefix: "easy-backup-duplicate-manifest-",
         manifestAssetArchivePath: payloadArchivePath,
         payloads: [{ fileName: "payload.txt", contents: "payload\n" }],
-        buildTarEntries: ({ manifestPath, payloadPaths }) => [
-          manifestPath,
-          manifestPath,
-          ...payloadPaths,
-        ],
+        buildTarEntries: ({ manifestPath, payloadPaths }) => [manifestPath, manifestPath, ...payloadPaths],
       },
       async (archivePath) => {
         const runtime = createBackupVerifyRuntime();
@@ -292,9 +281,7 @@ describe("backupVerifyCommand", () => {
       },
       async (archivePath) => {
         const runtime = createBackupVerifyRuntime();
-        await expect(backupVerifyCommand(runtime, { archive: archivePath })).rejects.toThrow(
-          /duplicate entry path/i,
-        );
+        await expect(backupVerifyCommand(runtime, { archive: archivePath })).rejects.toThrow(/duplicate entry path/i);
       },
     );
   });

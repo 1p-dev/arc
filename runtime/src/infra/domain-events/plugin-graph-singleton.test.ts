@@ -2,10 +2,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../plugins/sdk-alias.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import {
   publishDomainEvent,
   registerDomainEventSink,
@@ -53,8 +50,8 @@ describe("domain event bus across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "infra", "domain-events", "bus.ts"),
-  )) as PluginSdkDomainEvents;
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "infra", "domain-events", "bus.ts"),
+    )) as PluginSdkDomainEvents;
   });
 
   afterEach(() => {

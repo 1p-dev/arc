@@ -1,9 +1,6 @@
 import { vi } from "vitest";
 import type { ResolvedZaloAccount } from "../../../extensions/zalo/src/accounts.js";
-import {
-  clearZaloWebhookSecurityStateForTest,
-  monitorZaloProvider,
-} from "../../../extensions/zalo/src/monitor.js";
+import { clearZaloWebhookSecurityStateForTest, monitorZaloProvider } from "../../../extensions/zalo/src/monitor.js";
 import type { EasyConfig } from "../../../extensions/zalo/src/runtime-api.js";
 import { normalizeSecretInputString } from "../../../extensions/zalo/src/secret-input.js";
 import { createEmptyPluginRegistry } from "../../../src/plugins/registry.js";
@@ -164,8 +161,7 @@ export async function startWebhookLifecycleMonitor(params: {
   const abort = new AbortController();
   const runtime = createRuntimeEnv();
   const webhookUrl = params.webhookUrl ?? params.account.config?.webhookUrl;
-  const webhookSecret =
-    params.webhookSecret ?? normalizeSecretInputString(params.account.config?.webhookSecret);
+  const webhookSecret = params.webhookSecret ?? normalizeSecretInputString(params.account.config?.webhookSecret);
   const run = monitorZaloProvider({
     token: params.token ?? "zalo-token",
     account: params.account,

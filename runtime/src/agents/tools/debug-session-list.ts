@@ -1,12 +1,11 @@
-import { DebugSessionListInput } from "./registry/tool-schemas.js";
 import { listSessionKeys } from "../../sessions/session-files.js";
+import { DebugSessionListInput } from "./registry/tool-schemas.js";
 
 export function createDebugSessionListTool() {
   return {
     name: "debug_session_list",
     label: "List Sessions",
-    description:
-      "List sessions with optional filtering by agent, label, or recency.",
+    description: "List sessions with optional filtering by agent, label, or recency.",
     parameters: DebugSessionListInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, label, hoursAgo, limit } = params as {
@@ -16,9 +15,7 @@ export function createDebugSessionListTool() {
         limit?: number;
       };
 
-      const minUpdatedAt = hoursAgo
-        ? Date.now() - hoursAgo * 60 * 60 * 1000
-        : undefined;
+      const minUpdatedAt = hoursAgo ? Date.now() - hoursAgo * 60 * 60 * 1000 : undefined;
 
       const sessions = await listSessionKeys({
         agentId,

@@ -53,11 +53,7 @@ import {
   listAgentEntryFiles,
   writeAgentEntryFileIfChanged,
 } from "../config/agent-files.js";
-import {
-  clearConfigCache,
-  clearRuntimeConfigSnapshot,
-  readConfigFileSnapshot,
-} from "../config/config.js";
+import { clearConfigCache, clearRuntimeConfigSnapshot, readConfigFileSnapshot } from "../config/config.js";
 import { clearConfigSnapshotCache, setRuntimeConfigSnapshotRefreshHandler } from "../config/io.js";
 import { agentsDeleteCommand } from "./agents.commands.delete.js";
 
@@ -78,11 +74,7 @@ async function withTempAgentConfig(
   const configPath = path.join(root, "openclaw.json");
   const workspace = path.join(root, "workspace-work");
   const agentEntry = { id: "work", name: "Work", workspace };
-  await fs.writeFile(
-    configPath,
-    `${JSON.stringify({ agents: { list: [agentEntry] } }, null, 2)}\n`,
-    "utf8",
-  );
+  await fs.writeFile(configPath, `${JSON.stringify({ agents: { list: [agentEntry] } }, null, 2)}\n`, "utf8");
   try {
     await withEnvAsync(
       {
@@ -183,9 +175,7 @@ describe("agents delete transaction", () => {
       });
       const runtime = createTestRuntime();
 
-      const deleteResult = agentsDeleteCommand({ id: "work", force: true }, runtime).catch(
-        (error: unknown) => error,
-      );
+      const deleteResult = agentsDeleteCommand({ id: "work", force: true }, runtime).catch((error: unknown) => error);
       await captured.promise;
       const winningRoot = '{"logging":{"level":"debug"}}\n';
       await fs.writeFile(configPath, winningRoot, "utf8");
@@ -207,9 +197,7 @@ describe("agents delete transaction", () => {
       rootReplaceFault.configPath = configPath;
       const runtime = createTestRuntime();
 
-      const failure = await agentsDeleteCommand({ id: "work", force: true }, runtime).catch(
-        (error: unknown) => error,
-      );
+      const failure = await agentsDeleteCommand({ id: "work", force: true }, runtime).catch((error: unknown) => error);
 
       expect(failure).toMatchObject({ code: "EIO" });
       expect(await captureAgentSources()).toEqual(before);

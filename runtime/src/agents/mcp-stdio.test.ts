@@ -58,9 +58,7 @@ describe("MCP child-process boundary", () => {
           GOOGLE_APPLICATION_CREDENTIALS: "/run/secrets/google.json",
         },
       }),
-    ).toThrow(
-      /AWS_ACCESS_KEY_ID, EASY_GATEWAY_TOKEN, GOOGLE_APPLICATION_CREDENTIALS, OAUTH_CLIENT_ID/u,
-    );
+    ).toThrow(/AWS_ACCESS_KEY_ID, EASY_GATEWAY_TOKEN, GOOGLE_APPLICATION_CREDENTIALS, OAUTH_CLIENT_ID/u);
   });
 
   it("launches through the session agent principal and preserves exact argv", async () => {

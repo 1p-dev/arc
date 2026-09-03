@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import { normalizeToolParameters } from "./pi-tools.schema.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 
@@ -33,9 +32,7 @@ describe("normalizeToolParameters", () => {
   });
 
   it("forces type: object onto a typeless schema that has properties", () => {
-    const normalized = normalizeToolParameters(
-      makeTool({ properties: { id: { type: "string" } }, required: ["id"] }),
-    );
+    const normalized = normalizeToolParameters(makeTool({ properties: { id: { type: "string" } }, required: ["id"] }));
     expect(normalized.parameters).toMatchObject({
       type: "object",
       properties: { id: { type: "string" } },

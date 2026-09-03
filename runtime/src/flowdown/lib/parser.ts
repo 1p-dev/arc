@@ -93,9 +93,7 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   // --- Trigger ---
   const triggerSec = findSection(/^Trigger$/i);
   const trigger = sectionBody(triggerSec);
-  const triggerParsed = triggerSec
-    ? parseTriggerBlock(lines, triggerSec.start + 1, triggerSec.end)
-    : { triggers: [] };
+  const triggerParsed = triggerSec ? parseTriggerBlock(lines, triggerSec.start + 1, triggerSec.end) : { triggers: [] };
   const triggers = triggerParsed.triggers;
   const triggerParseError = triggerParsed.error;
 
@@ -358,12 +356,7 @@ function parseHealingPolicy(body: string): FlowHealingPolicy {
     ),
     warnOperator: extractHealingGuidance(
       body,
-      [
-        /^warn\s+operator$/i,
-        /^notify\s+operator$/i,
-        /^operator\s+warning$/i,
-        /^operator\s+notification$/i,
-      ],
+      [/^warn\s+operator$/i, /^notify\s+operator$/i, /^operator\s+warning$/i, /^operator\s+notification$/i],
       /^(?:warn\s+operator|notify\s+operator|operator\s+warning|operator\s+notification)\s*:\s*(.*)$/i,
     ),
     notes: extractHealingGuidance(
@@ -374,11 +367,7 @@ function parseHealingPolicy(body: string): FlowHealingPolicy {
   };
 }
 
-function extractHealingGuidance(
-  body: string,
-  headingPatterns: RegExp[],
-  labelPattern: RegExp,
-): string {
+function extractHealingGuidance(body: string, headingPatterns: RegExp[], labelPattern: RegExp): string {
   if (!body.trim()) return "";
   const lines = body.split("\n");
   const parts: string[] = [];
@@ -566,9 +555,7 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
     // ---- Error-handler keywords ----
     const onTM = trimmed.match(/^ON\s+TIMEOUT:\s*(.*)/i);
     if (onTM) {
-      const tM = onTM[1].match(
-        /after\s+(\d+\s*(?:hours?|minutes?|mins?|days?|seconds?|secs?|weeks?))/i,
-      );
+      const tM = onTM[1].match(/after\s+(\d+\s*(?:hours?|minutes?|mins?|days?|seconds?|secs?|weeks?))/i);
       kw.ON_TIMEOUT.push({
         ...base,
         text: rawTrimmed,
@@ -631,10 +618,7 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
     const isHandlerLine = /^ON\s+(ERROR|TIMEOUT):/i.test(trimmed);
     const atKeywordPosition = (kwName: string): RegExpMatchArray | null => {
       // Start of line (after optional bullet/quote markers).
-      const startRe = new RegExp(
-        `^\\s*(?:-\\s+)?(?:>\\s+)?(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`,
-        "i",
-      );
+      const startRe = new RegExp(`^\\s*(?:-\\s+)?(?:>\\s+)?(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`, "i");
       const m1 = trimmed.match(startRe);
       if (m1) return m1;
       // After an IF / ELSE IF / ELSE preamble on the same line.

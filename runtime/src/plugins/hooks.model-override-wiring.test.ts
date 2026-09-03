@@ -124,10 +124,7 @@ describe("model override pipeline wiring", () => {
 
       addBeforePromptBuildHook(registry, "context-plugin", handlerSpy);
       const runner = createHookRunner(registry);
-      const result = await runner.runBeforePromptBuild(
-        { prompt: "test", messages: [{}, {}] as unknown[] },
-        stubCtx,
-      );
+      const result = await runner.runBeforePromptBuild({ prompt: "test", messages: [{}, {}] as unknown[] }, stubCtx);
 
       expect(handlerSpy).toHaveBeenCalledTimes(1);
       expect(result?.prependContext).toBe("Saw 2 messages");
@@ -155,10 +152,7 @@ describe("model override pipeline wiring", () => {
         { prompt: "test", messages: [{ role: "user", content: "x" }] as unknown[] },
         stubCtx,
       );
-      const prependContext = joinPresentTextSegments([
-        promptBuild?.prependContext,
-        legacy?.prependContext,
-      ]);
+      const prependContext = joinPresentTextSegments([promptBuild?.prependContext, legacy?.prependContext]);
 
       expect(prependContext).toBe("new context\n\nlegacy context");
     });

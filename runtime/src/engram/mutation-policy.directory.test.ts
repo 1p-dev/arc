@@ -4,10 +4,7 @@ import type { NativeEngramActiveTarget } from "./active-target.js";
 import { assertEngramMutationAllowed, type EngramMutationRequest } from "./mutation-policy.js";
 import type { EngramTargetBinding } from "./types.js";
 
-type DirectoryMutation = Extract<
-  EngramMutationRequest,
-  { kind: "create-directory" | "delete-directory" }
->;
+type DirectoryMutation = Extract<EngramMutationRequest, { kind: "create-directory" | "delete-directory" }>;
 
 function activeTarget(overrides: Partial<EngramTargetBinding> = {}): NativeEngramActiveTarget {
   return {
@@ -45,20 +42,14 @@ function expectAllowed(target: NativeEngramActiveTarget, request: DirectoryMutat
 }
 
 function expectDenied(target: NativeEngramActiveTarget, request: DirectoryMutation): void {
-  expect(() => assertEngramMutationAllowed(target, request)).toThrow(
-    "engram_mutation_outside_sleep_policy",
-  );
+  expect(() => assertEngramMutationAllowed(target, request)).toThrow("engram_mutation_outside_sleep_policy");
 }
 
 describe("Engram directory mutation policy", () => {
   it("allows directory creation and deletion below curated and sharded zones", () => {
     const target = activeTarget();
 
-    for (const path of [
-      "memory/concepts/people",
-      "memory/library/2026/july",
-      "memory/unclassified",
-    ]) {
+    for (const path of ["memory/concepts/people", "memory/library/2026/july", "memory/unclassified"]) {
       expectAllowed(target, { kind: "create-directory", path });
       expectAllowed(target, { kind: "delete-directory", path });
     }
@@ -76,9 +67,7 @@ describe("Engram directory mutation policy", () => {
     const target = activeTarget();
 
     for (const kind of ["create-directory", "delete-directory"] as const) {
-      expect(() => assertEngramMutationAllowed(target, { kind, path: "." })).toThrow(
-        "engram_mutation_path_invalid",
-      );
+      expect(() => assertEngramMutationAllowed(target, { kind, path: "." })).toThrow("engram_mutation_path_invalid");
       for (const path of [
         "memory",
         "memory/inbox",
@@ -137,22 +126,15 @@ describe("Engram directory mutation policy", () => {
       ],
     });
 
-    for (const path of [
-      "concepts",
-      "events",
-      "user",
-      "engram/concepts",
-      "engram/events",
-      "engram",
-    ]) {
+    for (const path of ["concepts", "events", "user", "engram/concepts", "engram/events", "engram"]) {
       expectAllowed(target, { kind: "delete-directory", path });
     }
     for (const path of ["inbox", "library", "system", "KNOWLEDGE", "unmapped"]) {
       expectDenied(target, { kind: "delete-directory", path });
     }
-    expect(() =>
-      assertEngramMutationAllowed(target, { kind: "delete-directory", path: "." }),
-    ).toThrow("engram_mutation_path_invalid");
+    expect(() => assertEngramMutationAllowed(target, { kind: "delete-directory", path: "." })).toThrow(
+      "engram_mutation_path_invalid",
+    );
   });
 
   it("lets cleanup retire a stale root-level Engram tree from a two-zone space", () => {

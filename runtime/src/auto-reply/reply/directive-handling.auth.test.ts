@@ -22,16 +22,11 @@ vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
 }));
 
 vi.mock("../../agents/model-selection.js", () => ({
-  findNormalizedProviderValue: (
-    values: Record<string, unknown> | undefined,
-    provider: string,
-  ): unknown => {
+  findNormalizedProviderValue: (values: Record<string, unknown> | undefined, provider: string): unknown => {
     if (!values) {
       return undefined;
     }
-    return Object.entries(values).find(
-      ([key]) => key.toLowerCase() === provider.toLowerCase(),
-    )?.[1];
+    return Object.entries(values).find(([key]) => key.toLowerCase() === provider.toLowerCase())?.[1];
   },
   normalizeProviderId: (provider: string) => provider.trim().toLowerCase(),
 }));
@@ -58,13 +53,7 @@ async function resolveRefOnlyAuthLabel(params: {
   };
   mockOrder = [params.profileId];
 
-  return resolveAuthLabel(
-    params.provider,
-    {} as EasyConfig,
-    "/tmp/models.json",
-    undefined,
-    params.mode,
-  );
+  return resolveAuthLabel(params.provider, {} as EasyConfig, "/tmp/models.json", undefined, params.mode);
 }
 
 describe("resolveAuthLabel ref-aware labels", () => {

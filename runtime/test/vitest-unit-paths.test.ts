@@ -9,9 +9,7 @@ describe("isUnitConfigTestFile", () => {
   });
 
   it("rejects files excluded from the unit config", () => {
-    expect(
-      isUnitConfigTestFile("extensions/imessage/src/monitor.shutdown.unhandled-rejection.test.ts"),
-    ).toBe(false);
+    expect(isUnitConfigTestFile("extensions/imessage/src/monitor.shutdown.unhandled-rejection.test.ts")).toBe(false);
     expect(isUnitConfigTestFile("src/agents/pi-embedded-runner.test.ts")).toBe(false);
     expect(isUnitConfigTestFile("src/commands/onboard.test.ts")).toBe(false);
     expect(isUnitConfigTestFile("ui/src/ui/views/other.test.ts")).toBe(false);

@@ -63,8 +63,7 @@ function createAcpCommandSessionBindingService() {
   return {
     bind: (input: unknown) => hoisted.sessionBindingBindMock(input),
     getCapabilities: forward((params: unknown) => hoisted.sessionBindingCapabilitiesMock(params)),
-    listBySession: (targetSessionKey: string) =>
-      hoisted.sessionBindingListBySessionMock(targetSessionKey),
+    listBySession: (targetSessionKey: string) => hoisted.sessionBindingListBySessionMock(targetSessionKey),
     resolveByConversation: (ref: unknown) => hoisted.sessionBindingResolveByConversationMock(ref),
     touch: vi.fn(),
     unbind: (input: unknown) => hoisted.sessionBindingUnbindMock(input),
@@ -88,9 +87,7 @@ vi.mock("../../acp/runtime/session-meta.js", () => ({
 }));
 
 vi.mock("../../config/sessions.js", async () => {
-  const actual = await vi.importActual<typeof import("../../config/sessions.js")>(
-    "../../config/sessions.js",
-  );
+  const actual = await vi.importActual<typeof import("../../config/sessions.js")>("../../config/sessions.js");
   return {
     ...actual,
     loadSessionStore: (...args: unknown[]) => hoisted.loadSessionStoreMock(...args),
@@ -100,17 +97,9 @@ vi.mock("../../config/sessions.js", async () => {
       // store newest-first via `SessionStore.forEach`. Project the same
       // map-shaped fixture through the streaming reader so the tests keep
       // seeding one place.
-      forEach: (
-        storePath: string,
-        visit: (row: { sessionKey: string; entry: SessionEntry }) => void | boolean,
-      ) => {
-        const store = (hoisted.loadSessionStoreMock(storePath) ?? {}) as Record<
-          string,
-          SessionEntry
-        >;
-        const rows = Object.entries(store).toSorted(
-          ([, a], [, b]) => (b?.updatedAt ?? 0) - (a?.updatedAt ?? 0),
-        );
+      forEach: (storePath: string, visit: (row: { sessionKey: string; entry: SessionEntry }) => void | boolean) => {
+        const store = (hoisted.loadSessionStoreMock(storePath) ?? {}) as Record<string, SessionEntry>;
+        const rows = Object.entries(store).toSorted(([, a], [, b]) => (b?.updatedAt ?? 0) - (a?.updatedAt ?? 0));
         for (const [sessionKey, entry] of rows) {
           if (visit({ sessionKey, entry }) === false) {
             return;
@@ -122,8 +111,7 @@ vi.mock("../../config/sessions.js", async () => {
 });
 
 vi.mock("../../infra/outbound/session-binding-service.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../infra/outbound/session-binding-service.js")>();
+  const actual = await importOriginal<typeof import("../../infra/outbound/session-binding-service.js")>();
   const patched = { ...actual } as typeof actual & {
     getSessionBindingService: () => ReturnType<typeof createAcpCommandSessionBindingService>;
   };
@@ -281,8 +269,7 @@ type AcpBindInput = {
 };
 
 function createAcpThreadBinding(input: AcpBindInput): FakeBinding {
-  const nextConversationId =
-    input.placement === "child" ? "thread-created" : input.conversation.conversationId;
+  const nextConversationId = input.placement === "child" ? "thread-created" : input.conversation.conversationId;
   const boundBy = typeof input.metadata?.boundBy === "string" ? input.metadata.boundBy : "user-1";
   const channel = input.conversation.channel ?? "discord";
   const conversation =
@@ -299,9 +286,7 @@ function createAcpThreadBinding(input: AcpBindInput): FakeBinding {
             accountId: input.conversation.accountId,
             conversationId: nextConversationId,
             parentConversationId:
-              input.placement === "child"
-                ? input.conversation.conversationId
-                : input.conversation.parentConversationId,
+              input.placement === "child" ? input.conversation.conversationId : input.conversation.parentConversationId,
           }
         : channel === "feishu"
           ? {
@@ -322,9 +307,7 @@ function createAcpThreadBinding(input: AcpBindInput): FakeBinding {
 }
 
 function expectBoundIntroTextToExclude(match: string): void {
-  const calls = hoisted.sessionBindingBindMock.mock.calls as Array<
-    [{ metadata?: { introText?: unknown } }]
-  >;
+  const calls = hoisted.sessionBindingBindMock.mock.calls as Array<[{ metadata?: { introText?: unknown } }]>;
   const introText = calls
     .map((call) => call[0]?.metadata?.introText)
     .find((value): value is string => typeof value === "string");
@@ -337,9 +320,7 @@ function mockBoundThreadSession(options?: {
   identity?: AcpSessionIdentity;
 }) {
   const sessionKey = options?.sessionKey ?? defaultAcpSessionKey;
-  hoisted.sessionBindingResolveByConversationMock.mockReturnValue(
-    createBoundThreadSession(sessionKey),
-  );
+  hoisted.sessionBindingResolveByConversationMock.mockReturnValue(createBoundThreadSession(sessionKey));
   hoisted.readAcpSessionEntryMock.mockReturnValue(
     createAcpSessionEntry({
       sessionKey,
@@ -439,11 +420,7 @@ async function runFeishuDmAcpCommand(commandBody: string, cfg: EasyConfig = base
   return handleAcpCommand(createFeishuDmParams(commandBody, cfg), true);
 }
 
-async function runInternalAcpCommand(params: {
-  commandBody: string;
-  scopes: string[];
-  cfg?: EasyConfig;
-}) {
+async function runInternalAcpCommand(params: { commandBody: string; scopes: string[]; cfg?: EasyConfig }) {
   const commandParams = buildCommandTestParams(params.commandBody, params.cfg ?? baseCfg, {
     Provider: INTERNAL_MESSAGE_CHANNEL,
     Surface: INTERNAL_MESSAGE_CHANNEL,
@@ -484,9 +461,7 @@ describe("/acp command", () => {
       storePath: "/tmp/sessions-acp.json",
     });
     hoisted.loadSessionStoreMock.mockReset().mockReturnValue({});
-    hoisted.sessionBindingCapabilitiesMock
-      .mockReset()
-      .mockReturnValue(createSessionBindingCapabilities());
+    hoisted.sessionBindingCapabilitiesMock.mockReset().mockReturnValue(createSessionBindingCapabilities());
     hoisted.sessionBindingBindMock
       .mockReset()
       .mockImplementation(async (input: AcpBindInput) => createAcpThreadBinding(input));
@@ -494,13 +469,11 @@ describe("/acp command", () => {
     hoisted.sessionBindingResolveByConversationMock.mockReset().mockReturnValue(null);
     hoisted.sessionBindingUnbindMock.mockReset().mockResolvedValue([]);
 
-    hoisted.ensureSessionMock
-      .mockReset()
-      .mockImplementation(async (input: { sessionKey: string }) => ({
-        sessionKey: input.sessionKey,
-        backend: "acpx",
-        runtimeSessionName: `${input.sessionKey}:runtime`,
-      }));
+    hoisted.ensureSessionMock.mockReset().mockImplementation(async (input: { sessionKey: string }) => ({
+      sessionKey: input.sessionKey,
+      backend: "acpx",
+      runtimeSessionName: `${input.sessionKey}:runtime`,
+    }));
     hoisted.runTurnMock.mockReset().mockImplementation(async function* () {
       yield { type: "done" };
     });
@@ -562,20 +535,14 @@ describe("/acp command", () => {
           state: "idle" as const,
           lastActivityAt: now,
           ...(input.cwd ? { cwd: input.cwd, runtimeOptions: { cwd: input.cwd } } : {}),
-          ...(typeof ensured.agentSessionId === "string" ||
-          typeof ensured.backendSessionId === "string"
+          ...(typeof ensured.agentSessionId === "string" || typeof ensured.backendSessionId === "string"
             ? {
                 identity: {
                   state: "resolved" as const,
                   source: "status" as const,
-                  acpxSessionId:
-                    typeof ensured.backendSessionId === "string"
-                      ? ensured.backendSessionId
-                      : "acpx-1",
+                  acpxSessionId: typeof ensured.backendSessionId === "string" ? ensured.backendSessionId : "acpx-1",
                   agentSessionId:
-                    typeof ensured.agentSessionId === "string"
-                      ? ensured.agentSessionId
-                      : input.sessionKey,
+                    typeof ensured.agentSessionId === "string" ? ensured.agentSessionId : input.sessionKey,
                   lastUpdatedAt: now,
                 },
               }
@@ -635,8 +602,7 @@ describe("/acp command", () => {
             controls: ["session/set_mode", "session/set_config_option", "session/status"],
           },
           runtimeStatus: status,
-          lastActivityAt:
-            typeof meta.lastActivityAt === "number" ? meta.lastActivityAt : Date.now(),
+          lastActivityAt: typeof meta.lastActivityAt === "number" ? meta.lastActivityAt : Date.now(),
           ...(typeof meta.lastError === "string" ? { lastError: meta.lastError } : {}),
         };
       },
@@ -909,18 +875,14 @@ describe("/acp command", () => {
     // The rejected spawn must persist nothing. It now rolls its own ephemeral
     // session back (acp/control-plane/spawn.ts: a surviving row keeps its label
     // reserved), so the ephemeral delete is the ONLY runtime call allowed here.
-    expect(hoisted.callGatewayMock.mock.calls.map((call) => call[0]?.method)).toEqual([
-      "sessions.delete",
-    ]);
+    expect(hoisted.callGatewayMock.mock.calls.map((call) => call[0]?.method)).toEqual(["sessions.delete"]);
     expect(hoisted.callGatewayMock).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "sessions.delete",
         params: expect.objectContaining({ internalDeleteKind: "ephemeral" }),
       }),
     );
-    expect(hoisted.callGatewayMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ method: "sessions.patch" }),
-    );
+    expect(hoisted.callGatewayMock).not.toHaveBeenCalledWith(expect.objectContaining({ method: "sessions.patch" }));
   });
 
   it("rejects Matrix thread-bound ACP spawn when spawnAcpSessions is unset", async () => {
@@ -963,9 +925,7 @@ describe("/acp command", () => {
   it("cancels the ACP session bound to the current thread", async () => {
     mockBoundThreadSession({ state: "running" });
     const result = await runThreadAcpCommand("/acp cancel", baseCfg);
-    expect(result?.reply?.text).toContain(
-      `Cancel requested for ACP session ${defaultAcpSessionKey}`,
-    );
+    expect(result?.reply?.text).toContain(`Cancel requested for ACP session ${defaultAcpSessionKey}`);
     expect(hoisted.cancelMock).toHaveBeenCalledWith({
       cfg: baseCfg,
       reason: "manual-cancel",
@@ -986,9 +946,7 @@ describe("/acp command", () => {
       yield { type: "done" };
     });
 
-    const result = await runDiscordAcpCommand(
-      `/acp steer --session ${defaultAcpSessionKey} tighten logging`,
-    );
+    const result = await runDiscordAcpCommand(`/acp steer --session ${defaultAcpSessionKey} tighten logging`);
 
     expect(hoisted.runTurnMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1002,9 +960,7 @@ describe("/acp command", () => {
   it("resolves bound Telegram topic ACP sessions for /acp steer without explicit target", async () => {
     hoisted.sessionBindingResolveByConversationMock.mockImplementation(
       (ref: { channel?: string; accountId?: string; conversationId?: string }) =>
-        ref.channel === "telegram" &&
-        ref.accountId === "default" &&
-        ref.conversationId === "-1003841603622:topic:498"
+        ref.channel === "telegram" && ref.accountId === "default" && ref.conversationId === "-1003841603622:topic:498"
           ? createSessionBinding({
               targetSessionKey: defaultAcpSessionKey,
               conversation: {
@@ -1049,9 +1005,7 @@ describe("/acp command", () => {
 
   it("closes an ACP session, unbinds thread targets, and clears metadata", async () => {
     mockBoundThreadSession();
-    hoisted.sessionBindingUnbindMock.mockResolvedValue([
-      createBoundThreadSession() as SessionBindingRecord,
-    ]);
+    hoisted.sessionBindingUnbindMock.mockResolvedValue([createBoundThreadSession() as SessionBindingRecord]);
 
     const result = await runThreadAcpCommand("/acp close", baseCfg);
 

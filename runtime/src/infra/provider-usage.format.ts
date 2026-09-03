@@ -1,10 +1,5 @@
 import { clampPercent } from "./provider-usage.shared.js";
-import type {
-  ProviderUsageBalance,
-  ProviderUsageSnapshot,
-  UsageSummary,
-  UsageWindow,
-} from "./provider-usage.types.js";
+import type { ProviderUsageBalance, ProviderUsageSnapshot, UsageSummary, UsageWindow } from "./provider-usage.types.js";
 
 function formatBalance(balance: ProviderUsageBalance): string {
   const amount =
@@ -99,9 +94,7 @@ export function formatUsageSummaryLine(
     if (entry.windows.length === 0 && entry.balance) {
       return `${entry.displayName} ${formatBalance(entry.balance)}`;
     }
-    const window = entry.windows.reduce((best, next) =>
-      next.usedPercent > best.usedPercent ? next : best,
-    );
+    const window = entry.windows.reduce((best, next) => (next.usedPercent > best.usedPercent ? next : best));
     const balanceSuffix = entry.balance ? ` · ${formatBalance(entry.balance)}` : "";
     return `${entry.displayName} ${formatWindowShort(window, opts?.now)}${balanceSuffix}`;
   });

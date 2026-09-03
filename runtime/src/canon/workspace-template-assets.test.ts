@@ -3,16 +3,16 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  copyWorkspaceTemplateAssets,
+  getWorkspaceTemplateAssetRoots,
+} from "../../scripts/copy-workspace-template-assets.js";
+import {
   WORKSPACE_TEMPLATE_ASSET_DIR,
   WORKSPACE_TEMPLATE_ROLE_DIRS,
   readWorkspaceTemplateAsset,
   resolveWorkspaceTemplatesDir,
   workspaceTemplateAssetRelativePaths,
 } from "./workspace-template-assets.js";
-import {
-  copyWorkspaceTemplateAssets,
-  getWorkspaceTemplateAssetRoots,
-} from "../../scripts/copy-workspace-template-assets.js";
 
 /**
  * The canon fact for WHERE the agent workspace templates are, and the packaging
@@ -49,12 +49,7 @@ function seed(root: string, relativeDir: string, body = "# seeded\n"): void {
 describe("the workspace template asset fact", () => {
   it("names the asset directory and its four role directories", () => {
     expect(WORKSPACE_TEMPLATE_ASSET_DIR).toBe(path.join("assets", "workspace-templates"));
-    expect([...WORKSPACE_TEMPLATE_ROLE_DIRS]).toEqual([
-      "main",
-      "worker",
-      "coordinator",
-      "roles",
-    ]);
+    expect([...WORKSPACE_TEMPLATE_ROLE_DIRS]).toEqual(["main", "worker", "coordinator", "roles"]);
     expect(workspaceTemplateAssetRelativePaths()).toEqual({
       source: path.join("assets", "workspace-templates"),
       dist: path.join("dist", "assets", "workspace-templates"),
@@ -145,9 +140,9 @@ describe("packaging: the image ships dist/ and nothing else", () => {
     // The half that cannot be caught by any runtime test in this repository:
     // drop the script from `build:docker` and every local run still passes
     // while the image ships no templates at all.
-    const pkg = JSON.parse(
-      fs.readFileSync(path.resolve(import.meta.dirname, "..", "..", "package.json"), "utf8"),
-    ) as { scripts: Record<string, string> };
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "..", "..", "package.json"), "utf8")) as {
+      scripts: Record<string, string>;
+    };
     expect(pkg.scripts.build).toContain("scripts/copy-workspace-template-assets.ts");
     expect(pkg.scripts["build:docker"]).toContain("scripts/copy-workspace-template-assets.ts");
   });
@@ -166,9 +161,9 @@ describe("packaging: the image ships dist/ and nothing else", () => {
     expect(copied).toBe(WORKSPACE_TEMPLATE_ROLE_DIRS.length);
     expect(fs.existsSync(path.join(roots.destination, "roles", "retired.md"))).toBe(false);
     for (const role of WORKSPACE_TEMPLATE_ROLE_DIRS) {
-      expect(
-        fs.readFileSync(path.join(roots.destination, role, "AGENTS.md"), "utf8"),
-      ).toBe(fs.readFileSync(path.join(roots.source, role, "AGENTS.md"), "utf8"));
+      expect(fs.readFileSync(path.join(roots.destination, role, "AGENTS.md"), "utf8")).toBe(
+        fs.readFileSync(path.join(roots.source, role, "AGENTS.md"), "utf8"),
+      );
     }
   });
 

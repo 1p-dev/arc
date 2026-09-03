@@ -285,10 +285,7 @@ describe("reconcileConfigVaultGrants", () => {
   it("records one failure and continues reconciling the remaining refs", async () => {
     const grantItem = vi.fn().mockResolvedValue(undefined);
     const service = {
-      listItemGrants: vi
-        .fn()
-        .mockRejectedValueOnce(new Error("item revoked"))
-        .mockResolvedValueOnce([]),
+      listItemGrants: vi.fn().mockRejectedValueOnce(new Error("item revoked")).mockResolvedValueOnce([]),
       grantItem,
     } as never;
     const multiConfig = asConfig({

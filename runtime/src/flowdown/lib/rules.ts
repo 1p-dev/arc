@@ -168,8 +168,7 @@ export const RULES: Rule[] = [
     code: "C9",
     severity: "warning",
     pass: 1,
-    description:
-      "Operator notification needs channel:operator declared (the async counterpart of C3)",
+    description: "Operator notification needs channel:operator declared (the async counterpart of C3)",
   },
 
   // Healing policy for runtime self-repair decisions

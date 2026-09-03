@@ -149,8 +149,7 @@ export async function createWebhookEndpoint(
     return {
       ok: false,
       error: "invalid_auth",
-      reason:
-        "agent-created endpoints support path auth only; use a persistent Flowdown webhook for vault-backed HMAC",
+      reason: "agent-created endpoints support path auth only; use a persistent Flowdown webhook for vault-backed HMAC",
     };
   }
 
@@ -199,10 +198,8 @@ export async function createWebhookEndpoint(
       source: "agent",
       creator: input.creator ?? agentId,
       auth,
-      expiresAt:
-        typeof input.expiresMs === "number" && input.expiresMs > 0 ? now + input.expiresMs : null,
-      ipAllowlist:
-        Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null,
+      expiresAt: typeof input.expiresMs === "number" && input.expiresMs > 0 ? now + input.expiresMs : null,
+      ipAllowlist: Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null,
       contentTypes: input.contentTypes,
       maxBytes: input.maxBytes,
     });

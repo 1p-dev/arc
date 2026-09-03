@@ -143,9 +143,7 @@ describe("nostrPlugin", () => {
 
       expect(result.policy).toBe("allowlist");
       expect(result.allowFrom).toEqual([`  nostr:${TEST_HEX_PRIVATE_KEY}  `]);
-      expect(result.normalizeEntry?.(`  nostr:${TEST_HEX_PRIVATE_KEY}  `)).toBe(
-        TEST_HEX_PRIVATE_KEY,
-      );
+      expect(result.normalizeEntry?.(`  nostr:${TEST_HEX_PRIVATE_KEY}  `)).toBe(TEST_HEX_PRIVATE_KEY);
     });
   });
 

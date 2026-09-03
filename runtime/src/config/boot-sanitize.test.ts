@@ -83,9 +83,7 @@ describe("sanitizeConfigForBoot", () => {
     expect(result).not.toBeNull();
     expect(result?.droppedPaths).toEqual(["models.providers.openai-codex.models.1"]);
     expect(result?.config.models?.providers?.["openai-codex"]?.models).toHaveLength(1);
-    expect(result?.config.models?.providers?.["openai-codex"]?.models?.[0]).toMatchObject(
-      validModel,
-    );
+    expect(result?.config.models?.providers?.["openai-codex"]?.models?.[0]).toMatchObject(validModel);
   });
 
   it("returns null for a non-object / empty input (nothing to preserve)", () => {
@@ -123,9 +121,7 @@ describe("sanitizeConfigForBoot", () => {
     expect(result).not.toBeNull();
     expect(result?.droppedPaths).toContain("channels.telegram.somethingRemoved");
     expect(result?.config.channels?.telegram?.enabled).toBe(true);
-    expect(((result?.config.channels?.telegram ?? {}) as { botToken?: string }).botToken).toBe(
-      "tg-token",
-    );
+    expect(((result?.config.channels?.telegram ?? {}) as { botToken?: string }).botToken).toBe("tg-token");
   });
 
   it("drops multiple unrelated offending keys in one pass", () => {
@@ -180,10 +176,7 @@ describe("sanitizeConfigForBoot", () => {
       expect(result).not.toBeNull();
       // The two-step trace stays visible: the offending field first, then the
       // record its absence re-condemned.
-      expect(result?.droppedPaths).toEqual([
-        "plugins.installs.probe.source",
-        "plugins.installs.probe",
-      ]);
+      expect(result?.droppedPaths).toEqual(["plugins.installs.probe.source", "plugins.installs.probe"]);
       expect(result?.config.plugins?.installs?.probe).toBeUndefined();
     });
 

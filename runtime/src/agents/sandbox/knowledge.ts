@@ -31,9 +31,7 @@ export async function loadSandboxKnowledge(workspaceDir: string): Promise<Knowle
     return null;
   }
 
-  const mdFiles = entries
-    .filter((f) => f.endsWith(".md"))
-    .sort();
+  const mdFiles = entries.filter((f) => f.endsWith(".md")).sort();
   if (mdFiles.length === 0) return null;
 
   const sections: string[] = [];
@@ -62,7 +60,7 @@ export async function loadSandboxKnowledge(workspaceDir: string): Promise<Knowle
   const body = [
     "## Knowledge",
     "",
-    "These topic files are authoritative for your subject. Cite by filename when it helps the user trust the answer (e.g. \"per refund-policy.md\").",
+    'These topic files are authoritative for your subject. Cite by filename when it helps the user trust the answer (e.g. "per refund-policy.md").',
     "",
     sections.join("\n\n---\n\n"),
   ].join("\n");

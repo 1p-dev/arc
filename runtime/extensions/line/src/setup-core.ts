@@ -119,9 +119,7 @@ export const lineSetupAdapter: ChannelSetupAdapter = {
         cfg,
         accountId: normalizedAccountId,
         enabled: true,
-        clearFields: typedInput.useEnv
-          ? ["channelAccessToken", "channelSecret", "tokenFile", "secretFile"]
-          : undefined,
+        clearFields: typedInput.useEnv ? ["channelAccessToken", "channelSecret", "tokenFile", "secretFile"] : undefined,
         patch: typedInput.useEnv
           ? {}
           : {

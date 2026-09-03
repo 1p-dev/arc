@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   listAccountIds,
   normaliseAddress,
@@ -18,9 +18,7 @@ describe("normaliseAddress", () => {
   });
 
   it("preserves subaddress when opted in", () => {
-    expect(normaliseAddress("alice+work@example.com", { preserveSubaddress: true })).toBe(
-      "alice+work@example.com",
-    );
+    expect(normaliseAddress("alice+work@example.com", { preserveSubaddress: true })).toBe("alice+work@example.com");
   });
 
   it("passes through malformed input", () => {
@@ -49,9 +47,7 @@ describe("resolveSecret", () => {
 
   it("does not expose secret reference metadata in resolution errors", async () => {
     const canary = "PRIVATE_EMAIL_SECRET_PATH";
-    await expect(
-      resolveSecret({ type: "file", path: `/missing/${canary}` }),
-    ).rejects.toMatchObject({
+    await expect(resolveSecret({ type: "file", path: `/missing/${canary}` })).rejects.toMatchObject({
       name: "SecretResolutionError",
       source: "file",
       message: expect.not.stringContaining(canary),
@@ -69,9 +65,7 @@ describe("resolveSecret", () => {
     const dir = mkdtempSync(join(tmpdir(), "email-secret-empty-"));
     const path = join(dir, "empty");
     writeFileSync(path, "", "utf8");
-    await expect(resolveSecret({ type: "file", path })).rejects.toBeInstanceOf(
-      SecretResolutionError,
-    );
+    await expect(resolveSecret({ type: "file", path })).rejects.toBeInstanceOf(SecretResolutionError);
   });
 });
 

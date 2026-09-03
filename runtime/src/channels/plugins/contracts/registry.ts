@@ -24,11 +24,7 @@ import {
   type SessionBindingCapabilities,
   type SessionBindingRecord,
 } from "../../../infra/outbound/session-binding-service.js";
-import {
-  bundledChannelPlugins,
-  bundledChannelRuntimeSetters,
-  requireBundledChannelPlugin,
-} from "../bundled.js";
+import { bundledChannelPlugins, bundledChannelRuntimeSetters, requireBundledChannelPlugin } from "../bundled.js";
 import type { ChannelPlugin } from "../types.js";
 import {
   channelPluginSurfaceKeys,
@@ -90,15 +86,7 @@ type SurfaceContractEntry = {
   id: string;
   plugin: Pick<
     ChannelPlugin,
-    | "id"
-    | "actions"
-    | "setup"
-    | "status"
-    | "outbound"
-    | "messaging"
-    | "threading"
-    | "directory"
-    | "gateway"
+    "id" | "actions" | "setup" | "status" | "outbound" | "messaging" | "threading" | "directory" | "gateway"
   >;
   surfaces: readonly ChannelPluginSurface[];
 };
@@ -154,11 +142,7 @@ async function unbindAndExpectClearedSessionBinding(binding: SessionBindingRecor
   expect(service.resolveByConversation(binding.conversation)).toBeNull();
 }
 
-function expectClearedSessionBinding(params: {
-  channel: string;
-  accountId: string;
-  conversationId: string;
-}) {
+function expectClearedSessionBinding(params: { channel: string; accountId: string; conversationId: string }) {
   expect(
     getSessionBindingService().resolveByConversation({
       channel: params.channel,
@@ -209,9 +193,9 @@ bundledChannelRuntimeSetters.setLineRuntime({
 } as never);
 
 vi.mock("../../../../extensions/matrix/runtime-api.js", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../../../extensions/matrix/runtime-api.js")
-  >("../../../../extensions/matrix/runtime-api.js");
+  const actual = await vi.importActual<typeof import("../../../../extensions/matrix/runtime-api.js")>(
+    "../../../../extensions/matrix/runtime-api.js",
+  );
   return {
     ...actual,
     sendMessageMatrix: sendMessageMatrixMock,
@@ -250,12 +234,10 @@ async function createContractMatrixThreadBindingManager() {
   });
 }
 
-export const pluginContractRegistry: PluginContractEntry[] = bundledChannelPlugins.map(
-  (plugin) => ({
-    id: plugin.id,
-    plugin,
-  }),
-);
+export const pluginContractRegistry: PluginContractEntry[] = bundledChannelPlugins.map((plugin) => ({
+  id: plugin.id,
+  plugin,
+}));
 
 export const actionContractRegistry: ActionsContractEntry[] = [
   {
@@ -603,13 +585,11 @@ export const statusContractRegistry: StatusContractEntry[] = [
   },
 ];
 
-export const surfaceContractRegistry: SurfaceContractEntry[] = bundledChannelPlugins.map(
-  (plugin) => ({
-    id: plugin.id,
-    plugin,
-    surfaces: channelPluginSurfaceKeys.filter((surface) => Boolean(plugin[surface])),
-  }),
-);
+export const surfaceContractRegistry: SurfaceContractEntry[] = bundledChannelPlugins.map((plugin) => ({
+  id: plugin.id,
+  plugin,
+  surfaces: channelPluginSurfaceKeys.filter((surface) => Boolean(plugin[surface])),
+}));
 
 export const threadingContractRegistry: ThreadingContractEntry[] = surfaceContractRegistry
   .filter((entry) => entry.surfaces.includes("threading"))
@@ -865,8 +845,9 @@ const sessionBindingContractEntries: Record<
   },
 };
 
-export const sessionBindingContractRegistry: SessionBindingContractEntry[] =
-  sessionBindingContractChannelIds.map((id) => ({
+export const sessionBindingContractRegistry: SessionBindingContractEntry[] = sessionBindingContractChannelIds.map(
+  (id) => ({
     id,
     ...sessionBindingContractEntries[id],
-  }));
+  }),
+);

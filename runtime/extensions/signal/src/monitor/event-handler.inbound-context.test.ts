@@ -4,26 +4,21 @@ let expectInboundContextContract: typeof import("../../../../src/channels/plugin
 let createBaseSignalEventHandlerDeps: typeof import("./event-handler.test-harness.js").createBaseSignalEventHandlerDeps;
 let createSignalReceiveEvent: typeof import("./event-handler.test-harness.js").createSignalReceiveEvent;
 
-const { sendTypingMock, sendReadReceiptMock, dispatchInboundMessageMock, capture } = vi.hoisted(
-  () => {
-    const captureState: { ctx: MsgContext | undefined } = { ctx: undefined };
-    return {
-      sendTypingMock: vi.fn(),
-      sendReadReceiptMock: vi.fn(),
-      dispatchInboundMessageMock: vi.fn(
-        async (params: {
-          ctx: MsgContext;
-          replyOptions?: { onReplyStart?: () => void | Promise<void> };
-        }) => {
-          captureState.ctx = params.ctx;
-          await Promise.resolve(params.replyOptions?.onReplyStart?.());
-          return { queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } };
-        },
-      ),
-      capture: captureState,
-    };
-  },
-);
+const { sendTypingMock, sendReadReceiptMock, dispatchInboundMessageMock, capture } = vi.hoisted(() => {
+  const captureState: { ctx: MsgContext | undefined } = { ctx: undefined };
+  return {
+    sendTypingMock: vi.fn(),
+    sendReadReceiptMock: vi.fn(),
+    dispatchInboundMessageMock: vi.fn(
+      async (params: { ctx: MsgContext; replyOptions?: { onReplyStart?: () => void | Promise<void> } }) => {
+        captureState.ctx = params.ctx;
+        await Promise.resolve(params.replyOptions?.onReplyStart?.());
+        return { queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } };
+      },
+    ),
+    capture: captureState,
+  };
+});
 
 vi.mock("../send.js", () => ({
   sendMessageSignal: vi.fn(),
@@ -69,8 +64,7 @@ describe("signal createSignalEventHandler inbound context", () => {
     vi.resetModules();
     ({ expectChannelInboundContextContract: expectInboundContextContract } =
       await import("../../../../src/channels/plugins/contracts/suites.js"));
-    ({ createBaseSignalEventHandlerDeps, createSignalReceiveEvent } =
-      await import("./event-handler.test-harness.js"));
+    ({ createBaseSignalEventHandlerDeps, createSignalReceiveEvent } = await import("./event-handler.test-harness.js"));
     ({ createSignalEventHandler } = await import("./event-handler.js"));
     capture.ctx = undefined;
     sendTypingMock.mockReset().mockResolvedValue(true);
@@ -137,8 +131,7 @@ describe("signal createSignalEventHandler inbound context", () => {
     // prefix (or worse, the account's own address). Signal ships no threading
     // adapter, so core's `OriginatingTo ?? To` fallback applies, and the handler
     // has already normalized both to the canonical id.
-    const { buildThreadingToolContext } =
-      await import("../../../../src/auto-reply/reply/agent-runner-utils.js");
+    const { buildThreadingToolContext } = await import("../../../../src/auto-reply/reply/agent-runner-utils.js");
     const toolContext = buildThreadingToolContext({
       // oxlint-disable-next-line typescript/no-explicit-any
       sessionCtx: context as any,
@@ -174,11 +167,7 @@ describe("signal createSignalEventHandler inbound context", () => {
     );
 
     expect(sendTypingMock).toHaveBeenCalledWith("+15550001111", expect.any(Object));
-    expect(sendReadReceiptMock).toHaveBeenCalledWith(
-      "signal:+15550001111",
-      1700000000000,
-      expect.any(Object),
-    );
+    expect(sendReadReceiptMock).toHaveBeenCalledWith("signal:+15550001111", 1700000000000, expect.any(Object));
   });
 
   it("does not auto-authorize DM commands in open mode without allowlists", async () => {

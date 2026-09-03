@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import {
-  __testing as authProfileUsageTesting,
-  isProfileInCooldown,
-} from "../auth-profiles/usage.js";
+import { __testing as authProfileUsageTesting, isProfileInCooldown } from "../auth-profiles/usage.js";
 import { applyProviderCooldownOnFailure } from "./evaluate.js";
 import { type CooldownEvent, setCooldownEventSink } from "./events.js";
 import type { RateLimitEvent, UsageProvider } from "./types.js";

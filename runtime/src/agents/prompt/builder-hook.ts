@@ -5,10 +5,25 @@
 // the disk safeguard is read through jobs/orchestrator/disk-safeguard.ts (chunk 19's module).
 // Its bytes are pinned per section in platform-tests/unit/prompt-builder-bytes.test.ts.
 import * as nodePath from "path";
-import type { EasyPluginApi } from "../../plugins/types.js";
 import { easyConfigHomePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
-import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "../registry/agent-workspace.js";
-
+import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
+import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
+import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
+import { getEasyBuildInfo } from "../../platform/build-info.js";
+import { buildComponentVersionsSection } from "../../platform/component-versions.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
+import { detectPromptSource } from "../../routing/prompt-source.js";
+import { resolveGatewayChannelForPrompt } from "../../routing/session-key-channel.js";
+import { buildSurfaceContext } from "../../sessions/surface-presence.js";
+import { buildMainUpdateDirective } from "../../update-gate/gate.js";
+import { resolveEasyShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
+import { buildConversationModeContext } from "../../voice/conversation-modes.js";
+import {
+  hasPendingLargeUploads,
+  getPendingLargeUploadsForDir,
+  renderLargeUploadSection,
+} from "../../workspaces/large-upload-tracker.js";
+import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
 import {
   arePromptCataloguesHidden,
   getPromptConfigCached,
@@ -16,48 +31,27 @@ import {
   shouldSuppressBasePrompt,
   getCustomBasePrompt,
 } from "../prompt-config/config.js";
+import { buildPersistentInstructionsSection, rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
-import {
-  consumeNotFoundWarning,
-} from "../tools/policy/failure-loop-tracker.js";
+import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "../registry/agent-workspace.js";
 import { getPreloadSkills } from "../registry/profiles.js";
+import { loadSandboxKnowledge } from "../sandbox/knowledge.js";
 import { isActiveSandboxMode, isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
-import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
-import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
-import { buildForceLoadedSection } from "./skills-sections.js";
-import { buildSurfaceContext } from "../../sessions/surface-presence.js";
-import { isOrchestrationAgent } from "../tools/registry/tool-schemas.js";
-import { resolveToolVisibility } from "../tools/policy/turn-visibility.js";
+import { buildFlowEditorDirective, isFlowEditorSession } from "../session-directives/flow-editor.js";
+import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
-import { DISK_SAFEGUARD_SKILL, buildDiskSafeguardDirective } from "./disk-safeguard-section.js";
-import { buildToolsPhaseResult } from "./tools-phase.js";
-import { buildSkillSections } from "./skill-injections.js";
+import { consumeNotFoundWarning } from "../tools/policy/failure-loop-tracker.js";
+import { resolveToolVisibility } from "../tools/policy/turn-visibility.js";
+import { isOrchestrationAgent } from "../tools/registry/tool-schemas.js";
 import { buildBootstrapBlock } from "./bootstrap-section.js";
+import { DISK_SAFEGUARD_SKILL, buildDiskSafeguardDirective } from "./disk-safeguard-section.js";
 import { buildJobContext } from "./job-context.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
-import { detectPromptSource } from "../../routing/prompt-source.js";
-import { resolveGatewayChannelForPrompt } from "../../routing/session-key-channel.js";
-import { buildConversationModeContext } from "../../voice/conversation-modes.js";
-import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
-import { buildFlowEditorDirective, isFlowEditorSession } from "../session-directives/flow-editor.js";
-import {
-  hasPendingLargeUploads,
-  getPendingLargeUploadsForDir,
-  renderLargeUploadSection,
-} from "../../workspaces/large-upload-tracker.js";
-import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
-import { buildMainUpdateDirective } from "../../update-gate/gate.js";
-import { resolveEasyShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
-import { getEasyBuildInfo } from "../../platform/build-info.js";
-import { buildComponentVersionsSection } from "../../platform/component-versions.js";
+import { buildSkillSections } from "./skill-injections.js";
+import { buildForceLoadedSection } from "./skills-sections.js";
 import { buildSystemPathPromptSections } from "./system-paths.js";
-import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
-import {
-  buildPersistentInstructionsSection,
-  rendersInstructionHierarchy,
-} from "../prompt-config/instruction-files.js";
-import { loadSandboxKnowledge } from "../sandbox/knowledge.js";
-import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
+import { buildToolsPhaseResult } from "./tools-phase.js";
+import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
 
 // The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
 const configHomePath = easyConfigHomePath;
@@ -74,7 +68,6 @@ function shippedUpdatesDirOnce(): string {
   shippedUpdatesDirMemo ??= resolveShippedUpdatesDir();
   return shippedUpdatesDirMemo;
 }
-
 
 /**
  * Register the `before_prompt_build` hook on the Easy plugin API.
@@ -159,8 +152,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       (a: any) => a.id === agentId || (a.default && agentId === "main"),
     );
     const configuredDefaultAgentId = resolveDefaultAgentId(runtimeConfig);
-    const isDefaultAgent =
-      agentId === configuredDefaultAgentId || agentEntry?.id === configuredDefaultAgentId;
+    const isDefaultAgent = agentId === configuredDefaultAgentId || agentEntry?.id === configuredDefaultAgentId;
     const workspaceDir = resolveAgentWorkspaceDirSync(agentId, {
       runtimeWorkspaceDir: ctx.workspaceDir,
       config: runtimeConfig,
@@ -173,9 +165,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // agent's workspace, surface a warning + force-load the attachment
     // skill this turn. `hasPendingLargeUploads()` is a cheap map.size check so
     // the common (nothing pending) case costs nothing.
-    const pendingLargeUploads = hasPendingLargeUploads()
-      ? getPendingLargeUploadsForDir(workspaceDir)
-      : [];
+    const pendingLargeUploads = hasPendingLargeUploads() ? getPendingLargeUploadsForDir(workspaceDir) : [];
 
     // Channel-specific guidance is auto-force-loaded as a `channel-<name>`
     // skill inside the skillPreload block below (see SKILL.md files at
@@ -198,9 +188,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // workspace block follows role-specific content.
     const stateDir = getStateDir();
     const configFile = getConfigPath();
-    const persistenceNoteOff = /^(1|true|yes|on)$/i.test(
-      (process.env.EASY_HIDE_PERSISTENCE_NOTE ?? "").trim(),
-    );
+    const persistenceNoteOff = /^(1|true|yes|on)$/i.test((process.env.EASY_HIDE_PERSISTENCE_NOTE ?? "").trim());
     const systemPathSections = buildSystemPathPromptSections({
       stateDir,
       configFile,
@@ -257,15 +245,11 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
             };
           }
         } catch (err) {
-          console.warn(
-            `[disk-safeguard] failed to resolve ${DISK_SAFEGUARD_SKILL}: ${(err as Error).message}`,
-          );
+          console.warn(`[disk-safeguard] failed to resolve ${DISK_SAFEGUARD_SKILL}: ${(err as Error).message}`);
         }
       }
     }
-    const diskSafeguardSkillPrompt = diskSafeguardSkillEntry
-      ? buildForceLoadedSection([diskSafeguardSkillEntry])
-      : "";
+    const diskSafeguardSkillPrompt = diskSafeguardSkillEntry ? buildForceLoadedSection([diskSafeguardSkillEntry]) : "";
     const primaryMemoryReadSection = await buildPrimaryMemoryReadSection(agentId);
     const primaryMemoryFinalContext = primaryMemoryReadSection || undefined;
 
@@ -273,12 +257,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const customBase = getCustomBasePrompt(promptConfig);
     if (customBase) {
       return {
-        systemPrompt: [
-          diskSafeguardDirective,
-          diskSafeguardSkillPrompt,
-          updateGateDirective,
-          customBase,
-        ]
+        systemPrompt: [diskSafeguardDirective, diskSafeguardSkillPrompt, updateGateDirective, customBase]
           .filter(Boolean)
           .join("\n\n"),
         appendFinalSystemContext: primaryMemoryFinalContext,
@@ -324,8 +303,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     }
     subStages.push(`skills=${Date.now() - tSkills}ms`);
     const legacyFinalSystemContext =
-      [agentSpecificSkillsPrompt, primaryMemoryReadSection].filter(Boolean).join("\n\n") ||
-      undefined;
+      [agentSpecificSkillsPrompt, primaryMemoryReadSection].filter(Boolean).join("\n\n") || undefined;
 
     // --- Tiered tools injection: render the `## Available Tools` table for
     // hinted tools. Force-loaded tools rely on the API tools field; the
@@ -346,9 +324,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // leaks an inaccessible platform surface across the jail boundary.
     const toolsPrompt = sandboxed
       ? ""
-      : [buildHintedToolsSection(toolsVisibility.hinted), buildToolsetsSection()]
-          .filter(Boolean)
-          .join("\n\n");
+      : [buildHintedToolsSection(toolsVisibility.hinted), buildToolsetsSection()].filter(Boolean).join("\n\n");
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
@@ -377,9 +353,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const customPrepend = promptConfig.plugin.prependText?.trim() || "";
     const customAppend = promptConfig.plugin.appendText?.trim() || "";
     const forgeSessionDirective = isForgeSession(sessionKey) ? buildForgeSessionDirective() : "";
-    const flowEditorDirective = isFlowEditorSession(sessionKey)
-      ? buildFlowEditorDirective(sessionKey)
-      : "";
+    const flowEditorDirective = isFlowEditorSession(sessionKey) ? buildFlowEditorDirective(sessionKey) : "";
 
     // Which agents get the site -> project -> agent instruction hierarchy.
     // Shared with the agent:bootstrap hook so the two cannot disagree about
@@ -451,8 +425,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // Large-attachment interrupt block (companion to the force-load above).
     // Empty string when nothing is pending, so it is zero-cost and stable for
     // the prompt cache outside the brief window after a big upload.
-    const largeUploadSection =
-      pendingLargeUploads.length > 0 ? renderLargeUploadSection(pendingLargeUploads) : "";
+    const largeUploadSection = pendingLargeUploads.length > 0 ? renderLargeUploadSection(pendingLargeUploads) : "";
 
     // Live component-versions block (Runtime / Orchestrator / Fold /
     // Voice / Search). Cached in-memory, refreshed in the background by
@@ -612,9 +585,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       customAppend,
     ].filter(Boolean);
     const legacyJobContextText = jobContext?.appendSystemContext?.trim();
-    const legacyTrailing = legacyJobContextText
-      ? { appendTrailingModelContext: legacyJobContextText }
-      : {};
+    const legacyTrailing = legacyJobContextText ? { appendTrailingModelContext: legacyJobContextText } : {};
     if (parts.length > 0) {
       return {
         appendSystemContext: parts.join("\n\n"),

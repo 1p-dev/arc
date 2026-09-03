@@ -1,11 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  clearInternalHooks,
-  registerInternalHook,
-  type AgentBootstrapHookContext,
-} from "../hooks/internal-hooks.js";
+import { clearInternalHooks, registerInternalHook, type AgentBootstrapHookContext } from "../hooks/internal-hooks.js";
 import { makeTempWorkspace } from "../test-helpers/workspace.js";
 import { resolveBootstrapContextForRun, resolveBootstrapFilesForRun } from "./bootstrap-files.js";
 import type { WorkspaceBootstrapFile } from "./workspace.js";
@@ -75,9 +71,7 @@ describe("resolveBootstrapFilesForRun", () => {
       warn: (message) => warnings.push(message),
     });
 
-    expect(
-      files.every((file) => typeof file.path === "string" && file.path.trim().length > 0),
-    ).toBe(true);
+    expect(files.every((file) => typeof file.path === "string" && file.path.trim().length > 0)).toBe(true);
     expect(warnings).toHaveLength(3);
     expect(warnings[0]).toContain('missing or invalid "path" field');
   });
@@ -92,9 +86,7 @@ describe("resolveBootstrapContextForRun", () => {
 
     const workspaceDir = await makeTempWorkspace("easy-bootstrap-");
     const result = await resolveBootstrapContextForRun({ workspaceDir });
-    const extra = result.contextFiles.find(
-      (file) => file.path === path.join(workspaceDir, "EXTRA.md"),
-    );
+    const extra = result.contextFiles.find((file) => file.path === path.join(workspaceDir, "EXTRA.md"));
 
     expect(extra?.content).toBe("extra");
   });

@@ -39,14 +39,13 @@ describe("api_keys migration", () => {
   it("creates the api_keys table idempotently and keeps the current schema version", () => {
     const db = getEasyDb();
     const readSchemaVersion = () =>
-      (db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get() as
-        | { value?: string }
-        | undefined)?.value;
+      (db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined)
+        ?.value;
     const afterFirstMigration = readSchemaVersion();
     migrateEasyDb(db); // Second run must be a no-op.
-    expect(
-      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'api_keys'").get(),
-    ).toEqual({ name: "api_keys" });
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'api_keys'").get()).toEqual({
+      name: "api_keys",
+    });
     // Idempotency: re-running the migration must not advance the stamp.
     expect(readSchemaVersion()).toBe(afterFirstMigration);
     // Current head of the chain, EASY_DB_SCHEMA_VERSION in src/easy-db/schema.ts
@@ -99,9 +98,7 @@ describe("createApiKey", () => {
 
   it("rejects empty names, unknown scopes, and invalid expiry values", () => {
     expect(() => createApiKey({ name: "   " })).toThrow();
-    expect(() =>
-      createApiKey({ name: "x", scopes: ["bogus"] as unknown as ApiKeyScope[] }),
-    ).toThrow();
+    expect(() => createApiKey({ name: "x", scopes: ["bogus"] as unknown as ApiKeyScope[] })).toThrow();
     expect(() => createApiKey({ name: "x", expiresAt: 0 })).toThrow();
     expect(() => createApiKey({ name: "x", expiresAt: -5 })).toThrow();
     expect(() => createApiKey({ name: "x", expiresAt: 1.5 })).toThrow();
@@ -125,9 +122,7 @@ describe("ensureHistoryReadServiceApiKey", () => {
     const second = ensureHistoryReadServiceApiKey();
     expect(second).toMatchObject({ created: false, record: { id: first.record.id } });
     expect(second.token).toBeUndefined();
-    expect(
-      listApiKeys().filter((record) => record.name === HISTORY_READ_SERVICE_KEY_NAME),
-    ).toHaveLength(1);
+    expect(listApiKeys().filter((record) => record.name === HISTORY_READ_SERVICE_KEY_NAME)).toHaveLength(1);
   });
 
   it("returns a caller-owned token only when it proves the existing row", () => {
@@ -193,9 +188,7 @@ describe("ensureHistoryReadServiceApiKey", () => {
     const reused = ensureHistoryReadServiceApiKey({ knownToken: mixed.token });
     expect(reused).toMatchObject({ created: false, record: { id: created.record.id } });
     expect(reused.token).toBeUndefined();
-    expect(
-      listApiKeys().filter((record) => record.name === HISTORY_READ_SERVICE_KEY_NAME),
-    ).toHaveLength(2);
+    expect(listApiKeys().filter((record) => record.name === HISTORY_READ_SERVICE_KEY_NAME)).toHaveLength(2);
   });
 });
 

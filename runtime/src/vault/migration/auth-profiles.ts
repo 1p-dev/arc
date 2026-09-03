@@ -16,10 +16,7 @@ import { buildVaultBackedOAuthCredential } from "../oauth-credentials.js";
 import type { VaultService } from "../service.js";
 import type { VaultAuthorizationContext, VaultRef } from "../types.js";
 import { VAULT_CUTOVER_MARKER } from "./cutover-marker.js";
-import {
-  discoverProviderCredentialCandidates,
-  type ProviderCredentialDiscoveryInput,
-} from "./provider-credentials.js";
+import { discoverProviderCredentialCandidates, type ProviderCredentialDiscoveryInput } from "./provider-credentials.js";
 import type { VaultMigrationCandidate } from "./types.js";
 
 export { isVaultCutoverCredential, VAULT_CUTOVER_MARKER } from "./cutover-marker.js";
@@ -49,9 +46,7 @@ const WEB_SEARCH_BINDINGS = [
 ] as const;
 
 function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function environmentSourceRank(candidate: VaultMigrationCandidate): number {
@@ -150,22 +145,16 @@ export function buildProviderWebVaultTargets(params: {
   const targets: SecretsPlanTarget[] = [];
   const bundledPluginIds = new Set(listBundledWebSearchPluginIds());
 
-  const configuredSearchId =
-    search && typeof search.provider === "string" ? search.provider.trim().toLowerCase() : "";
+  const configuredSearchId = search && typeof search.provider === "string" ? search.provider.trim().toLowerCase() : "";
   const bindings = configuredSearchId
-    ? WEB_SEARCH_BINDINGS.filter((binding) =>
-        binding.searchIds.includes(configuredSearchId as never),
-      )
+    ? WEB_SEARCH_BINDINGS.filter((binding) => binding.searchIds.includes(configuredSearchId as never))
     : WEB_SEARCH_BINDINGS;
   for (const binding of bindings) {
     if (!bundledPluginIds.has(binding.pluginId)) continue;
     const candidate = preferredEnvironmentCandidate(params.candidates, binding.provider);
     const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
     if (!ref) continue;
-    const target = planTargetForPath(
-      `plugins.entries.${binding.pluginId}.config.webSearch.apiKey`,
-      ref,
-    );
+    const target = planTargetForPath(`plugins.entries.${binding.pluginId}.config.webSearch.apiKey`, ref);
     if (target) targets.push(target);
   }
 
@@ -279,11 +268,7 @@ function credentialMetadata(
   return credential.metadata;
 }
 
-function existingProfileForSource(
-  store: AuthProfileStore,
-  provider: string,
-  sourceId: string,
-): string | undefined {
+function existingProfileForSource(store: AuthProfileStore, provider: string, sourceId: string): string | undefined {
   const providerKey = normalizeProviderIdForAuth(provider);
   return Object.entries(store.profiles).find(([, credential]) => {
     return (
@@ -301,11 +286,7 @@ function profileSlug(candidate: VaultMigrationCandidate): string {
     .slice(0, 80);
 }
 
-function availableProfileId(
-  store: AuthProfileStore,
-  provider: string,
-  candidate: VaultMigrationCandidate,
-): string {
+function availableProfileId(store: AuthProfileStore, provider: string, candidate: VaultMigrationCandidate): string {
   const base = `${provider}:vault-${profileSlug(candidate)}`;
   if (!store.profiles[base]) return base;
   let suffix = 2;
@@ -333,9 +314,7 @@ function vaultCredential(
         provider,
         tokenRef: ref,
         metadata,
-        ...(existing?.type === "token" && typeof existing.expires === "number"
-          ? { expires: existing.expires }
-          : {}),
+        ...(existing?.type === "token" && typeof existing.expires === "number" ? { expires: existing.expires } : {}),
         ...(existing && "email" in existing && existing.email ? { email: existing.email } : {}),
       }
     : candidate.oauthCredential
@@ -421,8 +400,7 @@ export function applyVaultProfilesToAuthStore(params: {
         candidate.sourceType === "auth-profile" && params.store.profiles[candidate.sourceName]
           ? candidate.sourceName
           : undefined;
-      const profileId =
-        existingId ?? sourceProfileId ?? availableProfileId(params.store, provider, candidate);
+      const profileId = existingId ?? sourceProfileId ?? availableProfileId(params.store, provider, candidate);
       params.store.profiles[profileId] = vaultCredential(
         provider,
         candidate,

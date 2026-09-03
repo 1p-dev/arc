@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
+import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { describe, expect, it } from "vitest";
 import {
   EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL,

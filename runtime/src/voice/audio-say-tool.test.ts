@@ -123,10 +123,7 @@ describe("what audio_say refuses before it spends anything", () => {
       fs.readFileSync(new URL("./audio-say-tool.ts", import.meta.url), "utf8"),
     );
     expect(source).toContain("no_supported_provider");
-    credentials.listVoiceCredentials.mockReturnValue([
-      { provider: "deepgram" },
-      { provider: "openai" },
-    ]);
+    credentials.listVoiceCredentials.mockReturnValue([{ provider: "deepgram" }, { provider: "openai" }]);
     // A mixed set picks the supported one rather than failing.
     stubFetch();
     expect(await run({ text: "hello", provider: "deepgram" })).toMatchObject({
@@ -147,10 +144,7 @@ describe("what audio_say refuses before it spends anything", () => {
 
 describe("which provider, voice and model it picks", () => {
   beforeEach(() => {
-    credentials.listVoiceCredentials.mockReturnValue([
-      { provider: "elevenlabs" },
-      { provider: "openai" },
-    ]);
+    credentials.listVoiceCredentials.mockReturnValue([{ provider: "elevenlabs" }, { provider: "openai" }]);
   });
 
   it("prefers the explicit argument, then the agent's config, then what is configured", async () => {
@@ -222,9 +216,7 @@ describe("the provider requests", () => {
     const fetchMock = stubFetch();
     await run({ text: "hello there", provider: "elevenlabs", voiceId: "v-1" });
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(
-      "https://api.elevenlabs.io/v1/text-to-speech/v-1?output_format=mp3_44100_128",
-    );
+    expect(url).toBe("https://api.elevenlabs.io/v1/text-to-speech/v-1?output_format=mp3_44100_128");
     const headers = init!.headers as Record<string, string>;
     expect(headers["xi-api-key"]).toBe("provider-key");
     expect(headers.Authorization).toBeUndefined();

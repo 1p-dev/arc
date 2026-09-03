@@ -225,9 +225,7 @@ export class VaultUseSessionStore {
 
   pruneExpired(): number {
     const now = this.#now();
-    return this.#invalidate(
-      (record) => record.session.expiresAt <= now || record.session.idleExpiresAt <= now,
-    );
+    return this.#invalidate((record) => record.session.expiresAt <= now || record.session.idleExpiresAt <= now);
   }
 
   #invalidate(predicate: (record: SessionRecord) => boolean): number {

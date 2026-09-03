@@ -15,12 +15,9 @@ describe("sanitizeUserFacingText", () => {
     expect(sanitizeUserFacingText("Hi <final>there</final>!")).toBe("Hi there!");
   });
 
-  it.each(["202 results found", "400 days left"])(
-    "does not clobber normal numeric prefix: %s",
-    (text) => {
-      expect(sanitizeUserFacingText(text)).toBe(text);
-    },
-  );
+  it.each(["202 results found", "400 days left"])("does not clobber normal numeric prefix: %s", (text) => {
+    expect(sanitizeUserFacingText(text)).toBe(text);
+  });
 
   it("sanitizes role ordering errors", () => {
     const result = sanitizeUserFacingText("400 Incorrect role information", { errorContext: true });
@@ -77,9 +74,7 @@ describe("sanitizeUserFacingText", () => {
 
   it("sanitizes raw API error payloads", () => {
     const raw = '{"type":"error","error":{"message":"Something exploded","type":"server_error"}}';
-    expect(sanitizeUserFacingText(raw, { errorContext: true })).toBe(
-      "LLM error server_error: Something exploded",
-    );
+    expect(sanitizeUserFacingText(raw, { errorContext: true })).toBe("LLM error server_error: Something exploded");
   });
 
   it("returns a friendly message for rate limit errors in Error: prefixed payloads", () => {
@@ -204,9 +199,7 @@ describe("sanitizeToolCallId", () => {
     it("strips all non-alphanumeric characters", () => {
       expect(sanitizeToolCallId("call_abc-123", "strict")).toBe("callabc123");
       expect(sanitizeToolCallId("call_abc|item:456", "strict")).toBe("callabcitem456");
-      expect(sanitizeToolCallId("whatsapp_login_1768799841527_1", "strict")).toBe(
-        "whatsapplogin17687998415271",
-      );
+      expect(sanitizeToolCallId("whatsapp_login_1768799841527_1", "strict")).toBe("whatsapplogin17687998415271");
     });
   });
 
@@ -273,9 +266,7 @@ describe("downgradeOpenAIReasoningBlocks", () => {
     ];
 
     // oxlint-disable-next-line typescript/no-explicit-any
-    expect(downgradeOpenAIReasoningBlocks(input as any)).toEqual([
-      { role: "user", content: "next" },
-    ]);
+    expect(downgradeOpenAIReasoningBlocks(input as any)).toEqual([{ role: "user", content: "next" }]);
   });
 
   it("drops object-form orphaned signatures", () => {
@@ -369,10 +360,7 @@ describe("downgradeOpenAIFunctionCallReasoningPairs", () => {
   });
 
   it("strips fc ids when reasoning cannot be replayed", () => {
-    const input = [
-      makePlainAssistantTurn(callIdWithReasoning),
-      makeToolResult(callIdWithReasoning, "ok"),
-    ];
+    const input = [makePlainAssistantTurn(callIdWithReasoning), makeToolResult(callIdWithReasoning, "ok")];
 
     // oxlint-disable-next-line typescript/no-explicit-any
     expect(downgradeOpenAIFunctionCallReasoningPairs(input as any)).toEqual([
@@ -382,10 +370,7 @@ describe("downgradeOpenAIFunctionCallReasoningPairs", () => {
   });
 
   it("keeps fc ids when replayable reasoning is present", () => {
-    const input = [
-      makeReasoningAssistantTurn(callIdWithReasoning),
-      makeToolResult(callIdWithReasoning, "ok"),
-    ];
+    const input = [makeReasoningAssistantTurn(callIdWithReasoning), makeToolResult(callIdWithReasoning, "ok")];
 
     // oxlint-disable-next-line typescript/no-explicit-any
     expect(downgradeOpenAIFunctionCallReasoningPairs(input as any)).toEqual(input);

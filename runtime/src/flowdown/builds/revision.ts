@@ -52,10 +52,8 @@ export function findFlowdownRevisionResumeTarget(input: {
       );
     })
     .sort((left, right) => {
-      const leftMatchesBuild =
-        left.team.config.workflow?.verification.sourceHash === build.sourceHash ? 1 : 0;
-      const rightMatchesBuild =
-        right.team.config.workflow?.verification.sourceHash === build.sourceHash ? 1 : 0;
+      const leftMatchesBuild = left.team.config.workflow?.verification.sourceHash === build.sourceHash ? 1 : 0;
+      const rightMatchesBuild = right.team.config.workflow?.verification.sourceHash === build.sourceHash ? 1 : 0;
       return rightMatchesBuild - leftMatchesBuild || right.updatedAt.localeCompare(left.updatedAt);
     });
   const job = candidates[0];
@@ -87,16 +85,14 @@ export function verifyFlowdownRevisionBase(input: {
     return {
       ok: false,
       reason: "revision_base_mismatch",
-      message:
-        "The selected accepted build belongs to another flow, Workspace, path or runtime shape.",
+      message: "The selected accepted build belongs to another flow, Workspace, path or runtime shape.",
     };
   }
   if (!build.artifactAvailable) {
     return {
       ok: false,
       reason: "revision_base_artifact_missing",
-      message:
-        "The selected accepted build no longer has its artifact files and cannot be revised in place.",
+      message: "The selected accepted build no longer has its artifact files and cannot be revised in place.",
     };
   }
   const latest = getLatestSuccessfulFlowBuild({
@@ -107,8 +103,7 @@ export function verifyFlowdownRevisionBase(input: {
     return {
       ok: false,
       reason: "revision_base_stale",
-      message:
-        "A newer accepted build now exists, so this revision must be based on that build instead.",
+      message: "A newer accepted build now exists, so this revision must be based on that build instead.",
     };
   }
   return { ok: true, build };

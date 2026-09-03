@@ -33,27 +33,19 @@ export type EngramCoreBridge = {
   getEngramCoordinatorStatus: (
     input?: EngramCoordinatorStatusInput,
   ) => EngramCoordinatorSnapshot | Promise<EngramCoordinatorSnapshot>;
-  getActiveTarget: (
-    caller: EngramCallerContext,
-  ) => EngramActiveTarget | null | Promise<EngramActiveTarget | null>;
-  beginOperation: (
-    caller: EngramCallerContext,
-  ) => EngramOperationLease | Promise<EngramOperationLease>;
+  getActiveTarget: (caller: EngramCallerContext) => EngramActiveTarget | null | Promise<EngramActiveTarget | null>;
+  beginOperation: (caller: EngramCallerContext) => EngramOperationLease | Promise<EngramOperationLease>;
   assertOperationActive: (leaseId: string) => void | Promise<void>;
   endOperation: (leaseId: string) => void | Promise<void>;
   completeSleep: (input: EngramSleepCompletionInput) => Promise<EngramSleepCompletionResult>;
   checkpointEngramSleep: (
     input: EngramSleepCheckpointInput,
   ) => EngramSleepCheckpointResult | Promise<EngramSleepCheckpointResult>;
-  triggerEngramSleep: (
-    input: EngramSleepTriggerInput,
-  ) => EngramSleepTriggerResult | Promise<EngramSleepTriggerResult>;
+  triggerEngramSleep: (input: EngramSleepTriggerInput) => EngramSleepTriggerResult | Promise<EngramSleepTriggerResult>;
   getEngramMemoryStates: (
     slugs: readonly string[],
   ) => EngramMemoryCoordinatorState[] | Promise<EngramMemoryCoordinatorState[]>;
-  getEngramMemorySettings: (
-    slug: string,
-  ) => EngramMemorySettings | null | Promise<EngramMemorySettings | null>;
+  getEngramMemorySettings: (slug: string) => EngramMemorySettings | null | Promise<EngramMemorySettings | null>;
   updateEngramMemorySettings: (
     slug: string,
     patch: EngramMemorySettingsPatch,
@@ -76,10 +68,7 @@ const ENGRAM_ADAPTER_REGISTRY_KEY: unique symbol = Symbol.for(
   "openclaw.engram.adapterRegistry",
 ) as unknown as typeof ENGRAM_ADAPTER_REGISTRY_KEY;
 
-const registry = resolveGlobalSingleton<EngramAdapterRegistry>(
-  ENGRAM_ADAPTER_REGISTRY_KEY,
-  () => ({}),
-);
+const registry = resolveGlobalSingleton<EngramAdapterRegistry>(ENGRAM_ADAPTER_REGISTRY_KEY, () => ({}));
 
 export function registerEngramCoreBridge(bridge: RegisteredEngramCoreBridge): () => void {
   if (registry.core) throw new Error("engram_core_bridge_already_registered");
@@ -134,13 +123,10 @@ export function createPluginScopedEngramRuntime(
   };
 
   return {
-    getMemoryStates: (slugs) =>
-      trusted(() => Promise.resolve(getEngramCoreBridge().getEngramMemoryStates(slugs))),
-    triggerSleep: (input) =>
-      trusted(() => Promise.resolve(getEngramCoreBridge().triggerEngramSleep(input))),
+    getMemoryStates: (slugs) => trusted(() => Promise.resolve(getEngramCoreBridge().getEngramMemoryStates(slugs))),
+    triggerSleep: (input) => trusted(() => Promise.resolve(getEngramCoreBridge().triggerEngramSleep(input))),
     updateMemorySettings: (slug, patch) =>
       trusted(() => Promise.resolve(getEngramCoreBridge().updateEngramMemorySettings(slug, patch))),
-    deleteMemory: (slug) =>
-      trusted(() => getEngramCoreBridge().deleteEngramMemorySpace(slug)),
+    deleteMemory: (slug) => trusted(() => getEngramCoreBridge().deleteEngramMemorySpace(slug)),
   };
 }

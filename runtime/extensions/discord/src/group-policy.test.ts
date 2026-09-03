@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveDiscordGroupRequireMention,
-  resolveDiscordGroupToolPolicy,
-} from "./group-policy.js";
+import { resolveDiscordGroupRequireMention, resolveDiscordGroupToolPolicy } from "./group-policy.js";
 
 describe("discord group policy", () => {
   it("prefers channel policy, then guild policy, with sender-specific overrides", () => {
@@ -33,9 +30,7 @@ describe("discord group policy", () => {
       // oxlint-disable-next-line typescript/no-explicit-any
     } as any;
 
-    expect(
-      resolveDiscordGroupRequireMention({ cfg: discordCfg, groupSpace: "guild1", groupId: "123" }),
-    ).toBe(true);
+    expect(resolveDiscordGroupRequireMention({ cfg: discordCfg, groupSpace: "guild1", groupId: "123" })).toBe(true);
     expect(
       resolveDiscordGroupRequireMention({
         cfg: discordCfg,

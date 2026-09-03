@@ -1,20 +1,9 @@
 import { getVaultService } from "../vault/runtime.js";
-import { connectionVisibleToProject } from "./project-visibility.js";
-import {
-  VaultAccessDeniedError,
-  type VaultSearchResult,
-  type VaultService,
-} from "../vault/service.js";
+import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
-import {
-  GOOGLE_WORKSPACE_API_TARGETS,
-  GOOGLE_WORKSPACE_DISCOVERY_TARGETS,
-} from "./google-workspace-api-targets.js";
+import { GOOGLE_WORKSPACE_API_TARGETS, GOOGLE_WORKSPACE_DISCOVERY_TARGETS } from "./google-workspace-api-targets.js";
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
-import {
-  assertGoogleOAuthClientSource,
-  parseGoogleOAuthClientSourceMaterial,
-} from "./google-workspace-client.js";
+import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } from "./google-workspace-client.js";
 import {
   GOOGLE_WORKSPACE_ADAPTER_ID,
   GOOGLE_WORKSPACE_SETUP_CONSUMER,
@@ -40,6 +29,7 @@ import {
   GoogleWorkspaceAccessTokenProjector,
   parseGoogleWorkspaceOAuthBundle,
 } from "./google-workspace-oauth.js";
+import { connectionVisibleToProject } from "./project-visibility.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
   ConnectionAccess,
@@ -57,8 +47,7 @@ import type {
 const INTENT_TTL_MS = 15 * 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
-const GOOGLE_DRIVE_ABOUT_URL =
-  "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29";
+const GOOGLE_DRIVE_ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29";
 
 export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
   id: GOOGLE_WORKSPACE_ADAPTER_ID,
@@ -102,8 +91,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               type: "multi-choice",
               id: "services",
               label: "Google Workspace services",
-              description:
-                "Select only the services this Easy instance needs. You can expand the connection later.",
+              description: "Select only the services this Easy instance needs. You can expand the connection later.",
               required: true,
               min: 1,
               max: 7,
@@ -189,8 +177,7 @@ function googleWorkspaceUse(input: {
       scheme: "https",
       host: target.host,
       port: 443,
-      methods:
-        access === "readonly" ? ["GET", "HEAD"] : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+      methods: access === "readonly" ? ["GET", "HEAD"] : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
       pathPrefixes: [...target.pathPrefixes],
       // Proxy transport only: the gws CLI must fetch public discovery
       // documents before its first credentialed call, and only new brokers
@@ -218,12 +205,9 @@ function googleWorkspaceUse(input: {
 
 function googleWorkspaceUseSelection(input: { capability: string; access?: ConnectionAccess }) {
   const capability = input.capability.trim().toLowerCase();
-  const target =
-    GOOGLE_WORKSPACE_API_TARGETS[capability as keyof typeof GOOGLE_WORKSPACE_API_TARGETS];
+  const target = GOOGLE_WORKSPACE_API_TARGETS[capability as keyof typeof GOOGLE_WORKSPACE_API_TARGETS];
   if (!target) {
-    throw new Error(
-      `Google Workspace capability must use: ${Object.keys(GOOGLE_WORKSPACE_API_TARGETS).join(", ")}`,
-    );
+    throw new Error(`Google Workspace capability must use: ${Object.keys(GOOGLE_WORKSPACE_API_TARGETS).join(", ")}`);
   }
   const access = input.access ?? GOOGLE_WORKSPACE_CONNECTION_MANIFEST.defaults.access;
   if (access !== "readonly" && access !== "readwrite") {
@@ -275,10 +259,7 @@ async function authorizeGoogleWorkspaceUse(
   const service = deps.service ?? (await getVaultService());
   let material: Buffer | undefined;
   try {
-    material = await service.resolveForIntegration(
-      googleWorkspaceRuntimeContext(input.item.projectId),
-      input.item.id,
-    );
+    material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(input.item.projectId), input.item.id);
     const bundle = parseGoogleWorkspaceOAuthBundle(material);
     const scopes = getGoogleWorkspaceServiceScopes(selection.capability);
     const permitted =
@@ -389,10 +370,7 @@ async function connectedGoogleItems(
   return authorised;
 }
 
-function googleDriveFailureStatus(
-  response: Response,
-  body: string,
-): GoogleWorkspaceDriveReadiness["status"] {
+function googleDriveFailureStatus(response: Response, body: string): GoogleWorkspaceDriveReadiness["status"] {
   const normalized = body.toLowerCase();
   if (
     normalized.includes("service_disabled") ||
@@ -417,10 +395,7 @@ async function probeGoogleDriveAccount(
   let material: Buffer | undefined;
   let accessToken: Buffer | undefined;
   try {
-    material = await service.resolveForIntegration(
-      googleWorkspaceRuntimeContext(item.projectId),
-      item.id,
-    );
+    material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
     const bundle = parseGoogleWorkspaceOAuthBundle(material);
     if (!bundle.scopes.includes(GOOGLE_DRIVE_SCOPE)) {
       return { status: "missing_scope", ...account };
@@ -432,10 +407,7 @@ async function probeGoogleDriveAccount(
     });
     accessToken = projected.token; // secret-scan-ok -- short-lived projected token
     const controller = new AbortController();
-    const timeout = setTimeout(
-      () => controller.abort(),
-      deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
-    );
+    const timeout = setTimeout(() => controller.abort(), deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);
     timeout.unref?.();
     let response: Response;
     try {
@@ -452,9 +424,7 @@ async function probeGoogleDriveAccount(
   } catch (error) {
     const message = error instanceof Error ? error.message.toLowerCase() : "";
     return {
-      status: message.includes("needs to be reconnected")
-        ? "reconnect_required"
-        : "temporarily_unavailable",
+      status: message.includes("needs to be reconnected") ? "reconnect_required" : "temporarily_unavailable",
       ...account,
     };
   } finally {
@@ -472,9 +442,7 @@ async function driveReadiness(
   const service = deps.service ?? (await getVaultService());
   const items = await connectedGoogleItems(service, input);
   if (items.length === 0) return { status: "missing_connection" };
-  const results = await Promise.all(
-    items.map(async (item) => await probeGoogleDriveAccount(item, service, deps)),
-  );
+  const results = await Promise.all(items.map(async (item) => await probeGoogleDriveAccount(item, service, deps)));
   if (results.length > 1) {
     return {
       status: "choose_account",
@@ -495,12 +463,7 @@ async function driveReadiness(
       result.status === "ready" && typeof result.connectionId === "string",
   );
   if (ready.length === 1) return ready[0];
-  for (const status of [
-    "api_disabled",
-    "missing_scope",
-    "reconnect_required",
-    "temporarily_unavailable",
-  ] as const) {
+  for (const status of ["api_disabled", "missing_scope", "reconnect_required", "temporarily_unavailable"] as const) {
     const match = results.find((result) => result.status === status);
     if (match) return match;
   }
@@ -519,10 +482,7 @@ async function driveCredentials(
   let material: Buffer | undefined;
   let projectedToken: Buffer | undefined;
   try {
-    material = await service.resolveForIntegration(
-      googleWorkspaceRuntimeContext(item.projectId),
-      item.id,
-    );
+    material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
     const bundle = parseGoogleWorkspaceOAuthBundle(material);
     if (!bundle.scopes.includes(GOOGLE_DRIVE_SCOPE)) {
       throw new Error("Google Workspace Drive read/write access is required");
@@ -645,9 +605,7 @@ async function status(
     return {
       status: intent.status,
       connectionId: intent.id,
-      ...(intent.status === "complete"
-        ? { connectionRef: googleWorkspaceConnectionRef(intent.credentialItemId) }
-        : {}),
+      ...(intent.status === "complete" ? { connectionRef: googleWorkspaceConnectionRef(intent.credentialItemId) } : {}),
       ...(intent.accountHint ? { accountEmail: intent.accountHint } : {}),
       ...(intent.errorCode ? { errorCode: intent.errorCode } : {}),
       services: parseGoogleWorkspaceIntentOptions(intent.options).services,

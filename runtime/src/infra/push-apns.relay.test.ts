@@ -1,10 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  deriveDeviceIdFromPublicKey,
-  publicKeyRawBase64UrlFromPem,
-  verifyDeviceSignature,
-} from "./device-identity.js";
+import { deriveDeviceIdFromPublicKey, publicKeyRawBase64UrlFromPem, verifyDeviceSignature } from "./device-identity.js";
 import { resolveApnsRelayConfigFromEnv, sendApnsRelayPush } from "./push-apns.relay.js";
 
 const relayGatewayIdentity = (() => {
@@ -47,8 +43,7 @@ describe("push-apns.relay", () => {
     it("returns a missing-config error when no relay base URL is configured", () => {
       expect(resolveApnsRelayConfigFromEnv({} as NodeJS.ProcessEnv)).toEqual({
         ok: false,
-        error:
-          "APNs relay config missing: set gateway.push.apns.relay.baseUrl or EASY_APNS_RELAY_BASE_URL",
+        error: "APNs relay config missing: set gateway.push.apns.relay.baseUrl or EASY_APNS_RELAY_BASE_URL",
       });
     });
 
@@ -179,12 +174,7 @@ describe("push-apns.relay", () => {
       expect(
         verifyDeviceSignature(
           relayGatewayIdentity.publicKey,
-          [
-            "openclaw-relay-send-v1",
-            sent?.gatewayDeviceId,
-            String(sent?.signedAtMs),
-            sent?.bodyJson,
-          ].join("\n"),
+          ["openclaw-relay-send-v1", sent?.gatewayDeviceId, String(sent?.signedAtMs), sent?.bodyJson].join("\n"),
           sent?.signature ?? "",
         ),
       ).toBe(true);

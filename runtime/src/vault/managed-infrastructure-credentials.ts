@@ -6,12 +6,7 @@ import {
 } from "../agents/auth-profiles.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
-import type {
-  VaultAuthorizationContext,
-  VaultGrant,
-  VaultItemMetadata,
-  VaultStoredItem,
-} from "./types.js";
+import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata, VaultStoredItem } from "./types.js";
 
 export const MANAGED_GROQ_ENV_NAME = "GROQ_API_KEY";
 export const MANAGED_GROQ_SOURCE_ID = `managed-infrastructure-env:${MANAGED_GROQ_ENV_NAME}`;
@@ -20,10 +15,7 @@ export const MANAGED_GROQ_PROFILE_MARKER = "managed-infrastructure-groq-v1";
 
 const LEGACY_GROQ_PROCESS_SOURCE_ID = `process-env:${MANAGED_GROQ_ENV_NAME}`;
 const LEGACY_GROQ_CONFIG_SOURCE_ID = `config-env:${MANAGED_GROQ_ENV_NAME}`;
-const LEGACY_GROQ_SOURCE_IDS = [
-  LEGACY_GROQ_PROCESS_SOURCE_ID,
-  LEGACY_GROQ_CONFIG_SOURCE_ID,
-] as const;
+const LEGACY_GROQ_SOURCE_IDS = [LEGACY_GROQ_PROCESS_SOURCE_ID, LEGACY_GROQ_CONFIG_SOURCE_ID] as const;
 const GROQ_INTEGRATION = "provider:groq";
 
 const managementContext: VaultAuthorizationContext = {
@@ -60,17 +52,10 @@ const defaultDependencies: ManagedGroqCredentialSyncDependencies = {
 };
 
 function unique(values: Array<string | undefined>): string[] {
-  return [
-    ...new Set(
-      values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
 }
 
-function managedGroqMetadata(
-  previous: VaultItemMetadata | undefined,
-  now: number,
-): VaultItemMetadata {
+function managedGroqMetadata(previous: VaultItemMetadata | undefined, now: number): VaultItemMetadata {
   return {
     kind: "api-key",
     exposure: "secure-only",
@@ -146,7 +131,8 @@ async function restrictToGroqIntegration(service: VaultService, itemId: string):
   }
 }
 
-function profileReferencesItem(credential: AuthProfileCredential, itemIds: Set<string>): boolean { // secret-scan-ok
+function profileReferencesItem(credential: AuthProfileCredential, itemIds: Set<string>): boolean {
+  // secret-scan-ok
   return (
     credential.type === "api_key" &&
     credential.keyRef?.source === "vault" &&
@@ -173,10 +159,7 @@ function managedProfileIds(store: AuthProfileStore, itemIds: Set<string>): strin
   return ids.length > 0 ? ids : [MANAGED_GROQ_PROFILE_ID];
 }
 
-function managedProfileCredential(
-  existing: AuthProfileCredential | undefined,
-  itemId: string,
-): AuthProfileCredential {
+function managedProfileCredential(existing: AuthProfileCredential | undefined, itemId: string): AuthProfileCredential {
   return {
     type: "api_key",
     provider: "groq",
@@ -214,9 +197,7 @@ export async function syncManagedGroqCredential(
     managed = await service.setItemEnabled(managementContext, managed.id, true);
   }
   const reusableManaged = managed?.status === "active" ? managed : undefined;
-  const reusableLegacyItems = legacyItems.filter(
-    (item): item is VaultStoredItem => item?.status === "active",
-  );
+  const reusableLegacyItems = legacyItems.filter((item): item is VaultStoredItem => item?.status === "active");
   const target = reusableManaged ?? reusableLegacyItems[0];
   const material = Buffer.from(value, "utf8"); // secret-scan-ok
   let item: VaultStoredItem;
@@ -253,10 +234,7 @@ export async function syncManagedGroqCredential(
   await restrictToGroqIntegration(service, item.id);
 
   const authStore = dependencies.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
-  const relatedItemIds = new Set([
-    item.id,
-    ...reusableLegacyItems.map((legacyItem) => legacyItem.id),
-  ]);
+  const relatedItemIds = new Set([item.id, ...reusableLegacyItems.map((legacyItem) => legacyItem.id)]);
   const profileIds = managedProfileIds(authStore, relatedItemIds);
   const rotated = target !== undefined && !materialMatches;
   for (const profileId of profileIds) {

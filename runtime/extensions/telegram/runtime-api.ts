@@ -9,11 +9,7 @@ export type {
   TelegramNetworkConfig,
 } from "easy/plugin-sdk/telegram";
 export type { TelegramApiOverride } from "./src/send.js";
-export type {
-  EasyPluginService,
-  EasyPluginServiceContext,
-  PluginLogger,
-} from "easy/plugin-sdk/core";
+export type { EasyPluginService, EasyPluginServiceContext, PluginLogger } from "easy/plugin-sdk/core";
 export type {
   AcpRuntime,
   AcpRuntimeCapabilities,

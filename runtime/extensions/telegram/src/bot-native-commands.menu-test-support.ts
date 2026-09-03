@@ -22,9 +22,7 @@ type CreateCommandBotResult = {
 };
 
 const skillCommandMocks = vi.hoisted(() => ({
-  listSkillCommandsForAgents: vi.fn<
-    (params: { cfg: EasyConfig; agentIds?: string[] }) => SkillCommandSpec[]
-  >(() => []),
+  listSkillCommandsForAgents: vi.fn<(params: { cfg: EasyConfig; agentIds?: string[] }) => SkillCommandSpec[]>(() => []),
 }));
 
 const deliveryMocks = vi.hoisted(() => ({
@@ -46,9 +44,7 @@ vi.mock("./bot/delivery.js", () => ({
   deliverReplies,
 }));
 
-export async function waitForRegisteredCommands(
-  setMyCommands: ReturnType<typeof vi.fn>,
-): Promise<RegisteredCommand[]> {
+export async function waitForRegisteredCommands(setMyCommands: ReturnType<typeof vi.fn>): Promise<RegisteredCommand[]> {
   await vi.waitFor(() => {
     expect(setMyCommands).toHaveBeenCalled();
   });
@@ -82,9 +78,7 @@ export function createNativeCommandTestParams(
   cfg: EasyConfig,
   params: Partial<RegisterTelegramNativeCommandsParams> = {},
 ): RegisterTelegramNativeCommandsParams {
-  const dispatchResult: Awaited<
-    ReturnType<TelegramBotDeps["dispatchReplyWithBufferedBlockDispatcher"]>
-  > = {
+  const dispatchResult: Awaited<ReturnType<TelegramBotDeps["dispatchReplyWithBufferedBlockDispatcher"]>> = {
     queuedFinal: false,
     counts: { block: 0, final: 0, tool: 0 },
   };
@@ -93,9 +87,7 @@ export function createNativeCommandTestParams(
     resolveStorePath: vi.fn(
       (storePath?: string) => storePath ?? "/tmp/sessions.json",
     ) as TelegramBotDeps["resolveStorePath"],
-    readChannelAllowFromStore: vi.fn(
-      async () => [],
-    ) as TelegramBotDeps["readChannelAllowFromStore"],
+    readChannelAllowFromStore: vi.fn(async () => []) as TelegramBotDeps["readChannelAllowFromStore"],
     upsertChannelPairingRequest: vi.fn(async () => ({
       code: "PAIRCODE",
       created: true,
@@ -121,8 +113,6 @@ export function createNativeCommandTestParams(
   });
 }
 
-export function createPrivateCommandContext(
-  params?: Parameters<typeof createTelegramPrivateCommandContext>[0],
-) {
+export function createPrivateCommandContext(params?: Parameters<typeof createTelegramPrivateCommandContext>[0]) {
   return createTelegramPrivateCommandContext(params);
 }

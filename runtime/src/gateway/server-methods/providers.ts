@@ -1,5 +1,4 @@
 import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
-import { resolveEasyStateDir } from "../../canon/paths.js";
 import {
   deleteAuthProfilesForProvider,
   setAuthProfileOrder,
@@ -10,11 +9,8 @@ import {
   PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
-import {
-  clearOperatorDisable,
-  setOperatorDisable,
-} from "../../agents/auth-profiles/operator-disable.js";
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
+import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
@@ -40,6 +36,7 @@ import {
   setProviderOrder,
   upsertProvider,
 } from "../../agents/providers/store.js";
+import { resolveEasyStateDir } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
@@ -77,11 +74,9 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
   const safeToDiscardCredentialRef =
-    error instanceof KimiCredentialValidationError ||
-    error instanceof KimiCredentialValidationUnavailableError;
+    error instanceof KimiCredentialValidationError || error instanceof KimiCredentialValidationUnavailableError;
   return errorShape(
-    error instanceof ProviderVaultCredentialInputError ||
-      error instanceof KimiCredentialValidationError
+    error instanceof ProviderVaultCredentialInputError || error instanceof KimiCredentialValidationError
       ? ErrorCodes.INVALID_REQUEST
       : ErrorCodes.UNAVAILABLE,
     error instanceof Error ? error.message : String(error),
@@ -143,9 +138,7 @@ function hasRawProviderCredentialField(params: Record<string, unknown>): boolean
   return Object.keys(params).some((key) => RAW_PROVIDER_CREDENTIAL_FIELDS.has(key));
 }
 
-function parseProjectId(
-  value: unknown,
-): { ok: true; value?: string } | { ok: false; message: string } {
+function parseProjectId(value: unknown): { ok: true; value?: string } | { ok: false; message: string } {
   if (value === undefined) return { ok: true, value: undefined };
   if (typeof value !== "string" || !value.trim()) {
     return { ok: false, message: "projectId must be a non-empty string" };
@@ -163,9 +156,7 @@ function parseDiscoverParams(
   if (!validateProvidersDiscoverParams(base)) {
     return {
       ok: false,
-      message: `invalid providers.discover params: ${formatValidationErrors(
-        validateProvidersDiscoverParams.errors,
-      )}`,
+      message: `invalid providers.discover params: ${formatValidationErrors(validateProvidersDiscoverParams.errors)}`,
     };
   }
   const parsedProject = parseProjectId(projectId);
@@ -288,9 +279,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid providers.list params: ${formatValidationErrors(
-            validateProvidersListParams.errors,
-          )}`,
+          `invalid providers.list params: ${formatValidationErrors(validateProvidersListParams.errors)}`,
         ),
       );
       return;
@@ -305,9 +294,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid providers.get params: ${formatValidationErrors(
-            validateProvidersGetParams.errors,
-          )}`,
+          `invalid providers.get params: ${formatValidationErrors(validateProvidersGetParams.errors)}`,
         ),
       );
       return;
@@ -323,9 +310,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid providers.set params: ${formatValidationErrors(
-            validateProvidersSetParams.errors,
-          )}`,
+          `invalid providers.set params: ${formatValidationErrors(validateProvidersSetParams.errors)}`,
         ),
       );
       return;
@@ -379,9 +364,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid providers.delete params: ${formatValidationErrors(
-            validateProvidersDeleteParams.errors,
-          )}`,
+          `invalid providers.delete params: ${formatValidationErrors(validateProvidersDeleteParams.errors)}`,
         ),
       );
       return;
@@ -433,11 +416,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // data, while providers.delete tells clients credentials were removed.
       flushModelProviderCaches();
       emitCatalogChanged("providers.delete");
-      respond(
-        true,
-        { ok: true, removedProfiles, removedVaultItems, vaultCleanupPending },
-        undefined,
-      );
+      respond(true, { ok: true, removedProfiles, removedVaultItems, vaultCleanupPending }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
@@ -450,9 +429,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid providers.setEnabled params: ${formatValidationErrors(
-            validateProvidersSetEnabledParams.errors,
-          )}`,
+          `invalid providers.setEnabled params: ${formatValidationErrors(validateProvidersSetEnabledParams.errors)}`,
         ),
       );
       return;
@@ -474,9 +451,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid providers.setOrder params: ${formatValidationErrors(
-            validateProvidersSetOrderParams.errors,
-          )}`,
+          `invalid providers.setOrder params: ${formatValidationErrors(validateProvidersSetOrderParams.errors)}`,
         ),
       );
       return;
@@ -566,11 +541,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         },
       });
       if (!updated || !found) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
         return;
       }
       invalidateProviderUsageSummaryCache({ profileId });
@@ -611,11 +582,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         agentDir: resolveEasyCodingAgentDir(),
       });
       if (!found) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
         return;
       }
       invalidateProviderUsageSummaryCache({ profileId });
@@ -665,9 +632,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid providers.test params: ${formatValidationErrors(
-            validateProvidersTestParams.errors,
-          )}`,
+          `invalid providers.test params: ${formatValidationErrors(validateProvidersTestParams.errors)}`,
         ),
       );
       return;
@@ -720,9 +685,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         false,
         undefined,
         errorShape(
-          err instanceof ProviderVaultCredentialInputError
-            ? ErrorCodes.INVALID_REQUEST
-            : ErrorCodes.UNAVAILABLE,
+          err instanceof ProviderVaultCredentialInputError ? ErrorCodes.INVALID_REQUEST : ErrorCodes.UNAVAILABLE,
           err instanceof Error ? err.message : String(err),
         ),
       );
@@ -840,11 +803,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool, a second tab). Curated built-ins show immediately;
       // discovery providers reappear when the refresh above lands their live list.
       emitCatalogChanged("providers.connect");
-      respond(
-        true,
-        { ok: true, profileId: `${providerId}:${label}`, provider: providerId },
-        undefined,
-      );
+      respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
     } catch (err) {
       respond(false, undefined, providerConnectErrorShape(err));
     }
@@ -864,9 +823,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid providers.available params: ${formatValidationErrors(
-            validateProvidersListParams.errors,
-          )}`,
+          `invalid providers.available params: ${formatValidationErrors(validateProvidersListParams.errors)}`,
         ),
       );
       return;

@@ -35,10 +35,7 @@ const PRODUCTION_LIKE_POLICY = {
   watchCycleFloorMs: 60_000,
 } as const;
 
-function accountFor(
-  server: { host: string; port: number },
-  imap: { idleRefreshMs: number },
-): ResolvedEmailAccount {
+function accountFor(server: { host: string; port: number }, imap: { idleRefreshMs: number }): ResolvedEmailAccount {
   return {
     accountId: "watched",
     address: "watched@example.com",
@@ -226,10 +223,7 @@ describe("ImapMonitor IDLE keep-alive (real imapflow over a socket)", () => {
       idleRefreshMs: REFRESH_MS,
     });
 
-    await waitFor(
-      () => server.idleCommands >= REFRESHES_PAST_WINDOW,
-      "enough keep-alives to outlast the reap window",
-    );
+    await waitFor(() => server.idleCommands >= REFRESHES_PAST_WINDOW, "enough keep-alives to outlast the reap window");
     server.append("Subject: after the reap window\r\nMessage-ID: <b@example.com>\r\n\r\nhello");
 
     await waitFor(() => delivered.length === 1, "the message to be ingested");

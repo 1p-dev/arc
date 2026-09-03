@@ -87,9 +87,7 @@ export async function noteProviderRateLimitAsync(input: NoteProviderRateLimitInp
  * genuine. This is the mutation boundary used by the one-shot attempt
  * reporter, so classification is not repeated before the burst count changes.
  */
-export async function noteGenuineProviderRateLimitAsync(
-  input: GenuineProviderRateLimitInput,
-): Promise<void> {
+export async function noteGenuineProviderRateLimitAsync(input: GenuineProviderRateLimitInput): Promise<void> {
   const { profileId, now } = input;
   if (!profileId) {
     return;

@@ -25,11 +25,7 @@ type PreparedAgentTaskDependencies = {
 };
 
 function assistantText(message: unknown): string | null {
-  if (
-    !message ||
-    typeof message !== "object" ||
-    (message as { role?: unknown }).role !== "assistant"
-  ) {
+  if (!message || typeof message !== "object" || (message as { role?: unknown }).role !== "assistant") {
     return null;
   }
   const content = (message as { content?: unknown }).content;
@@ -55,9 +51,7 @@ function safeLabel(value: string): string {
   );
 }
 
-export async function buildPreparedAgentTaskEntries(
-  params: PreparedAgentTaskParams,
-): Promise<InputSystemEntry[]> {
+export async function buildPreparedAgentTaskEntries(params: PreparedAgentTaskParams): Promise<InputSystemEntry[]> {
   if ((params.attachments?.length ?? 0) > 63) {
     throw new Error("prepared_agent_task_too_many_attachments:63");
   }
@@ -78,9 +72,7 @@ export async function buildPreparedAgentTaskEntries(
     ].join("\n");
     bytes += Buffer.byteLength(entryText, "utf8");
     if (bytes > PREPARED_AGENT_TASK_MAX_INPUT_BYTES) {
-      throw new Error(
-        `prepared_agent_task_input_too_large:${bytes}:${PREPARED_AGENT_TASK_MAX_INPUT_BYTES}`,
-      );
+      throw new Error(`prepared_agent_task_input_too_large:${bytes}:${PREPARED_AGENT_TASK_MAX_INPUT_BYTES}`);
     }
     attachmentNames.push(name);
     attachments.push({
@@ -97,9 +89,7 @@ export async function buildPreparedAgentTaskEntries(
   ].join("\n");
   bytes += Buffer.byteLength(taskText, "utf8");
   if (bytes > PREPARED_AGENT_TASK_MAX_INPUT_BYTES) {
-    throw new Error(
-      `prepared_agent_task_input_too_large:${bytes}:${PREPARED_AGENT_TASK_MAX_INPUT_BYTES}`,
-    );
+    throw new Error(`prepared_agent_task_input_too_large:${bytes}:${PREPARED_AGENT_TASK_MAX_INPUT_BYTES}`);
   }
   return [
     ...attachments,
@@ -116,10 +106,7 @@ export async function buildPreparedAgentTaskEntries(
   ];
 }
 
-async function waitForRun(
-  dependencies: PreparedAgentTaskDependencies,
-  runId: string,
-): Promise<void> {
+async function waitForRun(dependencies: PreparedAgentTaskDependencies, runId: string): Promise<void> {
   for (;;) {
     const result = await dependencies.subagent.waitForRun({
       runId,
@@ -139,10 +126,7 @@ async function waitForRun(
   }
 }
 
-async function latestAssistantText(
-  dependencies: PreparedAgentTaskDependencies,
-  sessionKey: string,
-): Promise<string> {
+async function latestAssistantText(dependencies: PreparedAgentTaskDependencies, sessionKey: string): Promise<string> {
   const result = await dependencies.subagent.getSessionMessages({ sessionKey, limit: 12 });
   for (const message of [...result.messages].toReversed()) {
     const text = assistantText(message);
@@ -214,15 +198,11 @@ export function createPreparedAgentTaskRuntime(
       });
       await waitForRun(dependencies, started.runId);
       const response = await latestAssistantText(dependencies, hiddenSessionKey);
-      prepared = params.prepareResult
-        ? await params.prepareResult({ taskId, text: response })
-        : { text: response };
+      prepared = params.prepareResult ? await params.prepareResult({ taskId, text: response }) : { text: response };
     } catch (error) {
       status = "failed";
       try {
-        prepared = params.prepareError
-          ? await params.prepareError({ taskId, error })
-          : defaultFailure(error);
+        prepared = params.prepareError ? await params.prepareError({ taskId, error }) : defaultFailure(error);
       } catch (prepareError) {
         prepared = defaultFailure(prepareError);
       }

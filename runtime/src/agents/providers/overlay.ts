@@ -65,9 +65,7 @@ export function applyProvidersOverlay(cfg: EasyConfig): EasyConfig {
       changed = true;
     }
 
-    const merged: EasyConfig = changed
-      ? { ...cfg, models: { ...cfg.models, providers: mergedProviders } }
-      : cfg;
+    const merged: EasyConfig = changed ? { ...cfg, models: { ...cfg.models, providers: mergedProviders } } : cfg;
     overlayMemo.set(cfg, { revision, merged });
     return merged;
   } catch {

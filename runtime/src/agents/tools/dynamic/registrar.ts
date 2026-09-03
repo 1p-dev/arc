@@ -58,7 +58,12 @@ function buildToolFactory(def: DynamicToolDefinition): (ctx: unknown) => unknown
         });
         const body = result.ok
           ? { ok: true, ...(result.payload ?? {}) }
-          : { ok: false, error: result.error?.code, message: result.error?.message, ...(result.error?.details ? { details: result.error.details } : {}) };
+          : {
+              ok: false,
+              error: result.error?.code,
+              message: result.error?.message,
+              ...(result.error?.details ? { details: result.error.details } : {}),
+            };
         return { content: [{ type: "text", text: JSON.stringify(body, null, 2) }] };
       },
     };
@@ -98,7 +103,9 @@ export function registerOne(api: PluginApiShape, def: DynamicToolDefinition): bo
     setCatalogue(current);
     return true;
   } catch (err) {
-    api.logger.warn(`dynamic-tools: hot-register failed for '${def.name}': ${String(err)} -- a gateway reload will register on next boot`);
+    api.logger.warn(
+      `dynamic-tools: hot-register failed for '${def.name}': ${String(err)} -- a gateway reload will register on next boot`,
+    );
     return false;
   }
 }

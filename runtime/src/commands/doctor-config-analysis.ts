@@ -124,19 +124,14 @@ export function noteOpencodeProviderOverrides(cfg: EasyConfig): void {
   const lines = overrides.flatMap((id) => {
     const providerLabel = id === "opencode-go" ? "OpenCode Go" : "OpenCode Zen";
     const providerEntry = providers[id];
-    const api =
-      isRecord(providerEntry) && typeof providerEntry.api === "string"
-        ? providerEntry.api
-        : undefined;
+    const api = isRecord(providerEntry) && typeof providerEntry.api === "string" ? providerEntry.api : undefined;
     return [
       `- models.providers.${id} is set; this overrides the built-in ${providerLabel} catalog.`,
       api ? `- models.providers.${id}.api=${api}` : null,
     ].filter((line): line is string => Boolean(line));
   });
 
-  lines.push(
-    "- Remove these entries to restore per-model API routing + costs (then re-run setup if needed).",
-  );
+  lines.push("- Remove these entries to restore per-model API routing + costs (then re-run setup if needed).");
   note(lines.join("\n"), "OpenCode");
 }
 

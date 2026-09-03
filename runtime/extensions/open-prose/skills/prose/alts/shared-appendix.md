@@ -31,5 +31,4 @@ Use the translation map in each register file to rewrite the same functional sam
 - choice block
 - conditionals
 
-The goal is consistency, not one canonical wording.
-Keep the functional version intact and rewrite only the register-specific aliases.
+The goal is consistency, not one canonical wording. Keep the functional version intact and rewrite only the register-specific aliases.

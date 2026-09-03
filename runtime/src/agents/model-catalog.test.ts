@@ -171,16 +171,12 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
       } as unknown as EasyConfig,
     });
 
-    const haiku = result.filter(
-      (m) => m.provider === "anthropic" && m.id === "claude-haiku-4-5-20251001",
-    );
+    const haiku = result.filter((m) => m.provider === "anthropic" && m.id === "claude-haiku-4-5-20251001");
     expect(haiku).toHaveLength(1);
     expect(haiku[0]?.capabilities).toEqual({ reasoning: "limited", chat: "native" });
     expect(haiku[0]?.tagline).toBe("Fastest, cheapest Claude");
     expect(haiku[0]?.releasedAt).toBe("2025-10-15");
-    const curatedHaiku = CURATED.anthropic.find(
-      (model) => model.id === "claude-haiku-4-5-20251001",
-    );
+    const curatedHaiku = CURATED.anthropic.find((model) => model.id === "claude-haiku-4-5-20251001");
     expect(haiku[0]?.api).toBe(curatedHaiku?.api);
     expect(haiku[0]?.cost).toEqual(curatedHaiku?.cost);
   });
@@ -222,9 +218,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     try {
       const result = await loadModelCatalog({ config: {} as EasyConfig });
 
-      const pro = result.filter(
-        (m) => m.provider === "google" && m.id === "gemini-3.1-pro-preview",
-      );
+      const pro = result.filter((m) => m.provider === "google" && m.id === "gemini-3.1-pro-preview");
       expect(pro).toHaveLength(1);
       expect(pro[0]?.name).toBe("Gemini 3.1 Pro");
       expect(pro[0]?.capabilities).toEqual({ agentic: "native" });
@@ -233,9 +227,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
       // Discovery's real context window survives the overlay.
       expect(pro[0]?.contextWindow).toBe(1_000_000);
 
-      const flash = result.find(
-        (m) => m.provider === "google" && m.id === "gemini-3-flash-preview",
-      );
+      const flash = result.find((m) => m.provider === "google" && m.id === "gemini-3-flash-preview");
       expect(flash?.capabilities).toEqual({ agentic: "limited", chat: "native" });
     } finally {
       __setModelCatalogAugmentForTest();
@@ -388,9 +380,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
       } as EasyConfig,
     });
 
-    const matches = result.filter(
-      (entry) => entry.provider === "kilocode" && entry.id === "kilo/auto",
-    );
+    const matches = result.filter((entry) => entry.provider === "kilocode" && entry.id === "kilo/auto");
     expect(matches).toHaveLength(1);
     expect(matches[0]?.name).toBe("Kilo Auto");
   });

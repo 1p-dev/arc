@@ -59,11 +59,8 @@ export function buildMoonshotModelDefinition(params: {
         : legacy?.input
           ? ([...legacy.input] as ("text" | "image")[])
           : ["text"]),
-    cost: params.cost ??
-      curated?.cost ??
-      legacy?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow:
-      params.contextWindow ?? curated?.contextWindow ?? legacy?.contextWindow ?? 262144,
+    cost: params.cost ?? curated?.cost ?? legacy?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: params.contextWindow ?? curated?.contextWindow ?? legacy?.contextWindow ?? 262144,
     maxTokens: params.maxTokens ?? curated?.maxTokens ?? legacy?.maxTokens ?? 32768, // secret-scan-ok: output-token limit
     capabilities: projected?.capabilities,
     releasedAt: curated?.releasedAt,

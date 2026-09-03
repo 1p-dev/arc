@@ -189,12 +189,8 @@ describe("agent exec vault-use bridge", () => {
     resetAgentExecVaultUseHandlerForTests();
 
     await expect(prepareAgentExecVaultUse(USE_INPUT)).rejects.toThrow(/not registered/i);
-    await expect(prepareAgentExecVaultReferenceUse(REFERENCE_INPUT)).rejects.toThrow(
-      /not registered/i,
-    );
-    await expect(prepareAgentExecVaultConnection(CONNECTION_INPUT)).rejects.toThrow(
-      /not registered/i,
-    );
+    await expect(prepareAgentExecVaultReferenceUse(REFERENCE_INPUT)).rejects.toThrow(/not registered/i);
+    await expect(prepareAgentExecVaultConnection(CONNECTION_INPUT)).rejects.toThrow(/not registered/i);
     await expect(prepareAgentExecVaultImport(IMPORT_INPUT)).rejects.toThrow(/not registered/i);
     await expect(releaseAgentExecVaultUse(RELEASE_INPUT)).rejects.toThrow(/not registered/i);
   });
@@ -202,9 +198,7 @@ describe("agent exec vault-use bridge", () => {
   it("finds deduplicated refs only in explicit easy-vault commands", () => {
     const nativeItemId = "11111111-1111-4111-8111-111111111111";
     expect(
-      findVaultCommandRefs(
-        "easy-vault tool --password 'vault:{item-1}' --token=vault:{item-2} vault:{item-1}",
-      ),
+      findVaultCommandRefs("easy-vault tool --password 'vault:{item-1}' --token=vault:{item-2} vault:{item-1}"),
     ).toEqual(["item-1", "item-2"]);
     const bareCommand = `easy-vault env SECRET='vault:${nativeItemId}' command`; // secret-scan-ok: synthetic Vault reference
     expect(findVaultCommandRefs(bareCommand)).toEqual([nativeItemId]);
@@ -214,9 +208,10 @@ describe("agent exec vault-use bridge", () => {
   });
 
   it("preserves duplicate reference occurrences for command-shape validation", () => {
-    expect(
-      findVaultReferenceOccurrences("easy-vault tool vault:{item-1}; printf '%s' vault:{item-1}"),
-    ).toEqual(["item-1", "item-1"]);
+    expect(findVaultReferenceOccurrences("easy-vault tool vault:{item-1}; printf '%s' vault:{item-1}")).toEqual([
+      "item-1",
+      "item-1",
+    ]);
   });
 
   it("prepares command references through a separate trusted bridge", async () => {
@@ -277,9 +272,9 @@ describe("agent exec vault-use bridge", () => {
     expect(cleanup).toHaveBeenCalledOnce();
 
     const failedCleanup = vi.fn(async () => undefined);
-    await expect(
-      settleAgentExecVaultUse(Promise.reject(new Error("process failed")), failedCleanup),
-    ).rejects.toThrow("process failed");
+    await expect(settleAgentExecVaultUse(Promise.reject(new Error("process failed")), failedCleanup)).rejects.toThrow(
+      "process failed",
+    );
     expect(failedCleanup).toHaveBeenCalledOnce();
   });
 });

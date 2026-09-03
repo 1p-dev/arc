@@ -113,9 +113,7 @@ function readOptionLabels(options: unknown): string[] | undefined {
     return undefined;
   }
   const labels = options
-    .map((option) =>
-      option && typeof option === "object" ? ((option as SelectOption).text?.text ?? null) : null,
-    )
+    .map((option) => (option && typeof option === "object" ? ((option as SelectOption).text?.text ?? null) : null))
     .filter((label): label is string => typeof label === "string" && label.trim().length > 0);
   return labels.length > 0 ? labels : undefined;
 }
@@ -219,11 +217,9 @@ export function summarizeAction(action: Record<string, unknown>): SlackActionSum
     ...(readOptionLabels(typed.selected_options) ?? []),
   ]);
   const inputValue = typeof typed.value === "string" ? typed.value : undefined;
-  const inputNumber =
-    actionType === "number_input" && inputValue != null ? Number.parseFloat(inputValue) : undefined;
+  const inputNumber = actionType === "number_input" && inputValue != null ? Number.parseFloat(inputValue) : undefined;
   const parsedNumber = Number.isFinite(inputNumber) ? inputNumber : undefined;
-  const inputEmail =
-    actionType === "email_text_input" && inputValue?.includes("@") ? inputValue : undefined;
+  const inputEmail = actionType === "email_text_input" && inputValue?.includes("@") ? inputValue : undefined;
   let inputUrl: string | undefined;
   if (actionType === "url_text_input" && inputValue) {
     try {
@@ -258,8 +254,7 @@ export function summarizeAction(action: Record<string, unknown>): SlackActionSum
     selectedLabels: selectedLabels.length > 0 ? selectedLabels : undefined,
     selectedDate: typed.selected_date,
     selectedTime: typed.selected_time,
-    selectedDateTime:
-      typeof typed.selected_date_time === "number" ? typed.selected_date_time : undefined,
+    selectedDateTime: typeof typed.selected_date_time === "number" ? typed.selected_date_time : undefined,
     inputValue,
     inputNumber: parsedNumber,
     inputEmail,
@@ -292,17 +287,13 @@ function formatInteractionSelectionLabel(params: {
     if (params.summary.selectedLabels.length <= 3) {
       return params.summary.selectedLabels.join(", ");
     }
-    return `${params.summary.selectedLabels.slice(0, 3).join(", ")} +${
-      params.summary.selectedLabels.length - 3
-    }`;
+    return `${params.summary.selectedLabels.slice(0, 3).join(", ")} +${params.summary.selectedLabels.length - 3}`;
   }
   if (params.summary.selectedValues?.length) {
     if (params.summary.selectedValues.length <= 3) {
       return params.summary.selectedValues.join(", ");
     }
-    return `${params.summary.selectedValues.slice(0, 3).join(", ")} +${
-      params.summary.selectedValues.length - 3
-    }`;
+    return `${params.summary.selectedValues.slice(0, 3).join(", ")} +${params.summary.selectedValues.length - 3}`;
   }
   if (params.summary.selectedDate) {
     return params.summary.selectedDate;
@@ -322,26 +313,18 @@ function formatInteractionSelectionLabel(params: {
   return params.actionId;
 }
 
-function formatInteractionConfirmationText(params: {
-  selectedLabel: string;
-  userId?: string;
-}): string {
+function formatInteractionConfirmationText(params: { selectedLabel: string; userId?: string }): string {
   const actor = params.userId?.trim() ? ` by <@${params.userId.trim()}>` : "";
   return `:white_check_mark: *${escapeSlackMrkdwn(params.selectedLabel)}* selected${actor}`;
 }
 
-function buildSlackPluginInteractionData(params: {
-  actionId: string;
-  summary: SlackActionSummary;
-}): string | null {
+function buildSlackPluginInteractionData(params: { actionId: string; summary: SlackActionSummary }): string | null {
   const actionId = params.actionId.trim();
   if (!actionId) {
     return null;
   }
   const payload =
-    params.summary.value?.trim() ||
-    params.summary.selectedValues?.map((value) => value.trim()).find(Boolean) ||
-    "";
+    params.summary.value?.trim() || params.summary.selectedValues?.map((value) => value.trim()).find(Boolean) || "";
   if (isSlackReplyActionId(actionId)) {
     return payload || null;
   }
@@ -357,9 +340,7 @@ function buildSlackPluginInteractionId(params: {
   summary: SlackActionSummary;
 }): string {
   const primaryValue =
-    params.summary.value?.trim() ||
-    params.summary.selectedValues?.map((value) => value.trim()).find(Boolean) ||
-    "";
+    params.summary.value?.trim() || params.summary.selectedValues?.map((value) => value.trim()).find(Boolean) || "";
   return [
     params.userId?.trim() || "",
     params.channelId?.trim() || "",
@@ -395,8 +376,7 @@ function parseSlackBlockAction(params: {
     typedBody,
     typedAction,
     typedActionWithText,
-    actionId:
-      typeof typedActionWithText.action_id === "string" ? typedActionWithText.action_id : "unknown",
+    actionId: typeof typedActionWithText.action_id === "string" ? typedActionWithText.action_id : "unknown",
     blockId: typedActionWithText.block_id,
     userId: typedBody.user?.id ?? "unknown",
     channelId: typedBody.channel?.id ?? typedBody.container?.channel_id,
@@ -406,10 +386,7 @@ function parseSlackBlockAction(params: {
   };
 }
 
-async function respondEphemeral(
-  respond: SlackBlockActionRespond | undefined,
-  text: string,
-): Promise<void> {
+async function respondEphemeral(respond: SlackBlockActionRespond | undefined, text: string): Promise<void> {
   if (!respond) {
     return;
   }

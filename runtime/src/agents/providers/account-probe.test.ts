@@ -73,9 +73,7 @@ describe("probeProviderAccount (slim, #500)", () => {
   it("makes ONE pinned completion: exact profile, no system prompt, no retries, floored tokens", async () => {
     const result = await probe();
     expect(result.status).toBe("ok");
-    expect(getApiKeyForModel).toHaveBeenCalledWith(
-      expect.objectContaining({ profileId: "zai:default" }),
-    );
+    expect(getApiKeyForModel).toHaveBeenCalledWith(expect.objectContaining({ profileId: "zai:default" }));
     expect(completeSimple).toHaveBeenCalledTimes(1);
     const [model, context, options] = completeSimple.mock.calls[0];
     expect(model).toBe(MODEL);
@@ -121,9 +119,7 @@ describe("probeProviderAccount (slim, #500)", () => {
     Object.assign(accountProbeDeps, { prepareModelForSimpleCompletion });
     await probe();
     expect(prepareModelForSimpleCompletion).toHaveBeenCalledTimes(1);
-    expect(prepareModelForSimpleCompletion).toHaveBeenCalledWith(
-      expect.objectContaining({ model: MODEL }),
-    );
+    expect(prepareModelForSimpleCompletion).toHaveBeenCalledWith(expect.objectContaining({ model: MODEL }));
   });
 
   it("dispatches the transport-prepared model, not the raw row", async () => {
@@ -153,9 +149,7 @@ describe("probeProviderAccount (slim, #500)", () => {
       completeSimple.mockImplementation(
         (_model: unknown, _context: unknown, options: { signal: AbortSignal }) =>
           new Promise((_resolve, reject) => {
-            options.signal.addEventListener("abort", () =>
-              reject(new Error("This operation was aborted")),
-            );
+            options.signal.addEventListener("abort", () => reject(new Error("This operation was aborted")));
           }),
       );
       const pending = probe({ timeoutMs: 1_000 });

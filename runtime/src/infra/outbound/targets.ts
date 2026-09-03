@@ -7,19 +7,13 @@ import type { SessionEntry } from "../../config/sessions.js";
 import type { AgentDefaultsConfig } from "../../config/types.agent-defaults.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
 import { deliveryContextFromSession } from "../../utils/delivery-context.js";
-import type {
-  DeliverableMessageChannel,
-  GatewayMessageChannel,
-} from "../../utils/message-channel.js";
+import type { DeliverableMessageChannel, GatewayMessageChannel } from "../../utils/message-channel.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
   isDeliverableMessageChannel,
   normalizeMessageChannel,
 } from "../../utils/message-channel.js";
-import {
-  normalizeDeliverableOutboundChannel,
-  resolveOutboundChannelPlugin,
-} from "./channel-resolution.js";
+import { normalizeDeliverableOutboundChannel, resolveOutboundChannelPlugin } from "./channel-resolution.js";
 import type { BoundDeliveryDestination } from "./delivery-binding.js";
 import { missingTargetError } from "./target-errors.js";
 
@@ -125,34 +119,22 @@ export function resolveSessionDeliveryTarget(params: {
   // left over in the session fields would deliver to a stale address on the
   // pinned channel, which is worse than either source used on its own.
   const bound = hasTurnSourceChannel ? undefined : params.boundDestination;
-  const lastChannel = hasTurnSourceChannel
-    ? params.turnSourceChannel
-    : (bound?.channel ?? sessionLastChannel);
+  const lastChannel = hasTurnSourceChannel ? params.turnSourceChannel : (bound?.channel ?? sessionLastChannel);
   const lastTo = hasTurnSourceChannel ? params.turnSourceTo : bound ? bound.to : context?.to;
   const lastAccountId = hasTurnSourceChannel
     ? params.turnSourceAccountId
     : bound
       ? bound.accountId
       : context?.accountId;
-  const lastThreadId = hasTurnSourceChannel
-    ? params.turnSourceThreadId
-    : bound
-      ? bound.threadId
-      : context?.threadId;
+  const lastThreadId = hasTurnSourceChannel ? params.turnSourceThreadId : bound ? bound.threadId : context?.threadId;
 
   const rawRequested = params.requestedChannel ?? "last";
   const requested = rawRequested === "last" ? "last" : normalizeMessageChannel(rawRequested);
   const requestedChannel =
-    requested === "last"
-      ? "last"
-      : requested && isDeliverableMessageChannel(requested)
-        ? requested
-        : undefined;
+    requested === "last" ? "last" : requested && isDeliverableMessageChannel(requested) ? requested : undefined;
 
   const rawExplicitTo =
-    typeof params.explicitTo === "string" && params.explicitTo.trim()
-      ? params.explicitTo.trim()
-      : undefined;
+    typeof params.explicitTo === "string" && params.explicitTo.trim() ? params.explicitTo.trim() : undefined;
 
   let channel = requestedChannel === "last" ? lastChannel : requestedChannel;
   if (!channel && params.fallbackChannel && isDeliverableMessageChannel(params.fallbackChannel)) {
@@ -184,8 +166,7 @@ export function resolveSessionDeliveryTarget(params: {
 
   const mode = params.mode ?? (explicitTo ? "explicit" : "implicit");
   const accountId = channel && channel === lastChannel ? lastAccountId : undefined;
-  const threadId =
-    mode !== "heartbeat" && channel && channel === lastChannel ? lastThreadId : undefined;
+  const threadId = mode !== "heartbeat" && channel && channel === lastChannel ? lastThreadId : undefined;
 
   const resolvedThreadId = explicitThreadId ?? threadId;
   return {
@@ -322,9 +303,7 @@ export function resolveSentryDeliveryTarget(params: {
     const accountIds = listAccountIds ? listAccountIds(cfg) : [];
     if (accountIds.length > 0) {
       const normalizedAccountId = normalizeAccountId(heartbeatAccountId);
-      const normalizedAccountIds = new Set(
-        accountIds.map((accountId) => normalizeAccountId(accountId)),
-      );
+      const normalizedAccountIds = new Set(accountIds.map((accountId) => normalizeAccountId(accountId)));
       if (!normalizedAccountIds.has(normalizedAccountId)) {
         return buildNoHeartbeatDeliveryTarget({
           reason: "unknown-account",
@@ -362,8 +341,7 @@ export function resolveSentryDeliveryTarget(params: {
     });
   }
 
-  const sessionChatTypeHint =
-    target === "last" && !sentry?.to ? normalizeChatType(entry?.chatType) : undefined;
+  const sessionChatTypeHint = target === "last" && !sentry?.to ? normalizeChatType(entry?.chatType) : undefined;
   const deliveryChatType = resolveHeartbeatDeliveryChatType({
     channel: resolvedTarget.channel,
     to: resolved.to,
@@ -422,10 +400,7 @@ function buildNoHeartbeatDeliveryTarget(params: {
   };
 }
 
-function inferChatTypeFromTarget(params: {
-  channel: DeliverableMessageChannel;
-  to: string;
-}): ChatType | undefined {
+function inferChatTypeFromTarget(params: { channel: DeliverableMessageChannel; to: string }): ChatType | undefined {
   const to = params.to.trim();
   if (!to) {
     return undefined;
@@ -499,11 +474,9 @@ export function resolveSentrySenderContext(params: {
   entry?: SessionEntry;
   delivery: OutboundTarget;
 }): HeartbeatSenderContext {
-  const provider =
-    params.delivery.channel !== "none" ? params.delivery.channel : params.delivery.lastChannel;
+  const provider = params.delivery.channel !== "none" ? params.delivery.channel : params.delivery.lastChannel;
   const accountId =
-    params.delivery.accountId ??
-    (provider === params.delivery.lastChannel ? params.delivery.lastAccountId : undefined);
+    params.delivery.accountId ?? (provider === params.delivery.lastChannel ? params.delivery.lastAccountId : undefined);
   const allowFromRaw = provider
     ? (resolveOutboundChannelPlugin({
         channel: provider,

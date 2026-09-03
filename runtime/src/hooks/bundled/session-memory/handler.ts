@@ -8,10 +8,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {
-  resolveAgentIdByWorkspacePath,
-  resolveAgentWorkspaceDir,
-} from "../../../agents/agent-scope.js";
+import { resolveAgentIdByWorkspacePath, resolveAgentWorkspaceDir } from "../../../agents/agent-scope.js";
 import type { EasyConfig } from "../../../config/config.js";
 import { resolveStateDir } from "../../../config/paths.js";
 import { writeFileWithinRoot } from "../../../infra/fs-safe.js";
@@ -28,11 +25,7 @@ import { findPreviousSessionFile, getRecentSessionContentWithResetFallback } fro
 
 const log = createSubsystemLogger("hooks/session-memory");
 
-function resolveDisplaySessionKey(params: {
-  cfg?: EasyConfig;
-  workspaceDir?: string;
-  sessionKey: string;
-}): string {
+function resolveDisplaySessionKey(params: { cfg?: EasyConfig; workspaceDir?: string; sessionKey: string }): string {
   if (!params.cfg || !params.workspaceDir) {
     return params.sessionKey;
   }
@@ -69,9 +62,7 @@ const saveSessionToMemory: HookHandler = async (event) => {
     const agentId = resolveAgentIdFromSessionKey(event.sessionKey);
     const workspaceDir =
       contextWorkspaceDir ||
-      (cfg
-        ? resolveAgentWorkspaceDir(cfg, agentId)
-        : path.join(resolveStateDir(process.env, os.homedir), "workspace"));
+      (cfg ? resolveAgentWorkspaceDir(cfg, agentId) : path.join(resolveStateDir(process.env, os.homedir), "workspace"));
     const displaySessionKey = resolveDisplaySessionKey({
       cfg,
       workspaceDir: contextWorkspaceDir,
@@ -86,10 +77,7 @@ const saveSessionToMemory: HookHandler = async (event) => {
 
     // Generate descriptive slug from session using LLM
     // Prefer previousSessionEntry (old session before /new) over current (which may be empty)
-    const sessionEntry = (context.previousSessionEntry || context.sessionEntry || {}) as Record<
-      string,
-      unknown
-    >;
+    const sessionEntry = (context.previousSessionEntry || context.sessionEntry || {}) as Record<string, unknown>;
     const currentSessionId = sessionEntry.sessionId as string;
     let currentSessionFile = (sessionEntry.sessionFile as string) || undefined;
 
@@ -126,10 +114,7 @@ const saveSessionToMemory: HookHandler = async (event) => {
 
     // Read message count from hook config (default: 15)
     const hookConfig = resolveHookConfig(cfg, "session-memory");
-    const messageCount =
-      typeof hookConfig?.messages === "number" && hookConfig.messages > 0
-        ? hookConfig.messages
-        : 15;
+    const messageCount = typeof hookConfig?.messages === "number" && hookConfig.messages > 0 ? hookConfig.messages : 15;
 
     let slug: string | null = null;
     let sessionContent: string | null = null;

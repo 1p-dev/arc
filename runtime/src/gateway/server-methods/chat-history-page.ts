@@ -22,9 +22,7 @@ type ResolvedHistorySource = {
 
 type HistorySourceErrorCode = "session_not_found" | "transcript_not_found";
 
-type HistorySourceResolution =
-  | { source: ResolvedHistorySource }
-  | { error: HistorySourceErrorCode; message: string };
+type HistorySourceResolution = { source: ResolvedHistorySource } | { error: HistorySourceErrorCode; message: string };
 
 export type ChatHistoryPageParams = {
   sessionKey: string;
@@ -65,18 +63,11 @@ export type ChatHistoryPageReadResult =
 function hasInvalidLocatorWindow(params: unknown): boolean {
   if (!params || typeof params !== "object" || Array.isArray(params)) return false;
   const record = params as Record<string, unknown>;
-  if (
-    record.aroundTs !== undefined &&
-    (!Number.isSafeInteger(record.aroundTs) || (record.aroundTs as number) < 0)
-  ) {
+  if (record.aroundTs !== undefined && (!Number.isSafeInteger(record.aroundTs) || (record.aroundTs as number) < 0)) {
     return true;
   }
   if (record.turnRange === undefined) return false;
-  if (
-    !record.turnRange ||
-    typeof record.turnRange !== "object" ||
-    Array.isArray(record.turnRange)
-  ) {
+  if (!record.turnRange || typeof record.turnRange !== "object" || Array.isArray(record.turnRange)) {
     return true;
   }
   const range = record.turnRange as Record<string, unknown>;
@@ -95,11 +86,9 @@ function resolveHistorySource(sessionKey: string): HistorySourceResolution {
     return { error: "session_not_found", message: `No session for ${sessionKey}` };
   }
 
-  const filePath = resolveSessionTranscriptCandidates(
-    sessionId,
-    storePath,
-    entry?.sessionFile,
-  ).find((candidate) => fs.existsSync(candidate));
+  const filePath = resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile).find((candidate) =>
+    fs.existsSync(candidate),
+  );
   if (!filePath) {
     return {
       error: "transcript_not_found",
@@ -107,8 +96,7 @@ function resolveHistorySource(sessionKey: string): HistorySourceResolution {
     };
   }
 
-  const rawEasySessionVersion = (entry as { easySessionVersion?: unknown } | undefined)
-    ?.easySessionVersion;
+  const rawEasySessionVersion = (entry as { easySessionVersion?: unknown } | undefined)?.easySessionVersion;
   const easySessionVersion =
     typeof rawEasySessionVersion === "number" &&
     Number.isSafeInteger(rawEasySessionVersion) &&
@@ -133,9 +121,7 @@ function isSameHistorySource(left: ResolvedHistorySource, right: ResolvedHistory
   );
 }
 
-function sourceErrorShape(
-  resolution: Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>,
-): ErrorShape {
+function sourceErrorShape(resolution: Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>): ErrorShape {
   return errorShape(ErrorCodes.INVALID_REQUEST, resolution.message, {
     details: { reason: resolution.error },
   });
@@ -155,9 +141,7 @@ export function readChatHistoryPage({
   aroundTs,
   turnRange,
 }: ChatHistoryPageParams): ChatHistoryPageReadResult {
-  let lastResolutionError:
-    | Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>
-    | undefined;
+  let lastResolutionError: Exclude<HistorySourceResolution, { source: ResolvedHistorySource }> | undefined;
   let sourceChangedDuringRead = false;
 
   for (let attempt = 0; attempt < MAX_SESSION_RESOLUTION_ATTEMPTS; attempt += 1) {
@@ -179,9 +163,7 @@ export function readChatHistoryPage({
               limit,
               sessionKey,
               after: Number.MAX_SAFE_INTEGER,
-              ...(source.easySessionVersion !== undefined
-                ? { easySessionVersion: source.easySessionVersion }
-                : {}),
+              ...(source.easySessionVersion !== undefined ? { easySessionVersion: source.easySessionVersion } : {}),
             }
           : {
               limit,
@@ -194,17 +176,12 @@ export function readChatHistoryPage({
               ...(aroundEntryId !== undefined ? { aroundEntryId } : {}),
               ...(aroundTs !== undefined ? { aroundTs } : {}),
               ...(turnRange !== undefined ? { turnRange } : {}),
-              ...(source.easySessionVersion !== undefined
-                ? { easySessionVersion: source.easySessionVersion }
-                : {}),
+              ...(source.easySessionVersion !== undefined ? { easySessionVersion: source.easySessionVersion } : {}),
             },
       );
     } catch (error) {
       const confirmedAfterError = resolveHistorySource(sessionKey);
-      if (
-        "source" in confirmedAfterError &&
-        isSameHistorySource(source, confirmedAfterError.source)
-      ) {
+      if ("source" in confirmedAfterError && isSameHistorySource(source, confirmedAfterError.source)) {
         throw error;
       }
       if (!("source" in confirmedAfterError)) {
@@ -280,9 +257,7 @@ export const chatHistoryPageHandlers: GatewayRequestHandlers = {
         errorShape(
           ErrorCodes.INVALID_REQUEST,
           `invalid chat.history.page params: ${
-            schemaValid
-              ? "invalid locator window"
-              : formatValidationErrors(validateChatHistoryPageParams.errors)
+            schemaValid ? "invalid locator window" : formatValidationErrors(validateChatHistoryPageParams.errors)
           }`,
         ),
       );

@@ -21,9 +21,7 @@ async function setEntryAge(entryPath: string, timestampMs: number): Promise<void
 }
 
 afterEach(async () => {
-  await Promise.all(
-    testRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })),
-  );
+  await Promise.all(testRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
 describe("reapStaleManagedTempEntries", () => {
@@ -56,9 +54,7 @@ describe("reapStaleManagedTempEntries", () => {
     await fs.mkdir(realRoot, { mode: 0o700 });
     await fs.symlink(realRoot, linkedRoot, process.platform === "win32" ? "junction" : "dir");
 
-    await expect(reapStaleManagedTempEntriesInRoot(linkedRoot)).rejects.toThrow(
-      /not a real directory|path alias/,
-    );
+    await expect(reapStaleManagedTempEntriesInRoot(linkedRoot)).rejects.toThrow(/not a real directory|path alias/);
   });
 
   it("unlinks a stale direct symlink without touching its target", async () => {
@@ -87,11 +83,7 @@ describe("reapStaleManagedTempEntries", () => {
     await fs.mkdir(outside);
     await fs.writeFile(path.join(outside, "sentinel.txt"), "keep");
     await fs.mkdir(candidate);
-    await fs.symlink(
-      outside,
-      path.join(candidate, "outside-link"),
-      process.platform === "win32" ? "junction" : "dir",
-    );
+    await fs.symlink(outside, path.join(candidate, "outside-link"), process.platform === "win32" ? "junction" : "dir");
 
     const sweepNow = Date.now() + MANAGED_EASY_TMP_MAX_AGE_MS + 60_000;
     const result = await reapStaleManagedTempEntriesInRoot(root, { nowMs: sweepNow });

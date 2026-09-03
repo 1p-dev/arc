@@ -1,5 +1,10 @@
-import { getProject, getSessionProjectId, listProjectsForEntity, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { getJobIdForSession } from "../../jobs/store/jobs.js";
+import {
+  getProject,
+  getSessionProjectId,
+  listProjectsForEntity,
+  resolveProjectIdByIdOrName,
+} from "../../projects/store.js";
 import { changeSessionProject } from "../../sessions/session-project-change.js";
 
 function assertJobProjectSwitchAllowed(sessionKey: string, targetProjectId: string): void {
@@ -44,14 +49,21 @@ export function createProjectCurrentTool(sessionKey?: string) {
         }
         const projectId = getSessionProjectId(sessionKey);
         return {
-          content: [{
-            type: "text" as const,
-            text: JSON.stringify({ sessionKey, project: getProject(projectId) }, null, 2),
-          }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ sessionKey, project: getProject(projectId) }, null, 2),
+            },
+          ],
         };
       } catch (error) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }) }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+            },
+          ],
           isError: true,
         };
       }

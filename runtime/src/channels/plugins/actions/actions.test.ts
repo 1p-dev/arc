@@ -67,8 +67,7 @@ async function runSignalAction(
     toolContext?: SignalActionInput["toolContext"];
   },
 ) {
-  const cfg =
-    options?.cfg ?? ({ channels: { signal: { account: "+15550001111" } } } as EasyConfig);
+  const cfg = options?.cfg ?? ({ channels: { signal: { account: "+15550001111" } } } as EasyConfig);
   const handleAction = signalMessageActions.handleAction;
   if (!handleAction) {
     throw new Error("signal handleAction unavailable");
@@ -87,20 +86,14 @@ async function runSignalAction(
 function slackHarness() {
   const cfg = { channels: { slack: { botToken: "tok" } } } as EasyConfig;
   const actions = createSlackActions("slack", {
-    invoke: async (action, invokeCfg, toolContext) =>
-      await handleSlackAction(action, invokeCfg, toolContext),
+    invoke: async (action, invokeCfg, toolContext) => await handleSlackAction(action, invokeCfg, toolContext),
   });
   return { cfg, actions };
 }
 
-type SlackActionInput = Parameters<
-  NonNullable<ReturnType<typeof createSlackActions>["handleAction"]>
->[0];
+type SlackActionInput = Parameters<NonNullable<ReturnType<typeof createSlackActions>["handleAction"]>>[0];
 
-async function runSlackAction(
-  action: SlackActionInput["action"],
-  params: SlackActionInput["params"],
-) {
+async function runSlackAction(action: SlackActionInput["action"], params: SlackActionInput["params"]) {
   const { cfg, actions } = slackHarness();
   await actions.handleAction?.({
     channel: "slack",
@@ -143,12 +136,8 @@ function createSignalAccountOverrideCfg(): EasyConfig {
   } as EasyConfig;
 }
 
-function createDiscordModerationOverrideCfg(params?: {
-  channelsEnabled?: boolean;
-}): EasyConfig {
-  const accountActions = params?.channelsEnabled
-    ? { moderation: true, channels: true }
-    : { moderation: true };
+function createDiscordModerationOverrideCfg(params?: { channelsEnabled?: boolean }): EasyConfig {
+  const accountActions = params?.channelsEnabled ? { moderation: true, channels: true } : { moderation: true };
   return {
     channels: {
       discord: {
@@ -161,11 +150,7 @@ function createDiscordModerationOverrideCfg(params?: {
   } as EasyConfig;
 }
 
-async function expectSignalActionRejected(
-  params: Record<string, unknown>,
-  error: RegExp,
-  cfg: EasyConfig,
-) {
+async function expectSignalActionRejected(params: Record<string, unknown>, error: RegExp, cfg: EasyConfig) {
   const handleAction = signalMessageActions.handleAction;
   if (!handleAction) {
     throw new Error("signal handleAction unavailable");
@@ -200,8 +185,7 @@ beforeEach(async () => {
   ({ handleDiscordMessageAction } = await import("./discord/handle-action.js"));
   discordRuntimeModule = await import("../../../../extensions/discord/src/actions/runtime.js");
   ({ telegramMessageActions } = await import("../../../../extensions/telegram/runtime-api.js"));
-  telegramChannelActionsModule =
-    await import("../../../../extensions/telegram/src/channel-actions.js");
+  telegramChannelActionsModule = await import("../../../../extensions/telegram/src/channel-actions.js");
   ({ signalMessageActions } = await import("../../../../extensions/signal/src/message-actions.js"));
   signalReactionModule = await import("../../../../extensions/signal/src/send-reactions.js");
   ({ createSlackActions } = await import("../../../../extensions/slack/src/channel-actions.js"));
@@ -210,9 +194,8 @@ beforeEach(async () => {
   vi.spyOn(discordRuntimeModule, "handleDiscordAction").mockImplementation(
     async (...args) => await handleDiscordAction(...args),
   );
-  telegramChannelActionsModule.telegramMessageActionRuntime.handleTelegramAction = async (
-    ...args
-  ) => await handleTelegramAction(...args);
+  telegramChannelActionsModule.telegramMessageActionRuntime.handleTelegramAction = async (...args) =>
+    await handleTelegramAction(...args);
   vi.spyOn(signalReactionModule, "sendReactionSignal").mockImplementation(
     async (...args) => await sendReactionSignal(...args),
   );
@@ -1004,9 +987,7 @@ describe("telegramMessageActions", () => {
       }
       const callPayload = call as Record<string, unknown>;
       expect(callPayload.action, testCase.name).toBe("react");
-      expect(String(callPayload[testCase.expectedChannelField]), testCase.name).toBe(
-        testCase.expectedChannelValue,
-      );
+      expect(String(callPayload[testCase.expectedChannelField]), testCase.name).toBe(testCase.expectedChannelValue);
       if (testCase.expectedMessageId === undefined) {
         expect(callPayload.messageId, testCase.name).toBeUndefined();
       } else {
@@ -1099,10 +1080,9 @@ describe("signalMessageActions", () => {
     ] as const;
 
     for (const testCase of cases) {
-      expect(
-        signalMessageActions.describeMessageTool?.({ cfg: testCase.cfg })?.actions ?? [],
-        testCase.name,
-      ).toEqual(testCase.expected);
+      expect(signalMessageActions.describeMessageTool?.({ cfg: testCase.cfg })?.actions ?? [], testCase.name).toEqual(
+        testCase.expected,
+      );
     }
   });
 
@@ -1115,11 +1095,7 @@ describe("signalMessageActions", () => {
     const cfg = {
       channels: { signal: { account: "+15550001111", actions: { reactions: false } } },
     } as EasyConfig;
-    await expectSignalActionRejected(
-      { to: "+15550001111", messageId: "123", emoji: "✅" },
-      /actions\.reactions/,
-      cfg,
-    );
+    await expectSignalActionRejected({ to: "+15550001111", messageId: "123", emoji: "✅" }, /actions\.reactions/, cfg);
   });
 
   it("maps reaction targets into signal sendReaction calls", async () => {

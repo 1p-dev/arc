@@ -56,11 +56,13 @@ function fakeTransporter(behaviour: { sendMail?: ReturnType<typeof vi.fn>; verif
 
 describe("createNodemailerTransport fallback (#130)", () => {
   it("falls back to 587/STARTTLS when 465 is unreachable, and sticks with it", async () => {
-    const primary = fakeTransporter({ sendMail: vi.fn(async () => { throw connectError("ENETUNREACH"); }) });
+    const primary = fakeTransporter({
+      sendMail: vi.fn(async () => {
+        throw connectError("ENETUNREACH");
+      }),
+    });
     const fallback = fakeTransporter({});
-    const createTransport = vi.fn()
-      .mockReturnValueOnce(primary)
-      .mockReturnValueOnce(fallback);
+    const createTransport = vi.fn().mockReturnValueOnce(primary).mockReturnValueOnce(fallback);
 
     const transport = createNodemailerTransport(account(), { createTransport: createTransport as never });
     const result = await transport.send(input);
@@ -78,7 +80,12 @@ describe("createNodemailerTransport fallback (#130)", () => {
   });
 
   it("reports an actionable egress message when 587 is also unreachable", async () => {
-    const failing = () => fakeTransporter({ sendMail: vi.fn(async () => { throw connectError("ENETUNREACH"); }) });
+    const failing = () =>
+      fakeTransporter({
+        sendMail: vi.fn(async () => {
+          throw connectError("ENETUNREACH");
+        }),
+      });
     const createTransport = vi.fn(() => failing());
 
     const transport = createNodemailerTransport(account(), { createTransport: createTransport as never });
@@ -91,7 +98,11 @@ describe("createNodemailerTransport fallback (#130)", () => {
   it("does not fall back on authentication failures", async () => {
     const authErr = new Error("Invalid login: 535-5.7.8 Username and Password not accepted");
     (authErr as { code?: string }).code = "EAUTH";
-    const primary = fakeTransporter({ sendMail: vi.fn(async () => { throw authErr; }) });
+    const primary = fakeTransporter({
+      sendMail: vi.fn(async () => {
+        throw authErr;
+      }),
+    });
     const createTransport = vi.fn().mockReturnValue(primary);
 
     const transport = createNodemailerTransport(account(), { createTransport: createTransport as never });
@@ -100,7 +111,11 @@ describe("createNodemailerTransport fallback (#130)", () => {
   });
 
   it("does not fall back when the operator configured a non-default port", async () => {
-    const primary = fakeTransporter({ sendMail: vi.fn(async () => { throw connectError("ECONNREFUSED"); }) });
+    const primary = fakeTransporter({
+      sendMail: vi.fn(async () => {
+        throw connectError("ECONNREFUSED");
+      }),
+    });
     const createTransport = vi.fn().mockReturnValue(primary);
 
     const transport = createNodemailerTransport(account({ port: 2525, secure: false }), {

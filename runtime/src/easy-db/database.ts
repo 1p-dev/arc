@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-
 import { resolveStateDir } from "../config/paths.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { migrateEasyDb } from "./schema.js";

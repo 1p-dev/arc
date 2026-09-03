@@ -1,7 +1,6 @@
 import { prefixSystemMessage } from "../infra/system-message.js";
 
-const DEFAULT_THREAD_BINDING_FAREWELL_TEXT =
-  "Session ended. Messages here will no longer be routed.";
+const DEFAULT_THREAD_BINDING_FAREWELL_TEXT = "Session ended. Messages here will no longer be routed.";
 
 function normalizeThreadBindingDurationMs(raw: unknown): number {
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
@@ -28,10 +27,7 @@ export function formatThreadBindingDurationLabel(durationMs: number): string {
   return `${totalMinutes}m`;
 }
 
-export function resolveThreadBindingThreadName(params: {
-  agentId?: string;
-  label?: string;
-}): string {
+export function resolveThreadBindingThreadName(params: { agentId?: string; label?: string }): string {
   const label = params.label?.trim();
   const base = label || params.agentId?.trim() || "agent";
   const raw = `🤖 ${base}`.replace(/\s+/g, " ").trim();
@@ -52,18 +48,14 @@ export function resolveThreadBindingIntroText(params: {
   const idleTimeoutMs = normalizeThreadBindingDurationMs(params.idleTimeoutMs);
   const maxAgeMs = normalizeThreadBindingDurationMs(params.maxAgeMs);
   const cwd = params.sessionCwd?.trim();
-  const details = (params.sessionDetails ?? [])
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
+  const details = (params.sessionDetails ?? []).map((entry) => entry.trim()).filter((entry) => entry.length > 0);
   if (cwd) {
     details.unshift(`cwd: ${cwd}`);
   }
 
   const lifecycle: string[] = [];
   if (idleTimeoutMs > 0) {
-    lifecycle.push(
-      `idle auto-unfocus after ${formatThreadBindingDurationLabel(idleTimeoutMs)} inactivity`,
-    );
+    lifecycle.push(`idle auto-unfocus after ${formatThreadBindingDurationLabel(idleTimeoutMs)} inactivity`);
   }
   if (maxAgeMs > 0) {
     lifecycle.push(`max age ${formatThreadBindingDurationLabel(maxAgeMs)}`);
@@ -92,18 +84,14 @@ export function resolveThreadBindingFarewellText(params: {
   }
 
   if (params.reason === "idle-expired") {
-    const label = formatThreadBindingDurationLabel(
-      normalizeThreadBindingDurationMs(params.idleTimeoutMs),
-    );
+    const label = formatThreadBindingDurationLabel(normalizeThreadBindingDurationMs(params.idleTimeoutMs));
     return prefixSystemMessage(
       `Session ended automatically after ${label} of inactivity. Messages here will no longer be routed.`,
     );
   }
 
   if (params.reason === "max-age-expired") {
-    const label = formatThreadBindingDurationLabel(
-      normalizeThreadBindingDurationMs(params.maxAgeMs),
-    );
+    const label = formatThreadBindingDurationLabel(normalizeThreadBindingDurationMs(params.maxAgeMs));
     return prefixSystemMessage(
       `Session ended automatically at max age of ${label}. Messages here will no longer be routed.`,
     );

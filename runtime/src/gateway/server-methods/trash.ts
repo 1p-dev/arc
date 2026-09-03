@@ -34,14 +34,10 @@ function loadAuthoritativeSessionGroup(params: { sessionKey: string }) {
   return loadSessionGroup(params.sessionKey);
 }
 
-function readTrashFilters(
-  params: unknown,
-): Omit<TrashedChatListOptions, "limit" | "skip" | "offset"> {
+function readTrashFilters(params: unknown): Omit<TrashedChatListOptions, "limit" | "skip" | "offset"> {
   const p = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
   const strings = (value: unknown): string[] | undefined =>
-    Array.isArray(value)
-      ? value.filter((item): item is string => typeof item === "string")
-      : undefined;
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
   return {
     projectId: typeof p.projectId === "string" ? p.projectId : undefined,
     excludeAgentIds: strings(p.excludeAgentIds),
@@ -51,21 +47,18 @@ function readTrashFilters(
 }
 
 function requireSupportedTrashType(params: unknown): typeof CHAT_TRASH_TYPE {
-  const value =
-    params && typeof params === "object" ? (params as Record<string, unknown>).type : undefined;
+  const value = params && typeof params === "object" ? (params as Record<string, unknown>).type : undefined;
   if (value !== CHAT_TRASH_TYPE) throw new Error("unsupported_trash_type");
   return CHAT_TRASH_TYPE;
 }
 
 function readTrashKey(params: unknown): string {
-  const value =
-    params && typeof params === "object" ? (params as Record<string, unknown>).key : undefined;
+  const value = params && typeof params === "object" ? (params as Record<string, unknown>).key : undefined;
   return typeof value === "string" ? value.trim() : "";
 }
 
 function readTrashChatTreeItems(params: unknown): TrashChatTreeItem[] {
-  const value =
-    params && typeof params === "object" ? (params as Record<string, unknown>).items : undefined;
+  const value = params && typeof params === "object" ? (params as Record<string, unknown>).items : undefined;
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
@@ -77,9 +70,7 @@ function readTrashChatTreeItems(params: unknown): TrashChatTreeItem[] {
         key,
         parentKey: typeof row.parentKey === "string" ? row.parentKey : null,
         parentRelation:
-          row.parentRelation === "spawnedBy" || row.parentRelation === "parentSessionKey"
-            ? row.parentRelation
-            : null,
+          row.parentRelation === "spawnedBy" || row.parentRelation === "parentSessionKey" ? row.parentRelation : null,
         sessionId: typeof row.sessionId === "string" ? row.sessionId : undefined,
         agentId: typeof row.agentId === "string" ? row.agentId : undefined,
         title: typeof row.title === "string" ? row.title : null,
@@ -94,28 +85,23 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
   const messages: Record<string, string> = {
     trash_chat_transcript_missing:
       "The transcript is already missing. Nothing was added to Trash; stale chat metadata will be cleaned safely.",
-    trash_chat_transcript_probe_failed:
-      "The transcript storage could not be checked safely. Nothing was changed.",
+    trash_chat_transcript_probe_failed: "The transcript storage could not be checked safely. Nothing was changed.",
     trash_chat_transcript_lineage_ambiguous:
       "The chat has transcript generations that cannot be linked safely. Nothing was changed.",
     trash_chat_tree_partially_missing:
       "Part of the linked chat tree is already missing while other transcripts remain. Nothing was changed; run chat recovery before retrying.",
     trash_chat_tree_incomplete:
       "The linked chat tree changed or a child chat was omitted. Nothing was moved; refresh and try again.",
-    trash_chat_tree_probe_unavailable:
-      "The gateway cannot verify the complete linked chat tree. Nothing was moved.",
+    trash_chat_tree_probe_unavailable: "The gateway cannot verify the complete linked chat tree. Nothing was moved.",
     trash_chat_tree_probe_failed:
       "The gateway could not recheck the complete linked chat tree safely. Nothing was moved.",
-    trash_generation_conflict:
-      "The chat changed while the operation was running. Refresh and try again.",
+    trash_generation_conflict: "The chat changed while the operation was running. Refresh and try again.",
     trash_restore_generation_conflict:
       "A newer live chat now uses this key, so the older trashed generation was not restored over it.",
-    trash_purge_verification_incomplete:
-      "Not every linked chat was verified as deleted, so the Trash entry was kept.",
+    trash_purge_verification_incomplete: "Not every linked chat was verified as deleted, so the Trash entry was kept.",
     trash_chat_purge_tree_probe_unavailable:
       "The gateway cannot perform the final linked-chat check, so the Trash entry was kept.",
-    trash_chat_purge_tree_probe_failed:
-      "The final linked-chat check failed, so the Trash entry was kept.",
+    trash_chat_purge_tree_probe_failed: "The final linked-chat check failed, so the Trash entry was kept.",
     trash_chat_purge_tree_member_missing:
       "The linked-chat tree changed during permanent deletion, so the Trash entry was kept.",
     trash_chat_purge_live_children_remaining:
@@ -124,8 +110,7 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
       "Some captured transcript data could not be proven absent, so permanent deletion stopped safely.",
     trash_chat_history_index_purge_failed:
       "The transcript files are gone, but their history paging index could not be cleared. The Trash entry was kept.",
-    trash_chat_snapshot_missing:
-      "The immutable deletion record is missing, so permanent deletion stopped safely.",
+    trash_chat_snapshot_missing: "The immutable deletion record is missing, so permanent deletion stopped safely.",
   };
   return { error: code, message: messages[code] ?? (raw || fallback) };
 }
@@ -179,9 +164,9 @@ export const trashHandlers: GatewayRequestHandlers = {
         respond(false, { error: "missing key", message: "key is required." });
         return;
       }
-      const verifiedSessionKeys = (
-        Array.isArray(params?.verifiedSessionKeys) ? params.verifiedSessionKeys : []
-      ).filter((key: unknown): key is string => typeof key === "string");
+      const verifiedSessionKeys = (Array.isArray(params?.verifiedSessionKeys) ? params.verifiedSessionKeys : []).filter(
+        (key: unknown): key is string => typeof key === "string",
+      );
       const sessionKeys = trashChatFinalizeAlreadyAbsentTree(
         sessionKey,
         readTrashChatTreeItems(params),
@@ -289,8 +274,7 @@ export const trashHandlers: GatewayRequestHandlers = {
       const items = trashChatList({
         ...filters,
         limit: typeof p.limit === "number" ? p.limit : undefined,
-        skip:
-          typeof p.skip === "number" ? p.skip : typeof p.offset === "number" ? p.offset : undefined,
+        skip: typeof p.skip === "number" ? p.skip : typeof p.offset === "number" ? p.offset : undefined,
       });
       const total = trashChatCount(filters);
       const projectCounts = trashChatProjectCounts({

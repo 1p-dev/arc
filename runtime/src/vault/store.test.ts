@@ -68,9 +68,7 @@ describe("vault store", () => {
     await expect(second.getMaterial(created.id)).resolves.toEqual(
       Buffer.from("-----BEGIN PRIVATE KEY-----\nnot-a-real-key\n"), // secret-scan-ok
     );
-    await expect(second.fingerprintMaterial(Buffer.from("same material"))).resolves.toBe(
-      fingerprint,
-    );
+    await expect(second.fingerprintMaterial(Buffer.from("same material"))).resolves.toBe(fingerprint);
   });
 
   it("returns stable equality fingerprints scoped to one vault instance", async () => {
@@ -141,9 +139,7 @@ describe("vault store", () => {
 
     const reopened = open();
     await expect(reopened.getItem(duplicate.id)).resolves.toMatchObject({ id: canonical.id });
-    await expect(reopened.getMaterial(duplicate.id)).resolves.toEqual(
-      Buffer.from("redirected-material"),
-    );
+    await expect(reopened.getMaterial(duplicate.id)).resolves.toEqual(Buffer.from("redirected-material"));
     expect(reopened.listRedirectSourceIds(canonical.id)).toEqual([duplicate.id]);
   });
 
@@ -157,12 +153,8 @@ describe("vault store", () => {
     expect(first.claimMigration("legacy-credentials-core-v1", "process:second")).toBe("complete");
     expect(first.isMigrationComplete("legacy-credentials-core-v2")).toBe(false);
     expect(first.claimMigration("legacy-credentials-core-v2", "process:first")).toBe("acquired");
-    expect(first.claimMigration("legacy-credentials-core-v2", "process:second", 0)).toBe(
-      "acquired",
-    );
-    expect(() => first.completeMigration("legacy-credentials-core-v2", "process:first")).toThrow(
-      /claim was lost/i,
-    );
+    expect(first.claimMigration("legacy-credentials-core-v2", "process:second", 0)).toBe("acquired");
+    expect(() => first.completeMigration("legacy-credentials-core-v2", "process:first")).toThrow(/claim was lost/i);
     first.completeMigration("legacy-credentials-core-v2", "process:second");
     first.close();
 
@@ -307,9 +299,7 @@ describe("vault store", () => {
 
     const sqlite = requireNodeSqlite();
     const db = new sqlite.DatabaseSync(dbPath);
-    db.prepare(
-      "UPDATE vault_versions SET ciphertext = zeroblob(length(ciphertext)) WHERE item_id = ?",
-    ).run(item.id);
+    db.prepare("UPDATE vault_versions SET ciphertext = zeroblob(length(ciphertext)) WHERE item_id = ?").run(item.id);
     db.close();
 
     const reopened = open();
@@ -348,9 +338,10 @@ describe("vault store", () => {
 
     const sqlite = requireNodeSqlite();
     const beforeDb = new sqlite.DatabaseSync(dbPath);
-    const before = beforeDb
-      .prepare("SELECT ciphertext, key_id FROM vault_versions WHERE item_id = ?")
-      .get(item.id) as { ciphertext: Uint8Array; key_id: string };
+    const before = beforeDb.prepare("SELECT ciphertext, key_id FROM vault_versions WHERE item_id = ?").get(item.id) as {
+      ciphertext: Uint8Array;
+      key_id: string;
+    };
     beforeDb.close();
 
     const rotationProvider = new StaticVaultKeyProvider({
@@ -363,9 +354,10 @@ describe("vault store", () => {
     rotating.close();
 
     const afterDb = new sqlite.DatabaseSync(dbPath);
-    const after = afterDb
-      .prepare("SELECT ciphertext, key_id FROM vault_versions WHERE item_id = ?")
-      .get(item.id) as { ciphertext: Uint8Array; key_id: string };
+    const after = afterDb.prepare("SELECT ciphertext, key_id FROM vault_versions WHERE item_id = ?").get(item.id) as {
+      ciphertext: Uint8Array;
+      key_id: string;
+    };
     afterDb.close();
     expect(Buffer.from(after.ciphertext)).toEqual(Buffer.from(before.ciphertext));
     expect(before.key_id).toBe("key-1");

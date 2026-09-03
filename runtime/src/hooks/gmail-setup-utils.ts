@@ -23,11 +23,7 @@ function trimOutput(value: string): string {
   return `${trimmed.slice(0, MAX_OUTPUT_CHARS)}…`;
 }
 
-function formatCommandResultInternal(
-  command: string,
-  result: SpawnResult,
-  statusLabel: "failed" | "exited",
-): string {
+function formatCommandResultInternal(command: string, result: SpawnResult, statusLabel: "failed" | "exited"): string {
   const code = result.code ?? "null";
   const signal = result.signal ? `, signal=${result.signal}` : "";
   const killed = result.killed ? ", killed=true" : "";
@@ -214,10 +210,7 @@ export async function runGcloud(args: string[]) {
 }
 
 export async function ensureTopic(projectId: string, topicName: string) {
-  const describe = await runGcloudCommand(
-    ["pubsub", "topics", "describe", topicName, "--project", projectId],
-    30_000,
-  );
+  const describe = await runGcloudCommand(["pubsub", "topics", "describe", topicName, "--project", projectId], 30_000);
   if (describe.code === 0) {
     return;
   }
@@ -330,14 +323,7 @@ export async function resolveProjectIdFromGogCredentials(): Promise<string | nul
         continue;
       }
       const res = await runGcloudCommand(
-        [
-          "projects",
-          "list",
-          "--filter",
-          `projectNumber=${projectNumber}`,
-          "--format",
-          "value(projectId)",
-        ],
+        ["projects", "list", "--filter", `projectNumber=${projectNumber}`, "--format", "value(projectId)"],
         30_000,
       );
       if (res.code !== 0) {

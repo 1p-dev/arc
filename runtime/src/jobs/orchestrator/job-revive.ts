@@ -38,9 +38,9 @@
  * doing. Reviving them would redo finished work or resurrect real failures.
  */
 
+import type { Run, Task } from "../../orchestration/types.js";
 import { listRuns, saveRuns } from "../store/runs.js";
 import { listTasks, saveTasks } from "../store/tasks.js";
-import type { Run, Task } from "../../orchestration/types.js";
 import { reviveCancelledWorkerRuns } from "../store/worker-ledger.js";
 
 export type JobReviveSummary = {
@@ -61,10 +61,7 @@ function newestFirst(a: Run, b: Run): number {
   return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
 }
 
-export async function reviveCancelledJobWork(params: {
-  jobId: string;
-  reason: string;
-}): Promise<JobReviveSummary> {
+export async function reviveCancelledJobWork(params: { jobId: string; reason: string }): Promise<JobReviveSummary> {
   const [runs, tasks] = await Promise.all([listRuns(params.jobId), listTasks(params.jobId)]);
 
   const cancelledRuns = runs.filter(isCancelled).sort(newestFirst);

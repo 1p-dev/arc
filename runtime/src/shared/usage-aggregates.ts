@@ -29,10 +29,7 @@ type LatencyLike = {
 
 type DailyLatencyInput = LatencyLike & { date: string };
 
-export function mergeUsageLatency(
-  totals: LatencyTotalsLike,
-  latency: LatencyLike | undefined,
-): void {
+export function mergeUsageLatency(totals: LatencyTotalsLike, latency: LatencyLike | undefined): void {
   if (!latency || latency.count <= 0) {
     return;
   }
@@ -85,8 +82,7 @@ export function buildUsageAggregateTail<
         ? {
             count: params.latencyTotals.count,
             avgMs: params.latencyTotals.sum / params.latencyTotals.count,
-            minMs:
-              params.latencyTotals.min === Number.POSITIVE_INFINITY ? 0 : params.latencyTotals.min,
+            minMs: params.latencyTotals.min === Number.POSITIVE_INFINITY ? 0 : params.latencyTotals.min,
             maxMs: params.latencyTotals.max,
             p95Ms: params.latencyTotals.p95Max,
           }

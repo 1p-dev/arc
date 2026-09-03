@@ -43,10 +43,7 @@ async function runPluginStopHooks(): Promise<void> {
   });
 }
 
-export function createMessageCliHelpers(
-  message: Command,
-  messageChannelOptions: string,
-): MessageCliHelpers {
+export function createMessageCliHelpers(message: Command, messageChannelOptions: string): MessageCliHelpers {
   const withMessageBase = (command: Command) =>
     command
       .option("--channel <channel>", `Channel: ${messageChannelOptions}`)
@@ -70,10 +67,10 @@ export function createMessageCliHelpers(
       .hook("preAction", (_thisCommand, actionCommand) => {
         const opts = actionCommand.opts();
         if (!opts.target && !opts.to) {
-          actionCommand.error(
-            "error: required option '-t, --target <dest>' not specified (alias: --to)",
-            { exitCode: 1, code: "commander.missingMandatoryOptionValue" },
-          );
+          actionCommand.error("error: required option '-t, --target <dest>' not specified (alias: --to)", {
+            exitCode: 1,
+            code: "commander.missingMandatoryOptionValue",
+          });
         }
       });
 

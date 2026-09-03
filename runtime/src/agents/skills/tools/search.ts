@@ -10,11 +10,11 @@
  * workspace for local SKILL.md files alongside the global index.
  */
 
-import { searchSkills } from "../sync.js";
-import { resolveAgentSkillRole } from "../agent-skill-role.js";
-import { resolveActiveProjectId } from "../resolution.js";
 import { readProjectSkillsConfig } from "../../../projects/skills-store.js";
+import { resolveAgentSkillRole } from "../agent-skill-role.js";
 import { publicSkillLocationFields } from "../output.js";
+import { resolveActiveProjectId } from "../resolution.js";
+import { searchSkills } from "../sync.js";
 
 /**
  * The agent's effective hinted skills, used only to nudge near-ties in the
@@ -22,10 +22,7 @@ import { publicSkillLocationFields } from "../output.js";
  * plugin until the operator rules on where it belongs, and the runtime never
  * imports from the plugin.
  */
-export type ResolveHintedSkills = (
-  agentId: string,
-  workspaceDir?: string,
-) => Promise<Set<string>>;
+export type ResolveHintedSkills = (agentId: string, workspaceDir?: string) => Promise<Set<string>>;
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -41,7 +38,7 @@ export function createSkillsSearchTool(
   agentId?: string,
   registrationSessionKey?: string,
 ) {
-  const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
+  const agentRole = agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined;
   return {
     name: "skills_search",
     label: "Skills Search",
@@ -72,22 +69,13 @@ export function createSkillsSearchTool(
         const limit = typeof params.limit === "number" ? Math.min(params.limit, 20) : 5;
         const sessionKey = ctx?.sessionKey || registrationSessionKey || undefined;
         const resolutionContext = { sessionKey, workspaceDir, agentId };
-        const hintedSkills = agentId
-          ? await resolveEffectiveHintedSkills(agentId, workspaceDir)
-          : undefined;
+        const hintedSkills = agentId ? await resolveEffectiveHintedSkills(agentId, workspaceDir) : undefined;
         const projectId = resolveActiveProjectId(resolutionContext);
         if (projectId) {
           const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
           for (const name of projectConfig?.hinted ?? []) hintedSkills?.add(name);
         }
-        const results = await searchSkills(
-          query,
-          limit,
-          workspaceDir,
-          agentRole,
-          hintedSkills,
-          resolutionContext,
-        );
+        const results = await searchSkills(query, limit, workspaceDir, agentRole, hintedSkills, resolutionContext);
 
         if (results.length === 0) {
           return ok({

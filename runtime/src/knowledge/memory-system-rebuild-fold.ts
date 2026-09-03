@@ -1,6 +1,6 @@
-import { getMemorySystem } from "./memory-systems.js";
-import { FoldReindexActionError, reindexFoldProject } from "./fold-runtime/reindex.js";
 import { getFoldClient } from "./fold-client.js";
+import { FoldReindexActionError, reindexFoldProject } from "./fold-runtime/reindex.js";
+import { getMemorySystem } from "./memory-systems.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -75,9 +75,7 @@ export function createMemorySystemRebuildFoldTool() {
         });
       } catch (error) {
         if (error instanceof FoldReindexActionError) {
-          const before = error.details.before as
-            | { total_memories: number; total_vectors: number }
-            | undefined;
+          const before = error.details.before as { total_memories: number; total_vectors: number } | undefined;
           return err(error.code, error.message, {
             fold_project_id: row.fold_project_id,
             ...error.details,
@@ -89,11 +87,9 @@ export function createMemorySystemRebuildFoldTool() {
               : {}),
           });
         }
-        return err(
-          "fold_unavailable",
-          "Fold could not start the full re-index.",
-          { fold_project_id: row.fold_project_id },
-        );
+        return err("fold_unavailable", "Fold could not start the full re-index.", {
+          fold_project_id: row.fold_project_id,
+        });
       }
     },
   };

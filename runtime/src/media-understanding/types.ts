@@ -1,7 +1,4 @@
-export type MediaUnderstandingKind =
-  | "audio.transcription"
-  | "video.description"
-  | "image.description";
+export type MediaUnderstandingKind = "audio.transcription" | "video.description" | "image.description";
 
 export type MediaUnderstandingCapability = "image" | "audio" | "video";
 
@@ -21,12 +18,7 @@ export type MediaUnderstandingOutput = {
   model?: string;
 };
 
-export type MediaUnderstandingDecisionOutcome =
-  | "success"
-  | "skipped"
-  | "disabled"
-  | "no-attachment"
-  | "scope-deny";
+export type MediaUnderstandingDecisionOutcome = "success" | "skipped" | "disabled" | "no-attachment" | "scope-deny";
 
 export type MediaUnderstandingModelDecision = {
   provider?: string;

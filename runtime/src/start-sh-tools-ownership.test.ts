@@ -87,9 +87,7 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
 
   it("repairs a broken npm package deeply, but only scans package roots", async () => {
     const startSh = await readStartSh();
-    expect(startSh).toContain(
-      'if ! reclaim_npm_global_packages "$TOOLS_ROOT/npm/lib/node_modules"; then',
-    );
+    expect(startSh).toContain('if ! reclaim_npm_global_packages "$TOOLS_ROOT/npm/lib/node_modules"; then');
 
     const fn = extractFunction(startSh, "reclaim_npm_global_packages");
     // Scanning stops at the package-root levels: one down, two for @scope packages.
@@ -130,9 +128,7 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
     const gateStart = startSh.indexOf("if ownership_markers_present; then");
     const gateEnd = startSh.indexOf("\nfi\n", gateStart);
     const toolsRoot = startSh.indexOf('TOOLS_ROOT="$VAULT_STATE_DIR/tools"');
-    const npmReclaim = startSh.indexOf(
-      'reclaim_npm_global_packages "$TOOLS_ROOT/npm/lib/node_modules"',
-    );
+    const npmReclaim = startSh.indexOf('reclaim_npm_global_packages "$TOOLS_ROOT/npm/lib/node_modules"');
 
     expect(gateStart).toBeGreaterThan(-1);
     expect(gateEnd).toBeGreaterThan(gateStart);
@@ -144,10 +140,7 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
   });
 
   it("owns every persistent tool prefix the Dockerfile declares", async () => {
-    const [startSh, dockerfile] = await Promise.all([
-      readStartSh(),
-      readFile(dockerfilePath, "utf8"),
-    ]);
+    const [startSh, dockerfile] = await Promise.all([readStartSh(), readFile(dockerfilePath, "utf8")]);
     const chownBlock = toolsChownBlock(startSh);
     const declared = declaredToolPrefixes(dockerfile);
 
@@ -180,10 +173,7 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
   });
 
   it("owns the same tools root the Dockerfile installs into", async () => {
-    const [startSh, dockerfile] = await Promise.all([
-      readStartSh(),
-      readFile(dockerfilePath, "utf8"),
-    ]);
+    const [startSh, dockerfile] = await Promise.all([readStartSh(), readFile(dockerfilePath, "utf8")]);
 
     // The reclaim hardcodes npm's prefix layout, so it only repairs the real install
     // path while these three agree. Moving EASY_TOOLS or NPM_CONFIG_PREFIX without
@@ -248,7 +238,7 @@ describe("shared tool access for agent runtime principals", () => {
     // The invariant is widened, not dropped: still exactly the primary group plus
     // easy-tools, so a principal cannot quietly accumulate access.
     expect(script).toContain('[ "$observed_groups" = "$expected_groups" ]');
-    expect(script).toContain("die \"runtime user has unexpected supplementary groups\"");
+    expect(script).toContain('die "runtime user has unexpected supplementary groups"');
   });
 
   it("does NOT give sandboxed agents shared tool access", async () => {

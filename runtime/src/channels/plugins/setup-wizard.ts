@@ -27,10 +27,7 @@ export type ChannelSetupWizardStatus = {
   configuredScore?: number;
   unconfiguredScore?: number;
   resolveConfigured: (params: { cfg: EasyConfig }) => boolean | Promise<boolean>;
-  resolveStatusLines?: (params: {
-    cfg: EasyConfig;
-    configured: boolean;
-  }) => string[] | Promise<string[]>;
+  resolveStatusLines?: (params: { cfg: EasyConfig; configured: boolean }) => string[] | Promise<string[]>;
   resolveSelectionHint?: (params: {
     cfg: EasyConfig;
     configured: boolean;
@@ -64,10 +61,7 @@ export type ChannelSetupWizardEnvShortcut = {
   prompt: string;
   preferredEnvVar?: string;
   isAvailable: (params: { cfg: EasyConfig; accountId: string }) => boolean;
-  apply: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-  }) => EasyConfig | Promise<EasyConfig>;
+  apply: (params: { cfg: EasyConfig; accountId: string }) => EasyConfig | Promise<EasyConfig>;
 };
 
 export type ChannelSetupWizardCredential = {
@@ -81,10 +75,7 @@ export type ChannelSetupWizardCredential = {
   keepPrompt: string;
   inputPrompt: string;
   allowEnv?: (params: { cfg: EasyConfig; accountId: string }) => boolean;
-  inspect: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-  }) => ChannelSetupWizardCredentialState;
+  inspect: (params: { cfg: EasyConfig; accountId: string }) => ChannelSetupWizardCredentialState;
   shouldPrompt?: (params: {
     cfg: EasyConfig;
     accountId: string;
@@ -92,10 +83,7 @@ export type ChannelSetupWizardCredential = {
     currentValue?: string;
     state: ChannelSetupWizardCredentialState;
   }) => boolean | Promise<boolean>;
-  applyUseEnv?: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-  }) => EasyConfig | Promise<EasyConfig>;
+  applyUseEnv?: (params: { cfg: EasyConfig; accountId: string }) => EasyConfig | Promise<EasyConfig>;
   applySet?: (params: {
     cfg: EasyConfig;
     accountId: string;
@@ -144,11 +132,7 @@ export type ChannelSetupWizardTextInput = {
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
   }) => string;
-  applySet?: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    value: string;
-  }) => EasyConfig | Promise<EasyConfig>;
+  applySet?: (params: { cfg: EasyConfig; accountId: string; value: string }) => EasyConfig | Promise<EasyConfig>;
 };
 
 export type ChannelSetupWizardAllowFromEntry = {
@@ -172,11 +156,7 @@ export type ChannelSetupWizardAllowFrom = {
     credentialValues: ChannelSetupWizardCredentialValues;
     entries: string[];
   }) => Promise<ChannelSetupWizardAllowFromEntry[]>;
-  apply: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    allowFrom: string[];
-  }) => EasyConfig | Promise<EasyConfig>;
+  apply: (params: { cfg: EasyConfig; accountId: string; allowFrom: string[] }) => EasyConfig | Promise<EasyConfig>;
 };
 
 export type ChannelSetupWizardGroupAccess = {
@@ -188,11 +168,7 @@ export type ChannelSetupWizardGroupAccess = {
   currentPolicy: (params: { cfg: EasyConfig; accountId: string }) => ChannelAccessPolicy;
   currentEntries: (params: { cfg: EasyConfig; accountId: string }) => string[];
   updatePrompt: (params: { cfg: EasyConfig; accountId: string }) => boolean;
-  setPolicy: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    policy: ChannelAccessPolicy;
-  }) => EasyConfig;
+  setPolicy: (params: { cfg: EasyConfig; accountId: string; policy: ChannelAccessPolicy }) => EasyConfig;
   resolveAllowlist?: (params: {
     cfg: EasyConfig;
     accountId: string;
@@ -200,11 +176,7 @@ export type ChannelSetupWizardGroupAccess = {
     entries: string[];
     prompter: Pick<WizardPrompter, "note">;
   }) => Promise<unknown>;
-  applyAllowlist?: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    resolved: unknown;
-  }) => EasyConfig;
+  applyAllowlist?: (params: { cfg: EasyConfig; accountId: string; resolved: unknown }) => EasyConfig;
 };
 
 export type ChannelSetupWizardPrepare = (params: {
@@ -287,9 +259,7 @@ async function buildStatus(
   const statusLines = (await wizard.status.resolveStatusLines?.({
     cfg: ctx.cfg,
     configured,
-  })) ?? [
-    `${plugin.meta.label}: ${configured ? wizard.status.configuredLabel : wizard.status.unconfiguredLabel}`,
-  ];
+  })) ?? [`${plugin.meta.label}: ${configured ? wizard.status.configuredLabel : wizard.status.unconfiguredLabel}`];
   const selectionHint =
     (await wizard.status.resolveSelectionHint?.({
       cfg: ctx.cfg,
@@ -417,9 +387,7 @@ export function buildChannelSetupWizardAdapterFromSetupWizard(params: {
       forceAllowFrom,
     }) => {
       const defaultAccountId =
-        plugin.config.defaultAccountId?.(cfg) ??
-        plugin.config.listAccountIds(cfg)[0] ??
-        DEFAULT_ACCOUNT_ID;
+        plugin.config.defaultAccountId?.(cfg) ?? plugin.config.listAccountIds(cfg)[0] ?? DEFAULT_ACCOUNT_ID;
       const resolvedShouldPromptAccountIds =
         wizard.resolveShouldPromptAccountIds?.({
           cfg,
@@ -592,8 +560,7 @@ export function buildChannelSetupWizardAdapterFromSetupWizard(params: {
           next = credentialResult.cfg;
           credentialState = credential.inspect({ cfg: next, accountId });
           resolvedCredentialValue =
-            trimResolvedValue(credentialResult.resolvedValue) ||
-            trimResolvedValue(credentialState.resolvedValue);
+            trimResolvedValue(credentialResult.resolvedValue) || trimResolvedValue(credentialState.resolvedValue);
           if (resolvedCredentialValue) {
             credentialValues[credential.inputKey] = resolvedCredentialValue;
           } else {
@@ -605,9 +572,7 @@ export function buildChannelSetupWizardAdapterFromSetupWizard(params: {
       const runTextInputSteps = async () => {
         for (const textInput of wizard.textInputs ?? []) {
           let currentValue = trimResolvedValue(
-            typeof credentialValues[textInput.inputKey] === "string"
-              ? credentialValues[textInput.inputKey]
-              : undefined,
+            typeof credentialValues[textInput.inputKey] === "string" ? credentialValues[textInput.inputKey] : undefined,
           );
           if (!currentValue && textInput.currentValue) {
             currentValue = trimResolvedValue(
@@ -644,10 +609,7 @@ export function buildChannelSetupWizardAdapterFromSetupWizard(params: {
           }
 
           if (textInput.helpLines && textInput.helpLines.length > 0) {
-            await prompter.note(
-              textInput.helpLines.join("\n"),
-              textInput.helpTitle ?? textInput.message,
-            );
+            await prompter.note(textInput.helpLines.join("\n"), textInput.helpTitle ?? textInput.message);
           }
 
           if (currentValue && textInput.confirmCurrentValue !== false) {
@@ -655,8 +617,7 @@ export function buildChannelSetupWizardAdapterFromSetupWizard(params: {
               message:
                 typeof textInput.keepPrompt === "function"
                   ? textInput.keepPrompt(currentValue)
-                  : (textInput.keepPrompt ??
-                    `${textInput.message} set (${currentValue}). Keep it?`),
+                  : (textInput.keepPrompt ?? `${textInput.message} set (${currentValue}). Keep it?`),
               initialValue: true,
             });
             if (keep) {
@@ -792,10 +753,7 @@ export function buildChannelSetupWizardAdapterFromSetupWizard(params: {
           credentialValues[allowFrom.credentialInputKey ?? wizard.credentials[0]?.inputKey],
         );
         if (allowFrom.helpLines && allowFrom.helpLines.length > 0) {
-          await prompter.note(
-            allowFrom.helpLines.join("\n"),
-            allowFrom.helpTitle ?? `${plugin.meta.label} allowlist`,
-          );
+          await prompter.note(allowFrom.helpLines.join("\n"), allowFrom.helpTitle ?? `${plugin.meta.label} allowlist`);
         }
         const existingAllowFrom =
           plugin.config.resolveAllowFrom?.({

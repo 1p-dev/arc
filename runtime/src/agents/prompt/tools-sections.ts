@@ -21,9 +21,7 @@ import { listToolsets } from "../tools/registry/toolsets.js";
  * Render the hinted tools as a markdown table. Returns "" when the list
  * is empty so callers can `.filter(Boolean).join(...)` cleanly.
  */
-export function buildHintedToolsSection(
-  tools: ResolvedToolVisibility["hinted"],
-): string {
+export function buildHintedToolsSection(tools: ResolvedToolVisibility["hinted"]): string {
   // Temporary experiment: catalogue tables off, discovery via search only.
   if (arePromptCataloguesHidden()) return "";
   if (tools.length === 0) return "";

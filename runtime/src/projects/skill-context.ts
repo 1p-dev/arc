@@ -1,7 +1,7 @@
-import type { EasyConfig } from "../config/config.js";
 import { resolveSandboxRuntimeStatus } from "../agents/sandbox/runtime-status.js";
-import { getSessionProjectId } from "./store.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveProjectSkillLibraryRoot } from "./skills-store.js";
+import { getSessionProjectId } from "./store.js";
 import { PASSTHROUGH_AGENT_ID } from "./types.js";
 
 export type SessionProjectSkillsContext = {

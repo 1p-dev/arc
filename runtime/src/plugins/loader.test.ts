@@ -10,11 +10,7 @@ import { getGlobalHookRunner, resetGlobalHookRunner } from "./hook-runner-global
 import { createHookRunner } from "./hooks.js";
 import { __testing, clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
 import { createEmptyPluginRegistry } from "./registry.js";
-import {
-  getActivePluginRegistry,
-  getActivePluginRegistryKey,
-  setActivePluginRegistry,
-} from "./runtime.js";
+import { getActivePluginRegistry, getActivePluginRegistryKey, setActivePluginRegistry } from "./runtime.js";
 
 type TempPlugin = { dir: string; file: string; id: string };
 type PluginLoadConfig = NonNullable<Parameters<typeof loadEasyPlugins>[0]>["config"];
@@ -73,12 +69,7 @@ function makeTempDir() {
   return dir;
 }
 
-function writePlugin(params: {
-  id: string;
-  body: string;
-  dir?: string;
-  filename?: string;
-}): TempPlugin {
+function writePlugin(params: { id: string; body: string; dir?: string; filename?: string }): TempPlugin {
   const dir = params.dir ?? makeTempDir();
   const filename = params.filename ?? `${params.id}.cjs`;
   mkdirSafe(dir);
@@ -145,9 +136,7 @@ function loadBundledMemoryPluginRegistry(options?: {
 
   writePlugin({
     id: "memory-core",
-    body:
-      options?.pluginBody ??
-      `module.exports = { id: "memory-core", kind: "memory", register() {} };`,
+    body: options?.pluginBody ?? `module.exports = { id: "memory-core", kind: "memory", register() {} };`,
     dir: pluginDir,
     filename: pluginFilename,
   });
@@ -295,23 +284,15 @@ function loadBundleFixture(params: {
   );
 }
 
-function expectNoUnwiredBundleDiagnostic(
-  registry: ReturnType<typeof loadEasyPlugins>,
-  pluginId: string,
-) {
+function expectNoUnwiredBundleDiagnostic(registry: ReturnType<typeof loadEasyPlugins>, pluginId: string) {
   expect(
     registry.diagnostics.some(
-      (diag) =>
-        diag.pluginId === pluginId &&
-        diag.message.includes("bundle capability detected but not wired"),
+      (diag) => diag.pluginId === pluginId && diag.message.includes("bundle capability detected but not wired"),
     ),
   ).toBe(false);
 }
 
-function resolveLoadedPluginSource(
-  registry: ReturnType<typeof loadEasyPlugins>,
-  pluginId: string,
-) {
+function resolveLoadedPluginSource(registry: ReturnType<typeof loadEasyPlugins>, pluginId: string) {
   return fs.realpathSync(registry.plugins.find((entry) => entry.id === pluginId)?.source ?? "");
 }
 
@@ -326,12 +307,8 @@ function expectCachePartitionByPluginSource(params: {
   const second = params.loadSecond();
 
   expect(second).not.toBe(first);
-  expect(resolveLoadedPluginSource(first, params.pluginId)).toBe(
-    fs.realpathSync(params.expectedFirstSource),
-  );
-  expect(resolveLoadedPluginSource(second, params.pluginId)).toBe(
-    fs.realpathSync(params.expectedSecondSource),
-  );
+  expect(resolveLoadedPluginSource(first, params.pluginId)).toBe(fs.realpathSync(params.expectedFirstSource));
+  expect(resolveLoadedPluginSource(second, params.pluginId)).toBe(fs.realpathSync(params.expectedSecondSource));
 }
 
 function expectCacheMissThenHit(params: {
@@ -477,11 +454,7 @@ function createEnvResolvedPluginFixture(pluginId: string) {
   return { plugin, env };
 }
 
-function expectEscapingEntryRejected(params: {
-  id: string;
-  linkKind: "symlink" | "hardlink";
-  sourceBody: string;
-}) {
+function expectEscapingEntryRejected(params: { id: string; linkKind: "symlink" | "hardlink"; sourceBody: string }) {
   useNoBundledPlugins();
   const { outsideEntry, linkedEntry } = createEscapingEntryFixture({
     id: params.id,
@@ -546,10 +519,7 @@ describe("bundle plugins", () => {
       }),
       "utf-8",
     );
-    fs.writeFileSync(
-      path.join(bundleRoot, "skills", "SKILL.md"),
-      "---\ndescription: fixture\n---\n",
-    );
+    fs.writeFileSync(path.join(bundleRoot, "skills", "SKILL.md"), "---\ndescription: fixture\n---\n");
 
     const registry = withEnv({ EASY_STATE_DIR: stateDir }, () =>
       loadEasyPlugins({
@@ -583,15 +553,8 @@ describe("bundle plugins", () => {
       expectedCapabilities: ["skills", "commands", "settings"],
       build: (bundleRoot: string) => {
         mkdirSafe(path.join(bundleRoot, "commands"));
-        fs.writeFileSync(
-          path.join(bundleRoot, "commands", "review.md"),
-          "---\ndescription: fixture\n---\n",
-        );
-        fs.writeFileSync(
-          path.join(bundleRoot, "settings.json"),
-          '{"hideThinkingBlock":true}',
-          "utf-8",
-        );
+        fs.writeFileSync(path.join(bundleRoot, "commands", "review.md"), "---\ndescription: fixture\n---\n");
+        fs.writeFileSync(path.join(bundleRoot, "settings.json"), '{"hideThinkingBlock":true}', "utf-8");
       },
     },
     {
@@ -637,10 +600,7 @@ describe("bundle plugins", () => {
           }),
           "utf-8",
         );
-        fs.writeFileSync(
-          path.join(bundleRoot, ".cursor", "commands", "review.md"),
-          "---\ndescription: fixture\n---\n",
-        );
+        fs.writeFileSync(path.join(bundleRoot, ".cursor", "commands", "review.md"), "---\ndescription: fixture\n---\n");
       },
     },
   ])("$name", ({ pluginId, expectedFormat, expectedCapabilities, build }) => {
@@ -804,8 +764,7 @@ describe("loadEasyPlugins", () => {
         version: "1.2.3",
         description: "Memory plugin package",
       },
-      pluginBody:
-        'module.exports = { id: "memory-core", kind: "memory", name: "Memory (Core)", register() {} };',
+      pluginBody: 'module.exports = { id: "memory-core", kind: "memory", name: "Memory (Core)", register() {} };',
     });
 
     const memory = registry.plugins.find((entry) => entry.id === "memory-core");
@@ -1050,9 +1009,7 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
     });
 
     expect(scoped.plugins.find((entry) => entry.id === "snapshot-memory")?.status).toBe("loaded");
-    expect(buildMemoryPromptSection({ availableTools: new Set() })).toEqual([
-      "active memory section",
-    ]);
+    expect(buildMemoryPromptSection({ availableTools: new Set() })).toEqual(["active memory section"]);
   });
 
   it("clears a newly-registered memory prompt section when plugin register fails", () => {
@@ -1088,12 +1045,8 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
   });
 
   it("throws when activate:false is used without cache:false", () => {
-    expect(() => loadEasyPlugins({ activate: false })).toThrow(
-      "activate:false requires cache:false",
-    );
-    expect(() => loadEasyPlugins({ activate: false, cache: true })).toThrow(
-      "activate:false requires cache:false",
-    );
+    expect(() => loadEasyPlugins({ activate: false })).toThrow("activate:false requires cache:false");
+    expect(() => loadEasyPlugins({ activate: false, cache: true })).toThrow("activate:false requires cache:false");
   });
 
   it("serves cacheProviderSnapshot loads from a snapshot cache instead of re-running register()", () => {
@@ -1132,8 +1085,7 @@ module.exports = {
       onlyPluginIds: ["snapshot-provider"],
     };
 
-    const countRegisters = () =>
-      fs.existsSync(counterFile) ? fs.readFileSync(counterFile, "utf-8").length : 0;
+    const countRegisters = () => (fs.existsSync(counterFile) ? fs.readFileSync(counterFile, "utf-8").length : 0);
 
     const first = loadEasyPlugins(snapshotOptions);
     const second = loadEasyPlugins(snapshotOptions);
@@ -1442,9 +1394,7 @@ module.exports = {
     });
     const previousCacheCap = __testing.maxPluginRegistryCacheEntries;
     __testing.setMaxPluginRegistryCacheEntriesForTest(4);
-    const stateDirs = Array.from({ length: __testing.maxPluginRegistryCacheEntries + 1 }, () =>
-      makeTempDir(),
-    );
+    const stateDirs = Array.from({ length: __testing.maxPluginRegistryCacheEntries + 1 }, () => makeTempDir());
 
     const loadWithStateDir = (stateDir: string) =>
       loadEasyPlugins({
@@ -1508,9 +1458,9 @@ module.exports = {
       },
     });
 
-    expect(
-      fs.realpathSync(registry.plugins.find((entry) => entry.id === "tilde-bundled")?.source ?? ""),
-    ).toBe(fs.realpathSync(plugin.file));
+    expect(fs.realpathSync(registry.plugins.find((entry) => entry.id === "tilde-bundled")?.source ?? "")).toBe(
+      fs.realpathSync(plugin.file),
+    );
   });
 
   it("prefers EASY_HOME over HOME for env-expanded load paths", () => {
@@ -1546,11 +1496,9 @@ module.exports = {
       },
     });
 
-    expect(
-      fs.realpathSync(
-        registry.plugins.find((entry) => entry.id === "openclaw-home-demo")?.source ?? "",
-      ),
-    ).toBe(fs.realpathSync(plugin.file));
+    expect(fs.realpathSync(registry.plugins.find((entry) => entry.id === "openclaw-home-demo")?.source ?? "")).toBe(
+      fs.realpathSync(plugin.file),
+    );
   });
 
   it("loads plugins when source and root differ only by realpath alias", () => {
@@ -1665,16 +1613,13 @@ module.exports = {
 
     const loaded = registry.plugins.find((entry) => entry.id === "manifest-id");
     expect(loaded?.status).toBe("error");
-    expect(loaded?.error).toBe(
-      'plugin id mismatch (config uses "manifest-id", export uses "export-id")',
-    );
+    expect(loaded?.error).toBe('plugin id mismatch (config uses "manifest-id", export uses "export-id")');
     expect(
       registry.diagnostics.some(
         (entry) =>
           entry.level === "error" &&
           entry.pluginId === "manifest-id" &&
-          entry.message ===
-            'plugin id mismatch (config uses "manifest-id", export uses "export-id")',
+          entry.message === 'plugin id mismatch (config uses "manifest-id", export uses "export-id")',
       ),
     ).toBe(true);
   });
@@ -1833,8 +1778,7 @@ module.exports = {
       {
         label: "keeps explicit auth and match options",
         pluginId: "http-demo",
-        routeOptions:
-          '{ path: "/webhook", auth: "plugin", match: "prefix", handler: async () => false }',
+        routeOptions: '{ path: "/webhook", auth: "plugin", match: "prefix", handler: async () => false }',
         expectedPath: "/webhook",
         expectedAuth: "plugin",
         expectedMatch: "prefix",
@@ -1910,8 +1854,7 @@ module.exports = {
         buildBody: (ownerId: string) => `module.exports = { id: "${ownerId}", register(api) {
   api.registerCli(() => {}, { commands: ["shared-cli"] });
 } };`,
-        selectCount: (registry: ReturnType<typeof loadEasyPlugins>) =>
-          registry.cliRegistrars.length,
+        selectCount: (registry: ReturnType<typeof loadEasyPlugins>) => registry.cliRegistrars.length,
         duplicateMessage: "cli command already registered: shared-cli (cli-owner-a)",
         assertPrimaryOwner: (registry: ReturnType<typeof loadEasyPlugins>) => {
           expect(registry.cliRegistrars[0]?.pluginId).toBe("cli-owner-a");
@@ -1940,9 +1883,7 @@ module.exports = {
       expect(
         registry.diagnostics.some(
           (diag) =>
-            diag.level === "error" &&
-            diag.pluginId === scenario.ownerB &&
-            diag.message === scenario.duplicateMessage,
+            diag.level === "error" && diag.pluginId === scenario.ownerB && diag.message === scenario.duplicateMessage,
         ),
         scenario.label,
       ).toBe(true);
@@ -1976,13 +1917,9 @@ module.exports = {
     expect(loaded?.error).toContain("api.registerHttpRoute(...)");
     expect(loaded?.error).toContain("registerPluginHttpRoute(...)");
     expect(
-      registry.diagnostics.some((diag) =>
-        String(diag.message).includes("api.registerHttpHandler(...) was removed"),
-      ),
+      registry.diagnostics.some((diag) => String(diag.message).includes("api.registerHttpHandler(...) was removed")),
     ).toBe(true);
-    expect(errors.some((entry) => entry.includes("api.registerHttpHandler(...) was removed"))).toBe(
-      true,
-    );
+    expect(errors.some((entry) => entry.includes("api.registerHttpHandler(...) was removed"))).toBe(true);
   });
 
   it("does not rewrite unrelated registerHttpHandler helper failures", () => {
@@ -2023,9 +1960,7 @@ module.exports = {
           }),
         ],
         assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
-          expect(
-            registry.httpRoutes.find((entry) => entry.pluginId === "http-route-missing-auth"),
-          ).toBeUndefined();
+          expect(registry.httpRoutes.find((entry) => entry.pluginId === "http-route-missing-auth")).toBeUndefined();
           expect(
             registry.diagnostics.some((diag) =>
               String(diag.message).includes("http route registration missing or invalid auth"),
@@ -2046,9 +1981,7 @@ module.exports = {
           }),
         ],
         assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
-          const routes = registry.httpRoutes.filter(
-            (entry) => entry.pluginId === "http-route-replace-self",
-          );
+          const routes = registry.httpRoutes.filter((entry) => entry.pluginId === "http-route-replace-self");
           expect(routes).toHaveLength(1);
           expect(routes[0]?.path).toBe("/demo");
           expect(registry.diagnostics).toEqual([]);
@@ -2076,9 +2009,7 @@ module.exports = {
           const route = registry.httpRoutes.find((entry) => entry.path === "/demo");
           expect(route?.pluginId).toBe("http-route-owner-a");
           expect(
-            registry.diagnostics.some((diag) =>
-              String(diag.message).includes("http route replacement rejected"),
-            ),
+            registry.diagnostics.some((diag) => String(diag.message).includes("http route replacement rejected")),
           ).toBe(true);
         },
       },
@@ -2095,15 +2026,11 @@ module.exports = {
           }),
         ],
         assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
-          const routes = registry.httpRoutes.filter(
-            (entry) => entry.pluginId === "http-route-overlap",
-          );
+          const routes = registry.httpRoutes.filter((entry) => entry.pluginId === "http-route-overlap");
           expect(routes).toHaveLength(1);
           expect(routes[0]?.path).toBe("/plugin/secure");
           expect(
-            registry.diagnostics.some((diag) =>
-              String(diag.message).includes("http route overlap rejected"),
-            ),
+            registry.diagnostics.some((diag) => String(diag.message).includes("http route overlap rejected")),
           ).toBe(true);
         },
       },
@@ -2120,9 +2047,7 @@ module.exports = {
           }),
         ],
         assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
-          const routes = registry.httpRoutes.filter(
-            (entry) => entry.pluginId === "http-route-overlap-same-auth",
-          );
+          const routes = registry.httpRoutes.filter((entry) => entry.pluginId === "http-route-overlap-same-auth");
           expect(routes).toHaveLength(2);
           expect(registry.diagnostics).toEqual([]);
         },
@@ -2239,9 +2164,7 @@ module.exports = {
     expect(fs.existsSync(marker)).toBe(true);
     expect(setupRegistry.channelSetups).toHaveLength(1);
     expect(setupRegistry.channels).toHaveLength(0);
-    expect(setupRegistry.plugins.find((entry) => entry.id === "lazy-channel")?.status).toBe(
-      "disabled",
-    );
+    expect(setupRegistry.plugins.find((entry) => entry.id === "lazy-channel")?.status).toBe("disabled");
   });
 
   it.each([
@@ -2401,10 +2324,7 @@ module.exports = {
     });
 
     expect(registry.plugins.find((entry) => entry.id === "hook-policy")?.status).toBe("loaded");
-    expect(registry.typedHooks.map((entry) => entry.hookName)).toEqual([
-      "before_agent_start",
-      "before_model_resolve",
-    ]);
+    expect(registry.typedHooks.map((entry) => entry.hookName)).toEqual(["before_agent_start", "before_model_resolve"]);
     const runner = createHookRunner(registry);
     const legacyResult = await runner.runBeforeAgentStart({ prompt: "hello", messages: [] }, {});
     expect(legacyResult).toEqual({
@@ -2412,9 +2332,7 @@ module.exports = {
       providerOverride: "anthropic",
     });
     const blockedDiagnostics = registry.diagnostics.filter((diag) =>
-      String(diag.message).includes(
-        "blocked by plugins.entries.hook-policy.hooks.allowPromptInjection=false",
-      ),
+      String(diag.message).includes("blocked by plugins.entries.hook-policy.hooks.allowPromptInjection=false"),
     );
     expect(blockedDiagnostics).toHaveLength(1);
     const constrainedDiagnostics = registry.diagnostics.filter((diag) =>
@@ -2443,10 +2361,7 @@ module.exports = {
       },
     });
 
-    expect(registry.typedHooks.map((entry) => entry.hookName)).toEqual([
-      "before_prompt_build",
-      "before_agent_start",
-    ]);
+    expect(registry.typedHooks.map((entry) => entry.hookName)).toEqual(["before_prompt_build", "before_agent_start"]);
   });
 
   it("ignores unknown typed hooks from plugins and keeps loading", () => {
@@ -2480,9 +2395,7 @@ module.exports = {
       ),
     ).toBe(true);
     expect(
-      unknownHookDiagnostics.some((diag) =>
-        String(diag.message).includes('unknown typed hook "123" ignored'),
-      ),
+      unknownHookDiagnostics.some((diag) => String(diag.message).includes('unknown typed hook "123" ignored')),
     ).toBe(true);
   });
 
@@ -2816,12 +2729,7 @@ module.exports = {
         pluginId: "workspace-helper",
         loadRegistry: () => {
           const workspaceDir = makeTempDir();
-          const workspaceExtDir = path.join(
-            workspaceDir,
-            ".openclaw",
-            "extensions",
-            "workspace-helper",
-          );
+          const workspaceExtDir = path.join(workspaceDir, ".openclaw", "extensions", "workspace-helper");
           mkdirSafe(workspaceExtDir);
           writePlugin({
             id: "workspace-helper",
@@ -2852,12 +2760,7 @@ module.exports = {
         pluginId: "workspace-helper",
         loadRegistry: () => {
           const workspaceDir = makeTempDir();
-          const workspaceExtDir = path.join(
-            workspaceDir,
-            ".openclaw",
-            "extensions",
-            "workspace-helper",
-          );
+          const workspaceExtDir = path.join(workspaceDir, ".openclaw", "extensions", "workspace-helper");
           mkdirSafe(workspaceExtDir);
           writePlugin({
             id: "workspace-helper",
@@ -3000,9 +2903,7 @@ module.exports = {
 
     expect(registry.plugins.find((entry) => entry.id === "@team/shadowed")?.status).toBe("loaded");
     expect(registry.plugins.find((entry) => entry.id === "shadowed")?.status).toBe("loaded");
-    expect(
-      registry.diagnostics.some((diag) => String(diag.message).includes("duplicate plugin id")),
-    ).toBe(false);
+    expect(registry.diagnostics.some((diag) => String(diag.message).includes("duplicate plugin id"))).toBe(false);
   });
 
   it("evaluates load-path provenance warnings", () => {
@@ -3101,18 +3002,14 @@ module.exports = {
     for (const scenario of scenarios) {
       const loadedScenario = scenario.loadRegistry();
       const { registry, warnings, pluginId, expectWarning } = loadedScenario;
-      const expectedSource =
-        "expectedSource" in loadedScenario ? loadedScenario.expectedSource : undefined;
+      const expectedSource = "expectedSource" in loadedScenario ? loadedScenario.expectedSource : undefined;
       const plugin = registry.plugins.find((entry) => entry.id === pluginId);
       expect(plugin?.status, scenario.label).toBe("loaded");
       if (expectedSource) {
         expect(plugin?.source, scenario.label).toBe(expectedSource);
       }
       expect(
-        warnings.some(
-          (msg) =>
-            msg.includes(pluginId) && msg.includes("loaded without install/load-path provenance"),
-        ),
+        warnings.some((msg) => msg.includes(pluginId) && msg.includes("loaded without install/load-path provenance")),
         scenario.label,
       ).toBe(expectWarning);
     }
@@ -3151,11 +3048,7 @@ module.exports = {
 
     const outsideDir = makeTempDir();
     const outsideEntry = path.join(outsideDir, "outside.cjs");
-    fs.writeFileSync(
-      outsideEntry,
-      'module.exports = { id: "hardlinked-bundled", register() {} };',
-      "utf-8",
-    );
+    fs.writeFileSync(outsideEntry, 'module.exports = { id: "hardlinked-bundled", register() {} };', "utf-8");
     const plugin = writePlugin({
       id: "hardlinked-bundled",
       body: 'module.exports = { id: "hardlinked-bundled", register() {} };',
@@ -3188,9 +3081,7 @@ module.exports = {
 
     const record = registry.plugins.find((entry) => entry.id === "hardlinked-bundled");
     expect(record?.status).toBe("loaded");
-    expect(registry.diagnostics.some((entry) => entry.message.includes("unsafe plugin path"))).toBe(
-      false,
-    );
+    expect(registry.diagnostics.some((entry) => entry.message.includes("unsafe plugin path"))).toBe(false);
   });
 
   it("preserves runtime reflection semantics when runtime is lazily initialized", () => {
@@ -3286,23 +3177,19 @@ module.exports = {
     });
 
     try {
-      const registry = withEnv(
-        { EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins" },
-        () =>
-          loadEasyPlugins({
-            cache: false,
-            workspaceDir: plugin.dir,
-            config: {
-              plugins: {
-                load: { paths: [plugin.file] },
-                allow: ["legacy-root-diagnostic-listener"],
-              },
+      const registry = withEnv({ EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins" }, () =>
+        loadEasyPlugins({
+          cache: false,
+          workspaceDir: plugin.dir,
+          config: {
+            plugins: {
+              load: { paths: [plugin.file] },
+              allow: ["legacy-root-diagnostic-listener"],
             },
-          }),
+          },
+        }),
       );
-      const record = registry.plugins.find(
-        (entry) => entry.id === "legacy-root-diagnostic-listener",
-      );
+      const record = registry.plugins.find((entry) => entry.id === "legacy-root-diagnostic-listener");
       expect(record?.status).toBe("loaded");
 
       emitDiagnosticEvent({
@@ -3340,11 +3227,7 @@ export default {
 export const runtimeValue = helperValue;`,
       "utf-8",
     );
-    fs.writeFileSync(
-      path.join(plugin.dir, "helper.ts"),
-      `export const helperValue = "ok";`,
-      "utf-8",
-    );
+    fs.writeFileSync(path.join(plugin.dir, "helper.ts"), `export const helperValue = "ok";`, "utf-8");
 
     const registry = loadEasyPlugins({
       cache: false,
@@ -3365,9 +3248,7 @@ export const runtimeValue = helperValue;`,
 describe("clearPluginLoaderCache", () => {
   it("resets the registered memory prompt section builder", () => {
     registerMemoryPromptSection(() => ["stale memory section"]);
-    expect(buildMemoryPromptSection({ availableTools: new Set() })).toEqual([
-      "stale memory section",
-    ]);
+    expect(buildMemoryPromptSection({ availableTools: new Set() })).toEqual(["stale memory section"]);
 
     clearPluginLoaderCache();
 

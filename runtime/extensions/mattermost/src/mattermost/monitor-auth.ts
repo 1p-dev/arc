@@ -24,9 +24,7 @@ export function normalizeMattermostAllowEntry(entry: string): string {
 }
 
 export function normalizeMattermostAllowList(entries: Array<string | number>): string[] {
-  const normalized = entries
-    .map((entry) => normalizeMattermostAllowEntry(String(entry)))
-    .filter(Boolean);
+  const normalized = entries.map((entry) => normalizeMattermostAllowEntry(String(entry))).filter(Boolean);
   return Array.from(new Set(normalized));
 }
 
@@ -199,9 +197,7 @@ export function authorizeMattermostCommandInvocation(params: {
   });
 
   const commandAuthorized =
-    kind === "direct"
-      ? dmPolicy === "open" || senderAllowedForCommands
-      : commandGate.commandAuthorized;
+    kind === "direct" ? dmPolicy === "open" || senderAllowedForCommands : commandGate.commandAuthorized;
 
   if (kind === "direct") {
     if (dmPolicy === "disabled") {

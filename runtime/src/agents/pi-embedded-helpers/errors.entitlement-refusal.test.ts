@@ -1,10 +1,6 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import {
-  classifyFailoverReason,
-  classifyFailoverReasonFromHttpStatus,
-  formatAssistantErrorText,
-} from "./errors.js";
+import { classifyFailoverReason, classifyFailoverReasonFromHttpStatus, formatAssistantErrorText } from "./errors.js";
 import { isBillingErrorMessage } from "./failover-matches.js";
 
 /**

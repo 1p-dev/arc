@@ -62,9 +62,7 @@ describe("limitHistoryTurns", () => {
   };
 
   const makeMessages = (roles: ("user" | "assistant")[]): AgentMessage[] =>
-    roles.map((role, i) =>
-      role === "user" ? userMessage(`message ${i}`) : assistantTextMessage(`message ${i}`),
-    );
+    roles.map((role, i) => (role === "user" ? userMessage(`message ${i}`) : assistantTextMessage(`message ${i}`)));
 
   it("returns all messages when limit is undefined", () => {
     const messages = makeMessages(["user", "assistant", "user", "assistant"]);

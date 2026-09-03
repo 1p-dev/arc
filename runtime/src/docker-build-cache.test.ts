@@ -33,10 +33,7 @@ describe("docker build cache layout", () => {
       "scripts/docker/cleanup-smoke/Dockerfile",
     ]) {
       const dockerfile = await readRepoFile(path);
-      expect(
-        dockerfile,
-        `${path} should use a shared pnpm store cache under the active user's home`,
-      ).toMatch(
+      expect(dockerfile, `${path} should use a shared pnpm store cache under the active user's home`).toMatch(
         /--mount=type=cache,id=openclaw-pnpm-store,target=\/(?:root|home\/appuser)\/\.local\/share\/pnpm\/store,sharing=locked/,
       );
     }
@@ -54,21 +51,15 @@ describe("docker build cache layout", () => {
       "scripts/docker/install-sh-nonroot/Dockerfile",
     ]) {
       const dockerfile = await readRepoFile(path);
-      expect(dockerfile, `${path} should cache apt package archives`).toContain(
-        "target=/var/cache/apt,sharing=locked",
-      );
-      expect(dockerfile, `${path} should cache apt metadata`).toContain(
-        "target=/var/lib/apt,sharing=locked",
-      );
+      expect(dockerfile, `${path} should cache apt package archives`).toContain("target=/var/cache/apt,sharing=locked");
+      expect(dockerfile, `${path} should cache apt metadata`).toContain("target=/var/lib/apt,sharing=locked");
     }
   });
 
   it("does not leave empty shell continuation lines in sandbox-common", async () => {
     const dockerfile = await readRepoFile("Dockerfile.sandbox-common");
     expect(dockerfile).not.toContain("apt-get install -y --no-install-recommends ${PACKAGES} \\");
-    expect(dockerfile).toContain(
-      'RUN if [ "${INSTALL_PNPM}" = "1" ]; then npm install -g pnpm; fi',
-    );
+    expect(dockerfile).toContain('RUN if [ "${INSTALL_PNPM}" = "1" ]; then npm install -g pnpm; fi');
   });
 
   it("does not leave blank lines after shell continuation markers", async () => {
@@ -82,10 +73,7 @@ describe("docker build cache layout", () => {
       "scripts/docker/install-sh-nonroot/Dockerfile",
     ]) {
       const dockerfile = await readRepoFile(path);
-      expect(
-        dockerfile,
-        `${path} should not have blank lines after a trailing backslash`,
-      ).not.toMatch(/\\\n\s*\n/);
+      expect(dockerfile, `${path} should not have blank lines after a trailing backslash`).not.toMatch(/\\\n\s*\n/);
     }
   });
 
@@ -94,9 +82,7 @@ describe("docker build cache layout", () => {
     const dockerfile = await readRepoFile("Dockerfile.sandbox-browser");
 
     expect(dockerfile).toContain('LABEL easy.browser-login.image="true"');
-    expect(setupScript).toContain(
-      'IMAGE_NAME="${EASY_BROWSER_LOGIN_DOCKER_IMAGE:-easy-browser-login:bookworm-slim}"',
-    );
+    expect(setupScript).toContain('IMAGE_NAME="${EASY_BROWSER_LOGIN_DOCKER_IMAGE:-easy-browser-login:bookworm-slim}"');
     expect(setupScript).toContain('KEEPER_LABEL="easy.browser-login.image-keeper=true"');
     expect(setupScript).toContain("--network none");
     expect(setupScript).toContain("--read-only");
@@ -117,10 +103,7 @@ describe("docker build cache layout", () => {
       ),
     ).toBeLessThan(installIndex);
     expect(
-      indexOfPattern(
-        dockerfile,
-        /^COPY(?:\s+--chown=\S+)?\s+ui\/package\.json \.\/ui\/package\.json$/m,
-      ),
+      indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+ui\/package\.json \.\/ui\/package\.json$/m),
     ).toBeLessThan(installIndex);
     expect(
       indexOfPattern(
@@ -134,18 +117,12 @@ describe("docker build cache layout", () => {
         /^COPY(?:\s+--chown=\S+)?\s+tsconfig\.json tsconfig\.plugin-sdk\.dts\.json tsdown\.config\.ts vitest\.config\.ts vitest\.e2e\.config\.ts vitest\.performance-config\.ts easy\.mjs openclaw\.mjs \.\/$/m,
       ),
     ).toBeGreaterThan(installIndex);
-    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+src \.\/src$/m)).toBeGreaterThan(
+    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+src \.\/src$/m)).toBeGreaterThan(installIndex);
+    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+test \.\/test$/m)).toBeGreaterThan(installIndex);
+    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+scripts \.\/scripts$/m)).toBeGreaterThan(
       installIndex,
     );
-    expect(
-      indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+test \.\/test$/m),
-    ).toBeGreaterThan(installIndex);
-    expect(
-      indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+scripts \.\/scripts$/m),
-    ).toBeGreaterThan(installIndex);
-    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+ui \.\/ui$/m)).toBeGreaterThan(
-      installIndex,
-    );
+    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+ui \.\/ui$/m)).toBeGreaterThan(installIndex);
   });
 
   it("copies manifests before install in the qr-import image", async () => {
@@ -159,22 +136,15 @@ describe("docker build cache layout", () => {
       ),
     ).toBeLessThan(installIndex);
     expect(
-      indexOfPattern(
-        dockerfile,
-        /^COPY(?:\s+--chown=\S+)?\s+ui\/package\.json \.\/ui\/package\.json$/m,
-      ),
+      indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+ui\/package\.json \.\/ui\/package\.json$/m),
     ).toBeLessThan(installIndex);
-    expect(dockerfile).toContain(
-      "This image only exercises the root qrcode-terminal dependency path.",
-    );
+    expect(dockerfile).toContain("This image only exercises the root qrcode-terminal dependency path.");
     expect(
       indexOfPattern(
         dockerfile,
         /^COPY(?:\s+--chown=\S+)?\s+extensions\/memory-core\/package\.json \.\/extensions\/memory-core\/package\.json$/m,
       ),
     ).toBe(-1);
-    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+\.\s+\.$/m)).toBeGreaterThan(
-      installIndex,
-    );
+    expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+\.\s+\.$/m)).toBeGreaterThan(installIndex);
   });
 });

@@ -221,10 +221,7 @@ describe("runWithModelFallback tool-support admission", () => {
  * (`resolveSystemEntryToolDisable`) already has direct tests.
  */
 describe("the requiresTools call site", () => {
-  const source = readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), "..", "commands", "agent.ts"),
-    "utf-8",
-  );
+  const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "commands", "agent.ts"), "utf-8");
 
   it("derives requiresTools from the tool-disable resolver, negated", () => {
     // The `!` is load-bearing: without it every ordinary turn claims it wants

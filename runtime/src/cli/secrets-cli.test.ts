@@ -12,8 +12,7 @@ const runSecretsConfigureInteractive = vi.fn();
 const runSecretsApply = vi.fn();
 const confirm = vi.fn();
 
-const { defaultRuntime, runtimeLogs, runtimeErrors, resetRuntimeCapture } =
-  createCliRuntimeCapture();
+const { defaultRuntime, runtimeLogs, runtimeErrors, resetRuntimeCapture } = createCliRuntimeCapture();
 
 vi.mock("./gateway-rpc.js", () => ({
   addGatewayClientOptions: (cmd: Command) => cmd,
@@ -27,8 +26,7 @@ vi.mock("../runtime.js", () => ({
 
 vi.mock("../secrets/audit.js", () => ({
   runSecretsAudit: (options: unknown) => runSecretsAudit(options),
-  resolveSecretsAuditExitCode: (report: unknown, check: boolean) =>
-    resolveSecretsAuditExitCode(report, check),
+  resolveSecretsAuditExitCode: (report: unknown, check: boolean) => resolveSecretsAuditExitCode(report, check),
 }));
 
 vi.mock("../secrets/configure.js", () => ({
@@ -102,9 +100,7 @@ describe("secrets CLI", () => {
     });
     resolveSecretsAuditExitCode.mockReturnValue(1);
 
-    await expect(
-      createProgram().parseAsync(["secrets", "audit", "--check"], { from: "user" }),
-    ).rejects.toBeTruthy();
+    await expect(createProgram().parseAsync(["secrets", "audit", "--check"], { from: "user" })).rejects.toBeTruthy();
     expect(runSecretsAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         allowExec: false,
@@ -272,12 +268,9 @@ describe("secrets CLI", () => {
       warnings: [],
     });
 
-    await createProgram().parseAsync(
-      ["secrets", "apply", "--from", planPath, "--dry-run", "--allow-exec"],
-      {
-        from: "user",
-      },
-    );
+    await createProgram().parseAsync(["secrets", "apply", "--from", planPath, "--dry-run", "--allow-exec"], {
+      from: "user",
+    });
     expect(runSecretsApply).toHaveBeenCalledWith(
       expect.objectContaining({
         write: false,
@@ -362,9 +355,7 @@ describe("secrets CLI", () => {
     await createProgram().parseAsync(["secrets", "apply", "--from", planPath, "--dry-run"], {
       from: "user",
     });
-    expect(runtimeLogs.some((line) => line.includes("Secrets apply dry-run note: skipped"))).toBe(
-      false,
-    );
+    expect(runtimeLogs.some((line) => line.includes("Secrets apply dry-run note: skipped"))).toBe(false);
     await fs.rm(planPath, { force: true });
   });
 

@@ -209,10 +209,7 @@ function profileMatches(tracked: TrackedSessionBrowserTab, profile?: string): bo
  * opened, tabs from before a runtime restart and tabs created outside the agent
  * tool have no owner, and refusing those would break more than it protects.
  */
-export function findSessionKeyForTrackedTarget(params: {
-  targetId?: string;
-  profile?: string;
-}): string | undefined {
+export function findSessionKeyForTrackedTarget(params: { targetId?: string; profile?: string }): string | undefined {
   const targetId = normalizeTargetId(params.targetId ?? "");
   if (!targetId) {
     return undefined;
@@ -264,10 +261,7 @@ export function findOtherSessionOwningTarget(params: {
 }
 
 /** Targets this session owns on the profile, most recently tracked first. */
-export function listTrackedTargetIdsForSession(params: {
-  sessionKey?: string;
-  profile?: string;
-}): string[] {
+export function listTrackedTargetIdsForSession(params: { sessionKey?: string; profile?: string }): string[] {
   const sessionKeyRaw = params.sessionKey?.trim();
   if (!sessionKeyRaw) {
     return [];
@@ -291,9 +285,7 @@ export function listTrackedTargetIdsForSession(params: {
   return targetIds;
 }
 
-function takeTrackedTabsForSessionKeys(
-  sessionKeys: Array<string | undefined>,
-): TrackedSessionBrowserTab[] {
+function takeTrackedTabsForSessionKeys(sessionKeys: Array<string | undefined>): TrackedSessionBrowserTab[] {
   const uniqueSessionKeys = new Set<string>();
   for (const key of sessionKeys) {
     if (!key?.trim()) {
@@ -331,9 +323,7 @@ export async function closeTrackedBrowserTabsForSessions(params: {
 }): Promise<number> {
   // Draining forgets ownership for the whole session; only tabs this session
   // actually opened get closed with it.
-  const tabs = takeTrackedTabsForSessionKeys(params.sessionKeys).filter(
-    (tab) => (tab.origin ?? "opened") === "opened",
-  );
+  const tabs = takeTrackedTabsForSessionKeys(params.sessionKeys).filter((tab) => (tab.origin ?? "opened") === "opened");
   if (tabs.length === 0) {
     return 0;
   }

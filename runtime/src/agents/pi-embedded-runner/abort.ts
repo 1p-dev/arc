@@ -11,8 +11,7 @@ export function isRunnerAbortError(err: unknown): boolean {
   if (name === "AbortError") {
     return true;
   }
-  const message =
-    "message" in err && typeof err.message === "string" ? err.message.toLowerCase() : "";
+  const message = "message" in err && typeof err.message === "string" ? err.message.toLowerCase() : "";
   return message.includes("aborted");
 }
 
@@ -27,11 +26,7 @@ export function isRunnerAbortError(err: unknown): boolean {
  * on those providers. Trust the authoritative signal reason instead, gated by
  * `yieldDetected` so a genuine abort (user stop, timeout) is never swallowed.
  */
-export function isSessionsYieldAbort(params: {
-  yieldDetected: boolean;
-  err: unknown;
-  signalReason: unknown;
-}): boolean {
+export function isSessionsYieldAbort(params: { yieldDetected: boolean; err: unknown; signalReason: unknown }): boolean {
   if (!params.yieldDetected) {
     return false;
   }

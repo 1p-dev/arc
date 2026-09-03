@@ -2,11 +2,7 @@ import type { EasyConfig } from "../../config/config.js";
 import type { ConversationRef } from "../../infra/outbound/session-binding-service.js";
 import type { ResolvedAgentRoute } from "../../routing/resolve-route.js";
 import { deriveLastRoutePolicy } from "../../routing/resolve-route.js";
-import {
-  buildAgentMainSessionKey,
-  normalizeAgentId,
-  resolveAgentIdFromSessionKey,
-} from "../../routing/session-key.js";
+import { buildAgentMainSessionKey, normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveConfiguredBinding } from "./binding-registry.js";
 import { ensureConfiguredBindingTargetReady } from "./binding-targets.js";
 import type { ConfiguredBindingResolution } from "./binding-types.js";
@@ -29,9 +25,7 @@ type ConfiguredBindingRouteConversationInput =
       parentConversationId?: string;
     };
 
-function resolveConfiguredBindingConversationRef(
-  params: ConfiguredBindingRouteConversationInput,
-): ConversationRef {
+function resolveConfiguredBindingConversationRef(params: ConfiguredBindingRouteConversationInput): ConversationRef {
   if ("conversation" in params) {
     return params.conversation;
   }
@@ -68,8 +62,7 @@ export function resolveConfiguredBindingRoute(
       route: params.route,
     };
   }
-  const boundAgentId =
-    resolveAgentIdFromSessionKey(boundSessionKey) || bindingResolution.statefulTarget.agentId;
+  const boundAgentId = resolveAgentIdFromSessionKey(boundSessionKey) || bindingResolution.statefulTarget.agentId;
   const isDirectRoute = isAccountScopedDirectSessionKey(params.route.sessionKey);
   const effectiveSessionKey = isDirectRoute
     ? rebindDirectMessageSessionKey(params.route.sessionKey, boundAgentId)

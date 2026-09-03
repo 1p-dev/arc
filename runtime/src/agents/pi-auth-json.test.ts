@@ -184,10 +184,7 @@ describe("ensurePiAuthJsonFromAuthProfiles", () => {
     const authPath = path.join(agentDir, "auth.json");
 
     await fs.mkdir(agentDir, { recursive: true });
-    await fs.writeFile(
-      authPath,
-      JSON.stringify({ "legacy-provider": { type: "api_key", key: "legacy-key" } }),
-    );
+    await fs.writeFile(authPath, JSON.stringify({ "legacy-provider": { type: "api_key", key: "legacy-key" } }));
 
     writeProfiles(agentDir, {
       "openrouter:default": {

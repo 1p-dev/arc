@@ -7,11 +7,7 @@ import {
   resolveChannelRestartReason,
 } from "./channel-health-policy.js";
 
-function evaluateDiscordHealth(
-  account: Record<string, unknown>,
-  now = 100_000,
-  channelId = "discord",
-) {
+function evaluateDiscordHealth(account: Record<string, unknown>, now = 100_000, channelId = "discord") {
   return evaluateChannelHealth(account, {
     channelId,
     now,
@@ -318,8 +314,6 @@ describe("resolveChannelRestartReason", () => {
 describe("terminal channel health", () => {
   it("treats restart exhaustion as terminal with explicit recovery guidance", () => {
     expect(isTerminalChannelHealthState(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE)).toBe(true);
-    expect(describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE)).toContain(
-      "explicit start",
-    );
+    expect(describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE)).toContain("explicit start");
   });
 });

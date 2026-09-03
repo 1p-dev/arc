@@ -243,25 +243,23 @@ describe("collectReleasePackageMetadataErrors", () => {
   });
 
   it("requires both command names to point at the launcher", () => {
-    expect(
-      collectReleasePackageMetadataErrors(releasePackage({ bin: { openclaw: "easy.mjs" } })),
-    ).toContain('package.json bin.easy must be "easy.mjs"; found "".');
-    expect(
-      collectReleasePackageMetadataErrors(releasePackage({ bin: { easy: "easy.mjs" } })),
-    ).toContain('package.json bin.openclaw must be "easy.mjs"; found "".');
+    expect(collectReleasePackageMetadataErrors(releasePackage({ bin: { openclaw: "easy.mjs" } }))).toContain(
+      'package.json bin.easy must be "easy.mjs"; found "".',
+    );
+    expect(collectReleasePackageMetadataErrors(releasePackage({ bin: { easy: "easy.mjs" } }))).toContain(
+      'package.json bin.openclaw must be "easy.mjs"; found "".',
+    );
   });
 
   it("rejects a command name still pointing at the retired launcher", () => {
     expect(
-      collectReleasePackageMetadataErrors(
-        releasePackage({ bin: { easy: "easy.mjs", openclaw: "openclaw.mjs" } }),
-      ),
+      collectReleasePackageMetadataErrors(releasePackage({ bin: { easy: "easy.mjs", openclaw: "openclaw.mjs" } })),
     ).toContain('package.json bin.openclaw must be "easy.mjs"; found "openclaw.mjs".');
   });
 
   it("requires node-llama-cpp to stay an optional peer", () => {
-    expect(
-      collectReleasePackageMetadataErrors(releasePackage({ peerDependenciesMeta: undefined })),
-    ).toContain('package.json peerDependenciesMeta["node-llama-cpp"].optional must be true.');
+    expect(collectReleasePackageMetadataErrors(releasePackage({ peerDependenciesMeta: undefined }))).toContain(
+      'package.json peerDependenciesMeta["node-llama-cpp"].optional must be true.',
+    );
   });
 });

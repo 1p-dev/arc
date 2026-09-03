@@ -117,8 +117,7 @@ function coerceZodSegments(path: unknown): Array<string | number> {
     return [];
   }
   return path.filter(
-    (segment): segment is string | number =>
-      typeof segment === "string" || typeof segment === "number",
+    (segment): segment is string | number => typeof segment === "string" || typeof segment === "number",
   );
 }
 
@@ -191,9 +190,7 @@ export function sanitizeConfigForBoot(resolvedRaw: unknown): BootConfigSanitizeR
       const basePath = coerceZodSegments(issue.path);
       if (issue.code === "unrecognized_keys") {
         const keys = Array.isArray((issue as { keys?: unknown }).keys)
-          ? (issue as { keys: unknown[] }).keys.filter(
-              (key): key is string => typeof key === "string",
-            )
+          ? (issue as { keys: unknown[] }).keys.filter((key): key is string => typeof key === "string")
           : [];
         if (keys.length === 0) {
           return null;

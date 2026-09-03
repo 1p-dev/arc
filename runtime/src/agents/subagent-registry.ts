@@ -2,12 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
-import {
-  resolveAgentIdFromSessionKey,
-  resolveStorePath,
-  SessionStore,
-  type SessionEntry,
-} from "../config/sessions.js";
+import { resolveAgentIdFromSessionKey, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
 import { ensureContextEnginesInitialized } from "../context-engine/init.js";
 import { resolveContextEngine } from "../context-engine/registry.js";
 import type { SubagentEndReason } from "../context-engine/types.js";
@@ -31,10 +26,7 @@ import {
   SUBAGENT_ENDED_REASON_KILLED,
   type SubagentLifecycleEndedReason,
 } from "./subagent-lifecycle-events.js";
-import {
-  resolveCleanupCompletionReason,
-  resolveDeferredCleanupDecision,
-} from "./subagent-registry-cleanup.js";
+import { resolveCleanupCompletionReason, resolveDeferredCleanupDecision } from "./subagent-registry-cleanup.js";
 import {
   emitSubagentEndedHookOnce,
   resolveLifecycleOutcomeFromRunOutcome,
@@ -62,10 +54,7 @@ import {
   persistSubagentRunsToDisk,
   restoreSubagentRunsFromDisk,
 } from "./subagent-registry-state.js";
-import {
-  loadSubagentRegistryFromDisk,
-  saveSubagentRegistryToDisk,
-} from "./subagent-registry.store.js";
+import { loadSubagentRegistryFromDisk, saveSubagentRegistryToDisk } from "./subagent-registry.store.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
 import { resolveAgentTimeoutMs } from "./timeout.js";
 
@@ -130,10 +119,7 @@ function capFrozenResultText(resultText: string): string {
     return trimmed;
   }
   const notice = `\n\n[truncated: frozen completion output exceeded ${Math.round(FROZEN_RESULT_TEXT_MAX_BYTES / 1024)}KB (${Math.round(totalBytes / 1024)}KB)]`;
-  const maxPayloadBytes = Math.max(
-    0,
-    FROZEN_RESULT_TEXT_MAX_BYTES - Buffer.byteLength(notice, "utf8"),
-  );
+  const maxPayloadBytes = Math.max(0, FROZEN_RESULT_TEXT_MAX_BYTES - Buffer.byteLength(notice, "utf8"));
   const payload = Buffer.from(trimmed, "utf8").subarray(0, maxPayloadBytes).toString("utf8");
   return `${payload}${notice}`;
 }
@@ -148,8 +134,7 @@ function resolveAnnounceRetryDelayMs(retryCount: number) {
 
 function logAnnounceGiveUp(entry: SubagentRunRecord, reason: "retry-limit" | "expiry") {
   const retryCount = entry.announceRetryCount ?? 0;
-  const endedAgoMs =
-    typeof entry.endedAt === "number" ? Math.max(0, Date.now() - entry.endedAt) : undefined;
+  const endedAgoMs = typeof entry.endedAt === "number" ? Math.max(0, Date.now() - entry.endedAt) : undefined;
   const endedAgoLabel = endedAgoMs != null ? `${Math.round(endedAgoMs / 1000)}s` : "n/a";
   defaultRuntime.log(
     `[warn] Subagent announce give up (${reason}) run=${entry.runId} child=${entry.childSessionKey} requester=${entry.requesterSessionKey} retries=${retryCount} endedAgo=${endedAgoLabel}`,
@@ -192,12 +177,9 @@ async function persistSubagentSessionTiming(entry: SubagentRunRecord) {
   const agentId = resolveAgentIdFromSessionKey(childSessionKey);
   const storePath = resolveStorePath(cfg.session?.store, { agentId });
   const startedAt = getSubagentSessionStartedAt(entry);
-  const endedAt =
-    typeof entry.endedAt === "number" && Number.isFinite(entry.endedAt) ? entry.endedAt : undefined;
+  const endedAt = typeof entry.endedAt === "number" && Number.isFinite(entry.endedAt) ? entry.endedAt : undefined;
   const runtimeMs =
-    endedAt !== undefined
-      ? getSubagentSessionRuntimeMs(entry, endedAt)
-      : getSubagentSessionRuntimeMs(entry);
+    endedAt !== undefined ? getSubagentSessionRuntimeMs(entry, endedAt) : getSubagentSessionRuntimeMs(entry);
   const status = resolveSubagentSessionStatus(entry);
 
   // mutate replaces the row with the returned entry, so the conditional field
@@ -419,20 +401,14 @@ function suppressAnnounceForSteerRestart(entry?: SubagentRunRecord) {
   return entry?.suppressAnnounceReason === "steer-restart";
 }
 
-function shouldKeepThreadBindingAfterRun(params: {
-  entry: SubagentRunRecord;
-  reason: SubagentLifecycleEndedReason;
-}) {
+function shouldKeepThreadBindingAfterRun(params: { entry: SubagentRunRecord; reason: SubagentLifecycleEndedReason }) {
   if (params.reason === SUBAGENT_ENDED_REASON_KILLED) {
     return false;
   }
   return params.entry.spawnMode === "session";
 }
 
-function shouldEmitEndedHookForRun(params: {
-  entry: SubagentRunRecord;
-  reason: SubagentLifecycleEndedReason;
-}) {
+function shouldEmitEndedHookForRun(params: { entry: SubagentRunRecord; reason: SubagentLifecycleEndedReason }) {
   return !shouldKeepThreadBindingAfterRun(params);
 }
 
@@ -682,9 +658,7 @@ function startSubagentAnnounceCleanupFlow(runId: string, entry: SubagentRunRecor
       finalizeAnnounceCleanup(didAnnounce);
     })
     .catch((error) => {
-      defaultRuntime.log(
-        `[warn] Subagent announce flow failed during cleanup for run ${runId}: ${String(error)}`,
-      );
+      defaultRuntime.log(`[warn] Subagent announce flow failed during cleanup for run ${runId}: ${String(error)}`);
       finalizeAnnounceCleanup(false);
     });
   return true;
@@ -736,11 +710,7 @@ function resumeSubagentRun(runId: string) {
   const now = Date.now();
   const delayMs = resolveAnnounceRetryDelayMs(entry.announceRetryCount ?? 0);
   const earliestRetryAt = (entry.lastAnnounceRetryAt ?? 0) + delayMs;
-  if (
-    entry.expectsCompletionMessage === true &&
-    entry.lastAnnounceRetryAt &&
-    now < earliestRetryAt
-  ) {
+  if (entry.expectsCompletionMessage === true && entry.lastAnnounceRetryAt && now < earliestRetryAt) {
     const waitMs = Math.max(1, earliestRetryAt - now);
     setTimeout(() => {
       resumedRuns.delete(runId);
@@ -793,11 +763,7 @@ function restoreSubagentRunsOnce() {
     // Arm the sweeper when anything needs periodic attention: an archive-scheduled
     // record OR a still-active record (so the self-heal reaper can age out a
     // never-ended orphan that only crosses the lifetime cap while we run).
-    if (
-      [...subagentRuns.values()].some(
-        (entry) => entry.archiveAtMs || typeof entry.endedAt !== "number",
-      )
-    ) {
+    if ([...subagentRuns.values()].some((entry) => entry.archiveAtMs || typeof entry.endedAt !== "number")) {
       startSweeper();
     }
     for (const runId of subagentRuns.keys()) {
@@ -833,10 +799,7 @@ function resolveArchiveAfterMs(cfg?: ReturnType<typeof loadConfig>) {
   return Math.max(1, Math.floor(minutes)) * 60_000;
 }
 
-function resolveSubagentWaitTimeoutMs(
-  cfg: ReturnType<typeof loadConfig>,
-  runTimeoutSeconds?: number,
-) {
+function resolveSubagentWaitTimeoutMs(cfg: ReturnType<typeof loadConfig>, runTimeoutSeconds?: number) {
   return resolveAgentTimeoutMs({ cfg, overrideSeconds: runTimeoutSeconds ?? 0 });
 }
 
@@ -957,9 +920,7 @@ function ensureListener() {
         return;
       }
       clearPendingLifecycleError(evt.runId);
-      const outcome: SubagentRunOutcome = evt.data?.aborted
-        ? { status: "timeout" }
-        : { status: "ok" };
+      const outcome: SubagentRunOutcome = evt.data?.aborted ? { status: "timeout" } : { status: "ok" };
       await completeSubagentRun({
         runId: evt.runId,
         endedAt,
@@ -1011,11 +972,7 @@ async function safeRemoveAttachmentsDir(entry: SubagentRunRecord): Promise<void>
   }
 }
 
-async function finalizeSubagentCleanup(
-  runId: string,
-  cleanup: "delete" | "keep",
-  didAnnounce: boolean,
-) {
+async function finalizeSubagentCleanup(runId: string, cleanup: "delete" | "keep", didAnnounce: boolean) {
   const entry = subagentRuns.get(runId);
   if (!entry) {
     return;
@@ -1108,10 +1065,7 @@ async function finalizeSubagentCleanup(
   }, deferredDecision.resumeDelayMs).unref?.();
 }
 
-async function emitCompletionEndedHookIfNeeded(
-  entry: SubagentRunRecord,
-  reason: SubagentLifecycleEndedReason,
-) {
+async function emitCompletionEndedHookIfNeeded(entry: SubagentRunRecord, reason: SubagentLifecycleEndedReason) {
   if (
     entry.expectsCompletionMessage === true &&
     shouldEmitEndedHookForRun({
@@ -1249,9 +1203,7 @@ function resolveSubagentSessionStartedAt(
   if (typeof entry.startedAt === "number" && Number.isFinite(entry.startedAt)) {
     return entry.startedAt;
   }
-  return typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt)
-    ? entry.createdAt
-    : undefined;
+  return typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt) ? entry.createdAt : undefined;
 }
 
 export function getSubagentSessionStartedAt(
@@ -1261,10 +1213,7 @@ export function getSubagentSessionStartedAt(
 }
 
 export function getSubagentSessionRuntimeMs(
-  entry:
-    | Pick<SubagentRunRecord, "startedAt" | "endedAt" | "accumulatedRuntimeMs">
-    | null
-    | undefined,
+  entry: Pick<SubagentRunRecord, "startedAt" | "endedAt" | "accumulatedRuntimeMs"> | null | undefined,
   now = Date.now(),
 ): number | undefined {
   if (!entry) {
@@ -1280,8 +1229,7 @@ export function getSubagentSessionRuntimeMs(
     return entry.accumulatedRuntimeMs != null ? accumulatedRuntimeMs : undefined;
   }
 
-  const currentRunEndedAt =
-    typeof entry.endedAt === "number" && Number.isFinite(entry.endedAt) ? entry.endedAt : now;
+  const currentRunEndedAt = typeof entry.endedAt === "number" && Number.isFinite(entry.endedAt) ? entry.endedAt : now;
   return Math.max(0, accumulatedRuntimeMs + Math.max(0, currentRunEndedAt - entry.startedAt));
 }
 
@@ -1325,10 +1273,7 @@ export function replaceSubagentRunAfterSteer(params: {
   const preserveFrozenResultFallback = params.preserveFrozenResultFallback === true;
   const sessionStartedAt = resolveSubagentSessionStartedAt(source) ?? now;
   const accumulatedRuntimeMs =
-    getSubagentSessionRuntimeMs(
-      source,
-      typeof source.endedAt === "number" ? source.endedAt : now,
-    ) ?? 0;
+    getSubagentSessionRuntimeMs(source, typeof source.endedAt === "number" ? source.endedAt : now) ?? 0;
 
   const next: SubagentRunRecord = {
     ...source,
@@ -1345,9 +1290,7 @@ export function replaceSubagentRunAfterSteer(params: {
     frozenResultText: undefined,
     frozenResultCapturedAt: undefined,
     fallbackFrozenResultText: preserveFrozenResultFallback ? source.frozenResultText : undefined,
-    fallbackFrozenResultCapturedAt: preserveFrozenResultFallback
-      ? source.frozenResultCapturedAt
-      : undefined,
+    fallbackFrozenResultCapturedAt: preserveFrozenResultFallback ? source.frozenResultCapturedAt : undefined,
     cleanupCompletedAt: undefined,
     cleanupHandled: false,
     suppressAnnounceReason: undefined,
@@ -1495,8 +1438,7 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
       runId,
       endedAt: entry.endedAt,
       outcome,
-      reason:
-        wait.status === "error" ? SUBAGENT_ENDED_REASON_ERROR : SUBAGENT_ENDED_REASON_COMPLETE,
+      reason: wait.status === "error" ? SUBAGENT_ENDED_REASON_ERROR : SUBAGENT_ENDED_REASON_COMPLETE,
       sendFarewell: true,
       accountId: entry.requesterOrigin?.accountId,
       triggerCleanup: true,
@@ -1665,10 +1607,7 @@ export function listSubagentRunsForRequester(
 }
 
 export function listSubagentRunsForController(controllerSessionKey: string): SubagentRunRecord[] {
-  return listRunsForControllerFromRuns(
-    getSubagentRunsSnapshotForRead(subagentRuns),
-    controllerSessionKey,
-  );
+  return listRunsForControllerFromRuns(getSubagentRunsSnapshotForRead(subagentRuns), controllerSessionKey);
 }
 
 /**
@@ -1713,9 +1652,7 @@ export function purgeSubagentRunsForSession(childSessionKeyValue: string): numbe
     resumedRuns.delete(runId);
   }
   saveSubagentRegistryToDisk(merged);
-  const remainsInMemory = [...subagentRuns.values()].some(
-    (entry) => entry.childSessionKey === childSessionKey,
-  );
+  const remainsInMemory = [...subagentRuns.values()].some((entry) => entry.childSessionKey === childSessionKey);
   const remainsOnDisk = [...loadSubagentRegistryFromDisk().values()].some(
     (entry) => entry.childSessionKey === childSessionKey,
   );
@@ -1726,27 +1663,18 @@ export function purgeSubagentRunsForSession(childSessionKeyValue: string): numbe
 }
 
 export function countActiveRunsForSession(requesterSessionKey: string): number {
-  return countActiveRunsForSessionFromRuns(
-    getSubagentRunsSnapshotForRead(subagentRuns),
-    requesterSessionKey,
-  );
+  return countActiveRunsForSessionFromRuns(getSubagentRunsSnapshotForRead(subagentRuns), requesterSessionKey);
 }
 
 export function countActiveDescendantRuns(rootSessionKey: string): number {
-  return countActiveDescendantRunsFromRuns(
-    getSubagentRunsSnapshotForRead(subagentRuns),
-    rootSessionKey,
-  );
+  return countActiveDescendantRunsFromRuns(getSubagentRunsSnapshotForRead(subagentRuns), rootSessionKey);
 }
 
 // Run-scoped variants: count/list only descendants started during the current
 // run (startedAt/createdAt >= runStartedAt). A cron run must never wait on or
 // count a stale `endedAt:null` orphan left by a prior run, which would wedge its
 // finaliser until the job timeout and discard the agent's real reply.
-export function countActiveDescendantRunsSince(
-  rootSessionKey: string,
-  runStartedAt: number,
-): number {
+export function countActiveDescendantRunsSince(rootSessionKey: string, runStartedAt: number): number {
   return countActiveDescendantRunsSinceFromRuns(
     getSubagentRunsSnapshotForRead(subagentRuns),
     rootSessionKey,
@@ -1754,10 +1682,7 @@ export function countActiveDescendantRunsSince(
   );
 }
 
-export function listActiveDescendantRunsSince(
-  rootSessionKey: string,
-  runStartedAt: number,
-): SubagentRunRecord[] {
+export function listActiveDescendantRunsSince(rootSessionKey: string, runStartedAt: number): SubagentRunRecord[] {
   return listActiveDescendantRunsSinceFromRuns(
     getSubagentRunsSnapshotForRead(subagentRuns),
     rootSessionKey,
@@ -1766,16 +1691,10 @@ export function listActiveDescendantRunsSince(
 }
 
 export function countPendingDescendantRuns(rootSessionKey: string): number {
-  return countPendingDescendantRunsFromRuns(
-    getSubagentRunsSnapshotForRead(subagentRuns),
-    rootSessionKey,
-  );
+  return countPendingDescendantRunsFromRuns(getSubagentRunsSnapshotForRead(subagentRuns), rootSessionKey);
 }
 
-export function countPendingDescendantRunsExcludingRun(
-  rootSessionKey: string,
-  excludeRunId: string,
-): number {
+export function countPendingDescendantRunsExcludingRun(rootSessionKey: string, excludeRunId: string): number {
   return countPendingDescendantRunsExcludingRunFromRuns(
     getSubagentRunsSnapshotForRead(subagentRuns),
     rootSessionKey,
@@ -1784,10 +1703,7 @@ export function countPendingDescendantRunsExcludingRun(
 }
 
 export function listDescendantRunsForRequester(rootSessionKey: string): SubagentRunRecord[] {
-  return listDescendantRunsForRequesterFromRuns(
-    getSubagentRunsSnapshotForRead(subagentRuns),
-    rootSessionKey,
-  );
+  return listDescendantRunsForRequesterFromRuns(getSubagentRunsSnapshotForRead(subagentRuns), rootSessionKey);
 }
 
 export function getSubagentRunByChildSessionKey(childSessionKey: string): SubagentRunRecord | null {

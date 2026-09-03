@@ -76,17 +76,13 @@ describe("formatSystemRunAllowlistMissMessage", () => {
 
 describe("evaluateSystemRunPolicy", () => {
   it("denies when security mode is deny", () => {
-    const denied = expectDeniedDecision(
-      evaluateSystemRunPolicy(buildPolicyParams({ security: "deny" })),
-    );
+    const denied = expectDeniedDecision(evaluateSystemRunPolicy(buildPolicyParams({ security: "deny" })));
     expect(denied.eventReason).toBe("security=deny");
     expect(denied.errorMessage).toBe("SYSTEM_RUN_DISABLED: security=deny");
   });
 
   it("requires approval when ask policy requires it", () => {
-    const denied = expectDeniedDecision(
-      evaluateSystemRunPolicy(buildPolicyParams({ ask: "always" })),
-    );
+    const denied = expectDeniedDecision(evaluateSystemRunPolicy(buildPolicyParams({ ask: "always" })));
     expect(denied.eventReason).toBe("approval-required");
     expect(denied.requiresAsk).toBe(true);
   });
@@ -114,9 +110,7 @@ describe("evaluateSystemRunPolicy", () => {
   });
 
   it("treats shell wrappers as allowlist misses", () => {
-    const denied = expectDeniedDecision(
-      evaluateSystemRunPolicy(buildPolicyParams({ shellWrapperInvocation: true })),
-    );
+    const denied = expectDeniedDecision(evaluateSystemRunPolicy(buildPolicyParams({ shellWrapperInvocation: true })));
     expect(denied.shellWrapperBlocked).toBe(true);
     expect(denied.errorMessage).toContain("shell wrappers like sh/bash/zsh -c");
   });
@@ -133,9 +127,7 @@ describe("evaluateSystemRunPolicy", () => {
   });
 
   it("allows execution when policy checks pass", () => {
-    const allowed = expectAllowedDecision(
-      evaluateSystemRunPolicy(buildPolicyParams({ ask: "on-miss" })),
-    );
+    const allowed = expectAllowedDecision(evaluateSystemRunPolicy(buildPolicyParams({ ask: "on-miss" })));
     expect(allowed.requiresAsk).toBe(false);
     expect(allowed.analysisOk).toBe(true);
     expect(allowed.allowlistSatisfied).toBe(true);

@@ -86,10 +86,7 @@ function resolveCap(override?: number): number {
  *
  * @returns total rows deleted.
  */
-export async function pruneSyncOperations(opts?: {
-  cap?: number;
-  minAgeMs?: number;
-}): Promise<number> {
+export async function pruneSyncOperations(opts?: { cap?: number; minAgeMs?: number }): Promise<number> {
   const db = getOrchestrationDb();
   const cap = resolveCap(opts?.cap);
   const minAgeMs =
@@ -137,18 +134,16 @@ export async function pruneSyncOperations(opts?: {
     }
     // startedAt of the cap-th newest row in this group. Rows strictly older than
     // it are beyond the cap; a tie on the boundary is kept rather than cut.
-    const cutoffRow = cutoffStmt.get(...sqlParams(groupKey, cap - 1)) as
-      | { startedAt?: string }
-      | undefined;
+    const cutoffRow = cutoffStmt.get(...sqlParams(groupKey, cap - 1)) as { startedAt?: string } | undefined;
     const groupCutoff = cutoffRow?.startedAt;
     if (!groupCutoff) {
       continue;
     }
 
     for (;;) {
-      const result = deleteStmt.run(
-        ...sqlParams(groupKey, groupCutoff, ageCutoffIso, PRUNE_BATCH),
-      ) as { changes?: number | bigint };
+      const result = deleteStmt.run(...sqlParams(groupKey, groupCutoff, ageCutoffIso, PRUNE_BATCH)) as {
+        changes?: number | bigint;
+      };
       const changesRaw = result.changes;
       const changes = typeof changesRaw === "bigint" ? Number(changesRaw) : Number(changesRaw ?? 0);
       total += changes;

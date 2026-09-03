@@ -1,8 +1,4 @@
-import {
-  buildUsageErrorSnapshot,
-  buildUsageHttpErrorSnapshot,
-  fetchJson,
-} from "./provider-usage.fetch.shared.js";
+import { buildUsageErrorSnapshot, buildUsageHttpErrorSnapshot, fetchJson } from "./provider-usage.fetch.shared.js";
 import { PROVIDER_LABELS } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot } from "./provider-usage.types.js";
 
@@ -14,9 +10,7 @@ export type MoonshotBalanceEndpoint = {
   currency: "USD" | "CNY";
 };
 
-export function resolveMoonshotBalanceEndpoint(
-  configuredBaseUrl?: string,
-): MoonshotBalanceEndpoint | undefined {
+export function resolveMoonshotBalanceEndpoint(configuredBaseUrl?: string): MoonshotBalanceEndpoint | undefined {
   const candidate = configuredBaseUrl?.trim() || `${MOONSHOT_AI_ORIGIN}/v1`;
   try {
     const url = new URL(candidate);

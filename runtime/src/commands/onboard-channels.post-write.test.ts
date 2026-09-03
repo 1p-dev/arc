@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
-import {
-  patchChannelOnboardingAdapter,
-  setDefaultChannelPluginRegistryForTests,
-} from "./channel-test-helpers.js";
+import { patchChannelOnboardingAdapter, setDefaultChannelPluginRegistryForTests } from "./channel-test-helpers.js";
 import {
   createChannelOnboardingPostWriteHookCollector,
   runCollectedChannelOnboardingPostWriteHooks,
@@ -70,9 +67,7 @@ describe("setupChannels post-write hooks", () => {
         statusLines: [],
       })),
     });
-    const prompter = createUnexpectedQuickstartPrompter(
-      select as unknown as WizardPrompter["select"],
-    );
+    const prompter = createUnexpectedQuickstartPrompter(select as unknown as WizardPrompter["select"]);
     const collector = createChannelOnboardingPostWriteHookCollector();
     const runtime = createExitThrowingRuntime();
 
@@ -121,9 +116,7 @@ describe("setupChannels post-write hooks", () => {
       runtime,
     });
 
-    expect(runtime.error).toHaveBeenCalledWith(
-      'Channel telegram post-setup warning for "acct-1": hook failed',
-    );
+    expect(runtime.error).toHaveBeenCalledWith('Channel telegram post-setup warning for "acct-1": hook failed');
     expect(runtime.exit).not.toHaveBeenCalled();
   });
 });

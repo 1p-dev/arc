@@ -3,11 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { normalizeGoogleModelId } from "./model-id-normalization.js";
-import {
-  normalizeAntigravityModelId,
-  normalizeProviders,
-  type ProviderConfig,
-} from "./models-config.providers.js";
+import { normalizeAntigravityModelId, normalizeProviders, type ProviderConfig } from "./models-config.providers.js";
 
 function buildModel(id: string): NonNullable<ProviderConfig["models"]>[number] {
   return {
@@ -31,21 +27,16 @@ function buildProvider(modelIds: string[]): ProviderConfig {
 }
 
 describe("normalizeAntigravityModelId", () => {
-  it.each(["gemini-3-pro", "gemini-3.1-pro", "gemini-3-1-pro"])(
-    "adds default -low suffix to bare pro id: %s",
+  it.each(["gemini-3-pro", "gemini-3.1-pro", "gemini-3-1-pro"])("adds default -low suffix to bare pro id: %s", (id) => {
+    expect(normalizeAntigravityModelId(id)).toBe(`${id}-low`);
+  });
+
+  it.each(["gemini-3-pro-low", "gemini-3-pro-high", "gemini-3.1-flash", "claude-opus-4-6-thinking"])(
+    "keeps already-tiered and non-pro ids unchanged: %s",
     (id) => {
-      expect(normalizeAntigravityModelId(id)).toBe(`${id}-low`);
+      expect(normalizeAntigravityModelId(id)).toBe(id);
     },
   );
-
-  it.each([
-    "gemini-3-pro-low",
-    "gemini-3-pro-high",
-    "gemini-3.1-flash",
-    "claude-opus-4-6-thinking",
-  ])("keeps already-tiered and non-pro ids unchanged: %s", (id) => {
-    expect(normalizeAntigravityModelId(id)).toBe(id);
-  });
 });
 
 describe("normalizeGoogleModelId", () => {

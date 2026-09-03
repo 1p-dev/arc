@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  PROMPT_PREVIEW_MAX_CHARS,
-  summarisePrompt,
-  type PromptPart,
-} from "./prompt-summary.js";
+import { PROMPT_PREVIEW_MAX_CHARS, summarisePrompt, type PromptPart } from "./prompt-summary.js";
 
 // What a log row needs to be recognisable: how big the prompt was, a hash that
 // groups identical prompts, and a short excerpt of what was actually asked.
@@ -14,9 +10,7 @@ function parts(...rows: Array<[number, string, string]>): PromptPart[] {
 
 describe("summarisePrompt", () => {
   it("counts characters and messages across parts", () => {
-    const summary = summarisePrompt(
-      parts([0, "system", "be brief"], [1, "user", "hello"], [1, "user", " world"]),
-    );
+    const summary = summarisePrompt(parts([0, "system", "be brief"], [1, "user", "hello"], [1, "user", " world"]));
 
     expect(summary.chars).toBe("be brief".length + "hello".length + " world".length);
     // Two messages, three parts: the parts of one message do not double-count.
@@ -54,9 +48,7 @@ describe("summarisePrompt", () => {
   });
 
   it("joins the parts of the previewed message and collapses whitespace", () => {
-    const summary = summarisePrompt(
-      parts([0, "user", "  summarise\n\n this  "], [0, "user", "invoice\tplease "]),
-    );
+    const summary = summarisePrompt(parts([0, "user", "  summarise\n\n this  "], [0, "user", "invoice\tplease "]));
 
     expect(summary.preview).toBe("summarise this invoice please");
   });

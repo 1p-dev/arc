@@ -3,10 +3,7 @@ import { expect, vi } from "vitest";
 export async function expectIndependentTypingLeases<
   TParams extends { intervalMs?: number; pulse: (...args: never[]) => Promise<unknown> },
   TLease extends { refresh: () => Promise<void>; stop: () => void },
->(params: {
-  createLease: (params: TParams) => Promise<TLease>;
-  buildParams: (pulse: TParams["pulse"]) => TParams;
-}) {
+>(params: { createLease: (params: TParams) => Promise<TLease>; buildParams: (pulse: TParams["pulse"]) => TParams }) {
   vi.useFakeTimers();
   const pulse = vi.fn(async () => undefined) as TParams["pulse"];
 

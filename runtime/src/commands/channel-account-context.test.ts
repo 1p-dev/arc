@@ -60,9 +60,7 @@ describe("resolveDefaultChannelAccountContext", () => {
       },
     } as unknown as ChannelPlugin;
 
-    await expect(resolveDefaultChannelAccountContext(plugin, {} as EasyConfig)).rejects.toThrow(
-      /missing secret/i,
-    );
+    await expect(resolveDefaultChannelAccountContext(plugin, {} as EasyConfig)).rejects.toThrow(/missing secret/i);
   });
 
   it("degrades safely in read_only mode when resolveAccount throws", async () => {
@@ -84,9 +82,7 @@ describe("resolveDefaultChannelAccountContext", () => {
     expect(result.enabled).toBe(false);
     expect(result.configured).toBe(false);
     expect(result.degraded).toBe(true);
-    expect(result.diagnostics.some((entry) => entry.includes("failed to resolve account"))).toBe(
-      true,
-    );
+    expect(result.diagnostics.some((entry) => entry.includes("failed to resolve account"))).toBe(true);
   });
 
   it("prefers inspectAccount in read_only mode", async () => {

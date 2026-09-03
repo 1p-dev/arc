@@ -71,15 +71,9 @@ describe("chat history policy", () => {
 
     const content = message.content as Array<Record<string, unknown>>;
     expect(content[0]?.text).toBe(`${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`);
-    expect(content[1]?.partialJson).toBe(
-      `${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`,
-    );
-    expect(content[1]?.arguments).toBe(
-      `${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`,
-    );
-    expect(content[2]?.thinking).toBe(
-      `${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`,
-    );
+    expect(content[1]?.partialJson).toBe(`${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`);
+    expect(content[1]?.arguments).toBe(`${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`);
+    expect(content[2]?.thinking).toBe(`${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`);
     expect(content[2]).not.toHaveProperty("thinkingSignature");
     expect(content[3]).toEqual({
       type: "image",

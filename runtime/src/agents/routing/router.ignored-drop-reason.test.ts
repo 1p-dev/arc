@@ -28,10 +28,8 @@ vi.mock("../model-catalog.runtime.js", async (importOriginal) => {
   return { ...actual, loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args) };
 });
 
-const { flushRouterCaches, markRouteModelUnavailable, primeRouterCatalog, resolveRoute } =
-  await import("./router.js");
-const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } =
-  await import("./store.js");
+const { flushRouterCaches, markRouteModelUnavailable, primeRouterCatalog, resolveRoute } = await import("./router.js");
+const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } = await import("./store.js");
 const { setProvidersDbPathForTests, upsertProvider } = await import("../providers/store.js");
 const { formatRouteDropReason } = await import("./drop-reason.js");
 
@@ -141,10 +139,7 @@ describe("the drop reason follows the intent ladder", () => {
   it("an ignored model on a switched-off provider reports provider_disabled; back on, operator_ignored", () => {
     writeRoutingTable({ default: { models: [IGNORED, SERVING] } });
     setModelIgnored(IGNORED, true);
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: false, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false }, "operator");
     upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
     flushRouterCaches();
 
@@ -156,16 +151,11 @@ describe("the drop reason follows the intent ladder", () => {
     );
     expect(`${off.primary.provider}/${off.primary.model}`).toBe(SERVING);
 
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     flushRouterCaches();
     const on = resolveRoute({ cfg: CFG, context: {} });
     expect(on.dropped).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ ref: IGNORED, reason: "operator_ignored", wasPrimary: true }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ ref: IGNORED, reason: "operator_ignored", wasPrimary: true })]),
     );
   });
 });

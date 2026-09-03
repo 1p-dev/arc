@@ -21,8 +21,7 @@ let forEachCalls = 0;
 let loadAllCalls = 0;
 let getHealthSnapshot: typeof import("./health.js").getHealthSnapshot;
 
-const rowsNewestFirst = () =>
-  storeRows.toSorted((a, b) => b.entry.updatedAt - a.entry.updatedAt);
+const rowsNewestFirst = () => storeRows.toSorted((a, b) => b.entry.updatedAt - a.entry.updatedAt);
 
 beforeEach(async () => {
   vi.resetModules();
@@ -52,9 +51,7 @@ beforeEach(async () => {
         listPage: (_storePath: string, opts: { limit?: number; order?: string } = {}) => {
           listPageCalls.push({ limit: opts.limit, order: opts.order });
           const ordered = opts.order === "oldest" ? rowsNewestFirst().toReversed() : rowsNewestFirst();
-          const rows = (
-            opts.limit != null && opts.limit >= 0 ? ordered.slice(0, opts.limit) : ordered
-          ) as never;
+          const rows = (opts.limit != null && opts.limit >= 0 ? ordered.slice(0, opts.limit) : ordered) as never;
           return { rows, corruptRows: [], scanned: (rows as unknown[]).length };
         },
         // The scans this summary must never perform again.

@@ -38,9 +38,7 @@ export type JobCancellationTurnResult = "queued" | "retry" | "skipped" | "abando
  * cannot import the runtime's internal error class.
  */
 function isPermanentDeliveryFailure(error: unknown): boolean {
-  return (
-    error instanceof Error && error.name === "SessionInputTargetNotFoundError"
-  );
+  return error instanceof Error && error.name === "SessionInputTargetNotFoundError";
 }
 
 function abandonReason(error: unknown): string {

@@ -50,10 +50,7 @@ describe("sandbox config merges", () => {
           },
         },
         assert: (resolved: ReturnType<typeof resolveSandboxDockerConfig>) => {
-          expect(resolved.binds).toEqual([
-            "/var/run/docker.sock:/var/run/docker.sock",
-            "/home/user/source:/source:rw",
-          ]);
+          expect(resolved.binds).toEqual(["/var/run/docker.sock:/var/run/docker.sock", "/home/user/source:/source:rw"]);
         },
       },
       {

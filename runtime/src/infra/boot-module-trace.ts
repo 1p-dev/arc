@@ -77,9 +77,7 @@ export function installBootModuleTrace(): void {
       },
     });
   } catch (err) {
-    console.error(
-      `[boot-trace] failed to register: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    console.error(`[boot-trace] failed to register: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
   // One tally after boot settles, so the journal shows the total module count

@@ -1,8 +1,4 @@
-export type FeishuGroupSessionScope =
-  | "group"
-  | "group_sender"
-  | "group_topic"
-  | "group_topic_sender";
+export type FeishuGroupSessionScope = "group" | "group_sender" | "group_topic" | "group_topic_sender";
 
 function normalizeText(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -41,10 +37,7 @@ export function buildFeishuConversationId(params: {
   }
 }
 
-export function parseFeishuConversationId(params: {
-  conversationId: string;
-  parentConversationId?: string;
-}): {
+export function parseFeishuConversationId(params: { conversationId: string; parentConversationId?: string }): {
   canonicalConversationId: string;
   chatId: string;
   topicId?: string;

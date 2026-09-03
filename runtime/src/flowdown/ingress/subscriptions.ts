@@ -120,9 +120,7 @@ export function unregisterSubscription(id: string): boolean {
 }
 
 export function unregisterSubscriptionsByOwnerTag(ownerTag: string): number {
-  const result = getDb()
-    .prepare(`DELETE FROM subscription_registrations WHERE ownerTag = ?`)
-    .run(ownerTag);
+  const result = getDb().prepare(`DELETE FROM subscription_registrations WHERE ownerTag = ?`).run(ownerTag);
   return Number(result.changes ?? 0);
 }
 
@@ -196,8 +194,7 @@ function hydrate(row: RawRow): SubscriptionRow {
 function safeJsonObject(s: string): SubscriptionFilter {
   try {
     const parsed = JSON.parse(s);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-      return parsed as SubscriptionFilter;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as SubscriptionFilter;
   } catch {
     // fall through
   }

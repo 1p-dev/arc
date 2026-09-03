@@ -90,9 +90,7 @@ function moveLegacyPath(params: {
   try {
     fs.mkdirSync(path.dirname(params.targetPath), { recursive: true });
     fs.renameSync(params.sourcePath, params.targetPath);
-    params.changes.push(
-      `Migrated Matrix legacy ${params.label}: ${params.sourcePath} -> ${params.targetPath}`,
-    );
+    params.changes.push(`Migrated Matrix legacy ${params.label}: ${params.sourcePath} -> ${params.targetPath}`);
   } catch (err) {
     params.warnings.push(
       `Failed migrating Matrix legacy ${params.label} (${params.sourcePath} -> ${params.targetPath}): ${String(err)}`,
@@ -138,14 +136,10 @@ export async function autoMigrateLegacyMatrixState(params: {
       ...(detection.selectionNote ? [`- ${detection.selectionNote}`] : []),
       "- No user action required.",
     ];
-    params.log?.info?.(
-      `matrix: plugin upgraded in place for account "${detection.accountId}".\n${details.join("\n")}`,
-    );
+    params.log?.info?.(`matrix: plugin upgraded in place for account "${detection.accountId}".\n${details.join("\n")}`);
   }
   if (warnings.length > 0) {
-    params.log?.warn?.(
-      `matrix: legacy state migration warnings:\n${warnings.map((entry) => `- ${entry}`).join("\n")}`,
-    );
+    params.log?.warn?.(`matrix: legacy state migration warnings:\n${warnings.map((entry) => `- ${entry}`).join("\n")}`);
   }
 
   return {

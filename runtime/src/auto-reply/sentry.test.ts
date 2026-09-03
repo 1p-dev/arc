@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_SENTRY_ACK_MAX_CHARS,
-  isSentryContentEffectivelyEmpty,
-  stripSentryToken,
-} from "./sentry.js";
+import { DEFAULT_SENTRY_ACK_MAX_CHARS, isSentryContentEffectivelyEmpty, stripSentryToken } from "./sentry.js";
 import { SENTRY_ACK_TOKEN, SENTRY_TOKEN } from "./tokens.js";
 
 describe("stripSentryToken", () => {

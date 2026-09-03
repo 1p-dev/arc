@@ -138,10 +138,7 @@ async function runMaybeApplyHuggingFaceToken(tokenProvider: string) {
 }
 
 function expectMinimaxEnvRefCredentialStored(setCredential: ReturnType<typeof vi.fn>) {
-  expect(setCredential).toHaveBeenCalledWith(
-    { source: "env", provider: "default", id: "MINIMAX_API_KEY" },
-    "ref",
-  );
+  expect(setCredential).toHaveBeenCalledWith({ source: "env", provider: "default", id: "MINIMAX_API_KEY" }, "ref");
 }
 
 async function ensureWithOptionEnvOrPrompt(params: {

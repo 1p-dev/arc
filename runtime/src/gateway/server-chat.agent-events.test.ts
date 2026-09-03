@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.js";
-import {
-  registerAgentRunContext,
-  resetAgentRunContextForTest,
-  type AgentRunContext,
-} from "../infra/agent-events.js";
+import { registerAgentRunContext, resetAgentRunContextForTest, type AgentRunContext } from "../infra/agent-events.js";
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 
@@ -37,8 +33,7 @@ vi.mock("./session-lifecycle-state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./session-lifecycle-state.js")>();
   return {
     ...actual,
-    persistGatewaySessionLifecycleEvent: (...args: unknown[]) =>
-      persistGatewaySessionLifecycleEventMock(...args),
+    persistGatewaySessionLifecycleEvent: (...args: unknown[]) => persistGatewaySessionLifecycleEventMock(...args),
   };
 });
 
@@ -64,7 +59,6 @@ vi.mock("../infra/sentry-visibility.js", async (importOriginal) => ({
 }));
 
 describe("agent event handler", () => {
-
   beforeEach(() => {
     resetAllLanes();
     noteGatewayInterruptedRunMock.mockClear();
@@ -94,12 +88,9 @@ describe("agent event handler", () => {
       outcome: "error" | "aborted" | "timeout";
       runContext: AgentRunContext | undefined;
     }) => void;
-    onMalformedToolCallFailure?: Parameters<
-      typeof createAgentEventHandler
-    >[0]["onMalformedToolCallFailure"];
+    onMalformedToolCallFailure?: Parameters<typeof createAgentEventHandler>[0]["onMalformedToolCallFailure"];
   }) {
-    const nowSpy =
-      params?.now === undefined ? undefined : vi.spyOn(Date, "now").mockReturnValue(params.now);
+    const nowSpy = params?.now === undefined ? undefined : vi.spyOn(Date, "now").mockReturnValue(params.now);
     const broadcast = vi.fn();
     const broadcastToConnIds = vi.fn();
     const nodeSendToSession = vi.fn();
@@ -171,11 +162,7 @@ describe("agent event handler", () => {
     activeModel: "moonshotai/Kimi-K2.5",
   } as const;
 
-  function emitLifecycleEnd(
-    handler: ReturnType<typeof createHarness>["handler"],
-    runId: string,
-    seq = 2,
-  ) {
+  function emitLifecycleEnd(handler: ReturnType<typeof createHarness>["handler"], runId: string, seq = 2) {
     handler({
       runId,
       seq,
@@ -911,11 +898,7 @@ describe("agent event handler", () => {
 
     const chatCalls = chatBroadcastCalls(broadcast);
     expect(chatCalls).toHaveLength(3);
-    expect(chatCalls.map(([, payload]) => (payload as { state?: string }).state)).toEqual([
-      "delta",
-      "delta",
-      "final",
-    ]);
+    expect(chatCalls.map(([, payload]) => (payload as { state?: string }).state)).toEqual(["delta", "delta", "final"]);
     expect(sessionChatCalls(nodeSendToSession)).toHaveLength(3);
     nowSpy.mockRestore();
   });
@@ -967,8 +950,7 @@ describe("agent event handler", () => {
     });
     emitLifecycleEnd(handler, "run-stale-tail");
     const errorCallsBeforeStaleEvent = broadcast.mock.calls.filter(
-      ([event, payload]) =>
-        event === "agent" && (payload as { stream?: string }).stream === "error",
+      ([event, payload]) => event === "agent" && (payload as { stream?: string }).stream === "error",
     ).length;
     const sessionChatCallsBeforeStaleEvent = sessionChatCalls(nodeSendToSession).length;
 
@@ -981,8 +963,7 @@ describe("agent event handler", () => {
     });
 
     const errorCalls = broadcast.mock.calls.filter(
-      ([event, payload]) =>
-        event === "agent" && (payload as { stream?: string }).stream === "error",
+      ([event, payload]) => event === "agent" && (payload as { stream?: string }).stream === "error",
     );
     expect(errorCalls).toHaveLength(errorCallsBeforeStaleEvent);
     expect(sessionChatCalls(nodeSendToSession)).toHaveLength(sessionChatCallsBeforeStaleEvent);
@@ -992,16 +973,10 @@ describe("agent event handler", () => {
   it("flushes buffered chat delta before tool start events", () => {
     let now = 12_000;
     const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
-    const {
-      broadcast,
-      broadcastToConnIds,
-      nodeSendToSession,
-      chatRunState,
-      toolEventRecipients,
-      handler,
-    } = createHarness({
-      resolveSessionKeyForRun: () => "session-tool-flush",
-    });
+    const { broadcast, broadcastToConnIds, nodeSendToSession, chatRunState, toolEventRecipients, handler } =
+      createHarness({
+        resolveSessionKeyForRun: () => "session-tool-flush",
+      });
 
     chatRunState.registry.add("run-tool-flush", {
       sessionKey: "session-tool-flush",
@@ -1177,9 +1152,7 @@ describe("agent event handler", () => {
       },
     });
 
-    const sessionsChangedCalls = broadcastToConnIds.mock.calls.filter(
-      ([event]) => event === "sessions.changed",
-    );
+    const sessionsChangedCalls = broadcastToConnIds.mock.calls.filter(([event]) => event === "sessions.changed");
     expect(sessionsChangedCalls).toHaveLength(2);
     expect(sessionsChangedCalls[1]?.[1]).toEqual(
       expect.objectContaining({
@@ -1487,9 +1460,7 @@ describe("agent event handler", () => {
     const payload = expectSingleFinalChatPayload(broadcast) as {
       message?: { content?: Array<{ text?: string }> };
     };
-    expect(payload.message?.content?.[0]?.text).toBe(
-      "Disk usage crossed 95 percent on /data and needs cleanup now.",
-    );
+    expect(payload.message?.content?.[0]?.text).toBe("Disk usage crossed 95 percent on /data and needs cleanup now.");
   });
 
   it("sends nothing about a passthrough run to operator sockets", () => {
@@ -1551,9 +1522,7 @@ describe("agent event handler", () => {
       ts: Date.now(),
       data: { phase: "end" },
     });
-    const sessionsChanged = broadcastToConnIds.mock.calls.filter(
-      ([event]) => event === "sessions.changed",
-    );
+    const sessionsChanged = broadcastToConnIds.mock.calls.filter(([event]) => event === "sessions.changed");
     expect(sessionsChanged).toHaveLength(1);
     expect((sessionsChanged[0]?.[1] as { sessionKey?: string }).sessionKey).toBe("agent:main:main");
   });

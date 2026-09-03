@@ -1,9 +1,5 @@
 import { getChannelPlugin } from "../../channels/plugins/index.js";
-import type {
-  ChannelDirectoryEntry,
-  ChannelDirectoryEntryKind,
-  ChannelId,
-} from "../../channels/plugins/types.js";
+import type { ChannelDirectoryEntry, ChannelDirectoryEntryKind, ChannelId } from "../../channels/plugins/types.js";
 import type { EasyConfig } from "../../config/config.js";
 import { defaultRuntime, type RuntimeEnv } from "../../runtime.js";
 import { buildDirectoryCacheKey, DirectoryCache } from "./directory-cache.js";
@@ -146,8 +142,7 @@ export function formatTargetDisplay(params: {
   const lowered = trimmedTarget.toLowerCase();
   const display = params.display?.trim();
   const kind =
-    params.kind ??
-    (lowered.startsWith("user:") ? "user" : lowered.startsWith("channel:") ? "group" : undefined);
+    params.kind ?? (lowered.startsWith("user:") ? "user" : lowered.startsWith("channel:") ? "group" : undefined);
 
   if (display) {
     if (display.startsWith("#") || display.startsWith("@")) {
@@ -183,11 +178,7 @@ export function formatTargetDisplay(params: {
   return withoutProvider;
 }
 
-function detectTargetKind(
-  channel: ChannelId,
-  raw: string,
-  preferred?: TargetResolveKind,
-): TargetResolveKind {
+function detectTargetKind(channel: ChannelId, raw: string, preferred?: TargetResolveKind): TargetResolveKind {
   if (preferred) {
     return preferred;
   }
@@ -221,11 +212,7 @@ function normalizeDirectoryEntryId(channel: ChannelId, entry: ChannelDirectoryEn
   return normalized ?? entry.id.trim();
 }
 
-function matchesDirectoryEntry(params: {
-  channel: ChannelId;
-  entry: ChannelDirectoryEntry;
-  query: string;
-}): boolean {
+function matchesDirectoryEntry(params: { channel: ChannelId; entry: ChannelDirectoryEntry; query: string }): boolean {
   const query = normalizeQuery(params.query);
   if (!query) {
     return false;
@@ -237,11 +224,7 @@ function matchesDirectoryEntry(params: {
   return candidates.some((value) => value === query || value.includes(query));
 }
 
-function resolveMatch(params: {
-  channel: ChannelId;
-  entries: ChannelDirectoryEntry[];
-  query: string;
-}) {
+function resolveMatch(params: { channel: ChannelId; entries: ChannelDirectoryEntry[]; query: string }) {
   const matches = params.entries.filter((entry) =>
     matchesDirectoryEntry({ channel: params.channel, entry, query: params.query }),
   );
@@ -535,9 +518,7 @@ export async function lookupDirectoryDisplay(params: {
   ]);
 
   const findMatch = (candidates: ChannelDirectoryEntry[]) =>
-    candidates.find(
-      (candidate) => normalizeDirectoryEntryId(params.channel, candidate) === normalized,
-    );
+    candidates.find((candidate) => normalizeDirectoryEntryId(params.channel, candidate) === normalized);
 
   const entry = findMatch(groups) ?? findMatch(users);
   return entry?.name ?? entry?.handle ?? undefined;

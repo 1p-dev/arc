@@ -251,16 +251,12 @@ describe("provider health RPC", () => {
       profileId: "zai:default",
     });
     expect(result.ok).toBe(true);
-    expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
-      expect.objectContaining({ maxTokens: 16 }),
-    );
-    expect((result.payload as { result: { issue: ProviderIssueLike } }).result.issue).toMatchObject(
-      {
-        reason: "billing",
-        title: "Z.AI balance exhausted",
-        action: "add_credits",
-      },
-    );
+    expect(mocks.probeProviderAccount).toHaveBeenCalledWith(expect.objectContaining({ maxTokens: 16 }));
+    expect((result.payload as { result: { issue: ProviderIssueLike } }).result.issue).toMatchObject({
+      reason: "billing",
+      title: "Z.AI balance exhausted",
+      action: "add_credits",
+    });
   });
 
   it("rejects a profile from another provider", async () => {
@@ -347,9 +343,7 @@ describe("fault injection on the health surface", () => {
   });
 
   it("drops an expired fault entirely", () => {
-    const snapshot = buildProviderHealthSnapshot(store(), NOW, [
-      fault({ expiresAt: NOW - 1 }),
-    ]);
+    const snapshot = buildProviderHealthSnapshot(store(), NOW, [fault({ expiresAt: NOW - 1 })]);
     expect(snapshot.faults).toHaveLength(0);
     expect(snapshot.issues.every((entry) => entry.source !== "fault_injection")).toBe(true);
   });

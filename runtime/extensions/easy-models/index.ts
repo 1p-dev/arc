@@ -20,8 +20,8 @@
 // glm-*-flash/-v rows, any stale pi built-ins). Do NOT reintroduce an augment
 // hook here — curated display data has ONE home: curated-models.ts.
 
-import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { CURATED, CURATED_GOOGLE_IDS } from "easy/plugin-sdk/curated-models";
+import { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 import { providerAuthState, type AuthState } from "./auth-state.js";
 
 // ── Curated allowlists (derived from curated-models.ts; FIRST entry = flagship) ──
@@ -64,10 +64,7 @@ function moonshotAuth(): AuthState {
 // Kimi Code subscription: the bundled kimi-coding extension writes kimi:default
 // (kimi-code / kimi-coding aliases accepted) or KIMI_API_KEY / KIMICODE_API_KEY env.
 function kimiAuth(): AuthState {
-  return providerAuthState(
-    ["kimi", "kimi-code", "kimi-coding"],
-    ["KIMI_API_KEY", "KIMICODE_API_KEY"],
-  );
+  return providerAuthState(["kimi", "kimi-code", "kimi-coding"], ["KIMI_API_KEY", "KIMICODE_API_KEY"]);
 }
 
 // ── Plugin entry ──────────────────────────────────────────────────────────────

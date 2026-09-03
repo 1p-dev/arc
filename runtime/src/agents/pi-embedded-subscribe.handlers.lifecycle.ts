@@ -8,30 +8,16 @@ import {
   sanitizeForConsole,
 } from "./pi-embedded-error-observation.js";
 import { classifyFailoverReason, formatAssistantErrorText } from "./pi-embedded-helpers.js";
-import {
-  consumePendingToolMediaReply,
-  hasAssistantVisibleReply,
-} from "./pi-embedded-subscribe.handlers.messages.js";
+import { consumePendingToolMediaReply, hasAssistantVisibleReply } from "./pi-embedded-subscribe.handlers.messages.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 import { isAssistantMessage } from "./pi-embedded-utils.js";
 
-export {
-  handleAutoCompactionEnd,
-  handleAutoCompactionStart,
-} from "./pi-embedded-subscribe.handlers.compaction.js";
+export { handleAutoCompactionEnd, handleAutoCompactionStart } from "./pi-embedded-subscribe.handlers.compaction.js";
 
 type AgentEndEvent = Extract<AgentEvent, { type: "agent_end" }>;
-type AgentAttemptOutcome =
-  | "completed"
-  | "max_tokens"
-  | "aborted"
-  | "failed"
-  | "timeout"
-  | "unknown";
+type AgentAttemptOutcome = "completed" | "max_tokens" | "aborted" | "failed" | "timeout" | "unknown";
 
-function resolveAttemptOutcome(
-  stopReason: string | undefined,
-): Exclude<AgentAttemptOutcome, "timeout"> {
+function resolveAttemptOutcome(stopReason: string | undefined): Exclude<AgentAttemptOutcome, "timeout"> {
   switch (stopReason) {
     case "stop":
     case "toolUse":
@@ -47,18 +33,12 @@ function resolveAttemptOutcome(
   }
 }
 
-function summarizeAgentAttempt(
-  ctx: EmbeddedPiSubscribeContext,
-  event: AgentEndEvent,
-  endedAt: number,
-) {
+function summarizeAgentAttempt(ctx: EmbeddedPiSubscribeContext, event: AgentEndEvent, endedAt: number) {
   const assistantMessages = event.messages.filter(isAssistantMessage);
   const lastAssistant = assistantMessages.at(-1);
   const stopReason = lastAssistant?.stopReason;
   const durationMs =
-    ctx.state.agentAttemptStartedAt === undefined
-      ? undefined
-      : Math.max(0, endedAt - ctx.state.agentAttemptStartedAt);
+    ctx.state.agentAttemptStartedAt === undefined ? undefined : Math.max(0, endedAt - ctx.state.agentAttemptStartedAt);
   ctx.state.agentAttemptStartedAt = undefined;
   return {
     lastAssistant,
@@ -79,8 +59,7 @@ function formatAttemptSummaryForConsole(
   const safeStopReason = sanitizeForConsole(summary.stopReason) ?? "unknown";
   const safeModel = sanitizeForConsole(summary.lastAssistant?.model) ?? "unknown";
   const safeProvider = sanitizeForConsole(summary.lastAssistant?.provider) ?? "unknown";
-  const durationSuffix =
-    summary.durationMs === undefined ? "" : ` durationMs=${summary.durationMs}`;
+  const durationSuffix = summary.durationMs === undefined ? "" : ` durationMs=${summary.durationMs}`;
   return (
     `runId=${safeRunId} outcome=${outcome} stopReason=${safeStopReason} ` +
     `provider=${safeProvider}/${safeModel} turns=${summary.assistantTurns} ` +
@@ -136,9 +115,7 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext, event: AgentEndE
   const abortReason = readAbortReason(ctx.params.runAbortSignal?.reason);
   const deferTimeout =
     ctx.params.deferAttemptTimeoutLifecycle === true &&
-    (abortReason === "request_timeout" ||
-      abortReason === "candidate_timeout" ||
-      abortReason === "compaction_timeout");
+    (abortReason === "request_timeout" || abortReason === "candidate_timeout" || abortReason === "compaction_timeout");
 
   if (isError && lastAssistant) {
     const friendlyError = formatAssistantErrorText(lastAssistant, {
@@ -151,14 +128,12 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext, event: AgentEndE
     const failoverReason = classifyFailoverReason(rawError ?? "");
     const errorText = (friendlyError || lastAssistant.errorMessage || "LLM request failed.").trim();
     const observedError = buildApiErrorObservationFields(rawError);
-    const safeErrorText =
-      buildTextObservationFields(errorText).textPreview ?? "LLM request failed.";
+    const safeErrorText = buildTextObservationFields(errorText).textPreview ?? "LLM request failed.";
     const safeRawErrorPreview = sanitizeForConsole(observedError.rawErrorPreview);
     const rawErrorConsoleSuffix = safeRawErrorPreview ? ` rawError=${safeRawErrorPreview}` : "";
     const attemptSummary = formatAttemptSummaryForConsole(ctx, summary);
     const logMessage =
-      `embedded agent attempt failed: ${attemptSummary} error=${safeErrorText}` +
-      rawErrorConsoleSuffix;
+      `embedded agent attempt failed: ${attemptSummary} error=${safeErrorText}` + rawErrorConsoleSuffix;
     ctx.log.warn(logMessage, {
       event: "embedded_agent_attempt_failed",
       tags: ["error_handling", "lifecycle", "agent_end", "assistant_error"],

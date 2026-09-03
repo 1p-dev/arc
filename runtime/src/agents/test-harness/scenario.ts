@@ -136,9 +136,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function finiteInteger(value: unknown, fallback = 0): number {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.max(0, Math.floor(value))
-    : fallback;
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : fallback;
 }
 
 function timing(value: Record<string, unknown>): TimedStep {
@@ -227,11 +225,7 @@ function normalizeStep(value: unknown, index: number): TestHarnessStep {
       };
     }
     case "cooldown": {
-      if (
-        typeof value.minutes !== "number" ||
-        !Number.isFinite(value.minutes) ||
-        value.minutes <= 0
-      ) {
+      if (typeof value.minutes !== "number" || !Number.isFinite(value.minutes) || value.minutes <= 0) {
         throw new Error(`steps[${index}].minutes must be a positive number`);
       }
       return {
@@ -280,11 +274,7 @@ export function parseTestHarnessScenario(value: unknown): TestHarnessScenario {
   if (!isRecord(value)) {
     throw new Error("scenario body must be an object");
   }
-  const rawSteps = Array.isArray(value.steps)
-    ? value.steps
-    : Array.isArray(value.turns)
-      ? value.turns
-      : undefined;
+  const rawSteps = Array.isArray(value.steps) ? value.steps : Array.isArray(value.turns) ? value.turns : undefined;
   if (!rawSteps) {
     throw new Error("scenario must contain a steps or turns array");
   }
@@ -313,9 +303,7 @@ export class TestHarnessState {
 
   getScenario(
     id: string,
-  ):
-    | { id: string; cursor: number; total: number; remaining: number; createdAt: string }
-    | undefined {
+  ): { id: string; cursor: number; total: number; remaining: number; createdAt: string } | undefined {
     const state = this.scenarios.get(id);
     if (!state) return undefined;
     return {

@@ -10,8 +10,7 @@ const installSkillFromClawHubMock = vi.fn();
 const updateSkillsFromClawHubMock = vi.fn();
 const readTrackedClawHubSkillSlugsMock = vi.fn();
 
-const { defaultRuntime, runtimeLogs, runtimeErrors, resetRuntimeCapture } =
-  createCliRuntimeCapture();
+const { defaultRuntime, runtimeLogs, runtimeErrors, resetRuntimeCapture } = createCliRuntimeCapture();
 
 vi.mock("../runtime.js", () => ({
   defaultRuntime,
@@ -104,9 +103,7 @@ describe("skills cli commands", () => {
       logger: expect.any(Object),
     });
     expect(
-      runtimeLogs.some((line) =>
-        line.includes("Installed calendar@1.2.3 -> /tmp/workspace/skills/calendar"),
-      ),
+      runtimeLogs.some((line) => line.includes("Installed calendar@1.2.3 -> /tmp/workspace/skills/calendar")),
     ).toBe(true);
   });
 
@@ -131,9 +128,7 @@ describe("skills cli commands", () => {
       slug: undefined,
       logger: expect.any(Object),
     });
-    expect(runtimeLogs.some((line) => line.includes("Updated calendar: 1.2.2 -> 1.2.3"))).toBe(
-      true,
-    );
+    expect(runtimeLogs.some((line) => line.includes("Updated calendar: 1.2.2 -> 1.2.3"))).toBe(true);
     expect(runtimeErrors).toEqual([]);
   });
 });

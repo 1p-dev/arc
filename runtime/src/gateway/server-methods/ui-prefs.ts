@@ -29,11 +29,7 @@ export const uiPrefsHandlers: GatewayRequestHandlers = {
   "ui.prefs.set": ({ params, respond }) => {
     const patch = params.prefs;
     if (!isPlainObject(patch)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "ui.prefs.set requires a prefs object"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "ui.prefs.set requires a prefs object"));
       return;
     }
     try {

@@ -67,19 +67,13 @@ export function collectConfigEnvVars(cfg?: EasyConfig): Record<string, string> {
   return collectConfigRuntimeEnvVars(cfg);
 }
 
-export function createConfigRuntimeEnv(
-  cfg: EasyConfig,
-  baseEnv: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv {
+export function createConfigRuntimeEnv(cfg: EasyConfig, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env = { ...baseEnv };
   applyConfigEnvVars(cfg, env);
   return env;
 }
 
-export function applyConfigEnvVars(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): void {
+export function applyConfigEnvVars(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): void {
   const entries = collectConfigRuntimeEnvVars(cfg);
   for (const [key, value] of Object.entries(entries)) {
     if (env[key]?.trim()) {

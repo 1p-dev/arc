@@ -22,18 +22,11 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
-import {
-  clearAutoBumpPending,
-  hasAutoBumpPending,
-  markAutoBumpPending,
-  peekAutoBumpPending,
-} from "./auto-bump.js";
+import { clearAutoBumpPending, hasAutoBumpPending, markAutoBumpPending, peekAutoBumpPending } from "./auto-bump.js";
 import { clearWorkerInFlight, hasInFlightWorker, markWorkerInFlight } from "./worker-inflight.js";
 
-type PluginSdkAnnounceSuppression = 
-  typeof import("../../agents/announce-suppression/auto-bump.js") &
-  typeof import("../../agents/announce-suppression/worker-inflight.js")
-;
+type PluginSdkAnnounceSuppression = typeof import("../../agents/announce-suppression/auto-bump.js") &
+  typeof import("../../agents/announce-suppression/worker-inflight.js");
 
 const COORD = "agent:coordinator:two-graph:run-1";
 const WORKER = "agent:worker:two-graph:task-1";
@@ -53,8 +46,12 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "announce-suppression", "auto-bump.ts"))) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "announce-suppression", "worker-inflight.ts"))) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "announce-suppression", "auto-bump.ts"),
+    )) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "announce-suppression", "worker-inflight.ts"),
+    )) as object,
   ) as PluginSdkAnnounceSuppression;
 });
 
@@ -114,10 +111,7 @@ describe("the announce-suppression state across the plugin loader's second graph
   });
 
   it("holds one object per slot, not one per evaluation", () => {
-    for (const key of [
-      "easy.announce-suppression.worker-in-flight",
-      "easy.announce-suppression.auto-bump",
-    ]) {
+    for (const key of ["easy.announce-suppression.worker-in-flight", "easy.announce-suppression.auto-bump"]) {
       expect((globalThis as Record<PropertyKey, unknown>)[Symbol.for(key)]).toBeDefined();
     }
   });

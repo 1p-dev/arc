@@ -33,9 +33,7 @@ export type BundledSkillsResolveOptions = {
   execPath?: string;
 };
 
-export function resolveBundledSkillsDir(
-  opts: BundledSkillsResolveOptions = {},
-): string | undefined {
+export function resolveBundledSkillsDir(opts: BundledSkillsResolveOptions = {}): string | undefined {
   const override = process.env.EASY_BUNDLED_SKILLS_DIR?.trim();
   if (override) {
     return override;

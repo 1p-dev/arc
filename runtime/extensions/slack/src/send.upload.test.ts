@@ -67,9 +67,7 @@ describe("sendMessageSlack file upload with user IDs", () => {
   beforeEach(async () => {
     vi.resetModules();
     ({ sendMessageSlack } = await import("./send.js"));
-    globalThis.fetch = vi.fn(
-      async () => new Response("ok", { status: 200 }),
-    ) as unknown as typeof fetch;
+    globalThis.fetch = vi.fn(async () => new Response("ok", { status: 200 })) as unknown as typeof fetch;
     fetchWithSsrFGuard.mockClear();
   });
 

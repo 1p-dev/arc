@@ -89,18 +89,12 @@ describe("readResponseTextSnippet", () => {
 
   it("returns collapsed text within the limit", async () => {
     const res = new Response(makeStream([new TextEncoder().encode("hello   \n world")]));
-    await expect(readResponseTextSnippet(res, { maxBytes: 64, maxChars: 50 })).resolves.toBe(
-      "hello world",
-    );
+    await expect(readResponseTextSnippet(res, { maxBytes: 64, maxChars: 50 })).resolves.toBe("hello world");
   });
 
   it("truncates to the byte limit without reading the full body", async () => {
-    const res = new Response(
-      makeStream([new TextEncoder().encode("12345"), new TextEncoder().encode("67890")]),
-    );
-    await expect(readResponseTextSnippet(res, { maxBytes: 7, maxChars: 50 })).resolves.toBe(
-      "1234567…",
-    );
+    const res = new Response(makeStream([new TextEncoder().encode("12345"), new TextEncoder().encode("67890")]));
+    await expect(readResponseTextSnippet(res, { maxBytes: 7, maxChars: 50 })).resolves.toBe("1234567…");
   });
 
   it("applies the idle timeout while reading snippets", async () => {

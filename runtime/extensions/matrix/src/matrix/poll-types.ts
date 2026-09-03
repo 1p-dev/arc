@@ -156,9 +156,7 @@ export function parsePollStart(content: PollStartContent): ParsedPollStart | nul
 
   const maxSelectionsRaw = poll.max_selections;
   const maxSelections =
-    typeof maxSelectionsRaw === "number" && Number.isFinite(maxSelectionsRaw)
-      ? Math.floor(maxSelectionsRaw)
-      : 1;
+    typeof maxSelectionsRaw === "number" && Number.isFinite(maxSelectionsRaw) ? Math.floor(maxSelectionsRaw) : 1;
 
   return {
     question,
@@ -187,12 +185,7 @@ export function parsePollStartContent(content: PollStartContent): PollSummary | 
 }
 
 export function formatPollAsText(summary: PollSummary): string {
-  const lines = [
-    "[Poll]",
-    summary.question,
-    "",
-    ...summary.answers.map((answer, idx) => `${idx + 1}. ${answer}`),
-  ];
+  const lines = ["[Poll]", summary.question, "", ...summary.answers.map((answer, idx) => `${idx + 1}. ${answer}`)];
   return lines.join("\n");
 }
 
@@ -322,9 +315,7 @@ export function buildPollResultsSummary(params: {
     });
   }
 
-  const voteCounts = new Map<string, number>(
-    parsed.answers.map((answer): [string, number] => [answer.id, 0]),
-  );
+  const voteCounts = new Map<string, number>(parsed.answers.map((answer): [string, number] => [answer.id, 0]));
   let totalVotes = 0;
   for (const latestVote of latestVoteBySender.values()) {
     if (latestVote.answerIds.length === 0) {
@@ -413,10 +404,7 @@ export function buildPollStartContent(poll: PollInput): PollStartContent {
   };
 }
 
-export function buildPollResponseContent(
-  pollEventId: string,
-  answerIds: string[],
-): PollResponseContent {
+export function buildPollResponseContent(pollEventId: string, answerIds: string[]): PollResponseContent {
   return {
     [M_POLL_RESPONSE]: {
       answers: answerIds,

@@ -24,11 +24,7 @@ function parseArrayLeafTarget(
   return { array: cursor, index: Number.parseInt(leaf, 10) };
 }
 
-function traverseToLeafParent(params: {
-  root: unknown;
-  segments: string[];
-  requireExistingSegment: boolean;
-}): unknown {
+function traverseToLeafParent(params: { root: unknown; segments: string[]; requireExistingSegment: boolean }): unknown {
   if (params.segments.length === 0) {
     throw new Error("Target path is empty.");
   }
@@ -38,29 +34,21 @@ function traverseToLeafParent(params: {
     const segment = params.segments[index] ?? "";
     if (Array.isArray(cursor)) {
       if (!isArrayIndexSegment(segment)) {
-        throw new Error(
-          `Invalid array index segment "${segment}" at ${params.segments.join(".")}.`,
-        );
+        throw new Error(`Invalid array index segment "${segment}" at ${params.segments.join(".")}.`);
       }
       const arrayIndex = Number.parseInt(segment, 10);
       if (params.requireExistingSegment && (arrayIndex < 0 || arrayIndex >= cursor.length)) {
-        throw new Error(
-          `Path segment does not exist at ${params.segments.slice(0, index + 1).join(".")}.`,
-        );
+        throw new Error(`Path segment does not exist at ${params.segments.slice(0, index + 1).join(".")}.`);
       }
       cursor = cursor[arrayIndex];
       continue;
     }
 
     if (!isRecord(cursor)) {
-      throw new Error(
-        `Invalid path shape at ${params.segments.slice(0, index).join(".") || "<root>"}.`,
-      );
+      throw new Error(`Invalid path shape at ${params.segments.slice(0, index).join(".") || "<root>"}.`);
     }
     if (params.requireExistingSegment && !Object.prototype.hasOwnProperty.call(cursor, segment)) {
-      throw new Error(
-        `Path segment does not exist at ${params.segments.slice(0, index + 1).join(".")}.`,
-      );
+      throw new Error(`Path segment does not exist at ${params.segments.slice(0, index + 1).join(".")}.`);
     }
     cursor = cursor[segment];
   }
@@ -88,11 +76,7 @@ export function getPath(root: unknown, segments: string[]): unknown {
   return cursor;
 }
 
-export function setPathCreateStrict(
-  root: EasyConfig,
-  segments: string[],
-  value: unknown,
-): boolean {
+export function setPathCreateStrict(root: EasyConfig, segments: string[], value: unknown): boolean {
   if (segments.length === 0) {
     throw new Error("Target path is empty.");
   }
@@ -152,11 +136,7 @@ export function setPathCreateStrict(
   return changed;
 }
 
-export function setPathExistingStrict(
-  root: EasyConfig,
-  segments: string[],
-  value: unknown,
-): boolean {
+export function setPathExistingStrict(root: EasyConfig, segments: string[], value: unknown): boolean {
   const cursor = traverseToLeafParent({ root, segments, requireExistingSegment: true });
 
   const leaf = segments[segments.length - 1] ?? "";

@@ -328,9 +328,7 @@ export function collectParityProblems(options) {
     if (!lockEntry) {
       problems.push(`  ${lockKey}: no patchedDependencies entry in ${lockRelativePath}.`);
     } else if (lockPath !== patchPath) {
-      problems.push(
-        `  ${lockKey}: package.json points at ${patchPath}, ${lockRelativePath} at ${String(lockPath)}.`,
-      );
+      problems.push(`  ${lockKey}: package.json points at ${patchPath}, ${lockRelativePath} at ${String(lockPath)}.`);
     }
     const fileSha256 = patchSha256ByPath(patchPath);
     if (fileSha256 === undefined) {
@@ -413,9 +411,7 @@ export function collectParityProblems(options) {
   for (const declaredEntry of pnpmOnly) {
     const lockKey = String(declaredEntry.lockKey);
     if (!(lockKey in patchedDependencies)) {
-      problems.push(
-        `  ${lockKey}: declared in PNPM_ONLY_PATCHED_DEPENDENCIES but no longer patched.`,
-      );
+      problems.push(`  ${lockKey}: declared in PNPM_ONLY_PATCHED_DEPENDENCIES but no longer patched.`);
     }
   }
 
@@ -477,9 +473,7 @@ function main() {
     }
 
     const patchText = readFileSync(patchPath, "utf8");
-    const roots = entry.installRoots.filter((installRoot) =>
-      existsSync(path.join(packageRoot, installRoot)),
-    );
+    const roots = entry.installRoots.filter((installRoot) => existsSync(path.join(packageRoot, installRoot)));
     let checked = 0;
     let skipped = 0;
     let structural = 0;

@@ -1,3 +1,5 @@
+import * as fs from "fs/promises";
+import { resolveEasyConfigPath } from "../../canon/paths.js";
 /**
  * Runtime RPC handlers for per-agent tool configuration.
  *
@@ -13,21 +15,14 @@
  * the same path the provisioning sweep uses, so operator saves keep the
  * agent's dynamic tools and a sandboxed agent stays pinned to the jail group.
  */
-import {
-  composeAgentsIntoConfig,
-  mutateConfigFile,
-  SKIP_WRITE,
-} from "../../config/mutate.js";
-import * as fs from "fs/promises";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import type { AgentRole } from "../registry/agent-workspace-bootstrap.js";
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
   resolveAgentTools,
 } from "../registry/provision.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
-import type { AgentRole } from "../registry/agent-workspace-bootstrap.js";
-
 import {
   getGroupTemplate,
   isKnownGroup,
@@ -36,11 +31,7 @@ import {
   type ResolvedToolConfig,
   type ToolGroup,
 } from "./policy/agent-groups.js";
-import {
-  deleteAgentToolConfig,
-  getAgentToolConfig,
-  setAgentToolConfig,
-} from "./registry/agent-tool-config.js";
+import { deleteAgentToolConfig, getAgentToolConfig, setAgentToolConfig } from "./registry/agent-tool-config.js";
 import { listTools } from "./registry/catalog.js";
 
 type Logger = {
@@ -54,10 +45,7 @@ type GatewayMethodContext = {
   respond: (ok: boolean, payload?: unknown) => void;
 };
 
-type RegisterGatewayMethod = (
-  name: string,
-  handler: (ctx: GatewayMethodContext) => Promise<void> | void,
-) => void;
+type RegisterGatewayMethod = (name: string, handler: (ctx: GatewayMethodContext) => Promise<void> | void) => void;
 
 /**
  * What the registrar needs from its host: a way to register a method, and a
@@ -90,8 +78,7 @@ async function handleGet(ctx: GatewayMethodContext): Promise<void> {
   }
   const currentTools = (entry?.tools as ResolvedToolConfig | undefined) ?? {};
   const isSandbox = isActiveSandboxMode(entry.sandbox);
-  const retainedAgentPolicy =
-    !stored && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
+  const retainedAgentPolicy = !stored && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
   const retainedResolved = retainedAgentPolicy
     ? ensureOrdinaryAgentRuntimeTools(currentTools, agentId, isSandbox)
     : currentTools;
@@ -113,11 +100,7 @@ async function handleGet(ctx: GatewayMethodContext): Promise<void> {
   ctx.respond(true, {
     agentId,
     stored: stored !== null,
-    policySource: retainedAgentPolicy
-      ? "agent-config"
-      : stored
-        ? "operator-override"
-        : "role-default",
+    policySource: retainedAgentPolicy ? "agent-config" : stored ? "operator-override" : "role-default",
     group,
     alsoAllow,
     deny,
@@ -157,19 +140,14 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
   const storedCurrent = getAgentToolConfig(agentId);
   const currentTools = (entry.tools as ResolvedToolConfig | undefined) ?? {};
   const retainedAgentPolicy =
-    !storedCurrent &&
-    isRetainedAgentToolPolicy(currentTools, agentId, isActiveSandboxMode(entry.sandbox));
+    !storedCurrent && isRetainedAgentToolPolicy(currentTools, agentId, isActiveSandboxMode(entry.sandbox));
 
   // Explicit "clear" removes the operator override and falls back to the
   // role default resolved by the provisioning sweep.
   if (params.clear === true) {
     if (!storedCurrent) {
       const retainedResolved = retainedAgentPolicy
-        ? ensureOrdinaryAgentRuntimeTools(
-            currentTools,
-            agentId,
-            isActiveSandboxMode(entry.sandbox),
-          )
+        ? ensureOrdinaryAgentRuntimeTools(currentTools, agentId, isActiveSandboxMode(entry.sandbox))
         : currentTools;
       ctx.respond(true, {
         agentId,
@@ -197,8 +175,7 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
   if (retainedAgentPolicy && params.replaceAgentPolicy !== true) {
     ctx.respond(false, {
       error: "agent_policy_replacement_requires_confirmation",
-      message:
-        "This agent has a custom restricted tool policy. Confirm replacing it with a named tool group.",
+      message: "This agent has a custom restricted tool policy. Confirm replacing it with a named tool group.",
     });
     return;
   }
@@ -270,10 +247,7 @@ function deriveStoredRole(entry: Record<string, any>): AgentRole {
 /** Best-effort guess of the group for an agent that has no stored override. */
 function inferGroupFromConfig(tools: ResolvedToolConfig): ToolGroup {
   if (tools.deny?.includes("*")) return "passthrough";
-  if (
-    tools.allow?.includes("onboarding_complete") ||
-    tools.sandbox?.tools?.allow?.includes("onboarding_complete")
-  ) {
+  if (tools.allow?.includes("onboarding_complete") || tools.sandbox?.tools?.allow?.includes("onboarding_complete")) {
     return "support";
   }
   if (tools.profile === "messaging") return "coordinator";
@@ -306,21 +280,24 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
   let found = false;
   let unchanged = false;
   try {
-    const result = await mutateConfigFile((config) => {
-      const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
-      const entry = list?.find((a) => a.id === agentId);
-      if (!entry) return SKIP_WRITE;
-      found = true;
-      const isSandbox = isActiveSandboxMode(entry.sandbox);
-      target = resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);
-      const current: ResolvedToolConfig = (entry.tools ?? {}) as ResolvedToolConfig;
-      if (sameResolvedConfig(current, target)) {
-        unchanged = true;
-        return SKIP_WRITE;
-      }
-      entry.tools = target;
-      return true;
-    }, { label: "agent-tools-reconcile" });
+    const result = await mutateConfigFile(
+      (config) => {
+        const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
+        const entry = list?.find((a) => a.id === agentId);
+        if (!entry) return SKIP_WRITE;
+        found = true;
+        const isSandbox = isActiveSandboxMode(entry.sandbox);
+        target = resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);
+        const current: ResolvedToolConfig = (entry.tools ?? {}) as ResolvedToolConfig;
+        if (sameResolvedConfig(current, target)) {
+          unchanged = true;
+          return SKIP_WRITE;
+        }
+        entry.tools = target;
+        return true;
+      },
+      { label: "agent-tools-reconcile" },
+    );
     if (result === SKIP_WRITE && !found) {
       logger.warn(`agent.tools.set: agent ${agentId} not found in openclaw.json`);
       return {};

@@ -236,10 +236,7 @@ describe("emailChannelPlugin — SDK shape", () => {
       },
     };
     const account = emailChannelPlugin.config.resolveAccount(cfg as never, "support");
-    const result = await emailChannelPlugin.security!.assessInbound!(
-      { account },
-      { senderIds: ["*"] },
-    );
+    const result = await emailChannelPlugin.security!.assessInbound!({ account }, { senderIds: ["*"] });
 
     expect(result.decision).toBe("allow");
     expect(result.checks[0]).toMatchObject({
@@ -304,9 +301,7 @@ describe("emailChannelPlugin — SDK shape", () => {
     });
 
     expect(
-      emailChannelPlugin.status!.collectStatusIssues!([
-        { ...snapshot, lastError: "agent route unavailable" },
-      ]),
+      emailChannelPlugin.status!.collectStatusIssues!([{ ...snapshot, lastError: "agent route unavailable" }]),
     ).toEqual([
       {
         channel: "email",
@@ -361,18 +356,16 @@ describe("gateway account lifecycle", () => {
           lastOutboundAt: null,
         });
       });
-    const wait = vi
-      .spyOn(EmailChannelRuntime.prototype, "waitForAccountCompletion")
-      .mockImplementation(
-        async (_accountId, signal) =>
-          await new Promise<void>((resolve) => {
-            if (signal?.aborted) {
-              resolve();
-              return;
-            }
-            signal?.addEventListener("abort", () => resolve(), { once: true });
-          }),
-      );
+    const wait = vi.spyOn(EmailChannelRuntime.prototype, "waitForAccountCompletion").mockImplementation(
+      async (_accountId, signal) =>
+        await new Promise<void>((resolve) => {
+          if (signal?.aborted) {
+            resolve();
+            return;
+          }
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        }),
+    );
     const stop = vi.spyOn(EmailChannelRuntime.prototype, "stopAccount").mockResolvedValue();
     const ctx = makeContext(controller.signal, setStatus) as never;
 
@@ -405,16 +398,13 @@ describe("gateway account lifecycle", () => {
     process.env = { ...originalEnv, EMAIL_PASS: "pw" };
     const canary = "PRIVATE_PROVIDER_RESPONSE";
     const setStatus = vi.fn();
-    vi.spyOn(EmailChannelRuntime.prototype, "startAccount").mockRejectedValue(
-      new Error(canary),
-    );
+    vi.spyOn(EmailChannelRuntime.prototype, "startAccount").mockRejectedValue(new Error(canary));
 
     const result = emailChannelPlugin.gateway!.startAccount!(
       makeContext(new AbortController().signal, setStatus) as never,
     );
     await expect(result).rejects.toMatchObject({
-      message:
-        "Email account could not start. Check its configuration and credentials, then save or reconnect it.",
+      message: "Email account could not start. Check its configuration and credentials, then save or reconnect it.",
     });
     await result.catch((error: Error & { cause?: unknown }) => {
       expect(error).not.toHaveProperty("cause");
@@ -450,22 +440,20 @@ describe("gateway account lifecycle", () => {
     process.env = { ...originalEnv, EMAIL_PASS: "pw" };
     const controller = new AbortController();
     const setStatus = vi.fn();
-    vi.spyOn(EmailChannelRuntime.prototype, "startAccount").mockImplementation(
-      async (_accountId, statusSink) => {
-        statusSink?.({
-          running: false,
-          connected: false,
-          healthState: "logged-out",
-          lastError: "IMAP authentication failed; update the account credentials.",
-          reconnectAttempts: 0,
-          nextRetryAt: null,
-          failureKind: "authentication",
-          lastConnectedAt: null,
-          lastInboundAt: null,
-          lastOutboundAt: null,
-        });
-      },
-    );
+    vi.spyOn(EmailChannelRuntime.prototype, "startAccount").mockImplementation(async (_accountId, statusSink) => {
+      statusSink?.({
+        running: false,
+        connected: false,
+        healthState: "logged-out",
+        lastError: "IMAP authentication failed; update the account credentials.",
+        reconnectAttempts: 0,
+        nextRetryAt: null,
+        failureKind: "authentication",
+        lastConnectedAt: null,
+        lastInboundAt: null,
+        lastOutboundAt: null,
+      });
+    });
     vi.spyOn(EmailChannelRuntime.prototype, "waitForAccountCompletion").mockImplementation(
       async (_accountId, signal) =>
         await new Promise<void>((resolve) => {
@@ -475,9 +463,7 @@ describe("gateway account lifecycle", () => {
     );
     const stop = vi.spyOn(EmailChannelRuntime.prototype, "stopAccount").mockResolvedValue();
 
-    const task = emailChannelPlugin.gateway!.startAccount!(
-      makeContext(controller.signal, setStatus) as never,
-    );
+    const task = emailChannelPlugin.gateway!.startAccount!(makeContext(controller.signal, setStatus) as never);
 
     await vi.waitFor(() =>
       expect(setStatus).toHaveBeenLastCalledWith(

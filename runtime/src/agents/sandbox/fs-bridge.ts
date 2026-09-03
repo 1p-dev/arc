@@ -9,11 +9,7 @@ import {
 } from "./fs-bridge-mutation-helper.js";
 import { SandboxFsPathGuard } from "./fs-bridge-path-safety.js";
 import { buildStatPlan, type SandboxFsCommandPlan } from "./fs-bridge-shell-command-plans.js";
-import {
-  buildSandboxFsMounts,
-  resolveSandboxFsPathWithMounts,
-  type SandboxResolvedFsPath,
-} from "./fs-paths.js";
+import { buildSandboxFsMounts, resolveSandboxFsPathWithMounts, type SandboxResolvedFsPath } from "./fs-paths.js";
 import { listRegularFilesUnderHostPath } from "./list-workspace-files.js";
 import type { SandboxContext, SandboxWorkspaceAccess } from "./types.js";
 
@@ -64,11 +60,7 @@ export type SandboxFsBridge = {
     signal?: AbortSignal;
   }): Promise<void>;
   rename(params: { from: string; to: string; cwd?: string; signal?: AbortSignal }): Promise<void>;
-  stat(params: {
-    filePath: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<SandboxFsStat | null>;
+  stat(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<SandboxFsStat | null>;
   /**
    * List regular files under `dir` (default: the workspace root), returned as
    * paths relative to `dir` (posix, no leading `./`), capped at `maxFiles`.
@@ -77,12 +69,7 @@ export type SandboxFsBridge = {
    * (e.g. sandbox_search) degrade gracefully. Each returned path is still meant to
    * be read via readFile, which re-validates the sandbox boundary per file.
    */
-  listFiles?(params: {
-    dir?: string;
-    cwd?: string;
-    maxFiles: number;
-    signal?: AbortSignal;
-  }): Promise<string[]>;
+  listFiles?(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]>;
 };
 
 export function createSandboxFsBridge(params: { sandbox: SandboxContext }): SandboxFsBridge {
@@ -97,9 +84,7 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
   constructor(sandbox: SandboxContext) {
     this.sandbox = sandbox;
     this.mounts = buildSandboxFsMounts(sandbox);
-    const mountsByContainer = [...this.mounts].toSorted(
-      (a, b) => b.containerRoot.length - a.containerRoot.length,
-    );
+    const mountsByContainer = [...this.mounts].toSorted((a, b) => b.containerRoot.length - a.containerRoot.length);
     this.pathGuard = new SandboxFsPathGuard({
       mountsByContainer,
       runCommand: (script, options) => this.runCommand(script, options),
@@ -115,11 +100,7 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
     };
   }
 
-  async readFile(params: {
-    filePath: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<Buffer> {
+  async readFile(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<Buffer> {
     const target = this.resolveResolvedPath(params);
     return this.readPinnedFile(target);
   }
@@ -171,13 +152,8 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
       options: { action: "write files", requireWritable: true } as const,
     };
     await this.pathGuard.assertPathSafety(target, writeCheck.options);
-    const buffer = Buffer.isBuffer(params.data)
-      ? params.data
-      : Buffer.from(params.data, params.encoding ?? "utf8");
-    const pinnedWriteTarget = await this.pathGuard.resolveAnchoredPinnedEntry(
-      target,
-      "write files",
-    );
+    const buffer = Buffer.isBuffer(params.data) ? params.data : Buffer.from(params.data, params.encoding ?? "utf8");
+    const pinnedWriteTarget = await this.pathGuard.resolveAnchoredPinnedEntry(target, "write files");
     await this.runCheckedCommand({
       ...buildPinnedWritePlan({
         check: writeCheck,
@@ -236,12 +212,7 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
     });
   }
 
-  async rename(params: {
-    from: string;
-    to: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<void> {
+  async rename(params: { from: string; to: string; cwd?: string; signal?: AbortSignal }): Promise<void> {
     const from = this.resolveResolvedPath({ filePath: params.from, cwd: params.cwd });
     const to = this.resolveResolvedPath({ filePath: params.to, cwd: params.cwd });
     this.ensureWriteAccess(from, "rename files");
@@ -271,17 +242,10 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
     });
   }
 
-  async stat(params: {
-    filePath: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<SandboxFsStat | null> {
+  async stat(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<SandboxFsStat | null> {
     const target = this.resolveResolvedPath(params);
     const anchoredTarget = await this.pathGuard.resolveAnchoredSandboxEntry(target, "stat files");
-    const result = await this.runPlannedCommand(
-      buildStatPlan(target, anchoredTarget),
-      params.signal,
-    );
+    const result = await this.runPlannedCommand(buildStatPlan(target, anchoredTarget), params.signal);
     if (result.code !== 0) {
       const stderr = result.stderr.toString("utf8");
       if (stderr.includes("No such file or directory")) {
@@ -301,12 +265,7 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
     };
   }
 
-  async listFiles(params: {
-    dir?: string;
-    cwd?: string;
-    maxFiles: number;
-    signal?: AbortSignal;
-  }): Promise<string[]> {
+  async listFiles(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]> {
     // The Docker bridge resolves to a host mirror path (the same one readFile uses
     // to avoid Docker exec). Enumerate that directly with a symlink-skipping node
     // walk: root-correct (no parent-anchoring that breaks on the mount root) and
@@ -317,10 +276,7 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
     return listRegularFilesUnderHostPath(target.hostPath, params.maxFiles);
   }
 
-  private async runCommand(
-    script: string,
-    options: RunCommandOptions = {},
-  ): Promise<SandboxBackendCommandResult> {
+  private async runCommand(script: string, options: RunCommandOptions = {}): Promise<SandboxBackendCommandResult> {
     const backend = this.sandbox.backend;
     if (backend) {
       return await backend.runShellCommand({

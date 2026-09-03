@@ -26,16 +26,12 @@ function measure() {
   const mirror = listTools().filter((entry) => entry.source === "openclaw");
   const core = listCoreToolSections().flatMap((section) => section.tools);
   const coreIds = new Set(core.map((tool) => tool.id));
-  const mirrorByCanonicalName = new Map(
-    mirror.map((entry) => [normalizeToolName(entry.name), entry]),
-  );
+  const mirrorByCanonicalName = new Map(mirror.map((entry) => [normalizeToolName(entry.name), entry]));
   const shared = core.filter((tool) => mirrorByCanonicalName.has(tool.id));
   return {
     mirrorCount: mirror.length,
     coreCount: core.length,
-    onlyMirror: mirror
-      .filter((entry) => !coreIds.has(normalizeToolName(entry.name)))
-      .map((entry) => entry.name),
+    onlyMirror: mirror.filter((entry) => !coreIds.has(normalizeToolName(entry.name))).map((entry) => entry.name),
     onlyCore: core.filter((tool) => !mirrorByCanonicalName.has(tool.id)).map((tool) => tool.id),
     sharedCount: shared.length,
     sameDescription: shared
@@ -53,14 +49,7 @@ describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", (
       mirrorCount: 31,
       coreCount: 32,
       onlyMirror: ["channel_pairing", "connections", "oc_pdf", "oc_resource_status", "teammate"],
-      onlyCore: [
-        "apply_patch",
-        "memory_search",
-        "memory_get",
-        "sessions_send",
-        "agent_chat",
-        "sessions_yield",
-      ],
+      onlyCore: ["apply_patch", "memory_search", "memory_get", "sessions_send", "agent_chat", "sessions_yield"],
       sharedCount: 26,
       sameDescription: ["read", "write"],
       registeredUnderOcPrefix: [

@@ -167,9 +167,7 @@ function matchesErrorPatterns(raw: string, patterns: readonly ErrorPattern[]): b
     return false;
   }
   const value = raw.toLowerCase();
-  return patterns.some((pattern) =>
-    pattern instanceof RegExp ? pattern.test(value) : value.includes(pattern),
-  );
+  return patterns.some((pattern) => (pattern instanceof RegExp ? pattern.test(value) : value.includes(pattern)));
 }
 
 export function matchesFormatErrorPattern(raw: string): boolean {
@@ -203,12 +201,7 @@ export function isBillingErrorMessage(raw: string): boolean {
   if (!BILLING_ERROR_HEAD_RE.test(raw)) {
     return false;
   }
-  return (
-    value.includes("upgrade") ||
-    value.includes("credits") ||
-    value.includes("payment") ||
-    value.includes("plan")
-  );
+  return value.includes("upgrade") || value.includes("credits") || value.includes("payment") || value.includes("plan");
 }
 
 export function isAuthPermanentErrorMessage(raw: string): boolean {
@@ -252,7 +245,6 @@ export function isTransientProviderLimitMessage(raw: string): boolean {
   if (lower.includes("not your usage limit") || lower.includes("temporarily limiting requests")) {
     return true;
   }
-  const looksRateLimited =
-    lower.includes("rate_limit_error") || /\brate[ _]?limit(?:ed)?\b/.test(lower);
+  const looksRateLimited = lower.includes("rate_limit_error") || /\brate[ _]?limit(?:ed)?\b/.test(lower);
   return looksRateLimited && !GENUINE_RATE_LIMIT_SPECIFICS_RE.test(lower);
 }

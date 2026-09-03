@@ -24,9 +24,7 @@ export async function withLoopbackGateway<T>(
 ): Promise<T> {
   const port = process.env.EASY_GATEWAY_PORT?.trim() || "18789";
   const url = `ws://127.0.0.1:${port}`;
-  const token =
-    process.env.EASY_GATEWAY_TOKEN?.trim() ||
-    process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
+  const token = process.env.EASY_GATEWAY_TOKEN?.trim() || process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
   if (!token) {
     throw new Error("EASY_GATEWAY_TOKEN is not set in the plugin environment");
   }
@@ -63,11 +61,13 @@ export class LoopbackGatewayClient {
   private client: GatewayClient | null = null;
   private connected = false;
 
-  constructor(private readonly options: {
-    url: string;
-    token?: string;
-    requestTimeoutMs: number;
-  }) {}
+  constructor(
+    private readonly options: {
+      url: string;
+      token?: string;
+      requestTimeoutMs: number;
+    },
+  ) {}
 
   connect(): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -116,7 +116,11 @@ export class LoopbackGatewayClient {
     });
   }
 
-  request<T>(method: string, params: Record<string, unknown> = {}, opts: { timeoutMs?: number | null } = {}): Promise<T> {
+  request<T>(
+    method: string,
+    params: Record<string, unknown> = {},
+    opts: { timeoutMs?: number | null } = {},
+  ): Promise<T> {
     if (!this.connected || !this.client) throw new Error("loopback gateway is not connected");
     return this.client.request<T>(method, params, opts);
   }

@@ -59,15 +59,12 @@ describe("collectNestedAllowlistOverridesFromRecord", () => {
 describe("createFlatAllowlistOverrideResolver", () => {
   it("builds an account-scoped flat override resolver", () => {
     const resolveOverrides = createFlatAllowlistOverrideResolver({
-      resolveRecord: (account: { channels?: Record<string, { users: string[] }> }) =>
-        account.channels,
+      resolveRecord: (account: { channels?: Record<string, { users: string[] }> }) => account.channels,
       label: (key) => key,
       resolveEntries: (value) => value.users,
     });
 
-    expect(resolveOverrides({ channels: { room1: { users: ["a"] } } })).toEqual([
-      { label: "room1", entries: ["a"] },
-    ]);
+    expect(resolveOverrides({ channels: { room1: { users: ["a"] } } })).toEqual([{ label: "room1", entries: ["a"] }]);
   });
 });
 
@@ -75,10 +72,7 @@ describe("createNestedAllowlistOverrideResolver", () => {
   it("builds an account-scoped nested override resolver", () => {
     const resolveOverrides = createNestedAllowlistOverrideResolver({
       resolveRecord: (account: {
-        groups?: Record<
-          string,
-          { allowFrom?: string[]; topics?: Record<string, { allowFrom?: string[] }> }
-        >;
+        groups?: Record<string, { allowFrom?: string[]; topics?: Record<string, { allowFrom?: string[] }> }>;
       }) => account.groups,
       outerLabel: (groupId) => groupId,
       resolveOuterEntries: (group) => group.allowFrom,
@@ -109,9 +103,7 @@ describe("createAccountScopedAllowlistNameResolver", () => {
         entries.map((entry) => ({ input: `${token}:${entry}`, resolved: true })),
     });
 
-    expect(await resolveNames({ cfg: {}, accountId: "alt", scope: "dm", entries: ["a"] })).toEqual(
-      [],
-    );
+    expect(await resolveNames({ cfg: {}, accountId: "alt", scope: "dm", entries: ["a"] })).toEqual([]);
   });
 
   it("delegates to the resolver when a token is present", async () => {

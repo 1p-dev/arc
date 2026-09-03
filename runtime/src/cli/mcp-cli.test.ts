@@ -44,9 +44,7 @@ describe("mcp cli", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await Promise.all(
-      tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-    );
+    await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
   });
 
   it("sets and shows a configured MCP server", async () => {
@@ -69,9 +67,7 @@ describe("mcp cli", () => {
       vi.spyOn(process, "cwd").mockReturnValue(workspaceDir);
 
       await expect(runMcpCommand(["mcp", "unset", "missing"])).rejects.toThrow("__exit__:1");
-      expect(mockError).toHaveBeenCalledWith(
-        expect.stringContaining('No MCP server named "missing"'),
-      );
+      expect(mockError).toHaveBeenCalledWith(expect.stringContaining('No MCP server named "missing"'));
     });
   });
 });

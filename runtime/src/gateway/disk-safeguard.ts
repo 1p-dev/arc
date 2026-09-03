@@ -15,10 +15,7 @@ import {
 import { steerIntoActiveRun } from "../agents/steering.js";
 import type { EasyConfig } from "../config/config.js";
 import type { DiskSafeguardStatus } from "../infra/resource-disk.js";
-import {
-  getDiskSafeguardStatus,
-  type DiskSafeguardChangeEvent,
-} from "../infra/resource-monitor.js";
+import { getDiskSafeguardStatus, type DiskSafeguardChangeEvent } from "../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -36,8 +33,7 @@ export const DISK_SAFEGUARD_MAIN_INSTRUCTION = [
 
 function formatDiskTriggerFacts(status: DiskSafeguardStatus): string {
   const facts = status.triggerMounts.map((mount) => {
-    const freePercent =
-      mount.totalBytes > 0 ? Math.max(0, (mount.freeBytes / mount.totalBytes) * 100) : null;
+    const freePercent = mount.totalBytes > 0 ? Math.max(0, (mount.freeBytes / mount.totalBytes) * 100) : null;
     return freePercent === null
       ? `${mount.label} (${mount.path}): free space unknown`
       : `${mount.label} (${mount.path}): ${freePercent.toFixed(2)}% free`;
@@ -75,8 +71,7 @@ function isInteractiveDefaultRun(
     (tracked) =>
       tracked.origin === "chat" &&
       normalizeAgentId(tracked.agentId) === defaultAgentId &&
-      (tracked.sessionId === run.sessionId ||
-        (run.sessionKey !== undefined && tracked.sessionKey === run.sessionKey)),
+      (tracked.sessionId === run.sessionId || (run.sessionKey !== undefined && tracked.sessionKey === run.sessionKey)),
   );
 }
 
@@ -140,9 +135,7 @@ export function createDiskSafeguardCoordinator(params: {
 
   // Close the narrow race where the latch enters after outer admission but
   // before an embedded run publishes its live steer/abort handle.
-  const unsubscribeEmbeddedStarts = (
-    params.subscribeEmbeddedRunStarts ?? onActiveEmbeddedRunStarted
-  )((run) => {
+  const unsubscribeEmbeddedStarts = (params.subscribeEmbeddedRunStarts ?? onActiveEmbeddedRunStarted)((run) => {
     const status = getDiskSafeguardStatus();
     if (!status.active || !status.episodeId) {
       return;

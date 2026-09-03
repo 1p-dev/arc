@@ -59,10 +59,7 @@ export function withRequiredInitialCleanup(
   memory: EngramMemorySettings,
   pending: EngramPendingWork,
 ): EngramPendingWork {
-  if (
-    !memory.initialCleanupPending ||
-    pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY)
-  ) {
+  if (!memory.initialCleanupPending || pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY)) {
     return pending;
   }
   return {
@@ -72,9 +69,7 @@ export function withRequiredInitialCleanup(
   };
 }
 
-export function engramCleanupModeFromPendingKeys(
-  pendingKeys: readonly string[],
-): "none" | "first_sleep" | "periodic" {
+export function engramCleanupModeFromPendingKeys(pendingKeys: readonly string[]): "none" | "first_sleep" | "periodic" {
   if (pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY)) return "first_sleep";
   if (pendingKeys.includes(ENGRAM_PERIODIC_CLEANUP_PENDING_KEY)) return "periodic";
   return "none";
@@ -92,12 +87,9 @@ export function isPeriodicEngramCleanupDue(params: {
   lastCleanupAttemptAt: string | null;
   now: number;
 }): boolean {
-  if (params.successfulRunsSinceCleanup + 1 < ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL)
-    return false;
+  if (params.successfulRunsSinceCleanup + 1 < ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL) return false;
   const lastAttemptAt = parsedTime(params.lastCleanupAttemptAt);
-  return (
-    lastAttemptAt === null || params.now - lastAttemptAt >= ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS
-  );
+  return lastAttemptAt === null || params.now - lastAttemptAt >= ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS;
 }
 
 function parsedTime(value: string | null | undefined): number | null {
@@ -116,33 +108,18 @@ export function evaluateAutomaticEngramCandidate(params: {
   const pending = withRequiredInitialCleanup(memory, params.pending);
   if (!memory.sleepEnabled || !pending.hasWork) return null;
 
-  const timeAnchor =
-    parsedTime(memory.lastSleepAt) ??
-    parsedTime(memory.discoveredAt) ??
-    parsedTime(memory.migratedAt);
+  const timeAnchor = parsedTime(memory.lastSleepAt) ?? parsedTime(memory.discoveredAt) ?? parsedTime(memory.migratedAt);
   const dueByTime =
-    pending.inboxFiles > 0 &&
-    timeAnchor !== null &&
-    now - timeAnchor >= memory.thresholdMinutes * 60_000;
+    pending.inboxFiles > 0 && timeAnchor !== null && now - timeAnchor >= memory.thresholdMinutes * 60_000;
   const dueByFiles = pending.inboxFiles >= memory.thresholdFiles && pending.inboxFiles > 0;
   const dueByZone = pending.hasZoneWork;
   const dueByCleanup = pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
   if (!dueByFiles && !dueByTime && !dueByZone && !dueByCleanup) return null;
 
-  const intervalMinutes = Math.max(
-    MINIMUM_START_INTERVAL_MINUTES,
-    Math.trunc(params.minStartIntervalMinutes),
-  );
+  const intervalMinutes = Math.max(MINIMUM_START_INTERVAL_MINUTES, Math.trunc(params.minStartIntervalMinutes));
   const lastStartedAt = parsedTime(memory.lastStartedAt);
-  const notBeforeAt = Math.max(
-    now,
-    lastStartedAt === null ? now : lastStartedAt + intervalMinutes * 60_000,
-  );
-  const reason: EngramAutomaticCandidate["reason"] = dueByFiles
-    ? "files"
-    : dueByTime
-      ? "minutes"
-      : "zone";
+  const notBeforeAt = Math.max(now, lastStartedAt === null ? now : lastStartedAt + intervalMinutes * 60_000);
+  const reason: EngramAutomaticCandidate["reason"] = dueByFiles ? "files" : dueByTime ? "minutes" : "zone";
   return {
     slug: memory.slug,
     reason,
@@ -170,10 +147,7 @@ export function evaluateAutomaticEngramCandidate(params: {
  * that clears some of its admitted work still passes, and an empty admitted set
  * still fails.
  */
-export function verifiedEngramProgress(
-  before: readonly string[],
-  after: readonly string[],
-): boolean {
+export function verifiedEngramProgress(before: readonly string[], after: readonly string[]): boolean {
   const admitted = new Set(before);
   const admittedStillPending = after.filter((key) => admitted.has(key));
   return admittedStillPending.length < before.length;

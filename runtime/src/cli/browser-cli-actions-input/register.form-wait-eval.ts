@@ -2,17 +2,9 @@ import type { Command } from "commander";
 import { danger } from "../../globals.js";
 import { defaultRuntime } from "../../runtime.js";
 import type { BrowserParentOpts } from "../browser-cli-shared.js";
-import {
-  callBrowserAct,
-  logBrowserActionResult,
-  readFields,
-  resolveBrowserActionContext,
-} from "./shared.js";
+import { callBrowserAct, logBrowserActionResult, readFields, resolveBrowserActionContext } from "./shared.js";
 
-export function registerBrowserFormWaitEvalCommands(
-  browser: Command,
-  parentOpts: (cmd: Command) => BrowserParentOpts,
-) {
+export function registerBrowserFormWaitEvalCommands(browser: Command, parentOpts: (cmd: Command) => BrowserParentOpts) {
   browser
     .command("fill")
     .description("Fill a form with JSON field descriptors")
@@ -52,11 +44,7 @@ export function registerBrowserFormWaitEvalCommands(
     .option("--url <pattern>", "Wait for URL (supports globs like **/dash)")
     .option("--load <load|domcontentloaded|networkidle>", "Wait for load state")
     .option("--fn <js>", "Wait for JS condition (passed to waitForFunction)")
-    .option(
-      "--timeout-ms <ms>",
-      "How long to wait for each condition (default: 20000)",
-      (v: string) => Number(v),
-    )
+    .option("--timeout-ms <ms>", "How long to wait for each condition (default: 20000)", (v: string) => Number(v))
     .option("--target-id <id>", "CDP target id (or unique prefix)")
     .action(async (selector: string | undefined, opts, cmd) => {
       const { parent, profile } = resolveBrowserActionContext(cmd, parentOpts);

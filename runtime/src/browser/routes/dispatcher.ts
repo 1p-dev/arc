@@ -40,11 +40,10 @@ function compileRoute(path: string): { regex: RegExp; paramNames: string[] } {
 
 function createRegistry() {
   const routes: RouteEntry[] = [];
-  const register =
-    (method: RouteEntry["method"]) => (path: string, handler: RouteEntry["handler"]) => {
-      const { regex, paramNames } = compileRoute(path);
-      routes.push({ method, path, regex, paramNames, handler });
-    };
+  const register = (method: RouteEntry["method"]) => (path: string, handler: RouteEntry["handler"]) => {
+    const { regex, paramNames } = compileRoute(path);
+    routes.push({ method, path, regex, paramNames, handler });
+  };
   const router: BrowserRouteRegistrar = {
     get: register("GET"),
     post: register("POST"),
@@ -60,13 +59,7 @@ function normalizePath(path: string) {
   return path.startsWith("/") ? path : `/${path}`;
 }
 
-const AGENT_ACTIVITY_EXCLUDED_PATHS = new Set([
-  "/",
-  "/profiles",
-  "/start",
-  "/stop",
-  "/reset-profile",
-]);
+const AGENT_ACTIVITY_EXCLUDED_PATHS = new Set(["/", "/profiles", "/start", "/stop", "/reset-profile"]);
 
 function shouldTrackAgentActivity(path: string): boolean {
   return !AGENT_ACTIVITY_EXCLUDED_PATHS.has(path) && !path.startsWith("/profiles/");

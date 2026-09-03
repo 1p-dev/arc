@@ -18,25 +18,15 @@ describe("npm registry spec validation", () => {
   });
 
   it("rejects semver ranges", () => {
-    expect(validateRegistryNpmSpec("@openclaw/voice-call@^1.2.3")).toContain(
-      "exact version or dist-tag",
-    );
-    expect(validateRegistryNpmSpec("@openclaw/voice-call@~1.2.3")).toContain(
-      "exact version or dist-tag",
-    );
+    expect(validateRegistryNpmSpec("@openclaw/voice-call@^1.2.3")).toContain("exact version or dist-tag");
+    expect(validateRegistryNpmSpec("@openclaw/voice-call@~1.2.3")).toContain("exact version or dist-tag");
   });
 
   it("rejects unsupported registry protocols and malformed selectors", () => {
     expect(validateRegistryNpmSpec("https://npmjs.org/pkg.tgz")).toContain("URLs are not allowed");
-    expect(validateRegistryNpmSpec("git+ssh://github.com/openclaw/openclaw")).toContain(
-      "URLs are not allowed",
-    );
-    expect(validateRegistryNpmSpec("@openclaw/voice-call@")).toContain(
-      "missing version/tag after @",
-    );
-    expect(validateRegistryNpmSpec("@openclaw/voice-call@../beta")).toContain(
-      "invalid version/tag",
-    );
+    expect(validateRegistryNpmSpec("git+ssh://github.com/openclaw/openclaw")).toContain("URLs are not allowed");
+    expect(validateRegistryNpmSpec("@openclaw/voice-call@")).toContain("missing version/tag after @");
+    expect(validateRegistryNpmSpec("@openclaw/voice-call@../beta")).toContain("invalid version/tag");
   });
 });
 

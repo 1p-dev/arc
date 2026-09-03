@@ -16,10 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  copyJobPromptAssets,
-  getJobPromptAssetPaths,
-} from "../../../scripts/copy-job-prompt-assets.js";
+import { copyJobPromptAssets, getJobPromptAssetPaths } from "../../../scripts/copy-job-prompt-assets.js";
 import { JOB_PROMPT_ASSET_DIR, readJobPromptAssetFromRoot } from "./prompt.js";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -36,9 +33,7 @@ afterEach(() => {
 
 function writeAsset(where: "source" | "dist", name: string, text: string): void {
   const dir =
-    where === "source"
-      ? path.join(root, JOB_PROMPT_ASSET_DIR)
-      : path.join(root, "dist", JOB_PROMPT_ASSET_DIR);
+    where === "source" ? path.join(root, JOB_PROMPT_ASSET_DIR) : path.join(root, "dist", JOB_PROMPT_ASSET_DIR);
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, `${name}.md`), text);
 }
@@ -46,28 +41,24 @@ function writeAsset(where: "source" | "dist", name: string, text: string): void 
 describe("readJobPromptAssetFromRoot", () => {
   it("reads from the source tree when running from source", async () => {
     writeAsset("source", "coordinator-system", "from source");
-    await expect(readJobPromptAssetFromRoot(root, "coordinator-system")).resolves.toBe(
-      "from source",
-    );
+    await expect(readJobPromptAssetFromRoot(root, "coordinator-system")).resolves.toBe("from source");
   });
 
   it("reads from dist in a built runtime -- the only copy the image has", async () => {
     writeAsset("dist", "coordinator-system", "from dist");
-    await expect(
-      readJobPromptAssetFromRoot(root, "coordinator-system", { preferDist: true }),
-    ).resolves.toBe("from dist");
+    await expect(readJobPromptAssetFromRoot(root, "coordinator-system", { preferDist: true })).resolves.toBe(
+      "from dist",
+    );
   });
 
   it("prefers the half it was told to, when both exist", async () => {
     writeAsset("source", "coordinator-resume", "from source");
     writeAsset("dist", "coordinator-resume", "from dist");
 
-    await expect(readJobPromptAssetFromRoot(root, "coordinator-resume")).resolves.toBe(
-      "from source",
+    await expect(readJobPromptAssetFromRoot(root, "coordinator-resume")).resolves.toBe("from source");
+    await expect(readJobPromptAssetFromRoot(root, "coordinator-resume", { preferDist: true })).resolves.toBe(
+      "from dist",
     );
-    await expect(
-      readJobPromptAssetFromRoot(root, "coordinator-resume", { preferDist: true }),
-    ).resolves.toBe("from dist");
   });
 
   it("falls back to the other half rather than failing", async () => {
@@ -97,12 +88,12 @@ describe("the copy into dist", () => {
 
     await copyJobPromptAssets(getJobPromptAssetPaths(root));
 
-    await expect(
-      readJobPromptAssetFromRoot(root, "coordinator-system", { preferDist: true }),
-    ).resolves.toBe("system template");
-    await expect(
-      readJobPromptAssetFromRoot(root, "coordinator-resume", { preferDist: true }),
-    ).resolves.toBe("resume template");
+    await expect(readJobPromptAssetFromRoot(root, "coordinator-system", { preferDist: true })).resolves.toBe(
+      "system template",
+    );
+    await expect(readJobPromptAssetFromRoot(root, "coordinator-resume", { preferDist: true })).resolves.toBe(
+      "resume template",
+    );
   });
 
   it("refuses to ship an empty template", async () => {
@@ -118,10 +109,7 @@ describe("the copy into dist", () => {
 describe("the package ships them", () => {
   it("carries both real templates in assets/jobs", () => {
     for (const name of ["coordinator-system", "coordinator-resume"]) {
-      const text = readFileSync(
-        path.join(packageRoot, JOB_PROMPT_ASSET_DIR, `${name}.md`),
-        "utf-8",
-      );
+      const text = readFileSync(path.join(packageRoot, JOB_PROMPT_ASSET_DIR, `${name}.md`), "utf-8");
       expect(text.trim().length).toBeGreaterThan(0);
     }
   });

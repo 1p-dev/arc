@@ -35,11 +35,7 @@ export async function loadSkill(
   return result;
 }
 
-export async function unloadSkill(
-  agentId: string,
-  sessionKey: string,
-  skillName: string,
-): Promise<boolean> {
+export async function unloadSkill(agentId: string, sessionKey: string, skillName: string): Promise<boolean> {
   if (!agentId || !sessionKey || !skillName) return false;
   let removed = false;
   await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {

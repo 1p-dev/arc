@@ -28,11 +28,7 @@ type ProviderRuntimeTestMockOptions = {
   loadOpenRouterModelCapabilities?: (modelId: string) => Promise<void>;
 };
 
-function findTemplate(
-  ctx: { modelRegistry: ModelRegistryLike },
-  provider: string,
-  templateIds: readonly string[],
-) {
+function findTemplate(ctx: { modelRegistry: ModelRegistryLike }, provider: string, templateIds: readonly string[]) {
   for (const templateId of templateIds) {
     const template = ctx.modelRegistry.find(provider, templateId) as ResolvedModelLike | null;
     if (template) {
@@ -73,9 +69,7 @@ function normalizeDynamicModel(params: { provider: string; model: ResolvedModelL
       ? "openai-codex-responses"
       : params.model.api;
   const nextBaseUrl =
-    nextApi === "openai-codex-responses" && (!baseUrl || baseUrl === OPENAI_BASE_URL)
-      ? OPENAI_CODEX_BASE_URL
-      : baseUrl;
+    nextApi === "openai-codex-responses" && (!baseUrl || baseUrl === OPENAI_BASE_URL) ? OPENAI_CODEX_BASE_URL : baseUrl;
   if (nextApi !== params.model.api || nextBaseUrl !== baseUrl) {
     return { ...params.model, api: nextApi, baseUrl: nextBaseUrl };
   }
@@ -85,10 +79,7 @@ function normalizeDynamicModel(params: { provider: string; model: ResolvedModelL
 function buildDynamicModel(
   params: DynamicModelContext,
   options: Required<
-    Pick<
-      ProviderRuntimeTestMockOptions,
-      "getOpenRouterModelCapabilities" | "loadOpenRouterModelCapabilities"
-    >
+    Pick<ProviderRuntimeTestMockOptions, "getOpenRouterModelCapabilities" | "loadOpenRouterModelCapabilities">
   >,
 ) {
   const modelId = params.modelId.trim();
@@ -215,10 +206,7 @@ function buildDynamicModel(
       }
       const template = findTemplate(params, "openai", templateIds);
       const patch =
-        lower === "gpt-5.5" ||
-        lower === "gpt-5.5-pro" ||
-        lower === "gpt-5.4" ||
-        lower === "gpt-5.4-pro"
+        lower === "gpt-5.5" || lower === "gpt-5.5-pro" || lower === "gpt-5.4" || lower === "gpt-5.4-pro"
           ? {
               provider: "openai",
               api: "openai-responses",
@@ -309,19 +297,10 @@ function buildDynamicModel(
 
 export function createProviderRuntimeTestMock(options: ProviderRuntimeTestMockOptions = {}) {
   const handledDynamicProviders = new Set(
-    options.handledDynamicProviders ?? [
-      "openrouter",
-      "github-copilot",
-      "openai-codex",
-      "openai",
-      "anthropic",
-      "zai",
-    ],
+    options.handledDynamicProviders ?? ["openrouter", "github-copilot", "openai-codex", "openai", "anthropic", "zai"],
   );
-  const getOpenRouterModelCapabilities =
-    options.getOpenRouterModelCapabilities ?? (() => undefined);
-  const loadOpenRouterModelCapabilities =
-    options.loadOpenRouterModelCapabilities ?? (async () => {});
+  const getOpenRouterModelCapabilities = options.getOpenRouterModelCapabilities ?? (() => undefined);
+  const loadOpenRouterModelCapabilities = options.loadOpenRouterModelCapabilities ?? (async () => {});
 
   return {
     clearProviderRuntimeHookCache: options.clearHookCache ?? (() => {}),
@@ -340,8 +319,7 @@ export function createProviderRuntimeTestMock(options: ProviderRuntimeTestMockOp
                 getOpenRouterModelCapabilities,
                 loadOpenRouterModelCapabilities,
               }),
-            normalizeResolvedModel: (ctx: { provider: string; model: ResolvedModelLike }) =>
-              normalizeDynamicModel(ctx),
+            normalizeResolvedModel: (ctx: { provider: string; model: ResolvedModelLike }) => normalizeDynamicModel(ctx),
           }
         : undefined,
     runProviderDynamicModel: (params: {
@@ -361,17 +339,9 @@ export function createProviderRuntimeTestMock(options: ProviderRuntimeTestMockOp
             },
           )
         : undefined,
-    prepareProviderDynamicModel: async (params: {
-      provider: string;
-      context: { modelId: string };
-    }) =>
-      params.provider === "openrouter"
-        ? await loadOpenRouterModelCapabilities(params.context.modelId)
-        : undefined,
-    normalizeProviderResolvedModelWithPlugin: (params: {
-      provider: string;
-      context: { model: unknown };
-    }) =>
+    prepareProviderDynamicModel: async (params: { provider: string; context: { modelId: string } }) =>
+      params.provider === "openrouter" ? await loadOpenRouterModelCapabilities(params.context.modelId) : undefined,
+    normalizeProviderResolvedModelWithPlugin: (params: { provider: string; context: { model: unknown } }) =>
       handledDynamicProviders.has(params.provider)
         ? normalizeDynamicModel({
             provider: params.provider,

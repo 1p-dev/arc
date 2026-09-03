@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
-import { ensureNamedWorkspaceForLocalPath, workspaceGet } from "../../../workspaces/manager.js";
 import type { WorkspaceRef } from "../../../orchestration/types.js";
+import { ensureNamedWorkspaceForLocalPath, workspaceGet } from "../../../workspaces/manager.js";
 
 export function createJobWorkspaceRepairTool() {
   return {
@@ -30,7 +30,12 @@ export function createJobWorkspaceRepairTool() {
 
       if (!job.workspaces?.length) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ status: "ok", message: "Job has no workspaces to repair.", repaired: 0 }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ status: "ok", message: "Job has no workspaces to repair.", repaired: 0 }),
+            },
+          ],
         };
       }
 
@@ -97,15 +102,21 @@ export function createJobWorkspaceRepairTool() {
       }
 
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            status: repaired.length > 0 ? "repaired" : errors.length > 0 ? "errors" : "ok",
-            repaired: repaired.length,
-            errors: errors.length,
-            details: { repaired, errors },
-          }, null, 2),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                status: repaired.length > 0 ? "repaired" : errors.length > 0 ? "errors" : "ok",
+                repaired: repaired.length,
+                errors: errors.length,
+                details: { repaired, errors },
+              },
+              null,
+              2,
+            ),
+          },
+        ],
       };
     },
   };

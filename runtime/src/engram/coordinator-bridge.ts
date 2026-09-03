@@ -1,11 +1,3 @@
-import type { PluginRuntime } from "../plugins/runtime/types.js";
-import {
-  type EngramMemoryCoordinatorState,
-  type EngramMemoryDeletion,
-  type EngramMemorySettings,
-  type EngramSleepTriggerResult,
-} from "./types.js";
-
 import {
   applySettingsToRow,
   getMemorySystem,
@@ -13,7 +5,14 @@ import {
   writeSettings,
   type MemorySystemSettings,
 } from "../knowledge/memory-systems.js";
+import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import {
+  type EngramMemoryCoordinatorState,
+  type EngramMemoryDeletion,
+  type EngramMemorySettings,
+  type EngramSleepTriggerResult,
+} from "./types.js";
 
 type EngramCoordinatorClient = Pick<
   PluginRuntime["engram"],
@@ -51,9 +50,7 @@ export function configureEngramCoordinatorClient(client: EngramCoordinatorClient
 }
 
 /** Compatibility-only lifecycle for the established Memory Space RPC/tools. */
-export function createEngramCoordinatorClientService(api: {
-  runtime: { engram: EngramCoordinatorClient };
-}) {
+export function createEngramCoordinatorClientService(api: { runtime: { engram: EngramCoordinatorClient } }) {
   let release: (() => void) | undefined;
   return {
     id: "memory-space-coordinator-client",
@@ -86,17 +83,13 @@ export type CoordinatedMemoryState = {
 
 const COORDINATOR_STATE_BATCH_SIZE = 200;
 
-async function readCoordinatorStates(
-  slugs: readonly string[],
-): Promise<Map<string, EngramMemoryCoordinatorState>> {
+async function readCoordinatorStates(slugs: readonly string[]): Promise<Map<string, EngramMemoryCoordinatorState>> {
   const normalized = [...new Set(slugs.map((slug) => slug.trim()).filter(Boolean))];
   const batches: string[][] = [];
   for (let offset = 0; offset < normalized.length; offset += COORDINATOR_STATE_BATCH_SIZE) {
     batches.push(normalized.slice(offset, offset + COORDINATOR_STATE_BATCH_SIZE));
   }
-  const states = (
-    await Promise.all(batches.map((batch) => requireCoordinatorClient().getMemoryStates(batch)))
-  ).flat();
+  const states = (await Promise.all(batches.map((batch) => requireCoordinatorClient().getMemoryStates(batch)))).flat();
   return new Map(states.map((state) => [state.settings.slug, state]));
 }
 
@@ -126,16 +119,12 @@ export async function readCoordinatedMemoryStates(
   return result;
 }
 
-export async function readCoordinatedMemoryState(
-  slug: string,
-): Promise<CoordinatedMemoryState> {
+export async function readCoordinatedMemoryState(slug: string): Promise<CoordinatedMemoryState> {
   const normalized = requireMemorySystem(slug).slug;
   return (await readCoordinatedMemoryStates([normalized])).get(normalized)!;
 }
 
-export async function readCoordinatedMemorySettings(
-  slug: string,
-): Promise<MemorySystemSettings> {
+export async function readCoordinatedMemorySettings(slug: string): Promise<MemorySystemSettings> {
   return (await readCoordinatedMemoryState(slug)).settings;
 }
 
@@ -180,9 +169,7 @@ export async function writeCoordinatedMemorySettings(
   return settings;
 }
 
-export async function triggerCoordinatedSleep(
-  slug: string,
-): Promise<EngramSleepTriggerResult> {
+export async function triggerCoordinatedSleep(slug: string): Promise<EngramSleepTriggerResult> {
   requireMemorySystem(slug);
   return await requireCoordinatorClient().triggerSleep({ slug });
 }
@@ -202,9 +189,7 @@ export async function triggerCoordinatedSleep(
  * unregister then sit next to each other with the smallest possible window
  * between them.
  */
-export async function deleteCoordinatedMemory(
-  slug: string,
-): Promise<EngramMemoryDeletion> {
+export async function deleteCoordinatedMemory(slug: string): Promise<EngramMemoryDeletion> {
   const row = requireMemorySystem(slug);
   return await requireCoordinatorClient().deleteMemory(row.slug);
 }

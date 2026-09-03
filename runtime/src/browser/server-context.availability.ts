@@ -82,12 +82,7 @@ export function createProfileAvailability({
       return isChromeMcpSessionReady(profile.name, profile.userDataDir);
     }
     const { httpTimeoutMs, wsTimeoutMs } = resolveTimeouts(timeoutMs);
-    return await isChromeCdpReady(
-      profile.cdpUrl,
-      httpTimeoutMs,
-      wsTimeoutMs,
-      state().resolved.ssrfPolicy,
-    );
+    return await isChromeCdpReady(profile.cdpUrl, httpTimeoutMs, wsTimeoutMs, state().resolved.ssrfPolicy);
   };
 
   const isHttpReachable = async (timeoutMs?: number) => {
@@ -98,13 +93,8 @@ export function createProfileAvailability({
     return await isChromeReachable(profile.cdpUrl, httpTimeoutMs, state().resolved.ssrfPolicy);
   };
 
-  const stoppingByRunning = new WeakMap<
-    NonNullable<ProfileRuntimeState["running"]>,
-    Promise<void>
-  >();
-  const stopOwnedRunning = (
-    running: NonNullable<ProfileRuntimeState["running"]>,
-  ): Promise<void> => {
+  const stoppingByRunning = new WeakMap<NonNullable<ProfileRuntimeState["running"]>, Promise<void>>();
+  const stopOwnedRunning = (running: NonNullable<ProfileRuntimeState["running"]>): Promise<void> => {
     const existing = stoppingByRunning.get(running);
     if (existing) {
       return existing;
@@ -129,10 +119,7 @@ export function createProfileAvailability({
   const isRunningProcessAlive = (running: NonNullable<ProfileRuntimeState["running"]>) =>
     running.proc.exitCode == null && running.proc.signalCode == null;
 
-  const recordReplacedRunning = (
-    previous: NonNullable<ProfileRuntimeState["running"]>,
-    reason: string,
-  ) => {
+  const recordReplacedRunning = (previous: NonNullable<ProfileRuntimeState["running"]>, reason: string) => {
     getProfileState().lastReplacedRunning = { atMs: Date.now(), pid: previous.pid, reason };
   };
 
@@ -208,9 +195,7 @@ export function createProfileAvailability({
       }
       await new Promise((r) => setTimeout(r, CDP_READY_AFTER_LAUNCH_POLL_MS));
     }
-    throw new Error(
-      `Chrome CDP websocket for profile "${profile.name}" is not reachable after start.`,
-    );
+    throw new Error(`Chrome CDP websocket for profile "${profile.name}" is not reachable after start.`);
   };
 
   const waitForChromeMcpReadyAfterAttach = async (): Promise<void> => {
@@ -345,12 +330,7 @@ export function createProfileAvailability({
     // A local managed profile may survive a runtime restart. Reattach only
     // when the live CDP browser proves it owns this profile's lock and path.
     if (await isReachable()) {
-      if (
-        attachOnly ||
-        remoteCdp ||
-        profileState.running ||
-        hasVisualBrowserBackend(profile.name)
-      ) {
+      if (attachOnly || remoteCdp || profileState.running || hasVisualBrowserBackend(profile.name)) {
         return;
       }
       if (
@@ -405,16 +385,12 @@ export function createProfileAvailability({
       );
     }
 
-    log.info(
-      `evt=browser.launch profile="${profile.name}" reason=cdp-ws-unreachable replacedRunning=true`,
-    );
+    log.info(`evt=browser.launch profile="${profile.name}" reason=cdp-ws-unreachable replacedRunning=true`);
     const relaunched = await launchEasyChrome(current.resolved, profile);
     attachRunning(relaunched);
 
     if (!(await isReachable(PROFILE_POST_RESTART_WS_TIMEOUT_MS))) {
-      throw new Error(
-        `Chrome CDP websocket for profile "${profile.name}" is not reachable after restart.`,
-      );
+      throw new Error(`Chrome CDP websocket for profile "${profile.name}" is not reachable after restart.`);
     }
   };
 
@@ -448,9 +424,7 @@ export function createProfileAvailability({
     return { stopped: true };
   };
 
-  const stopRunningBrowserIfIdle = async (
-    options: StopIdleBrowserOptions = {},
-  ): Promise<StopIdleBrowserResult> => {
+  const stopRunningBrowserIfIdle = async (options: StopIdleBrowserOptions = {}): Promise<StopIdleBrowserResult> => {
     if (capabilities.usesChromeMcp) {
       return { stopped: false, skippedReason: "not-running" };
     }
@@ -461,18 +435,14 @@ export function createProfileAvailability({
     }
     if (
       (options.expectedPid !== undefined && options.expectedPid !== running.pid) ||
-      (options.expectedLastUsedAtMs !== undefined &&
-        options.expectedLastUsedAtMs !== profileState.lastUsedAtMs)
+      (options.expectedLastUsedAtMs !== undefined && options.expectedLastUsedAtMs !== profileState.lastUsedAtMs)
     ) {
       return { stopped: false, skippedReason: "activity-changed" };
     }
     if (hasVisualBrowserBackend(profile.name)) {
       return { stopped: false, skippedReason: "visual-browser" };
     }
-    if (
-      options.requireInactive !== false &&
-      getBrowserAgentActivity(profile.name).activeCalls > 0
-    ) {
+    if (options.requireInactive !== false && getBrowserAgentActivity(profile.name).activeCalls > 0) {
       return { stopped: false, skippedReason: "active" };
     }
     const idleMs = Math.max(0, Date.now() - (profileState.lastUsedAtMs ?? running.startedAt));

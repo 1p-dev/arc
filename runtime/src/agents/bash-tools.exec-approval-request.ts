@@ -1,8 +1,5 @@
 import type { ExecAsk, ExecSecurity, SystemRunApprovalPlan } from "../infra/exec-approvals.js";
-import {
-  DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS,
-  DEFAULT_APPROVAL_TIMEOUT_MS,
-} from "./bash-tools.exec-runtime.js";
+import { DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS, DEFAULT_APPROVAL_TIMEOUT_MS } from "./bash-tools.exec-runtime.js";
 import { callGatewayTool } from "./tools/gateway.js";
 
 export type RequestExecApprovalDecisionParams = {
@@ -30,9 +27,7 @@ type ExecApprovalRequestToolParams = RequestExecApprovalDecisionParams & {
   twoPhase: true;
 };
 
-function buildExecApprovalRequestToolParams(
-  params: RequestExecApprovalDecisionParams,
-): ExecApprovalRequestToolParams {
+function buildExecApprovalRequestToolParams(params: RequestExecApprovalDecisionParams): ExecApprovalRequestToolParams {
   return {
     id: params.id,
     ...(params.command ? { command: params.command } : {}),
@@ -102,8 +97,7 @@ export async function registerExecApprovalRequest(
   );
   const decision = parseDecision(registrationResult);
   const id = parseString(registrationResult?.id) ?? params.id;
-  const expiresAtMs =
-    parseExpiresAtMs(registrationResult?.expiresAtMs) ?? Date.now() + DEFAULT_APPROVAL_TIMEOUT_MS;
+  const expiresAtMs = parseExpiresAtMs(registrationResult?.expiresAtMs) ?? Date.now() + DEFAULT_APPROVAL_TIMEOUT_MS;
   if (decision.present) {
     return { id, expiresAtMs, finalDecision: decision.value };
   }
@@ -138,9 +132,7 @@ export async function resolveRegisteredExecApprovalDecision(params: {
   return await waitForExecApprovalDecision(params.approvalId);
 }
 
-export async function requestExecApprovalDecision(
-  params: RequestExecApprovalDecisionParams,
-): Promise<string | null> {
+export async function requestExecApprovalDecision(params: RequestExecApprovalDecisionParams): Promise<string | null> {
   const registration = await registerExecApprovalRequest(params);
   if (Object.hasOwn(registration, "finalDecision")) {
     return registration.finalDecision ?? null;
@@ -201,9 +193,7 @@ export function buildExecApprovalTurnSourceContext(
   };
 }
 
-function buildHostApprovalDecisionParams(
-  params: HostExecApprovalParams,
-): RequestExecApprovalDecisionParams {
+function buildHostApprovalDecisionParams(params: HostExecApprovalParams): RequestExecApprovalDecisionParams {
   return {
     id: params.approvalId,
     command: params.command,
@@ -224,9 +214,7 @@ function buildHostApprovalDecisionParams(
   };
 }
 
-export async function requestExecApprovalDecisionForHost(
-  params: HostExecApprovalParams,
-): Promise<string | null> {
+export async function requestExecApprovalDecisionForHost(params: HostExecApprovalParams): Promise<string | null> {
   return await requestExecApprovalDecision(buildHostApprovalDecisionParams(params));
 }
 

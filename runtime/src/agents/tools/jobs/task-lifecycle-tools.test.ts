@@ -19,7 +19,6 @@
  *   - `task_attach` appends to the artifact list rather than replacing it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
@@ -27,15 +26,11 @@ import {
 } from "../../../easy-db/orchestration-store.js";
 import { listMessages } from "../../../jobs/store/mailbox.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
-import {
-  getWorkerRunBySession,
-  markWorkerTerminal,
-  recordWorkerSpawn,
-} from "../../../jobs/store/worker-ledger.js";
+import { getWorkerRunBySession, markWorkerTerminal, recordWorkerSpawn } from "../../../jobs/store/worker-ledger.js";
 import { createTaskAttachTool } from "./task-attach.js";
-import { createTaskLinkSessionTool } from "./task-link-session.js";
 import { createTaskDropTool } from "./task-drop.js";
 import { createTaskFailTool } from "./task-fail.js";
+import { createTaskLinkSessionTool } from "./task-link-session.js";
 
 const JOB = "job-task-tools";
 const RUN = "run-task-tools";
@@ -154,9 +149,9 @@ describe("task_link_session", () => {
 
     expect(body(result)).toEqual({ linked: true, taskId: TASK, sessionKey: WORKER });
     expect((await task()).sessionKey).toBe(WORKER);
-    const activities = getDb()
-      .prepare(`SELECT kind FROM activities WHERE taskId = ?`)
-      .all(TASK) as Array<{ kind: string }>;
+    const activities = getDb().prepare(`SELECT kind FROM activities WHERE taskId = ?`).all(TASK) as Array<{
+      kind: string;
+    }>;
     expect(activities.map((a) => a.kind)).toContain("session_linked");
   });
 

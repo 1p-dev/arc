@@ -9,17 +9,9 @@ import {
   restoreRoleRefsForTarget,
   withRendererDiagnosis,
 } from "./pw-session.js";
-import {
-  normalizeTimeoutMs,
-  requireRef,
-  requireRefOrSelector,
-  toAIFriendlyError,
-} from "./pw-tools-core.shared.js";
+import { normalizeTimeoutMs, requireRef, requireRefOrSelector, toAIFriendlyError } from "./pw-tools-core.shared.js";
 import { closePageViaPlaywright, resizeViewportViaPlaywright } from "./pw-tools-core.snapshot.js";
-import {
-  DEFAULT_BROWSER_ACTION_TIMEOUT_MS,
-  DEFAULT_BROWSER_OPERATION_TIMEOUT_MS,
-} from "./timeouts.js";
+import { DEFAULT_BROWSER_ACTION_TIMEOUT_MS, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 
 type TargetOpts = {
   cdpUrl: string;
@@ -49,16 +41,10 @@ async function getRestoredPageForTarget(opts: TargetOpts) {
 }
 
 function resolveInteractionTimeoutMs(timeoutMs?: number): number {
-  return Math.max(
-    500,
-    Math.min(60_000, Math.floor(timeoutMs ?? DEFAULT_BROWSER_ACTION_TIMEOUT_MS)),
-  );
+  return Math.max(500, Math.min(60_000, Math.floor(timeoutMs ?? DEFAULT_BROWSER_ACTION_TIMEOUT_MS)));
 }
 
-async function awaitEvalWithAbort<T>(
-  evalPromise: Promise<T>,
-  abortPromise?: Promise<never>,
-): Promise<T> {
+async function awaitEvalWithAbort<T>(evalPromise: Promise<T>, abortPromise?: Promise<never>): Promise<T> {
   if (!abortPromise) {
     return await evalPromise;
   }
@@ -71,11 +57,7 @@ async function awaitEvalWithAbort<T>(
   }
 }
 
-export async function highlightViaPlaywright(opts: {
-  cdpUrl: string;
-  targetId?: string;
-  ref: string;
-}): Promise<void> {
+export async function highlightViaPlaywright(opts: { cdpUrl: string; targetId?: string; ref: string }): Promise<void> {
   const page = await getRestoredPageForTarget(opts);
   const ref = requireRef(opts.ref);
   try {
@@ -99,9 +81,7 @@ export async function clickViaPlaywright(opts: {
   const resolved = requireRefOrSelector(opts.ref, opts.selector);
   const page = await getRestoredPageForTarget(opts);
   const label = resolved.ref ?? resolved.selector!;
-  const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
-    : page.locator(resolved.selector!);
+  const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
   try {
     const delayMs = resolveBoundedDelayMs(opts.delayMs, "click delayMs", MAX_CLICK_DELAY_MS);
@@ -137,9 +117,7 @@ export async function hoverViaPlaywright(opts: {
   const resolved = requireRefOrSelector(opts.ref, opts.selector);
   const page = await getRestoredPageForTarget(opts);
   const label = resolved.ref ?? resolved.selector!;
-  const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
-    : page.locator(resolved.selector!);
+  const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   try {
     await locator.hover({
       timeout: resolveInteractionTimeoutMs(opts.timeoutMs),
@@ -192,9 +170,7 @@ export async function selectOptionViaPlaywright(opts: {
   }
   const page = await getRestoredPageForTarget(opts);
   const label = resolved.ref ?? resolved.selector!;
-  const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
-    : page.locator(resolved.selector!);
+  const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   try {
     await locator.selectOption(opts.values, {
       timeout: resolveInteractionTimeoutMs(opts.timeoutMs),
@@ -235,9 +211,7 @@ export async function typeViaPlaywright(opts: {
   const text = String(opts.text ?? "");
   const page = await getRestoredPageForTarget(opts);
   const label = resolved.ref ?? resolved.selector!;
-  const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
-    : page.locator(resolved.selector!);
+  const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
   try {
     if (opts.slowly) {
@@ -277,8 +251,7 @@ export async function fillFormViaPlaywright(opts: {
     }
     const locator = refLocator(page, ref);
     if (type === "checkbox" || type === "radio") {
-      const checked =
-        rawValue === true || rawValue === 1 || rawValue === "1" || rawValue === "true";
+      const checked = rawValue === true || rawValue === 1 || rawValue === "1" || rawValue === "true";
       try {
         await locator.setChecked(checked, { timeout });
       } catch (err) {
@@ -436,9 +409,7 @@ export async function scrollIntoViewViaPlaywright(opts: {
   const timeout = normalizeTimeoutMs(opts.timeoutMs, DEFAULT_BROWSER_ACTION_TIMEOUT_MS);
 
   const label = resolved.ref ?? resolved.selector!;
-  const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
-    : page.locator(resolved.selector!);
+  const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   try {
     await locator.scrollIntoViewIfNeeded({ timeout });
   } catch (err) {
@@ -629,8 +600,7 @@ export async function screenshotWithLabelsViaPlaywright(opts: {
         root.style.fontFamily =
           '"SF Mono","SFMono-Regular",Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace';
 
-        const clamp = (value: number, min: number, max: number) =>
-          Math.min(max, Math.max(min, value));
+        const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
         for (const label of labels) {
           const box = document.createElement("div");
@@ -751,9 +721,7 @@ async function executeSingleAction(
         selector: action.selector,
         doubleClick: action.doubleClick,
         button: action.button as "left" | "right" | "middle" | undefined,
-        modifiers: action.modifiers as Array<
-          "Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift"
-        >,
+        modifiers: action.modifiers as Array<"Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift">,
         delayMs: action.delayMs,
         timeoutMs: action.timeoutMs,
       });

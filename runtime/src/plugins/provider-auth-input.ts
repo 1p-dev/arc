@@ -2,10 +2,7 @@ import { resolveEnvApiKey } from "../agents/model-auth-env.js";
 import type { EasyConfig } from "../config/types.js";
 import type { SecretInput } from "../config/types.secrets.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
-import {
-  resolveSecretInputModeForEnvSelection,
-  type SecretInputModePromptCopy,
-} from "./provider-auth-mode.js";
+import { resolveSecretInputModeForEnvSelection, type SecretInputModePromptCopy } from "./provider-auth-mode.js";
 import {
   extractEnvVarFromSourceLabel,
   promptSecretRefForSetup,
@@ -20,10 +17,7 @@ export {
   resolveRefFallbackInput,
   type SecretRefSetupPromptCopy,
 } from "./provider-auth-ref.js";
-export {
-  resolveSecretInputModeForEnvSelection,
-  type SecretInputModePromptCopy,
-} from "./provider-auth-mode.js";
+export { resolveSecretInputModeForEnvSelection, type SecretInputModePromptCopy } from "./provider-auth-mode.js";
 
 const DEFAULT_KEY_PREVIEW = { head: 4, tail: 4 };
 
@@ -49,13 +43,9 @@ export function normalizeApiKeyInput(raw: string): string {
   return withoutSemicolon.trim();
 }
 
-export const validateApiKeyInput = (value: string) =>
-  normalizeApiKeyInput(value).length > 0 ? undefined : "Required";
+export const validateApiKeyInput = (value: string) => (normalizeApiKeyInput(value).length > 0 ? undefined : "Required");
 
-export function formatApiKeyPreview(
-  raw: string,
-  opts: { head?: number; tail?: number } = {},
-): string {
+export function formatApiKeyPreview(raw: string, opts: { head?: number; tail?: number } = {}): string {
   const trimmed = raw.trim();
   if (!trimmed) {
     return "…";
@@ -73,18 +63,14 @@ export function formatApiKeyPreview(
   return `${trimmed.slice(0, head)}…${trimmed.slice(-tail)}`;
 }
 
-export function normalizeTokenProviderInput(
-  tokenProvider: string | null | undefined,
-): string | undefined {
+export function normalizeTokenProviderInput(tokenProvider: string | null | undefined): string | undefined {
   const normalized = String(tokenProvider ?? "")
     .trim()
     .toLowerCase();
   return normalized || undefined;
 }
 
-export function normalizeSecretInputModeInput(
-  secretInputMode: string | null | undefined,
-): SecretInputMode | undefined {
+export function normalizeSecretInputModeInput(secretInputMode: string | null | undefined): SecretInputMode | undefined {
   const normalized = String(secretInputMode ?? "")
     .trim()
     .toLowerCase();

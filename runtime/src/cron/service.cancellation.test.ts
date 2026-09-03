@@ -10,8 +10,8 @@ import {
   startCronForStore,
   writeCronJobs,
 } from "./service.issue-regressions.test-helpers.js";
-import { createDeferred, createNoopLogger } from "./service.test-harness.js";
 import { CronService } from "./service.js";
+import { createDeferred, createNoopLogger } from "./service.test-harness.js";
 import { enqueueRun, remove } from "./service/ops.js";
 import { createCronServiceState } from "./service/state.js";
 

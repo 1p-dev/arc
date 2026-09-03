@@ -112,11 +112,7 @@ export function describeRecoveryClosedTab(params: {
 }
 
 /** A page that will not answer the raw CDP snapshot/screenshot path. */
-export function describeUnresponsivePage(params: {
-  pageLabel: string;
-  waitedMs: number;
-  step: string;
-}): string {
+export function describeUnresponsivePage(params: { pageLabel: string; waitedMs: number; step: string }): string {
   const seconds = Math.round(params.waitedMs / 1000);
   return (
     `page ${params.pageLabel} is not answering: its renderer gave no reply to ${params.step} within ${seconds}s. ` +

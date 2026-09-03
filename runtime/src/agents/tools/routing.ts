@@ -75,9 +75,7 @@ function routingDiagnostics(value: unknown): RoutingDiagnostic[] {
   if (!value || typeof value !== "object") return [];
   const record = value as Record<string, unknown>;
   const details =
-    record.details && typeof record.details === "object"
-      ? (record.details as Record<string, unknown>)
-      : undefined;
+    record.details && typeof record.details === "object" ? (record.details as Record<string, unknown>) : undefined;
   const candidates = record.diagnostics ?? details?.diagnostics;
   return Array.isArray(candidates) ? (candidates as RoutingDiagnostic[]) : [];
 }
@@ -163,8 +161,7 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
       }>("models.list", {});
       return Array.isArray(payload?.models) ? payload.models : [];
     });
-    const resolve = (ref: string) =>
-      catalog.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
+    const resolve = (ref: string) => catalog.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
     const nonAgentic = models.filter((ref) => {
       const m = resolve(ref);
       return m?.capabilities?.agentic === "limited" || m?.capabilities?.agentic === "unsupported";
@@ -194,7 +191,6 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
           "no subscription model fits the need or the operator has explicitly confirmed the cost.",
       );
     }
-
   } catch {
     // Catalogue-dependent warnings are best-effort. The chain-shape warning
     // above is deterministic and must still be returned when catalogue lookup
@@ -204,8 +200,7 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
 }
 
 export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
-  const registrationSessionKey =
-    typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
+  const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   return {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
@@ -262,8 +257,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             properties: {
               provider: {
                 type: "string",
-                description:
-                  "Condition kind: agent, surface, voice, task, job, flow, channel, or scope.",
+                description: "Condition kind: agent, surface, voice, task, job, flow, channel, or scope.",
               },
               op: { type: "string", description: "eq (default), in, or matches (regex)." },
               value: {
@@ -272,8 +266,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             },
             required: ["provider", "value"],
           },
-          description:
-            "set_rule only: the rule's conditions, AND-chained (every condition must match).",
+          description: "set_rule only: the rule's conditions, AND-chained (every condition must match).",
         },
         role: {
           type: "string",
@@ -297,8 +290,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
       },
     },
     async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
-      const sessionKey =
-        (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+      const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
       const action = typeof params.action === "string" ? params.action : "get";
       try {
         switch (action) {
@@ -323,9 +315,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               context.messageChannel = params.channel;
             }
             if (context.surface === "voice") context.voiceMode = true;
-            const route = await withLoopbackGateway(async (client) =>
-              client.request("routing.test", { context }),
-            );
+            const route = await withLoopbackGateway(async (client) => client.request("routing.test", { context }));
             return ok({ route });
           }
           case "set_default": {
@@ -362,9 +352,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 (rule) =>
                   rule.when.length === 1 &&
                   rule.when[0]?.provider === "agent" &&
-                  (Array.isArray(rule.when[0]?.value)
-                    ? rule.when[0].value[0]
-                    : rule.when[0]?.value) === agentId,
+                  (Array.isArray(rule.when[0]?.value) ? rule.when[0].value[0] : rule.when[0]?.value) === agentId,
               );
               if (models.length === 0) {
                 if (idx >= 0) rules.splice(idx, 1);
@@ -463,7 +451,10 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           }
           case "set_provider_order": {
             if (!Array.isArray(params.providers)) {
-              return err("invalid_params", "set_provider_order needs providers: string[] (priority order; empty clears).");
+              return err(
+                "invalid_params",
+                "set_provider_order needs providers: string[] (priority order; empty clears).",
+              );
             }
             const order = params.providers.map((p) => String(p ?? "").trim()).filter(Boolean);
             const diagnostics = await withTableLock(async () => {
@@ -475,8 +466,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             return ok({
               providerOrder: order,
               diagnostics,
-              note:
-                "Provider priority saved. It leads the implicit default (first provider, first model) and the Providers page order; unlisted connected providers follow after the listed ones.",
+              note: "Provider priority saved. It leads the implicit default (first provider, first model) and the Providers page order; unlisted connected providers follow after the listed ones.",
             });
           }
           case "set_chat": {

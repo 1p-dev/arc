@@ -1,10 +1,4 @@
-import type {
-  BlockStreamingCoalesceConfig,
-  DmConfig,
-  DmPolicy,
-  GroupPolicy,
-  SecretInput,
-} from "../runtime-api.js";
+import type { BlockStreamingCoalesceConfig, DmConfig, DmPolicy, GroupPolicy, SecretInput } from "../runtime-api.js";
 
 export type { DmPolicy, GroupPolicy };
 

@@ -98,10 +98,7 @@ export type CronSessionInputPayload = {
   maxRuns: number;
 };
 
-export type CronPayload =
-  | { kind: "systemEvent"; text: string }
-  | CronAgentTurnPayload
-  | CronSessionInputPayload;
+export type CronPayload = { kind: "systemEvent"; text: string } | CronAgentTurnPayload | CronSessionInputPayload;
 
 export type CronPayloadPatch =
   | { kind: "systemEvent"; text?: string }

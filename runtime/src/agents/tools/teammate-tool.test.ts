@@ -22,10 +22,7 @@ describe("teammate tool", () => {
     };
 
     expect(tool.name).toBe("teammate");
-    expect(schema.properties?.action?.anyOf?.map((entry) => entry.const)).toEqual([
-      "start",
-      "send",
-    ]);
+    expect(schema.properties?.action?.anyOf?.map((entry) => entry.const)).toEqual(["start", "send"]);
     expect(schema.properties).toHaveProperty("replyTo");
     expect(tool.description).not.toContain("never copy a callback or return sessionKey");
     expect(tool.description).toContain("active target is interrupted or steered");
@@ -38,18 +35,14 @@ describe("teammate tool", () => {
     expect(schema.properties?.message?.description).toContain(
       "gateway attaches the authoritative sender route separately",
     );
-    expect(schema.properties?.message?.description).toContain(
-      "do not put a callback or return sessionKey",
-    );
+    expect(schema.properties?.message?.description).toContain("do not put a callback or return sessionKey");
     expect(schema.properties?.message?.description).not.toContain("acknowledgement");
   });
 
   it("requires agentId for start and a sessionKey or label for send", async () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
 
-    await expect(
-      tool.execute("start-1", { action: "start", message: "Hello" }),
-    ).resolves.toMatchObject({
+    await expect(tool.execute("start-1", { action: "start", message: "Hello" })).resolves.toMatchObject({
       details: { status: "error", error: "agentId is required for start." },
     });
     await expect(
@@ -65,9 +58,7 @@ describe("teammate tool", () => {
         error: expect.stringContaining("start does not accept label."),
       },
     });
-    await expect(
-      tool.execute("send-1", { action: "send", message: "Hello" }),
-    ).resolves.toMatchObject({
+    await expect(tool.execute("send-1", { action: "send", message: "Hello" })).resolves.toMatchObject({
       details: { status: "error", error: "sessionKey or label is required for send." },
     });
     await expect(
@@ -108,8 +99,7 @@ describe("teammate tool", () => {
       };
 
     it("names the owning action in each action-scoped field description", () => {
-      const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config }))
-        .properties;
+      const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
       expect(props?.agentId?.description).toContain("action=start");
       expect(props?.label?.description).toContain("action=send");
       // sessionKey is the one field both actions legitimately take.
@@ -118,8 +108,7 @@ describe("teammate tool", () => {
     });
 
     it("states label is not a naming mechanism, so start is not the place to reach for it", () => {
-      const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config }))
-        .properties;
+      const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
       expect(props?.label?.description).toContain("set-label");
     });
 
@@ -132,9 +121,7 @@ describe("teammate tool", () => {
         label: "some-label",
         message: "Hello",
       });
-      const startError = String(
-        (startWithLabel.details as { error?: unknown } | undefined)?.error ?? "",
-      );
+      const startError = String((startWithLabel.details as { error?: unknown } | undefined)?.error ?? "");
       expect(startError).toContain("start does not accept label");
       // The point of the fix: the refusal has to carry the way forward.
       expect(startError).toContain("set-label");
@@ -146,9 +133,7 @@ describe("teammate tool", () => {
         sessionKey: "agent:researcher:main",
         message: "Hello",
       });
-      const sendError = String(
-        (sendWithAgentId.details as { error?: unknown } | undefined)?.error ?? "",
-      );
+      const sendError = String((sendWithAgentId.details as { error?: unknown } | undefined)?.error ?? "");
       expect(sendError).toContain("send does not accept agentId");
       expect(sendError).toContain("action=start");
     });

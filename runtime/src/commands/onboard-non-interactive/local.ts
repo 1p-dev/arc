@@ -26,9 +26,7 @@ import { resolveNonInteractiveWorkspaceDir } from "./local/workspace.js";
 const INSTALL_DAEMON_HEALTH_DEADLINE_MS = 45_000;
 const ATTACH_EXISTING_GATEWAY_HEALTH_DEADLINE_MS = 15_000;
 
-async function collectGatewayHealthFailureDiagnostics(): Promise<
-  GatewayHealthFailureDiagnostics | undefined
-> {
+async function collectGatewayHealthFailureDiagnostics(): Promise<GatewayHealthFailureDiagnostics | undefined> {
   const diagnostics: GatewayHealthFailureDiagnostics = {};
 
   try {
@@ -62,9 +60,7 @@ async function collectGatewayHealthFailureDiagnostics(): Promise<
       : `log diagnostics failed: ${String(err)}`;
   }
 
-  return diagnostics.service || diagnostics.lastGatewayError || diagnostics.inspectError
-    ? diagnostics
-    : undefined;
+  return diagnostics.service || diagnostics.lastGatewayError || diagnostics.inspectError ? diagnostics : undefined;
 }
 
 export async function runNonInteractiveLocalSetup(params: {
@@ -200,14 +196,10 @@ export async function runNonInteractiveLocalSetup(params: {
     const probe = await waitForGatewayReachable({
       url: links.wsUrl,
       token: gatewayResult.gatewayToken,
-      deadlineMs: opts.installDaemon
-        ? INSTALL_DAEMON_HEALTH_DEADLINE_MS
-        : ATTACH_EXISTING_GATEWAY_HEALTH_DEADLINE_MS,
+      deadlineMs: opts.installDaemon ? INSTALL_DAEMON_HEALTH_DEADLINE_MS : ATTACH_EXISTING_GATEWAY_HEALTH_DEADLINE_MS,
     });
     if (!probe.ok) {
-      const diagnostics = opts.installDaemon
-        ? await collectGatewayHealthFailureDiagnostics()
-        : undefined;
+      const diagnostics = opts.installDaemon ? await collectGatewayHealthFailureDiagnostics() : undefined;
       logNonInteractiveOnboardingFailure({
         opts,
         runtime,

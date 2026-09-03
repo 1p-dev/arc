@@ -21,11 +21,7 @@ function collectModuleExportNames(filePath: string): string[] {
   const names = new Set<string>();
 
   for (const statement of sourceFile.statements) {
-    if (
-      ts.isExportDeclaration(statement) &&
-      statement.exportClause &&
-      ts.isNamedExports(statement.exportClause)
-    ) {
+    if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
       for (const element of statement.exportClause.elements) {
         if (!element.isTypeOnly) {
           names.add(element.name.text);
@@ -49,11 +45,7 @@ function collectModuleExportNames(filePath: string): string[] {
       continue;
     }
 
-    if (
-      ts.isFunctionDeclaration(statement) ||
-      ts.isClassDeclaration(statement) ||
-      ts.isEnumDeclaration(statement)
-    ) {
+    if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) {
       if (statement.name) {
         names.add(statement.name.text);
       }
@@ -63,17 +55,9 @@ function collectModuleExportNames(filePath: string): string[] {
   return Array.from(names).toSorted();
 }
 
-function collectRuntimeApiOverlapExports(params: {
-  lineRuntimePath: string;
-  runtimeApiPath: string;
-}): string[] {
+function collectRuntimeApiOverlapExports(params: { lineRuntimePath: string; runtimeApiPath: string }): string[] {
   const runtimeApiSource = readFileSync(params.runtimeApiPath, "utf8");
-  const runtimeApiFile = ts.createSourceFile(
-    params.runtimeApiPath,
-    runtimeApiSource,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  const runtimeApiFile = ts.createSourceFile(params.runtimeApiPath, runtimeApiSource, ts.ScriptTarget.Latest, true);
   const runtimeApiLocalModules = new Set<string>();
   let pluginSdkLineRuntimeSeen = false;
 
@@ -102,12 +86,7 @@ function collectRuntimeApiOverlapExports(params: {
   }
 
   const lineRuntimeSource = readFileSync(params.lineRuntimePath, "utf8");
-  const lineRuntimeFile = ts.createSourceFile(
-    params.lineRuntimePath,
-    lineRuntimeSource,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  const lineRuntimeFile = ts.createSourceFile(params.lineRuntimePath, lineRuntimeSource, ts.ScriptTarget.Latest, true);
   const overlapExports = new Set<string>();
 
   for (const statement of lineRuntimeFile.statements) {
@@ -124,9 +103,7 @@ function collectRuntimeApiOverlapExports(params: {
     }
 
     if (!statement.exportClause) {
-      for (const name of collectModuleExportNames(
-        path.join(process.cwd(), "extensions", "line", normalized),
-      )) {
+      for (const name of collectModuleExportNames(path.join(process.cwd(), "extensions", "line", normalized))) {
         overlapExports.add(name);
       }
       continue;
@@ -148,12 +125,7 @@ function collectRuntimeApiOverlapExports(params: {
 
 function collectRuntimeApiPreExports(runtimeApiPath: string): string[] {
   const runtimeApiSource = readFileSync(runtimeApiPath, "utf8");
-  const runtimeApiFile = ts.createSourceFile(
-    runtimeApiPath,
-    runtimeApiSource,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  const runtimeApiFile = ts.createSourceFile(runtimeApiPath, runtimeApiSource, ts.ScriptTarget.Latest, true);
   const preExports = new Set<string>();
 
   for (const statement of runtimeApiFile.statements) {

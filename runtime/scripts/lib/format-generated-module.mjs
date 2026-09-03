@@ -24,10 +24,7 @@ export function formatGeneratedModule(source, { repoRoot, outputPath, errorLabel
   });
   if (formatter.status !== 0) {
     const details =
-      formatter.stderr?.trim() ||
-      formatter.stdout?.trim() ||
-      formatter.error?.message ||
-      "unknown formatter failure";
+      formatter.stderr?.trim() || formatter.stdout?.trim() || formatter.error?.message || "unknown formatter failure";
     throw new Error(`failed to format generated ${errorLabel}: ${details}`);
   }
   return formatter.stdout;

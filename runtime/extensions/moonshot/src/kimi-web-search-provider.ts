@@ -172,9 +172,7 @@ async function runKimiSearch(params: {
           }),
         },
       },
-      async (
-        res,
-      ): Promise<{ done: true; content: string; citations: string[] } | { done: false }> => {
+      async (res): Promise<{ done: true; content: string; citations: string[] } | { done: false }> => {
         if (!res.ok) {
           const detail = await res.text();
           throw new Error(`Kimi API error (${res.status}): ${detail || res.statusText}`);
@@ -246,9 +244,7 @@ function createKimiSchema() {
   });
 }
 
-function createKimiToolDefinition(
-  searchConfig?: SearchConfigRecord,
-): WebSearchProviderToolDefinition {
+function createKimiToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   return {
     description:
       "Search the web using Kimi API. Returns AI-synthesized answers with citations from native $web_search.",
@@ -272,10 +268,7 @@ function createKimiToolDefinition(
       }
 
       const query = readStringParam(params, "query", { required: true });
-      const count =
-        readNumberParam(params, "count", { integer: true }) ??
-        searchConfig?.maxResults ??
-        undefined;
+      const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
       const model = resolveKimiModel(kimiConfig);
       const baseUrl = resolveKimiBaseUrl(kimiConfig);
       const cacheKey = buildSearchCacheKey([
@@ -332,10 +325,8 @@ export function createKimiWebSearchProvider(): WebSearchProviderPlugin {
     credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",
     inactiveSecretPaths: ["plugins.entries.moonshot.config.webSearch.apiKey"],
     getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "kimi"),
-    setCredentialValue: (searchConfigTarget, value) =>
-      setScopedCredentialValue(searchConfigTarget, "kimi", value),
-    getConfiguredCredentialValue: (config) =>
-      resolveProviderWebSearchPluginConfig(config, "moonshot")?.apiKey,
+    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "kimi", value),
+    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "moonshot")?.apiKey,
     setConfiguredCredentialValue: (configTarget, value) => {
       setProviderWebSearchPluginConfigValue(configTarget, "moonshot", "apiKey", value);
     },

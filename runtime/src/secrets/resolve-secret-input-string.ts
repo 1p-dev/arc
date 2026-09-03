@@ -1,9 +1,5 @@
 import type { EasyConfig } from "../config/config.js";
-import {
-  normalizeSecretInputString,
-  resolveSecretInputRef,
-  type SecretRef,
-} from "../config/types.secrets.js";
+import { normalizeSecretInputString, resolveSecretInputRef, type SecretRef } from "../config/types.secrets.js";
 import { resolveSecretRefString } from "./resolve.js";
 
 type SecretDefaults = NonNullable<EasyConfig["secrets"]>["defaults"];

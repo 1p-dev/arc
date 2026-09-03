@@ -39,12 +39,8 @@ export function displayContainers(containers: SandboxContainerInfo[], runtime: R
           `    ${container.configLabelKind ?? "Image"}:   ${container.image} ${formatImageMatch(container.imageMatch)}`,
         );
         rt.log(`    Backend: ${container.backendId ?? "docker"}`);
-        rt.log(
-          `    Age:     ${formatDurationCompact(Date.now() - container.createdAtMs, { spaced: true }) ?? "0s"}`,
-        );
-        rt.log(
-          `    Idle:    ${formatDurationCompact(Date.now() - container.lastUsedAtMs, { spaced: true }) ?? "0s"}`,
-        );
+        rt.log(`    Age:     ${formatDurationCompact(Date.now() - container.createdAtMs, { spaced: true }) ?? "0s"}`);
+        rt.log(`    Idle:    ${formatDurationCompact(Date.now() - container.lastUsedAtMs, { spaced: true }) ?? "0s"}`);
         rt.log(`    Session: ${container.sessionKey}`);
         rt.log("");
       },
@@ -67,12 +63,8 @@ export function displayBrowsers(browsers: SandboxBrowserInfo[], runtime: Runtime
         if (browser.noVncPort) {
           rt.log(`    noVNC:   ${browser.noVncPort}`);
         }
-        rt.log(
-          `    Age:     ${formatDurationCompact(Date.now() - browser.createdAtMs, { spaced: true }) ?? "0s"}`,
-        );
-        rt.log(
-          `    Idle:    ${formatDurationCompact(Date.now() - browser.lastUsedAtMs, { spaced: true }) ?? "0s"}`,
-        );
+        rt.log(`    Age:     ${formatDurationCompact(Date.now() - browser.createdAtMs, { spaced: true }) ?? "0s"}`);
+        rt.log(`    Idle:    ${formatDurationCompact(Date.now() - browser.lastUsedAtMs, { spaced: true }) ?? "0s"}`);
         rt.log(`    Session: ${browser.sessionKey}`);
         rt.log("");
       },
@@ -87,18 +79,14 @@ export function displaySummary(
   runtime: RuntimeEnv,
 ): void {
   const totalCount = containers.length + browsers.length;
-  const runningCount =
-    containers.filter((c) => c.running).length + browsers.filter((b) => b.running).length;
-  const mismatchCount =
-    containers.filter((c) => !c.imageMatch).length + browsers.filter((b) => !b.imageMatch).length;
+  const runningCount = containers.filter((c) => c.running).length + browsers.filter((b) => b.running).length;
+  const mismatchCount = containers.filter((c) => !c.imageMatch).length + browsers.filter((b) => !b.imageMatch).length;
 
   runtime.log(`Total: ${totalCount} (${runningCount} running)`);
 
   if (mismatchCount > 0) {
     runtime.log(`\n⚠️  ${mismatchCount} runtime(s) with config mismatch detected.`);
-    runtime.log(
-      `   Run '${formatCliCommand("openclaw sandbox recreate --all")}' to update all runtimes.`,
-    );
+    runtime.log(`   Run '${formatCliCommand("openclaw sandbox recreate --all")}' to update all runtimes.`);
   }
 }
 
@@ -129,10 +117,7 @@ export function displayRecreatePreview(
   runtime.log(`\nTotal: ${total} runtime(s)`);
 }
 
-export function displayRecreateResult(
-  result: { successCount: number; failCount: number },
-  runtime: RuntimeEnv,
-): void {
+export function displayRecreateResult(result: { successCount: number; failCount: number }, runtime: RuntimeEnv): void {
   runtime.log(`\nDone: ${result.successCount} removed, ${result.failCount} failed`);
 
   if (result.successCount > 0) {

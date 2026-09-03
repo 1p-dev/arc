@@ -86,7 +86,8 @@ export const contextConnectionsHandlers: GatewayRequestHandlers = {
       if ("accessPreset" in raw || "confirmPublicWrite" in raw) {
         respond(false, {
           error: "memory_acl_update_not_supported",
-          message: "Context connections manages project/global policy only. Use Memory admin for legacy ACL maintenance.",
+          message:
+            "Context connections manages project/global policy only. Use Memory admin for legacy ACL maintenance.",
         });
         return;
       }

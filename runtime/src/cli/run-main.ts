@@ -5,12 +5,7 @@ import { isMainModule } from "../infra/is-main.js";
 import { ensureEasyCliOnPath } from "../infra/path-env.js";
 import { assertSupportedRuntime } from "../infra/runtime-guard.js";
 import { enableConsoleCapture } from "../logging.js";
-import {
-  getCommandPathWithRootOptions,
-  getPrimaryCommand,
-  hasHelpOrVersion,
-  isRootHelpInvocation,
-} from "./argv.js";
+import { getCommandPathWithRootOptions, getPrimaryCommand, hasHelpOrVersion, isRootHelpInvocation } from "./argv.js";
 import { loadCliDotEnv } from "./dotenv.js";
 import { applyCliProfileEnv, parseCliProfileArgs } from "./profile.js";
 import { tryRouteCli } from "./route.js";
@@ -114,9 +109,8 @@ export async function runCli(argv: string[] = process.argv) {
 
     const { buildProgram } = await import("./program.js");
     const program = buildProgram();
-    const { installUnhandledRejectionHandler, installUncaughtExceptionHandler } = await import(
-      "../infra/unhandled-rejections.js"
-    );
+    const { installUnhandledRejectionHandler, installUncaughtExceptionHandler } =
+      await import("../infra/unhandled-rejections.js");
 
     // Global error handlers to prevent silent crashes from unhandled rejections/exceptions.
     // These log the error and exit gracefully instead of crashing without trace. Transient
@@ -140,8 +134,7 @@ export async function runCli(argv: string[] = process.argv) {
       await registerSubCliByName(program, primary);
     }
 
-    const hasBuiltinPrimary =
-      primary !== null && program.commands.some((command) => command.name() === primary);
+    const hasBuiltinPrimary = primary !== null && program.commands.some((command) => command.name() === primary);
     const shouldSkipPluginRegistration = shouldSkipPluginCommandRegistration({
       argv: parseArgv,
       primary,
@@ -150,8 +143,7 @@ export async function runCli(argv: string[] = process.argv) {
     if (!shouldSkipPluginRegistration) {
       // Register plugin CLI commands before parsing
       const { registerPluginCliCommands } = await import("../plugins/cli.js");
-      const { loadValidatedConfigForPluginRegistration } =
-        await import("./program/register.subclis.js");
+      const { loadValidatedConfigForPluginRegistration } = await import("./program/register.subclis.js");
       const config = await loadValidatedConfigForPluginRegistration();
       if (config) {
         registerPluginCliCommands(program, config);

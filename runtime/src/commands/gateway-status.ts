@@ -4,12 +4,7 @@ import { resolveWideAreaDiscoveryDomain } from "../infra/widearea-dns.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { isRich } from "../terminal/theme.js";
 import { inferSshTargetFromRemoteUrl, resolveSshTarget } from "./gateway-status/discovery.js";
-import {
-  buildNetworkHints,
-  parseTimeoutMs,
-  resolveTargets,
-  sanitizeSshTarget,
-} from "./gateway-status/helpers.js";
+import { buildNetworkHints, parseTimeoutMs, resolveTargets, sanitizeSshTarget } from "./gateway-status/helpers.js";
 import {
   buildGatewayStatusWarnings,
   pickPrimaryProbedTarget,
@@ -57,8 +52,7 @@ export async function gatewayStatusCommand(
   const discoveryTimeoutMs = Math.min(1200, overallTimeoutMs);
 
   let sshTarget = sanitizeSshTarget(opts.ssh) ?? sanitizeSshTarget(cfg.gateway?.remote?.sshTarget);
-  let sshIdentity =
-    sanitizeSshTarget(opts.sshIdentity) ?? sanitizeSshTarget(cfg.gateway?.remote?.sshIdentity);
+  let sshIdentity = sanitizeSshTarget(opts.sshIdentity) ?? sanitizeSshTarget(cfg.gateway?.remote?.sshIdentity);
 
   if (!sshTarget) {
     sshTarget = inferSshTargetFromRemoteUrl(cfg.gateway?.remote?.url);

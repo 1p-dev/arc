@@ -3,11 +3,7 @@ import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-id
 import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
-import {
-  getModelRefStatus,
-  resolveConfiguredModelRef,
-  resolveHooksGmailModel,
-} from "../agents/model-selection.js";
+import { getModelRefStatus, resolveConfiguredModelRef, resolveHooksGmailModel } from "../agents/model-selection.js";
 import { ensureEasyModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
@@ -18,21 +14,14 @@ import type { CliDeps } from "../cli/deps.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
-import {
-  clearInternalHooks,
-  createInternalHookEvent,
-  triggerInternalHook,
-} from "../hooks/internal-hooks.js";
+import { clearInternalHooks, createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { loadInternalHooks } from "../hooks/loader.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import type { loadEasyPlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
-import {
-  scheduleRestartSentinelWake,
-  shouldWakeFromRestartSentinel,
-} from "./server-restart-sentinel.js";
+import { scheduleRestartSentinelWake, shouldWakeFromRestartSentinel } from "./server-restart-sentinel.js";
 import { startGatewayMemoryBackend } from "./server-startup-memory.js";
 
 const SESSION_LOCK_STALE_MS = 30 * 60 * 1000;
@@ -161,9 +150,7 @@ export async function startGatewaySidecars(params: {
         );
       }
       if (!status.inCatalog) {
-        params.logHooks.warn(
-          `hooks.gmail.model "${status.key}" not in the model catalog (may fail at runtime)`,
-        );
+        params.logHooks.warn(`hooks.gmail.model "${status.key}" not in the model catalog (may fail at runtime)`);
       }
     }
   }
@@ -174,9 +161,7 @@ export async function startGatewaySidecars(params: {
     clearInternalHooks();
     const loadedCount = await loadInternalHooks(params.cfg, params.defaultWorkspaceDir);
     if (loadedCount > 0) {
-      params.logHooks.info(
-        `loaded ${loadedCount} internal hook handler${loadedCount > 1 ? "s" : ""}`,
-      );
+      params.logHooks.info(`loaded ${loadedCount} internal hook handler${loadedCount > 1 ? "s" : ""}`);
     }
   } catch (err) {
     params.logHooks.error(`failed to load hooks: ${String(err)}`);
@@ -185,8 +170,7 @@ export async function startGatewaySidecars(params: {
   // Launch configured channels so runtime replies via the surface the message came from.
   // Tests can opt out via EASY_SKIP_CHANNELS (or legacy EASY_SKIP_PROVIDERS).
   const skipChannels =
-    isTruthyEnvValue(process.env.EASY_SKIP_CHANNELS) ||
-    isTruthyEnvValue(process.env.EASY_SKIP_PROVIDERS);
+    isTruthyEnvValue(process.env.EASY_SKIP_CHANNELS) || isTruthyEnvValue(process.env.EASY_SKIP_PROVIDERS);
   if (!skipChannels) {
     try {
       await prewarmConfiguredPrimaryModel({
@@ -198,9 +182,7 @@ export async function startGatewaySidecars(params: {
       params.logChannels.error(`channel startup failed: ${String(err)}`);
     }
   } else {
-    params.logChannels.info(
-      "skipping channel start (EASY_SKIP_CHANNELS=1 or EASY_SKIP_PROVIDERS=1)",
-    );
+    params.logChannels.info("skipping channel start (EASY_SKIP_CHANNELS=1 or EASY_SKIP_PROVIDERS=1)");
   }
 
   if (params.cfg.hooks?.internal?.enabled) {

@@ -119,9 +119,9 @@ describe("easy.db Fold-source store", () => {
         tokenVar: "FOLD_TOKEN",
       },
     });
-    expect(
-      findFoldSourceByIdentity("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
-    ).toMatchObject({ id: "fold:discovered", isManual: false });
+    expect(findFoldSourceByIdentity("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")).toMatchObject(
+      { id: "fold:discovered", isManual: false },
+    );
 
     const promoted = createOrPromoteManualFoldSource(
       {
@@ -195,10 +195,7 @@ describe("easy.db Fold-source store", () => {
       ),
     ).toThrow("project_not_found");
     expect(
-      findFoldSourceByIdentity(
-        "https://rollback.example.test",
-        "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-      ),
+      findFoldSourceByIdentity("https://rollback.example.test", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
     ).toBeNull();
   });
 
@@ -224,12 +221,8 @@ describe("easy.db Fold-source store", () => {
       foldProjectId: "33333333-3333-4333-8333-333333333333",
     });
 
-    expect(() => addProjectFoldSource(project.id, "fold:derived", 3)).toThrow(
-      "fold_source_not_manual",
-    );
-    expect(() => replaceProjectFoldSources(project.id, ["fold:derived"])).toThrow(
-      "fold_source_not_manual",
-    );
+    expect(() => addProjectFoldSource(project.id, "fold:derived", 3)).toThrow("fold_source_not_manual");
+    expect(() => replaceProjectFoldSources(project.id, ["fold:derived"])).toThrow("fold_source_not_manual");
 
     replaceProjectFoldSources(project.id, ["fold:one", "fold:two"]);
     const direct = listProjectFoldSources(project.id);
@@ -246,16 +239,10 @@ describe("easy.db Fold-source store", () => {
       expect.objectContaining({ sourceId: "fold:two", priority: 9 }),
       expect.objectContaining({ sourceId: "fold:one", priority: 2, createdAt: oneCreatedAt }),
     ]);
-    expect(() => addProjectFoldSource(project.id, "fold:missing", 8)).toThrow(
-      "fold_source_not_found",
-    );
-    expect(() => addProjectFoldSource(project.id, "fold:one", 1.5)).toThrow(
-      "invalid_project_fold_source_priority",
-    );
+    expect(() => addProjectFoldSource(project.id, "fold:missing", 8)).toThrow("fold_source_not_found");
+    expect(() => addProjectFoldSource(project.id, "fold:one", 1.5)).toThrow("invalid_project_fold_source_priority");
 
-    expect(() => replaceProjectFoldSources(project.id, ["fold:two", "fold:missing"])).toThrow(
-      "fold_source_not_found",
-    );
+    expect(() => replaceProjectFoldSources(project.id, ["fold:two", "fold:missing"])).toThrow("fold_source_not_found");
     expect(resolveProjectFoldSourceIds(project.id)).toEqual(["fold:two", "fold:one"]);
 
     const originalCreatedAt = direct.find((entry) => entry.sourceId === "fold:two")?.createdAt;
@@ -296,11 +283,7 @@ describe("easy.db Fold-source store", () => {
       offset: 0,
       excludeSourceIds: ["manual:2", "manual:5", "manual:2", ""],
     });
-    expect(withoutDerivedBindings.items.map((item) => item.id)).toEqual([
-      "manual:1",
-      "manual:3",
-      "manual:4",
-    ]);
+    expect(withoutDerivedBindings.items.map((item) => item.id)).toEqual(["manual:1", "manual:3", "manual:4"]);
     expect(withoutDerivedBindings.total).toBe(3);
 
     const linked = listManualFoldSourcesPage({
@@ -398,9 +381,7 @@ describe("easy.db Fold-source store", () => {
       .prepare("UPDATE fold_sources SET updated_at = ? WHERE id = ?")
       .run("2099-01-01T00:00:00.000Z", confirmed.id);
 
-    expect(
-      repairLegacyOrphanFoldSourceImports([stale.id, shared.id, confirmed.id, stale.id]),
-    ).toEqual({
+    expect(repairLegacyOrphanFoldSourceImports([stale.id, shared.id, confirmed.id, stale.id])).toEqual({
       importFound: true,
       repairedSourceCount: 1,
       removedProjectSourceCount: 2,
@@ -495,14 +476,10 @@ describe("easy.db Fold-source store", () => {
       projectSources: [],
     };
 
-    expect(() => importLegacyFoldSourcesOnce(snapshot)).toThrow(
-      "fold_sources_legacy_import_destination_not_empty",
-    );
+    expect(() => importLegacyFoldSourcesOnce(snapshot)).toThrow("fold_sources_legacy_import_destination_not_empty");
     expect(listFoldSources().map((source) => source.id)).toEqual(["fold:existing"]);
 
     deleteFoldSource("fold:existing");
-    expect(importLegacyFoldSourcesOnce(snapshot)).toEqual(
-      expect.objectContaining({ imported: true, sourceCount: 1 }),
-    );
+    expect(importLegacyFoldSourcesOnce(snapshot)).toEqual(expect.objectContaining({ imported: true, sourceCount: 1 }));
   });
 });

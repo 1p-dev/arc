@@ -22,11 +22,9 @@ export function normalizeExecSafeBinProfilesInConfig(cfg: EasyConfig): void {
         }
       >,
     );
-    typedExec.safeBinProfiles =
-      Object.keys(normalizedProfiles).length > 0 ? normalizedProfiles : undefined;
+    typedExec.safeBinProfiles = Object.keys(normalizedProfiles).length > 0 ? normalizedProfiles : undefined;
     const normalizedTrustedDirs = normalizeTrustedSafeBinDirs(typedExec.safeBinTrustedDirs);
-    typedExec.safeBinTrustedDirs =
-      normalizedTrustedDirs.length > 0 ? normalizedTrustedDirs : undefined;
+    typedExec.safeBinTrustedDirs = normalizedTrustedDirs.length > 0 ? normalizedTrustedDirs : undefined;
   };
 
   normalizeExec(cfg.tools?.exec);

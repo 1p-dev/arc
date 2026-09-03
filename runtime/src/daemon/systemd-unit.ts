@@ -23,8 +23,7 @@ function renderEnvLines(env: Record<string, string | undefined> | undefined): st
     return [];
   }
   const entries = Object.entries(env).filter(
-    ([key, value]) =>
-      !isVaultKeyMaterialEnvironmentVariable(key) && typeof value === "string" && value.trim(),
+    ([key, value]) => !isVaultKeyMaterialEnvironmentVariable(key) && typeof value === "string" && value.trim(),
   );
   if (entries.length === 0) {
     return [];
@@ -47,9 +46,7 @@ export function buildSystemdUnit({
   const descriptionValue = description?.trim() || "Easy Gateway";
   assertNoSystemdLineBreaks(descriptionValue, "Systemd Description");
   const descriptionLine = `Description=${descriptionValue}`;
-  const workingDirLine = workingDirectory
-    ? `WorkingDirectory=${systemdEscapeArg(workingDirectory)}`
-    : null;
+  const workingDirLine = workingDirectory ? `WorkingDirectory=${systemdEscapeArg(workingDirectory)}` : null;
   const envLines = renderEnvLines(environment);
   return [
     "[Unit]",

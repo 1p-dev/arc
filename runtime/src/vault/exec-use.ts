@@ -182,12 +182,10 @@ export async function prepareVaultExecConnection(
     consumer: GOOGLE_WORKSPACE_CONSUMER,
     purpose: GOOGLE_WORKSPACE_PURPOSE,
   });
-  const access = await service
-    .checkItemAccess(authorization, { itemId: ref.id.trim(), mode: "use" })
-    .catch((error) => {
-      if (error instanceof VaultAccessDeniedError) return undefined;
-      throw error;
-    });
+  const access = await service.checkItemAccess(authorization, { itemId: ref.id.trim(), mode: "use" }).catch((error) => {
+    if (error instanceof VaultAccessDeniedError) return undefined;
+    throw error;
+  });
   if (!access?.allowed) {
     throw new Error(
       "Google Workspace connection use is not granted for this agent. Restore access to the same Vault item, then retry once.",
@@ -274,12 +272,10 @@ export async function prepareVaultExecReferenceUse(
   const bindings: VaultUseBinding[] = [];
   const denied: DeniedVaultCommandRef[] = [];
   for (const itemId of itemIds) {
-    const access = await service
-      .checkItemAccess(requestContext, { itemId, mode: "use" })
-      .catch((error) => {
-        if (error instanceof VaultAccessDeniedError) return undefined;
-        throw error;
-      });
+    const access = await service.checkItemAccess(requestContext, { itemId, mode: "use" }).catch((error) => {
+      if (error instanceof VaultAccessDeniedError) return undefined;
+      throw error;
+    });
     if (!access?.allowed) {
       denied.push({ itemId, projectId: access?.item.projectId });
       continue;
@@ -291,9 +287,7 @@ export async function prepareVaultExecReferenceUse(
     bindings.push(result.binding);
   }
   if (denied.length > 0) {
-    throw new Error(
-      buildVaultCommandDenialMessage({ denied, callerProjectId: requestContext.projectId }),
-    );
+    throw new Error(buildVaultCommandDenialMessage({ denied, callerProjectId: requestContext.projectId }));
   }
 
   const broker = dependencies.broker ?? getVaultBrokerControl();
@@ -332,9 +326,7 @@ export async function prepareVaultExecReferenceUse(
   }
   const first = openedUses[0];
   if (!first) throw new Error("easy-vault command references could not be prepared");
-  const capabilities = Object.fromEntries(
-    openedUses.map((opened) => [opened.itemId, opened.capability]),
-  );
+  const capabilities = Object.fromEntries(openedUses.map((opened) => [opened.itemId, opened.capability]));
   return {
     bindingId: first.bindingId,
     sessionId: first.sessionId,

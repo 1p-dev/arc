@@ -15,9 +15,7 @@ export async function writeViaSiblingTempPath(params: {
   targetPath: string;
   writeTemp: (tempPath: string) => Promise<void>;
 }): Promise<void> {
-  const rootDir = await fs
-    .realpath(path.resolve(params.rootDir))
-    .catch(() => path.resolve(params.rootDir));
+  const rootDir = await fs.realpath(path.resolve(params.rootDir)).catch(() => path.resolve(params.rootDir));
   const requestedTargetPath = path.resolve(params.targetPath);
   const targetPath = await fs
     .realpath(path.dirname(requestedTargetPath))

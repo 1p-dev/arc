@@ -62,10 +62,8 @@ export const __testing = {
     rotationDeps.loadAuthProfileStoreForRuntime =
       overrides?.loadAuthProfileStoreForRuntime ?? loadAuthProfileStoreForRuntime;
     rotationDeps.getApiKeyForModel = overrides?.getApiKeyForModel ?? getApiKeyForModel;
-    rotationDeps.prepareProviderRuntimeAuth =
-      overrides?.prepareProviderRuntimeAuth ?? prepareProviderRuntimeAuth;
-    rotationDeps.attemptOAuthRefreshRescue =
-      overrides?.attemptOAuthRefreshRescue ?? attemptOAuthRefreshRescue;
+    rotationDeps.prepareProviderRuntimeAuth = overrides?.prepareProviderRuntimeAuth ?? prepareProviderRuntimeAuth;
+    rotationDeps.attemptOAuthRefreshRescue = overrides?.attemptOAuthRefreshRescue ?? attemptOAuthRefreshRescue;
   },
 };
 
@@ -97,12 +95,7 @@ export type AuthProfileBinding = {
  * send the dead credential and make rotation look like it ran while changing
  * nothing -- the exact failure this module exists to fix, one layer down.
  */
-const CREDENTIAL_HEADER_NAMES = new Set([
-  "authorization",
-  "x-api-key",
-  "api-key",
-  "cf-aig-authorization",
-]);
+const CREDENTIAL_HEADER_NAMES = new Set(["authorization", "x-api-key", "api-key", "cf-aig-authorization"]);
 
 /**
  * Drop credential headers resolved for a DIFFERENT account, keeping everything
@@ -114,9 +107,7 @@ export function stripCredentialHeaders(
   if (!headers) {
     return undefined;
   }
-  const kept = Object.entries(headers).filter(
-    ([name]) => !CREDENTIAL_HEADER_NAMES.has(name.toLowerCase()),
-  );
+  const kept = Object.entries(headers).filter(([name]) => !CREDENTIAL_HEADER_NAMES.has(name.toLowerCase()));
   return kept.length === Object.keys(headers).length ? headers : Object.fromEntries(kept);
 }
 
@@ -217,9 +208,7 @@ async function resolveBinding(params: {
   rotated: boolean;
   inheritedHeaders?: Record<string, string>;
 }): Promise<AuthProfileBinding> {
-  const headers = params.rotated
-    ? stripCredentialHeaders(params.inheritedHeaders)
-    : params.inheritedHeaders;
+  const headers = params.rotated ? stripCredentialHeaders(params.inheritedHeaders) : params.inheritedHeaders;
   const resolved = await rotationDeps.getApiKeyForModel({
     model: params.model,
     cfg: params.cfg,
@@ -229,9 +218,7 @@ async function resolveBinding(params: {
   });
   if (!resolved.apiKey) {
     if (resolved.mode !== "aws-sdk") {
-      throw new Error(
-        `No API key resolved for provider "${params.model.provider}" (auth mode: ${resolved.mode}).`,
-      );
+      throw new Error(`No API key resolved for provider "${params.model.provider}" (auth mode: ${resolved.mode}).`);
     }
     return { profileId: resolved.profileId ?? params.profileId, headers, rotated: params.rotated };
   }
@@ -272,9 +259,7 @@ async function resolveBinding(params: {
  * A failure that is not account-specific propagates from the first attempt --
  * rotating on it would burn healthy accounts on a problem no account can fix.
  */
-export async function runWithAuthProfileRotation<T>(
-  params: AuthProfileRotationParams<T>,
-): Promise<T> {
+export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationParams<T>): Promise<T> {
   const provider = params.model.provider;
   const attemptFallback = () =>
     params.attempt({ ...params.fallback, headers: params.inheritedHeaders, rotated: false });
@@ -340,9 +325,7 @@ export async function runWithAuthProfileRotation<T>(
         // whose credential lives only in a header (a runtime's
         // `cf-aig-authorization`) must not lose it to a rotation that has not
         // happened yet.
-        rotated:
-          tried.size > 0 ||
-          (params.preferredProfileId !== undefined && profileId !== params.preferredProfileId),
+        rotated: tried.size > 0 || (params.preferredProfileId !== undefined && profileId !== params.preferredProfileId),
         inheritedHeaders: params.inheritedHeaders,
       });
     } catch (error) {

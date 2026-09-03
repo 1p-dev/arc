@@ -56,9 +56,7 @@ export function carryNameFromDeadOrigin(
         ...(credential.metadata ?? {}),
         displayName: name.trim(),
       };
-      log.info(
-        `[oauth-reconnect] carrying name "${name.trim()}" from dead origin ${originProfileId}`,
-      );
+      log.info(`[oauth-reconnect] carrying name "${name.trim()}" from dead origin ${originProfileId}`);
     }
   } catch {
     // Best effort; the reconnect itself must not fail over a name.
@@ -90,9 +88,7 @@ export async function retireSupersededDeadOriginProfile(params: {
     }
     const stats = store.usageStats?.[origin] as OAuthRefreshFailureKindCarrier | undefined;
     if (stats?.oauthRefreshFailure?.kind !== "terminal") {
-      params.log.info(
-        `[oauth-reconnect] origin ${origin} is live; keeping it alongside ${params.chosenProfileId}`,
-      );
+      params.log.info(`[oauth-reconnect] origin ${origin} is live; keeping it alongside ${params.chosenProfileId}`);
       return;
     }
     const removed = await deleteAuthProfile({ profileId: origin, agentDir });
@@ -118,9 +114,6 @@ export async function retireSupersededDeadOriginProfile(params: {
  * work changes what counts as an intent; it should have a single place to
  * change it, and a single place that is tested.
  */
-export function preferredProfileIdForConnect(
-  provider: string,
-  session: { profileId?: string },
-): string {
+export function preferredProfileIdForConnect(provider: string, session: { profileId?: string }): string {
   return session.profileId ?? `${provider}:default`;
 }

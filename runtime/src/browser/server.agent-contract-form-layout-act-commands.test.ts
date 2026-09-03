@@ -4,11 +4,7 @@ import path from "node:path";
 import { fetch as realFetch } from "undici";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_DOWNLOAD_DIR, DEFAULT_TRACE_DIR, DEFAULT_UPLOAD_DIR } from "./paths.js";
-import {
-  installAgentContractHooks,
-  postJson,
-  startServerAndBase,
-} from "./server.agent-contract.test-harness.js";
+import { installAgentContractHooks, postJson, startServerAndBase } from "./server.agent-contract.test-harness.js";
 import {
   getBrowserControlServerTestState,
   getPwMocks,
@@ -167,17 +163,14 @@ describe("browser control server", () => {
     async () => {
       const base = await startServerAndBase();
 
-      const batchRes = await postJson<{ ok: boolean; results?: Array<{ ok: boolean }> }>(
-        `${base}/act`,
-        {
-          kind: "batch",
-          stopOnError: "false",
-          actions: [
-            { kind: "click", selector: "button.save", doubleClick: "true", delayMs: "25" },
-            { kind: "wait", fn: " () => window.ready === true " },
-          ],
-        },
-      );
+      const batchRes = await postJson<{ ok: boolean; results?: Array<{ ok: boolean }> }>(`${base}/act`, {
+        kind: "batch",
+        stopOnError: "false",
+        actions: [
+          { kind: "click", selector: "button.save", doubleClick: "true", delayMs: "25" },
+          { kind: "wait", fn: " () => window.ready === true " },
+        ],
+      });
 
       expect(batchRes.ok).toBe(true);
       expect(pwMocks.batchViaPlaywright).toHaveBeenCalledWith(
@@ -453,22 +446,19 @@ describe("browser control server", () => {
     expect(pwMocks.downloadViaPlaywright).not.toHaveBeenCalled();
   });
 
-  it.runIf(process.platform !== "win32")(
-    "trace stop rejects symlinked write path escape under trace dir",
-    async () => {
-      const base = await startServerAndBase();
-      await withSymlinkPathEscape({
-        rootDir: DEFAULT_TRACE_DIR,
-        run: async (pathEscape) => {
-          const res = await postJson<{ error?: string }>(`${base}/trace/stop`, {
-            path: pathEscape,
-          });
-          expect(res.error).toContain("Invalid path");
-          expect(pwMocks.traceStopViaPlaywright).not.toHaveBeenCalled();
-        },
-      });
-    },
-  );
+  it.runIf(process.platform !== "win32")("trace stop rejects symlinked write path escape under trace dir", async () => {
+    const base = await startServerAndBase();
+    await withSymlinkPathEscape({
+      rootDir: DEFAULT_TRACE_DIR,
+      run: async (pathEscape) => {
+        const res = await postJson<{ error?: string }>(`${base}/trace/stop`, {
+          path: pathEscape,
+        });
+        expect(res.error).toContain("Invalid path");
+        expect(pwMocks.traceStopViaPlaywright).not.toHaveBeenCalled();
+      },
+    });
+  });
 
   it.runIf(process.platform !== "win32")(
     "wait/download rejects symlinked write path escape under downloads dir",
@@ -507,12 +497,9 @@ describe("browser control server", () => {
 
   it("wait/download accepts in-root relative output path", async () => {
     const base = await startServerAndBase();
-    const res = await postJson<{ ok?: boolean; download?: { path?: string } }>(
-      `${base}/wait/download`,
-      {
-        path: "safe-wait.pdf",
-      },
-    );
+    const res = await postJson<{ ok?: boolean; download?: { path?: string } }>(`${base}/wait/download`, {
+      path: "safe-wait.pdf",
+    });
     expect(res.ok).toBe(true);
     expect(pwMocks.waitForDownloadViaPlaywright).toHaveBeenCalledWith(
       expect.objectContaining({

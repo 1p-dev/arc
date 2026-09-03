@@ -36,14 +36,7 @@ export function resetLoadConfigMock() {
 function resolveStorePathFallback(store?: string, opts?: { agentId?: string }) {
   if (!store) {
     const agentId = (opts?.agentId?.trim() || "main").toLowerCase();
-    return path.join(
-      process.env.HOME ?? "/tmp",
-      ".openclaw",
-      "agents",
-      agentId,
-      "sessions",
-      "sessions.json",
-    );
+    return path.join(process.env.HOME ?? "/tmp", ".openclaw", "agents", agentId, "sessions", "sessions.json");
   }
   return path.resolve(store.replaceAll("{agentId}", opts?.agentId?.trim() || "main"));
 }
@@ -108,10 +101,7 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
       configurable: true,
       enumerable: true,
       writable: true,
-      value:
-        typeof actual.resolveStorePath === "function"
-          ? actual.resolveStorePath
-          : resolveStorePathFallback,
+      value: typeof actual.resolveStorePath === "function" ? actual.resolveStorePath : resolveStorePathFallback,
     },
   });
   return mockModule;
@@ -171,8 +161,7 @@ vi.mock("easy/plugin-sdk/state-paths", async (importOriginal) => {
 vi.mock("@whiskeysockets/baileys", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@whiskeysockets/baileys")>();
   const created = createMockBaileys();
-  (globalThis as Record<PropertyKey, unknown>)[Symbol.for("openclaw:lastSocket")] =
-    created.lastSocket;
+  (globalThis as Record<PropertyKey, unknown>)[Symbol.for("openclaw:lastSocket")] = created.lastSocket;
   return {
     ...actual,
     ...created.mod,
@@ -188,8 +177,7 @@ export const baileys = await import("@whiskeysockets/baileys");
 
 export function resetBaileysMocks() {
   const recreated = createMockBaileys();
-  (globalThis as Record<PropertyKey, unknown>)[Symbol.for("openclaw:lastSocket")] =
-    recreated.lastSocket;
+  (globalThis as Record<PropertyKey, unknown>)[Symbol.for("openclaw:lastSocket")] = recreated.lastSocket;
 
   const makeWASocket = vi.mocked(baileys.makeWASocket);
   const makeWASocketImpl: typeof baileys.makeWASocket = (...args) =>
@@ -199,26 +187,19 @@ export function resetBaileysMocks() {
 
   const useMultiFileAuthState = vi.mocked(baileys.useMultiFileAuthState);
   const useMultiFileAuthStateImpl: typeof baileys.useMultiFileAuthState = (...args) =>
-    (recreated.mod.useMultiFileAuthState as unknown as typeof baileys.useMultiFileAuthState)(
-      ...args,
-    );
+    (recreated.mod.useMultiFileAuthState as unknown as typeof baileys.useMultiFileAuthState)(...args);
   useMultiFileAuthState.mockReset();
   useMultiFileAuthState.mockImplementation(useMultiFileAuthStateImpl);
 
   const fetchLatestBaileysVersion = vi.mocked(baileys.fetchLatestBaileysVersion);
   const fetchLatestBaileysVersionImpl: typeof baileys.fetchLatestBaileysVersion = (...args) =>
-    (
-      recreated.mod.fetchLatestBaileysVersion as unknown as typeof baileys.fetchLatestBaileysVersion
-    )(...args);
+    (recreated.mod.fetchLatestBaileysVersion as unknown as typeof baileys.fetchLatestBaileysVersion)(...args);
   fetchLatestBaileysVersion.mockReset();
   fetchLatestBaileysVersion.mockImplementation(fetchLatestBaileysVersionImpl);
 
   const makeCacheableSignalKeyStore = vi.mocked(baileys.makeCacheableSignalKeyStore);
   const makeCacheableSignalKeyStoreImpl: typeof baileys.makeCacheableSignalKeyStore = (...args) =>
-    (
-      recreated.mod
-        .makeCacheableSignalKeyStore as unknown as typeof baileys.makeCacheableSignalKeyStore
-    )(...args);
+    (recreated.mod.makeCacheableSignalKeyStore as unknown as typeof baileys.makeCacheableSignalKeyStore)(...args);
   makeCacheableSignalKeyStore.mockReset();
   makeCacheableSignalKeyStore.mockImplementation(makeCacheableSignalKeyStoreImpl);
 }

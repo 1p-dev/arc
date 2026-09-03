@@ -6,12 +6,7 @@ import { fileURLToPath } from "node:url";
 import { runAsScript } from "./lib/ts-guard-utils.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const baselinePath = path.join(
-  repoRoot,
-  "test",
-  "fixtures",
-  "web-search-provider-boundary-inventory.json",
-);
+const baselinePath = path.join(repoRoot, "test", "fixtures", "web-search-provider-boundary-inventory.json");
 
 const scanRoots = ["src"];
 const scanExtensions = new Set([".ts", ".js", ".mjs", ".cjs"]);
@@ -35,15 +30,7 @@ const bundledProviderPluginToSearchProvider = new Map([
   ["xai", "grok"],
 ]);
 
-const providerIds = new Set([
-  "brave",
-  "firecrawl",
-  "gemini",
-  "grok",
-  "kimi",
-  "perplexity",
-  "shared",
-]);
+const providerIds = new Set(["brave", "firecrawl", "gemini", "grok", "kimi", "perplexity", "shared"]);
 
 const allowedGenericFiles = new Set([
   "src/agents/tools/web-search.ts",
@@ -137,9 +124,7 @@ function scanWebSearchProviderRegistry(lines, relativeFile, inventory) {
     }
 
     const pluginMatch = line.match(/pluginId:\s*"([^"]+)"/);
-    const providerFromPlugin = pluginMatch
-      ? bundledProviderPluginToSearchProvider.get(pluginMatch[1])
-      : undefined;
+    const providerFromPlugin = pluginMatch ? bundledProviderPluginToSearchProvider.get(pluginMatch[1]) : undefined;
     if (providerFromPlugin) {
       pushEntry(inventory, {
         provider: providerFromPlugin,
@@ -190,13 +175,9 @@ export async function collectWebSearchProviderBoundaryInventory() {
   if (!webSearchProviderInventoryPromise) {
     webSearchProviderInventoryPromise = (async () => {
       const inventory = [];
-      const files = (
-        await Promise.all(scanRoots.map(async (root) => await walkFiles(path.join(repoRoot, root))))
-      )
+      const files = (await Promise.all(scanRoots.map(async (root) => await walkFiles(path.join(repoRoot, root)))))
         .flat()
-        .toSorted((left, right) =>
-          normalizeRelativePath(left).localeCompare(normalizeRelativePath(right)),
-        );
+        .toSorted((left, right) => normalizeRelativePath(left).localeCompare(normalizeRelativePath(right)));
 
       for (const filePath of files) {
         const relativeFile = normalizeRelativePath(filePath);

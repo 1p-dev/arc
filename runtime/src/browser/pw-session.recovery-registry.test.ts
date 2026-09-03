@@ -85,9 +85,7 @@ describe("recovery-closed page registry and the bounded page probe (#625)", () =
     );
 
     expect(findRecoveryClosedTarget(cdpUrl, "t-0", nowMs)).toBeNull();
-    expect(
-      findRecoveryClosedTarget(cdpUrl, `t-${RECOVERY_CLOSED_TARGETS_LIMIT + 4}`, nowMs),
-    ).toEqual({
+    expect(findRecoveryClosedTarget(cdpUrl, `t-${RECOVERY_CLOSED_TARGETS_LIMIT + 4}`, nowMs)).toEqual({
       targetId: `t-${RECOVERY_CLOSED_TARGETS_LIMIT + 4}`,
       url: `https://example.test/${RECOVERY_CLOSED_TARGETS_LIMIT + 4}`,
       atMs: nowMs,

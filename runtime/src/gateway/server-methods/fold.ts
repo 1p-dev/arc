@@ -1,4 +1,3 @@
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   foldAttach,
   foldDetach,
@@ -17,6 +16,7 @@ import {
   getFoldRuntimeService,
   sanitiseFoldRuntimeError,
 } from "../../knowledge/fold-runtime/service.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -224,18 +224,13 @@ export const foldHandlers: GatewayRequestHandlers = {
 
   "fold.runtime.pause": async ({ params, respond, context }) => {
     try {
-      const operationId = typeof params?.operation_id === "string"
-        ? params.operation_id.trim()
-        : "";
+      const operationId = typeof params?.operation_id === "string" ? params.operation_id.trim() : "";
       if (
         Object.prototype.hasOwnProperty.call(params ?? {}, "until") &&
         params.until !== null &&
         typeof params.until !== "string"
       ) {
-        throw new FoldRuntimeServiceError(
-          "invalid_until",
-          "until must be an RFC 3339 timestamp or null.",
-        );
+        throw new FoldRuntimeServiceError("invalid_until", "until must be an RFC 3339 timestamp or null.");
       }
       const pauseOptions: Parameters<ReturnType<typeof getFoldRuntimeService>["pause"]>[0] = {
         runtime_ids: runtimeIds(params?.runtime_ids),
@@ -247,11 +242,12 @@ export const foldHandlers: GatewayRequestHandlers = {
           : {}),
         ...(operationId
           ? {
-              progress: (event) => context?.broadcast?.("fold.runtime.bulk.progress", {
-                operation_id: operationId,
-                action: "pause",
-                ...event,
-              }),
+              progress: (event) =>
+                context?.broadcast?.("fold.runtime.bulk.progress", {
+                  operation_id: operationId,
+                  action: "pause",
+                  ...event,
+                }),
             }
           : {}),
       };
@@ -266,19 +262,18 @@ export const foldHandlers: GatewayRequestHandlers = {
 
   "fold.runtime.resume": async ({ params, respond, context }) => {
     try {
-      const operationId = typeof params?.operation_id === "string"
-        ? params.operation_id.trim()
-        : "";
+      const operationId = typeof params?.operation_id === "string" ? params.operation_id.trim() : "";
       const result = await getFoldRuntimeService().resume({
         runtime_ids: runtimeIds(params?.runtime_ids),
         all: params?.all === true,
         ...(operationId
           ? {
-              progress: (event) => context?.broadcast?.("fold.runtime.bulk.progress", {
-                operation_id: operationId,
-                action: "resume",
-                ...event,
-              }),
+              progress: (event) =>
+                context?.broadcast?.("fold.runtime.bulk.progress", {
+                  operation_id: operationId,
+                  action: "resume",
+                  ...event,
+                }),
             }
           : {}),
       });
@@ -292,9 +287,7 @@ export const foldHandlers: GatewayRequestHandlers = {
 
   "fold.runtime.reindex": async ({ params, respond, context }) => {
     try {
-      const runtimeId = typeof params?.runtime_id === "string"
-        ? params.runtime_id.trim()
-        : "";
+      const runtimeId = typeof params?.runtime_id === "string" ? params.runtime_id.trim() : "";
       if (!runtimeId) {
         throw new FoldRuntimeServiceError("runtime_id_required", "runtime_id is required.");
       }

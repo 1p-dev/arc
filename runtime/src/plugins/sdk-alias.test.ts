@@ -77,8 +77,7 @@ function createPluginSdkAliasFixture(params?: {
   mkdirSafe(path.dirname(srcFile));
   mkdirSafe(path.dirname(distFile));
   const trustedRootIndicatorMode =
-    params?.trustedRootIndicatorMode ??
-    (params?.trustedRootIndicators === false ? "none" : "bin+marker");
+    params?.trustedRootIndicatorMode ?? (params?.trustedRootIndicators === false ? "none" : "bin+marker");
   const packageJson: Record<string, unknown> = {
     name: params?.packageName ?? "openclaw",
     type: "module",
@@ -90,9 +89,7 @@ function createPluginSdkAliasFixture(params?: {
   }
   if (params?.packageExports || trustedRootIndicatorMode === "cli-entry-only") {
     const trustedExports: Record<string, unknown> =
-      trustedRootIndicatorMode === "cli-entry-only"
-        ? { "./cli-entry": { default: "./dist/cli-entry.js" } }
-        : {};
+      trustedRootIndicatorMode === "cli-entry-only" ? { "./cli-entry": { default: "./dist/cli-entry.js" } } : {};
     packageJson.exports = {
       "./plugin-sdk": { default: "./dist/plugin-sdk/index.js" },
       ...trustedExports,
@@ -136,16 +133,8 @@ function createPluginRuntimeAliasFixture(params?: { srcBody?: string; distBody?:
     JSON.stringify({ name: "openclaw", type: "module" }, null, 2),
     "utf-8",
   );
-  fs.writeFileSync(
-    srcFile,
-    params?.srcBody ?? "export const createPluginRuntime = () => ({});\n",
-    "utf-8",
-  );
-  fs.writeFileSync(
-    distFile,
-    params?.distBody ?? "export const createPluginRuntime = () => ({});\n",
-    "utf-8",
-  );
+  fs.writeFileSync(srcFile, params?.srcBody ?? "export const createPluginRuntime = () => ({});\n", "utf-8");
+  fs.writeFileSync(distFile, params?.distBody ?? "export const createPluginRuntime = () => ({});\n", "utf-8");
   return { root, srcFile, distFile };
 }
 
@@ -166,11 +155,7 @@ function resolvePluginSdkAlias(params: {
   return params.env ? withEnv(params.env, run) : run();
 }
 
-function resolvePluginRuntimeModule(params: {
-  modulePath: string;
-  argv1?: string;
-  env?: NodeJS.ProcessEnv;
-}) {
+function resolvePluginRuntimeModule(params: { modulePath: string; argv1?: string; env?: NodeJS.ProcessEnv }) {
   const run = () =>
     resolvePluginRuntimeModulePath({
       modulePath: params.modulePath,
@@ -437,12 +422,8 @@ describe("plugin sdk alias helpers", () => {
     fs.mkdirSync(path.dirname(sourcePluginEntry), { recursive: true });
     fs.writeFileSync(sourcePluginEntry, 'export const plugin = "demo";\n', "utf-8");
 
-    const sourceAliases = withEnv({ NODE_ENV: undefined }, () =>
-      buildPluginLoaderAliasMap(sourcePluginEntry),
-    );
-    expect(fs.realpathSync(sourceAliases["openclaw/plugin-sdk"] ?? "")).toBe(
-      fs.realpathSync(sourceRootAlias),
-    );
+    const sourceAliases = withEnv({ NODE_ENV: undefined }, () => buildPluginLoaderAliasMap(sourcePluginEntry));
+    expect(fs.realpathSync(sourceAliases["openclaw/plugin-sdk"] ?? "")).toBe(fs.realpathSync(sourceRootAlias));
     expect(fs.realpathSync(sourceAliases["openclaw/plugin-sdk/channel-runtime"] ?? "")).toBe(
       fs.realpathSync(path.join(fixture.root, "src", "plugin-sdk", "channel-runtime.ts")),
     );
@@ -451,12 +432,8 @@ describe("plugin sdk alias helpers", () => {
     fs.mkdirSync(path.dirname(distPluginEntry), { recursive: true });
     fs.writeFileSync(distPluginEntry, 'export const plugin = "demo";\n', "utf-8");
 
-    const distAliases = withEnv({ NODE_ENV: undefined }, () =>
-      buildPluginLoaderAliasMap(distPluginEntry),
-    );
-    expect(fs.realpathSync(distAliases["openclaw/plugin-sdk"] ?? "")).toBe(
-      fs.realpathSync(distRootAlias),
-    );
+    const distAliases = withEnv({ NODE_ENV: undefined }, () => buildPluginLoaderAliasMap(distPluginEntry));
+    expect(fs.realpathSync(distAliases["openclaw/plugin-sdk"] ?? "")).toBe(fs.realpathSync(distRootAlias));
     expect(fs.realpathSync(distAliases["openclaw/plugin-sdk/channel-runtime"] ?? "")).toBe(
       fs.realpathSync(path.join(fixture.root, "dist", "plugin-sdk", "channel-runtime.js")),
     );
@@ -474,11 +451,7 @@ describe("plugin sdk alias helpers", () => {
         "./plugin-sdk/channel-runtime": { default: "./dist/plugin-sdk/channel-runtime.js" },
       },
     });
-    fs.writeFileSync(
-      path.join(fixture.root, "src", "plugin-sdk", "root-alias.cjs"),
-      "module.exports = {};\n",
-      "utf-8",
-    );
+    fs.writeFileSync(path.join(fixture.root, "src", "plugin-sdk", "root-alias.cjs"), "module.exports = {};\n", "utf-8");
     fs.writeFileSync(path.join(fixture.root, "src", "extensionAPI.ts"), "export {};\n", "utf-8");
     const pluginEntry = path.join(fixture.root, "extensions", "demo", "src", "index.ts");
     fs.mkdirSync(path.dirname(pluginEntry), { recursive: true });
@@ -522,18 +495,9 @@ describe("plugin sdk alias helpers", () => {
       },
     });
     const packageJsonPath = path.join(fixture.root, "package.json");
-    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8")) as Record<
-      string,
-      unknown
-    >;
-    fs.writeFileSync(
-      packageJsonPath,
-      JSON.stringify({ ...packageJson, bin: { easy: "easy.mjs" } }, null, 2),
-      "utf-8",
-    );
-    expect(listPluginSdkExportedSubpaths({ modulePath: fixture.srcFile })).toEqual([
-      "channel-runtime",
-    ]);
+    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8")) as Record<string, unknown>;
+    fs.writeFileSync(packageJsonPath, JSON.stringify({ ...packageJson, bin: { easy: "easy.mjs" } }, null, 2), "utf-8");
+    expect(listPluginSdkExportedSubpaths({ modulePath: fixture.srcFile })).toEqual(["channel-runtime"]);
   });
 
   it("does not resolve plugin-sdk alias files from cwd fallback when package root is not an Easy root", () => {

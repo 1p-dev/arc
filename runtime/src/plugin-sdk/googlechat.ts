@@ -69,10 +69,7 @@ export { formatDocsLink } from "../terminal/links.js";
 export type { WizardPrompter } from "../wizard/prompts.js";
 export { resolveInboundRouteEnvelopeBuilderWithRuntime } from "./inbound-envelope.js";
 export { createChannelPairingController } from "./channel-pairing.js";
-export {
-  evaluateGroupRouteAccessForPolicy,
-  resolveSenderScopedGroupPolicy,
-} from "./group-access.js";
+export { evaluateGroupRouteAccessForPolicy, resolveSenderScopedGroupPolicy } from "./group-access.js";
 export { extractToolSend } from "./tool-send.js";
 export {
   beginWebhookRequestPipelineOrReject,

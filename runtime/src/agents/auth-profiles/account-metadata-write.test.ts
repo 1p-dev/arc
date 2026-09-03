@@ -9,8 +9,7 @@ process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const { StaticVaultKeyProvider } = await import("../../vault/key-provider.js");
 const { storeOAuthCredential } = await import("../../vault/oauth-credentials.js");
-const { closeVaultRuntimeForTests, setVaultRuntimeOptionsForTests } =
-  await import("../../vault/runtime.js");
+const { closeVaultRuntimeForTests, setVaultRuntimeOptionsForTests } = await import("../../vault/runtime.js");
 const { upsertAuthProfileAccount } = await import("./profiles.js");
 const { clearRuntimeAuthProfileStoreSnapshots } = await import("./store.js");
 

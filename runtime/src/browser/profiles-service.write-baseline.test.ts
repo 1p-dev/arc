@@ -40,9 +40,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/config.js")>();
   return {
     ...actual,
-    readConfigFileSnapshotForWrite: async (
-      ...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>
-    ) => {
+    readConfigFileSnapshotForWrite: async (...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>) => {
       const result = await actual.readConfigFileSnapshotForWrite(...args);
       baselineReadHook.calls += 1;
       baselineReadHook.afterRead?.();

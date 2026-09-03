@@ -181,11 +181,7 @@ export function checkFlowdownCredentialIdentities(
   for (const [index, raw] of value.entries()) {
     const entry = (raw ?? {}) as Record<string, unknown>;
     shapesSeen.push(
-      entry.connectionRef !== undefined
-        ? "connection"
-        : entry.bindingId !== undefined
-          ? "binding"
-          : "neither",
+      entry.connectionRef !== undefined ? "connection" : entry.bindingId !== undefined ? "binding" : "neither",
     );
     if (
       entry.bindingId !== undefined &&

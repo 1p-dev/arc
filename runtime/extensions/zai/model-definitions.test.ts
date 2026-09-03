@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildZaiModelDefinition,
-  ZAI_DEFAULT_COST,
-  ZAI_DEFAULT_MODEL_ID,
-} from "./model-definitions.js";
+import { buildZaiModelDefinition, ZAI_DEFAULT_COST, ZAI_DEFAULT_MODEL_ID } from "./model-definitions.js";
 
 describe("zai model definitions", () => {
   it("derives the default GLM-5.3 definition from the curated catalogue", () => {

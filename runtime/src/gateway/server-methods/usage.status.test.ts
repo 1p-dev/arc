@@ -68,8 +68,6 @@ describe("usage.status cooldown reconciliation", () => {
     const { respond, warn } = await invokeUsageStatus();
 
     expect(respond).toHaveBeenCalledWith(true, SUMMARY, undefined);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("provider cooldown reconciliation failed"),
-    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("provider cooldown reconciliation failed"));
   });
 });

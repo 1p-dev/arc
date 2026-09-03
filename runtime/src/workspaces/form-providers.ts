@@ -1,8 +1,8 @@
 import { randomUUID } from "crypto";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import { FORM_PROVIDERS, isFormProvider } from "../orchestration/types.js";
-import { makeRemoteName, rcloneRc } from "./sync.js";
 import type { FormProvider, WorkspaceRemote } from "../orchestration/types.js";
+import { makeRemoteName, rcloneRc } from "./sync.js";
 
 export type FormField = {
   name: string;
@@ -36,7 +36,13 @@ export const FORM_PROVIDER_DEFS: Record<FormProvider, FormProviderDef> = {
     displayName: "WebDAV",
     rcloneType: "webdav",
     fields: [
-      { name: "url", label: "Server URL", type: "url", required: true, placeholder: "https://nas.example.com:5006/home" },
+      {
+        name: "url",
+        label: "Server URL",
+        type: "url",
+        required: true,
+        placeholder: "https://nas.example.com:5006/home",
+      },
       {
         name: "vendor",
         label: "Vendor",
@@ -84,7 +90,8 @@ export const FORM_PROVIDER_DEFS: Record<FormProvider, FormProviderDef> = {
       },
       { name: "region", label: "Region", type: "text", required: false, placeholder: "us-east-1" },
     ],
-    buildParams: (values) => pickParams(values, ["provider", "access_key_id", "secret_access_key", "endpoint", "region"]),
+    buildParams: (values) =>
+      pickParams(values, ["provider", "access_key_id", "secret_access_key", "endpoint", "region"]),
   },
   sftp: {
     displayName: "SFTP",
@@ -192,7 +199,10 @@ export async function workspaceRemoteConnectForm(params: {
     await Promise.race([
       rcloneRc("operations/list", { fs: `${remoteName}:`, remote: "", opt: { recurse: false } }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`timed out after ${CONNECT_VALIDATE_TIMEOUT_MS / 1000}s`)), CONNECT_VALIDATE_TIMEOUT_MS);
+        timer = setTimeout(
+          () => reject(new Error(`timed out after ${CONNECT_VALIDATE_TIMEOUT_MS / 1000}s`)),
+          CONNECT_VALIDATE_TIMEOUT_MS,
+        );
       }),
     ]);
   } catch (error) {

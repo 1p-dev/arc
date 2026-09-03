@@ -3,13 +3,11 @@ import type { EasyConfig } from "../config/config.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 
 const mocks = vi.hoisted(() => ({
-  resolvePluginWebSearchProviders: vi.fn<
-    (params?: { config?: EasyConfig }) => PluginWebSearchProviderEntry[]
-  >(() => []),
-  listBundledWebSearchProviders: vi.fn<() => PluginWebSearchProviderEntry[]>(() => []),
-  resolveBundledWebSearchPluginId: vi.fn<(providerId?: string) => string | undefined>(
-    () => undefined,
+  resolvePluginWebSearchProviders: vi.fn<(params?: { config?: EasyConfig }) => PluginWebSearchProviderEntry[]>(
+    () => [],
   ),
+  listBundledWebSearchProviders: vi.fn<() => PluginWebSearchProviderEntry[]>(() => []),
+  resolveBundledWebSearchPluginId: vi.fn<(providerId?: string) => string | undefined>(() => undefined),
 }));
 
 vi.mock("../plugins/web-search-providers.runtime.js", () => ({
@@ -34,18 +32,12 @@ function createCustomProviderEntry(): PluginWebSearchProviderEntry {
     getCredentialValue: () => undefined,
     setCredentialValue: () => {},
     getConfiguredCredentialValue: (config) =>
-      (
-        config?.plugins?.entries?.["custom-plugin"]?.config as
-          | { webSearch?: { apiKey?: unknown } }
-          | undefined
-      )?.webSearch?.apiKey,
+      (config?.plugins?.entries?.["custom-plugin"]?.config as { webSearch?: { apiKey?: unknown } } | undefined)
+        ?.webSearch?.apiKey,
     setConfiguredCredentialValue: (configTarget, value) => {
       const entries = ((configTarget.plugins ??= {}).entries ??= {});
       const pluginEntry = (entries["custom-plugin"] ??= {});
-      const pluginConfig = ((pluginEntry as Record<string, unknown>).config ??= {}) as Record<
-        string,
-        unknown
-      >;
+      const pluginConfig = ((pluginEntry as Record<string, unknown>).config ??= {}) as Record<string, unknown>;
       const webSearch = (pluginConfig.webSearch ??= {}) as Record<string, unknown>;
       webSearch.apiKey = value;
     },
@@ -66,11 +58,8 @@ function createBundledFirecrawlEntry(): PluginWebSearchProviderEntry {
     getCredentialValue: () => undefined,
     setCredentialValue: () => {},
     getConfiguredCredentialValue: (config) =>
-      (
-        config?.plugins?.entries?.firecrawl?.config as
-          | { webSearch?: { apiKey?: unknown } }
-          | undefined
-      )?.webSearch?.apiKey,
+      (config?.plugins?.entries?.firecrawl?.config as { webSearch?: { apiKey?: unknown } } | undefined)?.webSearch
+        ?.apiKey,
     setConfiguredCredentialValue: () => {},
     createTool: () => null,
   };
@@ -101,9 +90,7 @@ describe("onboard-search provider resolution", () => {
 
   it("uses config-aware non-bundled provider hooks when resolving existing keys", async () => {
     const customEntry = createCustomProviderEntry();
-    mocks.resolvePluginWebSearchProviders.mockImplementation((params) =>
-      params?.config ? [customEntry] : [],
-    );
+    mocks.resolvePluginWebSearchProviders.mockImplementation((params) => (params?.config ? [customEntry] : []));
 
     const mod = await import("./onboard-search.js");
     const cfg: EasyConfig = {
@@ -132,19 +119,14 @@ describe("onboard-search provider resolution", () => {
 
     const updated = mod.applySearchKey(cfg, "custom-search" as never, "next-key");
     expect(
-      (
-        updated.plugins?.entries?.["custom-plugin"]?.config as
-          | { webSearch?: { apiKey?: unknown } }
-          | undefined
-      )?.webSearch?.apiKey,
+      (updated.plugins?.entries?.["custom-plugin"]?.config as { webSearch?: { apiKey?: unknown } } | undefined)
+        ?.webSearch?.apiKey,
     ).toBe("next-key");
   });
 
   it("uses config-aware non-bundled providers when building secret refs", async () => {
     const customEntry = createCustomProviderEntry();
-    mocks.resolvePluginWebSearchProviders.mockImplementation((params) =>
-      params?.config ? [customEntry] : [],
-    );
+    mocks.resolvePluginWebSearchProviders.mockImplementation((params) => (params?.config ? [customEntry] : []));
 
     const mod = await import("./onboard-search.js");
     const cfg: EasyConfig = {
@@ -178,11 +160,8 @@ describe("onboard-search provider resolution", () => {
     expect(result.tools?.web?.search?.provider).toBe("custom-search");
     expect(result.tools?.web?.search?.enabled).toBe(true);
     expect(
-      (
-        result.plugins?.entries?.["custom-plugin"]?.config as
-          | { webSearch?: { apiKey?: unknown } }
-          | undefined
-      )?.webSearch?.apiKey,
+      (result.plugins?.entries?.["custom-plugin"]?.config as { webSearch?: { apiKey?: unknown } } | undefined)
+        ?.webSearch?.apiKey,
     ).toEqual({
       source: "env",
       provider: "default",

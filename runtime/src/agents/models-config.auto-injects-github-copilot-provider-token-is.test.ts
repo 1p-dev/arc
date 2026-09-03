@@ -43,10 +43,7 @@ describe("models-config", () => {
 
           await ensureEasyModelsJson({ models: { providers: {} } });
 
-          const [, opts] = fetchMock.mock.calls[0] as [
-            string,
-            { headers?: Record<string, string> },
-          ];
+          const [, opts] = fetchMock.mock.calls[0] as [string, { headers?: Record<string, string> }];
           expect(opts?.headers?.Authorization).toBe("Bearer copilot-token");
         },
       );

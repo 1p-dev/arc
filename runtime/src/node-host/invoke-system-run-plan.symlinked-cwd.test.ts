@@ -2,10 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  hardenApprovedExecutionPaths,
-  revalidateApprovedCwdSnapshot,
-} from "./invoke-system-run-plan.js";
+import { hardenApprovedExecutionPaths, revalidateApprovedCwdSnapshot } from "./invoke-system-run-plan.js";
 
 /**
  * An ask-approved exec must survive a state directory reached through a
@@ -80,9 +77,7 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     expect(hardened.argv).toEqual([fs.realpathSync("/bin/echo"), "SAFE"]);
     expect(hardened.approvedCwdSnapshot?.cwd).toBe(fs.realpathSync(fixture.realWorkspace));
     // And the approval survives to execution time.
-    expect(
-      revalidateApprovedCwdSnapshot({ snapshot: hardened.approvedCwdSnapshot! }),
-    ).toBe(true);
+    expect(revalidateApprovedCwdSnapshot({ snapshot: hardened.approvedCwdSnapshot! })).toBe(true);
   });
 
   runOnPosix("refuses a mutable symlink component in the CANONICAL chain", () => {
@@ -112,9 +107,7 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
 
     expect(hardened.ok).toBe(false);
     if (hardened.ok) throw new Error("unreachable");
-    expect(hardened.message).toBe(
-      "SYSTEM_RUN_DENIED: approval requires canonical cwd (no symlink path components)",
-    );
+    expect(hardened.message).toBe("SYSTEM_RUN_DENIED: approval requires canonical cwd (no symlink path components)");
   });
 
   runOnPosix("still refuses a cwd whose own final component is a symlink", () => {
@@ -131,9 +124,7 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
 
     expect(hardened.ok).toBe(false);
     if (hardened.ok) throw new Error("unreachable");
-    expect(hardened.message).toBe(
-      "SYSTEM_RUN_DENIED: approval requires canonical cwd (no symlink cwd)",
-    );
+    expect(hardened.message).toBe("SYSTEM_RUN_DENIED: approval requires canonical cwd (no symlink cwd)");
   });
 
   runOnPosix("still refuses a cwd that does not exist", () => {
@@ -148,9 +139,7 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
 
     expect(hardened.ok).toBe(false);
     if (hardened.ok) throw new Error("unreachable");
-    expect(hardened.message).toBe(
-      "SYSTEM_RUN_DENIED: approval requires an existing canonical cwd",
-    );
+    expect(hardened.message).toBe("SYSTEM_RUN_DENIED: approval requires an existing canonical cwd");
   });
 
   runOnPosix("leaves an unsymlinked cwd exactly as it was", () => {

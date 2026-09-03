@@ -1,8 +1,5 @@
 import { intro, note, outro, spinner } from "@clack/prompts";
-import {
-  ensureAuthProfileStore,
-  upsertAuthProfileVaultBacked,
-} from "easy/plugin-sdk/agent-runtime";
+import { ensureAuthProfileStore, upsertAuthProfileVaultBacked } from "easy/plugin-sdk/agent-runtime";
 import { stylePromptTitle } from "easy/plugin-sdk/cli-runtime";
 import { logConfigUpdated, updateConfig } from "easy/plugin-sdk/config-runtime";
 import { applyAuthProfileConfig } from "easy/plugin-sdk/provider-auth";
@@ -116,10 +113,7 @@ async function pollForAccessToken(params: {
   throw new Error("GitHub device code expired; run login again");
 }
 
-export async function githubCopilotLoginCommand(
-  opts: { profileId?: string; yes?: boolean },
-  runtime: RuntimeEnv,
-) {
+export async function githubCopilotLoginCommand(opts: { profileId?: string; yes?: boolean }, runtime: RuntimeEnv) {
   if (!process.stdin.isTTY) {
     throw new Error("github-copilot login requires an interactive TTY.");
   }
@@ -143,10 +137,7 @@ export async function githubCopilotLoginCommand(
   const device = await requestDeviceCode({ scope: "read:user" });
   spin.stop("Device code ready");
 
-  note(
-    [`Visit: ${device.verification_uri}`, `Code: ${device.user_code}`].join("\n"),
-    stylePromptTitle("Authorize"),
-  );
+  note([`Visit: ${device.verification_uri}`, `Code: ${device.user_code}`].join("\n"), stylePromptTitle("Authorize"));
 
   const expiresAt = Date.now() + device.expires_in * 1000;
   const intervalMs = Math.max(1000, device.interval * 1000);

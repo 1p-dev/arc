@@ -1,6 +1,5 @@
 import nodeFs from "node:fs";
 import nodePath from "node:path";
-
 import { vendorRuntimeIntoFlow } from "../../../flowdown/runtime/artifact-runner.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { asFlowPathAccessError, resolveAgentFlowPath } from "./flowdown-lint.js";
@@ -20,10 +19,7 @@ export const FlowdownPrepareLocalTestsInput = {
   },
 };
 
-export function createFlowdownPrepareLocalTestsTool(
-  workspaceDir: string,
-  context: WorkspaceCallerContext = {},
-) {
+export function createFlowdownPrepareLocalTestsTool(workspaceDir: string, context: WorkspaceCallerContext = {}) {
   return {
     name: "flowdown_prepare_local_tests",
     label: "Flowdown Prepare Local Tests",
@@ -56,14 +52,16 @@ export function createFlowdownPrepareLocalTestsTool(
         // `error` saw prose.
         const refusal = asFlowPathAccessError(error);
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: refusal.code,
-              message: refusal.message,
-              prepared: false,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: refusal.code,
+                message: refusal.message,
+                prepared: false,
+              }),
+            },
+          ],
         };
       }
 
@@ -78,45 +76,53 @@ export function createFlowdownPrepareLocalTestsTool(
         }
       } catch (error) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: error instanceof Error ? error.message : "flow_path_not_found",
-              prepared: false,
-              path: resolved,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: error instanceof Error ? error.message : "flow_path_not_found",
+                prepared: false,
+                path: resolved,
+              }),
+            },
+          ],
         };
       }
 
       if (!nodeFs.existsSync(nodePath.join(flowDir, "FLOW.md"))) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "flow_path_must_reference_FLOW_md_or_its_directory",
-              prepared: false,
-              path: resolved,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "flow_path_must_reference_FLOW_md_or_its_directory",
+                prepared: false,
+                path: resolved,
+              }),
+            },
+          ],
         };
       }
 
       const { runtimeVersion } = vendorRuntimeIntoFlow(flowDir);
       const prepared = runtimeVersion !== null;
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            prepared,
-            flowDir,
-            runtimeVersion,
-            runtimePath: prepared
-              ? nodePath.join(flowDir, "node_modules", "flowdown-runtime")
-              : null,
-            error: prepared ? null : "current_flowdown_runtime_unavailable",
-          }, null, 2),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                prepared,
+                flowDir,
+                runtimeVersion,
+                runtimePath: prepared ? nodePath.join(flowDir, "node_modules", "flowdown-runtime") : null,
+                error: prepared ? null : "current_flowdown_runtime_unavailable",
+              },
+              null,
+              2,
+            ),
+          },
+        ],
       };
     },
   };

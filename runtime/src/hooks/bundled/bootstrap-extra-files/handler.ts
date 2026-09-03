@@ -1,7 +1,4 @@
-import {
-  filterBootstrapFilesForSession,
-  loadExtraBootstrapFilesWithDiagnostics,
-} from "../../../agents/workspace.js";
+import { filterBootstrapFilesForSession, loadExtraBootstrapFilesWithDiagnostics } from "../../../agents/workspace.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { resolveHookConfig } from "../../config.js";
 import { isAgentBootstrapEvent, type HookHandler } from "../../hooks.js";
@@ -45,10 +42,7 @@ const bootstrapExtraFilesHook: HookHandler = async (event) => {
   }
 
   try {
-    const { files: extras, diagnostics } = await loadExtraBootstrapFilesWithDiagnostics(
-      context.workspaceDir,
-      patterns,
-    );
+    const { files: extras, diagnostics } = await loadExtraBootstrapFilesWithDiagnostics(context.workspaceDir, patterns);
     if (diagnostics.length > 0) {
       log.debug("skipped extra bootstrap candidates", {
         skipped: diagnostics.length,
@@ -61,10 +55,7 @@ const bootstrapExtraFilesHook: HookHandler = async (event) => {
     if (extras.length === 0) {
       return;
     }
-    context.bootstrapFiles = filterBootstrapFilesForSession(
-      [...context.bootstrapFiles, ...extras],
-      context.sessionKey,
-    );
+    context.bootstrapFiles = filterBootstrapFilesForSession([...context.bootstrapFiles, ...extras], context.sessionKey);
   } catch (err) {
     log.warn(`failed: ${String(err)}`);
   }

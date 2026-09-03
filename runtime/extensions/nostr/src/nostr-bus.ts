@@ -1,16 +1,6 @@
-import {
-  SimplePool,
-  finalizeEvent,
-  getPublicKey,
-  verifyEvent,
-  nip19,
-  type Event,
-} from "nostr-tools";
+import { SimplePool, finalizeEvent, getPublicKey, verifyEvent, nip19, type Event } from "nostr-tools";
 import { decrypt, encrypt } from "nostr-tools/nip04";
-import {
-  createDirectDmPreCryptoGuardPolicy,
-  type DirectDmPreCryptoGuardPolicyOverrides,
-} from "../runtime-api.js";
+import { createDirectDmPreCryptoGuardPolicy, type DirectDmPreCryptoGuardPolicyOverrides } from "../runtime-api.js";
 import type { NostrProfile } from "./config-schema.js";
 import { DEFAULT_RELAYS } from "./default-relays.js";
 import {
@@ -322,9 +312,7 @@ function createRelayHealthTracker(): RelayHealthTracker {
       // Recency bonus (prefer recently successful relays)
       const now = Date.now();
       const recencyBonus =
-        s.lastSuccess > s.lastFailure
-          ? Math.max(0, 1 - (now - s.lastSuccess) / HEALTH_WINDOW_MS) * 0.2
-          : 0;
+        s.lastSuccess > s.lastFailure ? Math.max(0, 1 - (now - s.lastSuccess) / HEALTH_WINDOW_MS) * 0.2 : 0;
 
       // Latency penalty (lower is better)
       const avgLatency = s.latencyCount > 0 ? s.latencySum / s.latencyCount : 1000;
@@ -486,10 +474,7 @@ export async function startNostrBus(options: NostrBusOptions): Promise<NostrBusH
   });
 
   const updateRateLimiterSizeMetric = () => {
-    metrics.emit(
-      "memory.rate_limiter_entries",
-      perSenderRateLimiter.size() + globalRateLimiter.size(),
-    );
+    metrics.emit("memory.rate_limiter_entries", perSenderRateLimiter.size() + globalRateLimiter.size());
   };
 
   // Event handler
@@ -540,17 +525,7 @@ export async function startNostrBus(options: NostrBusOptions): Promise<NostrBusH
       }
 
       const replyTo = async (text: string): Promise<void> => {
-        await sendEncryptedDm(
-          pool,
-          sk,
-          event.pubkey,
-          text,
-          relays,
-          metrics,
-          circuitBreakers,
-          healthTracker,
-          onError,
-        );
+        await sendEncryptedDm(pool, sk, event.pubkey, text, relays, metrics, circuitBreakers, healthTracker, onError);
       };
 
       if (authorizeSender) {
@@ -654,17 +629,7 @@ export async function startNostrBus(options: NostrBusOptions): Promise<NostrBusH
 
   // Public sendDm function
   const sendDm = async (toPubkey: string, text: string): Promise<void> => {
-    await sendEncryptedDm(
-      pool,
-      sk,
-      toPubkey,
-      text,
-      relays,
-      metrics,
-      circuitBreakers,
-      healthTracker,
-      onError,
-    );
+    await sendEncryptedDm(pool, sk, toPubkey, text, relays, metrics, circuitBreakers, healthTracker, onError);
   };
 
   // Profile publishing function

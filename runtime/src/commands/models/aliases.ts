@@ -1,30 +1,19 @@
 import { logConfigUpdated } from "../../config/logging.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../../runtime.js";
 import { loadModelsConfig } from "./load-config.js";
-import {
-  ensureFlagCompatibility,
-  normalizeAlias,
-  resolveModelTarget,
-  updateConfig,
-} from "./shared.js";
+import { ensureFlagCompatibility, normalizeAlias, resolveModelTarget, updateConfig } from "./shared.js";
 
-export async function modelsAliasesListCommand(
-  opts: { json?: boolean; plain?: boolean },
-  runtime: RuntimeEnv,
-) {
+export async function modelsAliasesListCommand(opts: { json?: boolean; plain?: boolean }, runtime: RuntimeEnv) {
   ensureFlagCompatibility(opts);
   const cfg = await loadModelsConfig({ commandName: "models aliases list", runtime });
   const models = cfg.agents?.defaults?.models ?? {};
-  const aliases = Object.entries(models).reduce<Record<string, string>>(
-    (acc, [modelKey, entry]) => {
-      const alias = entry?.alias?.trim();
-      if (alias) {
-        acc[alias] = modelKey;
-      }
-      return acc;
-    },
-    {},
-  );
+  const aliases = Object.entries(models).reduce<Record<string, string>>((acc, [modelKey, entry]) => {
+    const alias = entry?.alias?.trim();
+    if (alias) {
+      acc[alias] = modelKey;
+    }
+    return acc;
+  }, {});
 
   if (opts.json) {
     writeRuntimeJson(runtime, { aliases });
@@ -47,11 +36,7 @@ export async function modelsAliasesListCommand(
   }
 }
 
-export async function modelsAliasesAddCommand(
-  aliasRaw: string,
-  modelRaw: string,
-  runtime: RuntimeEnv,
-) {
+export async function modelsAliasesAddCommand(aliasRaw: string, modelRaw: string, runtime: RuntimeEnv) {
   const alias = normalizeAlias(aliasRaw);
   const cfg = await loadModelsConfig({ commandName: "models aliases add", runtime });
   const resolved = resolveModelTarget({ raw: modelRaw, cfg });

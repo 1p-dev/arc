@@ -2,9 +2,7 @@ import type { EasyPluginConfigSchema } from "./types.js";
 
 type Issue = { path: Array<string | number>; message: string };
 
-type SafeParseResult =
-  | { success: true; data?: unknown }
-  | { success: false; error: { issues: Issue[] } };
+type SafeParseResult = { success: true; data?: unknown } | { success: false; error: { issues: Issue[] } };
 
 function error(message: string): SafeParseResult {
   return { success: false, error: { issues: [{ path: [], message }] } };

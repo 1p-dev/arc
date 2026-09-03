@@ -45,7 +45,5 @@ export function resolveExecApprovalInitiatingSurfaceState(params: {
 }
 
 export function hasConfiguredExecApprovalDmRoute(cfg: EasyConfig): boolean {
-  return listChannelPlugins().some(
-    (plugin) => plugin.execApprovals?.hasConfiguredDmRoute?.({ cfg }) ?? false,
-  );
+  return listChannelPlugins().some((plugin) => plugin.execApprovals?.hasConfiguredDmRoute?.({ cfg }) ?? false);
 }

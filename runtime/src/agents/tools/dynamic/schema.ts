@@ -243,7 +243,8 @@ export function validateDefinition(input: unknown): ValidationResult {
         add("impl.map", "must be an object mapping input field -> target parameter name");
       } else {
         for (const [from, to] of Object.entries(a.map)) {
-          if (typeof to !== "string" || !to) add(`impl.map.${from}`, "target parameter name must be a non-empty string");
+          if (typeof to !== "string" || !to)
+            add(`impl.map.${from}`, "target parameter name must be a non-empty string");
           else if (forbiddenKey(to) || forbiddenKey(from)) add(`impl.map.${from}`, "forbidden key name");
           if (a.pinned && Object.prototype.hasOwnProperty.call(a.pinned, to as string)) {
             add(`impl.map.${from}`, `maps onto pinned target parameter '${to}' -- pinned always wins, remove one`);
@@ -260,7 +261,10 @@ export function validateDefinition(input: unknown): ValidationResult {
     // caller input flows only through `map`. Reject to avoid author confusion.
     const scanTemplates = (v: unknown, path: string) => {
       if (typeof v === "string" && extractTemplateTokens(v).length > 0) {
-        add(path, "template placeholders are not supported in alias impls (pinned values are literals; use `map` for caller input)");
+        add(
+          path,
+          "template placeholders are not supported in alias impls (pinned values are literals; use `map` for caller input)",
+        );
       } else if (v && typeof v === "object") {
         for (const [k, x] of Object.entries(v)) scanTemplates(x, `${path}.${k}`);
       }
@@ -357,9 +361,7 @@ const TEMPLATE_SENTINEL = "d0yntpl0placeholder";
  * Shared by author-time validation and the runtime executor so the guarantee
  * holds even for definitions loaded from disk or authored before this check.
  */
-export function resolveFixedOrigin(
-  urlTemplate: string,
-): { ok: true; origin: string } | { ok: false; reason: string } {
+export function resolveFixedOrigin(urlTemplate: string): { ok: true; origin: string } | { ok: false; reason: string } {
   let u: URL;
   try {
     u = new URL(urlTemplate.replace(TEMPLATE_RE, TEMPLATE_SENTINEL));

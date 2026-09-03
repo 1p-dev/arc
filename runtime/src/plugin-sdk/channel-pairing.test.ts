@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
-import {
-  createChannelPairingChallengeIssuer,
-  createChannelPairingController,
-} from "./channel-pairing.js";
+import { createChannelPairingChallengeIssuer, createChannelPairingController } from "./channel-pairing.js";
 
 describe("createChannelPairingController", () => {
   it("scopes store access and issues pairing challenges through the scoped store", async () => {

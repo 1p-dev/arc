@@ -81,11 +81,7 @@ describe("Claude bundle plugin inspect integration", () => {
     );
 
     // settings.json
-    fs.writeFileSync(
-      path.join(rootDir, "settings.json"),
-      JSON.stringify({ thinkingLevel: "high" }),
-      "utf-8",
-    );
+    fs.writeFileSync(path.join(rootDir, "settings.json"), JSON.stringify({ thinkingLevel: "high" }), "utf-8");
 
     // agents/ directory
     fs.mkdirSync(path.join(rootDir, "agents"), { recursive: true });

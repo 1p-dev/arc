@@ -1,10 +1,6 @@
 import type { ProviderPlugin, ProviderPluginWizardSetup } from "../plugins/types.js";
 import { definePluginEntry } from "./plugin-entry.js";
-import type {
-  EasyPluginApi,
-  EasyPluginConfigSchema,
-  EasyPluginDefinition,
-} from "./plugin-entry.js";
+import type { EasyPluginApi, EasyPluginConfigSchema, EasyPluginDefinition } from "./plugin-entry.js";
 import { createProviderApiKeyAuthMethod } from "./provider-auth.js";
 import { buildSingleProviderApiKeyCatalog } from "./provider-catalog.js";
 
@@ -37,10 +33,7 @@ export type SingleProviderPluginOptions = {
     envVars?: string[];
     auth?: SingleProviderPluginApiKeyAuthOptions[];
     catalog: SingleProviderPluginCatalogOptions;
-  } & Omit<
-    ProviderPlugin,
-    "id" | "label" | "docsPath" | "aliases" | "envVars" | "auth" | "catalog"
-  >;
+  } & Omit<ProviderPlugin, "id" | "label" | "docsPath" | "aliases" | "envVars" | "auth" | "catalog">;
   register?: (api: EasyPluginApi) => void;
 };
 
@@ -60,9 +53,7 @@ function resolveWizardSetup(params: {
     ...(wizard.choiceHint ? { choiceHint: wizard.choiceHint } : {}),
     groupId: wizard.groupId ?? params.providerId,
     groupLabel: wizard.groupLabel ?? params.providerLabel,
-    ...((wizard.groupHint ?? params.auth.hint)
-      ? { groupHint: wizard.groupHint ?? params.auth.hint }
-      : {}),
+    ...((wizard.groupHint ?? params.auth.hint) ? { groupHint: wizard.groupHint ?? params.auth.hint } : {}),
     methodId,
     ...(wizard.onboardingScopes ? { onboardingScopes: wizard.onboardingScopes } : {}),
     ...(wizard.modelAllowlist ? { modelAllowlist: wizard.modelAllowlist } : {}),
@@ -73,10 +64,7 @@ function resolveEnvVars(params: {
   envVars?: string[];
   auth?: SingleProviderPluginApiKeyAuthOptions[];
 }): string[] | undefined {
-  const combined = [
-    ...(params.envVars ?? []),
-    ...(params.auth ?? []).map((entry) => entry.envVar).filter(Boolean),
-  ]
+  const combined = [...(params.envVars ?? []), ...(params.auth ?? []).map((entry) => entry.envVar).filter(Boolean)]
     .map((value) => value.trim())
     .filter(Boolean);
   return combined.length > 0 ? [...new Set(combined)] : undefined;
@@ -130,8 +118,7 @@ export function defineSingleProviderPluginEntry(options: SingleProviderPluginOpt
           },
           ...Object.fromEntries(
             Object.entries(provider).filter(
-              ([key]) =>
-                !["id", "label", "docsPath", "aliases", "envVars", "auth", "catalog"].includes(key),
+              ([key]) => !["id", "label", "docsPath", "aliases", "envVars", "auth", "catalog"].includes(key),
             ),
           ),
         });

@@ -30,9 +30,7 @@ describe("resolveCliChannelOptions", () => {
   });
 
   it("uses precomputed startup metadata when available", async () => {
-    readFileSyncMock.mockReturnValue(
-      JSON.stringify({ channelOptions: ["cached", "telegram", "cached"] }),
-    );
+    readFileSyncMock.mockReturnValue(JSON.stringify({ channelOptions: ["cached", "telegram", "cached"] }));
 
     const mod = await loadModule();
     expect(mod.resolveCliChannelOptions()).toEqual(["cached", "telegram"]);

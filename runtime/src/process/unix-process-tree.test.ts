@@ -12,10 +12,7 @@ function createProcFixture(entries: Array<{ pid: number; ppid: number }>) {
   for (const entry of entries) {
     const processDir = path.join(procRoot, String(entry.pid));
     fs.mkdirSync(processDir);
-    fs.writeFileSync(
-      path.join(processDir, "status"),
-      `Name:\tfixture\nPid:\t${entry.pid}\nPPid:\t${entry.ppid}\n`,
-    );
+    fs.writeFileSync(path.join(processDir, "status"), `Name:\tfixture\nPid:\t${entry.pid}\nPPid:\t${entry.ppid}\n`);
   }
   return procRoot;
 }

@@ -8,10 +8,7 @@ import {
 import type { EasyConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { writeJsonFileAtomically as writeJsonFileAtomicallyImpl } from "../plugin-sdk/json-store.js";
-import {
-  resolveLegacyMatrixFlatStoreTarget,
-  resolveMatrixMigrationAccountTarget,
-} from "./matrix-migration-config.js";
+import { resolveLegacyMatrixFlatStoreTarget, resolveMatrixMigrationAccountTarget } from "./matrix-migration-config.js";
 import {
   MATRIX_LEGACY_CRYPTO_INSPECTOR_UNAVAILABLE_MESSAGE,
   isMatrixLegacyCryptoInspectorAvailable,
@@ -123,8 +120,7 @@ function detectLegacyBotSdkCryptoStore(cryptoRootDir: string): {
           .readdirSync(cryptoRootDir, { withFileTypes: true })
           .some(
             (entry) =>
-              entry.isDirectory() &&
-              fs.existsSync(path.join(cryptoRootDir, entry.name, "matrix-sdk-crypto.sqlite3")),
+              entry.isDirectory() && fs.existsSync(path.join(cryptoRootDir, entry.name, "matrix-sdk-crypto.sqlite3")),
           ),
     };
   } catch (err) {
@@ -192,8 +188,7 @@ function loadLegacyBotSdkMetadata(cryptoRootDir: string): MatrixLegacyBotSdkMeta
       deviceId?: unknown;
     };
     return {
-      deviceId:
-        typeof parsed.deviceId === "string" && parsed.deviceId.trim() ? parsed.deviceId : null,
+      deviceId: typeof parsed.deviceId === "string" && parsed.deviceId.trim() ? parsed.deviceId : null,
     };
   } catch {
     return fallback;
@@ -240,8 +235,7 @@ function resolveMatrixLegacyCryptoPlans(params: {
     if (
       plans.some(
         (plan) =>
-          plan.accountId === accountId &&
-          path.resolve(plan.legacyCryptoPath) === path.resolve(legacyCryptoPath),
+          plan.accountId === accountId && path.resolve(plan.legacyCryptoPath) === path.resolve(legacyCryptoPath),
       )
     ) {
       continue;
@@ -329,8 +323,7 @@ export async function autoPrepareLegacyMatrixCrypto(params: {
   const warnings = [...detection.warnings];
   const changes: string[] = [];
   let inspectLegacyStore = params.deps?.inspectLegacyStore;
-  const writeJsonFileAtomically =
-    params.deps?.writeJsonFileAtomically ?? writeJsonFileAtomicallyImpl;
+  const writeJsonFileAtomically = params.deps?.writeJsonFileAtomically ?? writeJsonFileAtomicallyImpl;
   if (!inspectLegacyStore) {
     try {
       inspectLegacyStore = await loadMatrixLegacyCryptoInspector({
@@ -402,9 +395,7 @@ export async function autoPrepareLegacyMatrixCrypto(params: {
         };
         try {
           await writeJsonFileAtomically(plan.recoveryKeyPath, payload);
-          changes.push(
-            `Imported Matrix legacy backup key for account "${plan.accountId}": ${plan.recoveryKeyPath}`,
-          );
+          changes.push(`Imported Matrix legacy backup key for account "${plan.accountId}": ${plan.recoveryKeyPath}`);
           decryptionKeyImported = true;
         } catch (err) {
           warnings.push(
@@ -438,11 +429,7 @@ export async function autoPrepareLegacyMatrixCrypto(params: {
       );
     }
     // If recovery-key persistence failed, leave the migration state absent so the next startup can retry.
-    if (
-      summary.decryptionKeyBase64 &&
-      !decryptionKeyImported &&
-      !loadStoredRecoveryKey(plan.recoveryKeyPath)
-    ) {
+    if (summary.decryptionKeyBase64 && !decryptionKeyImported && !loadStoredRecoveryKey(plan.recoveryKeyPath)) {
       continue;
     }
 
@@ -475,14 +462,10 @@ export async function autoPrepareLegacyMatrixCrypto(params: {
   }
 
   if (changes.length > 0) {
-    params.log?.info?.(
-      `matrix: prepared encrypted-state upgrade.\n${changes.map((entry) => `- ${entry}`).join("\n")}`,
-    );
+    params.log?.info?.(`matrix: prepared encrypted-state upgrade.\n${changes.map((entry) => `- ${entry}`).join("\n")}`);
   }
   if (warnings.length > 0) {
-    params.log?.warn?.(
-      `matrix: legacy encrypted-state warnings:\n${warnings.map((entry) => `- ${entry}`).join("\n")}`,
-    );
+    params.log?.warn?.(`matrix: legacy encrypted-state warnings:\n${warnings.map((entry) => `- ${entry}`).join("\n")}`);
   }
 
   return {

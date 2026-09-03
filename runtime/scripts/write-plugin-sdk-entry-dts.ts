@@ -64,11 +64,7 @@ const TYPE_SHIMS: Partial<Record<string, string>> = {
 for (const entry of pluginSdkEntrypoints) {
   const typeOut = path.join(process.cwd(), `dist/plugin-sdk/${entry}.d.ts`);
   fs.mkdirSync(path.dirname(typeOut), { recursive: true });
-  fs.writeFileSync(
-    typeOut,
-    TYPE_SHIMS[entry] ?? `export * from "./src/plugin-sdk/${entry}.js";\n`,
-    "utf8",
-  );
+  fs.writeFileSync(typeOut, TYPE_SHIMS[entry] ?? `export * from "./src/plugin-sdk/${entry}.js";\n`, "utf8");
 
   const runtimeShim = RUNTIME_SHIMS[entry];
   if (!runtimeShim) {

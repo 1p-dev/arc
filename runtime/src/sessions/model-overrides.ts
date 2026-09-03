@@ -67,8 +67,7 @@ export function applyModelOverrideToSessionEntry(params: {
   const runtimeProvider = typeof entry.modelProvider === "string" ? entry.modelProvider.trim() : "";
   const runtimePresent = runtimeModel.length > 0 || runtimeProvider.length > 0;
   const runtimeAligned =
-    runtimeModel === selection.model &&
-    (runtimeProvider.length === 0 || runtimeProvider === selection.provider);
+    runtimeModel === selection.model && (runtimeProvider.length === 0 || runtimeProvider === selection.provider);
   if (runtimePresent && (selectionUpdated || !runtimeAligned)) {
     if (entry.model !== undefined) {
       delete entry.model;
@@ -83,10 +82,7 @@ export function applyModelOverrideToSessionEntry(params: {
   // contextTokens are derived from the active session model. When the selected
   // model changes (or runtime model is already stale), the cached window can
   // pin the session to an older/smaller limit until another run refreshes it.
-  if (
-    entry.contextTokens !== undefined &&
-    (selectionUpdated || (runtimePresent && !runtimeAligned))
-  ) {
+  if (entry.contextTokens !== undefined && (selectionUpdated || (runtimePresent && !runtimeAligned))) {
     delete entry.contextTokens;
     updated = true;
   }

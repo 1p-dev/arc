@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { appendSystemEntryInSessionLane, beginVoiceRoutingSession, endVoiceRoutingSession } =
-  vi.hoisted(() => ({
-    appendSystemEntryInSessionLane: vi.fn(),
-    beginVoiceRoutingSession: vi.fn(),
-    endVoiceRoutingSession: vi.fn(),
-  }));
+const { appendSystemEntryInSessionLane, beginVoiceRoutingSession, endVoiceRoutingSession } = vi.hoisted(() => ({
+  appendSystemEntryInSessionLane: vi.fn(),
+  beginVoiceRoutingSession: vi.fn(),
+  endVoiceRoutingSession: vi.fn(),
+}));
 
 // Doubled at the modules `sessions.ts` imports, not at a seam: chunk 12 moved
 // this code into the runtime, so a double aimed at `easy/plugin-sdk/*` would
@@ -69,9 +68,7 @@ describe("voice model routing lifecycle wiring", () => {
       sessionKey: started.sessionKey,
       instanceId: started.instanceId,
     });
-    expect(beginVoiceRoutingSession.mock.invocationCallOrder[0]).toBeLessThan(
-      run.mock.invocationCallOrder[0],
-    );
+    expect(beginVoiceRoutingSession.mock.invocationCallOrder[0]).toBeLessThan(run.mock.invocationCallOrder[0]);
 
     const ended = endVoiceSession({
       sessionKey: started.sessionKey,

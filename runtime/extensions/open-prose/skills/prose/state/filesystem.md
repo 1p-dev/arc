@@ -113,10 +113,7 @@ The format shows:
 ````markdown
 # Execution State
 
-run: 20260115-143052-a7b3c9
-program: feature-implementation.prose
-started: 2026-01-15T14:30:52Z
-updated: 2026-01-15T14:35:22Z
+run: 20260115-143052-a7b3c9 program: feature-implementation.prose started: 2026-01-15T14:30:52Z updated: 2026-01-15T14:35:22Z
 
 ## Execution Trace
 
@@ -216,9 +213,7 @@ let research = session: researcher
 
 ---
 
-AI safety research covers several key areas including alignment,
-robustness, and interpretability. The field has grown significantly
-since 2020 with major contributions from...
+AI safety research covers several key areas including alignment, robustness, and interpretability. The field has grown significantly since 2020 with major contributions from...
 
 ````
 
@@ -272,8 +267,7 @@ Examples:
 ````markdown
 # result
 
-kind: let
-execution_id: 43
+kind: let execution_id: 43
 
 source:
 
@@ -300,14 +294,7 @@ The first match wins.
 
 ```
 
-bindings/
-├── data.md # Root scope input
-├── result**1.md # First process() invocation
-├── parts**1.md # Parts from first invocation
-├── result**2.md # Recursive call (depth 2)
-├── parts**2.md # Parts from depth 2
-├── result\_\_3.md # Recursive call (depth 3)
-└── ...
+bindings/ ├── data.md # Root scope input ├── result**1.md # First process() invocation ├── parts**1.md # Parts from first invocation ├── result**2.md # Recursive call (depth 2) ├── parts**2.md # Parts from depth 2 ├── result\_\_3.md # Recursive call (depth 3) └── ...
 
 ````
 
@@ -345,8 +332,7 @@ Historical records of each invocation, flattened in the same directory:
 ```markdown
 # Segment 001
 
-timestamp: 2026-01-15T14:32:15Z
-prompt: "Review the research findings"
+timestamp: 2026-01-15T14:32:15Z prompt: "Review the research findings"
 
 ## Summary
 
@@ -402,14 +388,11 @@ let research = session: researcher
 
 ```
 
-Your memory is at:
-.prose/runs/20260115-143052-a7b3c9/agents/captain/memory.md
+Your memory is at: .prose/runs/20260115-143052-a7b3c9/agents/captain/memory.md
 
-Read it first to understand your prior context. When done, update it
-with your compacted state following the guidelines in primitives/session.md.
+Read it first to understand your prior context. When done, update it with your compacted state following the guidelines in primitives/session.md.
 
-Also write your segment record to:
-.prose/runs/20260115-143052-a7b3c9/agents/captain/captain-003.md
+Also write your segment record to: .prose/runs/20260115-143052-a7b3c9/agents/captain/captain-003.md
 
 ```
 
@@ -420,19 +403,14 @@ After writing output, the subagent returns a **confirmation message**—not the 
 **Root scope (outside block invocations):**
 ```
 
-Binding written: research
-Location: .prose/runs/20260115-143052-a7b3c9/bindings/research.md
-Summary: AI safety research covering alignment, robustness, and interpretability with 15 citations.
+Binding written: research Location: .prose/runs/20260115-143052-a7b3c9/bindings/research.md Summary: AI safety research covering alignment, robustness, and interpretability with 15 citations.
 
 ```
 
 **Inside block invocation (include execution_id):**
 ```
 
-Binding written: result
-Location: .prose/runs/20260115-143052-a7b3c9/bindings/result\_\_43.md
-Execution ID: 43
-Summary: Processed chunk into 3 sub-parts for recursive processing.
+Binding written: result Location: .prose/runs/20260115-143052-a7b3c9/bindings/result\_\_43.md Execution ID: 43 Summary: Processed chunk into 3 sub-parts for recursive processing.
 
 ```
 
@@ -446,16 +424,7 @@ Imported programs use the **same unified structure recursively**:
 
 ```
 
-.prose/runs/{id}/imports/{handle}--{slug}/
-├── program.prose
-├── state.md
-├── bindings/
-│ └── {name}.md
-├── imports/ # Nested imports go here
-│ └── {handle2}--{slug2}/
-│ └── ...
-└── agents/
-└── {name}/
+.prose/runs/{id}/imports/{handle}--{slug}/ ├── program.prose ├── state.md ├── bindings/ │ └── {name}.md ├── imports/ # Nested imports go here │ └── {handle2}--{slug2}/ │ └── ... └── agents/ └── {name}/
 
 ```
 

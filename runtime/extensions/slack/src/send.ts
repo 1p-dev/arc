@@ -1,16 +1,9 @@
 import { type Block, type KnownBlock, type WebClient } from "@slack/web-api";
 import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import {
-  fetchWithSsrFGuard,
-  withTrustedEnvProxyGuardedFetchMode,
-} from "easy/plugin-sdk/infra-runtime";
+import { fetchWithSsrFGuard, withTrustedEnvProxyGuardedFetchMode } from "easy/plugin-sdk/infra-runtime";
 import { resolveTextChunksWithFallback } from "easy/plugin-sdk/reply-payload";
-import {
-  chunkMarkdownTextWithMode,
-  resolveChunkMode,
-  resolveTextChunkLimit,
-} from "easy/plugin-sdk/reply-runtime";
+import { chunkMarkdownTextWithMode, resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
 import { isSilentReplyText } from "easy/plugin-sdk/reply-runtime";
 import { logVerbose } from "easy/plugin-sdk/runtime-env";
 import { loadWebMedia } from "easy/plugin-sdk/web-media";
@@ -306,17 +299,11 @@ export async function sendMessageSlack(
   });
   const chunkMode = resolveChunkMode(cfg, "slack", account.accountId);
   const markdownChunks =
-    chunkMode === "newline"
-      ? chunkMarkdownTextWithMode(trimmedMessage, chunkLimit, chunkMode)
-      : [trimmedMessage];
-  const chunks = markdownChunks.flatMap((markdown) =>
-    markdownToSlackMrkdwnChunks(markdown, chunkLimit, { tableMode }),
-  );
+    chunkMode === "newline" ? chunkMarkdownTextWithMode(trimmedMessage, chunkLimit, chunkMode) : [trimmedMessage];
+  const chunks = markdownChunks.flatMap((markdown) => markdownToSlackMrkdwnChunks(markdown, chunkLimit, { tableMode }));
   const resolvedChunks = resolveTextChunksWithFallback(trimmedMessage, chunks);
   const mediaMaxBytes =
-    typeof account.config.mediaMaxMb === "number"
-      ? account.config.mediaMaxMb * 1024 * 1024
-      : undefined;
+    typeof account.config.mediaMaxMb === "number" ? account.config.mediaMaxMb * 1024 * 1024 : undefined;
 
   let lastMessageId = "";
   if (opts.mediaUrl) {

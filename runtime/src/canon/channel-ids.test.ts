@@ -68,9 +68,7 @@ describe("canon channel-id vocabulary pins", () => {
   it("keeps imessage env-inconfigurable and the extended ids extension-served", () => {
     const envIds = new Set<string>(CHANNEL_ENV_PREFIXES.map(([, channelId]) => channelId));
     expect(envIds.has("imessage")).toBe(false);
-    const extended = [...envIds].filter(
-      (channelId) => !(CHANNEL_IDS as readonly string[]).includes(channelId),
-    );
+    const extended = [...envIds].filter((channelId) => !(CHANNEL_IDS as readonly string[]).includes(channelId));
     expect(extended.sort()).toEqual(["bluebubbles", "matrix", "msteams", "zalo", "zalouser"]);
   });
 });
@@ -106,9 +104,7 @@ describe("canon channel-id vocabulary invariants", () => {
 
   it("derives the known-static set as built-ins plus env-known ids", () => {
     expect([...KNOWN_STATIC_CHANNEL_IDS].sort()).toEqual(
-      [
-        ...new Set([...CHANNEL_IDS, ...CHANNEL_ENV_PREFIXES.map(([, channelId]) => channelId)]),
-      ].sort(),
+      [...new Set([...CHANNEL_IDS, ...CHANNEL_ENV_PREFIXES.map(([, channelId]) => channelId)])].sort(),
     );
   });
 });

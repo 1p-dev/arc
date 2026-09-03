@@ -8,22 +8,14 @@ import { typedCases } from "../../test-utils/typed-cases.js";
 import { DirectoryCache } from "./directory-cache.js";
 import { buildOutboundResultEnvelope } from "./envelope.js";
 import type { OutboundDeliveryJson } from "./format.js";
-import {
-  buildOutboundDeliveryJson,
-  formatGatewaySummary,
-  formatOutboundDeliverySummary,
-} from "./format.js";
+import { buildOutboundDeliveryJson, formatGatewaySummary, formatOutboundDeliverySummary } from "./format.js";
 import {
   applyCrossContextDecoration,
   buildCrossContextDecoration,
   enforceCrossContextPolicy,
 } from "./outbound-policy.js";
 import { resolveOutboundSessionRoute } from "./outbound-session.js";
-import {
-  formatOutboundPayloadLog,
-  normalizeOutboundPayloads,
-  normalizeOutboundPayloadsForJson,
-} from "./payloads.js";
+import { formatOutboundPayloadLog, normalizeOutboundPayloads, normalizeOutboundPayloadsForJson } from "./payloads.js";
 import { runResolveOutboundTargetCoreTests } from "./targets.shared-test.js";
 
 beforeEach(() => {
@@ -187,9 +179,7 @@ describe("formatOutboundDeliverySummary", () => {
     ];
 
     for (const testCase of cases) {
-      expect(formatOutboundDeliverySummary(testCase.channel, testCase.result), testCase.name).toBe(
-        testCase.expected,
-      );
+      expect(formatOutboundDeliverySummary(testCase.channel, testCase.result), testCase.name).toBe(testCase.expected);
     }
   });
 });

@@ -49,9 +49,7 @@ function makeStore(usageStats: AuthProfileStore["usageStats"]): AuthProfileStore
   };
 }
 
-function expectProfileErrorStateCleared(
-  stats: NonNullable<AuthProfileStore["usageStats"]>[string] | undefined,
-) {
+function expectProfileErrorStateCleared(stats: NonNullable<AuthProfileStore["usageStats"]>[string] | undefined) {
   expect(stats?.cooldownUntil).toBeUndefined();
   expect(stats?.disabledUntil).toBeUndefined();
   expect(stats?.disabledReason).toBeUndefined();
@@ -432,11 +430,7 @@ describe("listActiveUsageCooldowns", () => {
       accounts: { "anthropic:default": { email: "max@acme.io" } }, // pii-ok: synthetic fixture
     });
 
-    const rows = listActiveUsageCooldowns(
-      store,
-      ["anthropic:default", "anthropic:work", "openai:default"],
-      now,
-    );
+    const rows = listActiveUsageCooldowns(store, ["anthropic:default", "anthropic:work", "openai:default"], now);
     expect(rows.map((r) => r.profileId)).toEqual(["anthropic:work", "anthropic:default"]);
     // Operator display name wins, then the signed-in email.
     expect(rows[0].accountLabel).toBe("D2");

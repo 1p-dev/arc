@@ -141,10 +141,7 @@ async function initializeSession(session: LspSession): Promise<LspServerCapabili
   })) as { capabilities?: LspServerCapabilities } | undefined;
 
   // Send initialized notification
-  session.process.stdin?.write(
-    encodeLspMessage({ jsonrpc: "2.0", method: "initialized", params: {} }),
-    "utf-8",
-  );
+  session.process.stdin?.write(encodeLspMessage({ jsonrpc: "2.0", method: "initialized", params: {} }), "utf-8");
 
   session.initialized = true;
   return result?.capabilities ?? {};
@@ -154,10 +151,7 @@ async function disposeSession(session: LspSession) {
   if (session.initialized) {
     try {
       await sendRequest(session, "shutdown").catch(() => {});
-      session.process.stdin?.write(
-        encodeLspMessage({ jsonrpc: "2.0", method: "exit", params: null }),
-        "utf-8",
-      );
+      session.process.stdin?.write(encodeLspMessage({ jsonrpc: "2.0", method: "exit", params: null }), "utf-8");
     } catch {
       // best-effort
     }
@@ -262,11 +256,7 @@ function buildLspTools(session: LspSession): AnyAgentTool[] {
   return tools;
 }
 
-function formatLspResult(
-  serverName: string,
-  method: string,
-  result: unknown,
-): AgentToolResult<unknown> {
+function formatLspResult(serverName: string, method: string, result: unknown): AgentToolResult<unknown> {
   const text =
     result !== null && result !== undefined
       ? JSON.stringify(result, null, 2)

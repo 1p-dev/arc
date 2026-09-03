@@ -19,12 +19,7 @@ export function applyUnifiedFilePatch(
 ): string;
 
 export interface PiCodingAgentPatchOptions {
-  replaceFile?: (
-    sourcePath: string,
-    targetPath: string,
-    targetIndex: number,
-    isNewFile: boolean,
-  ) => void;
+  replaceFile?: (sourcePath: string, targetPath: string, targetIndex: number, isNewFile: boolean) => void;
 }
 
 export function applyPiCodingAgentPatch(
@@ -80,7 +75,4 @@ export function applyPiPatchEntry(
   options?: PiCodingAgentPatchOptions,
 ): PiPatchEntryResult;
 
-export function applyPiPatches(
-  packageRoot?: string,
-  options?: PiCodingAgentPatchOptions,
-): PiPatchEntryResult[];
+export function applyPiPatches(packageRoot?: string, options?: PiCodingAgentPatchOptions): PiPatchEntryResult[];

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  describeModelRefusalForHttp,
-  isModelRefusedError,
-  ModelRefusedError,
-} from "./model-refused-error.js";
+import { describeModelRefusalForHttp, isModelRefusedError, ModelRefusedError } from "./model-refused-error.js";
 
 /**
  * #533: a refused model is the CALLER's error. The status is the part with
@@ -39,12 +35,7 @@ describe("describeModelRefusalForHttp", () => {
   });
 
   it("never answers 5xx, whatever the reason", () => {
-    for (const kind of [
-      "not_in_catalog",
-      "not_allowed",
-      "provider_switched_off",
-      "model_ignored",
-    ] as const) {
+    for (const kind of ["not_in_catalog", "not_allowed", "provider_switched_off", "model_ignored"] as const) {
       expect(describeModelRefusalForHttp(refusal(kind)).status, kind).toBeLessThan(500);
     }
   });

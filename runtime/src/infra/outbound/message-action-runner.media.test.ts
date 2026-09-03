@@ -6,16 +6,11 @@ import { jsonResult } from "../../agents/tools/common.js";
 import type { ChannelPlugin } from "../../channels/plugins/types.js";
 import type { EasyConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
-import {
-  createChannelTestPluginBase,
-  createTestRegistry,
-} from "../../test-utils/channel-plugins.js";
+import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { resolvePreferredEasyTmpDir } from "../tmp-easy-dir.js";
 
 vi.mock("../../media/web-media.js", async () => {
-  const actual = await vi.importActual<typeof import("../../media/web-media.js")>(
-    "../../media/web-media.js",
-  );
+  const actual = await vi.importActual<typeof import("../../media/web-media.js")>("../../media/web-media.js");
   return {
     ...actual,
     loadWebMedia: vi.fn(actual.loadWebMedia),
@@ -40,11 +35,7 @@ async function withSandbox(test: (sandboxDir: string) => Promise<void>) {
   }
 }
 
-const runDrySend = (params: {
-  cfg: EasyConfig;
-  actionParams: Record<string, unknown>;
-  sandboxRoot?: string;
-}) =>
+const runDrySend = (params: { cfg: EasyConfig; actionParams: Record<string, unknown>; sandboxRoot?: string }) =>
   runMessageAction({
     cfg: params.cfg,
     action: "send",
@@ -74,9 +65,7 @@ async function expectSandboxMediaRewrite(params: {
   if (result.kind !== "send") {
     throw new Error("expected send result");
   }
-  expect(result.sendResult?.mediaUrl).toBe(
-    path.join(params.sandboxDir, params.expectedRelativePath),
-  );
+  expect(result.sendResult?.mediaUrl).toBe(path.join(params.sandboxDir, params.expectedRelativePath));
 }
 
 type MessageActionRunnerModule = typeof import("./message-action-runner.js");
@@ -187,9 +176,7 @@ describe("runMessageAction media behavior", () => {
     });
 
     async function restoreRealMediaLoader() {
-      const actual = await vi.importActual<typeof import("../../media/web-media.js")>(
-        "../../media/web-media.js",
-      );
+      const actual = await vi.importActual<typeof import("../../media/web-media.js")>("../../media/web-media.js");
       vi.mocked(loadWebMedia).mockImplementation(actual.loadWebMedia);
     }
 
@@ -246,18 +233,14 @@ describe("runMessageAction media behavior", () => {
         caption: "caption",
         contentType: "image/png",
       });
-      expect((result.payload as { buffer?: string }).buffer).toBe(
-        Buffer.from("hello").toString("base64"),
-      );
+      expect((result.payload as { buffer?: string }).buffer).toBe(Buffer.from("hello").toString("base64"));
       const call = vi.mocked(loadWebMedia).mock.calls[0];
       expect(call?.[1]).toEqual(
         expect.objectContaining({
           localRoots: expect.any(Array),
         }),
       );
-      expect((call?.[1] as { sandboxValidated?: boolean } | undefined)?.sandboxValidated).not.toBe(
-        true,
-      );
+      expect((call?.[1] as { sandboxValidated?: boolean } | undefined)?.sandboxValidated).not.toBe(true);
     });
 
     it("enforces sandboxed attachment paths for attachment actions", async () => {
@@ -337,25 +320,22 @@ describe("runMessageAction media behavior", () => {
       setActivePluginRegistry(createTestRegistry([]));
     });
 
-    it.each(["/etc/passwd", "file:///etc/passwd"])(
-      "rejects out-of-sandbox media reference: %s",
-      async (media) => {
-        await withSandbox(async (sandboxDir) => {
-          await expect(
-            runDrySend({
-              cfg: slackConfig,
-              actionParams: {
-                channel: "slack",
-                target: "#C12345678",
-                media,
-                message: "",
-              },
-              sandboxRoot: sandboxDir,
-            }),
-          ).rejects.toThrow(/sandbox/i);
-        });
-      },
-    );
+    it.each(["/etc/passwd", "file:///etc/passwd"])("rejects out-of-sandbox media reference: %s", async (media) => {
+      await withSandbox(async (sandboxDir) => {
+        await expect(
+          runDrySend({
+            cfg: slackConfig,
+            actionParams: {
+              channel: "slack",
+              target: "#C12345678",
+              media,
+              message: "",
+            },
+            sandboxRoot: sandboxDir,
+          }),
+        ).rejects.toThrow(/sandbox/i);
+      });
+    });
 
     it("rejects data URLs in media params", async () => {
       await expect(

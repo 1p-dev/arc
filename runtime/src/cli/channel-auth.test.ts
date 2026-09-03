@@ -56,8 +56,7 @@ vi.mock("../wizard/clack-prompter.js", () => ({
 
 vi.mock("../commands/channel-setup/plugin-install.js", () => ({
   ensureChannelSetupPluginInstalled: mocks.ensureChannelSetupPluginInstalled,
-  loadChannelSetupPluginRegistrySnapshotForChannel:
-    mocks.loadChannelSetupPluginRegistrySnapshotForChannel,
+  loadChannelSetupPluginRegistrySnapshotForChannel: mocks.loadChannelSetupPluginRegistrySnapshotForChannel,
 }));
 
 describe("channel-auth", () => {
@@ -159,11 +158,7 @@ describe("channel-auth", () => {
     mocks.listChannelPlugins.mockReturnValue([plugin, zaloPlugin]);
     mocks.normalizeChannelId.mockImplementation((value) => value);
     mocks.getChannelPlugin.mockImplementation((value) =>
-      value === "whatsapp"
-        ? plugin
-        : value === "zalouser"
-          ? (zaloPlugin as typeof plugin)
-          : undefined,
+      value === "whatsapp" ? plugin : value === "zalouser" ? (zaloPlugin as typeof plugin) : undefined,
     );
 
     await expect(runChannelLogin({}, runtime)).rejects.toThrow(

@@ -12,9 +12,7 @@ import { isValidProfileName } from "./profile-utils.js";
 /** The `--dev` gateway port pair; the canon owns both spellings. */
 const EASY_GATEWAY_PORT_ENV = requireEasyEnvAlias("EASY_GATEWAY_PORT");
 
-export type CliProfileParseResult =
-  | { ok: true; profile: string | null; argv: string[] }
-  | { ok: false; error: string };
+export type CliProfileParseResult = { ok: true; profile: string | null; argv: string[] } | { ok: false; error: string };
 
 function takeValue(
   raw: string,
@@ -122,11 +120,7 @@ function resolveProfileStateDir(
  * 2026-09-02), the legacy name keeps the not-yet-converted direct readers
  * working. Returns the value in force either way.
  */
-function fillDerivedDefault(
-  env: Record<string, string | undefined>,
-  name: EasyEnvAlias,
-  derive: () => string,
-): string {
+function fillDerivedDefault(env: Record<string, string | undefined>, name: EasyEnvAlias, derive: () => string): string {
   const explicit = env[name.easy]?.trim() || env[name.legacy]?.trim();
   if (explicit) {
     return explicit;
@@ -152,9 +146,7 @@ export function applyCliProfileEnv(params: {
   // Convenience only: fill defaults, never override explicit env values.
   env.EASY_PROFILE = profile;
 
-  const stateDir = fillDerivedDefault(env, EASY_STATE_DIR_ENV, () =>
-    resolveProfileStateDir(profile, env, homedir),
-  );
+  const stateDir = fillDerivedDefault(env, EASY_STATE_DIR_ENV, () => resolveProfileStateDir(profile, env, homedir));
 
   fillDerivedDefault(env, EASY_CONFIG_PATH_ENV, () => path.join(stateDir, "openclaw.json"));
 

@@ -7,15 +7,11 @@ import type { GatewayRequestContext, GatewayRequestOptions } from "./server-meth
 
 const loadEasyPlugins = vi.hoisted(() => vi.fn());
 const resolveGatewayStartupPluginIds = vi.hoisted(() => vi.fn(() => ["discord", "telegram"]));
-const primeConfiguredBindingRegistry = vi.hoisted(() =>
-  vi.fn(() => ({ bindingCount: 0, channelCount: 0 })),
-);
+const primeConfiguredBindingRegistry = vi.hoisted(() => vi.fn(() => ({ bindingCount: 0, channelCount: 0 })));
 type HandleGatewayRequestOptions = GatewayRequestOptions & {
   extraHandlers?: Record<string, unknown>;
 };
-const handleGatewayRequest = vi.hoisted(() =>
-  vi.fn(async (_opts: HandleGatewayRequestOptions) => {}),
-);
+const handleGatewayRequest = vi.hoisted(() => vi.fn(async (_opts: HandleGatewayRequestOptions) => {}));
 const spawnSubagentDirect = vi.hoisted(() =>
   vi.fn(async (params: { sessionKey?: string }) => ({
     status: "accepted" as const,
@@ -843,9 +839,7 @@ describe("loadGatewayPlugins", () => {
         model: "claude-haiku-4-5",
         deliver: false,
       }),
-    ).rejects.toThrow(
-      "provider/model override requires plugin identity in fallback subagent runs.",
-    );
+    ).rejects.toThrow("provider/model override requires plugin identity in fallback subagent runs.");
   });
 
   test("allows trusted fallback provider/model overrides when plugin config is explicit", async () => {
@@ -1148,9 +1142,7 @@ describe("loadGatewayPlugins", () => {
     context.marker = "after-mutation";
 
     await runtime.run({ sessionKey: "s-3", message: "mutated context" });
-    const dispatched = getLastDispatchedContext() as
-      | (GatewayRequestContext & { marker: string })
-      | undefined;
+    const dispatched = getLastDispatchedContext() as (GatewayRequestContext & { marker: string }) | undefined;
     expect(dispatched?.marker).toBe("after-mutation");
   });
 

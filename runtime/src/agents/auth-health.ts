@@ -5,10 +5,7 @@ import {
   type AuthProfileStore,
   resolveAuthProfileDisplayLabel,
 } from "./auth-profiles.js";
-import {
-  evaluateStoredCredentialEligibility,
-  resolveTokenExpiryState,
-} from "./auth-profiles/credential-state.js";
+import { evaluateStoredCredentialEligibility, resolveTokenExpiryState } from "./auth-profiles/credential-state.js";
 
 export type AuthProfileSource = "store";
 
@@ -124,8 +121,7 @@ function buildProfileHealth(params: {
       now,
     });
     if (!eligibility.eligible) {
-      const status: AuthProfileHealthStatus =
-        eligibility.reasonCode === "expired" ? "expired" : "missing";
+      const status: AuthProfileHealthStatus = eligibility.reasonCode === "expired" ? "expired" : "missing";
       return {
         profileId,
         provider: credential.provider,
@@ -165,15 +161,10 @@ function buildProfileHealth(params: {
   const hasRefreshToken =
     (typeof credential.refresh === "string" && credential.refresh.length > 0) ||
     credential.oauthRef?.source === "vault";
-  const { status: rawStatus, remainingMs } = resolveOAuthStatus(
-    credential.expires,
-    now,
-    warnAfterMs,
-  );
+  const { status: rawStatus, remainingMs } = resolveOAuthStatus(credential.expires, now, warnAfterMs);
   // OAuth credentials with a valid refresh token auto-renew on first API call,
   // so don't warn about access token expiration.
-  const status =
-    hasRefreshToken && (rawStatus === "expired" || rawStatus === "expiring") ? "ok" : rawStatus;
+  const status = hasRefreshToken && (rawStatus === "expired" || rawStatus === "expiring") ? "ok" : rawStatus;
   return {
     profileId,
     provider: credential.provider,
@@ -194,9 +185,7 @@ export function buildAuthHealthSummary(params: {
 }): AuthHealthSummary {
   const now = Date.now();
   const warnAfterMs = params.warnAfterMs ?? DEFAULT_OAUTH_WARN_MS;
-  const providerFilter = params.providers
-    ? new Set(params.providers.map((p) => p.trim()).filter(Boolean))
-    : null;
+  const providerFilter = params.providers ? new Set(params.providers.map((p) => p.trim()).filter(Boolean)) : null;
 
   const profiles = Object.entries(params.store.profiles)
     .filter(([_, cred]) => (providerFilter ? providerFilter.has(cred.provider) : true))
@@ -277,9 +266,7 @@ export function buildAuthHealthSummary(params: {
     }
   }
 
-  const providers = Array.from(providersMap.values()).toSorted((a, b) =>
-    a.provider.localeCompare(b.provider),
-  );
+  const providers = Array.from(providersMap.values()).toSorted((a, b) => a.provider.localeCompare(b.provider));
 
   return { now, warnAfterMs, profiles, providers };
 }

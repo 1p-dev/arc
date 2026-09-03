@@ -11,16 +11,10 @@ import {
 } from "../../agents/pi-embedded-runner/runs.js";
 import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
-import {
-  getSubagentRunByChildSessionKey,
-  purgeSubagentRunsForSession,
-} from "../../agents/subagent-registry.js";
+import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
-import {
-  createChatCompactionUsagePatch,
-  createChatUsageResetPatch,
-} from "../../chat-catalog/types.js";
+import { createChatCompactionUsagePatch, createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
 import {
   loadSessionStore,
@@ -36,10 +30,7 @@ import {
   updateSessionStore,
 } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
-import {
-  getResourceMonitorSnapshot,
-  isResourceSnapshotStale,
-} from "../../infra/resource-monitor.js";
+import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import {
@@ -62,10 +53,7 @@ import {
   type PermanentChatDeletePlan,
   type PermanentChatDeletePlanResult,
 } from "../chat-trash-permanent-delete.js";
-import {
-  captureChatTrashProof,
-  verifyCapturedChatTrashGenerationsAbsent,
-} from "../chat-trash-proof.js";
+import { captureChatTrashProof, verifyCapturedChatTrashGenerationsAbsent } from "../chat-trash-proof.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { isControlUiClientId } from "../protocol/client-info.js";
 import type { QueuePauseParams } from "../protocol/index.js";
@@ -91,10 +79,7 @@ import {
   validateSessionsResolveParams,
   validateSessionsSendParams,
 } from "../protocol/index.js";
-import {
-  ensureAndBindSessionGeneration,
-  resolveSessionGenerationIdentity,
-} from "../session-generation-identity.js";
+import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "../session-generation-identity.js";
 import {
   archiveSessionTranscriptsForSession,
   cleanupSessionBeforeMutation,
@@ -103,10 +88,7 @@ import {
   purgeSessionTranscriptsForSession,
 } from "../session-reset-service.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
-import {
-  clearSessionTranscriptKeyCache,
-  getSessionTranscriptKeyCacheStatus,
-} from "../session-transcript-key.js";
+import { clearSessionTranscriptKeyCache, getSessionTranscriptKeyCacheStatus } from "../session-transcript-key.js";
 import {
   archiveFileOnDisk,
   findStoreKeysIgnoreCase,
@@ -147,13 +129,7 @@ const sessionGroupLog = createSubsystemLogger("session-group");
 
 function requireSessionKey(key: unknown, respond: RespondFn): string | null {
   const raw =
-    typeof key === "string"
-      ? key
-      : typeof key === "number"
-        ? String(key)
-        : typeof key === "bigint"
-          ? String(key)
-          : "";
+    typeof key === "string" ? key : typeof key === "number" ? String(key) : typeof key === "bigint" ? String(key) : "";
   const normalized = raw.trim();
   if (!normalized) {
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "key required"));
@@ -201,11 +177,7 @@ function rejectUnregisteredAgentSession(params: {
       return true;
     }
     if (isAuthorizedAcpSession(params.sessionKey, params.entry)) return false;
-    if (
-      params.action === "patch" &&
-      params.allowAcpSessionCreate === true &&
-      !params.entry?.sessionId
-    ) {
+    if (params.action === "patch" && params.allowAcpSessionCreate === true && !params.entry?.sessionId) {
       return false;
     }
     params.respond(
@@ -228,18 +200,12 @@ function rejectUnregisteredAgentSession(params: {
   params.respond(
     false,
     undefined,
-    errorShape(
-      ErrorCodes.INVALID_REQUEST,
-      `sessions.${params.action} unknown agent id "${agentId}"`,
-    ),
+    errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unknown agent id "${agentId}"`),
   );
   return true;
 }
 
-async function removeChildBacklink(params: {
-  parentKey: string | undefined;
-  childKeys: string[];
-}): Promise<boolean> {
+async function removeChildBacklink(params: { parentKey: string | undefined; childKeys: string[] }): Promise<boolean> {
   const parentKey = params.parentKey?.trim();
   if (!parentKey) {
     return true;
@@ -264,10 +230,7 @@ async function removeChildBacklink(params: {
   });
 }
 
-async function addChildBacklink(params: {
-  parentKey: string | undefined;
-  childKey: string;
-}): Promise<boolean> {
+async function addChildBacklink(params: { parentKey: string | undefined; childKey: string }): Promise<boolean> {
   const parentKey = params.parentKey?.trim();
   const childKey = params.childKey.trim();
   if (!parentKey) {
@@ -294,15 +257,11 @@ async function addChildBacklink(params: {
     };
   });
   return target.storeKeys.some(
-    (storeKey) =>
-      SessionStore.get(storePath, storeKey)?.childSessionKeys?.includes(childKey) === true,
+    (storeKey) => SessionStore.get(storePath, storeKey)?.childSessionKeys?.includes(childKey) === true,
   );
 }
 
-function resolveOptionalInitialSessionMessage(params: {
-  task?: unknown;
-  message?: unknown;
-}): string | undefined {
+function resolveOptionalInitialSessionMessage(params: { task?: unknown; message?: unknown }): string | undefined {
   if (typeof params.task === "string" && params.task.trim()) {
     return params.task;
   }
@@ -317,9 +276,7 @@ function shouldAttachPendingMessageSeq(params: { payload: unknown; cached?: bool
     return false;
   }
   const status =
-    params.payload && typeof params.payload === "object"
-      ? (params.payload as { status?: unknown }).status
-      : undefined;
+    params.payload && typeof params.payload === "object" ? (params.payload as { status?: unknown }).status : undefined;
   return status === "started";
 }
 
@@ -418,9 +375,7 @@ function readTranscriptEasySessionVersion(transcriptPath: string | undefined): n
     if (!line) return undefined;
     const header = JSON.parse(line) as Record<string, unknown>;
     const version = header.type === "session" ? header.easySessionVersion : undefined;
-    return typeof version === "number" && Number.isSafeInteger(version) && version > 0
-      ? version
-      : undefined;
+    return typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? version : undefined;
   } catch {
     return undefined;
   } finally {
@@ -435,9 +390,7 @@ function resolveAbortSessionKey(params: {
   runId?: string;
 }): string {
   const activeRunKey =
-    typeof params.runId === "string"
-      ? params.context.chatAbortControllers.get(params.runId)?.sessionKey
-      : undefined;
+    typeof params.runId === "string" ? params.context.chatAbortControllers.get(params.runId)?.sessionKey : undefined;
   if (activeRunKey) {
     return activeRunKey;
   }
@@ -480,9 +433,7 @@ async function interruptSessionRunIfActive(params: {
     canonicalKey: params.canonicalKey,
   });
   const hasEmbeddedRun =
-    typeof params.sessionId === "string" && params.sessionId
-      ? isEmbeddedPiRunActive(params.sessionId)
-      : false;
+    typeof params.sessionId === "string" && params.sessionId ? isEmbeddedPiRunActive(params.sessionId) : false;
 
   if (!hasTrackedRun && !hasEmbeddedRun) {
     return { interrupted: false };
@@ -514,8 +465,7 @@ async function interruptSessionRunIfActive(params: {
     if (!abortOk) {
       return {
         interrupted: true,
-        error:
-          abortError ?? errorShape(ErrorCodes.UNAVAILABLE, "failed to interrupt active session"),
+        error: abortError ?? errorShape(ErrorCodes.UNAVAILABLE, "failed to interrupt active session"),
       };
     }
   }
@@ -552,9 +502,7 @@ async function handleSessionSend(params: {
   isWebchatConnect: GatewayRequestHandlerOptions["isWebchatConnect"];
   interruptIfActive: boolean;
 }) {
-  if (
-    !assertValidParams(params.params, validateSessionsSendParams, params.method, params.respond)
-  ) {
+  if (!assertValidParams(params.params, validateSessionsSendParams, params.method, params.respond)) {
     return;
   }
   const p = params.params;
@@ -564,19 +512,11 @@ async function handleSessionSend(params: {
   }
   const { cfg, entry, canonicalKey } = loadSessionEntry(key);
   if (!entry?.sessionId) {
-    params.respond(
-      false,
-      undefined,
-      errorShape(ErrorCodes.INVALID_REQUEST, `session not found: ${key}`),
-    );
+    params.respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `session not found: ${key}`));
     return;
   }
   if (isEngramAgentId(resolveAgentIdFromSessionKey(canonicalKey))) {
-    params.respond(
-      false,
-      undefined,
-      errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
-    );
+    params.respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
     return;
   }
   if (
@@ -616,9 +556,7 @@ async function handleSessionSend(params: {
   let startedRunId: string | undefined;
   const rawIdempotencyKey = (p as { idempotencyKey?: string }).idempotencyKey;
   const idempotencyKey =
-    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim()
-      ? rawIdempotencyKey.trim()
-      : randomUUID();
+    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim() ? rawIdempotencyKey.trim() : randomUUID();
   await chatHandlers["chat.send"]({
     req: params.req,
     params: {
@@ -634,9 +572,7 @@ async function handleSessionSend(params: {
       sendPayload = payload;
       sendCached = meta?.cached === true;
       startedRunId =
-        payload &&
-        typeof payload === "object" &&
-        typeof (payload as { runId?: unknown }).runId === "string"
+        payload && typeof payload === "object" && typeof (payload as { runId?: unknown }).runId === "string"
           ? (payload as { runId: string }).runId
           : undefined;
       if (ok && shouldAttachPendingMessageSeq({ payload, cached: meta?.cached === true })) {
@@ -681,11 +617,7 @@ async function handleSessionSend(params: {
   }
 }
 
-function chatTrashRuntimeIdentity(params: {
-  sessionKey: string;
-  agentId: string;
-  entry?: SessionEntry;
-}) {
+function chatTrashRuntimeIdentity(params: { sessionKey: string; agentId: string; entry?: SessionEntry }) {
   const entry = params.entry;
   if (!entry) return null;
   const parent = entry.spawnedBy
@@ -737,9 +669,7 @@ function loadPermanentChatDeletePlan(params: {
   trash: TrashItem<"chat"> | null;
   unpurgedChildTrashCount: number;
 } {
-  const candidateKeys = [
-    ...new Set([params.requestedSessionKey, params.canonicalSessionKey].filter(Boolean)),
-  ];
+  const candidateKeys = [...new Set([params.requestedSessionKey, params.canonicalSessionKey].filter(Boolean))];
   const trashItems = candidateKeys
     .map((sessionKey) => getTrashItem(CHAT_TRASH_TYPE, sessionKey))
     .filter((item): item is TrashItem<"chat"> => item !== null);
@@ -783,11 +713,7 @@ function loadPermanentChatDeletePlan(params: {
   };
 }
 
-function permanentChatDeleteUnverifiedError(
-  code: string,
-  message: string,
-  details?: Record<string, unknown>,
-) {
+function permanentChatDeleteUnverifiedError(code: string, message: string, details?: Record<string, unknown>) {
   return errorShape(ErrorCodes.UNAVAILABLE, message, {
     details: {
       purgeOutcome: "unverified",
@@ -969,9 +895,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
                 limitBytes: resources.memory.limitBytes,
                 fraction: resources.memory.fraction,
               },
-              disk: resources.disk
-                ? { state: resources.disk.state, fraction: resources.disk.fraction }
-                : null,
+              disk: resources.disk ? { state: resources.disk.state, fraction: resources.disk.fraction } : null,
             }
           : null,
       },
@@ -985,10 +909,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const p = params as QueuePauseParams;
     // In-memory by design (like the abort map): a runtime restart clears an
     // operator pause rather than resurrecting a forgotten one.
-    setTurnBackgroundHold(
-      "operator",
-      p.paused ? p.reason?.trim() || "paused by the operator" : null,
-    );
+    setTurnBackgroundHold("operator", p.paused ? p.reason?.trim() || "paused by the operator" : null);
     respond(true, { paused: p.paused }, undefined);
   },
   "sessions.list": async ({ params, respond }) => {
@@ -1014,11 +935,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const sessionKey = requireSessionKey(p.sessionKey, respond);
     if (!sessionKey) return;
     if (p.title !== null && typeof p.title !== "string") {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "title must be a string or null"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "title must be a string or null"));
       return;
     }
     const source = p.source ?? "user";
@@ -1037,12 +954,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const result = await SessionStore.setTitle(
-        storePath,
-        target.canonicalKey,
-        p.title as string | null,
-        source,
-      );
+      const result = await SessionStore.setTitle(storePath, target.canonicalKey, p.title as string | null, source);
       if (result.state === "missing") {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "session not found"));
         return;
@@ -1062,10 +974,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.UNAVAILABLE,
-          error instanceof Error ? error.message : "session title write failed",
-        ),
+        errorShape(ErrorCodes.UNAVAILABLE, error instanceof Error ? error.message : "session title write failed"),
       );
     }
   },
@@ -1084,14 +993,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     respond(true, { subscribed: false }, undefined);
   },
   "sessions.messages.subscribe": ({ params, client, context, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsMessagesSubscribeParams,
-        "sessions.messages.subscribe",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsMessagesSubscribeParams, "sessions.messages.subscribe", respond)) {
       return;
     }
     const connId = client?.connId?.trim();
@@ -1110,12 +1012,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   },
   "sessions.messages.unsubscribe": ({ params, client, context, respond }) => {
     if (
-      !assertValidParams(
-        params,
-        validateSessionsMessagesUnsubscribeParams,
-        "sessions.messages.unsubscribe",
-        respond,
-      )
+      !assertValidParams(params, validateSessionsMessagesUnsubscribeParams, "sessions.messages.unsubscribe", respond)
     ) {
       return;
     }
@@ -1140,12 +1037,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       .map((key) => String(key ?? "").trim())
       .filter(Boolean)
       .slice(0, 64);
-    const limit =
-      typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.max(1, p.limit) : 12;
-    const maxChars =
-      typeof p.maxChars === "number" && Number.isFinite(p.maxChars)
-        ? Math.max(20, p.maxChars)
-        : 240;
+    const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.max(1, p.limit) : 12;
+    const maxChars = typeof p.maxChars === "number" && Number.isFinite(p.maxChars) ? Math.max(20, p.maxChars) : 240;
 
     if (keys.length === 0) {
       respond(true, { ts: Date.now(), previews: [] } satisfies SessionsPreviewResult, undefined);
@@ -1159,8 +1052,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     for (const key of keys) {
       try {
         const storeTarget = resolveGatewaySessionStoreTarget({ cfg, key, scanLegacyKeys: false });
-        const store =
-          storeCache.get(storeTarget.storePath) ?? loadSessionStore(storeTarget.storePath);
+        const store = storeCache.get(storeTarget.storePath) ?? loadSessionStore(storeTarget.storePath);
         storeCache.set(storeTarget.storePath, store);
         const target = resolveGatewaySessionStoreTarget({
           cfg,
@@ -1215,11 +1107,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const requestedKey = typeof p.key === "string" && p.key.trim() ? p.key.trim() : undefined;
     const explicitAgentId = typeof p.agentId === "string" ? p.agentId.trim() : "";
     if (explicitAgentId && !isValidAgentId(explicitAgentId)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "sessions.create invalid agent id"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "sessions.create invalid agent id"));
       return;
     }
     const agentId = normalizeAgentId(
@@ -1227,12 +1115,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     );
     if (requestedKey) {
       const requestedAgentId = parseAgentSessionKey(requestedKey)?.agentId;
-      if (
-        requestedAgentId &&
-        requestedAgentId !== agentId &&
-        typeof p.agentId === "string" &&
-        p.agentId.trim()
-      ) {
+      if (requestedAgentId && requestedAgentId !== agentId && typeof p.agentId === "string" && p.agentId.trim()) {
         respond(
           false,
           undefined,
@@ -1245,9 +1128,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
     }
     const parentSessionKey =
-      typeof p.parentSessionKey === "string" && p.parentSessionKey.trim()
-        ? p.parentSessionKey.trim()
-        : undefined;
+      typeof p.parentSessionKey === "string" && p.parentSessionKey.trim() ? p.parentSessionKey.trim() : undefined;
     let canonicalParentSessionKey: string | undefined;
     if (parentSessionKey) {
       const parent = loadSessionEntry(parentSessionKey);
@@ -1266,11 +1147,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const targetAgentId = resolveAgentIdFromSessionKey(target.canonicalKey);
     const requireCatalogueRow = getChat(target.canonicalKey) !== null;
     if (isEngramAgentId(targetAgentId)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
       return;
     }
     if (
@@ -1288,10 +1165,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       if (p.failIfExists === true && store[target.canonicalKey]) {
         return {
           ok: false as const,
-          error: errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `session already exists: ${target.canonicalKey}`,
-          ),
+          error: errorShape(ErrorCodes.INVALID_REQUEST, `session already exists: ${target.canonicalKey}`),
         };
       }
       const patched = await applySessionsPatchToStore({
@@ -1339,18 +1213,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       bound = { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
     if (!bound.ok) {
-      await SessionStore.deleteIfSessionId(
-        target.storePath,
-        target.canonicalKey,
-        created.entry.sessionId,
-      );
+      await SessionStore.deleteIfSessionId(target.storePath, target.canonicalKey, created.entry.sessionId);
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.UNAVAILABLE,
-          `failed to prove created session identity: ${bound.error}`,
-        ),
+        errorShape(ErrorCodes.UNAVAILABLE, `failed to prove created session identity: ${bound.error}`),
       );
       return;
     }
@@ -1468,9 +1335,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           return;
         }
         const runIds =
-          payload &&
-          typeof payload === "object" &&
-          Array.isArray((payload as { runIds?: unknown[] }).runIds)
+          payload && typeof payload === "object" && Array.isArray((payload as { runIds?: unknown[] }).runIds)
             ? (payload as { runIds: unknown[] }).runIds.filter(
                 (value): value is string => typeof value === "string" && value.trim().length > 0,
               )
@@ -1673,12 +1538,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // repoint would create a fresh Class 2 divergence (sessionKey points at a
     // missing transcript). skipExistenceCheck is for the rare case where the
     // operator has just renamed an archive into place and the FS may race.
-    const candidates = resolveSessionTranscriptCandidates(
-      newSessionId,
-      storePath,
-      undefined,
-      sessionAgentId,
-    );
+    const candidates = resolveSessionTranscriptCandidates(newSessionId, storePath, undefined, sessionAgentId);
     const targetTranscriptPath = candidates.find((candidate) => {
       try {
         return fs.statSync(candidate).isFile();
@@ -1751,18 +1611,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       previousSessionId = existing?.sessionId;
       previousParentKey = existing?.spawnedBy ?? existing?.parentSessionKey;
       const sourceTranscriptPath = existing
-        ? resolveSessionTranscriptCandidates(
-            existing.sessionId,
-            storePath,
-            existing.sessionFile,
-            sessionAgentId,
-          ).find((candidate) => {
-            try {
-              return fs.statSync(candidate).isFile();
-            } catch {
-              return false;
-            }
-          })
+        ? resolveSessionTranscriptCandidates(existing.sessionId, storePath, existing.sessionFile, sessionAgentId).find(
+            (candidate) => {
+              try {
+                return fs.statSync(candidate).isFile();
+              } catch {
+                return false;
+              }
+            },
+          )
         : undefined;
       const effectiveTargetTranscriptPath = targetTranscriptPath ?? candidates[0];
       const transcriptIdentityChanged =
@@ -1855,10 +1712,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.UNAVAILABLE,
-          "The parent chat link could not be restored or verified.",
-        ),
+        errorShape(ErrorCodes.UNAVAILABLE, "The parent chat link could not be restored or verified."),
       );
       return;
     }
@@ -1907,14 +1761,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   // cache that's running hot (low hit rate = lots of churn) or filling up
   // (evictions > 0 means we've hit the cap and started rolling).
   "sessions.cache_status": async ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsCacheStatusParams,
-        "sessions.cache_status",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsCacheStatusParams, "sessions.cache_status", respond)) {
       return;
     }
     respond(true, { ok: true, cache: getSessionTranscriptKeyCacheStatus() }, undefined);
@@ -1981,27 +1828,19 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
     const mainKey = resolveMainSessionKey(cfg);
     if (target.canonicalKey === mainKey) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `Cannot delete the main session (${mainKey}).`),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Cannot delete the main session (${mainKey}).`));
       return;
     }
 
     const purgeTranscript = p.purgeTranscript === true;
     const forceTrashGeneration = p.forceTrashGeneration === true;
-    const deleteTranscript =
-      purgeTranscript || (typeof p.deleteTranscript === "boolean" ? p.deleteTranscript : true);
+    const deleteTranscript = purgeTranscript || (typeof p.deleteTranscript === "boolean" ? p.deleteTranscript : true);
     const internalDeleteKind = p.internalDeleteKind;
     if (p.trashEntityType && internalDeleteKind) {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "Typed Trash deletion cannot also claim an internal cleanup kind.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "Typed Trash deletion cannot also claim an internal cleanup kind."),
       );
       return;
     }
@@ -2057,10 +1896,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "stale_absent cleanup requires verified permanent transcript absence.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "stale_absent cleanup requires verified permanent transcript absence."),
       );
       return;
     }
@@ -2090,10 +1926,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "trashEntityType is only valid for permanent transcript deletion.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "trashEntityType is only valid for permanent transcript deletion."),
       );
       return;
     }
@@ -2101,16 +1934,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "A sessionId is required to verify permanent transcript deletion.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "A sessionId is required to verify permanent transcript deletion."),
       );
       return;
     }
-    const sessionId = purgeTranscript
-      ? requestedSessionId
-      : (entry?.sessionId ?? requestedSessionId);
+    const sessionId = purgeTranscript ? requestedSessionId : (entry?.sessionId ?? requestedSessionId);
     const verifyStaleAbsence = (stage: string): boolean => {
       if (internalDeleteKind !== "stale_absent" || !requestedSessionId) return true;
       try {
@@ -2306,10 +2134,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      if (
-        initialTrashSnapshot &&
-        JSON.stringify(loaded.result.plan.snapshot) !== initialTrashSnapshot
-      ) {
+      if (initialTrashSnapshot && JSON.stringify(loaded.result.plan.snapshot) !== initialTrashSnapshot) {
         respond(
           false,
           undefined,
@@ -2386,8 +2211,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           cfg,
           key,
           storePath,
-          expectedSessionId:
-            purgeTranscript && permanentPlan ? permanentPlan.currentSessionId : undefined,
+          expectedSessionId: purgeTranscript && permanentPlan ? permanentPlan.currentSessionId : undefined,
         });
       } catch (error) {
         respond(
@@ -2542,17 +2366,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             loaded.result.ok
               ? `Session was removed from the store, but ${loaded.unpurgedChildTrashCount} linked child chat(s) still have unverified transcript data.`
               : `Session was removed from the store, but ${loaded.result.message}`,
-            loaded.result.ok
-              ? undefined
-              : { expected: loaded.result.expected, actual: loaded.result.actual },
+            loaded.result.ok ? undefined : { expected: loaded.result.expected, actual: loaded.result.actual },
           ),
         );
         return;
       }
-      if (
-        initialTrashSnapshot &&
-        JSON.stringify(loaded.result.plan.snapshot) !== initialTrashSnapshot
-      ) {
+      if (initialTrashSnapshot && JSON.stringify(loaded.result.plan.snapshot) !== initialTrashSnapshot) {
         if (deleted) {
           emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
         }
@@ -2669,9 +2488,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
 
     let linksVerified = true;
     if (purgeTranscript && !preserveCurrentGeneration) {
-      const childKeys = [
-        ...new Set([key, target.canonicalKey, legacyKey ?? "", canonicalKey ?? ""].filter(Boolean)),
-      ];
+      const childKeys = [...new Set([key, target.canonicalKey, legacyKey ?? "", canonicalKey ?? ""].filter(Boolean))];
       try {
         for (const childKey of childKeys) {
           purgeSubagentRunsForSession(childKey);
@@ -2691,12 +2508,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       try {
-        const parentKeys = [
-          permanentPlan?.parent?.key,
-          entry?.spawnedBy,
-          entry?.parentSessionKey,
-          p.parentKey,
-        ];
+        const parentKeys = [permanentPlan?.parent?.key, entry?.spawnedBy, entry?.parentSessionKey, p.parentKey];
         for (const parentKey of new Set(parentKeys.map((value) => value?.trim()).filter(Boolean))) {
           linksVerified = (await removeChildBacklink({ parentKey, childKeys })) && linksVerified;
         }
@@ -2767,10 +2579,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
-    const limit =
-      typeof p.limit === "number" && Number.isFinite(p.limit)
-        ? Math.max(1, Math.floor(p.limit))
-        : 200;
+    const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.max(1, Math.floor(p.limit)) : 200;
 
     const { target, storePath } = resolveGatewaySessionTargetFromKey(key);
     const entry = target.storeKeys.map((k) => SessionStore.get(storePath, k)).find(Boolean);
@@ -2844,9 +2653,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
 
     const maxLines =
-      typeof p.maxLines === "number" && Number.isFinite(p.maxLines)
-        ? Math.max(1, Math.floor(p.maxLines))
-        : 400;
+      typeof p.maxLines === "number" && Number.isFinite(p.maxLines) ? Math.max(1, Math.floor(p.maxLines)) : 400;
 
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
     // Lock + read in a short critical section; transcript work happens outside.
@@ -2870,12 +2677,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const filePath = resolveSessionTranscriptCandidates(
-      sessionId,
-      storePath,
-      entry?.sessionFile,
-      target.agentId,
-    ).find((candidate) => fs.existsSync(candidate));
+    const filePath = resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile, target.agentId).find(
+      (candidate) => fs.existsSync(candidate),
+    );
     if (!filePath) {
       respond(
         true,
@@ -2912,28 +2716,24 @@ export const sessionsHandlers: GatewayRequestHandlers = {
 
     // The legacy compactor does not return an estimate. Preserve the previous
     // projection as a safe upper bound for the shortened transcript.
-    const compactedEntry = await SessionStore.mutate(
-      storePath,
-      compactTarget.primaryKey,
-      (entry) => {
-        if (!entry) {
-          return undefined;
+    const compactedEntry = await SessionStore.mutate(storePath, compactTarget.primaryKey, (entry) => {
+      if (!entry) {
+        return undefined;
+      }
+      let transcriptBytes = 0;
+      if (!hasKnownSessionProjectedInputTokens(entry)) {
+        try {
+          transcriptBytes = fs.statSync(filePath).size;
+        } catch {
+          transcriptBytes = Number.MAX_SAFE_INTEGER;
         }
-        let transcriptBytes = 0;
-        if (!hasKnownSessionProjectedInputTokens(entry)) {
-          try {
-            transcriptBytes = fs.statSync(filePath).size;
-          } catch {
-            transcriptBytes = Number.MAX_SAFE_INTEGER;
-          }
-        }
-        return {
-          ...entry,
-          ...createConservativeSessionTokenUsage(entry, transcriptBytes),
-          updatedAt: Date.now(),
-        };
-      },
-    );
+      }
+      return {
+        ...entry,
+        ...createConservativeSessionTokenUsage(entry, transcriptBytes),
+        updatedAt: Date.now(),
+      };
+    });
     if (compactedEntry) {
       updateChat(target.canonicalKey, {
         ...createChatCompactionUsagePatch(resolveSessionProjectedInputTokens(compactedEntry)),

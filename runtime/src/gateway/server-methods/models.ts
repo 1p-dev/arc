@@ -1,22 +1,13 @@
 import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
-import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
-import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
-import { hasStaticProviderAuth } from "../../agents/model-auth.js";
-import {
-  buildAllowedModelSet,
-  modelKey,
-  resolveThinkingDefault,
-} from "../../agents/model-selection.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
+import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
+import { hasStaticProviderAuth } from "../../agents/model-auth.js";
+import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import { type EasyConfig, loadConfig } from "../../config/config.js";
-import {
-  ErrorCodes,
-  errorShape,
-  formatValidationErrors,
-  validateModelsListParams,
-} from "../protocol/index.js";
+import { ErrorCodes, errorShape, formatValidationErrors, validateModelsListParams } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 function withConfiguredEffort(params: {
@@ -80,10 +71,7 @@ export const modelsHandlers: GatewayRequestHandlers = {
       for (const entry of base) {
         if (connectedByProvider.has(entry.provider)) continue;
         try {
-          connectedByProvider.set(
-            entry.provider,
-            hasStaticProviderAuth({ provider: entry.provider, cfg, agentDir }),
-          );
+          connectedByProvider.set(entry.provider, hasStaticProviderAuth({ provider: entry.provider, cfg, agentDir }));
         } catch {
           connectedByProvider.set(entry.provider, false);
         }

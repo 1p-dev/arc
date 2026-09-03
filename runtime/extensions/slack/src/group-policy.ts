@@ -14,12 +14,8 @@ type SlackChannelPolicyEntry = {
   toolsBySender?: GroupToolPolicyBySenderConfig;
 };
 
-function resolveSlackChannelPolicyEntry(
-  params: ChannelGroupContext,
-): SlackChannelPolicyEntry | undefined {
-  const accountId = normalizeAccountId(
-    params.accountId ?? resolveDefaultSlackAccountId(params.cfg),
-  );
+function resolveSlackChannelPolicyEntry(params: ChannelGroupContext): SlackChannelPolicyEntry | undefined {
+  const accountId = normalizeAccountId(params.accountId ?? resolveDefaultSlackAccountId(params.cfg));
   const channels = mergeSlackAccountConfig(params.cfg, accountId).channels as
     | Record<string, SlackChannelPolicyEntry>
     | undefined;
@@ -31,12 +27,9 @@ function resolveSlackChannelPolicyEntry(
   const groupChannel = params.groupChannel;
   const channelName = groupChannel?.replace(/^#/, "");
   const normalizedName = normalizeHyphenSlug(channelName);
-  const candidates = [
-    channelId ?? "",
-    channelName ? `#${channelName}` : "",
-    channelName ?? "",
-    normalizedName,
-  ].filter(Boolean);
+  const candidates = [channelId ?? "", channelName ? `#${channelName}` : "", channelName ?? "", normalizedName].filter(
+    Boolean,
+  );
   for (const candidate of candidates) {
     if (candidate && channelMap[candidate]) {
       return channelMap[candidate];
@@ -70,8 +63,6 @@ export function resolveSlackGroupRequireMention(params: ChannelGroupContext): bo
   return true;
 }
 
-export function resolveSlackGroupToolPolicy(
-  params: ChannelGroupContext,
-): GroupToolPolicyConfig | undefined {
+export function resolveSlackGroupToolPolicy(params: ChannelGroupContext): GroupToolPolicyConfig | undefined {
   return resolveSenderToolsEntry(resolveSlackChannelPolicyEntry(params), params);
 }

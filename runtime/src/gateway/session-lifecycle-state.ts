@@ -79,11 +79,7 @@ function resolveRuntimeMs(params: {
   if (isFiniteTimestamp(startedAt) && isFiniteTimestamp(endedAt)) {
     return Math.max(0, endedAt - startedAt);
   }
-  if (
-    typeof existingRuntimeMs === "number" &&
-    Number.isFinite(existingRuntimeMs) &&
-    existingRuntimeMs >= 0
-  ) {
+  if (typeof existingRuntimeMs === "number" && Number.isFinite(existingRuntimeMs) && existingRuntimeMs >= 0) {
     return existingRuntimeMs;
   }
   return undefined;

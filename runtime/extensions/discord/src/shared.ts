@@ -44,15 +44,7 @@ export function createDiscordPluginBase(params: {
   setup: NonNullable<ChannelPlugin<ResolvedDiscordAccount>["setup"]>;
 }): Pick<
   ChannelPlugin<ResolvedDiscordAccount>,
-  | "id"
-  | "meta"
-  | "setupWizard"
-  | "capabilities"
-  | "streaming"
-  | "reload"
-  | "configSchema"
-  | "config"
-  | "setup"
+  "id" | "meta" | "setupWizard" | "capabilities" | "streaming" | "reload" | "configSchema" | "config" | "setup"
 > {
   return createChannelPluginBase({
     id: DISCORD_CHANNEL,
@@ -86,14 +78,6 @@ export function createDiscordPluginBase(params: {
     setup: params.setup,
   }) as Pick<
     ChannelPlugin<ResolvedDiscordAccount>,
-    | "id"
-    | "meta"
-    | "setupWizard"
-    | "capabilities"
-    | "streaming"
-    | "reload"
-    | "configSchema"
-    | "config"
-    | "setup"
+    "id" | "meta" | "setupWizard" | "capabilities" | "streaming" | "reload" | "configSchema" | "config" | "setup"
   >;
 }

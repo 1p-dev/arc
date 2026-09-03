@@ -292,14 +292,10 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
   },
 ];
 
-const CORE_TOOL_BY_ID = new Map<string, CoreToolDefinition>(
-  CORE_TOOL_DEFINITIONS.map((tool) => [tool.id, tool]),
-);
+const CORE_TOOL_BY_ID = new Map<string, CoreToolDefinition>(CORE_TOOL_DEFINITIONS.map((tool) => [tool.id, tool]));
 
 function listCoreToolIdsForProfile(profile: ToolProfileId): string[] {
-  return CORE_TOOL_DEFINITIONS.filter((tool) => tool.profiles.includes(profile)).map(
-    (tool) => tool.id,
-  );
+  return CORE_TOOL_DEFINITIONS.filter((tool) => tool.profiles.includes(profile)).map((tool) => tool.id);
 }
 
 /**
@@ -333,9 +329,7 @@ function buildCoreToolGroupMap() {
     list.push(tool.id);
     sectionToolMap.set(groupId, list);
   }
-  const openclawTools = CORE_TOOL_DEFINITIONS.filter((tool) => tool.includeInOpenClawGroup).map(
-    (tool) => tool.id,
-  );
+  const openclawTools = CORE_TOOL_DEFINITIONS.filter((tool) => tool.includeInOpenClawGroup).map((tool) => tool.id);
   return {
     "group:openclaw": openclawTools,
     ...Object.fromEntries(sectionToolMap.entries()),

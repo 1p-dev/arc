@@ -24,9 +24,7 @@ function createMockSession(): { session: MockSession } {
   return { session };
 }
 
-function applyAndGetMutableSession(
-  prompt: Parameters<typeof applySystemPromptOverrideToSession>[1],
-) {
+function applyAndGetMutableSession(prompt: Parameters<typeof applySystemPromptOverrideToSession>[1]) {
   const { session } = createMockSession();
   applySystemPromptOverrideToSession(session as unknown as AgentSession, prompt);
   return {

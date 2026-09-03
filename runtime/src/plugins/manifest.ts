@@ -98,9 +98,7 @@ function normalizeStringListRecord(value: unknown): Record<string, string[]> | u
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
-function normalizeProviderAuthChoices(
-  value: unknown,
-): PluginManifestProviderAuthChoice[] | undefined {
+function normalizeProviderAuthChoices(value: unknown): PluginManifestProviderAuthChoice[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }
@@ -123,11 +121,9 @@ function normalizeProviderAuthChoices(
     const optionKey = typeof entry.optionKey === "string" ? entry.optionKey.trim() : "";
     const cliFlag = typeof entry.cliFlag === "string" ? entry.cliFlag.trim() : "";
     const cliOption = typeof entry.cliOption === "string" ? entry.cliOption.trim() : "";
-    const cliDescription =
-      typeof entry.cliDescription === "string" ? entry.cliDescription.trim() : "";
+    const cliDescription = typeof entry.cliDescription === "string" ? entry.cliDescription.trim() : "";
     const onboardingScopes = normalizeStringList(entry.onboardingScopes).filter(
-      (scope): scope is PluginManifestOnboardingScope =>
-        scope === "text-inference" || scope === "image-generation",
+      (scope): scope is PluginManifestOnboardingScope => scope === "text-inference" || scope === "image-generation",
     );
     normalized.push({
       provider,
@@ -152,10 +148,7 @@ export function resolvePluginManifestPath(rootDir: string): string {
   return resolvePluginManifestPathIn(rootDir);
 }
 
-export function loadPluginManifest(
-  rootDir: string,
-  rejectHardlinks = true,
-): PluginManifestLoadResult {
+export function loadPluginManifest(rootDir: string, rejectHardlinks = true): PluginManifestLoadResult {
   const manifestPath = resolvePluginManifestPath(rootDir);
   const opened = openBoundaryFileSync({
     absolutePath: manifestPath,
@@ -290,12 +283,7 @@ export type EasyPackageManifest = {
   startup?: EasyPackageStartup;
 };
 
-export const DEFAULT_PLUGIN_ENTRY_CANDIDATES = [
-  "index.ts",
-  "index.js",
-  "index.mjs",
-  "index.cjs",
-] as const;
+export const DEFAULT_PLUGIN_ENTRY_CANDIDATES = ["index.ts", "index.js", "index.mjs", "index.cjs"] as const;
 
 export type PackageExtensionResolution =
   | { status: "ok"; entries: string[] }
@@ -310,25 +298,19 @@ export type PackageManifest = {
   description?: string;
 } & Partial<Record<ManifestKey, EasyPackageManifest>>;
 
-export function getPackageManifestMetadata(
-  manifest: PackageManifest | undefined,
-): EasyPackageManifest | undefined {
+export function getPackageManifestMetadata(manifest: PackageManifest | undefined): EasyPackageManifest | undefined {
   if (!manifest) {
     return undefined;
   }
   return manifest[MANIFEST_KEY];
 }
 
-export function resolvePackageExtensionEntries(
-  manifest: PackageManifest | undefined,
-): PackageExtensionResolution {
+export function resolvePackageExtensionEntries(manifest: PackageManifest | undefined): PackageExtensionResolution {
   const raw = getPackageManifestMetadata(manifest)?.extensions;
   if (!Array.isArray(raw)) {
     return { status: "missing", entries: [] };
   }
-  const entries = raw
-    .map((entry) => (typeof entry === "string" ? entry.trim() : ""))
-    .filter(Boolean);
+  const entries = raw.map((entry) => (typeof entry === "string" ? entry.trim() : "")).filter(Boolean);
   if (entries.length === 0) {
     return { status: "empty", entries: [] };
   }

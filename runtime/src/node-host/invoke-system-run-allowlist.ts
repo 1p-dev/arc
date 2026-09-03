@@ -49,9 +49,7 @@ export function evaluateSystemRunAllowlist(params: {
       analysisOk: allowlistEval.analysisOk,
       allowlistMatches: allowlistEval.allowlistMatches,
       allowlistSatisfied:
-        params.security === "allowlist" && allowlistEval.analysisOk
-          ? allowlistEval.allowlistSatisfied
-          : false,
+        params.security === "allowlist" && allowlistEval.analysisOk ? allowlistEval.allowlistSatisfied : false,
       segments: allowlistEval.segments,
     };
   }
@@ -70,8 +68,7 @@ export function evaluateSystemRunAllowlist(params: {
   return {
     analysisOk: analysis.ok,
     allowlistMatches: allowlistEval.allowlistMatches,
-    allowlistSatisfied:
-      params.security === "allowlist" && analysis.ok ? allowlistEval.allowlistSatisfied : false,
+    allowlistSatisfied: params.security === "allowlist" && analysis.ok ? allowlistEval.allowlistSatisfied : false,
     segments: analysis.segments,
   };
 }

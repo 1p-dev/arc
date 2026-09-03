@@ -4,12 +4,7 @@ import path from "node:path";
 import { listTelegramAccountIds } from "../../extensions/telegram/api.js";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  resolveLegacyStateDirs,
-  resolveNewStateDir,
-  resolveOAuthDir,
-  resolveStateDir,
-} from "../config/paths.js";
+import { resolveLegacyStateDirs, resolveNewStateDir, resolveOAuthDir, resolveStateDir } from "../config/paths.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { saveSessionStore } from "../config/sessions.js";
 import { canonicalizeMainSessionAlias } from "../config/sessions/main-session.js";
@@ -108,9 +103,7 @@ function buildFileCopyPreview(plan: FileCopyPlan): string {
   return `- ${plan.label}: ${plan.sourcePath} → ${plan.targetPath}`;
 }
 
-async function runFileCopyPlans(
-  plans: FileCopyPlan[],
-): Promise<{ changes: string[]; warnings: string[] }> {
+async function runFileCopyPlans(plans: FileCopyPlan[]): Promise<{ changes: string[]; warnings: string[] }> {
   const changes: string[] = [];
   const warnings: string[] = [];
   for (const plan of plans) {
@@ -183,9 +176,7 @@ function canonicalizeSessionKeyForAgent(params: {
   return `agent:${agentId}:${raw}`.toLowerCase();
 }
 
-function pickLatestLegacyDirectEntry(
-  store: Record<string, SessionEntryLike>,
-): SessionEntryLike | null {
+function pickLatestLegacyDirectEntry(store: Record<string, SessionEntryLike>): SessionEntryLike | null {
   let best: SessionEntryLike | null = null;
   let bestUpdated = -1;
   for (const [key, entry] of Object.entries(store)) {
@@ -223,9 +214,7 @@ function normalizeSessionEntry(entry: SessionEntryLike): SessionEntry | null {
     return null;
   }
   const updatedAt =
-    typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt)
-      ? entry.updatedAt
-      : Date.now();
+    typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt) ? entry.updatedAt : Date.now();
   const normalized = { ...(entry as unknown as SessionEntry), sessionId, updatedAt };
   const rec = normalized as unknown as Record<string, unknown>;
   if (typeof rec.groupChannel !== "string" && typeof rec.room === "string") {
@@ -236,9 +225,7 @@ function normalizeSessionEntry(entry: SessionEntryLike): SessionEntry | null {
 }
 
 function resolveUpdatedAt(entry: SessionEntryLike): number {
-  return typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt)
-    ? entry.updatedAt
-    : 0;
+  return typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0;
 }
 
 function mergeSessionEntry(params: {
@@ -500,9 +487,7 @@ export async function autoMigrateLegacyStateDir(params: {
   while (legacyStat.isSymbolicLink()) {
     const legacyTarget = legacyDir ? resolveSymlinkTarget(legacyDir) : null;
     if (!legacyTarget) {
-      warnings.push(
-        `Legacy state dir is a symlink (${legacyDir ?? "unknown"}); could not resolve target.`,
-      );
+      warnings.push(`Legacy state dir is a symlink (${legacyDir ?? "unknown"}); could not resolve target.`);
       return { migrated: false, skipped: false, changes, warnings };
     }
     if (path.resolve(legacyTarget) === path.resolve(targetDir)) {
@@ -540,9 +525,7 @@ export async function autoMigrateLegacyStateDir(params: {
     if (legacyDir && isLegacyDirSymlinkMirror(legacyDir, targetDir)) {
       return { migrated: false, skipped: false, changes, warnings };
     }
-    warnings.push(
-      `State dir migration skipped: target already exists (${targetDir}). Remove or merge manually.`,
-    );
+    warnings.push(`State dir migration skipped: target already exists (${targetDir}). Remove or merge manually.`);
     return { migrated: false, skipped: false, changes, warnings };
   }
 
@@ -552,9 +535,7 @@ export async function autoMigrateLegacyStateDir(params: {
     }
     fs.renameSync(legacyDir, targetDir);
   } catch (err) {
-    warnings.push(
-      `Failed to move legacy state dir (${legacyDir ?? "unknown"} → ${targetDir}): ${String(err)}`,
-    );
+    warnings.push(`Failed to move legacy state dir (${legacyDir ?? "unknown"} → ${targetDir}): ${String(err)}`);
     return { migrated: false, skipped: false, changes, warnings };
   }
 
@@ -582,17 +563,13 @@ export async function autoMigrateLegacyStateDir(params: {
           throw new Error("Legacy state dir not found", { cause: fallbackErr });
         }
         fs.renameSync(targetDir, legacyDir);
-        warnings.push(
-          `State dir migration rolled back (failed to link legacy path): ${String(fallbackErr)}`,
-        );
+        warnings.push(`State dir migration rolled back (failed to link legacy path): ${String(fallbackErr)}`);
         return { migrated: false, skipped: false, changes: [], warnings };
       } catch (rollbackErr) {
         warnings.push(
           `State dir moved but failed to link legacy path (${legacyDir ?? "unknown"} → ${targetDir}): ${String(fallbackErr)}`,
         );
-        warnings.push(
-          `Rollback failed; set EASY_STATE_DIR=${targetDir} to avoid split state: ${String(rollbackErr)}`,
-        );
+        warnings.push(`Rollback failed; set EASY_STATE_DIR=${targetDir} to avoid split state: ${String(rollbackErr)}`);
         changes.push(`State dir: ${legacyDir ?? "unknown"} → ${targetDir}`);
       }
     }
@@ -614,9 +591,7 @@ export async function detectLegacyStateMigrations(params: {
   const targetAgentId = normalizeAgentId(resolveDefaultAgentId(params.cfg));
   const rawMainKey = params.cfg.session?.mainKey;
   const targetMainKey =
-    typeof rawMainKey === "string" && rawMainKey.trim().length > 0
-      ? rawMainKey.trim()
-      : DEFAULT_MAIN_KEY;
+    typeof rawMainKey === "string" && rawMainKey.trim().length > 0 ? rawMainKey.trim() : DEFAULT_MAIN_KEY;
   const targetScope = params.cfg.session?.scope;
 
   const sessionsLegacyDir = path.join(stateDir, "sessions");
@@ -625,8 +600,7 @@ export async function detectLegacyStateMigrations(params: {
   const sessionsTargetStorePath = path.join(sessionsTargetDir, "sessions.json");
   const legacySessionEntries = safeReadDir(sessionsLegacyDir);
   const hasLegacySessions =
-    fileExists(sessionsLegacyStorePath) ||
-    legacySessionEntries.some((e) => e.isFile() && e.name.endsWith(".jsonl"));
+    fileExists(sessionsLegacyStorePath) || legacySessionEntries.some((e) => e.isFile() && e.name.endsWith(".jsonl"));
 
   const targetSessionParsed = fileExists(sessionsTargetStorePath)
     ? readSessionStoreJson5(sessionsTargetStorePath)
@@ -646,8 +620,7 @@ export async function detectLegacyStateMigrations(params: {
 
   const targetWhatsAppAuthDir = path.join(oauthDir, "whatsapp", DEFAULT_ACCOUNT_ID);
   const hasLegacyWhatsAppAuth =
-    fileExists(path.join(oauthDir, "creds.json")) &&
-    !fileExists(path.join(targetWhatsAppAuthDir, "creds.json"));
+    fileExists(path.join(oauthDir, "creds.json")) && !fileExists(path.join(targetWhatsAppAuthDir, "creds.json"));
   const legacyTelegramAllowFromPath = resolveChannelAllowFromPath("telegram", env);
   const telegramPairingAllowFromPlans = fileExists(legacyTelegramAllowFromPath)
     ? Array.from(
@@ -773,9 +746,7 @@ async function migrateLegacySessions(
   }
 
   if (!legacyParsed.ok) {
-    warnings.push(
-      `Legacy sessions store unreadable; left in place at ${detected.sessions.legacyStorePath}`,
-    );
+    warnings.push(`Legacy sessions store unreadable; left in place at ${detected.sessions.legacyStorePath}`);
   }
 
   if (
@@ -874,12 +845,7 @@ export async function migrateLegacyAgentDir(
 
   removeDirIfEmpty(detected.agentDir.legacyDir);
   if (!emptyDirOrMissing(detected.agentDir.legacyDir)) {
-    const backupDir = path.join(
-      detected.stateDir,
-      "agents",
-      detected.targetAgentId,
-      `agent.legacy-${now()}`,
-    );
+    const backupDir = path.join(detected.stateDir, "agents", detected.targetAgentId, `agent.legacy-${now()}`);
     try {
       fs.renameSync(detected.agentDir.legacyDir, backupDir);
       warnings.push(`Left legacy agent dir at ${backupDir}`);
@@ -964,12 +930,7 @@ export async function runLegacyStateMigrations(params: {
   const whatsappAuth = await migrateLegacyWhatsAppAuth(detected);
   const telegramPairingAllowFrom = await migrateLegacyTelegramPairingAllowFrom(detected);
   return {
-    changes: [
-      ...sessions.changes,
-      ...agentDir.changes,
-      ...whatsappAuth.changes,
-      ...telegramPairingAllowFrom.changes,
-    ],
+    changes: [...sessions.changes, ...agentDir.changes, ...whatsappAuth.changes, ...telegramPairingAllowFrom.changes],
     warnings: [
       ...sessions.warnings,
       ...agentDir.warnings,
@@ -1051,9 +1012,7 @@ export async function autoMigrateLegacyState(params: {
     logger.info(`Auto-migrated legacy state:\n${changes.map((entry) => `- ${entry}`).join("\n")}`);
   }
   if (warnings.length > 0) {
-    logger.warn(
-      `Legacy state migration warnings:\n${warnings.map((entry) => `- ${entry}`).join("\n")}`,
-    );
+    logger.warn(`Legacy state migration warnings:\n${warnings.map((entry) => `- ${entry}`).join("\n")}`);
   }
 
   return {

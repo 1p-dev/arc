@@ -34,17 +34,11 @@ import {
 import type { EasyConfig, loadConfig } from "easy/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import { resolveOpenProviderRuntimeGroupPolicy } from "easy/plugin-sdk/config-runtime";
-import {
-  ensureConfiguredBindingRouteReady,
-  resolveConfiguredBindingRoute,
-} from "easy/plugin-sdk/conversation-runtime";
+import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "easy/plugin-sdk/conversation-runtime";
 import { buildPairingReply } from "easy/plugin-sdk/conversation-runtime";
 import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
 import { executePluginCommand, matchPluginCommand } from "easy/plugin-sdk/plugin-runtime";
-import {
-  resolveSendableOutboundReplyParts,
-  resolveTextChunksWithFallback,
-} from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts, resolveTextChunksWithFallback } from "easy/plugin-sdk/reply-payload";
 import { resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
 import { dispatchReplyWithDispatcher } from "easy/plugin-sdk/reply-runtime";
 import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
@@ -77,10 +71,7 @@ import {
   type DiscordCommandArgContext,
   type DiscordModelPickerContext,
 } from "./native-command-ui.js";
-import {
-  resolveDiscordBoundConversationRoute,
-  resolveDiscordEffectiveRoute,
-} from "./route-resolution.js";
+import { resolveDiscordBoundConversationRoute, resolveDiscordEffectiveRoute } from "./route-resolution.js";
 import { resolveDiscordSenderIdentity } from "./sender-identity.js";
 import type { ThreadBindingManager } from "./thread-bindings.js";
 import { resolveDiscordThreadParentInfo } from "./threading.js";
@@ -99,17 +90,11 @@ function resolveDiscordNativeCommandAllowlistAccess(params: {
   if (!commandsAllowFrom || typeof commandsAllowFrom !== "object") {
     return { configured: false, allowed: false } as const;
   }
-  const rawAllowList = Array.isArray(commandsAllowFrom.discord)
-    ? commandsAllowFrom.discord
-    : commandsAllowFrom["*"];
+  const rawAllowList = Array.isArray(commandsAllowFrom.discord) ? commandsAllowFrom.discord : commandsAllowFrom["*"];
   if (!Array.isArray(rawAllowList)) {
     return { configured: false, allowed: false } as const;
   }
-  const allowList = normalizeDiscordAllowList(rawAllowList.map(String), [
-    "discord:",
-    "user:",
-    "pk:",
-  ]);
+  const allowList = normalizeDiscordAllowList(rawAllowList.map(String), ["discord:", "user:", "pk:"]);
   if (!allowList) {
     return { configured: true, allowed: false } as const;
   }
@@ -151,13 +136,11 @@ function buildDiscordCommandOptions(params: {
     const resolvedChoices = resolveCommandArgChoices({ command, arg, cfg });
     const shouldAutocomplete =
       arg.preferAutocomplete === true ||
-      (resolvedChoices.length > 0 &&
-        (typeof arg.choices === "function" || resolvedChoices.length > 25));
+      (resolvedChoices.length > 0 && (typeof arg.choices === "function" || resolvedChoices.length > 25));
     const autocomplete = shouldAutocomplete
       ? async (interaction: AutocompleteInteraction) => {
           const focused = interaction.options.getFocused();
-          const focusValue =
-            typeof focused?.value === "string" ? focused.value.trim().toLowerCase() : "";
+          const focusValue = typeof focused?.value === "string" ? focused.value.trim().toLowerCase() : "";
           const choices = resolveCommandArgChoices({ command, arg, cfg });
           const filtered = focusValue
             ? choices.filter((choice) => choice.label.toLowerCase().includes(focusValue))
@@ -169,9 +152,7 @@ function buildDiscordCommandOptions(params: {
       : undefined;
     const choices =
       resolvedChoices.length > 0 && !autocomplete
-        ? resolvedChoices
-            .slice(0, 25)
-            .map((choice) => ({ name: choice.label, value: choice.value }))
+        ? resolvedChoices.slice(0, 25).map((choice) => ({ name: choice.label, value: choice.value }))
         : undefined;
     return {
       name: arg.name,
@@ -239,19 +220,14 @@ function hasRenderableReplyPayload(payload: ReplyPayload): boolean {
   if (resolveSendableOutboundReplyParts(payload).hasContent) {
     return true;
   }
-  const discordData = payload.channelData?.discord as
-    | { components?: TopLevelComponents[] }
-    | undefined;
+  const discordData = payload.channelData?.discord as { components?: TopLevelComponents[] } | undefined;
   if (Array.isArray(discordData?.components) && discordData.components.length > 0) {
     return true;
   }
   return false;
 }
 
-async function safeDiscordInteractionCall<T>(
-  label: string,
-  fn: () => Promise<T>,
-): Promise<T | null> {
+async function safeDiscordInteractionCall<T>(label: string, fn: () => Promise<T>): Promise<T | null> {
   try {
     return await fn();
   } catch (error) {
@@ -272,15 +248,7 @@ export function createDiscordNativeCommand(params: {
   ephemeralDefault: boolean;
   threadBindings: ThreadBindingManager;
 }): Command {
-  const {
-    command,
-    cfg,
-    discordConfig,
-    accountId,
-    sessionPrefix,
-    ephemeralDefault,
-    threadBindings,
-  } = params;
+  const { command, cfg, discordConfig, accountId, sessionPrefix, ephemeralDefault, threadBindings } = params;
   const commandDefinition =
     findCommandByNativeName(command.name, "discord") ??
     ({
@@ -425,13 +393,7 @@ async function dispatchDiscordCommandInteraction(params: {
       name: sender.name,
       tag: sender.tag,
     },
-    chatType: isDirectMessage
-      ? "direct"
-      : isThreadChannel
-        ? "thread"
-        : interaction.guild
-          ? "channel"
-          : "group",
+    chatType: isDirectMessage ? "direct" : isThreadChannel ? "thread" : interaction.guild ? "channel" : "group",
     conversationId: rawChannelId || undefined,
   });
   const guildInfo = resolveDiscordGuildEntry({
@@ -729,8 +691,7 @@ async function dispatchDiscordCommandInteraction(params: {
     }
   }
   const configuredBoundSessionKey = configuredRoute?.boundSessionKey?.trim() || undefined;
-  const requestedBoundSessionKey =
-    threadBinding?.targetSessionKey?.trim() || configuredBoundSessionKey;
+  const requestedBoundSessionKey = threadBinding?.targetSessionKey?.trim() || configuredBoundSessionKey;
   const effectiveRoute = resolveDiscordEffectiveRoute({
     route,
     isDirectMessage,
@@ -821,9 +782,7 @@ async function dispatchDiscordCommandInteraction(params: {
     replyOptions: {
       skillFilter: channelConfig?.skills,
       disableBlockStreaming:
-        typeof discordConfig?.blockStreaming === "boolean"
-          ? !discordConfig.blockStreaming
-          : undefined,
+        typeof discordConfig?.blockStreaming === "boolean" ? !discordConfig.blockStreaming : undefined,
       onModelSelected,
     },
   });
@@ -868,9 +827,7 @@ export function createDiscordModelPickerFallbackButton(params: DiscordModelPicke
   });
 }
 
-export function createDiscordModelPickerFallbackSelect(
-  params: DiscordModelPickerContext,
-): StringSelectMenu {
+export function createDiscordModelPickerFallbackSelect(params: DiscordModelPickerContext): StringSelectMenu {
   return createDiscordModelPickerFallbackSelectUi({
     ctx: params,
     safeInteractionCall: safeDiscordInteractionCall,
@@ -889,13 +846,9 @@ async function deliverDiscordInteractionReply(params: {
 }) {
   const { interaction, payload, textLimit, maxLinesPerMessage, preferFollowUp, chunkMode } = params;
   const reply = resolveSendableOutboundReplyParts(payload);
-  const discordData = payload.channelData?.discord as
-    | { components?: TopLevelComponents[] }
-    | undefined;
+  const discordData = payload.channelData?.discord as { components?: TopLevelComponents[] } | undefined;
   let firstMessageComponents =
-    Array.isArray(discordData?.components) && discordData.components.length > 0
-      ? discordData.components
-      : undefined;
+    Array.isArray(discordData?.components) && discordData.components.length > 0 ? discordData.components : undefined;
 
   let hasReplied = false;
   const sendMessage = async (

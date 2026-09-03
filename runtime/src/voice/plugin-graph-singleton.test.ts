@@ -65,9 +65,7 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
-    join(dirname(modulePath), "conversation-modes.ts"),
-  )) as SpeakBackModule;
+  pluginGraph = (await jiti.import(join(dirname(modulePath), "conversation-modes.ts"))) as SpeakBackModule;
   // The easy-voice seam died with chunk 23's tool cutover; the speak-back
   // proof compiles the module by path -- the same second evaluation any
   // transitive plugin-graph import gets.
@@ -76,9 +74,7 @@ beforeAll(async () => {
   // cross-graph registry concern is unchanged, so the proof compiles the
   // sessions MODULE by path in the same jiti -- the second evaluation any
   // transitive plugin-graph import gets.
-  pluginGraphSessions = (await jiti.import(
-    join(dirname(modulePath), "sessions.ts"),
-  )) as VoiceSessionsModule;
+  pluginGraphSessions = (await jiti.import(join(dirname(modulePath), "sessions.ts"))) as VoiceSessionsModule;
 });
 
 afterAll(() => {
@@ -137,9 +133,7 @@ describe("voice state across plugin loader module graphs", () => {
     const gatewayRun = vi.fn().mockResolvedValue({ runId: "gateway-bound" });
     const hookOnlyRun = vi
       .fn()
-      .mockRejectedValue(
-        new Error("Plugin runtime subagent methods are only available during a gateway request."),
-      );
+      .mockRejectedValue(new Error("Plugin runtime subagent methods are only available during a gateway request."));
 
     // The order that used to break it: the usable runner first, the hook-only
     // evaluation's second, and the prime issued from the hook-only side.

@@ -23,22 +23,14 @@ function makeKey(accountId: string, channelId: string, threadTs: string): string
   return `${accountId}:${channelId}:${threadTs}`;
 }
 
-export function recordSlackThreadParticipation(
-  accountId: string,
-  channelId: string,
-  threadTs: string,
-): void {
+export function recordSlackThreadParticipation(accountId: string, channelId: string, threadTs: string): void {
   if (!accountId || !channelId || !threadTs) {
     return;
   }
   threadParticipation.check(makeKey(accountId, channelId, threadTs));
 }
 
-export function hasSlackThreadParticipation(
-  accountId: string,
-  channelId: string,
-  threadTs: string,
-): boolean {
+export function hasSlackThreadParticipation(accountId: string, channelId: string, threadTs: string): boolean {
   if (!accountId || !channelId || !threadTs) {
     return false;
   }

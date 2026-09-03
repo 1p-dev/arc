@@ -1,44 +1,41 @@
 import { createHash } from "node:crypto";
-import nodePath from "node:path";
 import nodeFs from "node:fs";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
-import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
-import type { CapabilityReport, ParsedFlow } from "../../../flowdown/lib/types.js";
-import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
-import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import nodePath from "node:path";
+import { issueFlowdownJobDispatchPermit } from "../../../flowdown/builds/dispatch-permit-registry.js";
+import {
+  inspectFlowdownOperatorPreflight,
+  type FlowdownOperatorPreflight,
+} from "../../../flowdown/builds/operator-preflight.js";
+import { verifyIssuedFlowReadinessReport } from "../../../flowdown/builds/readiness-registry.js";
+import { inspectCurrentFlowdownSemanticLint } from "../../../flowdown/builds/semantic-lint-registry.js";
+import { resolveFlowdownCapabilityInventory } from "../../../flowdown/capability-inventory.js";
+import {
+  checkFlowdownCredentialIdentities,
+  FlowdownCredentialIdentitySchema,
+} from "../../../flowdown/credential-identity.js";
+import {
+  classifyFlowdownIngress,
+  flowdownIngressContractCoversProfile,
+  type FlowdownSourceIngressRequirement,
+} from "../../../flowdown/ingress/classify.js";
 import {
   digestFlowdownIngressContract,
   FlowdownIngressInputSchema,
   parseFlowdownIngressContract,
   type FlowdownIngressExpectation,
 } from "../../../flowdown/ingress/contract.js";
+import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import type { CapabilityReport, ParsedFlow } from "../../../flowdown/lib/types.js";
 import {
   listFlowConnectionCapabilities,
   resolveFlowdownRuntimeJsDir,
 } from "../../../flowdown/runtime/artifact-runner.js";
-import {
-  classifyFlowdownIngress,
-  flowdownIngressContractCoversProfile,
-  type FlowdownSourceIngressRequirement,
-} from "../../../flowdown/ingress/classify.js";
-import { verifyIssuedFlowReadinessReport } from "../../../flowdown/builds/readiness-registry.js";
-import { issueFlowdownJobDispatchPermit } from "../../../flowdown/builds/dispatch-permit-registry.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import type { FlowdownJobDispatchPermit, FlowdownPrebuildReadinessRecord } from "../../../orchestration/types.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { workspaceGet } from "../../../workspaces/manager.js";
-import { resolveFlowdownCapabilityInventory } from "../../../flowdown/capability-inventory.js";
-import {
-  checkFlowdownCredentialIdentities,
-  FlowdownCredentialIdentitySchema,
-} from "../../../flowdown/credential-identity.js";
-import { inspectCurrentFlowdownSemanticLint } from "../../../flowdown/builds/semantic-lint-registry.js";
-import {
-  inspectFlowdownOperatorPreflight,
-  type FlowdownOperatorPreflight,
-} from "../../../flowdown/builds/operator-preflight.js";
-import type {
-  FlowdownJobDispatchPermit,
-  FlowdownPrebuildReadinessRecord,
-} from "../../../orchestration/types.js";
+import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
 
 export { inspectFlowdownOperatorPreflight };
 export type { FlowdownOperatorPreflight };
@@ -58,9 +55,7 @@ export function resolveFlowdownReferencePaths(flow?: ParsedFlow): FlowdownRefere
   const examplesPath = nodePath.join(runtimeRoot, "lib", "examples");
   if (!nodeFs.existsSync(referenceCataloguePath) || !nodeFs.existsSync(examplesPath)) return null;
   const recommendedExampleName = flow ? selectFlowdownReferenceExample(flow) : null;
-  const candidate = recommendedExampleName
-    ? nodePath.join(examplesPath, recommendedExampleName)
-    : null;
+  const candidate = recommendedExampleName ? nodePath.join(examplesPath, recommendedExampleName) : null;
   const recommendedExamplePath = candidate && nodeFs.existsSync(candidate) ? candidate : null;
   return {
     runtimeRoot,
@@ -72,9 +67,7 @@ export function resolveFlowdownReferencePaths(flow?: ParsedFlow): FlowdownRefere
 }
 
 function selectFlowdownReferenceExample(flow: ParsedFlow): string {
-  const source = [flow.trigger, flow.descriptionLong, ...flow.steps.map((step) => step.body)].join(
-    "\n",
-  );
+  const source = [flow.trigger, flow.descriptionLong, ...flow.steps.map((step) => step.body)].join("\n");
   if (flow.steps.some((step) => step.keywords.RUN_FLOW.length > 0)) {
     return "sub-flow-compose";
   }
@@ -87,8 +80,7 @@ function selectFlowdownReferenceExample(flow: ParsedFlow): string {
   if (
     flow.triggers.some((trigger) => {
       const type = trigger.type.toLowerCase();
-      const eventType =
-        typeof trigger.raw.eventType === "string" ? trigger.raw.eventType.toLowerCase() : "";
+      const eventType = typeof trigger.raw.eventType === "string" ? trigger.raw.eventType.toLowerCase() : "";
       return type === "webhook" || eventType === "webhook.fired";
     })
   ) {
@@ -96,8 +88,7 @@ function selectFlowdownReferenceExample(flow: ParsedFlow): string {
   }
   if (
     flow.triggers.some((trigger) => {
-      const eventType =
-        typeof trigger.raw.eventType === "string" ? trigger.raw.eventType.toLowerCase() : "";
+      const eventType = typeof trigger.raw.eventType === "string" ? trigger.raw.eventType.toLowerCase() : "";
       return eventType === "channel.message";
     }) ||
     /\b(email|message|inbox|notification)\b/iu.test(flow.trigger)
@@ -196,8 +187,7 @@ function addCompileContext(
     workspaceId,
   });
   const semanticLintReady = semanticLint.status === "pass";
-  const dispatchReady =
-    report.ready && operatorPreflight.status === "complete" && readinessReady && semanticLintReady;
+  const dispatchReady = report.ready && operatorPreflight.status === "complete" && readinessReady && semanticLintReady;
   let dispatchPermit: FlowdownJobDispatchPermit | null = null;
   let dispatchIssueFailed = false;
   if (dispatchReady) {
@@ -297,14 +287,7 @@ export const FlowdownCheckCapabilitiesInput = {
       type: "object",
       description:
         "Exact source-bound prebuild record returned by flowdown_check_readiness. Required for external ingress before a final dispatch permit can be issued.",
-      required: [
-        "version",
-        "reportId",
-        "sourceHash",
-        "ingressContractDigest",
-        "readyForBuild",
-        "generatedAt",
-      ],
+      required: ["version", "reportId", "sourceHash", "ingressContractDigest", "readyForBuild", "generatedAt"],
       properties: {
         version: { type: "number", enum: [1] },
         reportId: { type: "string" },
@@ -339,10 +322,7 @@ export const FlowdownCheckCapabilitiesInput = {
  * Takes a flow file and resolves its declared and implicit requirements
  * against the current server inventory.
  */
-export function createFlowdownCheckCapabilitiesTool(
-  workspaceDir: string,
-  callerContext: WorkspaceCallerContext = {},
-) {
+export function createFlowdownCheckCapabilitiesTool(workspaceDir: string, callerContext: WorkspaceCallerContext = {}) {
   return {
     name: "flowdown_check_capabilities",
     label: "Flowdown Check Capabilities",

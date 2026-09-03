@@ -7,11 +7,7 @@ import type {
 } from "../../config/sessions/types.js";
 import type { AcpRuntimeError } from "../runtime/errors.js";
 import { requireAcpRuntimeBackend } from "../runtime/registry.js";
-import {
-  listAcpSessionEntries,
-  readAcpSessionEntry,
-  upsertAcpSessionMeta,
-} from "../runtime/session-meta.js";
+import { listAcpSessionEntries, readAcpSessionEntry, upsertAcpSessionMeta } from "../runtime/session-meta.js";
 import type {
   AcpRuntime,
   AcpRuntimeCapabilities,

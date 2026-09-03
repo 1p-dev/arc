@@ -8,8 +8,8 @@
  * so the harness alias is gone and the one host boundary is doubled explicitly.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { refreshProviderOAuthProfile } from "./provider-refresh.js";
 import { __testing } from "./auth-health.js";
+import { refreshProviderOAuthProfile } from "./provider-refresh.js";
 
 vi.mock("./provider-refresh.js", () => ({ refreshProviderOAuthProfile: vi.fn() }));
 
@@ -99,10 +99,7 @@ describe("selectHealthProfileCandidates", () => {
       singleStore: false,
     } as never);
     // `.sort()` not `.toSorted()`: the plugin lane's lib target predates it.
-    expect([...got.map((c: { profileId: string }) => c.profileId)].sort()).toEqual([
-      "anthropic:a",
-      "anthropic:b",
-    ]);
+    expect([...got.map((c: { profileId: string }) => c.profileId)].sort()).toEqual(["anthropic:a", "anthropic:b"]);
     expect(got.every((c: { bootstrap: boolean }) => c.bootstrap === false)).toBe(true);
   });
 
@@ -127,9 +124,7 @@ describe("selectHealthProfileCandidates", () => {
       singleStore: true,
     } as never);
     type Candidate = { profileId: string; credential: unknown; bootstrap: boolean };
-    const byId = new Map<string, Candidate>(
-      (got as Candidate[]).map((c) => [c.profileId, c]),
-    );
+    const byId = new Map<string, Candidate>((got as Candidate[]).map((c) => [c.profileId, c]));
     expect(byId.get("anthropic:a")?.credential).toBe(canonical);
     expect(byId.get("anthropic:a")?.bootstrap).toBe(false);
     expect(byId.get("anthropic:b")?.credential).toBe(overlayOnly);

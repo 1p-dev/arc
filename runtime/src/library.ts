@@ -12,12 +12,7 @@ import {
   saveSessionStore,
 } from "./config/sessions.js";
 import { ensureBinary } from "./infra/binaries.js";
-import {
-  describePortOwner,
-  ensurePortAvailable,
-  handlePortError,
-  PortInUseError,
-} from "./infra/ports.js";
+import { describePortOwner, ensurePortAvailable, handlePortError, PortInUseError } from "./infra/ports.js";
 import { monitorWebChannel } from "./plugins/runtime/runtime-whatsapp-boundary.js";
 import { runCommandWithTimeout, runExec } from "./process/exec.js";
 import { assertWebChannel, normalizeE164, toWhatsappJid } from "./utils.js";

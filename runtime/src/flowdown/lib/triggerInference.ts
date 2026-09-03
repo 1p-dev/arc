@@ -18,8 +18,7 @@ const TRIGGER_PATTERNS: Array<{ type: InferredTriggerType; pattern: RegExp }> = 
   { type: "poller", pattern: /\b(poll|check every|refresh every)\b/i },
   {
     type: "event",
-    pattern:
-      /\b(new|arriv(?:e|es|ed|ing|al)|receiv(?:e|es|ed|ing)|receipt|created|updated|changed|signal|event)\b/i,
+    pattern: /\b(new|arriv(?:e|es|ed|ing|al)|receiv(?:e|es|ed|ing)|receipt|created|updated|changed|signal|event)\b/i,
   },
   {
     type: "cron",

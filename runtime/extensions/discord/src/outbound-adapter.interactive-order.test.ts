@@ -12,12 +12,10 @@ vi.mock("./send.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./send.js")>();
   return {
     ...actual,
-    sendDiscordComponentMessage: (...args: unknown[]) =>
-      hoisted.sendDiscordComponentMessageMock(...args),
+    sendDiscordComponentMessage: (...args: unknown[]) => hoisted.sendDiscordComponentMessageMock(...args),
     sendMessageDiscord: (...args: unknown[]) => hoisted.sendMessageDiscordMock(...args),
     sendPollDiscord: (...args: unknown[]) => hoisted.sendPollDiscordMock(...args),
-    sendWebhookMessageDiscord: (...args: unknown[]) =>
-      hoisted.sendWebhookMessageDiscordMock(...args),
+    sendWebhookMessageDiscord: (...args: unknown[]) => hoisted.sendWebhookMessageDiscordMock(...args),
   };
 });
 

@@ -32,9 +32,7 @@ export async function resolveSecretInputModeForEnvSelection(params: {
       {
         value: "ref",
         label: params.copy?.refLabel ?? "Use external secret provider",
-        hint:
-          params.copy?.refHint ??
-          "Stores a reference to env or configured external secret providers",
+        hint: params.copy?.refHint ?? "Stores a reference to env or configured external secret providers",
       },
     ],
   });

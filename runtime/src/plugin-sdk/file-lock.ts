@@ -40,10 +40,7 @@ type LockRecord = {
   ctimeMs: number;
 };
 
-type LockRecordRead =
-  | { kind: "missing" }
-  | { kind: "invalid" }
-  | { kind: "valid"; record: LockRecord };
+type LockRecordRead = { kind: "missing" } | { kind: "invalid" } | { kind: "valid"; record: LockRecord };
 
 type CrossProcessLock = {
   assertOwned: () => void;
@@ -331,10 +328,7 @@ async function resolveReclaimBarrier(lockPath: string, staleMs: number): Promise
     }
     throw error;
   }
-  const [restoredMain, restoredBarrier] = await Promise.all([
-    readLockRecord(lockPath),
-    readLockRecord(barrierPath),
-  ]);
+  const [restoredMain, restoredBarrier] = await Promise.all([readLockRecord(lockPath), readLockRecord(barrierPath)]);
   if (
     restoredMain.kind !== "valid" ||
     restoredBarrier.kind !== "valid" ||
@@ -389,10 +383,7 @@ async function tryReclaimStaleLock(lockPath: string, staleMs: number): Promise<b
     throw error;
   }
 
-  const [currentMain, claimed] = await Promise.all([
-    readLockRecord(lockPath),
-    readLockRecord(barrierPath),
-  ]);
+  const [currentMain, claimed] = await Promise.all([readLockRecord(lockPath), readLockRecord(barrierPath)]);
   if (
     currentMain.kind !== "valid" ||
     claimed.kind !== "valid" ||
@@ -481,10 +472,7 @@ async function acquireCrossProcessLock(
       }
 
       if (acquiredThisTurn) {
-        const [mainRead, barrierRead] = await Promise.all([
-          readLockRecord(lockPath),
-          readLockRecord(barrierPath),
-        ]);
+        const [mainRead, barrierRead] = await Promise.all([readLockRecord(lockPath), readLockRecord(barrierPath)]);
         if (mainRead.kind !== "valid" || !sameLockRecord(mainRead.record, candidate.record)) {
           throw compromisedError(normalizedFile);
         }
@@ -520,9 +508,7 @@ async function acquireCrossProcessLock(
       return compromised;
     }
     compromised =
-      error instanceof Error && errorCode(error) === "ECOMPROMISED"
-        ? error
-        : compromisedError(normalizedFile, error);
+      error instanceof Error && errorCode(error) === "ECOMPROMISED" ? error : compromisedError(normalizedFile, error);
     try {
       onCompromised(compromised);
     } catch {
@@ -578,10 +564,7 @@ async function acquireCrossProcessLock(
       } catch (error) {
         throw recordCompromise(compromisedError(normalizedFile, error));
       }
-      const [mainRead, barrierRead] = await Promise.all([
-        readLockRecord(lockPath),
-        readLockRecord(barrierPath),
-      ]);
+      const [mainRead, barrierRead] = await Promise.all([readLockRecord(lockPath), readLockRecord(barrierPath)]);
       if (
         mainRead.kind !== "valid" ||
         barrierRead.kind !== "valid" ||
@@ -651,8 +634,7 @@ function createFileLockHandle(normalizedFile: string, held: HeldLock): FileLockH
       try {
         held.assertCrossProcessOwned();
       } catch (error) {
-        held.compromisedError =
-          error instanceof Error ? error : compromisedError(normalizedFile, error);
+        held.compromisedError = error instanceof Error ? error : compromisedError(normalizedFile, error);
         throw held.compromisedError;
       }
     },
@@ -677,36 +659,27 @@ export async function resetFileLockStateForTest(): Promise<void> {
 }
 
 /** Acquire an ownership-safe, heartbeat-refreshed cross-process lock. */
-export async function acquireFileLock(
-  filePath: string,
-  options: FileLockOptions,
-): Promise<FileLockHandle> {
+export async function acquireFileLock(filePath: string, options: FileLockOptions): Promise<FileLockHandle> {
   const normalizedFile = await resolveNormalizedFilePath(filePath);
   const lockPath = resolveFileLockPath(normalizedFile);
   const held = HELD_LOCKS.get(normalizedFile);
-  const mayReenter =
-    held?.reentrantToken !== undefined && options.reentrantToken === held.reentrantToken;
+  const mayReenter = held?.reentrantToken !== undefined && options.reentrantToken === held.reentrantToken;
   if (held && mayReenter) {
     held.count += 1;
     return createFileLockHandle(normalizedFile, held);
   }
 
   let acquired: HeldLock | undefined;
-  const crossProcessLock = await acquireCrossProcessLock(
-    normalizedFile,
-    lockPath,
-    options,
-    (error) => {
-      if (acquired) {
-        acquired.compromisedError = error;
-      }
-      try {
-        options.onCompromised?.(error);
-      } catch {
-        // Ownership loss remains observable through assertOwned/release.
-      }
-    },
-  );
+  const crossProcessLock = await acquireCrossProcessLock(normalizedFile, lockPath, options, (error) => {
+    if (acquired) {
+      acquired.compromisedError = error;
+    }
+    try {
+      options.onCompromised?.(error);
+    } catch {
+      // Ownership loss remains observable through assertOwned/release.
+    }
+  });
   acquired = {
     count: 1,
     lockPath,
@@ -720,11 +693,7 @@ export async function acquireFileLock(
 }
 
 /** Run an async callback while holding a file lock, always releasing it afterward. */
-export async function withFileLock<T>(
-  filePath: string,
-  options: FileLockOptions,
-  fn: () => Promise<T>,
-): Promise<T> {
+export async function withFileLock<T>(filePath: string, options: FileLockOptions, fn: () => Promise<T>): Promise<T> {
   const lock = await acquireFileLock(filePath, options);
   try {
     return await fn();

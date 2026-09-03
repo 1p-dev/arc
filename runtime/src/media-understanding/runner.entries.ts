@@ -1,17 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import {
-  collectProviderApiKeysForExecution,
-  executeWithApiKeyRotation,
-} from "../agents/api-key-rotation.js";
+import { collectProviderApiKeysForExecution, executeWithApiKeyRotation } from "../agents/api-key-rotation.js";
 import { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import { applyTemplate } from "../auto-reply/templating.js";
 import type { EasyConfig } from "../config/config.js";
-import type {
-  MediaUnderstandingConfig,
-  MediaUnderstandingModelConfig,
-} from "../config/types.tools.js";
+import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import { resolveProxyFetchFromEnv } from "../infra/net/proxy-fetch.js";
@@ -40,9 +34,7 @@ import { estimateBase64Size, resolveVideoMaxBase64Bytes } from "./video.js";
 
 export type ProviderRegistry = Map<string, MediaUnderstandingProvider>;
 
-function sanitizeProviderHeaders(
-  headers: Record<string, unknown> | undefined,
-): Record<string, string> | undefined {
+function sanitizeProviderHeaders(headers: Record<string, unknown> | undefined): Record<string, string> | undefined {
   if (!headers) {
     return undefined;
   }
@@ -212,9 +204,7 @@ async function resolveCliOutput(params: {
 
 type ProviderQuery = Record<string, string | number | boolean>;
 
-function normalizeProviderQuery(
-  options?: Record<string, string | number | boolean>,
-): ProviderQuery | undefined {
+function normalizeProviderQuery(options?: Record<string, string | number | boolean>): ProviderQuery | undefined {
   if (!options) {
     return undefined;
   }
@@ -322,9 +312,7 @@ function resolveEntryRunOptions(params: {
   const maxBytes = resolveMaxBytes({ capability, entry, cfg, config: params.config });
   const maxChars = resolveMaxChars({ capability, entry, cfg, config: params.config });
   const timeoutMs = resolveTimeoutMs(
-    entry.timeoutSeconds ??
-      params.config?.timeoutSeconds ??
-      cfg.tools?.media?.[capability]?.timeoutSeconds,
+    entry.timeoutSeconds ?? params.config?.timeoutSeconds ?? cfg.tools?.media?.[capability]?.timeoutSeconds,
     DEFAULT_TIMEOUT_SECONDS[capability],
   );
   const prompt = resolvePrompt(
@@ -630,9 +618,7 @@ export async function runCliEntry(params: {
     Prompt: prompt,
     MaxChars: maxChars,
   };
-  const argv = [command, ...args].map((part, index) =>
-    index === 0 ? part : applyTemplate(part, templCtx),
-  );
+  const argv = [command, ...args].map((part, index) => (index === 0 ? part : applyTemplate(part, templCtx)));
   try {
     if (shouldLogVerbose()) {
       logVerbose(`Media understanding via CLI: ${argv.join(" ")}`);

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
 import {
   createManualFoldSource,
   deleteFoldSource,
@@ -9,22 +10,9 @@ import {
   replaceProjectFoldSources,
   upsertFoldSource,
 } from "../context-sources/store.js";
-import {
-  clearRuntimeConfigSnapshot,
-  setRuntimeConfigSnapshot,
-  type EasyConfig,
-} from "../config/config.js";
-import {
-  closeEasyDb,
-  getEasyDb,
-  resolveEasyDbPath,
-  setEasyDbPathForTests,
-} from "../easy-db/database.js";
+import { closeEasyDb, getEasyDb, resolveEasyDbPath, setEasyDbPathForTests } from "../easy-db/database.js";
 import { registerAgentProjectEntityPresenceCheck } from "./agent-presence.js";
-import {
-  clearProjectEntityPresenceChecks,
-  registerProjectEntityPresenceCheck,
-} from "./entity-presence.js";
+import { clearProjectEntityPresenceChecks, registerProjectEntityPresenceCheck } from "./entity-presence.js";
 import { onProjectsChanged } from "./events.js";
 import { registerScheduledTaskProjectEntityPresenceCheck } from "./scheduled-task-presence.js";
 import {
@@ -108,17 +96,12 @@ function pinAgentRegistrations(agentIds: string[]): void {
 describe("easy.db Projects store", () => {
   it("uses easy.db, seeds Default Project once, and survives a reopen", () => {
     expect(resolveEasyDbPath()).toBe(join(directory, "easy.db"));
-    expect(listProjects()).toEqual([
-      expect.objectContaining({ id: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME }),
-    ]);
+    expect(listProjects()).toEqual([expect.objectContaining({ id: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME })]);
     const persistent = createProject({ name: "Persistent" });
     expect(setProjectPinned(persistent.id, true)).toBe(true);
     expect(setProjectPinned(persistent.id, true)).toBe(false);
     closeEasyDb();
-    expect(listProjects().map((project) => project.name)).toEqual([
-      DEFAULT_PROJECT_NAME,
-      "Persistent",
-    ]);
+    expect(listProjects().map((project) => project.name)).toEqual([DEFAULT_PROJECT_NAME, "Persistent"]);
     expect(listPinnedProjectIds()).toEqual([persistent.id]);
     expect(setProjectPinned(persistent.id, false)).toBe(true);
     expect(listPinnedProjectIds()).toEqual([]);
@@ -133,11 +116,7 @@ describe("easy.db Projects store", () => {
       avatar: { kind: "icon", value: "lucide:brain" },
     });
     const alpha = createProject({ name: "Alpha" });
-    expect(listProjects().map((project) => project.id)).toEqual([
-      DEFAULT_PROJECT_ID,
-      alpha.id,
-      zebra.id,
-    ]);
+    expect(listProjects().map((project) => project.id)).toEqual([DEFAULT_PROJECT_ID, alpha.id, zebra.id]);
     expect(updateProject(zebra.id, { name: "Release", description: " " })).toMatchObject({
       name: "Release",
       description: null,
@@ -159,9 +138,7 @@ describe("easy.db Projects store", () => {
       }),
     ).toThrow("invalid_project_avatar_icon");
     expect(() => updateProject("missing", { name: "No" })).toThrow("project_not_found");
-    expect(() => updateProject(DEFAULT_PROJECT_ID, { name: "Renamed" })).toThrow(
-      "cannot_rename_default_project",
-    );
+    expect(() => updateProject(DEFAULT_PROJECT_ID, { name: "Renamed" })).toThrow("cannot_rename_default_project");
     expect(updateProject(DEFAULT_PROJECT_ID, { description: "Fallback work" })).toMatchObject({
       name: DEFAULT_PROJECT_NAME,
       description: "Fallback work",
@@ -189,12 +166,8 @@ describe("easy.db Projects store", () => {
     expect(getProject(project.id)?.defaultWorkspaceId).toBe("workspace-primary");
 
     expect(setProjectDefaultWorkspace(project.id, null).defaultWorkspaceId).toBeNull();
-    expect(() => setProjectDefaultWorkspace(project.id, "   ")).toThrow(
-      "project_default_workspace_id_required",
-    );
-    expect(() => setProjectDefaultWorkspace("missing", "workspace-primary")).toThrow(
-      "project_not_found",
-    );
+    expect(() => setProjectDefaultWorkspace(project.id, "   ")).toThrow("project_default_workspace_id_required");
+    expect(() => setProjectDefaultWorkspace("missing", "workspace-primary")).toThrow("project_not_found");
   });
 
   it("sets a missing default Workspace once without overwriting the winner", () => {
@@ -210,12 +183,12 @@ describe("easy.db Projects store", () => {
     const listener = vi.fn();
     const unsubscribe = onProjectsChanged(listener);
 
-    expect(
-      setProjectDefaultWorkspaceIfMissing(project.id, "workspace-first").defaultWorkspaceId,
-    ).toBe("workspace-first");
-    expect(
-      setProjectDefaultWorkspaceIfMissing(project.id, "workspace-second").defaultWorkspaceId,
-    ).toBe("workspace-first");
+    expect(setProjectDefaultWorkspaceIfMissing(project.id, "workspace-first").defaultWorkspaceId).toBe(
+      "workspace-first",
+    );
+    expect(setProjectDefaultWorkspaceIfMissing(project.id, "workspace-second").defaultWorkspaceId).toBe(
+      "workspace-first",
+    );
 
     unsubscribe();
     expect(listener.mock.calls.map(([event]) => event.action)).toEqual(["default_workspace_set"]);
@@ -233,8 +206,7 @@ describe("easy.db Projects store", () => {
 
   it("counts and accepts every durable project entity type", () => {
     const project = createProject({ name: "Everything" });
-    for (const entityType of PROJECT_ENTITY_TYPES)
-      linkEntity(entityType, `${entityType}-1`, project.id);
+    for (const entityType of PROJECT_ENTITY_TYPES) linkEntity(entityType, `${entityType}-1`, project.id);
     expect(getProject(project.id)?.counts).toEqual({
       agent: 4,
       workspace: 1,
@@ -257,9 +229,7 @@ describe("easy.db Projects store", () => {
         .map((project) => project.id)
         .sort(),
     ).toEqual([one.id, two.id].sort());
-    expect(projectMembershipSet(one.id, "agent")).toEqual(
-      new Set(["agent-1", "general", "main", "passthrough"]),
-    );
+    expect(projectMembershipSet(one.id, "agent")).toEqual(new Set(["agent-1", "general", "main", "passthrough"]));
     const oneAgentLinks = listLinksForProject(one.id, "agent");
     expect(oneAgentLinks).toHaveLength(4);
     expect(oneAgentLinks).toEqual(
@@ -287,10 +257,7 @@ describe("easy.db Projects store", () => {
     const two = createProject({ name: "Two" });
     setEntityProjects("workspace", "workspace-1", [one.id, two.id]);
     expect(() =>
-      setEntityProjects("workspace", "workspace-1", [
-        one.id,
-        "11111111-1111-4111-8111-111111111111",
-      ]),
+      setEntityProjects("workspace", "workspace-1", [one.id, "11111111-1111-4111-8111-111111111111"]),
     ).toThrow("project_not_found");
     expect(bulkMembership("workspace")["workspace-1"]?.sort()).toEqual([one.id, two.id].sort());
   });
@@ -369,18 +336,14 @@ describe("easy.db Projects store", () => {
     const jobs = new Set(["job-real"]);
     registerProjectEntityPresenceCheck("job", (entityId) => jobs.has(entityId));
 
-    expect(() => linkEntity("job", "job-ghost", project.id)).toThrow(
-      "project_entity_not_found:job:job-ghost",
-    );
-    expect(() => setEntityProjects("job", "job-ghost", [project.id])).toThrow(
-      "project_entity_not_found:job:job-ghost",
-    );
+    expect(() => linkEntity("job", "job-ghost", project.id)).toThrow("project_entity_not_found:job:job-ghost");
+    expect(() => setEntityProjects("job", "job-ghost", [project.id])).toThrow("project_entity_not_found:job:job-ghost");
     expect(() => ensureEntityLinked("job", "job-ghost", [project.id])).toThrow(
       "project_entity_not_found:job:job-ghost",
     );
-    expect(() =>
-      setProjectLink({ projectId: project.id, entityType: "job", entityId: "job-ghost" }),
-    ).toThrow("project_entity_not_found:job:job-ghost");
+    expect(() => setProjectLink({ projectId: project.id, entityType: "job", entityId: "job-ghost" })).toThrow(
+      "project_entity_not_found:job:job-ghost",
+    );
     expect(bulkMembership("job")).toEqual({});
 
     linkEntity("job", "job-real", project.id);
@@ -569,9 +532,7 @@ describe("easy.db Projects store", () => {
     registerProjectEntityPresenceCheck("job", (entityId) => entityId === "job-imported");
 
     const result = applyProjectGraph({
-      projects: [
-        { targetId: project.id, name: project.name, description: null, create: false },
-      ],
+      projects: [{ targetId: project.id, name: project.name, description: null, create: false }],
       memberships: [
         {
           targetProjectId: project.id,
@@ -597,9 +558,7 @@ describe("easy.db Projects store", () => {
     // The good memberships still land -- one stale reference must not abort a restore.
     expect(bulkMembership("job")).toEqual({ "job-imported": [project.id] });
     expect(bulkMembership("flow")).toEqual({ "ws::flow": [project.id] });
-    expect(result.droppedMemberships).toEqual([
-      { entityType: "job", entityId: "job-never-arrived" },
-    ]);
+    expect(result.droppedMemberships).toEqual([{ entityType: "job", entityId: "job-never-arrived" }]);
     expect(getProject(project.id)?.counts).toMatchObject({ job: 1, flow: 1 });
   });
 
@@ -624,16 +583,10 @@ describe("easy.db Projects store", () => {
   it("seeds main into every project and repairs missing primary-agent links idempotently", () => {
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
-    expect(new Set(bulkMembership("agent").main)).toEqual(
-      new Set([DEFAULT_PROJECT_ID, one.id, two.id]),
-    );
+    expect(new Set(bulkMembership("agent").main)).toEqual(new Set([DEFAULT_PROJECT_ID, one.id, two.id]));
 
-    expect(() => deleteProjectLink(one.id, "agent", "main")).toThrow(
-      "project_entity_membership_immutable",
-    );
-    expect(() => setEntityProjects("agent", "main", [one.id])).toThrow(
-      "project_entity_membership_immutable",
-    );
+    expect(() => deleteProjectLink(one.id, "agent", "main")).toThrow("project_entity_membership_immutable");
+    expect(() => setEntityProjects("agent", "main", [one.id])).toThrow("project_entity_membership_immutable");
     expect(listLinksForProject(one.id, "agent")).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ entityId: "general", mutable: true }),
@@ -641,21 +594,15 @@ describe("easy.db Projects store", () => {
       ]),
     );
     getEasyDb()
-      .prepare(
-        "DELETE FROM project_links WHERE project_id = ? AND entity_type = 'agent' AND entity_id = 'main'",
-      )
+      .prepare("DELETE FROM project_links WHERE project_id = ? AND entity_type = 'agent' AND entity_id = 'main'")
       .run(one.id);
-    expect(
-      reconcileRequiredAgentProjectLinks({ systemAgentIds: ["coordinator", "passthrough"] }),
-    ).toEqual({
+    expect(reconcileRequiredAgentProjectLinks({ systemAgentIds: ["coordinator", "passthrough"] })).toEqual({
       primaryAgentId: "main",
       primaryLinksAdded: 1,
       systemAgentIds: ["coordinator"],
     });
     expect(reconcilePrimaryAgentProjectLinks()).toBe(0);
-    expect(new Set(bulkMembership("agent").main)).toEqual(
-      new Set([DEFAULT_PROJECT_ID, one.id, two.id]),
-    );
+    expect(new Set(bulkMembership("agent").main)).toEqual(new Set([DEFAULT_PROJECT_ID, one.id, two.id]));
 
     setSystemAgentIds(["main"]);
     expect(listLinksForProject(two.id, "agent")).toEqual(
@@ -666,9 +613,7 @@ describe("easy.db Projects store", () => {
     );
     expect(reconcilePrimaryAgentProjectLinks()).toBe(0);
 
-    expect(
-      reconcileRequiredAgentProjectLinks({ systemAgentIds: ["coordinator", "passthrough"] }),
-    ).toEqual({
+    expect(reconcileRequiredAgentProjectLinks({ systemAgentIds: ["coordinator", "passthrough"] })).toEqual({
       primaryAgentId: "main",
       primaryLinksAdded: 0,
       systemAgentIds: ["coordinator"],
@@ -776,27 +721,21 @@ describe("easy.db Projects store", () => {
 
     // Raising the access on any one link clears it, which is the documented fix.
     manageable("workspace", "ws-stranded", beta.id);
-    expect(listUnmanageableResources().map(({ entityId }) => entityId)).toEqual([
-      "mem-global-use",
-      "mem-stranded",
-    ]);
+    expect(listUnmanageableResources().map(({ entityId }) => entityId)).toEqual(["mem-global-use", "mem-stranded"]);
   });
 
-  it.each(["job", "scheduled_task"] as const)(
-    "moves each %s atomically between projects",
-    (entityType) => {
-      const one = createProject({ name: "One" });
-      const two = createProject({ name: "Two" });
-      linkEntity(entityType, `${entityType}-1`, one.id);
-      linkEntity(entityType, `${entityType}-1`, two.id);
-      expect(bulkMembership(entityType)[`${entityType}-1`]).toEqual([two.id]);
-      expect(() => setEntityProjects(entityType, `${entityType}-1`, [one.id, two.id])).toThrow(
-        "project_single_assignment_required",
-      );
-      unlinkEntity(entityType, `${entityType}-1`, two.id);
-      expect(bulkMembership(entityType)[`${entityType}-1`]).toEqual([DEFAULT_PROJECT_ID]);
-    },
-  );
+  it.each(["job", "scheduled_task"] as const)("moves each %s atomically between projects", (entityType) => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    linkEntity(entityType, `${entityType}-1`, one.id);
+    linkEntity(entityType, `${entityType}-1`, two.id);
+    expect(bulkMembership(entityType)[`${entityType}-1`]).toEqual([two.id]);
+    expect(() => setEntityProjects(entityType, `${entityType}-1`, [one.id, two.id])).toThrow(
+      "project_single_assignment_required",
+    );
+    unlinkEntity(entityType, `${entityType}-1`, two.id);
+    expect(bulkMembership(entityType)[`${entityType}-1`]).toEqual([DEFAULT_PROJECT_ID]);
+  });
 
   it("derives System agents and passthrough across projects and keeps engram in Default Project only", () => {
     const one = createProject({ name: "One" });
@@ -824,9 +763,7 @@ describe("easy.db Projects store", () => {
       one.id,
       two.id,
     ]);
-    expect(listProjectsForEntity("agent", "engram").map((project) => project.id)).toEqual([
-      DEFAULT_PROJECT_ID,
-    ]);
+    expect(listProjectsForEntity("agent", "engram").map((project) => project.id)).toEqual([DEFAULT_PROJECT_ID]);
     expect(listLinksForProject(one.id, "agent")).toEqual([
       expect.objectContaining({ entityId: "coordinator", mutable: false }),
       expect.objectContaining({ entityId: "flowdown-compiler", mutable: false }),
@@ -844,12 +781,8 @@ describe("easy.db Projects store", () => {
     expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(6);
 
     for (const agentId of ["coordinator", "flowdown-compiler", "engram", "passthrough"]) {
-      expect(() => linkEntity("agent", agentId, one.id)).toThrow(
-        "project_entity_membership_immutable",
-      );
-      expect(() => unlinkEntity("agent", agentId, DEFAULT_PROJECT_ID)).toThrow(
-        "project_entity_membership_immutable",
-      );
+      expect(() => linkEntity("agent", agentId, one.id)).toThrow("project_entity_membership_immutable");
+      expect(() => unlinkEntity("agent", agentId, DEFAULT_PROJECT_ID)).toThrow("project_entity_membership_immutable");
     }
   });
 
@@ -858,13 +791,8 @@ describe("easy.db Projects store", () => {
     const two = createProject({ name: "Two" });
     setSessionProjectId("agent:main:chat", one.id);
     expect(resolveCreationProjectIds({ sessionKey: "agent:main:chat" })).toEqual([one.id]);
-    expect(resolveCreationProjectIds({ projectId: "two", sessionKey: "agent:main:chat" })).toEqual([
-      two.id,
-    ]);
-    expect(resolveCreationProjectIds({ projectIds: [one.id, "One", two.id] })).toEqual([
-      one.id,
-      two.id,
-    ]);
+    expect(resolveCreationProjectIds({ projectId: "two", sessionKey: "agent:main:chat" })).toEqual([two.id]);
+    expect(resolveCreationProjectIds({ projectIds: [one.id, "One", two.id] })).toEqual([one.id, two.id]);
     expect(resolveCreationProjectIds({ sessionKey: "missing" })).toEqual([DEFAULT_PROJECT_ID]);
   });
 
@@ -873,12 +801,7 @@ describe("easy.db Projects store", () => {
     const listener = vi.fn();
     const unsubscribe = onProjectsChanged(listener);
 
-    expect(
-      setSessionProjectIds(
-        ["agent:main:aa:one", "agent:main:aa:two", "agent:main:aa:one"],
-        project.id,
-      ),
-    ).toBe(2);
+    expect(setSessionProjectIds(["agent:main:aa:one", "agent:main:aa:two", "agent:main:aa:one"], project.id)).toBe(2);
     expect(getSessionProjectId("agent:main:aa:one")).toBe(project.id);
     expect(getSessionProjectId("agent:main:aa:two")).toBe(project.id);
     expect(setSessionProjectIds(["agent:main:aa:one"], project.id)).toBe(0);
@@ -893,9 +816,7 @@ describe("easy.db Projects store", () => {
     const engramKey = "agent:ENGRAM:sleep:legal-memory:run-1";
     const ordinaryKey = "agent:main:aa:ordinary";
 
-    expect(() => setSessionProjectId(engramKey, project.id)).toThrow(
-      "engram_session_project_immutable",
-    );
+    expect(() => setSessionProjectId(engramKey, project.id)).toThrow("engram_session_project_immutable");
     expect(() => setSessionProjectIds([ordinaryKey, engramKey], project.id)).toThrow(
       "engram_session_project_immutable",
     );
@@ -910,13 +831,10 @@ describe("easy.db Projects store", () => {
       DROP TRIGGER trg_session_projects_engram_default_insert;
       DROP TRIGGER trg_session_projects_engram_default_update;
     `);
-    db.prepare("UPDATE session_projects SET project_id = ? WHERE session_key = ?").run(
-      project.id,
-      engramKey,
-    );
-    expect(
-      db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(engramKey),
-    ).toEqual({ project_id: project.id });
+    db.prepare("UPDATE session_projects SET project_id = ? WHERE session_key = ?").run(project.id, engramKey);
+    expect(db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(engramKey)).toEqual({
+      project_id: project.id,
+    });
     expect(getSessionProjectId(engramKey)).toBe(DEFAULT_PROJECT_ID);
     expect(getSessionProjectIds([engramKey]).get(engramKey)).toBe(DEFAULT_PROJECT_ID);
   });
@@ -925,9 +843,7 @@ describe("easy.db Projects store", () => {
     const project = createProject({ name: "Inherited" });
     setSessionProjectId("agent:main:parent", project.id);
 
-    expect(inheritSessionProjectId("agent:main:parent", "agent:main:subagent:child")).toBe(
-      project.id,
-    );
+    expect(inheritSessionProjectId("agent:main:parent", "agent:main:subagent:child")).toBe(project.id);
     expect(getSessionProjectId("agent:main:subagent:child")).toBe(project.id);
   });
 
@@ -937,9 +853,7 @@ describe("easy.db Projects store", () => {
     const listener = vi.fn();
     const unsubscribe = onProjectsChanged(listener);
 
-    expect(
-      deleteSessionProjectIds(["agent:main:aa:one", "agent:main:aa:two", "agent:main:aa:one"]),
-    ).toBe(2);
+    expect(deleteSessionProjectIds(["agent:main:aa:one", "agent:main:aa:two", "agent:main:aa:one"])).toBe(2);
     expect(getSessionProjectId("agent:main:aa:one")).toBe(DEFAULT_PROJECT_ID);
     expect(getSessionProjectId("agent:main:aa:two")).toBe(DEFAULT_PROJECT_ID);
     expect(deleteSessionProjectIds(["agent:main:aa:one"])).toBe(0);
@@ -1037,16 +951,14 @@ describe("easy.db Projects store", () => {
   });
 
   it("rejects Global links for resource categories which cannot be shared globally", () => {
-    expect(() =>
-      setGlobalLink({ entityType: "job" as never, entityId: "job-one", access: "use" }),
-    ).toThrow("invalid_global_link_entity_type");
+    expect(() => setGlobalLink({ entityType: "job" as never, entityId: "job-one", access: "use" })).toThrow(
+      "invalid_global_link_entity_type",
+    );
     expect(() =>
       applyProjectGraph({
         projects: [],
         memberships: [],
-        globalLinks: [
-          { entityType: "flow" as never, targetEntityId: "workspace::flow", access: "use" },
-        ],
+        globalLinks: [{ entityType: "flow" as never, targetEntityId: "workspace::flow", access: "use" }],
       }),
     ).toThrow("invalid_global_link_entity_type");
 
@@ -1077,9 +989,7 @@ describe("easy.db Projects store", () => {
     deleteFoldSource("fold-removed");
     const beforeRestore = exportProjectsBackupState();
 
-    expect(() => restoreProjectsBackupState(snapshot)).toThrow(
-      "project_fold_source_source_missing",
-    );
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow("project_fold_source_source_missing");
     expect(exportProjectsBackupState()).toEqual(beforeRestore);
   });
 
@@ -1102,9 +1012,7 @@ describe("easy.db Projects store", () => {
       },
     ];
 
-    expect(() => restoreProjectsBackupState(snapshot)).toThrow(
-      "project_fold_source_source_missing",
-    );
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow("project_fold_source_source_missing");
     expect(listProjectFoldSources(project.id)).toEqual([]);
   });
 
@@ -1166,11 +1074,7 @@ describe("easy.db Projects store", () => {
       globalLinks: [{ entityType: "memory", sourceEntityId: "global-memory", access: "manage" }],
     });
     const all = snapshotProjectGraph({ kind: "allProjects" });
-    expect(all.projects.map((project) => project.sourceId)).toEqual([
-      DEFAULT_PROJECT_ID,
-      one.id,
-      two.id,
-    ]);
+    expect(all.projects.map((project) => project.sourceId)).toEqual([DEFAULT_PROJECT_ID, one.id, two.id]);
     expect(all.memberships).not.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ sourceEntityId: "coordinator" }),
@@ -1274,9 +1178,7 @@ describe("easy.db Projects store", () => {
     const snapshot = exportProjectsBackupState();
     snapshot.projects[0]!.defaultWorkspaceId = " " as never;
 
-    expect(() => restoreProjectsBackupState(snapshot)).toThrow(
-      "project_default_workspace_id_required",
-    );
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow("project_default_workspace_id_required");
   });
 
   it("rejects a backup default Workspace without its direct manage link", () => {
@@ -1285,9 +1187,7 @@ describe("easy.db Projects store", () => {
     const archived = snapshot.projects.find((item) => item.id === project.id)!;
     archived.defaultWorkspaceId = "workspace-primary";
 
-    expect(() => restoreProjectsBackupState(snapshot)).toThrow(
-      "project_default_workspace_manage_link_missing",
-    );
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow("project_default_workspace_manage_link_missing");
   });
 
   it("rejects unsafe Project IDs before graph apply or logical restore", () => {

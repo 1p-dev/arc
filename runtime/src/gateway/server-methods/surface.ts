@@ -1,5 +1,5 @@
-import { emitSessionIndexRead } from "../../infra/domain-events/publishers.js";
 import { sessionIndexMarkRead } from "../../chat-catalog/session-index.js";
+import { emitSessionIndexRead } from "../../infra/domain-events/publishers.js";
 import {
   attachSurface,
   detachSurface,

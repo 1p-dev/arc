@@ -1,7 +1,4 @@
-import {
-  resolveSendableOutboundReplyParts,
-  sendMediaWithLeadingCaption,
-} from "easy/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts, sendMediaWithLeadingCaption } from "easy/plugin-sdk/reply-payload";
 import {
   chunkByParagraph,
   chunkMarkdownTextWithMode,
@@ -10,15 +7,9 @@ import {
 } from "../../auto-reply/chunk.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { loadChannelOutboundAdapter } from "../../channels/plugins/outbound/load.js";
-import type {
-  ChannelOutboundAdapter,
-  ChannelOutboundContext,
-} from "../../channels/plugins/types.js";
+import type { ChannelOutboundAdapter, ChannelOutboundContext } from "../../channels/plugins/types.js";
 import type { EasyConfig } from "../../config/config.js";
-import {
-  appendAssistantMessageToSessionTranscript,
-  resolveMirroredTranscriptText,
-} from "../../config/sessions.js";
+import { appendAssistantMessageToSessionTranscript, resolveMirroredTranscriptText } from "../../config/sessions.js";
 import { fireAndForgetHook } from "../../hooks/fire-and-forget.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
 import {
@@ -189,9 +180,7 @@ function createPluginHandler(
     chunkerMode,
     textChunkLimit: outbound.textChunkLimit,
     supportsMedia: Boolean(sendMedia),
-    normalizePayload: outbound.normalizePayload
-      ? (payload) => outbound.normalizePayload!({ payload })
-      : undefined,
+    normalizePayload: outbound.normalizePayload ? (payload) => outbound.normalizePayload!({ payload }) : undefined,
     shouldSkipPlainTextSanitization: outbound.shouldSkipPlainTextSanitization
       ? (payload) => outbound.shouldSkipPlainTextSanitization!({ payload })
       : undefined,
@@ -343,12 +332,8 @@ function normalizePayloadsForChannelDelivery(
         };
       }
     }
-    const normalizedPayload = handler.normalizePayload
-      ? handler.normalizePayload(sanitizedPayload)
-      : sanitizedPayload;
-    const normalized = normalizedPayload
-      ? normalizeEmptyPayloadForDelivery(normalizedPayload)
-      : null;
+    const normalizedPayload = handler.normalizePayload ? handler.normalizePayload(sanitizedPayload) : sanitizedPayload;
+    const normalized = normalizedPayload ? normalizeEmptyPayloadForDelivery(normalizedPayload) : null;
     if (normalized) {
       normalizedPayloads.push(normalized);
     }
@@ -396,10 +381,7 @@ function createMessageSentEmitter(params: {
     });
     if (hasMessageSentHooks) {
       fireAndForgetHook(
-        params.hookRunner!.runMessageSent(
-          toPluginMessageSentEvent(canonical),
-          toPluginMessageContext(canonical),
-        ),
+        params.hookRunner!.runMessageSent(toPluginMessageSentEvent(canonical), toPluginMessageContext(canonical)),
         "deliverOutboundPayloads: message_sent plugin hook failed",
         (message) => {
           log.warn(message);
@@ -551,9 +533,7 @@ export async function deliverOutboundPayloads(
       if (isAbortError(err)) {
         await ackDelivery(queueId).catch(() => {});
       } else {
-        await failDelivery(queueId, err instanceof Error ? err.message : String(err)).catch(
-          () => {},
-        );
+        await failDelivery(queueId, err instanceof Error ? err.message : String(err)).catch(() => {});
       }
     }
     throw err;
@@ -568,10 +548,7 @@ async function deliverOutboundPayloadsCore(
   const accountId = params.accountId;
   const deps = params.deps;
   const abortSignal = params.abortSignal;
-  const mediaLocalRoots = getAgentScopedMediaLocalRoots(
-    cfg,
-    params.session?.agentId ?? params.mirror?.agentId,
-  );
+  const mediaLocalRoots = getAgentScopedMediaLocalRoots(cfg, params.session?.agentId ?? params.mirror?.agentId);
   const results: OutboundDeliveryResult[] = [];
   const handler = await createChannelHandler({
     cfg,
@@ -616,9 +593,7 @@ async function deliverOutboundPayloadsCore(
     if (chunkMode === "newline") {
       const mode = handler.chunkerMode ?? "text";
       const blockChunks =
-        mode === "markdown"
-          ? chunkMarkdownTextWithMode(text, textLimit, "newline")
-          : chunkByParagraph(text, textLimit);
+        mode === "markdown" ? chunkMarkdownTextWithMode(text, textLimit, "newline") : chunkByParagraph(text, textLimit);
 
       if (!blockChunks.length && text) {
         blockChunks.push(text);
@@ -759,11 +734,7 @@ async function deliverOutboundPayloadsCore(
         send: async ({ mediaUrl, caption }) => {
           throwIfAborted(abortSignal);
           if (handler.sendFormattedMedia) {
-            const delivery = await handler.sendFormattedMedia(
-              caption ?? "",
-              mediaUrl,
-              sendOverrides,
-            );
+            const delivery = await handler.sendFormattedMedia(caption ?? "", mediaUrl, sendOverrides);
             results.push(delivery);
             lastMessageId = delivery.messageId;
             return;

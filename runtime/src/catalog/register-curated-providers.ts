@@ -167,9 +167,7 @@ export interface CuratedProviderRegistrationOptions {
   cloudOllamaApiKey?: string;
 }
 
-function toRegistryModels(
-  rows: readonly CuratedModel[],
-): NonNullable<ProviderConfigInput["models"]> {
+function toRegistryModels(rows: readonly CuratedModel[]): NonNullable<ProviderConfigInput["models"]> {
   // Only dispatchable rows: `api` set AND `cost` present. pi-ai's calculateCost
   // reads model.cost.input with no guard, so a cost-less row would throw at
   // runtime. Every api-bearing curated row carries cost; the filter is a
@@ -239,9 +237,7 @@ export function registerCuratedProviders(
       });
     } catch (err) {
       console.error(
-        `[curated-registry] failed to register ${provider.id}: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[curated-registry] failed to register ${provider.id}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }

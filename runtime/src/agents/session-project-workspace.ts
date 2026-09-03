@@ -32,9 +32,7 @@ export type WorkspaceIdentity = { workspaceId: string; workspaceName: string };
  * session key, no project, the default project, or no resolvable default
  * workspace for the project.
  */
-export function resolveSessionProjectWorkspace(
-  sessionKey: string | undefined,
-): SessionProjectWorkspace | null {
+export function resolveSessionProjectWorkspace(sessionKey: string | undefined): SessionProjectWorkspace | null {
   if (!sessionKey) return null;
   try {
     const projectId = sessionIndexGetProjectId(sessionKey);
@@ -42,9 +40,9 @@ export function resolveSessionProjectWorkspace(
     const project = getProject(projectId);
     const workspaceId = project?.defaultWorkspaceId;
     if (!workspaceId) return null;
-    const row = getOrchestrationDb()
-      .prepare("SELECT localPath, name FROM workspaces WHERE id = ?")
-      .get(workspaceId) as { localPath?: string; name?: string } | undefined;
+    const row = getOrchestrationDb().prepare("SELECT localPath, name FROM workspaces WHERE id = ?").get(workspaceId) as
+      | { localPath?: string; name?: string }
+      | undefined;
     if (!row?.localPath) return null;
     // The name is what makes a wrong workspace legible in a tool result; an
     // unnamed row still resolves, it just cannot be described (#615).
@@ -68,9 +66,7 @@ export function resolveSessionProjectWorkspace(
 export function resolveWorkspaceByPath(dir: string | undefined): WorkspaceIdentity | null {
   if (!dir) return null;
   try {
-    const statement = getOrchestrationDb().prepare(
-      "SELECT id, name FROM workspaces WHERE localPath = ?",
-    );
+    const statement = getOrchestrationDb().prepare("SELECT id, name FROM workspaces WHERE localPath = ?");
     let current = nodePath.resolve(dir);
     for (;;) {
       const row = statement.get(current) as { id?: string; name?: string } | undefined;

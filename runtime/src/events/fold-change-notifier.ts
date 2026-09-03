@@ -33,8 +33,8 @@
 
 import * as nodePath from "node:path";
 import { relativeWithin } from "../canon/paths.js";
-import type { PluginLogger } from "../plugins/types.js";
 import { foldNotifyChanges, foldNotifyChangesForMemorySystem } from "../knowledge/fold-manager.js";
+import type { PluginLogger } from "../plugins/types.js";
 import { workspaceGet } from "../workspaces/manager.js";
 
 const DEBOUNCE_MS = 30_000;
@@ -44,9 +44,7 @@ const MAX_FILES = 50;
 const RETRY_DELAY_MS = 60_000;
 const MAX_RETRIES = 5;
 
-type BindingTarget =
-  | { kind: "workspace"; workspaceId: string }
-  | { kind: "memory-system"; slug: string };
+type BindingTarget = { kind: "workspace"; workspaceId: string } | { kind: "memory-system"; slug: string };
 
 type PendingBatch = {
   key: string;
@@ -78,9 +76,7 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
   }
 
   function describe(target: BindingTarget): string {
-    return target.kind === "workspace"
-      ? `workspace=${target.workspaceId}`
-      : `memory-system=${target.slug}`;
+    return target.kind === "workspace" ? `workspace=${target.workspaceId}` : `memory-system=${target.slug}`;
   }
 
   /** Re-verify the binding at flush time (rows can detach/heal between record
@@ -221,12 +217,7 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
     }
   }
 
-  function record(
-    target: BindingTarget,
-    indexedRoot: string,
-    absolutePath: string,
-    kind: "changed" | "removed",
-  ): void {
+  function record(target: BindingTarget, indexedRoot: string, absolutePath: string, kind: "changed" | "removed"): void {
     const rel = toRelativePath(absolutePath, indexedRoot);
     // path-comparison-allow: `rel` is the remainder `toRelativePath` already
     // measured through the canon API; `".."` is its "outside" sentinel.
@@ -243,12 +234,7 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
      * attached, the workspace root otherwise. Paths sent to Fold are relative
      * to it.
      */
-    recordChange(
-      workspaceId: string,
-      indexedRoot: string,
-      absolutePath: string,
-      eventType: "rename" | "change",
-    ): void {
+    recordChange(workspaceId: string, indexedRoot: string, absolutePath: string, eventType: "rename" | "change"): void {
       void eventType; // both map to "changed"; deletions go via recordRemoval
       record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "changed");
     },
@@ -258,11 +244,7 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
      * source knows the file was deleted — Fold drops the file's memories
      * instead of warn-skipping an unreadable path.
      */
-    recordRemoval(
-      workspaceId: string,
-      indexedRoot: string,
-      absolutePath: string,
-    ): void {
+    recordRemoval(workspaceId: string, indexedRoot: string, absolutePath: string): void {
       record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "removed");
     },
 
@@ -272,20 +254,12 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
      * row at flush time, so a heal/re-attach between record and flush is
      * picked up automatically.
      */
-    recordMemorySystemChange(
-      slug: string,
-      indexedRoot: string,
-      absolutePath: string,
-    ): void {
+    recordMemorySystemChange(slug: string, indexedRoot: string, absolutePath: string): void {
       record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "changed");
     },
 
     /** Removal twin of recordMemorySystemChange. */
-    recordMemorySystemRemoval(
-      slug: string,
-      indexedRoot: string,
-      absolutePath: string,
-    ): void {
+    recordMemorySystemRemoval(slug: string, indexedRoot: string, absolutePath: string): void {
       record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "removed");
     },
 

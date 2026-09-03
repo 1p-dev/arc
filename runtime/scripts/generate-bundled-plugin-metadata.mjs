@@ -40,9 +40,7 @@ function deriveIdHint({ filePath, packageName, hasMultipleExtensions }) {
     return base;
   }
 
-  const unscoped = rawPackageName.includes("/")
-    ? (rawPackageName.split("/").pop() ?? rawPackageName)
-    : rawPackageName;
+  const unscoped = rawPackageName.includes("/") ? (rawPackageName.split("/").pop() ?? rawPackageName) : rawPackageName;
   const canonicalPackageId = CANONICAL_PACKAGE_ID_ALIASES[unscoped] ?? unscoped;
   const normalizedPackageId =
     canonicalPackageId.endsWith("-provider") && canonicalPackageId.length > "-provider".length
@@ -79,9 +77,7 @@ function normalizePackageManifest(raw) {
     ...(Array.isArray(packageManifest.extensions)
       ? { extensions: packageManifest.extensions.map((entry) => String(entry).trim()) }
       : {}),
-    ...(typeof packageManifest.setupEntry === "string"
-      ? { setupEntry: packageManifest.setupEntry.trim() }
-      : {}),
+    ...(typeof packageManifest.setupEntry === "string" ? { setupEntry: packageManifest.setupEntry.trim() } : {}),
     ...(normalizeObject(packageManifest.channel) ? { channel: packageManifest.channel } : {}),
     ...(normalizeObject(packageManifest.install) ? { install: packageManifest.install } : {}),
     ...(normalizeObject(packageManifest.startup) ? { startup: packageManifest.startup } : {}),
@@ -96,11 +92,7 @@ function normalizePluginManifest(raw) {
   if (typeof raw.id !== "string" || !raw.id.trim()) {
     return null;
   }
-  if (
-    !raw.configSchema ||
-    typeof raw.configSchema !== "object" ||
-    Array.isArray(raw.configSchema)
-  ) {
+  if (!raw.configSchema || typeof raw.configSchema !== "object" || Array.isArray(raw.configSchema)) {
     return null;
   }
 
@@ -110,15 +102,9 @@ function normalizePluginManifest(raw) {
     ...(raw.enabledByDefault === true ? { enabledByDefault: true } : {}),
     ...(typeof raw.kind === "string" ? { kind: raw.kind.trim() } : {}),
     ...(normalizeStringList(raw.channels) ? { channels: normalizeStringList(raw.channels) } : {}),
-    ...(normalizeStringList(raw.providers)
-      ? { providers: normalizeStringList(raw.providers) }
-      : {}),
-    ...(normalizeObject(raw.providerAuthEnvVars)
-      ? { providerAuthEnvVars: raw.providerAuthEnvVars }
-      : {}),
-    ...(Array.isArray(raw.providerAuthChoices)
-      ? { providerAuthChoices: raw.providerAuthChoices }
-      : {}),
+    ...(normalizeStringList(raw.providers) ? { providers: normalizeStringList(raw.providers) } : {}),
+    ...(normalizeObject(raw.providerAuthEnvVars) ? { providerAuthEnvVars: raw.providerAuthEnvVars } : {}),
+    ...(Array.isArray(raw.providerAuthChoices) ? { providerAuthChoices: raw.providerAuthChoices } : {}),
     ...(normalizeStringList(raw.skills) ? { skills: normalizeStringList(raw.skills) } : {}),
     ...(typeof raw.name === "string" ? { name: raw.name.trim() } : {}),
     ...(typeof raw.description === "string" ? { description: raw.description.trim() } : {}),
@@ -175,8 +161,7 @@ export function collectBundledPluginMetadata(params = {}) {
       continue;
     }
     const setupEntry =
-      typeof packageManifest?.setupEntry === "string" &&
-      packageManifest.setupEntry.trim().length > 0
+      typeof packageManifest?.setupEntry === "string" && packageManifest.setupEntry.trim().length > 0
         ? {
             source: packageManifest.setupEntry.trim(),
             built: rewriteEntryToBuiltPath(packageManifest.setupEntry.trim()),
@@ -194,16 +179,10 @@ export function collectBundledPluginMetadata(params = {}) {
         source: sourceEntry,
         built: builtEntry,
       },
-      ...(setupEntry?.built
-        ? { setupSource: { source: setupEntry.source, built: setupEntry.built } }
-        : {}),
+      ...(setupEntry?.built ? { setupSource: { source: setupEntry.source, built: setupEntry.built } } : {}),
       ...(typeof packageJson.name === "string" ? { packageName: packageJson.name.trim() } : {}),
-      ...(typeof packageJson.version === "string"
-        ? { packageVersion: packageJson.version.trim() }
-        : {}),
-      ...(typeof packageJson.description === "string"
-        ? { packageDescription: packageJson.description.trim() }
-        : {}),
+      ...(typeof packageJson.version === "string" ? { packageVersion: packageJson.version.trim() } : {}),
+      ...(typeof packageJson.description === "string" ? { packageDescription: packageJson.description.trim() } : {}),
       ...(packageManifest ? { packageManifest } : {}),
       manifest,
     });
@@ -222,10 +201,9 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = ${JSON.stringify(entries, null,
 export function writeBundledPluginMetadataModule(params = {}) {
   const repoRoot = path.resolve(params.repoRoot ?? process.cwd());
   const outputPath = path.resolve(repoRoot, params.outputPath ?? DEFAULT_OUTPUT_PATH);
-  const next = formatTypeScriptModule(
-    renderBundledPluginMetadataModule(collectBundledPluginMetadata({ repoRoot })),
-    { outputPath },
-  );
+  const next = formatTypeScriptModule(renderBundledPluginMetadataModule(collectBundledPluginMetadata({ repoRoot })), {
+    outputPath,
+  });
   const current = readIfExists(outputPath);
   const changed = current !== next;
 
@@ -256,9 +234,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       );
       process.exitCode = 1;
     } else {
-      console.log(
-        `[bundled-plugin-metadata] wrote ${path.relative(process.cwd(), result.outputPath)}`,
-      );
+      console.log(`[bundled-plugin-metadata] wrote ${path.relative(process.cwd(), result.outputPath)}`);
     }
   }
 }

@@ -1,16 +1,7 @@
 import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import { getVaultService } from "../vault/runtime.js";
-import {
-  VaultAccessDeniedError,
-  type VaultSearchResult,
-  type VaultService,
-} from "../vault/service.js";
-import type {
-  VaultAuthorizationContext,
-  VaultItemMetadata,
-  VaultRef,
-  VaultStoredItem,
-} from "../vault/types.js";
+import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
 import {
   EASY_TEST_SERVICE_ADAPTER_ID,
   EASY_TEST_SERVICE_BROKER_CONSUMER,
@@ -70,8 +61,7 @@ export type EasyTestServiceConnectionAdapterDependencies = {
 export const EASY_TEST_SERVICE_CONNECTION_MANIFEST: ConnectionManifest = {
   id: EASY_TEST_SERVICE_ADAPTER_ID,
   label: "Easy OAuth test service",
-  description:
-    "A deterministic private service used only by Easy's live connection and Flowdown tests.",
+  description: "A deterministic private service used only by Easy's live connection and Flowdown tests.",
   auth: { kind: "oauth2", bringYourOwnClient: true },
   setup: {
     steps: [
@@ -103,8 +93,7 @@ export const EASY_TEST_SERVICE_CONNECTION_MANIFEST: ConnectionManifest = {
         stage: "credentials",
         form: {
           title: "Add the disposable OAuth client",
-          description:
-            "The client JSON goes directly to this tenant's encrypted Vault and is not shown to the agent.",
+          description: "The client JSON goes directly to this tenant's encrypted Vault and is not shown to the agent.",
           fields: [
             {
               type: "secret",
@@ -151,9 +140,7 @@ function callbackUrl(deps: EasyTestServiceConnectionAdapterDependencies): string
   if (deps.testCallbackUrl) return validateCallbackUrl(deps.testCallbackUrl);
   const env = deps.env ?? process.env;
   const raw =
-    env.EASY_GATEWAY_PUBLIC_URL?.trim() ||
-    env.EASY_PUBLIC_URL?.trim() ||
-    readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
+    env.EASY_GATEWAY_PUBLIC_URL?.trim() || env.EASY_PUBLIC_URL?.trim() || readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
   if (!raw) throw new Error("This Easy instance has no public gateway URL for OAuth callbacks");
   return validateCallbackUrl(new URL(CALLBACK_PATH, `${raw.replace(/\/+$/u, "")}/`).toString());
 }
@@ -200,12 +187,7 @@ function stateToken(value: string): string {
 }
 
 function secretText(value: unknown, label: string): string {
-  if (
-    typeof value !== "string" ||
-    !value.trim() ||
-    value.length > 32 * 1_024 ||
-    /[\0\r\n]/u.test(value)
-  ) {
+  if (typeof value !== "string" || !value.trim() || value.length > 32 * 1_024 || /[\0\r\n]/u.test(value)) {
     throw new Error(`test service ${label} is invalid`);
   }
   return value.trim();
@@ -342,10 +324,7 @@ function connectedMetadata(previous: VaultItemMetadata, intentId: string): Vault
       sources,
       provider: EASY_TEST_SERVICE_BROKER_CONSUMER,
       accountHint: "isolated-test-account",
-      consumers: uniqueStrings([
-        ...(provenance?.consumers ?? []),
-        EASY_TEST_SERVICE_BROKER_CONSUMER,
-      ]),
+      consumers: uniqueStrings([...(provenance?.consumers ?? []), EASY_TEST_SERVICE_BROKER_CONSUMER]),
     },
   };
 }
@@ -371,9 +350,7 @@ function disconnectedMetadata(previous: VaultItemMetadata): VaultItemMetadata {
           ...provenance,
           provider: undefined,
           accountHint: undefined,
-          consumers: provenance.consumers?.filter(
-            (consumer) => consumer !== EASY_TEST_SERVICE_BROKER_CONSUMER,
-          ),
+          consumers: provenance.consumers?.filter((consumer) => consumer !== EASY_TEST_SERVICE_BROKER_CONSUMER),
         }
       : undefined,
   };
@@ -419,15 +396,8 @@ async function recoverStoredConnection(
   service: VaultService,
   intent: ConnectionOAuthIntent,
 ): Promise<VaultStoredItem | undefined> {
-  const item = await service.getManagedItem(
-    connectionOperatorContext(intent.projectId),
-    intent.credentialItemId,
-  );
-  if (
-    !isConnectedItem(item) ||
-    item.metadata.kind !== "oauth-bundle" ||
-    !metadataHasIntent(item.metadata, intent.id)
-  ) {
+  const item = await service.getManagedItem(connectionOperatorContext(intent.projectId), intent.credentialItemId);
+  if (!isConnectedItem(item) || item.metadata.kind !== "oauth-bundle" || !metadataHasIntent(item.metadata, intent.id)) {
     return undefined;
   }
   await ensureRuntimeGrant(service, connectionOperatorContext(item.projectId), item);
@@ -445,8 +415,7 @@ async function revokeIntegrationGrants(
       .filter(
         (grant) =>
           grant.principalType === "integration" &&
-          (grant.principalId === EASY_TEST_SERVICE_BROKER_CONSUMER ||
-            grant.principalId === SETUP_CONSUMER),
+          (grant.principalId === EASY_TEST_SERVICE_BROKER_CONSUMER || grant.principalId === SETUP_CONSUMER),
       )
       .map((grant) => service.revokeGrant(management, grant.id).catch(() => undefined)),
   );
@@ -550,9 +519,7 @@ async function deliverStatus(
           adapter: EASY_TEST_SERVICE_ADAPTER_ID,
           provider: "Easy OAuth test service",
           status,
-          ...(status === "connected"
-            ? { connectionRef: connectionRef(intent.credentialItemId) }
-            : {}),
+          ...(status === "connected" ? { connectionRef: connectionRef(intent.credentialItemId) } : {}),
           ...(intent.errorCode ? { errorCode: intent.errorCode } : {}),
         },
       },
@@ -656,10 +623,7 @@ async function oauthCallback(
   } catch {
     return {
       statusCode: 400,
-      html: oauthCompletionHtml(
-        "Invalid connection link",
-        "This isolated test connection link is invalid.",
-      ),
+      html: oauthCompletionHtml("Invalid connection link", "This isolated test connection link is invalid."),
     };
   }
   const service = deps.service ?? (await getVaultService());
@@ -696,10 +660,7 @@ async function oauthCallback(
   if (!intent) {
     return {
       statusCode: 409,
-      html: oauthCompletionHtml(
-        "Connection is being completed",
-        "Easy is already processing this response.",
-      ),
+      html: oauthCompletionHtml("Connection is being completed", "Easy is already processing this response."),
     };
   }
   if (callback.error || !optionalText(callback.code, 8 * 1_024)) {
@@ -724,10 +685,7 @@ async function oauthCallback(
         html: oauthCompletionHtml("Test service connected", "The connection is ready in Easy."),
       };
     }
-    const item = await service.getManagedItem(
-      connectionOperatorContext(intent.projectId),
-      intent.credentialItemId,
-    );
+    const item = await service.getManagedItem(connectionOperatorContext(intent.projectId), intent.credentialItemId);
     const management = connectionOperatorContext(item.projectId);
     let material: Buffer | undefined;
     let bundle: Buffer | undefined;
@@ -789,9 +747,7 @@ async function oauthCallback(
     ].includes(code)
       ? code
       : "connection_failed";
-    deps.logger?.warn(
-      `[connections:${EASY_TEST_SERVICE_ADAPTER_ID}] OAuth callback failed: ${safeCode}`,
-    );
+    deps.logger?.warn(`[connections:${EASY_TEST_SERVICE_ADAPTER_ID}] OAuth callback failed: ${safeCode}`);
     await finishIntent(intent, deps, service, "failed", safeCode);
     return {
       statusCode: 200,
@@ -818,14 +774,11 @@ async function connectionStatus(
       return { status: "not_found" };
     }
     const intent = deps.store.get(EASY_TEST_SERVICE_ADAPTER_ID, id);
-    if (!intent || !connectionVisibleToProject(intent.projectId, projectId))
-      return { status: "not_found" };
+    if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) return { status: "not_found" };
     return {
       status: intent.status,
       connectionId: intent.id,
-      ...(intent.status === "complete"
-        ? { connectionRef: connectionRef(intent.credentialItemId) }
-        : {}),
+      ...(intent.status === "complete" ? { connectionRef: connectionRef(intent.credentialItemId) } : {}),
       ...(intent.errorCode ? { errorCode: intent.errorCode } : {}),
     };
   }
@@ -893,19 +846,14 @@ function use(input: { capability: string; access?: ConnectionAccess }, env: Node
   const receiver = receiverUrl(env);
   const policy: ConnectionUseSpec = {
     consumer: EASY_TEST_SERVICE_BROKER_CONSUMER,
-    purpose: `use the isolated scheduler ${
-      options.access === "readonly" ? "read-only" : "read/write"
-    } from Flowdown`,
+    purpose: `use the isolated scheduler ${options.access === "readonly" ? "read-only" : "read/write"} from Flowdown`,
     policy: {
       protocol: "http",
       transport: "structured",
       scheme: "http",
       host: receiver.hostname,
       port: Number(receiver.port),
-      methods:
-        options.access === "readonly"
-          ? ["GET", "HEAD"]
-          : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+      methods: options.access === "readonly" ? ["GET", "HEAD"] : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
       pathPrefixes: ["/api/v1/"],
       injection: { type: "bearer" },
       envAliases: [],
@@ -937,10 +885,7 @@ async function authorizeUse(
   const service = deps.service ?? (await getVaultService());
   let material: Buffer | undefined;
   try {
-    material = await service.resolveForIntegration(
-      runtimeContext(input.item.projectId),
-      input.item.id,
-    );
+    material = await service.resolveForIntegration(runtimeContext(input.item.projectId), input.item.id);
     const bundle = parseEasyTestServiceOAuthBundle(material, deps.env ?? process.env);
     const permitted =
       options.access === "readwrite"
@@ -968,10 +913,7 @@ export function createEasyTestServiceConnectionAdapter(
     manifest: EASY_TEST_SERVICE_CONNECTION_MANIFEST,
     requirements: async (options) => ({
       callbackUrl: callbackUrl(deps),
-      authorizationEndpoint: new URL(
-        "/oauth/authorize",
-        receiverUrl(deps.env ?? process.env),
-      ).toString(),
+      authorizationEndpoint: new URL("/oauth/authorize", receiverUrl(deps.env ?? process.env)).toString(),
       tokenEndpoint: new URL("/oauth/token", receiverUrl(deps.env ?? process.env)).toString(),
       scopes: scopesFor(normalizeOptions(options)),
       ...normalizeOptions(options),

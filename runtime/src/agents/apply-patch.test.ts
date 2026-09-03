@@ -29,11 +29,7 @@ function buildAddFilePatch(targetPath: string): string {
 *** End Patch`;
 }
 
-async function expectOutsideWriteRejected(params: {
-  dir: string;
-  patchTargetPath: string;
-  outsidePath: string;
-}) {
+async function expectOutsideWriteRejected(params: { dir: string; patchTargetPath: string; outsidePath: string }) {
   const patch = buildAddFilePatch(params.patchTargetPath);
   await expect(applyPatch(patch, { cwd: params.dir })).rejects.toThrow(/Path escapes sandbox root/);
   await expect(fs.readFile(params.outsidePath, "utf8")).rejects.toBeDefined();
@@ -208,9 +204,7 @@ describe("applyPatch", () => {
 *** End Patch`;
 
       try {
-        await expect(applyPatch(patch, { cwd: dir })).rejects.toThrow(
-          /Symlink escapes sandbox root/,
-        );
+        await expect(applyPatch(patch, { cwd: dir })).rejects.toThrow(/Symlink escapes sandbox root/);
         await expect(fs.readFile(outsideFile, "utf8")).rejects.toBeDefined();
       } finally {
         await fs.rm(outsideDir, { recursive: true, force: true });
@@ -223,10 +217,7 @@ describe("applyPatch", () => {
       return;
     }
     await withTempDir(async (dir) => {
-      const outside = path.join(
-        path.dirname(dir),
-        `outside-hardlink-${process.pid}-${Date.now()}.txt`,
-      );
+      const outside = path.join(path.dirname(dir), `outside-hardlink-${process.pid}-${Date.now()}.txt`);
       const linkPath = path.join(dir, "hardlink.txt");
       await fs.writeFile(outside, "initial\n", "utf8");
       try {
@@ -297,9 +288,7 @@ describe("applyPatch", () => {
 *** End Patch`;
 
       try {
-        await expect(applyPatch(patch, { cwd: dir })).rejects.toThrow(
-          /Symlink escapes sandbox root/,
-        );
+        await expect(applyPatch(patch, { cwd: dir })).rejects.toThrow(/Symlink escapes sandbox root/);
         const stillThere = await fs.readFile(outsideFile, "utf8");
         expect(stillThere).toBe("victim\n");
       } finally {
@@ -343,11 +332,7 @@ describe("applyPatch", () => {
         const linkDir = path.join(dir, "link");
         // Use 'junction' on Windows — junctions target directories without
         // requiring SeCreateSymbolicLinkPrivilege.
-        await fs.symlink(
-          outsideDir,
-          linkDir,
-          process.platform === "win32" ? "junction" : undefined,
-        );
+        await fs.symlink(outsideDir, linkDir, process.platform === "win32" ? "junction" : undefined);
 
         const patch = `*** Begin Patch
 *** Delete File: link
@@ -371,9 +356,7 @@ describe("applyPatch", () => {
         relativePath: filePath,
         containerPath: `/sandbox/${filePath}`,
       }),
-      readFile: vi.fn(async ({ filePath }: { filePath: string }) =>
-        Buffer.from(files.get(filePath) ?? "", "utf8"),
-      ),
+      readFile: vi.fn(async ({ filePath }: { filePath: string }) => Buffer.from(files.get(filePath) ?? "", "utf8")),
       writeFile: vi.fn(async ({ filePath, data }: { filePath: string; data: Buffer | string }) => {
         files.set(filePath, Buffer.isBuffer(data) ? data.toString("utf8") : data);
       }),

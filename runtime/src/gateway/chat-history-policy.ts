@@ -232,17 +232,10 @@ export function buildOversizedChatHistoryPlaceholder(
   } = {},
 ): Record<string, unknown> {
   const source =
-    params.message && typeof params.message === "object"
-      ? (params.message as Record<string, unknown>)
-      : undefined;
+    params.message && typeof params.message === "object" ? (params.message as Record<string, unknown>) : undefined;
   const toolCallId =
-    typeof source?.toolCallId === "string" && source.toolCallId.length > 0
-      ? source.toolCallId
-      : undefined;
-  const toolName =
-    typeof source?.toolName === "string" && source.toolName.length > 0
-      ? source.toolName
-      : undefined;
+    typeof source?.toolCallId === "string" && source.toolCallId.length > 0 ? source.toolCallId : undefined;
+  const toolName = typeof source?.toolName === "string" && source.toolName.length > 0 ? source.toolName : undefined;
   const isPairableToolResult = source?.role === "toolResult" && toolCallId !== undefined;
   const role =
     source?.role === "user"
@@ -255,9 +248,7 @@ export function buildOversizedChatHistoryPlaceholder(
             ? "toolResult"
             : "assistant";
   const sourceMetadata =
-    source?.__openclaw && typeof source.__openclaw === "object"
-      ? (source.__openclaw as Record<string, unknown>)
-      : {};
+    source?.__openclaw && typeof source.__openclaw === "object" ? (source.__openclaw as Record<string, unknown>) : {};
   return {
     role,
     ...(typeof source?.timestamp === "number" ? { timestamp: source.timestamp } : {}),

@@ -11,11 +11,7 @@ export {
 } from "../channels/plugins/account-helpers.js";
 export { normalizeChatType } from "../channels/chat-type.js";
 export { resolveAccountEntry, resolveNormalizedAccountEntry } from "../routing/account-lookup.js";
-export {
-  DEFAULT_ACCOUNT_ID,
-  normalizeAccountId,
-  normalizeOptionalAccountId,
-} from "../routing/session-key.js";
+export { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "../routing/session-key.js";
 export { normalizeE164, pathExists, resolveUserPath } from "../utils.js";
 
 // Per-channel account resolvers deliberately do NOT live here. This is the generic

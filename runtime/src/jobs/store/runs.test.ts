@@ -146,9 +146,7 @@ describe("saveRuns -- the bulk write", () => {
 
 describe("updateRun", () => {
   beforeEach(async () => {
-    await insertRun(
-      mkRun("r1", JOB, { status: "active", summary: "before", plan: "p", tasks: ["t1"] }),
-    );
+    await insertRun(mkRun("r1", JOB, { status: "active", summary: "before", plan: "p", tasks: ["t1"] }));
     seen.length = 0;
   });
 

@@ -62,10 +62,7 @@ export async function getPwAiModule(): Promise<PwAiModule | null> {
   return await getPwAiModuleBase({ mode: "soft" });
 }
 
-export async function requirePwAi(
-  res: BrowserResponse,
-  feature: string,
-): Promise<PwAiModule | null> {
+export async function requirePwAi(res: BrowserResponse, feature: string): Promise<PwAiModule | null> {
   const mod = await getPwAiModule();
   if (mod) {
     return mod;
@@ -100,9 +97,7 @@ type RouteWithTabParams<T> = {
   run: (ctx: RouteTabContext) => Promise<T>;
 };
 
-export async function withRouteTabContext<T>(
-  params: RouteWithTabParams<T>,
-): Promise<T | undefined> {
+export async function withRouteTabContext<T>(params: RouteWithTabParams<T>): Promise<T | undefined> {
   const profileCtx = resolveProfileContext(params.req, params.res, params.ctx);
   if (!profileCtx) {
     return undefined;
@@ -129,9 +124,7 @@ type RouteWithPwParams<T> = {
   run: (ctx: RouteTabPwContext) => Promise<T>;
 };
 
-export async function withPlaywrightRouteContext<T>(
-  params: RouteWithPwParams<T>,
-): Promise<T | undefined> {
+export async function withPlaywrightRouteContext<T>(params: RouteWithPwParams<T>): Promise<T | undefined> {
   return await withRouteTabContext({
     req: params.req,
     res: params.res,

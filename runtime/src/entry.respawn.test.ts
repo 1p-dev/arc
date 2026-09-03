@@ -7,9 +7,7 @@ import {
 } from "./entry.respawn.js";
 
 const shouldSkipRespawnForArgvMock = vi.hoisted(() => vi.fn(() => false));
-const isTruthyEnvValueMock = vi.hoisted(() =>
-  vi.fn((value: string | undefined) => value === "1" || value === "true"),
-);
+const isTruthyEnvValueMock = vi.hoisted(() => vi.fn((value: string | undefined) => value === "1" || value === "true"));
 
 vi.mock("./cli/respawn-policy.js", () => ({
   shouldSkipRespawnForArgv: shouldSkipRespawnForArgvMock,

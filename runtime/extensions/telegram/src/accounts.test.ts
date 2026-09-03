@@ -43,11 +43,7 @@ function expectNoMissingDefaultWarning() {
   expect(warningLines().every((line) => !line.includes("accounts.default is missing"))).toBe(true);
 }
 
-function resolveAccountWithEnv(
-  env: Record<string, string>,
-  cfg: EasyConfig,
-  accountId?: string,
-) {
+function resolveAccountWithEnv(env: Record<string, string>, cfg: EasyConfig, accountId?: string) {
   return withEnv(env, () => resolveTelegramAccount({ cfg, ...(accountId ? { accountId } : {}) }));
 }
 
@@ -139,13 +135,9 @@ describe("resolveTelegramAccount", () => {
           tokenSource: "none",
         });
         expect(() =>
-          listTelegramAccountIds(cfg).map((accountId) =>
-            resolveTelegramAccount({ cfg, accountId }),
-          ),
+          listTelegramAccountIds(cfg).map((accountId) => resolveTelegramAccount({ cfg, accountId })),
         ).not.toThrow();
-        expect(listEnabledTelegramAccounts(cfg).map((account) => account.accountId)).toEqual([
-          "work",
-        ]);
+        expect(listEnabledTelegramAccounts(cfg).map((account) => account.accountId)).toEqual(["work"]);
       });
     },
   );
@@ -218,9 +210,7 @@ describe("listTelegramAccountIds (#18 implicit default)", () => {
 
   it("falls back to the default account when nothing is configured", () => {
     withEnv({ TELEGRAM_BOT_TOKEN: "" }, () => {
-      expect(listTelegramAccountIds({ channels: { telegram: {} } } as EasyConfig)).toEqual([
-        "default",
-      ]);
+      expect(listTelegramAccountIds({ channels: { telegram: {} } } as EasyConfig)).toEqual(["default"]);
     });
   });
 });
@@ -302,9 +292,7 @@ describe("resolveDefaultTelegramAccountId", () => {
     resolveDefaultTelegramAccountId(cfg);
     resolveDefaultTelegramAccountId(cfg);
 
-    const missingDefaultWarns = warningLines().filter((line) =>
-      line.includes("accounts.default is missing"),
-    );
+    const missingDefaultWarns = warningLines().filter((line) => line.includes("accounts.default is missing"));
     expect(missingDefaultWarns).toHaveLength(1);
   });
 

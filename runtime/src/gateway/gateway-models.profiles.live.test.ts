@@ -7,11 +7,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
-import {
-  type AuthProfileStore,
-  ensureAuthProfileStore,
-  saveAuthProfileStore,
-} from "../agents/auth-profiles.js";
+import { type AuthProfileStore, ensureAuthProfileStore, saveAuthProfileStore } from "../agents/auth-profiles.js";
 import {
   collectAnthropicApiKeys,
   isAnthropicBillingError,
@@ -57,10 +53,7 @@ const GATEWAY_LIVE_PROBE_TIMEOUT_MS = Math.max(
   30_000,
   toInt(process.env.OPENCLAW_LIVE_GATEWAY_STEP_TIMEOUT_MS, 90_000),
 );
-const GATEWAY_LIVE_HEARTBEAT_MS = Math.max(
-  1_000,
-  toInt(process.env.OPENCLAW_LIVE_GATEWAY_HEARTBEAT_MS, 30_000),
-);
+const GATEWAY_LIVE_HEARTBEAT_MS = Math.max(1_000, toInt(process.env.OPENCLAW_LIVE_GATEWAY_HEARTBEAT_MS, 30_000));
 const GATEWAY_LIVE_STRIP_SCAFFOLDING_MODEL_KEYS = new Set([
   "google/gemini-3-flash-preview",
   "google/gemini-3-pro-preview",
@@ -109,10 +102,7 @@ function resolveGatewayLiveSuiteTimeoutMs(maxModels: number): number {
   }
   // Runtime live runs multiple probes per model; scale timeout by model cap.
   const estimated = 5 * 60 * 1000 + maxModels * 90 * 1000;
-  return Math.max(
-    GATEWAY_LIVE_DEFAULT_TIMEOUT_MS,
-    Math.min(GATEWAY_LIVE_MAX_TIMEOUT_MS, estimated),
-  );
+  return Math.max(GATEWAY_LIVE_DEFAULT_TIMEOUT_MS, Math.min(GATEWAY_LIVE_MAX_TIMEOUT_MS, estimated));
 }
 
 function isGatewayLiveProbeTimeout(error: string): boolean {
@@ -125,9 +115,7 @@ async function withGatewayLiveProbeTimeout<T>(operation: Promise<T>, context: st
   let heartbeatCount = 0;
   const heartbeat = setInterval(() => {
     heartbeatCount += 1;
-    logProgress(
-      `${context}: still running (${Math.max(1, Math.round((Date.now() - startedAt) / 1_000))}s)`,
-    );
+    logProgress(`${context}: still running (${Math.max(1, Math.round((Date.now() - startedAt) / 1_000))}s)`);
   }, GATEWAY_LIVE_HEARTBEAT_MS);
   heartbeat.unref?.();
   try {
@@ -145,18 +133,12 @@ async function withGatewayLiveProbeTimeout<T>(operation: Promise<T>, context: st
       clearTimeout(timeoutHandle);
     }
     if (heartbeatCount > 0) {
-      logProgress(
-        `${context}: completed after ${Math.max(1, Math.round((Date.now() - startedAt) / 1_000))}s`,
-      );
+      logProgress(`${context}: completed after ${Math.max(1, Math.round((Date.now() - startedAt) / 1_000))}s`);
     }
   }
 }
 
-function capByProviderSpread<T>(
-  items: T[],
-  maxItems: number,
-  providerOf: (item: T) => string,
-): T[] {
+function capByProviderSpread<T>(items: T[], maxItems: number, providerOf: (item: T) => string): T[] {
   if (maxItems <= 0 || items.length <= maxItems) {
     return items;
   }
@@ -209,10 +191,7 @@ function enterProductionEnvForLiveRun() {
   return previous;
 }
 
-function restoreProductionEnvForLiveRun(previous: {
-  vitest: string | undefined;
-  nodeEnv: string | undefined;
-}) {
+function restoreProductionEnvForLiveRun(previous: { vitest: string | undefined; nodeEnv: string | undefined }) {
   if (previous.vitest === undefined) {
     delete process.env.VITEST;
   } else {
@@ -225,10 +204,7 @@ function restoreProductionEnvForLiveRun(previous: {
   }
 }
 
-function formatFailurePreview(
-  failures: Array<{ model: string; error: string }>,
-  maxItems: number,
-): string {
+function formatFailurePreview(failures: Array<{ model: string; error: string }>, maxItems: number): string {
   const limit = Math.max(1, maxItems);
   const lines = failures.slice(0, limit).map((failure, index) => {
     const normalized = failure.error.replace(/\s+/g, " ").trim();
@@ -242,20 +218,13 @@ function formatFailurePreview(
   return lines.join("\n");
 }
 
-function assertNoReasoningTags(params: {
-  text: string;
-  model: string;
-  phase: string;
-  label: string;
-}): void {
+function assertNoReasoningTags(params: { text: string; model: string; phase: string; label: string }): void {
   if (!params.text) {
     return;
   }
   if (THINKING_TAG_RE.test(params.text) || FINAL_TAG_RE.test(params.text)) {
     const snippet = params.text.length > 200 ? `${params.text.slice(0, 200)}…` : params.text;
-    throw new Error(
-      `[${params.label}] reasoning tag leak (${params.model} / ${params.phase}): ${snippet}`,
-    );
+    throw new Error(`[${params.label}] reasoning tag leak (${params.model} / ${params.phase}): ${snippet}`);
   }
 }
 
@@ -302,22 +271,13 @@ function maybeStripAssistantScaffoldingForLiveModel(text: string, modelKey?: str
 describe("maybeStripAssistantScaffoldingForLiveModel", () => {
   it("strips scaffolding for Gemini preview models with known transcript wrappers", () => {
     expect(
-      maybeStripAssistantScaffoldingForLiveModel(
-        "<think>hidden</think>Visible",
-        "google/gemini-3.1-flash-preview",
-      ),
+      maybeStripAssistantScaffoldingForLiveModel("<think>hidden</think>Visible", "google/gemini-3.1-flash-preview"),
     ).toBe("Visible");
     expect(
-      maybeStripAssistantScaffoldingForLiveModel(
-        "<think>hidden</think>Visible",
-        "google/gemini-3.1-flash-lite",
-      ),
+      maybeStripAssistantScaffoldingForLiveModel("<think>hidden</think>Visible", "google/gemini-3.1-flash-lite"),
     ).toBe("Visible");
     expect(
-      maybeStripAssistantScaffoldingForLiveModel(
-        "<think>hidden</think>Visible",
-        "google/gemini-3.1-pro-preview",
-      ),
+      maybeStripAssistantScaffoldingForLiveModel("<think>hidden</think>Visible", "google/gemini-3.1-pro-preview"),
     ).toBe("Visible");
     expect(
       maybeStripAssistantScaffoldingForLiveModel(
@@ -325,12 +285,9 @@ describe("maybeStripAssistantScaffoldingForLiveModel", () => {
         "google/gemini-3.1-pro-preview-customtools",
       ),
     ).toBe("Visible");
-    expect(
-      maybeStripAssistantScaffoldingForLiveModel(
-        "<think>hidden</think>Visible",
-        "google/gemini-2.5-flash",
-      ),
-    ).toBe("<think>hidden</think>Visible");
+    expect(maybeStripAssistantScaffoldingForLiveModel("<think>hidden</think>Visible", "google/gemini-2.5-flash")).toBe(
+      "<think>hidden</think>Visible",
+    );
   });
 });
 
@@ -556,9 +513,7 @@ async function getFreeGatewayPort(): Promise<number> {
   for (let attempt = 0; attempt < 25; attempt += 1) {
     const port = await getFreePort();
     const candidates = [port, port + 1, port + 2, port + 4];
-    const ok = (await Promise.all(candidates.map((candidate) => isPortFree(candidate)))).every(
-      Boolean,
-    );
+    const ok = (await Promise.all(candidates.map((candidate) => isPortFree(candidate)))).every(Boolean);
     if (ok) {
       return port;
     }
@@ -590,8 +545,7 @@ async function connectClient(params: { url: string; token: string }) {
       mode: GATEWAY_CLIENT_MODES.TEST,
       onHelloOk: () => stop(undefined, client),
       onConnectError: (err) => stop(err),
-      onClose: (code, reason) =>
-        stop(new Error(`gateway closed during connect (${code}): ${reason}`)),
+      onClose: (code, reason) => stop(new Error(`gateway closed during connect (${code}): ${reason}`)),
     });
     const timer = setTimeout(() => stop(new Error("gateway connect timeout")), 10_000);
     timer.unref();
@@ -644,9 +598,7 @@ function readSessionAssistantTexts(sessionKey: string, modelKey?: string): strin
     if (role !== "assistant") {
       continue;
     }
-    assistantTexts.push(
-      maybeStripAssistantScaffoldingForLiveModel(extractTranscriptMessageText(message), modelKey),
-    );
+    assistantTexts.push(maybeStripAssistantScaffoldingForLiveModel(extractTranscriptMessageText(message), modelKey));
   }
   return assistantTexts;
 }
@@ -697,10 +649,7 @@ async function requestGatewayAgentText(params: {
     content: string;
   }>;
 }) {
-  const baselineAssistantCount = readSessionAssistantTexts(
-    params.sessionKey,
-    params.modelKey,
-  ).length;
+  const baselineAssistantCount = readSessionAssistantTexts(params.sessionKey, params.modelKey).length;
   const accepted = await withGatewayLiveProbeTimeout(
     params.client.request<{ runId?: unknown; status?: unknown }>("agent", {
       sessionKey: params.sessionKey,
@@ -772,17 +721,11 @@ function buildLiveGatewayConfig(params: {
         models: Object.fromEntries(params.candidates.map((m) => [`${m.provider}/${m.id}`, {}])),
       },
     },
-    models:
-      Object.keys(providers).length > 0
-        ? ({ ...baseModels, providers } as ModelsConfig)
-        : baseModels,
+    models: Object.keys(providers).length > 0 ? ({ ...baseModels, providers } as ModelsConfig) : baseModels,
   };
 }
 
-function sanitizeAuthConfig(params: {
-  cfg: EasyConfig;
-  agentDir: string;
-}): EasyConfig["auth"] | undefined {
+function sanitizeAuthConfig(params: { cfg: EasyConfig; agentDir: string }): EasyConfig["auth"] | undefined {
   const auth = params.cfg.auth;
   if (!auth) {
     return auth;
@@ -928,10 +871,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
   let server: Awaited<ReturnType<typeof startGatewayServer>> | undefined;
   let client: GatewayClient | undefined;
   try {
-    const port = await withGatewayLiveProbeTimeout(
-      getFreeGatewayPort(),
-      `${params.label}: gateway-port`,
-    );
+    const port = await withGatewayLiveProbeTimeout(getFreeGatewayPort(), `${params.label}: gateway-port`);
     server = await withGatewayLiveProbeTimeout(
       startGatewayServer(port, {
         bind: "loopback",
@@ -963,9 +903,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
   }
 
   try {
-    logProgress(
-      `[${params.label}] running ${params.candidates.length} models (thinking=${params.thinkingLevel})`,
-    );
+    logProgress(`[${params.label}] running ${params.candidates.length} models (thinking=${params.thinkingLevel})`);
     logProgress(
       `[${params.label}] heartbeat=${Math.max(1, Math.round(GATEWAY_LIVE_HEARTBEAT_MS / 1_000))}s probe-timeout=${Math.max(1, Math.round(GATEWAY_LIVE_PROBE_TIMEOUT_MS / 1_000))}s`,
     );
@@ -983,8 +921,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
       const modelKey = `${model.provider}/${model.id}`;
       const progressLabel = `[${params.label}] ${index + 1}/${total} ${modelKey}`;
 
-      const attemptMax =
-        model.provider === "anthropic" && anthropicKeys.length > 0 ? anthropicKeys.length : 1;
+      const attemptMax = model.provider === "anthropic" && anthropicKeys.length > 0 ? anthropicKeys.length : 1;
 
       for (let attempt = 0; attempt < attemptMax; attempt += 1) {
         if (model.provider === "anthropic" && anthropicKeys.length > 0) {
@@ -1036,10 +973,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
             logProgress(`${progressLabel}: skip (google empty response)`);
             break;
           }
-          if (
-            isEmptyStreamText(text) &&
-            (model.provider === "minimax" || model.provider === "openai-codex")
-          ) {
+          if (isEmptyStreamText(text) && (model.provider === "minimax" || model.provider === "openai-codex")) {
             logProgress(`${progressLabel}: skip (${model.provider} empty response)`);
             break;
           }
@@ -1075,11 +1009,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
           const runIdTool = randomUUID();
           const maxToolReadAttempts = 3;
           let toolText = "";
-          for (
-            let toolReadAttempt = 0;
-            toolReadAttempt < maxToolReadAttempts;
-            toolReadAttempt += 1
-          ) {
+          for (let toolReadAttempt = 0; toolReadAttempt < maxToolReadAttempts; toolReadAttempt += 1) {
             const strictReply = toolReadAttempt > 0;
             toolText = await requestGatewayAgentText({
               client,
@@ -1096,10 +1026,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
               thinkingLevel: params.thinkingLevel,
               context: `${progressLabel}: tool-read`,
             });
-            if (
-              isEmptyStreamText(toolText) &&
-              (model.provider === "minimax" || model.provider === "openai-codex")
-            ) {
+            if (isEmptyStreamText(toolText) && (model.provider === "minimax" || model.provider === "openai-codex")) {
               logProgress(`${progressLabel}: skip (${model.provider} empty response)`);
               break;
             }
@@ -1139,11 +1066,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
             const toolWritePath = path.join(tempDir, `write-${runIdTool}.txt`);
             const maxExecReadAttempts = 3;
             let execReadText = "";
-            for (
-              let execReadAttempt = 0;
-              execReadAttempt < maxExecReadAttempts;
-              execReadAttempt += 1
-            ) {
+            for (let execReadAttempt = 0; execReadAttempt < maxExecReadAttempts; execReadAttempt += 1) {
               const strictReply = execReadAttempt > 0;
               execReadText = await requestGatewayAgentText({
                 client,
@@ -1231,10 +1154,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
             });
             // Best-effort: do not fail the whole live suite on flaky image handling.
             // (We still keep prompt + tool probes as hard checks.)
-            if (
-              isEmptyStreamText(imageText) &&
-              (model.provider === "minimax" || model.provider === "openai-codex")
-            ) {
+            if (isEmptyStreamText(imageText) && (model.provider === "minimax" || model.provider === "openai-codex")) {
               logProgress(`${progressLabel}: image skip (${model.provider} empty response)`);
             } else {
               assertNoReasoningTags({
@@ -1318,11 +1238,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
           break;
         } catch (err) {
           const message = String(err);
-          if (
-            model.provider === "anthropic" &&
-            isAnthropicRateLimitError(message) &&
-            attempt + 1 < attemptMax
-          ) {
+          if (model.provider === "anthropic" && isAnthropicRateLimitError(message) && attempt + 1 < attemptMax) {
             logProgress(`${progressLabel}: rate limit, retrying with next key`);
             continue;
           }
@@ -1339,11 +1255,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
             logProgress(`${progressLabel}: skip (anthropic billing)`);
             break;
           }
-          if (
-            model.provider === "anthropic" &&
-            isEmptyStreamText(message) &&
-            attempt + 1 < attemptMax
-          ) {
+          if (model.provider === "anthropic" && isEmptyStreamText(message) && attempt + 1 < attemptMax) {
             logProgress(`${progressLabel}: empty response, retrying with next key`);
             continue;
           }
@@ -1378,11 +1290,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
             logProgress(`${progressLabel}: skip (model not found)`);
             break;
           }
-          if (
-            model.provider === "anthropic" &&
-            isGatewayLiveProbeTimeout(message) &&
-            attempt + 1 < attemptMax
-          ) {
+          if (model.provider === "anthropic" && isGatewayLiveProbeTimeout(message) && attempt + 1 < attemptMax) {
             logProgress(`${progressLabel}: probe timeout, retrying with next key`);
             continue;
           }
@@ -1413,18 +1321,13 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
             logProgress(`${progressLabel}: skip (openai reasoning sequence error)`);
             break;
           }
-          if (
-            (model.provider === "openai" || model.provider === "openai-codex") &&
-            isToolNonceRefusal(message)
-          ) {
+          if ((model.provider === "openai" || model.provider === "openai-codex") && isToolNonceRefusal(message)) {
             skippedCount += 1;
             logProgress(`${progressLabel}: skip (tool probe refusal)`);
             break;
           }
           if (
-            (model.provider === "anthropic" ||
-              model.provider === "minimax" ||
-              model.provider === "opencode-go") &&
+            (model.provider === "anthropic" || model.provider === "minimax" || model.provider === "opencode-go") &&
             isToolNonceProbeMiss(message)
           ) {
             skippedCount += 1;
@@ -1532,9 +1435,7 @@ describeLive("gateway live (dev agent, profile keys)", () => {
 
       if (candidates.length === 0) {
         if (skipped.length > 0) {
-          logProgress(
-            `[all-models] auth lookup skipped candidates:\n${formatFailurePreview(skipped, 8)}`,
-          );
+          logProgress(`[all-models] auth lookup skipped candidates:\n${formatFailurePreview(skipped, 8)}`);
         }
         logProgress("[all-models] no API keys found; skipping");
         return;
@@ -1646,10 +1547,7 @@ describeLive("gateway live (dev agent, profile keys)", () => {
     let server: Awaited<ReturnType<typeof startGatewayServer>> | undefined;
     let client: GatewayClient | undefined;
     try {
-      const port = await withGatewayLiveProbeTimeout(
-        getFreeGatewayPort(),
-        "zai-fallback: gateway-port",
-      );
+      const port = await withGatewayLiveProbeTimeout(getFreeGatewayPort(), "zai-fallback: gateway-port");
       server = await withGatewayLiveProbeTimeout(
         startGatewayServer(port, {
           bind: "loopback",

@@ -21,15 +21,14 @@ function normalizedBaseUrl(baseUrl: string | undefined): string {
   }
 }
 
-function resolveConfiguredKimiProvider(
-  configProviders: Record<string, ModelProviderConfig> | undefined,
-): { ambiguous: boolean; provider?: ModelProviderConfig } {
+function resolveConfiguredKimiProvider(configProviders: Record<string, ModelProviderConfig> | undefined): {
+  ambiguous: boolean;
+  provider?: ModelProviderConfig;
+} {
   if (!configProviders) {
     return { ambiguous: false };
   }
-  const matches = Object.entries(configProviders).filter(
-    ([id]) => normalizeProviderId(id) === PROVIDER_ID,
-  );
+  const matches = Object.entries(configProviders).filter(([id]) => normalizeProviderId(id) === PROVIDER_ID);
   if (new Set(matches.map(([, provider]) => normalizedBaseUrl(provider.baseUrl))).size > 1) {
     return { ambiguous: true };
   }
@@ -94,11 +93,8 @@ export default definePluginEntry({
           }
           const explicitProvider = configured.provider;
           const builtInProvider = buildKimiCodingProvider();
-          const explicitBaseUrl =
-            typeof explicitProvider?.baseUrl === "string" ? explicitProvider.baseUrl.trim() : "";
-          const explicitHeaders = isRecord(explicitProvider?.headers)
-            ? explicitProvider.headers
-            : undefined;
+          const explicitBaseUrl = typeof explicitProvider?.baseUrl === "string" ? explicitProvider.baseUrl.trim() : "";
+          const explicitHeaders = isRecord(explicitProvider?.headers) ? explicitProvider.headers : undefined;
           return {
             provider: {
               ...builtInProvider,
@@ -128,12 +124,7 @@ export default definePluginEntry({
         if (configured.ambiguous) {
           return { provider: "kimi", displayName: "Kimi Code", windows: [] };
         }
-        return await fetchKimiCodeUsage(
-          ctx.token,
-          configured.provider?.baseUrl,
-          ctx.timeoutMs,
-          ctx.fetchFn,
-        );
+        return await fetchKimiCodeUsage(ctx.token, configured.provider?.baseUrl, ctx.timeoutMs, ctx.fetchFn);
       },
       capabilities: {
         preserveAnthropicThinkingSignatures: false,

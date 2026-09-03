@@ -16,22 +16,17 @@ describe("classifySelectionFailure (ruling 27)", () => {
       ...(reason === undefined ? { reason: undefined as never } : {}),
     });
 
-  it.each([
-    "auth",
-    "auth_permanent",
-    "session_expired",
-    "rate_limit",
-    "billing",
-    "format",
-    "unknown",
-  ])("an account-benching reason naming the selected account is account-scoped: %s", (reason) => {
-    expect(
-      classifySelectionFailure({
-        error: failure(reason as FailoverReason, "openai:p1"),
-        selectedProfileId: "openai:p1",
-      }),
-    ).toBe("account_scoped");
-  });
+  it.each(["auth", "auth_permanent", "session_expired", "rate_limit", "billing", "format", "unknown"])(
+    "an account-benching reason naming the selected account is account-scoped: %s",
+    (reason) => {
+      expect(
+        classifySelectionFailure({
+          error: failure(reason as FailoverReason, "openai:p1"),
+          selectedProfileId: "openai:p1",
+        }),
+      ).toBe("account_scoped");
+    },
+  );
 
   it.each(["overloaded", "timeout", "model_not_found", "context_too_small"])(
     "a reason the next account cannot help with propagates: %s",
@@ -67,8 +62,6 @@ describe("classifySelectionFailure (ruling 27)", () => {
         selectedProfileId: "openai:p1",
       }),
     ).toBe("propagate");
-    expect(classifySelectionFailure({ error: "nope", selectedProfileId: "openai:p1" })).toBe(
-      "propagate",
-    );
+    expect(classifySelectionFailure({ error: "nope", selectedProfileId: "openai:p1" })).toBe("propagate");
   });
 });

@@ -2,9 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PluginCompatibilityNotice } from "../plugins/status.js";
 
 const readConfigFileSnapshot = vi.fn();
-const buildPluginCompatibilityNotices = vi.fn<(_params?: unknown) => PluginCompatibilityNotice[]>(
-  () => [],
-);
+const buildPluginCompatibilityNotices = vi.fn<(_params?: unknown) => PluginCompatibilityNotice[]>(() => []);
 
 vi.mock("../config/config.js", () => ({
   readConfigFileSnapshot,
@@ -84,9 +82,7 @@ describe("requireValidConfigSnapshot", () => {
     expect(runtime.error).not.toHaveBeenCalled();
     expect(runtime.exit).not.toHaveBeenCalled();
     expect(String(runtime.log.mock.calls[0]?.[0])).toContain("Plugin compatibility: 1 notice.");
-    expect(String(runtime.log.mock.calls[0]?.[0])).toContain(
-      "legacy-plugin still uses legacy before_agent_start",
-    );
+    expect(String(runtime.log.mock.calls[0]?.[0])).toContain("legacy-plugin still uses legacy before_agent_start");
   });
 
   it("blocks invalid config before emitting compatibility advice", async () => {

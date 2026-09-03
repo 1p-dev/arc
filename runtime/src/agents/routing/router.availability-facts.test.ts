@@ -35,10 +35,8 @@ vi.mock("../model-catalog.runtime.js", async (importOriginal) => {
   return { ...actual, loadModelCatalog: (...args: unknown[]) => loadModelCatalog(...args) };
 });
 
-const { flushRouterCaches, markRouteModelUnavailable, primeRouterCatalog, resolveRoute } =
-  await import("./router.js");
-const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } =
-  await import("./store.js");
+const { flushRouterCaches, markRouteModelUnavailable, primeRouterCatalog, resolveRoute } = await import("./router.js");
+const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } = await import("./store.js");
 const { setProvidersDbPathForTests } = await import("../providers/store.js");
 
 const QUARANTINED = "anthropic/claude-opus-5";

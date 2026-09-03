@@ -1,8 +1,4 @@
-import {
-  collectVitestFileDurations,
-  readJsonFile,
-  runVitestJsonReport,
-} from "./test-report-utils.mjs";
+import { collectVitestFileDurations, readJsonFile, runVitestJsonReport } from "./test-report-utils.mjs";
 
 function parseArgs(argv) {
   const args = {
@@ -45,15 +41,11 @@ const reportPath = runVitestJsonReport({
   prefix: "easy-vitest-hotspots",
 });
 const report = readJsonFile(reportPath);
-const fileResults = collectVitestFileDurations(report).toSorted(
-  (a, b) => b.durationMs - a.durationMs,
-);
+const fileResults = collectVitestFileDurations(report).toSorted((a, b) => b.durationMs - a.durationMs);
 
 const top = fileResults.slice(0, opts.limit);
 const totalDurationMs = fileResults.reduce((sum, item) => sum + item.durationMs, 0);
-console.log(
-  `\n[test-hotspots] top ${String(top.length)} by file duration (${formatMs(totalDurationMs)} total)`,
-);
+console.log(`\n[test-hotspots] top ${String(top.length)} by file duration (${formatMs(totalDurationMs)} total)`);
 for (const [index, item] of top.entries()) {
   const label = String(index + 1).padStart(2, " ");
   const duration = formatMs(item.durationMs).padStart(10, " ");

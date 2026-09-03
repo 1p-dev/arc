@@ -1,10 +1,4 @@
-export type PluginSdkDocCategory =
-  | "channel"
-  | "core"
-  | "legacy"
-  | "provider"
-  | "runtime"
-  | "utilities";
+export type PluginSdkDocCategory = "channel" | "core" | "legacy" | "provider" | "runtime" | "utilities";
 
 export type PluginSdkDocMetadata = {
   category: PluginSdkDocCategory;
@@ -84,9 +78,7 @@ export const pluginSdkDocCategories = [
   "legacy",
 ] as const satisfies readonly PluginSdkDocCategory[];
 
-export const pluginSdkDocEntrypoints = Object.keys(
-  pluginSdkDocMetadata,
-) as PluginSdkDocEntrypoint[];
+export const pluginSdkDocEntrypoints = Object.keys(pluginSdkDocMetadata) as PluginSdkDocEntrypoint[];
 
 export function resolvePluginSdkDocImportSpecifier(entrypoint: PluginSdkDocEntrypoint): string {
   return entrypoint === "index" ? "easy/plugin-sdk" : `easy/plugin-sdk/${entrypoint}`;

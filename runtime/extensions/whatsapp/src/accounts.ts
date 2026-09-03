@@ -38,8 +38,7 @@ export type ResolvedWhatsAppAccount = {
 
 export const DEFAULT_WHATSAPP_MEDIA_MAX_MB = 50;
 
-const { listConfiguredAccountIds, listAccountIds, resolveDefaultAccountId } =
-  createAccountListHelpers("whatsapp");
+const { listConfiguredAccountIds, listAccountIds, resolveDefaultAccountId } = createAccountListHelpers("whatsapp");
 export const listWhatsAppAccountIds = listAccountIds;
 export const resolveDefaultWhatsAppAccountId = resolveDefaultAccountId;
 
@@ -72,10 +71,7 @@ export function hasAnyWhatsAppAuth(cfg: EasyConfig): boolean {
   return listWhatsAppAuthDirs(cfg).some((authDir) => hasWebCredsSync(authDir));
 }
 
-function resolveAccountConfig(
-  cfg: EasyConfig,
-  accountId: string,
-): WhatsAppAccountConfig | undefined {
+function resolveAccountConfig(cfg: EasyConfig, accountId: string): WhatsAppAccountConfig | undefined {
   return resolveAccountEntry(cfg.channels?.whatsapp?.accounts, accountId);
 }
 
@@ -159,9 +155,7 @@ export function resolveWhatsAppAccount(params: {
   };
 }
 
-export function resolveWhatsAppMediaMaxBytes(
-  account: Pick<ResolvedWhatsAppAccount, "mediaMaxMb">,
-): number {
+export function resolveWhatsAppMediaMaxBytes(account: Pick<ResolvedWhatsAppAccount, "mediaMaxMb">): number {
   const mediaMaxMb =
     typeof account.mediaMaxMb === "number" && account.mediaMaxMb > 0
       ? account.mediaMaxMb

@@ -105,13 +105,7 @@ export type ChannelStatusIssue = {
   fix?: string;
 };
 
-export type ChannelAccountState =
-  | "linked"
-  | "not linked"
-  | "configured"
-  | "not configured"
-  | "enabled"
-  | "disabled";
+export type ChannelAccountState = "linked" | "not linked" | "configured" | "not configured" | "enabled" | "disabled";
 
 export type ChannelHeartbeatDeps = {
   webAuthExists?: () => Promise<boolean>;
@@ -283,22 +277,9 @@ export type ChannelIngressAdmissionResult = {
 };
 
 export type ChannelMentionAdapter = {
-  stripRegexes?: (params: {
-    ctx: MsgContext;
-    cfg: EasyConfig | undefined;
-    agentId?: string;
-  }) => RegExp[];
-  stripPatterns?: (params: {
-    ctx: MsgContext;
-    cfg: EasyConfig | undefined;
-    agentId?: string;
-  }) => string[];
-  stripMentions?: (params: {
-    text: string;
-    ctx: MsgContext;
-    cfg: EasyConfig | undefined;
-    agentId?: string;
-  }) => string;
+  stripRegexes?: (params: { ctx: MsgContext; cfg: EasyConfig | undefined; agentId?: string }) => RegExp[];
+  stripPatterns?: (params: { ctx: MsgContext; cfg: EasyConfig | undefined; agentId?: string }) => string[];
+  stripMentions?: (params: { text: string; ctx: MsgContext; cfg: EasyConfig | undefined; agentId?: string }) => string;
 };
 
 export type ChannelStreamingAdapter = {
@@ -435,10 +416,7 @@ export type ChannelMessagingAdapter = {
    */
   inferTargetChatType?: (params: { to: string }) => ChatType | undefined;
   buildCrossContextComponents?: ChannelCrossContextComponentsFactory;
-  enableInteractiveReplies?: (params: {
-    cfg: EasyConfig;
-    accountId?: string | null;
-  }) => boolean;
+  enableInteractiveReplies?: (params: { cfg: EasyConfig; accountId?: string | null }) => boolean;
   hasStructuredReplyPayload?: (params: { payload: ReplyPayload }) => boolean;
   targetResolver?: {
     looksLikeId?: (raw: string, normalized?: string) => boolean;
@@ -460,11 +438,7 @@ export type ChannelMessagingAdapter = {
       source?: "normalized" | "directory";
     } | null>;
   };
-  formatTargetDisplay?: (params: {
-    target: string;
-    display?: string;
-    kind?: ChannelDirectoryEntryKind;
-  }) => string;
+  formatTargetDisplay?: (params: { target: string; display?: string; kind?: ChannelDirectoryEntryKind }) => string;
   /**
    * Provider-specific session-route builder used after target resolution.
    * Keep session-key orchestration in core and channel-native routing rules here.
@@ -544,9 +518,7 @@ export type ChannelMessageActionAdapter = {
    * This returns the scoped actions,
    * capabilities, and schema fragments together so they cannot drift.
    */
-  describeMessageTool: (
-    params: ChannelMessageActionDiscoveryContext,
-  ) => ChannelMessageToolDiscovery | null | undefined;
+  describeMessageTool: (params: ChannelMessageActionDiscoveryContext) => ChannelMessageToolDiscovery | null | undefined;
   supportsAction?: (params: { action: ChannelMessageActionName }) => boolean;
   requiresTrustedRequesterSender?: (params: {
     action: ChannelMessageActionName;

@@ -23,9 +23,7 @@ type ConversationMessageDependencies = {
 };
 
 export function createConversationMessageSender(deps: ConversationMessageDependencies) {
-  return async function sendConversationMessage(
-    params: MessageSendParams,
-  ): Promise<MessageSendResult> {
+  return async function sendConversationMessage(params: MessageSendParams): Promise<MessageSendResult> {
     const cfg = params.cfg ?? deps.loadConfig();
     const channel = deps.normalizeChannelId(params.channel);
     if (!channel) throw new Error(`Unknown channel: ${params.channel}`);
@@ -38,11 +36,7 @@ export function createConversationMessageSender(deps: ConversationMessageDepende
     } catch {
       // Continue to the first configured account when a channel has no default.
     }
-    const accountId =
-      params.accountId?.trim() ||
-      defaultAccountId ||
-      plugin.config.listAccountIds(cfg)[0] ||
-      "default";
+    const accountId = params.accountId?.trim() || defaultAccountId || plugin.config.listAccountIds(cfg)[0] || "default";
     const target = await deps.resolveOutboundTarget({
       channel,
       to: params.to,

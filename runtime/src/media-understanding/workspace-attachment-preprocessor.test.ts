@@ -48,11 +48,7 @@ async function createSparseWorkspaceFile(relativePath: string, size: number): Pr
   }
 }
 
-function reference(
-  relativePath: string,
-  size: number,
-  mimeType: string,
-): WorkspaceAttachmentReference {
+function reference(relativePath: string, size: number, mimeType: string): WorkspaceAttachmentReference {
   return {
     workspaceId: "workspace-1",
     path: relativePath,
@@ -136,9 +132,7 @@ describe("prepareWorkspaceAttachmentInput", () => {
 
     expect(result).toMatchObject({ agentId: "test", message: "agent transcript" });
     const canonicalFile = await fs.realpath(path.join(workspaceRoot, "agent.wav"));
-    expect(transcribeAudio).toHaveBeenCalledWith(
-      expect.objectContaining({ filePath: canonicalFile }),
-    );
+    expect(transcribeAudio).toHaveBeenCalledWith(expect.objectContaining({ filePath: canonicalFile }));
   });
 
   it("uses direct transcription at 20 MiB and segments one byte above it", async () => {
@@ -156,10 +150,7 @@ describe("prepareWorkspaceAttachmentInput", () => {
       deliveryId: "delivery-threshold",
       sessionKey: "agent:test:main",
       message: "",
-      attachments: [
-        reference("direct.m4a", threshold, "audio/mp4"),
-        reference("long.m4a", threshold + 1, "audio/mp4"),
-      ],
+      attachments: [reference("direct.m4a", threshold, "audio/mp4"), reference("long.m4a", threshold + 1, "audio/mp4")],
       cfg: {},
       dependencies: dependencies({
         fingerprintAudio: async () => "threshold-source",
@@ -250,12 +241,10 @@ describe("prepareWorkspaceAttachmentInput", () => {
     expect(result.systemEntry?.text).toContain(`\`${relativePath}\``);
     expect(result.systemEntry?.text).toContain("`summarise_file`");
     expect(result.systemEntry?.text).not.toContain(transcript.slice(0, 100));
-    expect(Buffer.byteLength(result.systemEntry?.text ?? "", "utf8")).toBeLessThan(
-      AUDIO_TRANSCRIPT_INLINE_MAX_BYTES,
+    expect(Buffer.byteLength(result.systemEntry?.text ?? "", "utf8")).toBeLessThan(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES);
+    expect((await fs.readFile(path.join(workspaceRoot, ...relativePath.split("/")), "utf8")).trimEnd()).toBe(
+      transcript,
     );
-    expect(
-      (await fs.readFile(path.join(workspaceRoot, ...relativePath.split("/")), "utf8")).trimEnd(),
-    ).toBe(transcript);
   });
 
   it("keeps large audio transcripts on the ordinary prompt path when the turn includes an image", async () => {
@@ -268,10 +257,7 @@ describe("prepareWorkspaceAttachmentInput", () => {
       deliveryId: "delivery-large-transcript-with-image",
       sessionKey: "agent:test:main",
       message: "Compare the recording with the image.",
-      attachments: [
-        reference("interview.m4a", audioSize, "audio/mp4"),
-        reference("photo.png", imageSize, "image/png"),
-      ],
+      attachments: [reference("interview.m4a", audioSize, "audio/mp4"), reference("photo.png", imageSize, "image/png")],
       cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
       dependencies: dependencies({
         transcribeAudio: async () => ({ text: transcript }),

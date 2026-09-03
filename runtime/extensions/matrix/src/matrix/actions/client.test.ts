@@ -39,15 +39,12 @@ vi.mock("../send.js", () => ({
   resolveMatrixRoomId: (...args: unknown[]) => resolveMatrixRoomIdMock(...args),
 }));
 
-const { withResolvedActionClient, withResolvedRoomAction, withStartedActionClient } =
-  await import("./client.js");
+const { withResolvedActionClient, withResolvedRoomAction, withStartedActionClient } = await import("./client.js");
 
 describe("action client helpers", () => {
   beforeEach(() => {
     primeMatrixClientResolverMocks();
-    resolveMatrixRoomIdMock
-      .mockReset()
-      .mockImplementation(async (_client, roomId: string) => roomId);
+    resolveMatrixRoomIdMock.mockReset().mockImplementation(async (_client, roomId: string) => roomId);
   });
 
   afterEach(() => {

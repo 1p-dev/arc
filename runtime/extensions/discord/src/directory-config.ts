@@ -1,14 +1,8 @@
 import { normalizeAccountId } from "easy/plugin-sdk/account-id";
-import {
-  listResolvedDirectoryEntriesFromSources,
-  type DirectoryConfigParams,
-} from "easy/plugin-sdk/directory-runtime";
+import { listResolvedDirectoryEntriesFromSources, type DirectoryConfigParams } from "easy/plugin-sdk/directory-runtime";
 import { mergeDiscordAccountConfig, resolveDefaultDiscordAccountId } from "./accounts.js";
 
-function resolveDiscordDirectoryConfigAccount(
-  cfg: DirectoryConfigParams["cfg"],
-  accountId?: string | null,
-) {
+function resolveDiscordDirectoryConfigAccount(cfg: DirectoryConfigParams["cfg"], accountId?: string | null) {
   const resolvedAccountId = normalizeAccountId(accountId ?? resolveDefaultDiscordAccountId(cfg));
   const config = mergeDiscordAccountConfig(cfg, resolvedAccountId);
   return {

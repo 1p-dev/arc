@@ -24,10 +24,7 @@ import {
 import { preflightEngramRunAdmission } from "../../engram/admission.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { emitAgentEvent, onAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
-import {
-  resolveAgentDeliveryPlan,
-  resolveAgentOutboundTarget,
-} from "../../infra/outbound/agent-delivery.js";
+import { resolveAgentDeliveryPlan, resolveAgentOutboundTarget } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import { traceChat } from "../../logging/chat-trace.js";
@@ -46,10 +43,7 @@ import { defaultRuntime } from "../../runtime.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
-import {
-  announceSessionSettingsChange,
-  type SessionSettingsDelta,
-} from "../../sessions/settings-change.js";
+import { announceSessionSettingsChange, type SessionSettingsDelta } from "../../sessions/settings-change.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
@@ -75,11 +69,7 @@ import {
   getInlineUserTurnRejection,
 } from "../inline-user-turn-limit.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
-import {
-  GATEWAY_CLIENT_CAPS,
-  GATEWAY_CLIENT_IDS,
-  hasGatewayClientCap,
-} from "../protocol/client-info.js";
+import { GATEWAY_CLIENT_CAPS, GATEWAY_CLIENT_IDS, hasGatewayClientCap } from "../protocol/client-info.js";
 import {
   ErrorCodes,
   errorShape,
@@ -100,10 +90,7 @@ import {
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
-import {
-  transcribeAudioAttachments,
-  webchatTranscribableAttachments,
-} from "./agent-audio-transcription.js";
+import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 import { waitForAgentJob } from "./agent-job.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import {
@@ -122,15 +109,11 @@ function resolveSenderIsOwnerFromClient(client: GatewayRequestHandlerOptions["cl
   return scopes.includes(ADMIN_SCOPE);
 }
 
-function resolveAllowModelOverrideFromClient(
-  client: GatewayRequestHandlerOptions["client"],
-): boolean {
+function resolveAllowModelOverrideFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return resolveSenderIsOwnerFromClient(client) || client?.internal?.allowModelOverride === true;
 }
 
-function resolveAllowInternalSystemEntryFromClient(
-  client: GatewayRequestHandlerOptions["client"],
-): boolean {
+function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return client?.internal?.allowInternalSystemEntry === true;
 }
 
@@ -141,10 +124,7 @@ function resolveCanResetSessionFromClient(client: GatewayRequestHandlerOptions["
 async function runSessionResetFromAgent(params: {
   key: string;
   reason: "new" | "reset";
-}): Promise<
-  | { ok: true; key: string; sessionId?: string }
-  | { ok: false; error: ReturnType<typeof errorShape> }
-> {
+}): Promise<{ ok: true; key: string; sessionId?: string } | { ok: false; error: ReturnType<typeof errorShape> }> {
   const result = await performGatewaySessionReset({
     key: params.key,
     reason: params.reason,
@@ -161,10 +141,7 @@ async function runSessionResetFromAgent(params: {
 }
 
 function emitSessionsChanged(
-  context: Pick<
-    GatewayRequestHandlerOptions["context"],
-    "broadcastToConnIds" | "getSessionEventSubscriberConnIds"
-  >,
+  context: Pick<GatewayRequestHandlerOptions["context"], "broadcastToConnIds" | "getSessionEventSubscriberConnIds">,
   payload: { sessionKey?: string; reason: string },
 ) {
   const connIds = context.getSessionEventSubscriberConnIds();
@@ -323,12 +300,8 @@ function dispatchAgentRunFromGateway(params: {
             sessionKey: failureSessionKey,
             message: params.ingressOpts.message,
             idempotencyKey: params.idempotencyKey,
-            ...(params.ingressOpts.clientMessageId
-              ? { clientMessageId: params.ingressOpts.clientMessageId }
-              : {}),
-            ...(params.ingressOpts.inputProvenance
-              ? { provenance: params.ingressOpts.inputProvenance }
-              : {}),
+            ...(params.ingressOpts.clientMessageId ? { clientMessageId: params.ingressOpts.clientMessageId } : {}),
+            ...(params.ingressOpts.inputProvenance ? { provenance: params.ingressOpts.inputProvenance } : {}),
             rawError: failureMessage,
           });
           if (!persisted.ok) {
@@ -452,10 +425,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "inputSystemEntry and inputSystemEntries are mutually exclusive.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "inputSystemEntry and inputSystemEntries are mutually exclusive."),
       );
       return;
     }
@@ -477,10 +447,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "provider/model overrides are not authorized for this caller.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "provider/model overrides are not authorized for this caller."),
       );
       return;
     }
@@ -494,10 +461,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "internal system-entry turns are not authorized for this caller.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "internal system-entry turns are not authorized for this caller."),
       );
       return;
     }
@@ -509,18 +473,11 @@ export const agentHandlers: GatewayRequestHandlers = {
     {
       const raw = request.sessionOverrides;
       if (raw && typeof raw === "object") {
-        if (
-          Object.prototype.hasOwnProperty.call(raw, "model") &&
-          raw.model !== undefined &&
-          !allowModelOverride
-        ) {
+        if (Object.prototype.hasOwnProperty.call(raw, "model") && raw.model !== undefined && !allowModelOverride) {
           respond(
             false,
             undefined,
-            errorShape(
-              ErrorCodes.INVALID_REQUEST,
-              "provider/model overrides are not authorized for this caller.",
-            ),
+            errorShape(ErrorCodes.INVALID_REQUEST, "provider/model overrides are not authorized for this caller."),
           );
           return;
         }
@@ -534,15 +491,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         }
       }
     }
-    const inlineUserTurnRejection = inputSystemEntry
-      ? null
-      : getInlineUserTurnRejection(request.message);
+    const inlineUserTurnRejection = inputSystemEntry ? null : getInlineUserTurnRejection(request.message);
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
     const chatUiClient = isChatUiClient(client?.connect?.client);
     const operatorWriteClient =
-      client?.connect?.role === "operator" &&
-      client.connect.scopes?.includes("operator.write") === true;
+      client?.connect?.role === "operator" && client.connect.scopes?.includes("operator.write") === true;
     const clientMessageId = chatUiClient ? idem : request.clientMessageId?.trim() || undefined;
     traceChat("agent.send.received", {
       requestedSessionKey: request.sessionKey,
@@ -579,8 +533,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         ? { kind: "external_user" as const, sourceChannel: "webchat" }
         : undefined);
     const teamChat = normalizeTeamChatRunContext(request.teamChat);
-    const teamChatRunId =
-      teamChat?.captureReply === false && teamChat.runId ? teamChat.runId : idem;
+    const teamChatRunId = teamChat?.captureReply === false && teamChat.runId ? teamChat.runId : idem;
     const cached = context.dedupe.get(`agent:${idem}`);
     if (cached) {
       respond(cached.ok, cached.payload, cached.error, {
@@ -588,9 +541,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       });
       return;
     }
-    const rawAttachments = inlineUserTurnRejection
-      ? []
-      : normalizeRpcAttachmentsToChatAttachments(request.attachments);
+    const rawAttachments = inlineUserTurnRejection ? [] : normalizeRpcAttachmentsToChatAttachments(request.attachments);
     let message = (request.message ?? "").trim();
     let normalizedAttachments = rawAttachments;
     let images: Array<{ type: "image"; data: string; mimeType: string }> = [];
@@ -608,23 +559,15 @@ export const agentHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `invalid agent params: unknown channel: ${String(normalized)}`,
-          ),
+          errorShape(ErrorCodes.INVALID_REQUEST, `invalid agent params: unknown channel: ${String(normalized)}`),
         );
         return;
       }
     }
 
     const requestedSessionKeyRaw =
-      typeof request.sessionKey === "string" && request.sessionKey.trim()
-        ? request.sessionKey.trim()
-        : undefined;
-    if (
-      requestedSessionKeyRaw &&
-      classifySessionKeyShape(requestedSessionKeyRaw) === "malformed_agent"
-    ) {
+      typeof request.sessionKey === "string" && request.sessionKey.trim() ? request.sessionKey.trim() : undefined;
+    if (requestedSessionKeyRaw && classifySessionKeyShape(requestedSessionKeyRaw) === "malformed_agent") {
       respond(
         false,
         undefined,
@@ -640,17 +583,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         ? loadSessionEntry(requestedSessionKeyRaw)
         : undefined;
     const authorizedAcpSession = Boolean(
-      requestedAcpSession &&
-      isAuthorizedAcpSession(requestedAcpSession.canonicalKey, requestedAcpSession.entry),
+      requestedAcpSession && isAuthorizedAcpSession(requestedAcpSession.canonicalKey, requestedAcpSession.entry),
     );
 
     const agentIdRaw = typeof request.agentId === "string" ? request.agentId.trim() : "";
     if (agentIdRaw && !isValidAgentId(agentIdRaw)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "invalid agent params: invalid agent id"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid agent params: invalid agent id"));
       return;
     }
     const agentId = agentIdRaw ? normalizeAgentId(agentIdRaw) : undefined;
@@ -672,20 +610,13 @@ export const agentHandlers: GatewayRequestHandlers = {
         resolveAgentIdFromSessionKey(requestedSessionKeyRaw) === FALLBACK_AGENT_ID;
       if (
         !isRequestedPassthroughAgent &&
-        !isAgentIdDerivedFromAcpSessionKey(
-          agentId,
-          requestedAcpSession?.canonicalKey,
-          requestedAcpSession?.entry,
-        )
+        !isAgentIdDerivedFromAcpSessionKey(agentId, requestedAcpSession?.canonicalKey, requestedAcpSession?.entry)
       ) {
         if (!isRegisteredAgentId(cfg, agentId)) {
           respond(
             false,
             undefined,
-            errorShape(
-              ErrorCodes.INVALID_REQUEST,
-              `invalid agent params: unknown agent id "${request.agentId}"`,
-            ),
+            errorShape(ErrorCodes.INVALID_REQUEST, `invalid agent params: unknown agent id "${request.agentId}"`),
           );
           return;
         }
@@ -703,8 +634,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         return;
       }
       const sessionAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyRaw);
-      const isSystemRuntimeAgent =
-        sessionAgentId === FALLBACK_AGENT_ID || isEngramAgentId(sessionAgentId);
+      const isSystemRuntimeAgent = sessionAgentId === FALLBACK_AGENT_ID || isEngramAgentId(sessionAgentId);
       if (isAcpSessionKey(requestedSessionKeyRaw) && !authorizedAcpSession) {
         respond(
           false,
@@ -721,10 +651,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `invalid agent params: unknown agent id "${sessionAgentId}"`,
-          ),
+          errorShape(ErrorCodes.INVALID_REQUEST, `invalid agent params: unknown agent id "${sessionAgentId}"`),
         );
         return;
       }
@@ -773,10 +700,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          error instanceof Error ? error.message : String(error),
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, error instanceof Error ? error.message : String(error)),
       );
       return;
     }
@@ -827,9 +751,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       // return value, which is now raw-shaped. Inline audio must not also be
       // attached as a file once transcribed; reference audio was never in this
       // list to begin with.
-      normalizedAttachments = rawAttachments.filter(
-        (attachment) => !attachment.mimeType?.startsWith("audio/"),
-      );
+      normalizedAttachments = rawAttachments.filter((attachment) => !attachment.mimeType?.startsWith("audio/"));
 
       if (normalizedAttachments.length > 0) {
         try {
@@ -860,11 +782,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     const resetCommandMatch = inlineUserTurnRejection ? null : message.match(RESET_COMMAND_RE);
     if (resetCommandMatch && requestedSessionKey) {
       if (!canResetSession) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${ADMIN_SCOPE}`),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${ADMIN_SCOPE}`));
         return;
       }
       const resetReason = resetCommandMatch[1]?.toLowerCase() === "new" ? "new" : "reset";
@@ -908,9 +826,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       const labelValue = request.label?.trim() || entry?.label;
       const sessionAgent = resolveAgentIdFromSessionKey(canonicalKey);
       spawnedByValue = canonicalizeSpawnedByForAgent(cfg, sessionAgent, entry?.spawnedBy);
-      let inheritedGroup:
-        | { groupId?: string; groupChannel?: string; groupSpace?: string }
-        | undefined;
+      let inheritedGroup: { groupId?: string; groupChannel?: string; groupSpace?: string } | undefined;
       if (spawnedByValue && (!resolvedGroupId || !resolvedGroupChannel || !resolvedGroupSpace)) {
         try {
           const parentEntry = loadSessionEntry(spawnedByValue)?.entry;
@@ -940,11 +856,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       // here must carry explicit external_user provenance rather than inheriting
       // this platform authority. The stamp is shared because recording authority
       // a run already had cannot escalate; granting it needs the trustworthy boundary.
-      if (
-        !clientSenderIsOwner &&
-        entry?.ownerAuthority === true &&
-        inputProvenance?.kind !== "external_user"
-      ) {
+      if (!clientSenderIsOwner && entry?.ownerAuthority === true && inputProvenance?.kind !== "external_user") {
         senderIsOwner = true;
       }
       const deliveryFields = normalizeSessionDeliveryFields(entry);
@@ -985,11 +897,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         chatType: entry?.chatType,
       });
       if (sendPolicy === "deny") {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "send blocked by session policy"),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "send blocked by session policy"));
         return;
       }
       // Load-governor spawn admission (#138 Phase 3). This handler is the one
@@ -1007,8 +915,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       // gated in spawnAcpDirect instead.)
       if (!inlineUserTurnRejection) {
         const hasRegisteredRun =
-          request.lane === CommandLane.Subagent &&
-          Boolean(getSubagentRunByChildSessionKey(canonicalKey));
+          request.lane === CommandLane.Subagent && Boolean(getSubagentRunByChildSessionKey(canonicalKey));
         const isSeamClient = client?.connect?.client?.id === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT;
         const looksLikeSpawn =
           (request.lane === CommandLane.Subagent && !hasRegisteredRun) ||
@@ -1023,14 +930,10 @@ export const agentHandlers: GatewayRequestHandlers = {
             respond(
               false,
               undefined,
-              errorShape(
-                ErrorCodes.UNAVAILABLE,
-                admission.reason ?? "spawn paused by the load governor",
-                {
-                  retryable: true,
-                  ...(admission.retryAfterMs != null && { retryAfterMs: admission.retryAfterMs }),
-                },
-              ),
+              errorShape(ErrorCodes.UNAVAILABLE, admission.reason ?? "spawn paused by the load governor", {
+                retryable: true,
+                ...(admission.retryAfterMs != null && { retryAfterMs: admission.retryAfterMs }),
+              }),
             );
             return;
           }
@@ -1132,18 +1035,14 @@ export const agentHandlers: GatewayRequestHandlers = {
             });
           }
         } catch (error) {
-          context.logGateway.warn(
-            `inline user-turn rejection persistence failed: ${formatForLog(error)}`,
-          );
+          context.logGateway.warn(`inline user-turn rejection persistence failed: ${formatForLog(error)}`);
         }
         respond(
           false,
           undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            formatInlineUserTurnRejection(inlineUserTurnRejection),
-            { details: buildInlineUserTurnRejectionDetails(inlineUserTurnRejection) },
-          ),
+          errorShape(ErrorCodes.INVALID_REQUEST, formatInlineUserTurnRejection(inlineUserTurnRejection), {
+            details: buildInlineUserTurnRejectionDetails(inlineUserTurnRejection),
+          }),
         );
         return;
       }
@@ -1207,10 +1106,7 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     const runId = idem;
     const connId = typeof client?.connId === "string" ? client.connId : undefined;
-    const wantsToolEvents = hasGatewayClientCap(
-      client?.connect?.caps,
-      GATEWAY_CLIENT_CAPS.TOOL_EVENTS,
-    );
+    const wantsToolEvents = hasGatewayClientCap(client?.connect?.caps, GATEWAY_CLIENT_CAPS.TOOL_EVENTS);
     if (connId && wantsToolEvents) {
       context.registerToolEventRecipient(runId, connId);
       // Register for any other active runs *in the same session* so
@@ -1231,19 +1127,12 @@ export const agentHandlers: GatewayRequestHandlers = {
           ? request.to.trim()
           : undefined;
     const explicitThreadId =
-      typeof request.threadId === "string" && request.threadId.trim()
-        ? request.threadId.trim()
-        : undefined;
+      typeof request.threadId === "string" && request.threadId.trim() ? request.threadId.trim() : undefined;
     const turnSourceChannel =
-      typeof request.channel === "string" && request.channel.trim()
-        ? request.channel.trim()
-        : undefined;
-    const turnSourceTo =
-      typeof request.to === "string" && request.to.trim() ? request.to.trim() : undefined;
+      typeof request.channel === "string" && request.channel.trim() ? request.channel.trim() : undefined;
+    const turnSourceTo = typeof request.to === "string" && request.to.trim() ? request.to.trim() : undefined;
     const turnSourceAccountId =
-      typeof request.accountId === "string" && request.accountId.trim()
-        ? request.accountId.trim()
-        : undefined;
+      typeof request.accountId === "string" && request.accountId.trim() ? request.accountId.trim() : undefined;
     const deliveryPlan = resolveAgentDeliveryPlan({
       cfg,
       sessionKey: requestedSessionKey,
@@ -1312,14 +1201,10 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     const normalizedTurnSource = normalizeMessageChannel(turnSourceChannel);
     const turnSourceMessageChannel =
-      normalizedTurnSource && isGatewayMessageChannel(normalizedTurnSource)
-        ? normalizedTurnSource
-        : undefined;
+      normalizedTurnSource && isGatewayMessageChannel(normalizedTurnSource) ? normalizedTurnSource : undefined;
     const originMessageChannel =
       turnSourceMessageChannel ??
-      (client?.connect && isWebchatConnect(client.connect)
-        ? INTERNAL_MESSAGE_CHANNEL
-        : resolvedChannel);
+      (client?.connect && isWebchatConnect(client.connect) ? INTERNAL_MESSAGE_CHANNEL : resolvedChannel);
 
     const deliver = request.deliver === true && resolvedChannel !== INTERNAL_MESSAGE_CHANNEL;
     const resolvedThreadId = explicitThreadId ?? deliveryPlan.resolvedThreadId;
@@ -1419,14 +1304,11 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     // A capability-routed subagent keeps its logical role across idle wakes and
     // later runs. A caller can still supply a scope for this run explicitly.
-    const routingScope =
-      request.routingScope?.trim() || sessionEntry?.subagentRoutingScope?.trim() || undefined;
+    const routingScope = request.routingScope?.trim() || sessionEntry?.subagentRoutingScope?.trim() || undefined;
     const routingSurface = request.routing?.surface?.trim() || undefined;
     const routingVoiceMode = request.routing?.voiceMode;
     const hasExplicitRouting =
-      routingScope !== undefined ||
-      routingSurface !== undefined ||
-      typeof routingVoiceMode === "boolean";
+      routingScope !== undefined || routingSurface !== undefined || typeof routingVoiceMode === "boolean";
 
     dispatchAgentRunFromGateway({
       ingressOpts: {
@@ -1517,9 +1399,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid agent.identity.get params: ${formatValidationErrors(
-            validateAgentIdentityParams.errors,
-          )}`,
+          `invalid agent.identity.get params: ${formatValidationErrors(validateAgentIdentityParams.errors)}`,
         ),
       );
       return;
@@ -1578,10 +1458,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `invalid agent.identity.get params: unknown agent id "${agentId}"`,
-          ),
+          errorShape(ErrorCodes.INVALID_REQUEST, `invalid agent.identity.get params: unknown agent id "${agentId}"`),
         );
         return;
       }
@@ -1610,9 +1487,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     const p = params;
     const runId = (p.runId ?? "").trim();
     const timeoutMs =
-      typeof p.timeoutMs === "number" && Number.isFinite(p.timeoutMs)
-        ? Math.max(0, Math.floor(p.timeoutMs))
-        : 30_000;
+      typeof p.timeoutMs === "number" && Number.isFinite(p.timeoutMs) ? Math.max(0, Math.floor(p.timeoutMs)) : 30_000;
     // Agent RPC runs register in chatAbortControllers too (so chat.abort can
     // stop them) -- the origin marker tells the two kinds apart. Guarding on
     // bare .has(runId) here made an in-flight AGENT run read as "chat run
@@ -1667,8 +1542,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       dedupePromise.then((snapshot) => ({ source: "dedupe" as const, snapshot })),
     ]);
 
-    let snapshot: AgentWaitTerminalSnapshot | Awaited<ReturnType<typeof waitForAgentJob>> =
-      first.snapshot;
+    let snapshot: AgentWaitTerminalSnapshot | Awaited<ReturnType<typeof waitForAgentJob>> = first.snapshot;
     if (snapshot) {
       if (first.source === "lifecycle") {
         dedupeAbortController.abort();

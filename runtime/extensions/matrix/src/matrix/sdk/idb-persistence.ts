@@ -26,8 +26,7 @@ function isValidIdbIndexSnapshot(value: unknown): value is IdbStoreSnapshot["ind
   return (
     typeof candidate.name === "string" &&
     (typeof candidate.keyPath === "string" ||
-      (Array.isArray(candidate.keyPath) &&
-        candidate.keyPath.every((entry) => typeof entry === "string"))) &&
+      (Array.isArray(candidate.keyPath) && candidate.keyPath.every((entry) => typeof entry === "string"))) &&
     typeof candidate.multiEntry === "boolean" &&
     typeof candidate.unique === "boolean"
   );
@@ -48,8 +47,7 @@ function isValidIdbStoreSnapshot(value: unknown): value is IdbStoreSnapshot {
   const validKeyPath =
     candidate.keyPath === null ||
     typeof candidate.keyPath === "string" ||
-    (Array.isArray(candidate.keyPath) &&
-      candidate.keyPath.every((entry) => typeof entry === "string"));
+    (Array.isArray(candidate.keyPath) && candidate.keyPath.every((entry) => typeof entry === "string"));
   return (
     typeof candidate.name === "string" &&
     validKeyPath &&
@@ -203,27 +201,17 @@ export async function restoreIdbFromDisk(snapshotPath?: string): Promise<boolean
         continue;
       }
       await restoreIndexedDatabases(snapshot);
-      LogService.info(
-        "IdbPersistence",
-        `Restored ${snapshot.length} IndexedDB database(s) from ${resolvedPath}`,
-      );
+      LogService.info("IdbPersistence", `Restored ${snapshot.length} IndexedDB database(s) from ${resolvedPath}`);
       return true;
     } catch (err) {
-      LogService.warn(
-        "IdbPersistence",
-        `Failed to restore IndexedDB snapshot from ${resolvedPath}:`,
-        err,
-      );
+      LogService.warn("IdbPersistence", `Failed to restore IndexedDB snapshot from ${resolvedPath}:`, err);
       continue;
     }
   }
   return false;
 }
 
-export async function persistIdbToDisk(params?: {
-  snapshotPath?: string;
-  databasePrefix?: string;
-}): Promise<void> {
+export async function persistIdbToDisk(params?: { snapshotPath?: string; databasePrefix?: string }): Promise<void> {
   const snapshotPath = params?.snapshotPath ?? resolveDefaultIdbSnapshotPath();
   try {
     const snapshot = await dumpIndexedDatabases(params?.databasePrefix);
@@ -231,10 +219,7 @@ export async function persistIdbToDisk(params?: {
     fs.mkdirSync(path.dirname(snapshotPath), { recursive: true });
     fs.writeFileSync(snapshotPath, JSON.stringify(snapshot));
     fs.chmodSync(snapshotPath, 0o600);
-    LogService.debug(
-      "IdbPersistence",
-      `Persisted ${snapshot.length} IndexedDB database(s) to ${snapshotPath}`,
-    );
+    LogService.debug("IdbPersistence", `Persisted ${snapshot.length} IndexedDB database(s) to ${snapshotPath}`);
   } catch (err) {
     LogService.warn("IdbPersistence", "Failed to persist IndexedDB snapshot:", err);
   }

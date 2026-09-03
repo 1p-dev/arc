@@ -49,8 +49,7 @@ function runAccess(overrides: Partial<GroupAccessParams>) {
   return evaluateTelegramGroupPolicyAccess({
     ...DEFAULT_GROUP_ACCESS_PARAMS,
     ...overrides,
-    resolveGroupPolicy:
-      overrides.resolveGroupPolicy ?? DEFAULT_GROUP_ACCESS_PARAMS.resolveGroupPolicy,
+    resolveGroupPolicy: overrides.resolveGroupPolicy ?? DEFAULT_GROUP_ACCESS_PARAMS.resolveGroupPolicy,
   });
 }
 

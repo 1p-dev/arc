@@ -3,11 +3,7 @@ import type { EasyConfig } from "../config/config.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { isAudioAttachment } from "./attachments.js";
 import { runAudioTranscription } from "./audio-transcription-runner.js";
-import {
-  type ActiveMediaModel,
-  normalizeMediaAttachments,
-  resolveMediaAttachmentLocalRoots,
-} from "./runner.js";
+import { type ActiveMediaModel, normalizeMediaAttachments, resolveMediaAttachmentLocalRoots } from "./runner.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 /**
@@ -36,9 +32,7 @@ export async function transcribeFirstAudio(params: {
   }
 
   // Find first audio attachment
-  const firstAudio = attachments.find(
-    (att) => att && isAudioAttachment(att) && !att.alreadyTranscribed,
-  );
+  const firstAudio = attachments.find((att) => att && isAudioAttachment(att) && !att.alreadyTranscribed);
 
   if (!firstAudio) {
     return undefined;
@@ -66,9 +60,7 @@ export async function transcribeFirstAudio(params: {
     firstAudio.alreadyTranscribed = true;
 
     if (shouldLogVerbose()) {
-      logVerbose(
-        `audio-preflight: transcribed ${transcript.length} chars from attachment ${firstAudio.index}`,
-      );
+      logVerbose(`audio-preflight: transcribed ${transcript.length} chars from attachment ${firstAudio.index}`);
     }
 
     return transcript;

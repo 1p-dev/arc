@@ -107,10 +107,7 @@ describe("tool-deny file guard: the live config filename comes from the canon", 
     const call = installHook();
     for (const filename of [EASY_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES]) {
       for (const tool of WRITE_TOOLS) {
-        expect(
-          call(tool, { path: `/data/state/${filename}` })?.block,
-          `${tool} on ${filename}`,
-        ).toBe(true);
+        expect(call(tool, { path: `/data/state/${filename}` })?.block, `${tool} on ${filename}`).toBe(true);
       }
     }
   });
@@ -129,10 +126,9 @@ describe("tool-deny file guard: the live config filename comes from the canon", 
     ]) {
       expect(call("write", { path: candidate })?.block, candidate).toBe(true);
     }
-    expect(
-      call("write", { file_path: `/data/state/${EASY_CONFIG_FILENAME}` })?.block,
-      "the file_path spelling",
-    ).toBe(true);
+    expect(call("write", { file_path: `/data/state/${EASY_CONFIG_FILENAME}` })?.block, "the file_path spelling").toBe(
+      true,
+    );
   });
 });
 
@@ -140,9 +136,7 @@ describe("tool-deny file guard: what stays allowed", () => {
   it("lets a benign workspace write through, on the same hook that blocks the config", () => {
     const call = installHook();
     // The positive control on the same hook: the guard is live in this test.
-    expect(call("write", { path: `/home/agent/workspace/${EASY_CONFIG_FILENAME}` })?.block).toBe(
-      true,
-    );
+    expect(call("write", { path: `/home/agent/workspace/${EASY_CONFIG_FILENAME}` })?.block).toBe(true);
     expect(call("write", { path: "/home/agent/workspace/notes.md" })).toBeUndefined();
     expect(call("write", { path: "/home/agent/workspace/package.json" })).toBeUndefined();
   });

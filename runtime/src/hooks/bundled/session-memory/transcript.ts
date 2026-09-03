@@ -99,9 +99,7 @@ export async function findPreviousSessionFile(params: {
       const topicVariants = files
         .filter(
           (name) =>
-            name.startsWith(`${trimmedSessionId}-topic-`) &&
-            name.endsWith(".jsonl") &&
-            !name.includes(".reset."),
+            name.startsWith(`${trimmedSessionId}-topic-`) && name.endsWith(".jsonl") && !name.includes(".reset."),
         )
         .toSorted()
         .toReversed();

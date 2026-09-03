@@ -1,11 +1,7 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { markdownToSignalTextChunks } from "../../../extensions/signal/src/format.js";
-import {
-  signalOutbound,
-  telegramOutbound,
-  whatsappOutbound,
-} from "../../../test/channel-outbounds.js";
+import { signalOutbound, telegramOutbound, whatsappOutbound } from "../../../test/channel-outbounds.js";
 import type { EasyConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../../test-utils/channel-plugins.js";
@@ -37,9 +33,7 @@ const logMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../config/sessions.js", async () => {
-  const actual = await vi.importActual<typeof import("../../config/sessions.js")>(
-    "../../config/sessions.js",
-  );
+  const actual = await vi.importActual<typeof import("../../config/sessions.js")>("../../config/sessions.js");
   return {
     ...actual,
     appendAssistantMessageToSessionTranscript: mocks.appendAssistantMessageToSessionTranscript,
@@ -237,9 +231,7 @@ describe("deliverOutboundPayloads", () => {
 
       expect(sendTelegram).toHaveBeenCalledTimes(2);
       for (const call of sendTelegram.mock.calls) {
-        expect(call[2]).toEqual(
-          expect.objectContaining({ accountId: undefined, verbose: false, textMode: "html" }),
-        );
+        expect(call[2]).toEqual(expect.objectContaining({ accountId: undefined, verbose: false, textMode: "html" }));
       }
       expect(results).toHaveLength(2);
       expect(results[0]).toMatchObject({ channel: "telegram", chatId: "c1" });
@@ -334,11 +326,7 @@ describe("deliverOutboundPayloads", () => {
     });
 
     expect(sendTelegram).toHaveBeenCalledTimes(1);
-    expect(sendTelegram).toHaveBeenCalledWith(
-      "123",
-      "<b>hello</b>",
-      expect.objectContaining({ textMode: "html" }),
-    );
+    expect(sendTelegram).toHaveBeenCalledWith("123", "<b>hello</b>", expect.objectContaining({ textMode: "html" }));
   });
 
   it("does not inject telegram approval buttons from plain approval text", async () => {
@@ -459,11 +447,9 @@ describe("deliverOutboundPayloads", () => {
         mediaUrl: "file:///tmp/f.png",
       }),
     );
-    expect(
-      sendOpts?.mediaLocalRoots?.some((root) =>
-        root.endsWith(path.join(".openclaw", "workspace-work")),
-      ),
-    ).toBe(true);
+    expect(sendOpts?.mediaLocalRoots?.some((root) => root.endsWith(path.join(".openclaw", "workspace-work")))).toBe(
+      true,
+    );
   });
 
   it("includes Easy tmp root in telegram mediaLocalRoots", async () => {
@@ -664,18 +650,8 @@ describe("deliverOutboundPayloads", () => {
     });
 
     expect(sendWhatsApp).toHaveBeenCalledTimes(2);
-    expect(sendWhatsApp).toHaveBeenNthCalledWith(
-      1,
-      "+1555",
-      "Line one",
-      expect.objectContaining({ verbose: false }),
-    );
-    expect(sendWhatsApp).toHaveBeenNthCalledWith(
-      2,
-      "+1555",
-      "Line two",
-      expect.objectContaining({ verbose: false }),
-    );
+    expect(sendWhatsApp).toHaveBeenNthCalledWith(1, "+1555", "Line one", expect.objectContaining({ verbose: false }));
+    expect(sendWhatsApp).toHaveBeenNthCalledWith(2, "+1555", "Line two", expect.objectContaining({ verbose: false }));
   });
 
   it("strips leading blank lines for WhatsApp text payloads", async () => {
@@ -847,11 +823,7 @@ describe("deliverOutboundPayloads", () => {
       payload: { text: "323", btw: { question: "what is 17 * 19?" } },
     });
 
-    expect(sendWhatsApp).toHaveBeenCalledWith(
-      "+1555",
-      "BTW\nQuestion: what is 17 * 19?\n\n323",
-      expect.any(Object),
-    );
+    expect(sendWhatsApp).toHaveBeenCalledWith("+1555", "BTW\nQuestion: what is 17 * 19?\n\n323", expect.any(Object));
   });
 
   it("continues on errors when bestEffort is enabled", async () => {
@@ -934,10 +906,7 @@ describe("deliverOutboundPayloads", () => {
 
     // Queue entry should NOT be acked — failDelivery should be called instead.
     expect(queueMocks.ackDelivery).not.toHaveBeenCalled();
-    expect(queueMocks.failDelivery).toHaveBeenCalledWith(
-      "mock-queue-id",
-      "partial delivery failure (bestEffort)",
-    );
+    expect(queueMocks.failDelivery).toHaveBeenCalledWith("mock-queue-id", "partial delivery failure (bestEffort)");
   });
 
   it("acks the queue entry when delivery is aborted", async () => {

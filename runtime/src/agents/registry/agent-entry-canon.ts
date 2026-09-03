@@ -7,38 +7,22 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { easyStatePath, easyWorkspaceDir, resolveEasyConfigPath } from "../../canon/paths.js";
-import {
-} from "./agent-workspace.js";
-import {
-  type AgentRole,
-} from "./agent-workspace-bootstrap.js";
-import {
-} from "../prompt-config/config.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
-import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
-import {
-  sameResolvedConfig,
-  type ResolvedToolConfig,
-} from "../tools/policy/agent-groups.js";
-import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
-import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { writeAgentProfile } from "../agent-registry.js";
+import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import {} from "../prompt-config/config.js";
+import { sameResolvedConfig, type ResolvedToolConfig } from "../tools/policy/agent-groups.js";
+import { type AgentRole } from "./agent-workspace-bootstrap.js";
+import {} from "./agent-workspace.js";
+import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
 import type { ProvisionLogger } from "./provision-types.js";
 
 export const AVATAR_FILENAME = "avatar.webp";
-const ENGRAM_AGENT_ENTRY_KEYS = new Set([
-  "id",
-  "name",
-  "workspace",
-  "agentDir",
-  "skills",
-  "identity",
-  "tools",
-]);
+const ENGRAM_AGENT_ENTRY_KEYS = new Set(["id", "name", "workspace", "agentDir", "skills", "identity", "tools"]);
 
 export type AgentDef = {
   id: string;
@@ -52,8 +36,8 @@ export type AgentDef = {
   voice?: { ttsVoiceId: string; ttsVoiceName: string };
 };
 
-export const CORE_AGENTS: AgentDef[] = BUILTIN_PROFILES.filter(
-  (p): p is AgentProfile & { avatarAsset: string } => Boolean(p.avatarAsset),
+export const CORE_AGENTS: AgentDef[] = BUILTIN_PROFILES.filter((p): p is AgentProfile & { avatarAsset: string } =>
+  Boolean(p.avatarAsset),
 ).map((p) => ({
   id: p.agentId,
   name: p.name,
@@ -123,9 +107,7 @@ export function canonicaliseEngramAgentEntry(
     entry.tools = params.tools;
     changed = true;
   }
-  const identityKeys = entry.identity && typeof entry.identity === "object"
-    ? Object.keys(entry.identity)
-    : [];
+  const identityKeys = entry.identity && typeof entry.identity === "object" ? Object.keys(entry.identity) : [];
   if (
     !entry.identity ||
     typeof entry.identity !== "object" ||
@@ -159,11 +141,28 @@ export function canonicaliseEngramAgentEntry(
  * `platform-tests/unit/agent-provision-allowed-keys.test.ts` compares the two sets.
  */
 export const ALLOWED_AGENT_KEYS = new Set([
-  "id", "default", "name", "workspace", "agentDir", "model",
-  "thinkingDefault", "reasoningDefault", "fastModeDefault",
-  "skills", "memorySearch", "humanDelay", "sentry", "heartbeat",
-  "identity", "groupChat", "subagents", "sandbox",
-  "params", "tools", "runtime", "emoji",
+  "id",
+  "default",
+  "name",
+  "workspace",
+  "agentDir",
+  "model",
+  "thinkingDefault",
+  "reasoningDefault",
+  "fastModeDefault",
+  "skills",
+  "memorySearch",
+  "humanDelay",
+  "sentry",
+  "heartbeat",
+  "identity",
+  "groupChat",
+  "subagents",
+  "sandbox",
+  "params",
+  "tools",
+  "runtime",
+  "emoji",
 ]);
 
 /**
@@ -198,10 +197,7 @@ export function stableStringify(value: unknown): string {
  * called once per removed key; the in-lock pass passes a no-op so the same
  * removal is not logged twice per boot.
  */
-export function stripUnknownAgentKeys(
-  list: Array<Record<string, any>>,
-  report: (message: string) => void,
-): boolean {
+export function stripUnknownAgentKeys(list: Array<Record<string, any>>, report: (message: string) => void): boolean {
   let changed = false;
   for (const agent of list) {
     if (!agent || typeof agent !== "object") continue;
@@ -220,4 +216,3 @@ export async function persistCanonicalEngramProfile(): Promise<void> {
   if (!profile) throw new Error("Engram builtin profile is missing");
   await writeAgentProfile({ ...profile, preloadSkills: [] });
 }
-

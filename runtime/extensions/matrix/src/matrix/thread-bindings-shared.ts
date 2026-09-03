@@ -1,7 +1,4 @@
-import type {
-  BindingTargetKind,
-  SessionBindingRecord,
-} from "easy/plugin-sdk/thread-bindings-runtime";
+import type { BindingTargetKind, SessionBindingRecord } from "easy/plugin-sdk/thread-bindings-runtime";
 import { resolveThreadBindingLifecycle } from "easy/plugin-sdk/thread-bindings-runtime";
 
 export type MatrixThreadBindingTargetKind = "subagent" | "acp";
@@ -36,10 +33,7 @@ export type MatrixThreadBindingManager = {
     targetSessionKey: string;
     idleTimeoutMs: number;
   }) => MatrixThreadBindingRecord[];
-  setMaxAgeBySessionKey: (params: {
-    targetSessionKey: string;
-    maxAgeMs: number;
-  }) => MatrixThreadBindingRecord[];
+  setMaxAgeBySessionKey: (params: { targetSessionKey: string; maxAgeMs: number }) => MatrixThreadBindingRecord[];
   stop: () => void;
 };
 
@@ -87,8 +81,7 @@ export function toSessionBindingRecord(
     defaultIdleTimeoutMs: defaults.idleTimeoutMs,
     defaultMaxAgeMs: defaults.maxAgeMs,
   });
-  const idleTimeoutMs =
-    typeof record.idleTimeoutMs === "number" ? record.idleTimeoutMs : defaults.idleTimeoutMs;
+  const idleTimeoutMs = typeof record.idleTimeoutMs === "number" ? record.idleTimeoutMs : defaults.idleTimeoutMs;
   const maxAgeMs = typeof record.maxAgeMs === "number" ? record.maxAgeMs : defaults.maxAgeMs;
   return {
     bindingId: resolveBindingKey(record),
@@ -118,9 +111,7 @@ export function setBindingRecord(record: MatrixThreadBindingRecord): void {
   BINDINGS_BY_ACCOUNT_CONVERSATION.set(resolveBindingKey(record), record);
 }
 
-export function removeBindingRecord(
-  record: MatrixThreadBindingRecord,
-): MatrixThreadBindingRecord | null {
+export function removeBindingRecord(record: MatrixThreadBindingRecord): MatrixThreadBindingRecord | null {
   const key = resolveBindingKey(record);
   const removed = BINDINGS_BY_ACCOUNT_CONVERSATION.get(key) ?? null;
   if (removed) {
@@ -130,14 +121,10 @@ export function removeBindingRecord(
 }
 
 export function listBindingsForAccount(accountId: string): MatrixThreadBindingRecord[] {
-  return [...BINDINGS_BY_ACCOUNT_CONVERSATION.values()].filter(
-    (entry) => entry.accountId === accountId,
-  );
+  return [...BINDINGS_BY_ACCOUNT_CONVERSATION.values()].filter((entry) => entry.accountId === accountId);
 }
 
-export function getMatrixThreadBindingManagerEntry(
-  accountId: string,
-): MatrixThreadBindingManagerCacheEntry | null {
+export function getMatrixThreadBindingManagerEntry(accountId: string): MatrixThreadBindingManagerCacheEntry | null {
   return MANAGERS_BY_ACCOUNT_ID.get(accountId) ?? null;
 }
 
@@ -152,9 +139,7 @@ export function deleteMatrixThreadBindingManagerEntry(accountId: string): void {
   MANAGERS_BY_ACCOUNT_ID.delete(accountId);
 }
 
-export function getMatrixThreadBindingManager(
-  accountId: string,
-): MatrixThreadBindingManager | null {
+export function getMatrixThreadBindingManager(accountId: string): MatrixThreadBindingManager | null {
   return MANAGERS_BY_ACCOUNT_ID.get(accountId)?.manager ?? null;
 }
 

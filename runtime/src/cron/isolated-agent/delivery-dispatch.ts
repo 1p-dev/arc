@@ -5,10 +5,7 @@ import { createOutboundSendDeps, type CliDeps } from "../../cli/outbound-send-de
 import type { EasyConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { sleepWithAbort } from "../../infra/backoff.js";
-import {
-  deliverOutboundPayloads,
-  type OutboundDeliveryResult,
-} from "../../infra/outbound/deliver.js";
+import { deliverOutboundPayloads, type OutboundDeliveryResult } from "../../infra/outbound/deliver.js";
 import { resolveAgentOutboundIdentity } from "../../infra/outbound/identity.js";
 import { buildOutboundSessionContext } from "../../infra/outbound/session-context.js";
 import { logWarn } from "../../logger.js";
@@ -82,10 +79,7 @@ export type IsolatedDeliveryContract = "cron-owned" | "shared";
  * initiated rather than scheduled, so they keep the quiet suppression unless the
  * job asks otherwise. An explicit per-job flag wins in both directions.
  */
-export function resolveCronDeliverWhenQuiet(
-  job: CronJob,
-  deliveryContract: IsolatedDeliveryContract,
-): boolean {
+export function resolveCronDeliverWhenQuiet(job: CronJob, deliveryContract: IsolatedDeliveryContract): boolean {
   if (typeof job.delivery?.deliverWhenQuiet === "boolean") {
     return job.delivery.deliverWhenQuiet;
   }
@@ -119,9 +113,7 @@ type DispatchCronDeliveryParams = {
   abortSignal?: AbortSignal;
   isAborted: () => boolean;
   abortReason: () => string;
-  withRunSession: (
-    result: Omit<RunCronAgentTurnResult, "sessionId" | "sessionKey">,
-  ) => RunCronAgentTurnResult;
+  withRunSession: (result: Omit<RunCronAgentTurnResult, "sessionId" | "sessionKey">) => RunCronAgentTurnResult;
 };
 
 export type DispatchCronDeliveryState = {
@@ -165,9 +157,7 @@ type CompletedDirectCronDelivery = {
 
 const COMPLETED_DIRECT_CRON_DELIVERIES = new Map<string, CompletedDirectCronDelivery>();
 
-function cloneDeliveryResults(
-  results: readonly OutboundDeliveryResult[],
-): OutboundDeliveryResult[] {
+function cloneDeliveryResults(results: readonly OutboundDeliveryResult[]): OutboundDeliveryResult[] {
   return results.map((result) => ({
     ...result,
     ...(result.meta ? { meta: { ...result.meta } } : {}),
@@ -185,9 +175,7 @@ function pruneCompletedDirectCronDeliveries(now: number) {
   if (COMPLETED_DIRECT_CRON_DELIVERIES.size <= maxEntries) {
     return;
   }
-  const entries = [...COMPLETED_DIRECT_CRON_DELIVERIES.entries()].toSorted(
-    (a, b) => a[1].ts - b[1].ts,
-  );
+  const entries = [...COMPLETED_DIRECT_CRON_DELIVERIES.entries()].toSorted((a, b) => a[1].ts - b[1].ts);
   const toDelete = COMPLETED_DIRECT_CRON_DELIVERIES.size - maxEntries;
   for (let i = 0; i < toDelete; i += 1) {
     const oldest = entries[i];
@@ -200,9 +188,7 @@ function pruneCompletedDirectCronDeliveries(now: number) {
 
 function resolveCronDeliveryScheduledAtMs(params: { job: CronJob; runStartedAt: number }): number {
   const scheduledAt = params.job.state?.nextRunAtMs;
-  return typeof scheduledAt === "number" && Number.isFinite(scheduledAt)
-    ? scheduledAt
-    : params.runStartedAt;
+  return typeof scheduledAt === "number" && Number.isFinite(scheduledAt) ? scheduledAt : params.runStartedAt;
 }
 
 function resolveCronDeliveryStartDelayMs(params: { job: CronJob; runStartedAt: number }): number {
@@ -213,10 +199,7 @@ function isStaleCronDelivery(params: { job: CronJob; runStartedAt: number }): bo
   return resolveCronDeliveryStartDelayMs(params) > STALE_CRON_DELIVERY_MAX_START_DELAY_MS;
 }
 
-function rememberCompletedDirectCronDelivery(
-  idempotencyKey: string,
-  results: readonly OutboundDeliveryResult[],
-) {
+function rememberCompletedDirectCronDelivery(idempotencyKey: string, results: readonly OutboundDeliveryResult[]) {
   const now = Date.now();
   COMPLETED_DIRECT_CRON_DELIVERIES.set(idempotencyKey, {
     ts: now,
@@ -225,9 +208,7 @@ function rememberCompletedDirectCronDelivery(
   pruneCompletedDirectCronDeliveries(now);
 }
 
-function getCompletedDirectCronDelivery(
-  idempotencyKey: string,
-): OutboundDeliveryResult[] | undefined {
+function getCompletedDirectCronDelivery(idempotencyKey: string): OutboundDeliveryResult[] | undefined {
   const now = Date.now();
   pruneCompletedDirectCronDeliveries(now);
   const cached = COMPLETED_DIRECT_CRON_DELIVERIES.get(idempotencyKey);
@@ -242,9 +223,7 @@ function buildDirectCronDeliveryIdempotencyKey(params: {
   delivery: SuccessfulDeliveryTarget;
 }): string {
   const threadId =
-    params.delivery.threadId == null || params.delivery.threadId === ""
-      ? ""
-      : String(params.delivery.threadId);
+    params.delivery.threadId == null || params.delivery.threadId === "" ? "" : String(params.delivery.threadId);
   const accountId = params.delivery.accountId?.trim() ?? "";
   const normalizedTo = normalizeDeliveryTarget(params.delivery.channel, params.delivery.to);
   return `cron-direct-delivery:v1:${params.runSessionId}:${params.delivery.channel}:${accountId}:${normalizedTo}:${threadId}`;
@@ -284,9 +263,7 @@ function isTransientDirectCronDeliveryError(error: unknown): boolean {
 }
 
 function resolveDirectCronRetryDelaysMs(): readonly number[] {
-  return process.env.NODE_ENV === "test" && process.env.EASY_TEST_FAST === "1"
-    ? [8, 16, 32]
-    : [5_000, 10_000, 20_000];
+  return process.env.NODE_ENV === "test" && process.env.EASY_TEST_FAST === "1" ? [8, 16, 32] : [5_000, 10_000, 20_000];
 }
 
 async function retryTransientDirectCronDelivery<T>(params: {
@@ -318,9 +295,7 @@ async function retryTransientDirectCronDelivery<T>(params: {
   }
 }
 
-export async function dispatchCronDelivery(
-  params: DispatchCronDeliveryParams,
-): Promise<DispatchCronDeliveryState> {
+export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): Promise<DispatchCronDeliveryState> {
   const skipMessagingToolDelivery = params.skipMessagingToolDelivery === true;
   let summary = params.summary;
   let outputText = params.outputText;
@@ -336,11 +311,7 @@ export async function dispatchCronDelivery(
   // starts false: a request that never reaches the delivery block (suppressed
   // by sentry / HEARTBEAT_OK) is a miss and must persist as "not-delivered",
   // not fall through to resolveDeliveryStatus's "unknown" branch.
-  let delivered: boolean | undefined = skipMessagingToolDelivery
-    ? true
-    : params.deliveryRequested
-      ? false
-      : undefined;
+  let delivered: boolean | undefined = skipMessagingToolDelivery ? true : params.deliveryRequested ? false : undefined;
   let deliveryAttempted = skipMessagingToolDelivery;
   const failDeliveryTarget = (error: string) =>
     params.withRunSession({
@@ -364,11 +335,7 @@ export async function dispatchCronDelivery(
     });
     try {
       const payloadsForDelivery =
-        deliveryPayloads.length > 0
-          ? deliveryPayloads
-          : synthesizedText
-            ? [{ text: synthesizedText }]
-            : [];
+        deliveryPayloads.length > 0 ? deliveryPayloads : synthesizedText ? [{ text: synthesizedText }] : [];
       if (payloadsForDelivery.length === 0) {
         return null;
       }
@@ -468,9 +435,7 @@ export async function dispatchCronDelivery(
     }
   };
 
-  const finalizeTextDelivery = async (
-    delivery: SuccessfulDeliveryTarget,
-  ): Promise<RunCronAgentTurnResult | null> => {
+  const finalizeTextDelivery = async (delivery: SuccessfulDeliveryTarget): Promise<RunCronAgentTurnResult | null> => {
     const cleanupDirectCronSessionIfNeeded = async (): Promise<void> => {
       if (!params.job.deleteAfterRun) {
         return;
@@ -497,10 +462,7 @@ export async function dispatchCronDelivery(
     const initialSynthesizedText = synthesizedText.trim();
     // Run-scoped: only descendants spawned by THIS run count as "still working".
     // A pre-run orphan must not block delivery of the agent's real reply.
-    let activeSubagentRuns = countActiveDescendantRunsSince(
-      params.agentSessionKey,
-      params.runStartedAt,
-    );
+    let activeSubagentRuns = countActiveDescendantRunsSince(params.agentSessionKey, params.runStartedAt);
     const expectedSubagentFollowup = expectsSubagentFollowup(initialSynthesizedText);
     // Also check for already-completed descendants. If the subagent finished
     // before delivery-dispatch runs, activeSubagentRuns is 0 and
@@ -523,10 +485,7 @@ export async function dispatchCronDelivery(
         runStartedAt: params.runStartedAt,
         observedActiveDescendants: activeSubagentRuns > 0 || expectedSubagentFollowup,
       });
-      activeSubagentRuns = countActiveDescendantRunsSince(
-        params.agentSessionKey,
-        params.runStartedAt,
-      );
+      activeSubagentRuns = countActiveDescendantRunsSince(params.agentSessionKey, params.runStartedAt);
       if (!finalReply && activeSubagentRuns === 0) {
         finalReply = await readDescendantSubagentFallbackReply({
           sessionKey: params.agentSessionKey,
@@ -637,8 +596,7 @@ export async function dispatchCronDelivery(
     // Finalize descendant/subagent output first for text-only cron runs, then
     // send through the real outbound adapter so delivered=true always reflects
     // an actual channel send instead of internal announce routing.
-    const useDirectDelivery =
-      params.deliveryPayloadHasStructuredContent || params.resolvedDelivery.threadId != null;
+    const useDirectDelivery = params.deliveryPayloadHasStructuredContent || params.resolvedDelivery.threadId != null;
     if (useDirectDelivery) {
       const directResult = await deliverViaDirect(params.resolvedDelivery);
       if (directResult) {

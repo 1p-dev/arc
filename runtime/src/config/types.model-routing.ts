@@ -43,10 +43,7 @@ export type RoutingPredicate = {
  * leaves the ref with no usable models, reported and ignored exactly as an
  * empty role is.
  */
-export type RoutingListRef =
-  | { list: string }
-  | { models: string[] }
-  | { role: string; provider?: string };
+export type RoutingListRef = { list: string } | { models: string[] } | { role: string; provider?: string };
 
 /** Named, reusable ordered model chain ("provider/model" strings; index 0 = primary). */
 export type RoutingList = {

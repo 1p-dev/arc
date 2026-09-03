@@ -18,14 +18,9 @@
  * simply START WORKING as grants under the proxy tools -- no migration; the
  * legacy `mountPath` column is ignored (kept in the schema so old rows load).
  */
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { Workspace } from "../orchestration/types.js";
 import { workspaceGet } from "./manager.js";
-import {
-  Workspace,
-} from "../orchestration/types.js";
 
 export interface SandboxWorkspaceShare {
   agentId: string;
@@ -38,33 +33,33 @@ export interface SandboxWorkspaceShare {
 
 export function listSharesForAgent(agentId: string): SandboxWorkspaceShare[] {
   const db = getDb();
-  const rows = db.prepare(
-    "SELECT agentId, workspaceId, sharedAt, sharedBy FROM sandbox_workspace_shares WHERE agentId = ? ORDER BY sharedAt",
-  ).all(...sqlParams(agentId)) as unknown as SandboxWorkspaceShare[];
+  const rows = db
+    .prepare(
+      "SELECT agentId, workspaceId, sharedAt, sharedBy FROM sandbox_workspace_shares WHERE agentId = ? ORDER BY sharedAt",
+    )
+    .all(...sqlParams(agentId)) as unknown as SandboxWorkspaceShare[];
   return rows;
 }
 
 export function listAgentsWithShareForWorkspace(workspaceId: string): string[] {
   const db = getDb();
-  const rows = db.prepare(
-    "SELECT agentId FROM sandbox_workspace_shares WHERE workspaceId = ?",
-  ).all(...sqlParams(workspaceId)) as Array<{ agentId: string }>;
+  const rows = db
+    .prepare("SELECT agentId FROM sandbox_workspace_shares WHERE workspaceId = ?")
+    .all(...sqlParams(workspaceId)) as Array<{ agentId: string }>;
   return rows.map((r) => r.agentId);
 }
 
 export function getShare(agentId: string, workspaceId: string): SandboxWorkspaceShare | null {
   const db = getDb();
-  const row = db.prepare(
-    "SELECT agentId, workspaceId, sharedAt, sharedBy FROM sandbox_workspace_shares WHERE agentId = ? AND workspaceId = ?",
-  ).get(...sqlParams(agentId, workspaceId)) as unknown as SandboxWorkspaceShare | undefined;
+  const row = db
+    .prepare(
+      "SELECT agentId, workspaceId, sharedAt, sharedBy FROM sandbox_workspace_shares WHERE agentId = ? AND workspaceId = ?",
+    )
+    .get(...sqlParams(agentId, workspaceId)) as unknown as SandboxWorkspaceShare | undefined;
   return row ?? null;
 }
 
-export function insertShare(params: {
-  agentId: string;
-  workspaceId: string;
-  sharedBy: string;
-}): SandboxWorkspaceShare {
+export function insertShare(params: { agentId: string; workspaceId: string; sharedBy: string }): SandboxWorkspaceShare {
   const db = getDb();
   const sharedAt = new Date().toISOString();
   // mountPath is a legacy column (NOT NULL DEFAULT ''); new grants leave it
@@ -82,9 +77,9 @@ export function insertShare(params: {
 
 export function deleteShare(agentId: string, workspaceId: string): boolean {
   const db = getDb();
-  const result = db.prepare(
-    "DELETE FROM sandbox_workspace_shares WHERE agentId = ? AND workspaceId = ?",
-  ).run(...sqlParams(agentId, workspaceId));
+  const result = db
+    .prepare("DELETE FROM sandbox_workspace_shares WHERE agentId = ? AND workspaceId = ?")
+    .run(...sqlParams(agentId, workspaceId));
   return (result.changes ?? 0) > 0;
 }
 

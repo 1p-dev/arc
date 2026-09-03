@@ -160,9 +160,7 @@ describe("system events (session routing)", () => {
       enqueueSystemEvent(`event ${index}`, { sessionKey: key });
     }
 
-    expect(peekSystemEvents(key)).toEqual(
-      Array.from({ length: 20 }, (_, index) => `event ${index + 3}`),
-    );
+    expect(peekSystemEvents(key)).toEqual(Array.from({ length: 20 }, (_, index) => `event ${index + 3}`));
   });
 
   it("shares queued events across duplicate module instances", async () => {

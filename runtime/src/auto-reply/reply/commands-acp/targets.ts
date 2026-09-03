@@ -36,9 +36,7 @@ async function resolveSessionKeyByToken(token: string): Promise<string | null> {
 
 export function resolveBoundAcpThreadSessionKey(params: HandleCommandsParams): string | undefined {
   const commandTargetSessionKey =
-    typeof params.ctx.CommandTargetSessionKey === "string"
-      ? params.ctx.CommandTargetSessionKey.trim()
-      : "";
+    typeof params.ctx.CommandTargetSessionKey === "string" ? params.ctx.CommandTargetSessionKey.trim() : "";
   const activeSessionKey = commandTargetSessionKey || params.sessionKey.trim();
   const bindingContext = resolveAcpCommandBindingContext(params);
   return resolveEffectiveResetTargetSessionKey({

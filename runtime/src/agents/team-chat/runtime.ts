@@ -55,10 +55,7 @@ function hopsRemaining(chain: TeamChatCausalChain): number {
   return Math.max(0, TEAM_CHAT_MAX_CAUSAL_HOPS - chain.hop);
 }
 
-function publicResult(
-  payload: Record<string, unknown>,
-  teamChatMessages?: TeamChatMessageDescriptor[],
-) {
+function publicResult(payload: Record<string, unknown>, teamChatMessages?: TeamChatMessageDescriptor[]) {
   return textResult(JSON.stringify(payload, null, 2), {
     ...payload,
     ...(teamChatMessages && teamChatMessages.length > 0 ? { teamChatMessages } : {}),
@@ -110,8 +107,7 @@ export function createAgentChatRuntime(
 ) {
   const deps: TeamChatRuntimeDeps = {
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
-    deliverSessionInput:
-      overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params)),
+    deliverSessionInput: overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params)),
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
   };
@@ -129,11 +125,7 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
     const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
-    if (
-      (action === "start" || action === "send") &&
-      parentChain &&
-      parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS
-    ) {
+    if ((action === "start" || action === "send") && parentChain && parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS) {
       return jsonResult({
         status: "error",
         code: "team_chat_causal_hop_limit",
@@ -169,10 +161,7 @@ export function createAgentChatRuntime(
     }
     const { oriented } = resolved;
 
-    if (
-      (action === "send" || action === "post") &&
-      oriented.senderSessionKey === oriented.recipientSessionKey
-    ) {
+    if ((action === "send" || action === "post") && oriented.senderSessionKey === oriented.recipientSessionKey) {
       return jsonResult({ status: "error", error: "Team chat cannot target the calling session." });
     }
 
@@ -222,8 +211,7 @@ export function createAgentChatRuntime(
       }
     }
     if (action === "wait") {
-      const runId =
-        (typeof args.runId === "string" && args.runId.trim()) || oriented.thread.lastRunId;
+      const runId = (typeof args.runId === "string" && args.runId.trim()) || oriented.thread.lastRunId;
       if (!runId) {
         return jsonResult({ status: "error", error: "Thread has no run to wait for." });
       }

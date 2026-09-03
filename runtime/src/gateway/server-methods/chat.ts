@@ -10,10 +10,7 @@ import {
 } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
-import {
-  aliasGatewayEntry,
-  markGatewayEntry,
-} from "../../agents/pi-embedded-runner/turn-timing.js";
+import { aliasGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
@@ -21,10 +18,7 @@ import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
-import {
-  cancelPendingFollowupRuns,
-  isQueuedFollowupCancelledError,
-} from "../../auto-reply/reply/queue.js";
+import { cancelPendingFollowupRuns, isQueuedFollowupCancelledError } from "../../auto-reply/reply/queue.js";
 import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
@@ -70,10 +64,7 @@ import {
 } from "../chat-abort.js";
 import { type ChatImageContent, parseMessageWithAttachments } from "../chat-attachments.js";
 import { readHistoryPage } from "../chat-history-index.js";
-import {
-  buildChatRequestFailureMessage,
-  persistChatRequestFailureInSessionLane,
-} from "../chat-request-failure.js";
+import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { stripEnvelopeFromMessage } from "../chat-sanitize.js";
 import {
   appendInlineUserTurnRejectionSystemEntry,
@@ -108,10 +99,7 @@ import {
 } from "../session-utils.js";
 import { transcriptHasIdempotencyKey } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
-import {
-  transcribeAudioAttachments,
-  webchatTranscribableAttachments,
-} from "./agent-audio-transcription.js";
+import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
@@ -120,11 +108,7 @@ import {
   appendInjectedUserMessageToTranscript,
 } from "./chat-transcript-inject.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
-import type {
-  GatewayRequestContext,
-  GatewayRequestHandlerOptions,
-  GatewayRequestHandlers,
-} from "./types.js";
+import type { GatewayRequestContext, GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 type TranscriptAppendResult = {
   ok: boolean;
@@ -212,10 +196,8 @@ function resolveChatSendOriginatingRoute(params: {
     params.entry?.deliveryContext?.channel ?? params.entry?.lastChannel,
   );
   const routeToCandidate = params.entry?.deliveryContext?.to ?? params.entry?.lastTo;
-  const routeAccountIdCandidate =
-    params.entry?.deliveryContext?.accountId ?? params.entry?.lastAccountId ?? undefined;
-  const routeThreadIdCandidate =
-    params.entry?.deliveryContext?.threadId ?? params.entry?.lastThreadId;
+  const routeAccountIdCandidate = params.entry?.deliveryContext?.accountId ?? params.entry?.lastAccountId ?? undefined;
+  const routeThreadIdCandidate = params.entry?.deliveryContext?.threadId ?? params.entry?.lastThreadId;
   if (params.sessionKey.length > CHAT_SEND_SESSION_KEY_MAX_LENGTH) {
     return {
       originatingChannel: INTERNAL_MESSAGE_CHANNEL,
@@ -224,25 +206,17 @@ function resolveChatSendOriginatingRoute(params: {
   }
 
   const parsedSessionKey = parseAgentSessionKey(params.sessionKey);
-  const sessionScopeParts = (parsedSessionKey?.rest ?? params.sessionKey)
-    .split(":", 3)
-    .filter(Boolean);
+  const sessionScopeParts = (parsedSessionKey?.rest ?? params.sessionKey).split(":", 3).filter(Boolean);
   const sessionScopeHead = sessionScopeParts[0];
   const sessionChannelHint = normalizeMessageChannel(sessionScopeHead);
   const normalizedSessionScopeHead = (sessionScopeHead ?? "").trim().toLowerCase();
   const sessionPeerShapeCandidates = [sessionScopeParts[1], sessionScopeParts[2]]
     .map((part) => (part ?? "").trim().toLowerCase())
     .filter(Boolean);
-  const isChannelAgnosticSessionScope = CHANNEL_AGNOSTIC_SESSION_SCOPES.has(
-    normalizedSessionScopeHead,
-  );
-  const isChannelScopedSession = sessionPeerShapeCandidates.some((part) =>
-    CHANNEL_SCOPED_SESSION_SHAPES.has(part),
-  );
+  const isChannelAgnosticSessionScope = CHANNEL_AGNOSTIC_SESSION_SCOPES.has(normalizedSessionScopeHead);
+  const isChannelScopedSession = sessionPeerShapeCandidates.some((part) => CHANNEL_SCOPED_SESSION_SHAPES.has(part));
   const hasLegacyChannelPeerShape =
-    !isChannelScopedSession &&
-    typeof sessionScopeParts[1] === "string" &&
-    sessionChannelHint === routeChannelCandidate;
+    !isChannelScopedSession && typeof sessionScopeParts[1] === "string" && sessionChannelHint === routeChannelCandidate;
   const isFromWebchatClient = isWebchatClient(params.client);
   const isFromGatewayCliClient = isGatewayCliClient(params.client);
   const hasClientMetadata =
@@ -252,9 +226,7 @@ function resolveChatSendOriginatingRoute(params: {
   const isConfiguredMainSessionScope =
     normalizedSessionScopeHead.length > 0 && normalizedSessionScopeHead === configuredMainKey;
   const canInheritConfiguredMainRoute =
-    isConfiguredMainSessionScope &&
-    params.hasConnectedClient &&
-    (isFromGatewayCliClient || !hasClientMetadata);
+    isConfiguredMainSessionScope && params.hasConnectedClient && (isFromGatewayCliClient || !hasClientMetadata);
 
   // Webchat clients never inherit external delivery routes. Configured-main
   // sessions are stricter than channel-scoped sessions: only CLI callers, or
@@ -350,9 +322,7 @@ async function persistChatSendImages(params: {
     try {
       saved.push(await saveMediaBuffer(Buffer.from(img.data, "base64"), img.mimeType, "inbound"));
     } catch (err) {
-      params.logGateway.warn(
-        `chat.send: failed to persist inbound image (${img.mimeType}): ${formatForLog(err)}`,
-      );
+      params.logGateway.warn(`chat.send: failed to persist inbound image (${img.mimeType}): ${formatForLog(err)}`);
     }
   }
   return saved;
@@ -389,9 +359,7 @@ function extractTranscriptUserText(content: unknown): string | undefined {
     return undefined;
   }
   const textBlocks = content
-    .map((block) =>
-      block && typeof block === "object" && "text" in block ? block.text : undefined,
-    )
+    .map((block) => (block && typeof block === "object" && "text" in block ? block.text : undefined))
     .filter((text): text is string => typeof text === "string");
   return textBlocks.length > 0 ? textBlocks.join("") : undefined;
 }
@@ -422,9 +390,7 @@ async function rewriteChatSendUserTurnMediaPaths(params: {
     ) {
       return false;
     }
-    return (
-      extractTranscriptUserText((entry.message as { content?: unknown }).content) === params.message
-    );
+    return extractTranscriptUserText((entry.message as { content?: unknown }).content) === params.message;
   });
   if (!target || target.type !== "message") {
     return;
@@ -469,11 +435,7 @@ function resolveTranscriptPath(params: {
   }
 }
 
-function ensureTranscriptFile(params: {
-  transcriptPath: string;
-  sessionId: string;
-  easySessionVersion?: number;
-}): {
+function ensureTranscriptFile(params: { transcriptPath: string; sessionId: string; easySessionVersion?: number }): {
   ok: boolean;
   error?: string;
 } {
@@ -632,9 +594,7 @@ function normalizeOptionalText(value?: string | null): string | undefined {
   return trimmed || undefined;
 }
 
-function resolveChatAbortRequester(
-  client: GatewayRequestHandlerOptions["client"],
-): ChatAbortRequester {
+function resolveChatAbortRequester(client: GatewayRequestHandlerOptions["client"]): ChatAbortRequester {
   const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
   return {
     connId: normalizeOptionalText(client?.connId),
@@ -643,10 +603,7 @@ function resolveChatAbortRequester(
   };
 }
 
-function canRequesterAbortChatRun(
-  entry: ChatAbortControllerEntry,
-  requester: ChatAbortRequester,
-): boolean {
+function canRequesterAbortChatRun(entry: ChatAbortControllerEntry, requester: ChatAbortRequester): boolean {
   if (requester.isAdmin) {
     return true;
   }
@@ -731,16 +688,12 @@ function deferAbortedRunCleanup(params: {
         requesterSessionKey: params.sessionKey,
       }).catch((error) => {
         params.context.logGateway.warn(
-          `chat.abort subagent cleanup failed: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          `chat.abort subagent cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       });
     } catch (error) {
       params.context.logGateway.warn(
-        `chat.abort subagent cleanup failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        `chat.abort subagent cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   });
@@ -822,9 +775,7 @@ function broadcastChatFinal(params: {
   message?: Record<string, unknown>;
 }) {
   const seq = nextChatSeq({ agentRunSeq: params.context.agentRunSeq }, params.runId);
-  const strippedEnvelopeMessage = stripEnvelopeFromMessage(params.message) as
-    | Record<string, unknown>
-    | undefined;
+  const strippedEnvelopeMessage = stripEnvelopeFromMessage(params.message) as Record<string, unknown> | undefined;
   const payload = {
     runId: params.runId,
     sessionKey: params.sessionKey,
@@ -895,8 +846,7 @@ function findActiveChatRunId(context: GatewayRequestContext, sessionKey: string)
 function resolveQueuedRunPending(sessionKey: string, canonicalKey?: string): boolean {
   const keys = new Set([sessionKey, canonicalKey].filter((key): key is string => Boolean(key)));
   return [...keys].some(
-    (key) =>
-      getQueuedCommandCount(resolveSessionLane(key)) > 0 || hasQueuedSessionInput(getEasyDb(), key),
+    (key) => getQueuedCommandCount(resolveSessionLane(key)) > 0 || hasQueuedSessionInput(getEasyDb(), key),
   );
 }
 
@@ -910,8 +860,8 @@ function readSessionActivityTailMessages(
   if (!sessionId || !storePath) {
     return [];
   }
-  const transcriptPath = resolveSessionTranscriptCandidates(sessionId, storePath, sessionFile).find(
-    (candidate) => fs.existsSync(candidate),
+  const transcriptPath = resolveSessionTranscriptCandidates(sessionId, storePath, sessionFile).find((candidate) =>
+    fs.existsSync(candidate),
   );
   if (!transcriptPath) {
     return [];
@@ -978,18 +928,12 @@ function readSessionActivityTailMessages(
  * as "not running"): the snapshot reads the session store and can throw, and
  * the safe answer is always the loud one.
  */
-export async function isSessionWorkInFlight(
-  sessionKey: string,
-  context: GatewayRequestContext,
-): Promise<boolean> {
+export async function isSessionWorkInFlight(sessionKey: string, context: GatewayRequestContext): Promise<boolean> {
   const activity = await resolveChatActivitySnapshot(sessionKey, context);
   return Boolean(activity.activeRunId || activity.queuedRunPending || activity.acceptPending);
 }
 
-export async function resolveChatActivitySnapshot(
-  sessionKey: string,
-  context: GatewayRequestContext,
-) {
+export async function resolveChatActivitySnapshot(sessionKey: string, context: GatewayRequestContext) {
   const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
   const sessionId = entry?.sessionId;
   const rawMessages = readSessionActivityTailMessages(sessionId, storePath, entry?.sessionFile);
@@ -1000,9 +944,7 @@ export async function resolveChatActivitySnapshot(
   // found regardless of which alias the client queried with. Only consult it
   // when no real run is active/queued.
   const acceptPending =
-    activeRunId || queuedRunPending
-      ? null
-      : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
+    activeRunId || queuedRunPending ? null : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
   const persistedStatus = entry?.status ?? null;
   const status =
     activeRunId || queuedRunPending || acceptPending
@@ -1011,9 +953,7 @@ export async function resolveChatActivitySnapshot(
         ? null
         : persistedStatus;
   const autoContinuationPending =
-    activeRunId || queuedRunPending || acceptPending
-      ? null
-      : peekAutoContinuationPending(sessionKey);
+    activeRunId || queuedRunPending || acceptPending ? null : peekAutoContinuationPending(sessionKey);
   const sessionActivity = resolveSessionActivity({
     sessionKey,
     activeRunId,
@@ -1112,14 +1052,12 @@ export const chatHandlers: GatewayRequestHandlers = {
     const max = Math.min(hardMax, requested);
     const readStart = perfLog ? Date.now() : 0;
     const transcriptPath = sessionId
-      ? resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile).find(
-          (candidate) => fs.existsSync(candidate),
+      ? resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile).find((candidate) =>
+          fs.existsSync(candidate),
         )
       : undefined;
     const historyPage =
-      sessionId && transcriptPath
-        ? readHistoryPage(sessionId, transcriptPath, { limit: max })
-        : undefined;
+      sessionId && transcriptPath ? readHistoryPage(sessionId, transcriptPath, { limit: max }) : undefined;
     const rawMessages = historyPage?.messages ?? [];
     const readMs = perfLog ? Date.now() - readStart : 0;
     // Opt-in diagnostics now measure the indexed bounded read. `raw` remains
@@ -1152,9 +1090,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     // Peeked on the canonical key (the key the marker is set under) and only
     // when no real run is active/queued.
     const acceptPending =
-      activeRunId || queuedRunPending
-        ? null
-        : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
+      activeRunId || queuedRunPending ? null : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
     // "running" is only valid from in-memory runtime state. The persisted
     // entry.status can be stale after a runtime restart, but queued same-session
     // work -- and a just-accepted turn still spinning up -- is still active
@@ -1167,9 +1103,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           ? null
           : persistedStatus;
     const autoContinuationPending =
-      activeRunId || queuedRunPending || acceptPending
-        ? null
-        : peekAutoContinuationPending(sessionKey);
+      activeRunId || queuedRunPending || acceptPending ? null : peekAutoContinuationPending(sessionKey);
     const sessionActivity = resolveSessionActivity({
       sessionKey,
       activeRunId,
@@ -1269,11 +1203,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     if (active.sessionKey !== rawSessionKey) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "runId does not match sessionKey"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "runId does not match sessionKey"));
       return;
     }
     if (!canRequesterAbortChatRun(active, requester)) {
@@ -1385,10 +1315,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "system provenance fields are reserved for the ACP bridge",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "system provenance fields are reserved for the ACP bridge"),
       );
       return;
     }
@@ -1397,16 +1324,10 @@ export const chatHandlers: GatewayRequestHandlers = {
     const authorityCfg = loadConfig();
     const sessionAgentId = resolveSessionAgentId({ sessionKey, config: authorityCfg });
     if (isEngramAgentId(sessionAgentId)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
       return;
     }
-    const authoritySessionKey = rawSessionKey.toLowerCase().startsWith("agent:")
-      ? rawSessionKey
-      : sessionKey;
+    const authoritySessionKey = rawSessionKey.toLowerCase().startsWith("agent:") ? rawSessionKey : sessionKey;
     if (!isAuthorizedSessionAgent({ cfg: authorityCfg, sessionKey: authoritySessionKey, entry })) {
       respond(
         false,
@@ -1429,11 +1350,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       chatType: entry?.chatType,
     });
     if (sendPolicy === "deny") {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "send blocked by session policy"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "send blocked by session policy"));
       return;
     }
     const inlineUserTurnRejection = getInlineUserTurnRejection(p.message);
@@ -1465,33 +1382,23 @@ export const chatHandlers: GatewayRequestHandlers = {
           agentId: sessionAgentId,
         });
         if (!result.ok) {
-          context.logGateway.warn(
-            `inline user-turn rejection persistence failed: ${result.error ?? "unknown error"}`,
-          );
+          context.logGateway.warn(`inline user-turn rejection persistence failed: ${result.error ?? "unknown error"}`);
         }
       } catch (error) {
-        context.logGateway.warn(
-          `inline user-turn rejection persistence failed: ${formatForLog(error)}`,
-        );
+        context.logGateway.warn(`inline user-turn rejection persistence failed: ${formatForLog(error)}`);
       }
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          formatInlineUserTurnRejection(inlineUserTurnRejection),
-          { details: buildInlineUserTurnRejectionDetails(inlineUserTurnRejection) },
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, formatInlineUserTurnRejection(inlineUserTurnRejection), {
+          details: buildInlineUserTurnRejectionDetails(inlineUserTurnRejection),
+        }),
       );
       return;
     }
     const sanitizedMessageResult = sanitizeChatSendMessageInput(p.message);
     if (!sanitizedMessageResult.ok) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, sanitizedMessageResult.error),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, sanitizedMessageResult.error));
       return;
     }
     const systemReceiptResult = normalizeOptionalChatSystemReceipt(p.systemProvenanceReceipt);
@@ -1563,11 +1470,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     }
     const rawMessage = transcribedMessage.trim();
     if (!rawMessage && normalizedAttachments.length === 0) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "message or attachment required"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "message or attachment required"));
       return;
     }
     // Start from the transcribed text, not the inbound text. A voice note whose
@@ -1579,14 +1482,10 @@ export const chatHandlers: GatewayRequestHandlers = {
     let parsedImages: ChatImageContent[] = [];
     if (normalizedAttachments.length > 0) {
       try {
-        const parsed = await parseMessageWithAttachments(
-          transcribedMessage,
-          normalizedAttachments,
-          {
-            maxBytes: 5_000_000,
-            log: context.logGateway,
-          },
-        );
+        const parsed = await parseMessageWithAttachments(transcribedMessage, normalizedAttachments, {
+          maxBytes: 5_000_000,
+          log: context.logGateway,
+        });
         parsedMessage = parsed.message;
         parsedImages = parsed.images;
       } catch (err) {
@@ -1678,14 +1577,10 @@ export const chatHandlers: GatewayRequestHandlers = {
           rawError: failureMessage,
         });
         if (!persisted.ok) {
-          context.logGateway.warn(
-            `webchat server failure persistence failed: ${persisted.error ?? "unknown error"}`,
-          );
+          context.logGateway.warn(`webchat server failure persistence failed: ${persisted.error ?? "unknown error"}`);
         }
       } catch (persistError) {
-        context.logGateway.warn(
-          `webchat server failure persistence failed: ${formatForLog(persistError)}`,
-        );
+        context.logGateway.warn(`webchat server failure persistence failed: ${formatForLog(persistError)}`);
       }
     };
 
@@ -1718,9 +1613,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
 
       const trimmedMessage = parsedMessage.trim();
-      const injectThinking = Boolean(
-        p.thinking && trimmedMessage && !trimmedMessage.startsWith("/"),
-      );
+      const injectThinking = Boolean(p.thinking && trimmedMessage && !trimmedMessage.startsWith("/"));
       // Older webchat builds append an optimistic-dedup marker on a trailing
       // line (`\n<!-- clientId:UUID -->`). New clients use structured metadata,
       // but the legacy marker still has to be stripped from the command body:
@@ -1729,27 +1622,20 @@ export const chatHandlers: GatewayRequestHandlers = {
       // (e.g. `/fast on` -> "Usage", `/compact` compacting with the marker as
       // bogus instructions). Legacy Body / RawBody keep it; commands see it clean.
       const commandReadyMessage = stripWebchatClientIdMarker(parsedMessage);
-      const commandBody = injectThinking
-        ? `/think ${p.thinking} ${commandReadyMessage}`
-        : commandReadyMessage;
+      const commandBody = injectThinking ? `/think ${p.thinking} ${commandReadyMessage}` : commandReadyMessage;
       const messageForAgent = systemProvenanceReceipt
         ? [systemProvenanceReceipt, parsedMessage].filter(Boolean).join("\n\n")
         : parsedMessage;
       const clientInfo = client?.connect?.client;
-      const {
-        originatingChannel,
-        originatingTo,
-        accountId,
-        messageThreadId,
-        explicitDeliverRoute,
-      } = resolveChatSendOriginatingRoute({
-        client: clientInfo,
-        deliver: p.deliver,
-        entry,
-        hasConnectedClient: client?.connect !== undefined,
-        mainKey: cfg.session?.mainKey,
-        sessionKey,
-      });
+      const { originatingChannel, originatingTo, accountId, messageThreadId, explicitDeliverRoute } =
+        resolveChatSendOriginatingRoute({
+          client: clientInfo,
+          deliver: p.deliver,
+          entry,
+          hasConnectedClient: client?.connect !== undefined,
+          mainKey: cfg.session?.mainKey,
+          sessionKey,
+        });
       // Inject timestamp so agents know the current date/time.
       // Only BodyForAgent gets the timestamp — Body stays raw for UI display.
       // See: https://github.com/moltbot/moltbot/issues/3658
@@ -1834,9 +1720,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         if (persisted.ok) {
           commandTurnPersisted = true;
         } else {
-          context.logGateway.warn(
-            `webchat command turn persist failed: ${persisted.error ?? "unknown error"}`,
-          );
+          context.logGateway.warn(`webchat command turn persist failed: ${persisted.error ?? "unknown error"}`);
         }
       };
       let transcriptMediaRewriteDone = false;
@@ -1898,10 +1782,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       // persisted transcript record proves durable delivery.
       // "paused" -> the run was aborted before delivery (user Stop), so revert
       // the row to queued and hold the queue; the user resumes when they want.
-      const broadcastSteerState = (
-        state: "steered" | "queued" | "paused" | "cancelled",
-        reason?: string,
-      ) => {
+      const broadcastSteerState = (state: "steered" | "queued" | "paused" | "cancelled", reason?: string) => {
         const payload = {
           runId: clientRunId,
           sessionKey: rawSessionKey,
@@ -1982,10 +1863,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           onAgentRunStart: (runId) => {
             agentRunStarted = true;
             const connId = typeof client?.connId === "string" ? client.connId : undefined;
-            const wantsToolEvents = hasGatewayClientCap(
-              client?.connect?.caps,
-              GATEWAY_CLIENT_CAPS.TOOL_EVENTS,
-            );
+            const wantsToolEvents = hasGatewayClientCap(client?.connect?.caps, GATEWAY_CLIENT_CAPS.TOOL_EVENTS);
             if (connId && wantsToolEvents) {
               context.registerToolEventRecipient(runId, connId);
               // Register for any other active runs *in the same session* so
@@ -2017,9 +1895,7 @@ export const chatHandlers: GatewayRequestHandlers = {
             if (!steerAccepted) {
               await persistInboundUserTurn();
             }
-            const btwReplies = deliveredReplies
-              .map((entry) => entry.payload)
-              .filter(isBtwReplyPayload);
+            const btwReplies = deliveredReplies.map((entry) => entry.payload).filter(isBtwReplyPayload);
             const btwText = btwReplies
               .map((payload) => payload.text.trim())
               .filter(Boolean)
@@ -2053,8 +1929,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                 .trim();
               let message: Record<string, unknown> | undefined;
               if (combinedReply) {
-                const { storePath: latestStorePath, entry: latestEntry } =
-                  loadSessionEntry(sessionKey);
+                const { storePath: latestStorePath, entry: latestEntry } = loadSessionEntry(sessionKey);
                 const sessionId = latestEntry?.sessionId ?? entry?.sessionId ?? clientRunId;
                 const appended = appendAssistantTranscriptMessage({
                   message: combinedReply,
@@ -2068,9 +1943,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                 if (appended.ok) {
                   message = appended.message;
                 } else {
-                  context.logGateway.warn(
-                    `webchat transcript append failed: ${appended.error ?? "unknown error"}`,
-                  );
+                  context.logGateway.warn(`webchat transcript append failed: ${appended.error ?? "unknown error"}`);
                   const now = Date.now();
                   message = {
                     role: "assistant",
@@ -2111,10 +1984,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           // the same client id, never terminally dropped. Do not "improve" this
           // to a terminal cancel without a UI that asked for one; there is no
           // UI consumer here by operator decision (2026-08-20).
-          if (
-            err instanceof CommandLaneWithdrawnError ||
-            err instanceof CommandLaneClearedError
-          ) {
+          if (err instanceof CommandLaneWithdrawnError || err instanceof CommandLaneClearedError) {
             broadcastSteerState("paused");
             return;
           }
@@ -2241,11 +2111,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     if (!isAuthorizedSessionAgent({ cfg: loadConfig(), sessionKey: rawSessionKey, entry })) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "chat.inject unavailable session agent"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "chat.inject unavailable session agent"));
       return;
     }
 
@@ -2263,10 +2129,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.UNAVAILABLE,
-          `failed to write transcript: ${appended.error ?? "unknown error"}`,
-        ),
+        errorShape(ErrorCodes.UNAVAILABLE, `failed to write transcript: ${appended.error ?? "unknown error"}`),
       );
       return;
     }

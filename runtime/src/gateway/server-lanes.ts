@@ -49,10 +49,7 @@ export function resetCpuLimitCacheForTests(): void {
  * caps themselves live in src/config/agent-limits.ts — change them there.
  */
 export function applyGatewayLaneConcurrency(cfg: ReturnType<typeof loadConfig>) {
-  setCommandLaneConcurrency(
-    CommandLane.Cron,
-    cfg.cron?.maxConcurrentRuns ?? DEFAULT_CRON_MAX_CONCURRENT,
-  );
+  setCommandLaneConcurrency(CommandLane.Cron, cfg.cron?.maxConcurrentRuns ?? DEFAULT_CRON_MAX_CONCURRENT);
   setCommandLaneConcurrency(CommandLane.Main, resolveAgentMaxConcurrent(cfg));
   setCommandLaneConcurrency(CommandLane.Subagent, resolveSubagentMaxConcurrent(cfg));
   // The durable coordinator applies the operator's Engram cap before launch.
@@ -66,9 +63,7 @@ export function applyGatewayLaneConcurrency(cfg: ReturnType<typeof loadConfig>) 
   if (budget !== null) {
     log.info(
       `turn budget: ${budget} concurrent turn loops` +
-        (cfg.agents?.defaults?.maxConcurrentTurns
-          ? " (configured)"
-          : ` (derived from cpu limit ${cpuLimit})`),
+        (cfg.agents?.defaults?.maxConcurrentTurns ? " (configured)" : ` (derived from cpu limit ${cpuLimit})`),
     );
   }
 }

@@ -28,11 +28,7 @@ function buildErrorObservationFields(error?: string): {
 }
 
 export function logModelFallbackDecision(params: {
-  decision:
-    | "skip_candidate"
-    | "probe_cooldown_candidate"
-    | "candidate_failed"
-    | "candidate_succeeded";
+  decision: "skip_candidate" | "probe_cooldown_candidate" | "candidate_failed" | "candidate_succeeded";
   runId?: string;
   requestedProvider: string;
   requestedModel: string;

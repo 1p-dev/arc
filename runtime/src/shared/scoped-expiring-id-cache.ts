@@ -4,10 +4,7 @@ export type ScopedExpiringIdCache<TScope extends string | number, TId extends st
   clear: () => void;
 };
 
-export function createScopedExpiringIdCache<
-  TScope extends string | number,
-  TId extends string | number,
->(options: {
+export function createScopedExpiringIdCache<TScope extends string | number, TId extends string | number>(options: {
   store: Map<string, Map<string, number>>;
   ttlMs: number;
   cleanupThreshold: number;

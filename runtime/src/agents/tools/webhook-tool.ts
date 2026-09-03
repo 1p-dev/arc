@@ -83,13 +83,9 @@ export function createWebhookTool(opts?: WebhookToolOptions, deps?: WebhookToolD
       const gatewayOpts: GatewayCallOptions = {
         ...readGatewayCallOptions(params),
         timeoutMs:
-          typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
-            ? params.timeoutMs
-            : 60_000,
+          typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs) ? params.timeoutMs : 60_000,
       };
-      const agentId = opts?.agentSessionKey
-        ? resolveSessionAgentId({ sessionKey: opts.agentSessionKey })
-        : undefined;
+      const agentId = opts?.agentSessionKey ? resolveSessionAgentId({ sessionKey: opts.agentSessionKey }) : undefined;
 
       switch (action) {
         case "create": {

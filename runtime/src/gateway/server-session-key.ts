@@ -19,10 +19,7 @@ function setResolvedSessionKeyCache(runId: string, sessionKey: string | null): v
   if (!runId) {
     return;
   }
-  if (
-    !resolvedSessionKeyByRunId.has(runId) &&
-    resolvedSessionKeyByRunId.size >= RUN_LOOKUP_CACHE_LIMIT
-  ) {
+  if (!resolvedSessionKeyByRunId.has(runId) && resolvedSessionKeyByRunId.size >= RUN_LOOKUP_CACHE_LIMIT) {
     const oldest = resolvedSessionKeyByRunId.keys().next().value;
     if (oldest) {
       resolvedSessionKeyByRunId.delete(oldest);

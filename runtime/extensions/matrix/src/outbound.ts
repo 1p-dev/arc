@@ -8,10 +8,8 @@ export const matrixOutbound: ChannelOutboundAdapter = {
   chunkerMode: "markdown",
   textChunkLimit: 4000,
   sendText: async ({ cfg, to, text, deps, replyToId, threadId, accountId, audioAsVoice }) => {
-    const send =
-      resolveOutboundSendDep<typeof sendMessageMatrix>(deps, "matrix") ?? sendMessageMatrix;
-    const resolvedThreadId =
-      threadId !== undefined && threadId !== null ? String(threadId) : undefined;
+    const send = resolveOutboundSendDep<typeof sendMessageMatrix>(deps, "matrix") ?? sendMessageMatrix;
+    const resolvedThreadId = threadId !== undefined && threadId !== null ? String(threadId) : undefined;
     const result = await send(to, text, {
       cfg,
       replyToId: replyToId ?? undefined,
@@ -37,10 +35,8 @@ export const matrixOutbound: ChannelOutboundAdapter = {
     accountId,
     audioAsVoice,
   }) => {
-    const send =
-      resolveOutboundSendDep<typeof sendMessageMatrix>(deps, "matrix") ?? sendMessageMatrix;
-    const resolvedThreadId =
-      threadId !== undefined && threadId !== null ? String(threadId) : undefined;
+    const send = resolveOutboundSendDep<typeof sendMessageMatrix>(deps, "matrix") ?? sendMessageMatrix;
+    const resolvedThreadId = threadId !== undefined && threadId !== null ? String(threadId) : undefined;
     const result = await send(to, text, {
       cfg,
       mediaUrl,
@@ -57,8 +53,7 @@ export const matrixOutbound: ChannelOutboundAdapter = {
     };
   },
   sendPoll: async ({ cfg, to, poll, threadId, accountId }) => {
-    const resolvedThreadId =
-      threadId !== undefined && threadId !== null ? String(threadId) : undefined;
+    const resolvedThreadId = threadId !== undefined && threadId !== null ? String(threadId) : undefined;
     const result = await sendPollMatrix(to, poll, {
       cfg,
       threadId: resolvedThreadId,

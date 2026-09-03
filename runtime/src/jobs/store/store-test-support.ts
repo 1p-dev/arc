@@ -63,11 +63,7 @@ export function mkRun(id: string, jobId: string, over: Partial<Run> = {}): Run {
   };
 }
 
-export function mkMessage(
-  id: string,
-  jobId: string,
-  over: Partial<MailboxMessage> = {},
-): MailboxMessage {
+export function mkMessage(id: string, jobId: string, over: Partial<MailboxMessage> = {}): MailboxMessage {
   return {
     id,
     jobId,
@@ -79,12 +75,7 @@ export function mkMessage(
   };
 }
 
-export function mkActivity(
-  id: string,
-  jobId: string,
-  taskId: string,
-  over: Partial<TaskActivity> = {},
-): TaskActivity {
+export function mkActivity(id: string, jobId: string, taskId: string, over: Partial<TaskActivity> = {}): TaskActivity {
   return {
     id,
     jobId,

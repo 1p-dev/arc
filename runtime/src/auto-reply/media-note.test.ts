@@ -103,9 +103,7 @@ describe("buildInboundMediaNote", () => {
       ],
     });
     // Audio attachment should be stripped (already transcribed), image should remain
-    expect(note).toBe(
-      "[media attached: /tmp/image.png (image/png) | https://example.com/image.png]",
-    );
+    expect(note).toBe("[media attached: /tmp/image.png (image/png) | https://example.com/image.png]");
   });
 
   it("only strips audio attachments that were transcribed", () => {
@@ -122,9 +120,7 @@ describe("buildInboundMediaNote", () => {
         },
       ],
     });
-    expect(note).toBe(
-      "[media attached: /tmp/voice-2.ogg (audio/ogg) | https://example.com/voice-2.ogg]",
-    );
+    expect(note).toBe("[media attached: /tmp/voice-2.ogg (audio/ogg) | https://example.com/voice-2.ogg]");
   });
 
   it("strips audio attachments when Transcript is present (issue #4197)", () => {

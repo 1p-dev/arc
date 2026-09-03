@@ -6,10 +6,7 @@ import { resolveChannelConfiguredBindingProvider } from "./binding-provider.js";
 import type { CompiledConfiguredBinding, ConfiguredBindingChannel } from "./binding-types.js";
 import { resolveConfiguredBindingConsumer } from "./configured-binding-consumers.js";
 import { getChannelPlugin } from "./index.js";
-import type {
-  ChannelConfiguredBindingConversationRef,
-  ChannelConfiguredBindingProvider,
-} from "./types.adapters.js";
+import type { ChannelConfiguredBindingConversationRef, ChannelConfiguredBindingProvider } from "./types.adapters.js";
 
 // Configured bindings are channel-owned rules compiled from config, separate
 // from runtime plugin-owned conversation bindings.
@@ -25,10 +22,7 @@ type CachedCompiledConfiguredBindingRegistry = {
   registry: CompiledConfiguredBindingRegistry;
 };
 
-const compiledRegistryCache = new WeakMap<
-  EasyConfig,
-  CachedCompiledConfiguredBindingRegistry
->();
+const compiledRegistryCache = new WeakMap<EasyConfig, CachedCompiledConfiguredBindingRegistry>();
 
 function findChannelPlugin(params: {
   registry:
@@ -39,10 +33,7 @@ function findChannelPlugin(params: {
     | undefined;
   channel: string;
 }): ChannelPluginLike | undefined {
-  return (
-    params.registry?.channels?.find((entry) => entry?.plugin?.id === params.channel)?.plugin ??
-    undefined
-  );
+  return params.registry?.channels?.find((entry) => entry?.plugin?.id === params.channel)?.plugin ?? undefined;
 }
 
 function resolveLoadedChannelPlugin(channel: string) {
@@ -72,12 +63,7 @@ function resolveConfiguredBindingAdapter(channel: string): {
   }
   const plugin = resolveLoadedChannelPlugin(normalized);
   const provider = resolveChannelConfiguredBindingProvider(plugin);
-  if (
-    !plugin ||
-    !provider ||
-    !provider.compileConfiguredBinding ||
-    !provider.matchInboundConversation
-  ) {
+  if (!plugin || !provider || !provider.compileConfiguredBinding || !provider.matchInboundConversation) {
     return null;
   }
   return {
@@ -86,9 +72,7 @@ function resolveConfiguredBindingAdapter(channel: string): {
   };
 }
 
-function resolveBindingConversationId(binding: {
-  match?: { peer?: { id?: string } };
-}): string | null {
+function resolveBindingConversationId(binding: { match?: { peer?: { id?: string } } }): string | null {
   const id = binding.match?.peer?.id?.trim();
   return id ? id : null;
 }
@@ -152,9 +136,7 @@ function pushCompiledRule(
   target.set(rule.channel, [rule]);
 }
 
-function compileConfiguredBindingRegistry(params: {
-  cfg: EasyConfig;
-}): CompiledConfiguredBindingRegistry {
+function compileConfiguredBindingRegistry(params: { cfg: EasyConfig }): CompiledConfiguredBindingRegistry {
   const rulesByChannel = new Map<ConfiguredBindingChannel, CompiledConfiguredBinding[]>();
 
   for (const binding of listConfiguredBindings(params.cfg)) {
@@ -201,9 +183,7 @@ function compileConfiguredBindingRegistry(params: {
   };
 }
 
-export function resolveCompiledBindingRegistry(
-  cfg: EasyConfig,
-): CompiledConfiguredBindingRegistry {
+export function resolveCompiledBindingRegistry(cfg: EasyConfig): CompiledConfiguredBindingRegistry {
   const registryVersion = getActivePluginRegistryVersion();
   const cached = compiledRegistryCache.get(cfg);
   if (cached?.registryVersion === registryVersion) {
@@ -220,9 +200,7 @@ export function resolveCompiledBindingRegistry(
   return registry;
 }
 
-export function primeCompiledBindingRegistry(
-  cfg: EasyConfig,
-): CompiledConfiguredBindingRegistry {
+export function primeCompiledBindingRegistry(cfg: EasyConfig): CompiledConfiguredBindingRegistry {
   const registry = compileConfiguredBindingRegistry({ cfg });
   compiledRegistryCache.set(cfg, {
     registryVersion: getActivePluginRegistryVersion(),
@@ -236,10 +214,7 @@ export function countCompiledBindingRegistry(registry: CompiledConfiguredBinding
   channelCount: number;
 } {
   return {
-    bindingCount: [...registry.rulesByChannel.values()].reduce(
-      (sum, rules) => sum + rules.length,
-      0,
-    ),
+    bindingCount: [...registry.rulesByChannel.values()].reduce((sum, rules) => sum + rules.length, 0),
     channelCount: registry.rulesByChannel.size,
   };
 }

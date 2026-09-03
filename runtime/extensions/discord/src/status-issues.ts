@@ -107,9 +107,7 @@ function readDiscordPermissionsAuditSummary(value: unknown): DiscordPermissionsA
   return { unresolvedChannels, channels };
 }
 
-export function collectDiscordStatusIssues(
-  accounts: ChannelAccountSnapshot[],
-): ChannelStatusIssue[] {
+export function collectDiscordStatusIssues(accounts: ChannelAccountSnapshot[]): ChannelStatusIssue[] {
   const issues: ChannelStatusIssue[] = [];
   for (const entry of accounts) {
     const account = readDiscordAccountStatus(entry);

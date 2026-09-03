@@ -74,9 +74,7 @@ describe("provider attribution", () => {
   });
 
   it("returns a hidden-spec OpenAI Codex attribution policy", () => {
-    expect(
-      resolveProviderAttributionPolicy("openai-codex", { EASY_VERSION: "2026.3.22" }),
-    ).toEqual({
+    expect(resolveProviderAttributionPolicy("openai-codex", { EASY_VERSION: "2026.3.22" })).toEqual({
       provider: "openai-codex",
       enabledByDefault: true,
       verification: "vendor-hidden-api-spec",

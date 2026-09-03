@@ -18,9 +18,7 @@ function trimToUndefined(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-export function normalizeSpeechProviderId(
-  providerId: string | undefined,
-): SpeechProviderId | undefined {
+export function normalizeSpeechProviderId(providerId: string | undefined): SpeechProviderId | undefined {
   const normalized = trimToUndefined(providerId);
   if (!normalized) {
     return undefined;
@@ -30,10 +28,7 @@ export function normalizeSpeechProviderId(
 
 function resolveSpeechProviderPluginEntries(cfg?: EasyConfig): SpeechProviderPlugin[] {
   const active = getActivePluginRegistry();
-  const registry =
-    (active?.speechProviders?.length ?? 0) > 0 || !cfg
-      ? active
-      : loadEasyPlugins({ config: cfg });
+  const registry = (active?.speechProviders?.length ?? 0) > 0 || !cfg ? active : loadEasyPlugins({ config: cfg });
   return registry?.speechProviders?.map((entry) => entry.provider) ?? [];
 }
 
@@ -72,10 +67,7 @@ export function listSpeechProviders(cfg?: EasyConfig): SpeechProviderPlugin[] {
   return [...buildProviderMaps(cfg).canonical.values()];
 }
 
-export function getSpeechProvider(
-  providerId: string | undefined,
-  cfg?: EasyConfig,
-): SpeechProviderPlugin | undefined {
+export function getSpeechProvider(providerId: string | undefined, cfg?: EasyConfig): SpeechProviderPlugin | undefined {
   const normalized = normalizeSpeechProviderId(providerId);
   if (!normalized) {
     return undefined;

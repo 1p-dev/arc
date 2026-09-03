@@ -123,11 +123,7 @@ describe("runtime config snapshot writes", () => {
 
       try {
         const baseline = await readConfigFileSnapshotForWrite();
-        setRuntimeConfigSnapshot(
-          runtimeConfig,
-          sourceConfig,
-          baseline.writeOptions.expectedConfigSource,
-        );
+        setRuntimeConfigSnapshot(runtimeConfig, sourceConfig, baseline.writeOptions.expectedConfigSource);
         expect(loadConfig().models?.providers?.openai?.apiKey).toBe("sk-runtime-resolved");
 
         await writeConfigFile(loadConfig());
@@ -181,11 +177,7 @@ describe("runtime config snapshot writes", () => {
 
       try {
         const baseline = await readConfigFileSnapshotForWrite();
-        setRuntimeConfigSnapshot(
-          runtimeConfig,
-          sourceConfig,
-          baseline.writeOptions.expectedConfigSource,
-        );
+        setRuntimeConfigSnapshot(runtimeConfig, sourceConfig, baseline.writeOptions.expectedConfigSource);
         expect(loadConfig().gateway?.auth).toBeUndefined();
 
         await writeConfigFile(nextRuntimeConfig, baseline.writeOptions);
@@ -244,11 +236,7 @@ describe("runtime config snapshot writes", () => {
 
       try {
         const baseline = await readConfigFileSnapshotForWrite();
-        setRuntimeConfigSnapshot(
-          runtimeConfig,
-          sourceConfig,
-          baseline.writeOptions.expectedConfigSource,
-        );
+        setRuntimeConfigSnapshot(runtimeConfig, sourceConfig, baseline.writeOptions.expectedConfigSource);
         setRuntimeConfigSnapshotRefreshHandler({
           refresh: async ({ sourceConfig: refreshedSource }) => {
             expect(refreshedSource.gateway?.auth).toEqual({ mode: "token" });

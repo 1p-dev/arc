@@ -1,11 +1,7 @@
 import path from "node:path";
 import { Type } from "@sinclair/typebox";
 import { type EasyConfig, loadConfig } from "../../config/config.js";
-import {
-  resolveSessionFilePath,
-  resolveSessionFilePathOptions,
-  resolveStorePath,
-} from "../../config/sessions.js";
+import { resolveSessionFilePath, resolveSessionFilePathOptions, resolveStorePath } from "../../config/sessions.js";
 import { callGateway } from "../../gateway/call.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { AnyAgentTool } from "./common.js";
@@ -88,18 +84,14 @@ export function createSessionsListTool(opts?: {
         sandboxed: opts?.sandboxed === true,
       });
 
-      const kindsRaw = readStringArrayParam(params, "kinds")?.map((value) =>
-        value.trim().toLowerCase(),
-      );
+      const kindsRaw = readStringArrayParam(params, "kinds")?.map((value) => value.trim().toLowerCase());
       const allowedKindsList = (kindsRaw ?? []).filter((value) =>
         ["main", "group", "cron", "hook", "node", "other"].includes(value),
       );
       const allowedKinds = allowedKindsList.length ? new Set(allowedKindsList) : undefined;
 
       const limit =
-        typeof params.limit === "number" && Number.isFinite(params.limit)
-          ? Math.max(1, Math.floor(params.limit))
-          : 20;
+        typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.max(1, Math.floor(params.limit)) : 20;
       const skip =
         typeof params.skip === "number" && Number.isFinite(params.skip)
           ? Math.max(0, Math.floor(params.skip))
@@ -114,13 +106,8 @@ export function createSessionsListTool(opts?: {
           : 0;
       const messageLimit = Math.min(messageLimitRaw, 20);
       const filterAgentId =
-        typeof params.agentId === "string" && params.agentId.trim()
-          ? params.agentId.trim()
-          : undefined;
-      const search =
-        typeof params.search === "string" && params.search.trim()
-          ? params.search.trim()
-          : undefined;
+        typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : undefined;
+      const search = typeof params.search === "string" && params.search.trim() ? params.search.trim() : undefined;
       const regex = params.regex === true ? true : undefined;
       const updatedAfter = toEpochMs(params.updatedAfter);
       const updatedBefore = toEpochMs(params.updatedBefore);
@@ -207,17 +194,13 @@ export function createSessionsListTool(opts?: {
           entry.deliveryContext && typeof entry.deliveryContext === "object"
             ? (entry.deliveryContext as Record<string, unknown>)
             : undefined;
-        const deliveryChannel =
-          typeof deliveryContext?.channel === "string" ? deliveryContext.channel : undefined;
+        const deliveryChannel = typeof deliveryContext?.channel === "string" ? deliveryContext.channel : undefined;
         const deliveryTo = typeof deliveryContext?.to === "string" ? deliveryContext.to : undefined;
         const deliveryAccountId =
           typeof deliveryContext?.accountId === "string" ? deliveryContext.accountId : undefined;
-        const lastChannel =
-          deliveryChannel ??
-          (typeof entry.lastChannel === "string" ? entry.lastChannel : undefined);
+        const lastChannel = deliveryChannel ?? (typeof entry.lastChannel === "string" ? entry.lastChannel : undefined);
         const lastAccountId =
-          deliveryAccountId ??
-          (typeof entry.lastAccountId === "string" ? entry.lastAccountId : undefined);
+          deliveryAccountId ?? (typeof entry.lastAccountId === "string" ? entry.lastAccountId : undefined);
         const derivedChannel = deriveChannel({
           key,
           kind,
@@ -245,11 +228,7 @@ export function createSessionsListTool(opts?: {
               agentId,
               storePath: effectiveStorePath,
             });
-            transcriptPath = resolveSessionFilePath(
-              sessionId,
-              sessionFile ? { sessionFile } : undefined,
-              filePathOpts,
-            );
+            transcriptPath = resolveSessionFilePath(sessionId, sessionFile ? { sessionFile } : undefined, filePathOpts);
           } catch {
             transcriptPath = undefined;
           }
@@ -262,10 +241,7 @@ export function createSessionsListTool(opts?: {
           label: typeof entry.label === "string" ? entry.label : undefined,
           displayName: typeof entry.displayName === "string" ? entry.displayName : undefined,
           title: includeDerivedTitles && typeof entry.title === "string" ? entry.title : undefined,
-          derivedTitle:
-            includeDerivedTitles && typeof entry.derivedTitle === "string"
-              ? entry.derivedTitle
-              : undefined,
+          derivedTitle: includeDerivedTitles && typeof entry.derivedTitle === "string" ? entry.derivedTitle : undefined,
           deliveryContext:
             deliveryChannel || deliveryTo || deliveryAccountId
               ? {
@@ -279,8 +255,7 @@ export function createSessionsListTool(opts?: {
           model: typeof entry.model === "string" ? entry.model : undefined,
           contextTokens: typeof entry.contextTokens === "number" ? entry.contextTokens : undefined,
           totalTokens: typeof entry.totalTokens === "number" ? entry.totalTokens : undefined,
-          estimatedCostUsd:
-            typeof entry.estimatedCostUsd === "number" ? entry.estimatedCostUsd : undefined,
+          estimatedCostUsd: typeof entry.estimatedCostUsd === "number" ? entry.estimatedCostUsd : undefined,
           status: typeof entry.status === "string" ? entry.status : undefined,
           startedAt: typeof entry.startedAt === "number" ? entry.startedAt : undefined,
           endedAt: typeof entry.endedAt === "number" ? entry.endedAt : undefined,
@@ -300,8 +275,7 @@ export function createSessionsListTool(opts?: {
           thinkingLevel: typeof entry.thinkingLevel === "string" ? entry.thinkingLevel : undefined,
           verboseLevel: typeof entry.verboseLevel === "string" ? entry.verboseLevel : undefined,
           systemSent: typeof entry.systemSent === "boolean" ? entry.systemSent : undefined,
-          abortedLastRun:
-            typeof entry.abortedLastRun === "boolean" ? entry.abortedLastRun : undefined,
+          abortedLastRun: typeof entry.abortedLastRun === "boolean" ? entry.abortedLastRun : undefined,
           sendPolicy: typeof entry.sendPolicy === "string" ? entry.sendPolicy : undefined,
           lastChannel,
           lastTo: deliveryTo ?? (typeof entry.lastTo === "string" ? entry.lastTo : undefined),
@@ -336,8 +310,7 @@ export function createSessionsListTool(opts?: {
             });
             const rawMessages = Array.isArray(history?.messages) ? history.messages : [];
             const filtered = stripToolMessages(rawMessages);
-            target.row.messages =
-              filtered.length > messageLimit ? filtered.slice(-messageLimit) : filtered;
+            target.row.messages = filtered.length > messageLimit ? filtered.slice(-messageLimit) : filtered;
           }
         };
         await Promise.all(Array.from({ length: maxConcurrent }, () => worker()));

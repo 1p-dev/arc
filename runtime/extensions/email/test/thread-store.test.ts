@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { describe, expect, it } from "vitest";
 import { InMemoryThreadStore, JsonFileThreadStore } from "../src/thread-store.js";
 
 describe("InMemoryThreadStore", () => {
@@ -54,11 +54,7 @@ describe("JsonFileThreadStore", () => {
 
   it("serialises concurrent writes", async () => {
     const store = new JsonFileThreadStore(join(dir, "concurrent.json"));
-    await Promise.all([
-      store.append("s2", "a@h"),
-      store.append("s2", "b@h"),
-      store.append("s2", "c@h"),
-    ]);
+    await Promise.all([store.append("s2", "a@h"), store.append("s2", "b@h"), store.append("s2", "c@h")]);
     const rec = await store.get("s2");
     expect(rec!.references.length).toBe(3);
     expect(new Set(rec!.references)).toEqual(new Set(["a@h", "b@h", "c@h"]));

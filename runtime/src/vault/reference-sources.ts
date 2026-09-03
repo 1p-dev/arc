@@ -1,9 +1,6 @@
 import { listManualFoldSources } from "../context-sources/store.js";
 import { getAllFlowTriggerSubscriptions } from "../flowdown/list.js";
-import {
-  listVoiceCredentialVaultBindings,
-  type VoiceCredentialVaultBinding,
-} from "../voice/credentials.js";
+import { listVoiceCredentialVaultBindings, type VoiceCredentialVaultBinding } from "../voice/credentials.js";
 import {
   findNativeEasyVaultReferencePaths,
   registerVaultItemReferenceSource,

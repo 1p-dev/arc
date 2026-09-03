@@ -40,8 +40,7 @@ let resolveChannelIdForBinding: typeof import("./thread-bindings.discord-api.js"
 describe("resolveChannelIdForBinding", () => {
   beforeEach(async () => {
     vi.resetModules();
-    ({ maybeSendBindingMessage, resolveChannelIdForBinding } =
-      await import("./thread-bindings.discord-api.js"));
+    ({ maybeSendBindingMessage, resolveChannelIdForBinding } = await import("./thread-bindings.discord-api.js"));
     hoisted.restGet.mockClear();
     hoisted.createDiscordRestClient.mockClear();
     hoisted.sendMessageDiscord.mockClear().mockResolvedValue({});
@@ -129,8 +128,7 @@ describe("resolveChannelIdForBinding", () => {
 describe("maybeSendBindingMessage", () => {
   beforeEach(async () => {
     vi.resetModules();
-    ({ maybeSendBindingMessage, resolveChannelIdForBinding } =
-      await import("./thread-bindings.discord-api.js"));
+    ({ maybeSendBindingMessage, resolveChannelIdForBinding } = await import("./thread-bindings.discord-api.js"));
     hoisted.sendMessageDiscord.mockClear().mockResolvedValue({});
     hoisted.sendWebhookMessageDiscord.mockClear().mockResolvedValue({});
   });

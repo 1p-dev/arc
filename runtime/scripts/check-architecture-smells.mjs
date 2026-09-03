@@ -4,12 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import {
-  collectTypeScriptFilesFromRoots,
-  resolveSourceRoots,
-  runAsScript,
-  toLine,
-} from "./lib/ts-guard-utils.mjs";
+import { collectTypeScriptFilesFromRoots, resolveSourceRoots, runAsScript, toLine } from "./lib/ts-guard-utils.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const scanRoots = resolveSourceRoots(repoRoot, ["src/plugin-sdk", "src/plugins/runtime"]);
@@ -52,11 +47,7 @@ function scanPluginSdkExtensionFacadeSmells(sourceFile, filePath) {
   const entries = [];
 
   function visit(node) {
-    if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
+    if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       const specifier = node.moduleSpecifier.text;
       const resolvedPath = resolveSpecifier(specifier, filePath);
       if (resolvedPath?.startsWith("extensions/")) {
@@ -88,11 +79,7 @@ function scanRuntimeTypeImplementationSmells(sourceFile, filePath) {
   const entries = [];
 
   function visit(node) {
-    if (
-      ts.isImportTypeNode(node) &&
-      ts.isLiteralTypeNode(node.argument) &&
-      ts.isStringLiteral(node.argument.literal)
-    ) {
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
       const specifier = node.argument.literal.text;
       const resolvedPath = resolveSpecifier(specifier, filePath);
       if (
@@ -121,10 +108,7 @@ function scanRuntimeTypeImplementationSmells(sourceFile, filePath) {
 
 function scanRuntimeServiceLocatorSmells(sourceFile, filePath) {
   const relativeFile = normalizePath(filePath);
-  if (
-    !relativeFile.startsWith("src/plugin-sdk/") &&
-    !relativeFile.startsWith("src/plugins/runtime/")
-  ) {
+  if (!relativeFile.startsWith("src/plugin-sdk/") && !relativeFile.startsWith("src/plugins/runtime/")) {
     return [];
   }
 
@@ -135,16 +119,12 @@ function scanRuntimeServiceLocatorSmells(sourceFile, filePath) {
 
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name) {
-      const isExported = statement.modifiers?.some(
-        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-      );
+      const isExported = statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
       if (isExported) {
         exportedNames.add(statement.name.text);
       }
     } else if (ts.isVariableStatement(statement)) {
-      const isExported = statement.modifiers?.some(
-        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-      );
+      const isExported = statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
       for (const declaration of statement.declarationList.declarations) {
         if (ts.isIdentifier(declaration.name) && isExported) {
           exportedNames.add(declaration.name.text);
@@ -216,13 +196,7 @@ export async function collectArchitectureSmells() {
   const inventory = [];
   for (const filePath of files) {
     const source = await fs.readFile(filePath, "utf8");
-    const sourceFile = ts.createSourceFile(
-      filePath,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      ts.ScriptKind.TS,
-    );
+    const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     inventory.push(...scanPluginSdkExtensionFacadeSmells(sourceFile, filePath));
     inventory.push(...scanRuntimeTypeImplementationSmells(sourceFile, filePath));
     inventory.push(...scanRuntimeServiceLocatorSmells(sourceFile, filePath));

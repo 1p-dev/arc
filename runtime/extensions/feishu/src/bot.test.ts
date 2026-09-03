@@ -84,8 +84,7 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
   return {
     ...actual,
     resolveConfiguredBindingRoute: (params: unknown) => mockResolveConfiguredBindingRoute(params),
-    ensureConfiguredBindingRouteReady: (params: unknown) =>
-      mockEnsureConfiguredBindingRouteReady(params),
+    ensureConfiguredBindingRouteReady: (params: unknown) => mockEnsureConfiguredBindingRouteReady(params),
     getSessionBindingService: () => ({
       resolveByConversation: mockResolveBoundConversation,
       touch: mockTouchBinding,
@@ -132,9 +131,7 @@ describe("handleFeishuMessage ACP routing", () => {
       mainSessionKey: "agent:main:main",
       matchedBy: "default",
     });
-    mockSendMessageFeishu
-      .mockReset()
-      .mockResolvedValue({ messageId: "reply-msg", chatId: "oc_dm" });
+    mockSendMessageFeishu.mockReset().mockResolvedValue({ messageId: "reply-msg", chatId: "oc_dm" });
     mockCreateFeishuReplyDispatcher.mockReset().mockReturnValue({
       dispatcher: {
         sendToolResult: vi.fn(),
@@ -173,10 +170,7 @@ describe("handleFeishuMessage ACP routing", () => {
               counts: { final: 1 },
             }),
             withReplyDispatcher: vi.fn(
-              async ({
-                run,
-              }: Parameters<PluginRuntime["channel"]["reply"]["withReplyDispatcher"]>[0]) =>
-                await run(),
+              async ({ run }: Parameters<PluginRuntime["channel"]["reply"]["withReplyDispatcher"]>[0]) => await run(),
             ) as unknown as PluginRuntime["channel"]["reply"]["withReplyDispatcher"],
           },
           commands: {
@@ -428,15 +422,9 @@ describe("handleFeishuMessage ACP routing", () => {
 
 describe("handleFeishuMessage command authorization", () => {
   const mockFinalizeInboundContext = vi.fn((ctx: unknown) => ctx);
-  const mockDispatchReplyFromConfig = vi
-    .fn()
-    .mockResolvedValue({ queuedFinal: false, counts: { final: 1 } });
+  const mockDispatchReplyFromConfig = vi.fn().mockResolvedValue({ queuedFinal: false, counts: { final: 1 } });
   const mockWithReplyDispatcher = vi.fn(
-    async ({
-      dispatcher,
-      run,
-      onSettled,
-    }: Parameters<PluginRuntime["channel"]["reply"]["withReplyDispatcher"]>[0]) => {
+    async ({ dispatcher, run, onSettled }: Parameters<PluginRuntime["channel"]["reply"]["withReplyDispatcher"]>[0]) => {
       try {
         return await run();
       } finally {
@@ -528,8 +516,7 @@ describe("handleFeishuMessage command authorization", () => {
             resolveCommandAuthorizedFromAuthorizers: mockResolveCommandAuthorizedFromAuthorizers,
           },
           media: {
-            saveMediaBuffer:
-              mockSaveMediaBuffer as unknown as PluginRuntime["channel"]["media"]["saveMediaBuffer"],
+            saveMediaBuffer: mockSaveMediaBuffer as unknown as PluginRuntime["channel"]["media"]["saveMediaBuffer"],
           },
           pairing: {
             readAllowFromStore: mockReadAllowFromStore,
@@ -1293,12 +1280,7 @@ describe("handleFeishuMessage command authorization", () => {
         type: "file",
       }),
     );
-    expect(mockSaveMediaBuffer).toHaveBeenCalledWith(
-      expect.any(Buffer),
-      "video/mp4",
-      "inbound",
-      expect.any(Number),
-    );
+    expect(mockSaveMediaBuffer).toHaveBeenCalledWith(expect.any(Buffer), "video/mp4", "inbound", expect.any(Number));
   });
 
   it("includes message_id in BodyForAgent on its own line", async () => {
@@ -1407,9 +1389,7 @@ describe("handleFeishuMessage command authorization", () => {
     });
     expect(mockFinalizeInboundContext).toHaveBeenCalledWith(
       expect.objectContaining({
-        BodyForAgent: expect.stringContaining(
-          "[Merged and Forwarded Messages]\n- alpha\n- [File: report.pdf]",
-        ),
+        BodyForAgent: expect.stringContaining("[Merged and Forwarded Messages]\n- alpha\n- [File: report.pdf]"),
       }),
     );
   });
@@ -1512,9 +1492,7 @@ describe("handleFeishuMessage command authorization", () => {
     expect(mockDispatchReplyFromConfig).toHaveBeenCalledTimes(1);
     expect(mockFinalizeInboundContext).toHaveBeenCalledWith(
       expect.objectContaining({
-        BodyForAgent: expect.stringContaining(
-          "Permission grant URL: https://open.feishu.cn/app/cli_test",
-        ),
+        BodyForAgent: expect.stringContaining("Permission grant URL: https://open.feishu.cn/app/cli_test"),
       }),
     );
     expect(mockFinalizeInboundContext).toHaveBeenCalledWith(
@@ -2322,15 +2300,9 @@ describe("handleFeishuMessage command authorization", () => {
 
 describe("broadcast dispatch", () => {
   const mockFinalizeInboundContext = vi.fn((ctx: unknown) => ctx);
-  const mockDispatchReplyFromConfig = vi
-    .fn()
-    .mockResolvedValue({ queuedFinal: false, counts: { final: 1 } });
+  const mockDispatchReplyFromConfig = vi.fn().mockResolvedValue({ queuedFinal: false, counts: { final: 1 } });
   const mockWithReplyDispatcher = vi.fn(
-    async ({
-      dispatcher,
-      run,
-      onSettled,
-    }: Parameters<PluginRuntime["channel"]["reply"]["withReplyDispatcher"]>[0]) => {
+    async ({ dispatcher, run, onSettled }: Parameters<PluginRuntime["channel"]["reply"]["withReplyDispatcher"]>[0]) => {
       try {
         return await run();
       } finally {
@@ -2423,9 +2395,7 @@ describe("broadcast dispatch", () => {
         chat_type: "group",
         message_type: "text",
         content: JSON.stringify({ text: "hello @bot" }),
-        mentions: [
-          { key: "@_user_1", id: { open_id: "bot-open-id" }, name: "Bot", tenant_key: "" },
-        ],
+        mentions: [{ key: "@_user_1", id: { open_id: "bot-open-id" }, name: "Bot", tenant_key: "" }],
       },
     };
 
@@ -2448,9 +2418,7 @@ describe("broadcast dispatch", () => {
 
     // Active agent (mentioned) gets the real Feishu reply dispatcher
     expect(mockCreateFeishuReplyDispatcher).toHaveBeenCalledTimes(1);
-    expect(mockCreateFeishuReplyDispatcher).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: "main" }),
-    );
+    expect(mockCreateFeishuReplyDispatcher).toHaveBeenCalledWith(expect.objectContaining({ agentId: "main" }));
   });
 
   it("skips broadcast dispatch when bot is NOT mentioned (requireMention=true)", async () => {
@@ -2616,8 +2584,7 @@ describe("broadcast dispatch", () => {
 
     // Only susan should get dispatched (unknown-agent skipped)
     expect(mockDispatchReplyFromConfig).toHaveBeenCalledTimes(1);
-    const sessionKey = (mockFinalizeInboundContext.mock.calls[0]?.[0] as { SessionKey: string })
-      .SessionKey;
+    const sessionKey = (mockFinalizeInboundContext.mock.calls[0]?.[0] as { SessionKey: string }).SessionKey;
     expect(sessionKey).toBe("agent:susan:feishu:group:oc-broadcast-group");
   });
 });

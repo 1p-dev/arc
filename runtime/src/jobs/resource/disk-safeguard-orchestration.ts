@@ -13,11 +13,15 @@
 // stop paths are wired in below and the result is read, so the log now says
 // what actually happened rather than how many rows changed.
 
-import type { EasyPluginApi } from "../../plugins/types.js";
-import { type DiskSafeguardStatus } from "../../infra/resource-disk.js";
-import { getDiskSafeguardStatus, onDiskSafeguardChange, type DiskSafeguardChangeEvent } from "../../infra/resource-monitor.js";
-import { listJobs } from "../store/jobs.js";
 import { createJobCancelTool } from "../../agents/tools/jobs/job-cancel.js";
+import { type DiskSafeguardStatus } from "../../infra/resource-disk.js";
+import {
+  getDiskSafeguardStatus,
+  onDiskSafeguardChange,
+  type DiskSafeguardChangeEvent,
+} from "../../infra/resource-monitor.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
+import { listJobs } from "../store/jobs.js";
 
 const CALLER = "system:disk-safeguard";
 
@@ -83,8 +87,7 @@ export function createStopDependencies(api: EasyPluginApi): StopDependencies {
         return {
           jobId,
           shed: false,
-          error:
-            typeof payload?.message === "string" ? payload.message : "job_cancel did not succeed",
+          error: typeof payload?.message === "string" ? payload.message : "job_cancel did not succeed",
         };
       }
       const termination = typeof payload.termination === "string" ? payload.termination : undefined;

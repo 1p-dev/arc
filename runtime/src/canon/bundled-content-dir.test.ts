@@ -1,13 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import {
-  easyBundledContentDirCandidates,
-  resolveEasyBundledSkillsDir,
-} from "./bundled-content-dir.js";
+import { easyBundledContentDirCandidates, resolveEasyBundledSkillsDir } from "./bundled-content-dir.js";
 import { easyBundledTemplatesDirCandidates } from "./bundled-templates.js";
 
 /**
@@ -65,9 +60,7 @@ describe("where a bundled content directory is", () => {
   it("resolves the root itself for the empty dirname, which is what bundledRoots() reads", () => {
     const packageRoot = make("pkg2");
     make("pkg2", "assets");
-    expect(easyBundledContentDirCandidates(packageRoot, "")).toEqual([
-      path.resolve(path.join(packageRoot, "assets")),
-    ]);
+    expect(easyBundledContentDirCandidates(packageRoot, "")).toEqual([path.resolve(path.join(packageRoot, "assets"))]);
   });
 
   it("gives the templates face exactly the candidates the general one gives", () => {

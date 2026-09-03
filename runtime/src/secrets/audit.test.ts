@@ -33,9 +33,7 @@ function hasFinding(
   report: Awaited<ReturnType<typeof runSecretsAudit>>,
   predicate: (entry: { code: string; file: string; jsonPath?: string }) => boolean,
 ): boolean {
-  return report.findings.some((entry) =>
-    predicate(entry as { code: string; file: string; jsonPath?: string }),
-  );
+  return report.findings.some((entry) => predicate(entry as { code: string; file: string; jsonPath?: string }));
 }
 
 async function createAuditFixture(): Promise<AuditFixture> {

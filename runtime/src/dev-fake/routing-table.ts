@@ -1,9 +1,4 @@
-import {
-  DEV_FAKE_MODELS,
-  devFakeAgentId,
-  devFakeModelRef,
-  isDevFakeAgentId,
-} from "./catalog.js";
+import { DEV_FAKE_MODELS, devFakeAgentId, devFakeModelRef, isDevFakeAgentId } from "./catalog.js";
 
 export interface DevFakeRoutingRule {
   id: string;

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MSTeamsConfig } from "../runtime-api.js";
-import {
-  isMSTeamsGroupAllowed,
-  resolveMSTeamsReplyPolicy,
-  resolveMSTeamsRouteConfig,
-} from "./policy.js";
+import { isMSTeamsGroupAllowed, resolveMSTeamsReplyPolicy, resolveMSTeamsRouteConfig } from "./policy.js";
 
 function resolveNamedTeamRouteConfig(allowNameMatching = false) {
   const cfg: MSTeamsConfig = {

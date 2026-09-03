@@ -2992,8 +2992,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     maximum: 16,
                   },
                   maxChildrenPerAgent: {
-                    description:
-                      "Maximum number of active children a single agent session can spawn (default: 12).",
+                    description: "Maximum number of active children a single agent session can spawn (default: 12).",
                     type: "integer",
                     minimum: 1,
                     maximum: 20,
@@ -3039,8 +3038,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     maximum: 9007199254740991,
                   },
                   allowAgents: {
-                    description:
-                      'Allowlist of agent IDs that may be spawned as subagents. `["*"]` allows all.',
+                    description: 'Allowlist of agent IDs that may be spawned as subagents. `["*"]` allows all.',
                     type: "array",
                     items: {
                       type: "string",

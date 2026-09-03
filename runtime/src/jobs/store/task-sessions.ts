@@ -218,9 +218,7 @@ export async function listJobSessions(jobId: string, runId: string): Promise<Job
     if (out.some((existing) => existing.sessionKey === sessionKey && existing.taskId === taskId)) {
       continue;
     }
-    if (
-      out.some((existing) => existing.sessionKey === sessionKey && existing.kind === "coordinator")
-    ) {
+    if (out.some((existing) => existing.sessionKey === sessionKey && existing.kind === "coordinator")) {
       continue;
     }
     const task = taskById.get(taskId);

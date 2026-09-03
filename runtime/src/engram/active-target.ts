@@ -4,8 +4,8 @@ import {
   type MemorySpaceSnapshot,
 } from "../memory-spaces/provider.js";
 import { getEngramCoordinator } from "./coordinator.js";
-import type { EngramTargetBinding } from "./types.js";
 import { assertEngramTargetBinding } from "./target-binding.js";
+import type { EngramTargetBinding } from "./types.js";
 
 export type NativeEngramActiveTarget = {
   slug: string;

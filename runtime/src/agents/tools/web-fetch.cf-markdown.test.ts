@@ -69,8 +69,7 @@ describe("web_fetch Cloudflare Markdown for Agents", () => {
   });
 
   it("falls back to readability for text/html responses", async () => {
-    const html =
-      "<html><body><article><h1>HTML Page</h1><p>Content here.</p></article></body></html>";
+    const html = "<html><body><article><h1>HTML Page</h1><p>Content here.</p></article></body></html>";
     const fetchSpy = vi.fn().mockResolvedValue(htmlResponse(html));
     global.fetch = withFetchPreconnect(fetchSpy);
 
@@ -86,9 +85,7 @@ describe("web_fetch Cloudflare Markdown for Agents", () => {
     const fetchSpy = vi
       .fn()
       .mockResolvedValue(
-        htmlResponse(
-          "<html><body><article><h1>Runtime Off</h1><p>Use direct fetch.</p></article></body></html>",
-        ),
+        htmlResponse("<html><body><article><h1>Runtime Off</h1><p>Use direct fetch.</p></article></body></html>"),
       );
     global.fetch = withFetchPreconnect(fetchSpy);
 
@@ -125,18 +122,14 @@ describe("web_fetch Cloudflare Markdown for Agents", () => {
 
   it("logs x-markdown-tokens when header is present", async () => {
     const logSpy = vi.spyOn(logger, "logDebug").mockImplementation(() => {});
-    const fetchSpy = vi
-      .fn()
-      .mockResolvedValue(markdownResponse("# Tokens Test", { "x-markdown-tokens": "1500" }));
+    const fetchSpy = vi.fn().mockResolvedValue(markdownResponse("# Tokens Test", { "x-markdown-tokens": "1500" }));
     global.fetch = withFetchPreconnect(fetchSpy);
 
     const tool = createWebFetchTool(baseToolConfig);
 
     await tool?.execute?.("call", { url: "https://example.com/tokens/private?token=secret" });
 
-    expect(logSpy).toHaveBeenCalledWith(
-      expect.stringContaining("x-markdown-tokens: 1500 (https://example.com/...)"),
-    );
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("x-markdown-tokens: 1500 (https://example.com/...)"));
     const tokenLogs = logSpy.mock.calls
       .map(([message]) => String(message))
       .filter((message) => message.includes("x-markdown-tokens"));
@@ -156,9 +149,7 @@ describe("web_fetch Cloudflare Markdown for Agents", () => {
       url: "https://example.com/text-mode",
       extractMode: "text",
     });
-    const details = result?.details as
-      | { extractor?: string; extractMode?: string; text?: string }
-      | undefined;
+    const details = result?.details as { extractor?: string; extractMode?: string; text?: string } | undefined;
     expect(details).toMatchObject({
       extractor: "cf-markdown",
       extractMode: "text",

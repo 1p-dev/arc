@@ -1,8 +1,5 @@
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
-import {
-  onGovernorPostureChange,
-  type GovernorPostureChangeEvent,
-} from "../infra/resource-governor.js";
+import { onGovernorPostureChange, type GovernorPostureChangeEvent } from "../infra/resource-governor.js";
 import {
   onResourceDiskAlert,
   onResourcePressureAlert,
@@ -25,9 +22,7 @@ const log = createSubsystemLogger("resource-monitor");
 // imports; wired from server.impl.ts next to the other event subscriptions.
 
 function mib(bytes: number | null | undefined): string {
-  return typeof bytes === "number" && Number.isFinite(bytes)
-    ? `${Math.round(bytes / (1024 * 1024))} MiB`
-    : "unknown";
+  return typeof bytes === "number" && Number.isFinite(bytes) ? `${Math.round(bytes / (1024 * 1024))} MiB` : "unknown";
 }
 
 /** Tell the agent that owned a memory-heavy command why the previous
@@ -87,10 +82,7 @@ export function formatPressureNotice(event: ResourcePressureAlertEvent): {
   }
   const used = mib(snapshot.memory.workingSetBytes);
   const limit = mib(snapshot.memory.limitBytes);
-  const pct =
-    typeof snapshot.memory.fraction === "number"
-      ? ` (${Math.round(snapshot.memory.fraction * 100)}%)`
-      : "";
+  const pct = typeof snapshot.memory.fraction === "number" ? ` (${Math.round(snapshot.memory.fraction * 100)}%)` : "";
   // The working set is unreclaimable usage only (#185); saying how much file
   // cache sits on top keeps the number honest against `kubectl top`-style
   // figures the operator may compare it with.
@@ -207,8 +199,7 @@ export function formatDiskPressureNotice(event: ResourceDiskAlertEvent): {
   }
   const disk = snapshot.disk;
   const worst = disk?.mounts.reduce(
-    (acc: (typeof disk.mounts)[number] | null, mount) =>
-      acc === null || mount.fraction > acc.fraction ? mount : acc,
+    (acc: (typeof disk.mounts)[number] | null, mount) => (acc === null || mount.fraction > acc.fraction ? mount : acc),
     null,
   );
   const usage = worst
@@ -221,9 +212,7 @@ export function formatDiskPressureNotice(event: ResourceDiskAlertEvent): {
   const table =
     attribution.length > 0
       ? `\nLargest consumers:\n${attribution
-          .map(
-            (entry) => `- ${entry.label}: ${humanBytes(entry.bytes)}${entry.truncated ? "+" : ""}`,
-          )
+          .map((entry) => `- ${entry.label}: ${humanBytes(entry.bytes)}${entry.truncated ? "+" : ""}`)
           .join("\n")}`
       : "";
   const selfHelpNote = disk?.selfHelpAtMs
@@ -232,9 +221,7 @@ export function formatDiskPressureNotice(event: ResourceDiskAlertEvent): {
   if (action.kind === "open-chat") {
     // Honest per level: open-chat also fires when "high" persists 5+
     // minutes, well below the critical threshold.
-    const lead = action.persistedHigh
-      ? `Disk usage has stayed high: ${usage}.`
-      : `Disk critically full: ${usage}.`;
+    const lead = action.persistedHigh ? `Disk usage has stayed high: ${usage}.` : `Disk critically full: ${usage}.`;
     // "Requesting", not "opening": the chat/notification legs live in the
     // plugin behind the feature-detected disk seam — an older plugin never
     // performs them, and this card must not claim an action that may not
@@ -335,8 +322,7 @@ export function formatGovernorNotice(event: GovernorPostureChangeEvent): {
         severity: "info",
       };
     }
-    const cause =
-      event.cause === "stale" ? "resource readings went stale (failing open)" : "pressure cleared";
+    const cause = event.cause === "stale" ? "resource readings went stale (failing open)" : "pressure cleared";
     if (event.mode === "dark") {
       return {
         text: `Load governor (observe mode): ${cause}; the observation episode ended — nothing was restricted.`,
@@ -375,8 +361,7 @@ export function formatGovernorNotice(event: GovernorPostureChangeEvent): {
       severity: "info",
     };
   }
-  const severity: SystemSeverity =
-    event.posture === "halt" ? "error" : event.posture === "shed" ? "warn" : "info";
+  const severity: SystemSeverity = event.posture === "halt" ? "error" : event.posture === "shed" ? "warn" : "info";
   return {
     text: `Load governor: restricting background work${pct}: ${what}. Interactive chats are unaffected.`,
     severity,

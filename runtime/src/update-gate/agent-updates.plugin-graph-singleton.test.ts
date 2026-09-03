@@ -46,8 +46,8 @@ describe("the silent update channel across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "agent-updates.ts"),
-  )) as PluginSdkUpdateGate;
+      path.join(path.dirname(fileURLToPath(import.meta.url)), "agent-updates.ts"),
+    )) as PluginSdkUpdateGate;
   });
 
   afterAll(async () => {

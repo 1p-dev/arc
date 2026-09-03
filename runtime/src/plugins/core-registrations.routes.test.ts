@@ -9,8 +9,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGatewayPluginRequestHandler } from "../gateway/server/plugins-http.js";
-import type { PluginRegistry } from "./registry.js";
 import { clearCoreHttpRoutesForTest, registerCoreHttpRoute } from "./core-registrations.js";
+import type { PluginRegistry } from "./registry.js";
 
 function fakeReqRes(path: string): { req: IncomingMessage; res: ServerResponse; sent: () => string } {
   let body = "";

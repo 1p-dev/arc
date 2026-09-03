@@ -1,10 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import {
-  listAgentIds,
-  resolveAgentDir,
-  resolveAgentWorkspaceDir,
-} from "../../agents/agent-scope.js";
+import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import {
   DEFAULT_AGENTS_FILENAME,
   DEFAULT_BOOTSTRAP_FILENAME,
@@ -58,9 +54,7 @@ const BOOTSTRAP_FILE_NAMES = [
   DEFAULT_SENTRY_FILENAME,
   DEFAULT_BOOTSTRAP_FILENAME,
 ] as const;
-const BOOTSTRAP_FILE_NAMES_POST_ONBOARDING = BOOTSTRAP_FILE_NAMES.filter(
-  (name) => name !== DEFAULT_BOOTSTRAP_FILENAME,
-);
+const BOOTSTRAP_FILE_NAMES_POST_ONBOARDING = BOOTSTRAP_FILE_NAMES.filter((name) => name !== DEFAULT_BOOTSTRAP_FILENAME);
 // `CONFIG_WRITE_CONFLICT_MESSAGE` is said only when the retry below has ALSO
 // lost. It moved to its own module when `skills.update` joined the handlers
 // that say it (#664); the reasoning for the wording is there.
@@ -128,11 +122,7 @@ function handleAgentConfigWriteFailure(error: unknown, respond: RespondFn): bool
     if (!isConfigWriteConflictError(error)) {
       throw error;
     }
-    respond(
-      false,
-      undefined,
-      errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE),
-    );
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE));
     return false;
   }
 }
@@ -220,9 +210,7 @@ function resolveAgentWorkspaceFileOrRespondError(
     return null;
   }
   const rawName = params.name;
-  const name = (
-    typeof rawName === "string" || typeof rawName === "number" ? String(rawName) : ""
-  ).trim();
+  const name = (typeof rawName === "string" || typeof rawName === "number" ? String(rawName) : "").trim();
   if (!ALLOWED_FILE_NAMES.has(name)) {
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unsupported file "${name}"`));
     return null;
@@ -411,9 +399,7 @@ async function listAgentFiles(workspaceDir: string, options?: { hideBootstrap?: 
     updatedAtMs?: number;
   }> = [];
 
-  const bootstrapFileNames = options?.hideBootstrap
-    ? BOOTSTRAP_FILE_NAMES_POST_ONBOARDING
-    : BOOTSTRAP_FILE_NAMES;
+  const bootstrapFileNames = options?.hideBootstrap ? BOOTSTRAP_FILE_NAMES_POST_ONBOARDING : BOOTSTRAP_FILE_NAMES;
   for (const name of bootstrapFileNames) {
     const resolved = await resolveAgentWorkspaceFilePath({
       workspaceDir,
@@ -422,11 +408,7 @@ async function listAgentFiles(workspaceDir: string, options?: { hideBootstrap?: 
     });
     const filePath = resolved.requestPath;
     const meta =
-      resolved.kind === "ready"
-        ? await statFileSafely(resolved.ioPath)
-        : resolved.kind === "missing"
-          ? null
-          : null;
+      resolved.kind === "ready" ? await statFileSafely(resolved.ioPath) : resolved.kind === "missing" ? null : null;
     if (meta) {
       files.push({
         name,
@@ -445,8 +427,7 @@ async function listAgentFiles(workspaceDir: string, options?: { hideBootstrap?: 
     name: DEFAULT_MEMORY_FILENAME,
     allowMissing: true,
   });
-  const primaryMeta =
-    primaryResolved.kind === "ready" ? await statFileSafely(primaryResolved.ioPath) : null;
+  const primaryMeta = primaryResolved.kind === "ready" ? await statFileSafely(primaryResolved.ioPath) : null;
   if (primaryMeta) {
     files.push({
       name: DEFAULT_MEMORY_FILENAME,
@@ -461,8 +442,7 @@ async function listAgentFiles(workspaceDir: string, options?: { hideBootstrap?: 
       name: DEFAULT_MEMORY_ALT_FILENAME,
       allowMissing: true,
     });
-    const altMeta =
-      altMemoryResolved.kind === "ready" ? await statFileSafely(altMemoryResolved.ioPath) : null;
+    const altMeta = altMemoryResolved.kind === "ready" ? await statFileSafely(altMemoryResolved.ioPath) : null;
     if (altMeta) {
       files.push({
         name: DEFAULT_MEMORY_ALT_FILENAME,
@@ -504,10 +484,7 @@ function respondInvalidMethodParams(
   respond(
     false,
     undefined,
-    errorShape(
-      ErrorCodes.INVALID_REQUEST,
-      `invalid ${method} params: ${formatValidationErrors(errors)}`,
-    ),
+    errorShape(ErrorCodes.INVALID_REQUEST, `invalid ${method} params: ${formatValidationErrors(errors)}`),
   );
 }
 
@@ -536,11 +513,7 @@ async function moveToTrashBestEffort(pathname: string): Promise<void> {
 }
 
 function respondWorkspaceFileInvalid(respond: RespondFn, name: string, reason: string): void {
-  respond(
-    false,
-    undefined,
-    errorShape(ErrorCodes.INVALID_REQUEST, `unsafe workspace file "${name}" (${reason})`),
-  );
+  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unsafe workspace file "${name}" (${reason})`));
 }
 
 async function resolveWorkspaceFilePathOrRespond(params: {
@@ -561,11 +534,7 @@ async function resolveWorkspaceFilePathOrRespond(params: {
 }
 
 function respondWorkspaceFileUnsafe(respond: RespondFn, name: string): void {
-  respond(
-    false,
-    undefined,
-    errorShape(ErrorCodes.INVALID_REQUEST, `unsafe workspace file "${name}"`),
-  );
+  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unsafe workspace file "${name}"`));
 }
 
 function respondWorkspaceFileMissing(params: {
@@ -611,9 +580,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid agents.create params: ${formatValidationErrors(
-            validateAgentsCreateParams.errors,
-          )}`,
+          `invalid agents.create params: ${formatValidationErrors(validateAgentsCreateParams.errors)}`,
         ),
       );
       return;
@@ -639,17 +606,12 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // be overwritten by a write that believes it is current -- the CAS turned
     // off rather than satisfied. Taken first it can only ever refuse too
     // eagerly, and #572's re-derive absorbs exactly that.
-    const readBaseline = async () =>
-      await readConfigFileSnapshotForWrite({ writerLabel: AGENTS_CREATE_WRITER_LABEL });
+    const readBaseline = async () => await readConfigFileSnapshotForWrite({ writerLabel: AGENTS_CREATE_WRITER_LABEL });
     let baseline = await readBaseline();
     let cfg = loadConfig();
 
     if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `agent "${agentId}" already exists`),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `agent "${agentId}" already exists`));
       return;
     }
 
@@ -812,9 +774,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     const nextConfig = applyAgentConfig(cfg, {
       agentId,
-      ...(typeof params.name === "string" && params.name.trim()
-        ? { name: params.name.trim() }
-        : {}),
+      ...(typeof params.name === "string" && params.name.trim() ? { name: params.name.trim() } : {}),
       ...(workspaceDir ? { workspace: workspaceDir } : {}),
       ...(model ? { model } : {}),
       ...(avatar ? { avatar } : {}),
@@ -848,11 +808,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     const agentId = normalizeAgentId(String(params.agentId ?? ""));
     if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `"${agentId}" cannot be deleted`),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `"${agentId}" cannot be deleted`));
       return;
     }
 
@@ -879,11 +835,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     const result = pruneAgentConfig(cfg, agentId);
     if (
-      !(await writeAgentConfigOrRespond(
-        result.config,
-        { ...writeOptions, agentFileDeleteIds: [agentId] },
-        respond,
-      ))
+      !(await writeAgentConfigOrRespond(result.config, { ...writeOptions, agentFileDeleteIds: [agentId] }, respond))
     ) {
       return;
     }
@@ -905,9 +857,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid agents.files.list params: ${formatValidationErrors(
-            validateAgentsFilesListParams.errors,
-          )}`,
+          `invalid agents.files.list params: ${formatValidationErrors(validateAgentsFilesListParams.errors)}`,
         ),
       );
       return;
@@ -1012,11 +962,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
     }
     const content = String(params.content ?? "");
     const relativeWritePath = path.relative(resolvedPath.workspaceReal, resolvedPath.ioPath);
-    if (
-      !relativeWritePath ||
-      relativeWritePath.startsWith("..") ||
-      path.isAbsolute(relativeWritePath)
-    ) {
+    if (!relativeWritePath || relativeWritePath.startsWith("..") || path.isAbsolute(relativeWritePath)) {
       respondWorkspaceFileUnsafe(respond, name);
       return;
     }

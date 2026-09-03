@@ -2,8 +2,6 @@ import { getActiveSkillEnvKeys as getActiveSkillEnvKeysImpl } from "./env-overri
 
 type GetActiveSkillEnvKeys = typeof import("./env-overrides.js").getActiveSkillEnvKeys;
 
-export function getActiveSkillEnvKeys(
-  ...args: Parameters<GetActiveSkillEnvKeys>
-): ReturnType<GetActiveSkillEnvKeys> {
+export function getActiveSkillEnvKeys(...args: Parameters<GetActiveSkillEnvKeys>): ReturnType<GetActiveSkillEnvKeys> {
   return getActiveSkillEnvKeysImpl(...args);
 }

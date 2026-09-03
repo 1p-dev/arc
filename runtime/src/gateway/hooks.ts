@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { listAgentIds, resolveDefaultAgentId } from "../agents/agent-scope.js";
-import {
-  HOOK_TOKEN_HEADER,
-  IDEMPOTENCY_KEY_HEADER,
-  readWireHeader,
-} from "../canon/wire-headers.js";
+import { HOOK_TOKEN_HEADER, IDEMPOTENCY_KEY_HEADER, readWireHeader } from "../canon/wire-headers.js";
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { EasyConfig } from "../config/config.js";
@@ -69,17 +65,13 @@ export function resolveHooksConfig(cfg: EasyConfig): HooksConfigResolved | null 
     throw new Error("hooks.path may not be '/'");
   }
   const maxBodyBytes =
-    cfg.hooks?.maxBodyBytes && cfg.hooks.maxBodyBytes > 0
-      ? cfg.hooks.maxBodyBytes
-      : DEFAULT_HOOKS_MAX_BODY_BYTES;
+    cfg.hooks?.maxBodyBytes && cfg.hooks.maxBodyBytes > 0 ? cfg.hooks.maxBodyBytes : DEFAULT_HOOKS_MAX_BODY_BYTES;
   const mappings = resolveHookMappings(cfg.hooks);
   const defaultAgentId = resolveDefaultAgentId(cfg);
   const knownAgentIds = resolveKnownAgentIds(cfg, defaultAgentId);
   const allowedAgentIds = resolveAllowedAgentIds(cfg.hooks?.allowedAgentIds);
   const defaultSessionKey = resolveSessionKey(cfg.hooks?.defaultSessionKey);
-  const allowedSessionKeyPrefixes = resolveAllowedSessionKeyPrefixes(
-    cfg.hooks?.allowedSessionKeyPrefixes,
-  );
+  const allowedSessionKeyPrefixes = resolveAllowedSessionKeyPrefixes(cfg.hooks?.allowedSessionKeyPrefixes);
   if (
     defaultSessionKey &&
     allowedSessionKeyPrefixes &&
@@ -92,9 +84,7 @@ export function resolveHooksConfig(cfg: EasyConfig): HooksConfigResolved | null 
     allowedSessionKeyPrefixes &&
     !isSessionKeyAllowedByPrefix("hook:example", allowedSessionKeyPrefixes)
   ) {
-    throw new Error(
-      "hooks.allowedSessionKeyPrefixes must include 'hook:' when hooks.defaultSessionKey is unset",
-    );
+    throw new Error("hooks.allowedSessionKeyPrefixes must include 'hook:' when hooks.defaultSessionKey is unset");
   }
   return {
     basePath: trimmed,
@@ -154,8 +144,7 @@ function isSessionKeyAllowedByPrefix(sessionKey: string, prefixes: string[]): bo
 }
 
 export function extractHookToken(req: IncomingMessage): string | undefined {
-  const auth =
-    typeof req.headers.authorization === "string" ? req.headers.authorization.trim() : "";
+  const auth = typeof req.headers.authorization === "string" ? req.headers.authorization.trim() : "";
   if (auth.toLowerCase().startsWith("bearer ")) {
     const token = auth.slice(7).trim();
     if (token) {
@@ -203,9 +192,7 @@ export function normalizeHookHeaders(req: IncomingMessage) {
 
 export function normalizeWakePayload(
   payload: Record<string, unknown>,
-):
-  | { ok: true; value: { text: string; mode: "now" | "next-sentry" } }
-  | { ok: false; error: string } {
+): { ok: true; value: { text: string; mode: "now" | "next-sentry" } } | { ok: false; error: string } {
   const text = typeof payload.text === "string" ? payload.text.trim() : "";
   if (!text) {
     return { ok: false, error: "text required" };
@@ -298,10 +285,7 @@ export function resolveHookTargetAgentId(
   return hooksConfig.agentPolicy.defaultAgentId;
 }
 
-export function isHookAgentAllowed(
-  hooksConfig: HooksConfigResolved,
-  agentId: string | undefined,
-): boolean {
+export function isHookAgentAllowed(hooksConfig: HooksConfigResolved, agentId: string | undefined): boolean {
   // Keep backwards compatibility for callers that omit agentId.
   const raw = agentId?.trim();
   if (!raw) {
@@ -384,13 +368,11 @@ export function normalizeAgentPayload(payload: Record<string, unknown>):
   const nameRaw = payload.name;
   const name = typeof nameRaw === "string" && nameRaw.trim() ? nameRaw.trim() : "Hook";
   const agentIdRaw = payload.agentId;
-  const agentId =
-    typeof agentIdRaw === "string" && agentIdRaw.trim() ? agentIdRaw.trim() : undefined;
+  const agentId = typeof agentIdRaw === "string" && agentIdRaw.trim() ? agentIdRaw.trim() : undefined;
   const idempotencyKey = resolveOptionalHookIdempotencyKey(payload.idempotencyKey);
   const wakeMode = payload.wakeMode === "next-sentry" ? "next-sentry" : "now";
   const sessionKeyRaw = payload.sessionKey;
-  const sessionKey =
-    typeof sessionKeyRaw === "string" && sessionKeyRaw.trim() ? sessionKeyRaw.trim() : undefined;
+  const sessionKey = typeof sessionKeyRaw === "string" && sessionKeyRaw.trim() ? sessionKeyRaw.trim() : undefined;
   const channel = resolveHookChannel(payload.channel);
   if (!channel) {
     return { ok: false, error: getHookChannelError() };
@@ -404,8 +386,7 @@ export function normalizeAgentPayload(payload: Record<string, unknown>):
   }
   const deliver = resolveHookDeliver(payload.deliver);
   const thinkingRaw = payload.thinking;
-  const thinking =
-    typeof thinkingRaw === "string" && thinkingRaw.trim() ? thinkingRaw.trim() : undefined;
+  const thinking = typeof thinkingRaw === "string" && thinkingRaw.trim() ? thinkingRaw.trim() : undefined;
   const timeoutRaw = payload.timeoutSeconds;
   const timeoutSeconds =
     typeof timeoutRaw === "number" && Number.isFinite(timeoutRaw) && timeoutRaw > 0

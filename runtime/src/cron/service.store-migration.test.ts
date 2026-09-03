@@ -56,9 +56,7 @@ async function stopCronAndCleanup(cron: CronService, store: { cleanup: () => Pro
   await store.cleanup();
 }
 
-function createLegacyIsolatedAgentTurnJob(
-  overrides: Record<string, unknown>,
-): Record<string, unknown> {
+function createLegacyIsolatedAgentTurnJob(overrides: Record<string, unknown>): Record<string, unknown> {
   return {
     enabled: true,
     createdAtMs: Date.parse("2026-02-01T12:00:00.000Z"),

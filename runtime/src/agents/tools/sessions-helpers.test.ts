@@ -29,8 +29,6 @@ describe("classifySessionKind", () => {
   it("keeps legacy alias/mainKey classification without a target", () => {
     expect(classifySessionKind({ key: "main", alias: "main", mainKey: "main" })).toBe("main");
     expect(classifySessionKind({ key: "cron:job1", alias: "main", mainKey: "main" })).toBe("cron");
-    expect(classifySessionKind({ key: "agent:ops:main", alias: "main", mainKey: "main" })).toBe(
-      "other",
-    );
+    expect(classifySessionKind({ key: "agent:ops:main", alias: "main", mainKey: "main" })).toBe("other");
   });
 });

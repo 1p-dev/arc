@@ -5,11 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import { storeProviderVaultCredential } from "../vault/provider-credentials.js";
-import {
-  closeVaultRuntimeForTests,
-  getVaultService,
-  setVaultRuntimeOptionsForTests,
-} from "../vault/runtime.js";
+import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../vault/runtime.js";
 import type { VaultAuthorizationContext } from "../vault/types.js";
 
 process.env.EASY_AUTH_SINGLE_STORE = "0";
@@ -136,10 +132,7 @@ describe("provider usage auth native vault refs", () => {
               providers: {
                 [provider]: {
                   apiKey: staleSource === "config" ? `stale-${provider}-config-key` : undefined,
-                  baseUrl:
-                    provider === "kimi"
-                      ? "https://api.kimi.com/coding/"
-                      : "https://api.moonshot.ai/v1",
+                  baseUrl: provider === "kimi" ? "https://api.kimi.com/coding/" : "https://api.moonshot.ai/v1",
                   models: [],
                 },
               },

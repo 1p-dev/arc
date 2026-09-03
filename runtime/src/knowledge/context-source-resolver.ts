@@ -115,9 +115,7 @@ function uniqueInOrder<T extends string>(ids: readonly T[]): T[] {
   return out;
 }
 
-function uniqueRelations(
-  values: readonly (ContextProjectRelation | null)[],
-): ContextProjectRelation[] {
+function uniqueRelations(values: readonly (ContextProjectRelation | null)[]): ContextProjectRelation[] {
   return uniqueInOrder(values.filter((value): value is ContextProjectRelation => value !== null));
 }
 
@@ -125,18 +123,20 @@ function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string
   const connected = input.projectScope?.projectSources.map((binding) => binding.sourceId) ?? [];
   const memories = input.memoryBindings
     .filter((binding) => binding.searchAccess)
-    .sort((left, right) =>
-      left.priority - right.priority ||
-      left.memoryId.localeCompare(right.memoryId) ||
-      left.sourceId.localeCompare(right.sourceId),
+    .sort(
+      (left, right) =>
+        left.priority - right.priority ||
+        left.memoryId.localeCompare(right.memoryId) ||
+        left.sourceId.localeCompare(right.sourceId),
     )
     .map((binding) => binding.sourceId);
   const workspaces = input.workspaceBindings
     .filter((binding) => binding.readAccess)
-    .sort((left, right) =>
-      left.priority - right.priority ||
-      left.workspaceId.localeCompare(right.workspaceId) ||
-      left.sourceId.localeCompare(right.sourceId),
+    .sort(
+      (left, right) =>
+        left.priority - right.priority ||
+        left.workspaceId.localeCompare(right.workspaceId) ||
+        left.sourceId.localeCompare(right.sourceId),
     )
     .map((binding) => binding.sourceId);
   return uniqueInOrder([...memories, ...connected, ...workspaces]);
@@ -168,9 +168,7 @@ function allow(
  * rules apply next. Only sources with neither binding are ordinary catalogue
  * sources managed through project Fold-source connections.
  */
-export function resolveEffectiveContextSources(
-  input: ResolveEffectiveContextSourcesInput,
-): EffectiveContextSources {
+export function resolveEffectiveContextSources(input: ResolveEffectiveContextSourcesInput): EffectiveContextSources {
   const sourceById = new Map(input.sources.map((source) => [source.id, source]));
   const memoriesBySource = new Map<string, ContextSourceMemoryBinding[]>();
   for (const binding of input.memoryBindings) {
@@ -227,22 +225,16 @@ export function resolveEffectiveContextSources(
           binding.legacyNamedOverlay ||
           binding.legacyOwnerOverlay,
       );
-      const relations = uniqueRelations(
-        scopedBindings.map((binding) => binding.projectRelation),
-      );
+      const relations = uniqueRelations(scopedBindings.map((binding) => binding.projectRelation));
       if (scopedBindings.length === 0) {
         rejected.push({ sourceId, reason: "memory_not_in_project", projectRelations: [] });
         continue;
       }
-      const permitted = scopedBindings.find((binding) =>
-        explicitRead ? binding.readAccess : binding.searchAccess,
-      );
+      const permitted = scopedBindings.find((binding) => (explicitRead ? binding.readAccess : binding.searchAccess));
       if (!permitted) {
         rejected.push({
           sourceId,
-          reason: explicitRead
-            ? "memory_read_access_denied"
-            : "memory_auto_access_denied",
+          reason: explicitRead ? "memory_read_access_denied" : "memory_auto_access_denied",
           projectRelations: relations,
         });
         continue;
@@ -254,7 +246,7 @@ export function resolveEffectiveContextSources(
       continue;
     }
 
-      const workspaceBindings = workspacesBySource.get(sourceId);
+    const workspaceBindings = workspacesBySource.get(sourceId);
     if (workspaceBindings?.length) {
       workspaceScopedCandidateCount++;
       if (management) {

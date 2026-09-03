@@ -1,8 +1,4 @@
-import {
-  optionalEmail,
-  optionalText,
-  type GoogleOAuthWebClient,
-} from "./google-workspace-config.js";
+import { optionalEmail, optionalText, type GoogleOAuthWebClient } from "./google-workspace-config.js";
 import { fetchBoundedWithTimeout } from "./oauth-utils.js";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -139,10 +135,7 @@ export async function revokeGoogleRefreshToken(input: {
   }
 }
 
-export function serializeGoogleWebClient(
-  client: GoogleOAuthWebClient,
-  callbackUrl?: string,
-): Buffer {
+export function serializeGoogleWebClient(client: GoogleOAuthWebClient, callbackUrl?: string): Buffer {
   return Buffer.from(
     JSON.stringify({
       web: {

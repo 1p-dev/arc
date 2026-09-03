@@ -9,10 +9,7 @@
 // in agency-agent/agency-agent#66. Guarding the entry door prevents most of
 // the recovery work from ever being needed (see #67).
 
-import {
-  resolveSessionThreadMeasurement,
-  type SessionEntry,
-} from "../config/sessions/types.js";
+import { resolveSessionThreadMeasurement, type SessionEntry } from "../config/sessions/types.js";
 import { admissionTokens, resolveThreadSize, type ThreadSize } from "./thread-size.js";
 
 /**
@@ -123,9 +120,7 @@ export function candidateModelFitsThread(params: {
     // guessing "downsize" refuses the model the thread already runs on. Live
     // 2026-08-04: a 191,646-token thread on its own 200k model was refused,
     // because 191,646 * 1.05 exceeds 200,000.
-    return params.lenientOnUnknownCurrentWindow === true
-      ? required < ctx
-      : required * MODEL_FIT_DOWNSIZE_MARGIN < ctx;
+    return params.lenientOnUnknownCurrentWindow === true ? required < ctx : required * MODEL_FIT_DOWNSIZE_MARGIN < ctx;
   }
   if (ctx >= currentContextWindow) {
     return true;
@@ -223,10 +218,7 @@ function formatTokenCount(n: number): string {
  * "model switch failed" toast.
  */
 export function formatModelFitRefusal(refusal: ModelFitRefusal): string {
-  const window =
-    refusal.candidateContextWindow > 0
-      ? formatTokenCount(refusal.candidateContextWindow)
-      : "unknown";
+  const window = refusal.candidateContextWindow > 0 ? formatTokenCount(refusal.candidateContextWindow) : "unknown";
   const required = formatTokenCount(refusal.required);
   return `Can't switch to \`${refusal.candidate}\`: this thread is ~${required} tokens; that model's window is ${window}. Pick a model with a larger context window or compact the conversation first.`;
 }

@@ -128,26 +128,27 @@ describe("msteams messenger", () => {
     });
 
     it("does not filter non-exact silent reply prefixes", () => {
-      const messages = renderReplyPayloadsToMessages(
-        [{ text: `${SILENT_REPLY_TOKEN} -- ignored` }],
-        { textChunkLimit: 4000, tableMode: "code" },
-      );
+      const messages = renderReplyPayloadsToMessages([{ text: `${SILENT_REPLY_TOKEN} -- ignored` }], {
+        textChunkLimit: 4000,
+        tableMode: "code",
+      });
       expect(messages).toEqual([{ text: `${SILENT_REPLY_TOKEN} -- ignored` }]);
     });
 
     it("splits media into separate messages by default", () => {
-      const messages = renderReplyPayloadsToMessages(
-        [{ text: "hi", mediaUrl: "https://example.com/a.png" }],
-        { textChunkLimit: 4000, tableMode: "code" },
-      );
+      const messages = renderReplyPayloadsToMessages([{ text: "hi", mediaUrl: "https://example.com/a.png" }], {
+        textChunkLimit: 4000,
+        tableMode: "code",
+      });
       expect(messages).toEqual([{ text: "hi" }, { mediaUrl: "https://example.com/a.png" }]);
     });
 
     it("supports inline media mode", () => {
-      const messages = renderReplyPayloadsToMessages(
-        [{ text: "hi", mediaUrl: "https://example.com/a.png" }],
-        { textChunkLimit: 4000, mediaMode: "inline", tableMode: "code" },
-      );
+      const messages = renderReplyPayloadsToMessages([{ text: "hi", mediaUrl: "https://example.com/a.png" }], {
+        textChunkLimit: 4000,
+        mediaMode: "inline",
+        tableMode: "code",
+      });
       expect(messages).toEqual([{ text: "hi", mediaUrl: "https://example.com/a.png" }]);
     });
 
@@ -280,9 +281,7 @@ describe("msteams messenger", () => {
         expect(sent).toHaveLength(1);
         const firstSent = requireSentMessage(sent);
         expect(firstSent.text).toContain("Hello <at>John</at>");
-        expect(firstSent.text).toContain(
-          "📎 [upload.txt](https://onedrive.example.com/share/item123)",
-        );
+        expect(firstSent.text).toContain("📎 [upload.txt](https://onedrive.example.com/share/item123)");
         expect(firstSent.entities).toEqual([
           {
             type: "mention",

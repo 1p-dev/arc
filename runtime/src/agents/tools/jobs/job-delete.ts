@@ -20,7 +20,6 @@
 // "Delete" button calls; this tool gives an LLM-callable surface with
 // safety pre-checks and batch support that the raw RPC lacks.
 
-
 import { deleteJob, getJob } from "../../../jobs/store/jobs.js";
 import type { WorkspaceOutcome } from "../../../jobs/store/jobs.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
@@ -49,7 +48,7 @@ export const JobDeleteInput = {
       type: "string",
       minLength: 1,
       description:
-        "Short audit note: why these jobs are being deleted (e.g. \"test job cleanup\", \"duplicate of <id>\", \"operator request after review\"). " +
+        'Short audit note: why these jobs are being deleted (e.g. "test job cleanup", "duplicate of <id>", "operator request after review"). ' +
         "Stored in the tool result so a future audit can see the rationale.",
     },
   },
@@ -119,10 +118,7 @@ export function createJobDeleteTool() {
               title: job.title,
               ...(result.workspaces?.length ? { workspaces: result.workspaces } : {}),
             });
-            log.info(
-              { evt: "job-deleted", job: jobId, by: "tool", reason: reason.slice(0, 200) },
-              job.title,
-            );
+            log.info({ evt: "job-deleted", job: jobId, by: "tool", reason: reason.slice(0, 200) }, job.title);
           } else {
             outcomes.push({ jobId, status: "skipped", reason: "row vanished mid-delete" });
           }
@@ -133,10 +129,7 @@ export function createJobDeleteTool() {
             error: err?.code ?? "delete_failed",
             message: err?.message ?? String(err),
           });
-          log.warn(
-            { evt: "job-delete-error", job: jobId, error: err?.message ?? String(err) },
-            "failed to delete job",
-          );
+          log.warn({ evt: "job-delete-error", job: jobId, error: err?.message ?? String(err) }, "failed to delete job");
         }
       }
 
@@ -145,19 +138,24 @@ export function createJobDeleteTool() {
       const errored = outcomes.filter((o) => o.status === "error").length;
 
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            reason,
-            summary: { deleted, skipped, errored, total: outcomes.length },
-            results: outcomes,
-          }, null, 2),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                reason,
+                summary: { deleted, skipped, errored, total: outcomes.length },
+                results: outcomes,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
       };
     },
   };
 }
-
 
 function errorContent(code: string, message: string) {
   return {

@@ -2,11 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  closeChatCatalogDbForTests,
-  getChatCatalogDb,
-  setChatCatalogDbPathForTests,
-} from "../chat-catalog/store.js";
+import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   countTrashItems,
@@ -92,20 +88,15 @@ describe("generic easy.db Trash store", () => {
         generationIds: ["root-generation", "root-generation-older"],
       },
     });
+    expect(listTrashItems({ entityType: CHAT_TRASH_TYPE, limit: 2, skip: 1 }).map((entry) => entry.entityKey)).toEqual([
+      childA.entityKey,
+      childB.entityKey,
+    ]);
     expect(
-      listTrashItems({ entityType: CHAT_TRASH_TYPE, limit: 2, skip: 1 }).map(
-        (entry) => entry.entityKey,
-      ),
-    ).toEqual([childA.entityKey, childB.entityKey]);
-    expect(
-      listTrashItems({ entityType: CHAT_TRASH_TYPE, projectId: "project-one" }).map(
-        (entry) => entry.entityKey,
-      ),
+      listTrashItems({ entityType: CHAT_TRASH_TYPE, projectId: "project-one" }).map((entry) => entry.entityKey),
     ).toEqual([root.entityKey, childA.entityKey]);
     expect(
-      listTrashItems({ entityType: CHAT_TRASH_TYPE, parentKey: root.entityKey }).map(
-        (entry) => entry.entityKey,
-      ),
+      listTrashItems({ entityType: CHAT_TRASH_TYPE, parentKey: root.entityKey }).map((entry) => entry.entityKey),
     ).toEqual([childA.entityKey, childB.entityKey]);
     expect(countTrashItems({ entityType: CHAT_TRASH_TYPE, parentKey: null })).toBe(1);
     expect(isChatGenerationTrashed(root.entityKey, "root-generation")).toBe(true);
@@ -129,15 +120,9 @@ describe("generic easy.db Trash store", () => {
     expect(() =>
       getChatCatalogDb()
         .prepare("UPDATE trash_index SET snapshotJson = ? WHERE entityType = ? AND entityKey = ?")
-        .run(
-          JSON.stringify(item(original.entityKey, "generation-two").snapshot),
-          CHAT_TRASH_TYPE,
-          original.entityKey,
-        ),
+        .run(JSON.stringify(item(original.entityKey, "generation-two").snapshot), CHAT_TRASH_TYPE, original.entityKey),
     ).toThrow("trash_snapshot_immutable");
-    expect(getTrashItem(CHAT_TRASH_TYPE, original.entityKey)?.snapshot.currentSessionId).toBe(
-      "generation-one",
-    );
+    expect(getTrashItem(CHAT_TRASH_TYPE, original.entityKey)?.snapshot.currentSessionId).toBe("generation-one");
   });
 
   it("rolls back a bulk import on conflict and deletes exact generic keys", () => {
@@ -145,9 +130,9 @@ describe("generic easy.db Trash store", () => {
     putTrashItem(existing);
     const newcomer = item("agent:general:new", "generation-new");
 
-    expect(() =>
-      importTrashItems([newcomer, { ...existing, title: "Conflicting metadata" }]),
-    ).toThrow(`trash_item_conflict:${CHAT_TRASH_TYPE}:${existing.entityKey}`);
+    expect(() => importTrashItems([newcomer, { ...existing, title: "Conflicting metadata" }])).toThrow(
+      `trash_item_conflict:${CHAT_TRASH_TYPE}:${existing.entityKey}`,
+    );
     expect(getTrashItem(CHAT_TRASH_TYPE, newcomer.entityKey)).toBeNull();
     expect(deleteTrashItems(CHAT_TRASH_TYPE, [existing.entityKey, "missing"])).toBe(1);
     expect(countTrashItems({ entityType: CHAT_TRASH_TYPE })).toBe(0);

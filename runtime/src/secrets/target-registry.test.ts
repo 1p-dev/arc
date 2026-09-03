@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  discoverConfigSecretTargetsByIds,
-  resolveConfigSecretTargetByPath,
-} from "./target-registry.js";
+import { discoverConfigSecretTargetsByIds, resolveConfigSecretTargetByPath } from "./target-registry.js";
 
 describe("secret target registry", () => {
   it("supports filtered discovery by target ids", () => {

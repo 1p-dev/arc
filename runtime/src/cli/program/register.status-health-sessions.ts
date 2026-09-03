@@ -59,17 +59,13 @@ export function registerStatusHealthSessionsCommands(program: Command) {
           ["openclaw status --all", "Full diagnosis (read-only)."],
           ["openclaw status --json", "Machine-readable output."],
           ["openclaw status --usage", "Show model provider usage/quota snapshots."],
-          [
-            "openclaw status --deep",
-            "Run channel probes (WA + Telegram + Discord + Slack + Signal).",
-          ],
+          ["openclaw status --deep", "Run channel probes (WA + Telegram + Discord + Slack + Signal)."],
           ["openclaw status --deep --timeout 5000", "Tighten probe timeout."],
         ])}`,
     )
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/status", "docs.openclaw.ai/cli/status")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/status", "docs.openclaw.ai/cli/status")}\n`,
     )
     .action(async (opts) => {
       await runWithVerboseAndTimeout(opts, async ({ verbose, timeoutMs }) => {
@@ -96,8 +92,7 @@ export function registerStatusHealthSessionsCommands(program: Command) {
     .option("--debug", "Alias for --verbose", false)
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/health", "docs.openclaw.ai/cli/health")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/health", "docs.openclaw.ai/cli/health")}\n`,
     )
     .action(async (opts) => {
       await runWithVerboseAndTimeout(opts, async ({ verbose, timeoutMs }) => {
@@ -137,8 +132,7 @@ export function registerStatusHealthSessionsCommands(program: Command) {
     )
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/sessions", "docs.openclaw.ai/cli/sessions")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/sessions", "docs.openclaw.ai/cli/sessions")}\n`,
     )
     .action(async (opts) => {
       setVerbose(Boolean(opts.verbose));
@@ -163,11 +157,7 @@ export function registerStatusHealthSessionsCommands(program: Command) {
     .option("--all-agents", "Run maintenance across all configured agents", false)
     .option("--dry-run", "Preview maintenance actions without writing", false)
     .option("--enforce", "Compatibility flag; destructive enforcement is refused", false)
-    .option(
-      "--fix-missing",
-      "Include missing-transcript candidates in diagnostics (never deletes them)",
-      false,
-    )
+    .option("--fix-missing", "Include missing-transcript candidates in diagnostics (never deletes them)", false)
     .option("--active-key <key>", "Protect this session key from budget-eviction")
     .option("--json", "Output JSON", false)
     .addHelpText(
@@ -181,10 +171,7 @@ export function registerStatusHealthSessionsCommands(program: Command) {
           ],
           ["openclaw sessions cleanup --agent work --dry-run", "Preview one agent store."],
           ["openclaw sessions cleanup --all-agents --dry-run", "Preview all agent stores."],
-          [
-            "openclaw sessions cleanup --dry-run --store ./tmp/sessions.json",
-            "Inspect a specific store.",
-          ],
+          ["openclaw sessions cleanup --dry-run --store ./tmp/sessions.json", "Inspect a specific store."],
         ])}`,
     )
     .action(async (opts, command) => {

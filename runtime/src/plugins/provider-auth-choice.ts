@@ -1,9 +1,5 @@
 import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
-import {
-  resolveDefaultAgentId,
-  resolveAgentDir,
-  resolveAgentWorkspaceDir,
-} from "../agents/agent-scope.js";
+import { resolveDefaultAgentId, resolveAgentDir, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { resolveDefaultAgentWorkspaceDir } from "../agents/workspace.js";
 import type { EasyConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -44,10 +40,7 @@ export type PluginProviderAuthChoiceOptions = {
   label: string;
 };
 
-function restoreConfiguredPrimaryModel(
-  nextConfig: EasyConfig,
-  originalConfig: EasyConfig,
-): EasyConfig {
+function restoreConfiguredPrimaryModel(nextConfig: EasyConfig, originalConfig: EasyConfig): EasyConfig {
   const originalModel = originalConfig.agents?.defaults?.model;
   const nextAgents = nextConfig.agents;
   const nextDefaults = nextAgents?.defaults;
@@ -97,13 +90,9 @@ export async function runProviderPluginAuthMethod(params: {
   const defaultAgentId = resolveDefaultAgentId(params.config);
   const agentDir =
     params.agentDir ??
-    (agentId === defaultAgentId
-      ? resolveEasyCodingAgentDir()
-      : resolveAgentDir(params.config, agentId));
+    (agentId === defaultAgentId ? resolveEasyCodingAgentDir() : resolveAgentDir(params.config, agentId));
   const workspaceDir =
-    params.workspaceDir ??
-    resolveAgentWorkspaceDir(params.config, agentId) ??
-    resolveDefaultAgentWorkspaceDir();
+    params.workspaceDir ?? resolveAgentWorkspaceDir(params.config, agentId) ?? resolveDefaultAgentWorkspaceDir();
 
   const result = await params.method.run({
     config: params.config,
@@ -139,9 +128,7 @@ export async function runProviderPluginAuthMethod(params: {
       profileId: stored.profileId,
       provider: profile.credential.provider,
       mode: profile.credential.type === "token" ? "token" : profile.credential.type,
-      ...("email" in profile.credential && profile.credential.email
-        ? { email: profile.credential.email }
-        : {}),
+      ...("email" in profile.credential && profile.credential.email ? { email: profile.credential.email } : {}),
     });
   }
 
@@ -159,8 +146,7 @@ export async function applyAuthChoiceLoadedPluginProvider(
   params: ApplyProviderAuthChoiceParams,
 ): Promise<ApplyProviderAuthChoiceResult | null> {
   const agentId = params.agentId ?? resolveDefaultAgentId(params.config);
-  const workspaceDir =
-    resolveAgentWorkspaceDir(params.config, agentId) ?? resolveDefaultAgentWorkspaceDir();
+  const workspaceDir = resolveAgentWorkspaceDir(params.config, agentId) ?? resolveDefaultAgentWorkspaceDir();
   const { resolvePluginProviders, resolveProviderPluginChoice, runProviderModelSelectedHook } =
     await loadPluginProviderRuntime();
   const providers = resolvePluginProviders({
@@ -202,10 +188,7 @@ export async function applyAuthChoiceLoadedPluginProvider(
         agentDir: params.agentDir,
         workspaceDir,
       });
-      await params.prompter.note(
-        `Default model set to ${applied.defaultModel}`,
-        "Model configured",
-      );
+      await params.prompter.note(`Default model set to ${applied.defaultModel}`, "Model configured");
       return { config: nextConfig };
     }
     nextConfig = restoreConfiguredPrimaryModel(nextConfig, params.config);
@@ -238,11 +221,9 @@ export async function applyAuthChoicePluginProvider(
   const agentDir =
     params.agentDir ??
     (agentId === defaultAgentId ? resolveEasyCodingAgentDir() : resolveAgentDir(nextConfig, agentId));
-  const workspaceDir =
-    resolveAgentWorkspaceDir(nextConfig, agentId) ?? resolveDefaultAgentWorkspaceDir();
+  const workspaceDir = resolveAgentWorkspaceDir(nextConfig, agentId) ?? resolveDefaultAgentWorkspaceDir();
 
-  const { resolvePluginProviders, runProviderModelSelectedHook } =
-    await loadPluginProviderRuntime();
+  const { resolvePluginProviders, runProviderModelSelectedHook } = await loadPluginProviderRuntime();
   const providers = resolvePluginProviders({
     config: nextConfig,
     workspaceDir,
@@ -288,10 +269,7 @@ export async function applyAuthChoicePluginProvider(
         agentDir,
         workspaceDir,
       });
-      await params.prompter.note(
-        `Default model set to ${applied.defaultModel}`,
-        "Model configured",
-      );
+      await params.prompter.note(`Default model set to ${applied.defaultModel}`, "Model configured");
       return { config: nextConfig };
     }
     if (params.agentId) {

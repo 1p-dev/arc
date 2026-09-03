@@ -87,12 +87,7 @@ describe("gateway-processes", () => {
         stdout: "",
       });
 
-    expect(readGatewayProcessArgsSync(123)).toEqual([
-      "node",
-      "/repo/dist/index.js",
-      "gateway",
-      "run",
-    ]);
+    expect(readGatewayProcessArgsSync(123)).toEqual(["node", "/repo/dist/index.js", "gateway", "run"]);
     expect(readGatewayProcessArgsSync(124)).toBeNull();
   });
 

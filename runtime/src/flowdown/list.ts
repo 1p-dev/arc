@@ -18,10 +18,7 @@ import * as nodePath from "node:path";
 import { workspaceList } from "../workspaces/manager.js";
 import { parseFlow } from "./lib/parser.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "./lib/types.js";
-import {
-  buildFlowTriggerSubscriptions,
-  type FlowTriggerSubscription,
-} from "./store/trigger-registry.js";
+import { buildFlowTriggerSubscriptions, type FlowTriggerSubscription } from "./store/trigger-registry.js";
 
 // ---------------------------------------------------------------------------
 // Public shape
@@ -140,12 +137,8 @@ export async function listFlows(
           declarations: parsed.triggers,
           modifiedAt,
         });
-        const registeredTriggers = triggerCandidates.filter(
-          (trigger) => trigger.state !== "unregistered",
-        );
-        const triggers = params.includeUnregisteredTriggers
-          ? triggerCandidates
-          : registeredTriggers;
+        const registeredTriggers = triggerCandidates.filter((trigger) => trigger.state !== "unregistered");
+        const triggers = params.includeUnregisteredTriggers ? triggerCandidates : registeredTriggers;
 
         out.push({
           name: parsed.name,
@@ -159,9 +152,9 @@ export async function listFlows(
             name: s.name,
             runFlows: s.keywords.RUN_FLOW.map((k) => k.target ?? "").filter(Boolean),
             runSkills: s.keywords.RUN_SKILL.map((k) => k.target ?? "").filter(Boolean),
-            runJobs: s.keywords.RUN_JOB.map((k) =>
-              (k.text ?? "").replace(/^\*?\*?RUN\s+JOB:?\s*/i, "").trim(),
-            ).filter(Boolean),
+            runJobs: s.keywords.RUN_JOB.map((k) => (k.text ?? "").replace(/^\*?\*?RUN\s+JOB:?\s*/i, "").trim()).filter(
+              Boolean,
+            ),
             hasWait: s.keywords.WAIT.length > 0,
             hasAskOperator: s.keywords.ASK_OPERATOR.length > 0,
           })),
@@ -208,7 +201,9 @@ export async function listFlows(
  * beside the function it wraps; `flowTriggerRuntime.ts` re-exports it so its own
  * call sites and the eight other plugin importers are unchanged.
  */
-export async function getAllFlowTriggerSubscriptions(params: { workspaceId?: string } = {}): Promise<FlowTriggerSubscription[]> {
+export async function getAllFlowTriggerSubscriptions(
+  params: { workspaceId?: string } = {},
+): Promise<FlowTriggerSubscription[]> {
   const flows = await listFlows({ workspaceId: params.workspaceId });
   return flows.flatMap((flow) => flow.triggers);
 }

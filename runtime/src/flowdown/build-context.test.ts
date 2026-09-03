@@ -50,15 +50,11 @@ function outOfPackageImports(): { file: string; specifier: string; target: strin
   // Tracked-only is blind exactly when it matters -- a series that ADDS the
   // first out-of-package import has not committed it yet, so the census would
   // pass vacuously on the run that most needs it (caught in series 17e).
-  const files = execFileSync(
-    "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "runtime/src"],
-    {
-      cwd: REPO,
-      encoding: "utf-8",
-      maxBuffer: 64 * 1024 * 1024,
-    },
-  )
+  const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "runtime/src"], {
+    cwd: REPO,
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
     .split("\0")
     .filter((name) => /\.(ts|tsx|mts|mjs|cjs)$/.test(name));
   expect(files.length, "git ls-files found no runtime sources").toBeGreaterThan(500);
@@ -130,9 +126,7 @@ describe("the runtime-build stage carries what runtime/src imports", () => {
       // node_modules under src is jiti's compile cache, ignored on purpose.
       .filter((name) => !name.includes("/node_modules/"))
       .filter((name) => /\.(ts|tsx|mts|mjs|cjs|js|json)$/.test(name));
-    expect(ignored, "these runtime/src files are gitignored and would never be committed").toEqual(
-      [],
-    );
+    expect(ignored, "these runtime/src files are gitignored and would never be committed").toEqual([]);
   });
 
   it("control: the census finds the one known escape, so an empty result means something", () => {

@@ -3,10 +3,7 @@ import type { EasyConfig } from "../../config/config.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import type { PluginTargetedInboundClaimOutcome } from "../../plugins/hooks.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
-import {
-  createChannelTestPluginBase,
-  createTestRegistry,
-} from "../../test-utils/channel-plugins.js";
+import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { createInternalHookEventPayload } from "../../test-utils/internal-hook-event-payload.js";
 import type { MsgContext } from "../templating.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
@@ -38,9 +35,9 @@ const hookMocks = vi.hoisted(() => ({
     hasHooks: vi.fn(() => false),
     runInboundClaim: vi.fn(async () => undefined),
     runInboundClaimForPlugin: vi.fn(async () => undefined),
-    runInboundClaimForPluginOutcome: vi.fn<() => Promise<PluginTargetedInboundClaimOutcome>>(
-      async () => ({ status: "no_handler" as const }),
-    ),
+    runInboundClaimForPluginOutcome: vi.fn<() => Promise<PluginTargetedInboundClaimOutcome>>(async () => ({
+      status: "no_handler" as const,
+    })),
     runMessageReceived: vi.fn(async () => {}),
   },
 }));
@@ -97,9 +94,7 @@ const ttsMocks = vi.hoisted(() => {
       }
       return params.payload;
     }),
-    normalizeTtsAutoMode: vi.fn((value: unknown) =>
-      typeof value === "string" ? value : undefined,
-    ),
+    normalizeTtsAutoMode: vi.fn((value: unknown) => (typeof value === "string" ? value : undefined)),
     resolveTtsConfig: vi.fn((_cfg: EasyConfig) => ({ mode: "final" })),
   };
 });
@@ -108,16 +103,7 @@ vi.mock("./route-reply.runtime.js", () => ({
   isRoutableChannel: (channel: string | undefined) =>
     Boolean(
       channel &&
-      [
-        "telegram",
-        "slack",
-        "discord",
-        "signal",
-        "imessage",
-        "whatsapp",
-        "feishu",
-        "mattermost",
-      ].includes(channel),
+      ["telegram", "slack", "discord", "signal", "imessage", "whatsapp", "feishu", "mattermost"].includes(channel),
     ),
   routeReply: mocks.routeReply,
 }));
@@ -179,8 +165,7 @@ vi.mock("../../acp/runtime/registry.js", () => ({
   requireAcpRuntimeBackend: acpMocks.requireAcpRuntimeBackend,
 }));
 vi.mock("../../infra/outbound/session-binding-service.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../infra/outbound/session-binding-service.js")>();
+  const actual = await importOriginal<typeof import("../../infra/outbound/session-binding-service.js")>();
   return {
     ...actual,
     getSessionBindingService: () => ({
@@ -193,8 +178,7 @@ vi.mock("../../infra/outbound/session-binding-service.js", async (importOriginal
         unbindSupported: true,
         placements: ["current", "child"] as const,
       })),
-      listBySession: (targetSessionKey: string) =>
-        sessionBindingMocks.listBySession(targetSessionKey),
+      listBySession: (targetSessionKey: string) => sessionBindingMocks.listBySession(targetSessionKey),
       resolveByConversation: sessionBindingMocks.resolveByConversation,
       touch: sessionBindingMocks.touch,
       unbind: vi.fn(async () => []),
@@ -221,9 +205,7 @@ let resetInboundDedupe: typeof import("./inbound-dedupe.js").resetInboundDedupe;
 let acpManagerTesting: typeof import("../../acp/control-plane/manager.js").__testing;
 let pluginBindingTesting: typeof import("../../plugins/conversation-binding.js").__testing;
 let AcpRuntimeErrorClass: typeof import("../../acp/runtime/errors.js").AcpRuntimeError;
-type DispatchReplyArgs = Parameters<
-  typeof import("./dispatch-from-config.js").dispatchReplyFromConfig
->[0];
+type DispatchReplyArgs = Parameters<typeof import("./dispatch-from-config.js").dispatchReplyFromConfig>[0];
 
 function createDispatcher(): ReplyDispatcher {
   return {
@@ -282,9 +264,7 @@ function createAcpRuntime(events: Array<Record<string, unknown>>) {
 }
 
 function firstToolResultPayload(dispatcher: ReplyDispatcher): ReplyPayload | undefined {
-  return (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
-    | ReplyPayload
-    | undefined;
+  return (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as ReplyPayload | undefined;
 }
 
 async function dispatchTwiceWithFreshDispatchers(params: Omit<DispatchReplyArgs, "dispatcher">) {
@@ -391,11 +371,8 @@ describe("dispatchReplyFromConfig", () => {
       OriginatingTo: "channel:C123",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      _opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => ({ text: "hi" }) satisfies ReplyPayload;
+    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: EasyConfig) =>
+      ({ text: "hi" }) satisfies ReplyPayload;
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
     expect(mocks.routeReply).not.toHaveBeenCalled();
@@ -416,11 +393,8 @@ describe("dispatchReplyFromConfig", () => {
       OriginatingTo: "telegram:999",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      _opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => ({ text: "hi" }) satisfies ReplyPayload;
+    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: EasyConfig) =>
+      ({ text: "hi" }) satisfies ReplyPayload;
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
     expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
@@ -637,11 +611,8 @@ describe("dispatchReplyFromConfig", () => {
       OriginatingTo: "imessage:+15550001111",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      _opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => ({ text: "hi" }) satisfies ReplyPayload;
+    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: EasyConfig) =>
+      ({ text: "hi" }) satisfies ReplyPayload;
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
     expect(mocks.routeReply).not.toHaveBeenCalled();
@@ -661,11 +632,8 @@ describe("dispatchReplyFromConfig", () => {
       ExplicitDeliverRoute: true,
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      _opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => ({ text: "hi" }) satisfies ReplyPayload;
+    const replyResolver = async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: EasyConfig) =>
+      ({ text: "hi" }) satisfies ReplyPayload;
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
     expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
@@ -690,11 +658,7 @@ describe("dispatchReplyFromConfig", () => {
       OriginatingTo: "telegram:999",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
       expect(opts?.onToolResult).toBeDefined();
       await opts?.onToolResult?.({
         text: "NO_REPLY",
@@ -723,11 +687,7 @@ describe("dispatchReplyFromConfig", () => {
       ChatType: "direct",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
       expect(opts?.onToolResult).toBeDefined();
       expect(typeof opts?.onToolResult).toBe("function");
       return { text: "hi" } satisfies ReplyPayload;
@@ -746,11 +706,7 @@ describe("dispatchReplyFromConfig", () => {
       ChatType: "group",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
       expect(opts?.onToolResult).toBeDefined();
       await opts?.onToolResult?.({ text: "🔧 exec: ls" });
       await opts?.onToolResult?.({
@@ -778,11 +734,7 @@ describe("dispatchReplyFromConfig", () => {
       ChatType: "group",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
       await opts?.onToolResult?.({
         text: "Approval required.\n\n```txt\n/approve 117ba06d allow-once\n```",
         channelData: {
@@ -823,20 +775,14 @@ describe("dispatchReplyFromConfig", () => {
       ChatType: "direct",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
       // Simulate tool result emission
       await opts?.onToolResult?.({ text: "🔧 exec: ls" });
       return { text: "done" } satisfies ReplyPayload;
     };
 
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-    expect(dispatcher.sendToolResult).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "🔧 exec: ls" }),
-    );
+    expect(dispatcher.sendToolResult).toHaveBeenCalledWith(expect.objectContaining({ text: "🔧 exec: ls" }));
     expect(dispatcher.sendFinalReply).toHaveBeenCalledTimes(1);
   });
 
@@ -850,11 +796,7 @@ describe("dispatchReplyFromConfig", () => {
       CommandSource: "native",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
       expect(opts?.onToolResult).toBeDefined();
       await opts?.onToolResult?.({ text: "🔧 tools/sessions_send" });
       await opts?.onToolResult?.({
@@ -881,11 +823,7 @@ describe("dispatchReplyFromConfig", () => {
       CommandSource: "native",
     });
 
-    const replyResolver = async (
-      _ctx: MsgContext,
-      opts?: GetReplyOptions,
-      _cfg?: EasyConfig,
-    ) => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions, _cfg?: EasyConfig) => {
       await opts?.onToolResult?.({
         text: "Approval required.\n\n```txt\n/approve 117ba06d allow-once\n```",
         channelData: {
@@ -1262,10 +1200,7 @@ describe("dispatchReplyFromConfig", () => {
 
   it("honors send-policy deny before ACP runtime dispatch", async () => {
     setNoAbort();
-    const runtime = createAcpRuntime([
-      { type: "text_delta", text: "should-not-run" },
-      { type: "done" },
-    ]);
+    const runtime = createAcpRuntime([{ type: "text_delta", text: "should-not-run" }, { type: "done" }]);
     acpMocks.readAcpSessionEntry.mockReturnValue({
       sessionKey: "agent:codex-acp:session-1",
       storeSessionKey: "agent:codex-acp:session-1",
@@ -1368,10 +1303,7 @@ describe("dispatchReplyFromConfig", () => {
 
   it("routes ACP reset tails through ACP after command handling", async () => {
     setNoAbort();
-    const runtime = createAcpRuntime([
-      { type: "text_delta", text: "tail accepted" },
-      { type: "done" },
-    ]);
+    const runtime = createAcpRuntime([{ type: "text_delta", text: "tail accepted" }, { type: "done" }]);
     acpMocks.readAcpSessionEntry.mockReturnValue({
       sessionKey: "agent:codex-acp:session-1",
       storeSessionKey: "agent:codex-acp:session-1",
@@ -1658,10 +1590,7 @@ describe("dispatchReplyFromConfig", () => {
   it("generates final-mode TTS audio after ACP block streaming completes", async () => {
     setNoAbort();
     ttsMocks.state.synthesizeFinalAudio = true;
-    const runtime = createAcpRuntime([
-      { type: "text_delta", text: "Hello from ACP streaming." },
-      { type: "done" },
-    ]);
+    const runtime = createAcpRuntime([{ type: "text_delta", text: "Hello from ACP streaming." }, { type: "done" }]);
     acpMocks.readAcpSessionEntry.mockReturnValue({
       sessionKey: "agent:codex-acp:session-1",
       storeSessionKey: "agent:codex-acp:session-1",
@@ -1699,8 +1628,9 @@ describe("dispatchReplyFromConfig", () => {
 
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher });
 
-    const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[0] as ReplyPayload | undefined;
+    const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
     expect(finalPayload?.mediaUrl).toBe("https://example.com/tts-synth.opus");
     expect(finalPayload?.text).toBeUndefined();
   });
@@ -1708,10 +1638,7 @@ describe("dispatchReplyFromConfig", () => {
   it("routes ACP block output to originating channel without parent dispatcher duplicates", async () => {
     setNoAbort();
     mocks.routeReply.mockClear();
-    const runtime = createAcpRuntime([
-      { type: "text_delta", text: "thread chunk" },
-      { type: "done" },
-    ]);
+    const runtime = createAcpRuntime([{ type: "text_delta", text: "thread chunk" }, { type: "done" }]);
     acpMocks.readAcpSessionEntry.mockReturnValue({
       sessionKey: "agent:codex-acp:session-1",
       storeSessionKey: "agent:codex-acp:session-1",
@@ -1845,8 +1772,9 @@ describe("dispatchReplyFromConfig", () => {
 
     expect(replyResolver).not.toHaveBeenCalled();
     expect(acpMocks.requireAcpRuntimeBackend).not.toHaveBeenCalled();
-    const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[0] as ReplyPayload | undefined;
+    const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
     expect(finalPayload?.text).toContain("ACP dispatch is disabled by policy");
   });
 
@@ -1873,8 +1801,9 @@ describe("dispatchReplyFromConfig", () => {
 
     expect(replyResolver).not.toHaveBeenCalled();
     expect(acpMocks.requireAcpRuntimeBackend).not.toHaveBeenCalled();
-    const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[0] as ReplyPayload | undefined;
+    const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
     expect(finalPayload?.text).toContain("ACP metadata is missing");
   });
 
@@ -1920,8 +1849,9 @@ describe("dispatchReplyFromConfig", () => {
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
     expect(replyResolver).not.toHaveBeenCalled();
-    const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[0] as ReplyPayload | undefined;
+    const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
     expect(finalPayload?.text).toContain("ACP error (ACP_BACKEND_MISSING)");
     expect(finalPayload?.text).toContain("Install and enable the acpx runtime plugin");
   });
@@ -1982,9 +1912,7 @@ describe("dispatchReplyFromConfig", () => {
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
     expect(dispatcher.sendToolResult).not.toHaveBeenCalled();
-    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "done" }),
-    );
+    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(expect.objectContaining({ text: "done" }));
   });
 
   it("deduplicates same-agent inbound replies across main and direct session keys", async () => {
@@ -2074,8 +2002,7 @@ describe("dispatchReplyFromConfig", () => {
   it("runs inbound claims for an unbound conversation and stops when claimed", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
     hookMocks.runner.runInboundClaim.mockResolvedValue({ handled: true } as never);
     const cfg = emptyConfig;
@@ -2125,8 +2052,7 @@ describe("dispatchReplyFromConfig", () => {
   it("continues normal agent dispatch when an unbound inbound claim only observes", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
     hookMocks.runner.runInboundClaim.mockResolvedValue(undefined);
     const dispatcher = createDispatcher();
@@ -2157,9 +2083,7 @@ describe("dispatchReplyFromConfig", () => {
     expect(hookMocks.runner.runInboundClaim).toHaveBeenCalledTimes(1);
     expect(hookMocks.runner.runMessageReceived).toHaveBeenCalledTimes(1);
     expect(replyResolver).toHaveBeenCalledTimes(1);
-    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "understood" }),
-    );
+    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(expect.objectContaining({ text: "understood" }));
   });
 
   it("emits internal message:received hook when a session key is available", async () => {
@@ -2248,8 +2172,7 @@ describe("dispatchReplyFromConfig", () => {
   it("routes plugin-owned bindings to the owning plugin before generic inbound claim broadcast", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
     hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
@@ -2319,8 +2242,7 @@ describe("dispatchReplyFromConfig", () => {
   it("routes plugin-owned Discord DM bindings to the owning plugin before generic inbound claim broadcast", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
     hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
@@ -2391,8 +2313,7 @@ describe("dispatchReplyFromConfig", () => {
   it("falls back to Easy once per startup when a bound plugin is missing", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
       status: "missing_plugin",
@@ -2439,8 +2360,9 @@ describe("dispatchReplyFromConfig", () => {
       replyResolver,
     });
 
-    const firstNotice = (firstDispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[0] as ReplyPayload | undefined;
+    const firstNotice = (firstDispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
     expect(firstNotice?.text).toContain("Routing this message to Easy instead.");
     expect(firstNotice?.text).toContain("/codex_detach");
     expect(replyResolver).toHaveBeenCalledTimes(1);
@@ -2483,8 +2405,7 @@ describe("dispatchReplyFromConfig", () => {
     // plugin id that pre-flip conversation bindings carry.
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
     hookMocks.registry.plugins = [];
     const savedOutcomeMethod = hookMocks.runner.runInboundClaimForPluginOutcome;
@@ -2534,8 +2455,9 @@ describe("dispatchReplyFromConfig", () => {
       // The IIFE ran (no runner method), recognised the core-owned id as
       // never-missing, and the dispatch fell back to Easy without a
       // crash -- the notice and the resolver prove the whole path executed.
-      const notice = (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock
-        .calls[0]?.[0] as ReplyPayload | undefined;
+      const notice = (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+        | ReplyPayload
+        | undefined;
       expect(notice?.text).toContain("Routing this message to Easy instead.");
       expect(replyResolver).toHaveBeenCalledTimes(1);
     } finally {
@@ -2546,8 +2468,7 @@ describe("dispatchReplyFromConfig", () => {
   it("falls back to Easy when the bound plugin is loaded but has no inbound_claim handler", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
     hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
@@ -2604,8 +2525,7 @@ describe("dispatchReplyFromConfig", () => {
   it("notifies the user when a bound plugin declines the turn and keeps the binding attached", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
     hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
@@ -2652,8 +2572,9 @@ describe("dispatchReplyFromConfig", () => {
       replyResolver,
     });
 
-    const finalNotice = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[0] as ReplyPayload | undefined;
+    const finalNotice = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
     expect(finalNotice?.text).toContain("did not handle this message");
     expect(finalNotice?.text).toContain("/codex_detach");
     expect(replyResolver).not.toHaveBeenCalled();
@@ -2663,8 +2584,7 @@ describe("dispatchReplyFromConfig", () => {
   it("notifies the user when a bound plugin errors and keeps raw details out of the reply", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
     hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
     hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
@@ -2711,8 +2631,9 @@ describe("dispatchReplyFromConfig", () => {
       replyResolver,
     });
 
-    const finalNotice = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[0] as ReplyPayload | undefined;
+    const finalNotice = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
     expect(finalNotice?.text).toContain("hit an error handling this message");
     expect(finalNotice?.text).not.toContain("boom");
     expect(replyResolver).not.toHaveBeenCalled();
@@ -2751,10 +2672,7 @@ describe("dispatchReplyFromConfig", () => {
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({ Provider: "whatsapp" });
     const replyResolver = async () =>
-      [
-        { text: "Reasoning:\n_thinking..._", isReasoning: true },
-        { text: "The answer is 42" },
-      ] satisfies ReplyPayload[];
+      [{ text: "Reasoning:\n_thinking..._", isReasoning: true }, { text: "The answer is 42" }] satisfies ReplyPayload[];
     await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
     const finalCalls = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls;
     expect(finalCalls).toHaveLength(1);
@@ -2766,24 +2684,19 @@ describe("dispatchReplyFromConfig", () => {
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({ Provider: "whatsapp" });
     const blockReplySentTexts: string[] = [];
-    const replyResolver = async (
-      _ctx: MsgContext,
-      opts?: GetReplyOptions,
-    ): Promise<ReplyPayload> => {
+    const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions): Promise<ReplyPayload> => {
       // Simulate block reply with reasoning payload
       await opts?.onBlockReply?.({ text: "Reasoning:\n_thinking..._", isReasoning: true });
       await opts?.onBlockReply?.({ text: "The answer is 42" });
       return { text: "The answer is 42" };
     };
     // Capture what actually gets dispatched as block replies
-    (dispatcher.sendBlockReply as ReturnType<typeof vi.fn>).mockImplementation(
-      (payload: ReplyPayload) => {
-        if (payload.text) {
-          blockReplySentTexts.push(payload.text);
-        }
-        return true;
-      },
-    );
+    (dispatcher.sendBlockReply as ReturnType<typeof vi.fn>).mockImplementation((payload: ReplyPayload) => {
+      if (payload.text) {
+        blockReplySentTexts.push(payload.text);
+      }
+      return true;
+    });
     await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
     expect(blockReplySentTexts).not.toContain("Reasoning:\n_thinking..._");
     expect(blockReplySentTexts).toContain("The answer is 42");

@@ -40,15 +40,9 @@ function listPluginSdkSubpathsFromPackageJson(pkg: PluginSdkPackageJson): string
     .toSorted();
 }
 
-function hasTrustedOpenClawRootIndicator(params: {
-  packageRoot: string;
-  packageJson: PluginSdkPackageJson;
-}): boolean {
+function hasTrustedOpenClawRootIndicator(params: { packageRoot: string; packageJson: PluginSdkPackageJson }): boolean {
   const packageExports = params.packageJson.exports ?? {};
-  const hasPluginSdkRootExport = Object.prototype.hasOwnProperty.call(
-    packageExports,
-    "./plugin-sdk",
-  );
+  const hasPluginSdkRootExport = Object.prototype.hasOwnProperty.call(packageExports, "./plugin-sdk");
   if (!hasPluginSdkRootExport) {
     return false;
   }
@@ -56,9 +50,7 @@ function hasTrustedOpenClawRootIndicator(params: {
   const bin = params.packageJson.bin;
   const hasOpenClawBin =
     (typeof bin === "string" && bin.toLowerCase().includes("openclaw")) ||
-    (typeof bin === "object" &&
-      bin !== null &&
-      GATEWAY_PACKAGE_NAMES.some((name) => typeof bin[name] === "string"));
+    (typeof bin === "object" && bin !== null && GATEWAY_PACKAGE_NAMES.some((name) => typeof bin[name] === "string"));
   // Either launcher: `openclaw.mjs` is the shim beside `easy.mjs` today, and
   // when it goes at the cut this indicator must not go with it.
   const hasOpenClawEntrypoint = CLI_LAUNCHER_BASENAMES.some((launcher) =>
@@ -95,9 +87,7 @@ function findNearestPluginSdkPackageRoot(startDir: string, maxDepth = 12): strin
   return null;
 }
 
-export function resolveLoaderPackageRoot(
-  params: LoaderModuleResolveParams & { modulePath: string },
-): string | null {
+export function resolveLoaderPackageRoot(params: LoaderModuleResolveParams & { modulePath: string }): string | null {
   const cwd = params.cwd ?? path.dirname(params.modulePath);
   const fromModulePath = resolveEasyPackageRootSync({ cwd });
   if (fromModulePath) {
@@ -112,9 +102,7 @@ export function resolveLoaderPackageRoot(
   });
 }
 
-function resolveLoaderPluginSdkPackageRoot(
-  params: LoaderModuleResolveParams & { modulePath: string },
-): string | null {
+function resolveLoaderPluginSdkPackageRoot(params: LoaderModuleResolveParams & { modulePath: string }): string | null {
   const cwd = params.cwd ?? path.dirname(params.modulePath);
   const fromCwd = resolveEasyPackageRootSync({ cwd });
   const fromExplicitHints =
@@ -217,10 +205,7 @@ export function resolvePluginSdkAliasFile(params: {
  * the same module rather than two evaluations of it (R1 step 4; the old name
  * leaves in stage 3, from the canon pair, not from here).
  */
-export function aliasEntriesForGatewayPackage(
-  suffix: string,
-  target: string,
-): Record<string, string> {
+export function aliasEntriesForGatewayPackage(suffix: string, target: string): Record<string, string> {
   return Object.fromEntries(GATEWAY_PACKAGE_NAMES.map((name) => [`${name}/${suffix}`, target]));
 }
 
@@ -242,9 +227,7 @@ export function listPluginSdkExportedSubpaths(params: { modulePath?: string } = 
   return subpaths;
 }
 
-export function resolvePluginSdkScopedAliasMap(
-  params: { modulePath?: string } = {},
-): Record<string, string> {
+export function resolvePluginSdkScopedAliasMap(params: { modulePath?: string } = {}): Record<string, string> {
   const modulePath = params.modulePath ?? fileURLToPath(import.meta.url);
   const packageRoot = resolveLoaderPluginSdkPackageRoot({ modulePath });
   if (!packageRoot) {
@@ -319,9 +302,7 @@ export function buildPluginLoaderAliasMap(modulePath: string): Record<string, st
   };
 }
 
-export function resolvePluginRuntimeModulePath(
-  params: LoaderModuleResolveParams = {},
-): string | null {
+export function resolvePluginRuntimeModulePath(params: LoaderModuleResolveParams = {}): string | null {
   try {
     const modulePath = resolveLoaderModulePath(params);
     const orderedKinds = resolvePluginSdkAliasCandidateOrder({
@@ -360,13 +341,7 @@ export function buildPluginLoaderJitiOptions(aliasMap: Record<string, string>) {
     // [G1 patch] Write Jiti compiled output to node_modules/.cache/jiti so
     // the Docker build-time warm-up bakes the cache into the image layer.
     // Without this, Jiti defaults to /tmp/jiti which is ephemeral.
-    fsCache: path.join(
-      path.dirname(import.meta.url.replace("file://", "")),
-      "..",
-      "node_modules",
-      ".cache",
-      "jiti",
-    ),
+    fsCache: path.join(path.dirname(import.meta.url.replace("file://", "")), "..", "node_modules", ".cache", "jiti"),
     ...(Object.keys(aliasMap).length > 0
       ? {
           alias: aliasMap,

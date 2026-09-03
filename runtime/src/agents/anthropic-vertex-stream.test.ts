@@ -2,8 +2,8 @@ import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => {
-  const streamAnthropicMock = vi.fn<(model: unknown, context: unknown, options: unknown) => symbol>(
-    () => Symbol("anthropic-vertex-stream"),
+  const streamAnthropicMock = vi.fn<(model: unknown, context: unknown, options: unknown) => symbol>(() =>
+    Symbol("anthropic-vertex-stream"),
   );
   const anthropicVertexCtorMock = vi.fn();
 
@@ -27,14 +27,8 @@ vi.mock("@anthropic-ai/vertex-sdk", () => ({
   }),
 }));
 
-import {
-  resolveAnthropicVertexRegion,
-  resolveAnthropicVertexRegionFromBaseUrl,
-} from "./anthropic-vertex-provider.js";
-import {
-  createAnthropicVertexStreamFn,
-  createAnthropicVertexStreamFnForModel,
-} from "./anthropic-vertex-stream.js";
+import { resolveAnthropicVertexRegion, resolveAnthropicVertexRegionFromBaseUrl } from "./anthropic-vertex-provider.js";
+import { createAnthropicVertexStreamFn, createAnthropicVertexStreamFnForModel } from "./anthropic-vertex-stream.js";
 
 function makeModel(params: { id: string; maxTokens?: number }): Model<"anthropic-messages"> {
   return {
@@ -157,15 +151,13 @@ describe("resolveAnthropicVertexRegionFromBaseUrl", () => {
   });
 
   it("parses regional Vertex endpoints", () => {
-    expect(
-      resolveAnthropicVertexRegionFromBaseUrl("https://europe-west4-aiplatform.googleapis.com"),
-    ).toBe("europe-west4");
+    expect(resolveAnthropicVertexRegionFromBaseUrl("https://europe-west4-aiplatform.googleapis.com")).toBe(
+      "europe-west4",
+    );
   });
 
   it("treats the global Vertex endpoint as global", () => {
-    expect(resolveAnthropicVertexRegionFromBaseUrl("https://aiplatform.googleapis.com")).toBe(
-      "global",
-    );
+    expect(resolveAnthropicVertexRegionFromBaseUrl("https://aiplatform.googleapis.com")).toBe("global");
   });
 });
 
@@ -190,10 +182,9 @@ describe("createAnthropicVertexStreamFnForModel", () => {
   });
 
   it("preserves explicit custom provider base URLs", () => {
-    const streamFn = createAnthropicVertexStreamFnForModel(
-      { baseUrl: "https://proxy.example.test/custom-root/v1" },
-      { GOOGLE_CLOUD_PROJECT_ID: "vertex-project" } as NodeJS.ProcessEnv,
-    );
+    const streamFn = createAnthropicVertexStreamFnForModel({ baseUrl: "https://proxy.example.test/custom-root/v1" }, {
+      GOOGLE_CLOUD_PROJECT_ID: "vertex-project",
+    } as NodeJS.ProcessEnv);
 
     void streamFn(makeModel({ id: "claude-sonnet-4-6", maxTokens: 64000 }), { messages: [] }, {});
 
@@ -205,10 +196,9 @@ describe("createAnthropicVertexStreamFnForModel", () => {
   });
 
   it("adds /v1 for path-prefixed custom provider base URLs", () => {
-    const streamFn = createAnthropicVertexStreamFnForModel(
-      { baseUrl: "https://proxy.example.test/custom-root" },
-      { GOOGLE_CLOUD_PROJECT_ID: "vertex-project" } as NodeJS.ProcessEnv,
-    );
+    const streamFn = createAnthropicVertexStreamFnForModel({ baseUrl: "https://proxy.example.test/custom-root" }, {
+      GOOGLE_CLOUD_PROJECT_ID: "vertex-project",
+    } as NodeJS.ProcessEnv);
 
     void streamFn(makeModel({ id: "claude-sonnet-4-6", maxTokens: 64000 }), { messages: [] }, {});
 

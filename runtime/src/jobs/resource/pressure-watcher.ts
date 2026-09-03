@@ -15,31 +15,33 @@
 // an older runtime degrades to "no watcher", never a boot failure), and every
 // handler failure is logged and swallowed.
 
-import type { EasyPluginApi } from "../../plugins/types.js";
 import {
-  onResourceDiskAlert,
-  onResourcePressureAlert,
-} from "../../infra/resource-monitor.js";
-import { getSafeModeStatus } from "../../infra/resource-safe-mode.js";
+  askOperator,
+  cancelOperatorRequest,
+  notifyOpenChat,
+  type OperatorRequestSource,
+  type Urgency,
+} from "../../channels/operator/registry.js";
+import {
+  createLoopbackGatewaySubagentBackend,
+  createPluginSubagentBackend,
+  shouldFallbackToLoopbackSubagent,
+} from "../../gateway/loopback/subagent-backend.js";
+import { onResourceDiskAlert, onResourcePressureAlert } from "../../infra/resource-monitor.js";
 import type { ResourceDiskAlertEvent, ResourcePressureAlertEvent } from "../../infra/resource-monitor.js";
-import { askOperator, cancelOperatorRequest, notifyOpenChat, type OperatorRequestSource, type Urgency } from "../../channels/operator/registry.js";
-import { createLoopbackGatewaySubagentBackend, createPluginSubagentBackend, shouldFallbackToLoopbackSubagent } from "../../gateway/loopback/subagent-backend.js";
+import { getSafeModeStatus } from "../../infra/resource-safe-mode.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { startDiskSafeguardOrchestrationHandler } from "./disk-safeguard-orchestration.js";
 
 const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };
 
 function mib(bytes: number | null | undefined): string {
-  return typeof bytes === "number" && Number.isFinite(bytes)
-    ? `${Math.round(bytes / (1024 * 1024))} MiB`
-    : "unknown";
+  return typeof bytes === "number" && Number.isFinite(bytes) ? `${Math.round(bytes / (1024 * 1024))} MiB` : "unknown";
 }
 
 function memoryLine(event: ResourcePressureAlertEvent): string {
   const { snapshot } = event;
-  const pct =
-    typeof snapshot.memory.fraction === "number"
-      ? ` (${Math.round(snapshot.memory.fraction * 100)}%)`
-      : "";
+  const pct = typeof snapshot.memory.fraction === "number" ? ` (${Math.round(snapshot.memory.fraction * 100)}%)` : "";
   // The working set counts unreclaimable usage only (#185); name the file
   // cache on top so "out of memory" wording is never pinned on cache. Older
   // runtimes omit fileBytes: degrade to the plain line.
@@ -160,9 +162,7 @@ function diskConsumersLine(event: ResourceDiskAlertEvent): string {
   if (!rows || rows.length === 0) {
     return "";
   }
-  const parts = rows.map(
-    (row) => `${row.label} ${humanBytes(row.bytes)}${row.truncated ? "+" : ""}`,
-  );
+  const parts = rows.map((row) => `${row.label} ${humanBytes(row.bytes)}${row.truncated ? "+" : ""}`);
   return ` Largest: ${parts.join(", ")}.`;
 }
 
@@ -184,10 +184,7 @@ export function diskNoticeText(event: ResourceDiskAlertEvent): string {
         `${diskConsumersLine(event)}${diskSelfHelpNote(event)} Free space now, or open a chat with the main agent to clean up.`
       );
     case "high":
-      return (
-        `⚠️ Disk space running low: ${diskLine(event)}.` +
-        `${diskConsumersLine(event)}${diskSelfHelpNote(event)}`
-      );
+      return `⚠️ Disk space running low: ${diskLine(event)}.` + `${diskConsumersLine(event)}${diskSelfHelpNote(event)}`;
     default:
       return `Disk usage elevated: ${diskLine(event)}.${diskConsumersLine(event)}`;
   }
@@ -214,9 +211,8 @@ export function diskRecoveryPrompt(event: ResourceDiskAlertEvent): string {
 
 function resolveMainAgentId(api: EasyPluginApi): string {
   try {
-    const list = ((
-      api as { config?: { agents?: { list?: Array<{ id?: string; default?: boolean }> } } }
-    ).config?.agents?.list ?? []) as Array<{ id?: string; default?: boolean }>;
+    const list = ((api as { config?: { agents?: { list?: Array<{ id?: string; default?: boolean }> } } }).config?.agents
+      ?.list ?? []) as Array<{ id?: string; default?: boolean }>;
     const main = list.find((a) => a.default) ?? list[0];
     return main?.id || "main";
   } catch {
@@ -226,9 +222,7 @@ function resolveMainAgentId(api: EasyPluginApi): string {
 
 function resolveConfiguredDefaultAgentId(api: EasyPluginApi): string {
   try {
-    const configured = (
-      api as { config?: { agents?: { default?: string } } }
-    ).config?.agents?.default?.trim();
+    const configured = (api as { config?: { agents?: { default?: string } } }).config?.agents?.default?.trim();
     return configured || resolveMainAgentId(api);
   } catch {
     return resolveMainAgentId(api);
@@ -247,9 +241,7 @@ async function startUnattendedChat(
   // Background subscribers have no runtime request scope, so the in-process
   // runtime call may refuse; the loopback backend is the sanctioned fallback
   // (same pattern as the flow runtime).
-  let backend = createPluginSubagentBackend(
-    api as Parameters<typeof createPluginSubagentBackend>[0],
-  );
+  let backend = createPluginSubagentBackend(api as Parameters<typeof createPluginSubagentBackend>[0]);
   try {
     try {
       await backend.run(runRequest);
@@ -265,10 +257,7 @@ async function startUnattendedChat(
   }
 }
 
-async function startGuardChat(
-  api: EasyPluginApi,
-  event: ResourcePressureAlertEvent,
-): Promise<void> {
+async function startGuardChat(api: EasyPluginApi, event: ResourcePressureAlertEvent): Promise<void> {
   const agentId = resolveMainAgentId(api);
   await startUnattendedChat(api, {
     sessionKey: pressureSessionKey(agentId, event.snapshot.atMs),
@@ -278,10 +267,7 @@ async function startGuardChat(
   });
 }
 
-async function postReduceLoadButton(
-  api: EasyPluginApi,
-  event: ResourcePressureAlertEvent,
-): Promise<void> {
+async function postReduceLoadButton(api: EasyPluginApi, event: ResourcePressureAlertEvent): Promise<void> {
   await notifyOpenChat({
     message: `${openChatLead(event)} Open a chat to reduce load.`,
     prompt: guardPrompt(event),
@@ -292,10 +278,7 @@ async function postReduceLoadButton(
   });
 }
 
-async function postFreeDiskSpaceButton(
-  api: EasyPluginApi,
-  event: ResourceDiskAlertEvent,
-): Promise<void> {
+async function postFreeDiskSpaceButton(api: EasyPluginApi, event: ResourceDiskAlertEvent): Promise<void> {
   await notifyOpenChat({
     message: `${diskOpenChatLead(event)} Open a chat to free space.`,
     prompt: diskRecoveryPrompt(event),
@@ -306,10 +289,7 @@ async function postFreeDiskSpaceButton(
   });
 }
 
-export async function handleAlert(
-  api: EasyPluginApi,
-  event: ResourcePressureAlertEvent,
-): Promise<void> {
+export async function handleAlert(api: EasyPluginApi, event: ResourcePressureAlertEvent): Promise<void> {
   const { action } = event;
 
   if (action.kind === "notify" || action.kind === "recovered") {
@@ -350,10 +330,7 @@ export async function handleAlert(
 }
 
 /** Disk alert delivery with an operator-opened recovery action. */
-export async function handleDiskAlert(
-  api: EasyPluginApi,
-  event: ResourceDiskAlertEvent,
-): Promise<void> {
+export async function handleDiskAlert(api: EasyPluginApi, event: ResourceDiskAlertEvent): Promise<void> {
   const { action } = event;
 
   if (action.kind === "notify" || action.kind === "recovered") {
@@ -439,5 +416,4 @@ export function startResourcePressureWatcher(api: EasyPluginApi): void {
   } catch (err) {
     api.logger.warn(`safe-mode boot check failed: ${String(err)}`);
   }
-
 }

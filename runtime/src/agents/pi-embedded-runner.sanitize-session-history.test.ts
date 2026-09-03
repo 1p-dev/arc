@@ -76,9 +76,7 @@ describe("sanitizeSessionHistory", () => {
   const getAssistantContentTypes = (messages: AgentMessage[]) =>
     getAssistantMessage(messages).content.map((block: { type: string }) => block.type);
 
-  const makeThinkingAndTextAssistantMessages = (
-    thinkingSignature: string = "some_sig",
-  ): AgentMessage[] => {
+  const makeThinkingAndTextAssistantMessages = (thinkingSignature: string = "some_sig"): AgentMessage[] => {
     const user: UserMessage = {
       role: "user",
       content: "hello",
@@ -181,9 +179,7 @@ describe("sanitizeSessionHistory", () => {
   const getSingleAssistantUsage = async (messages: AgentMessage[]) => {
     vi.mocked(mockedHelpers.isGoogleModelApi).mockReturnValue(false);
     const result = await sanitizeOpenAIHistory(messages);
-    return result.find((message) => message.role === "assistant") as
-      | (AgentMessage & { usage?: unknown })
-      | undefined;
+    return result.find((message) => message.role === "assistant") as (AgentMessage & { usage?: unknown }) | undefined;
   };
 
   beforeEach(async () => {
@@ -283,9 +279,7 @@ describe("sanitizeSessionHistory", () => {
     expect(result[0]?.role).toBe("user");
     // Stripping display metadata is unchanged -- that is transport hygiene, not
     // a history mutation.
-    expect(result).not.toContainEqual(
-      expect.objectContaining({ openclawDisplay: expect.anything() }),
-    );
+    expect(result).not.toContainEqual(expect.objectContaining({ openclawDisplay: expect.anything() }));
     // ...but the earlier state and its hidden reply are both still present.
     expect(JSON.stringify(result)).toContain("Superseded voice start");
     expect(JSON.stringify(result)).toContain("Superseded hidden prime reply");
@@ -315,10 +309,7 @@ describe("sanitizeSessionHistory", () => {
       sessionId: TEST_SESSION_ID,
     });
 
-    expectOpenAIResponsesStrictSanitizeCall(
-      mockedHelpers.sanitizeSessionMessagesImages,
-      mockMessages,
-    );
+    expectOpenAIResponsesStrictSanitizeCall(mockedHelpers.sanitizeSessionMessagesImages, mockMessages);
   });
 
   it("sanitizes tool call ids for openai-completions", async () => {
@@ -359,9 +350,7 @@ describe("sanitizeSessionHistory", () => {
     expect(result[0]?.role).toBe("user");
     expect((result[0] as { content?: unknown } | undefined)?.content).toBe("(session bootstrap)");
     expect(result[1]?.role).toBe("assistant");
-    expect(
-      sessionEntries.some((entry) => entry.customType === "google-turn-ordering-bootstrap"),
-    ).toBe(false);
+    expect(sessionEntries.some((entry) => entry.customType === "google-turn-ordering-bootstrap")).toBe(false);
   });
 
   it("canonicalizes malformed assistant history content before replay sanitization", async () => {
@@ -692,9 +681,7 @@ describe("sanitizeSessionHistory", () => {
     const keptAssistant = assistants.find((message) =>
       JSON.stringify(message.content).includes("kept pre-compaction answer"),
     );
-    const freshAssistant = assistants.find((message) =>
-      JSON.stringify(message.content).includes("fresh answer"),
-    );
+    const freshAssistant = assistants.find((message) => JSON.stringify(message.content).includes("fresh answer"));
     expect(keptAssistant?.usage).toEqual(makeZeroUsageSnapshot());
     expect(freshAssistant?.usage).toBeDefined();
   });
@@ -755,9 +742,7 @@ describe("sanitizeSessionHistory", () => {
           }),
           makeUserMessage("hello"),
         ]),
-      overrides: { sessionId: "test-session" } as Partial<
-        Parameters<typeof sanitizeOpenAIHistory>[1]
-      >,
+      overrides: { sessionId: "test-session" } as Partial<Parameters<typeof sanitizeOpenAIHistory>[1]>,
     },
     {
       name: "invalid or overlong names",
@@ -796,12 +781,9 @@ describe("sanitizeSessionHistory", () => {
     // shape always carries the "Tool X not found" result the agent loop made.
     setNonGoogleModelApi();
     const messages: AgentMessage[] = [
-      makeAssistantMessage(
-        [{ type: "toolCall", id: "call_1", name: "debug_job_trace", arguments: {} }],
-        {
-          stopReason: "toolUse",
-        },
-      ),
+      makeAssistantMessage([{ type: "toolCall", id: "call_1", name: "debug_job_trace", arguments: {} }], {
+        stopReason: "toolUse",
+      }),
       {
         role: "toolResult",
         toolCallId: "call_1",
@@ -929,8 +911,7 @@ describe("sanitizeSessionHistory", () => {
     expect(
       result.some(
         (msg) =>
-          msg.role === "toolResult" &&
-          (msg as { toolCallId?: string }).toolCallId === "tool_01VihkDRptyLpX1ApUPe7ooU",
+          msg.role === "toolResult" && (msg as { toolCallId?: string }).toolCallId === "tool_01VihkDRptyLpX1ApUPe7ooU",
       ),
     ).toBe(false);
   });

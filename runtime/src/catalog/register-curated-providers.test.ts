@@ -172,9 +172,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     // environment syntax, not a served id. Verified www.kimi.com/code/docs 2026-08-12.
     expect(recommendedModelForProvider("kimi")).toBe("kimi-for-coding");
     const kimiIds = CURATED.kimi.map((m) => m.id);
-    expect(kimiIds).toEqual(
-      expect.arrayContaining(["kimi-for-coding", "k3", "k3-256k", "kimi-for-coding-highspeed"]),
-    );
+    expect(kimiIds).toEqual(expect.arrayContaining(["kimi-for-coding", "k3", "k3-256k", "kimi-for-coding-highspeed"]));
     expect(kimiIds).not.toContain("k3[1m]");
     expect(CURATED.kimi.find((m) => m.id === "k3")?.contextWindow).toBe(1_048_576);
     expect(CURATED.kimi.find((m) => m.id === "k3-256k")?.contextWindow).toBe(262_144);
@@ -261,9 +259,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       cacheRead: 0.3,
       cacheWrite: 6,
     });
-    expect(
-      CURATED.anthropic.find((model) => model.id === "claude-haiku-4-5-20251001")?.cost,
-    ).toEqual({
+    expect(CURATED.anthropic.find((model) => model.id === "claude-haiku-4-5-20251001")?.cost).toEqual({
       input: 1,
       output: 5,
       cacheRead: 0.1,

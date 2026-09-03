@@ -1,9 +1,6 @@
 import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
 import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
-import {
-  adaptScopedAccountAccessor,
-  createScopedChannelConfigAdapter,
-} from "easy/plugin-sdk/channel-config-helpers";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
 import { createChannelPluginBase } from "easy/plugin-sdk/core";
 import { hasConfiguredSecretInput, patchChannelConfigForAccount } from "easy/plugin-sdk/setup";
 import { inspectSlackAccount } from "./account-inspect.js";
@@ -118,11 +115,7 @@ export function buildSlackSetupLines(botName = "Easy"): string[] {
   ];
 }
 
-export function setSlackChannelAllowlist(
-  cfg: EasyConfig,
-  accountId: string,
-  channelKeys: string[],
-): EasyConfig {
+export function setSlackChannelAllowlist(cfg: EasyConfig, accountId: string, channelKeys: string[]): EasyConfig {
   const channels = Object.fromEntries(channelKeys.map((key) => [key, { allow: true }]));
   return patchChannelConfigForAccount({
     cfg,
@@ -134,8 +127,7 @@ export function setSlackChannelAllowlist(
 
 export function isSlackPluginAccountConfigured(account: ResolvedSlackAccount): boolean {
   const mode = account.config.mode ?? "socket";
-  const hasBotToken =
-    Boolean(account.botToken?.trim()) || hasConfiguredSecretInput(account.config.botToken);
+  const hasBotToken = Boolean(account.botToken?.trim()) || hasConfiguredSecretInput(account.config.botToken);
   if (!hasBotToken) {
     return false;
   }
@@ -156,8 +148,7 @@ export const slackConfigAdapter = createScopedChannelConfigAdapter<ResolvedSlack
   inspectAccount: adaptScopedAccountAccessor(inspectSlackAccount),
   defaultAccountId: resolveDefaultSlackAccountId,
   clearBaseFields: ["botToken", "appToken", "name"],
-  resolveAllowFrom: (account: ResolvedSlackAccount) =>
-    account.config.allowFrom ?? account.config.dm?.allowFrom,
+  resolveAllowFrom: (account: ResolvedSlackAccount) => account.config.allowFrom ?? account.config.dm?.allowFrom,
   formatAllowFrom: (allowFrom) => formatAllowFromLowercase({ allowFrom }),
   resolveDefaultTo: (account: ResolvedSlackAccount) => account.config.defaultTo,
 });

@@ -1,9 +1,5 @@
 import type { SnapshotAriaNode } from "./client.js";
-import {
-  getRoleSnapshotStats,
-  type RoleRefMap,
-  type RoleSnapshotOptions,
-} from "./pw-role-snapshot.js";
+import { getRoleSnapshotStats, type RoleRefMap, type RoleSnapshotOptions } from "./pw-role-snapshot.js";
 import { CONTENT_ROLES, INTERACTIVE_ROLES, STRUCTURAL_ROLES } from "./snapshot-roles.js";
 
 export type ChromeMcpSnapshotNode = {
@@ -35,11 +31,7 @@ function escapeQuoted(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 }
 
-function shouldIncludeNode(params: {
-  role: string;
-  name?: string;
-  options?: RoleSnapshotOptions;
-}): boolean {
+function shouldIncludeNode(params: { role: string; name?: string; options?: RoleSnapshotOptions }): boolean {
   if (params.options?.interactive && !INTERACTIVE_ROLES.has(params.role)) {
     return false;
   }
@@ -67,12 +59,7 @@ function createDuplicateTracker(): DuplicateTracker {
   };
 }
 
-function registerRef(
-  tracker: DuplicateTracker,
-  ref: string,
-  role: string,
-  name?: string,
-): number | undefined {
+function registerRef(tracker: DuplicateTracker, ref: string, role: string, name?: string): number | undefined {
   const key = `${role}:${name ?? ""}`;
   const count = tracker.counts.get(key) ?? 0;
   tracker.counts.set(key, count + 1);
@@ -84,10 +71,7 @@ function registerRef(
   return undefined;
 }
 
-export function flattenChromeMcpSnapshotToAriaNodes(
-  root: ChromeMcpSnapshotNode,
-  limit = 500,
-): SnapshotAriaNode[] {
+export function flattenChromeMcpSnapshotToAriaNodes(root: ChromeMcpSnapshotNode, limit = 500): SnapshotAriaNode[] {
   const boundedLimit = Math.max(1, Math.min(2000, Math.floor(limit)));
   const out: SnapshotAriaNode[] = [];
 

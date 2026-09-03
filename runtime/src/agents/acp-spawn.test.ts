@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as acpSessionManager from "../acp/control-plane/manager.js";
 import type { AcpInitializeSessionInput } from "../acp/control-plane/manager.types.js";
-import {
-  clearRuntimeConfigSnapshot,
-  setRuntimeConfigSnapshot,
-  type EasyConfig,
-} from "../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
 import * as sessionConfig from "../config/sessions.js";
 import * as sessionTranscript from "../config/sessions/transcript.js";
 import * as gatewayCall from "../gateway/call.js";
@@ -84,14 +80,8 @@ const loadSessionStoreSpy = vi.spyOn(sessionConfig, "loadSessionStore");
 const resolveStorePathSpy = vi.spyOn(sessionConfig, "resolveStorePath");
 const resolveSessionTranscriptFileSpy = vi.spyOn(sessionTranscript, "resolveSessionTranscriptFile");
 const areHeartbeatsEnabledSpy = vi.spyOn(heartbeatWake, "areSentryEnabled");
-const startAcpSpawnParentStreamRelaySpy = vi.spyOn(
-  acpSpawnParentStream,
-  "startAcpSpawnParentStreamRelay",
-);
-const resolveAcpSpawnStreamLogPathSpy = vi.spyOn(
-  acpSpawnParentStream,
-  "resolveAcpSpawnStreamLogPath",
-);
+const startAcpSpawnParentStreamRelaySpy = vi.spyOn(acpSpawnParentStream, "startAcpSpawnParentStreamRelay");
+const resolveAcpSpawnStreamLogPathSpy = vi.spyOn(acpSpawnParentStream, "resolveAcpSpawnStreamLogPath");
 // hasSessionLocalHeartbeatRelayRoute reads the requester's delivery route via
 // the SessionStore.get point query (backed by the shared in-memory SQLite
 // store, which test setup wipes between tests), NOT via loadSessionStore, so
@@ -103,10 +93,7 @@ const sessionStoreGetSpy = vi.spyOn(sessionConfig.SessionStore, "get");
 const isLabelTakenSpy = vi.spyOn(sessionConfig.SessionStore, "isLabelTaken");
 const ensureAcpSpawnCwdSpy = vi.spyOn(acpSpawnCwd, "ensureAcpSpawnCwd");
 const inheritSessionProjectIdSpy = vi.spyOn(projectsStore, "inheritSessionProjectId");
-const ensureSessionTranscriptHeaderSpy = vi.spyOn(
-  sessionTranscript,
-  "ensureSessionTranscriptHeader",
-);
+const ensureSessionTranscriptHeaderSpy = vi.spyOn(sessionTranscript, "ensureSessionTranscriptHeader");
 
 const { spawnAcpDirect } = await import("./acp-spawn.js");
 type SpawnRequest = Parameters<typeof spawnAcpDirect>[0];
@@ -169,12 +156,10 @@ function createRelayHandle(overrides?: {
 function expectResolvedIntroTextInBindMetadata(): void {
   const callWithMetadata = hoisted.sessionBindingBindMock.mock.calls.find(
     (call: unknown[]) =>
-      typeof (call[0] as { metadata?: { introText?: unknown } } | undefined)?.metadata
-        ?.introText === "string",
+      typeof (call[0] as { metadata?: { introText?: unknown } } | undefined)?.metadata?.introText === "string",
   );
   const introText =
-    (callWithMetadata?.[0] as { metadata?: { introText?: string } } | undefined)?.metadata
-      ?.introText ?? "";
+    (callWithMetadata?.[0] as { metadata?: { introText?: string } } | undefined)?.metadata?.introText ?? "";
   expect(introText.includes("session ids: pending (available after the first reply)")).toBe(false);
 }
 
@@ -265,14 +250,10 @@ describe("spawnAcpDirect", () => {
     });
     getAcpSessionManagerSpy.mockReset().mockReturnValue({
       initializeSession: async (
-        params: Parameters<
-          ReturnType<typeof acpSessionManager.getAcpSessionManager>["initializeSession"]
-        >[0],
+        params: Parameters<ReturnType<typeof acpSessionManager.getAcpSessionManager>["initializeSession"]>[0],
       ) => await hoisted.initializeSessionMock(params),
       closeSession: async (
-        params: Parameters<
-          ReturnType<typeof acpSessionManager.getAcpSessionManager>["closeSession"]
-        >[0],
+        params: Parameters<ReturnType<typeof acpSessionManager.getAcpSessionManager>["closeSession"]>[0],
       ) => await hoisted.closeSessionMock(params),
     } as unknown as ReturnType<typeof acpSessionManager.getAcpSessionManager>);
     hoisted.initializeSessionMock.mockReset().mockImplementation(async (argsUnknown: unknown) => {
@@ -327,8 +308,7 @@ describe("spawnAcpDirect", () => {
               parentConversationId: "parent-channel",
             },
             metadata: {
-              boundBy:
-                typeof input.metadata?.boundBy === "string" ? input.metadata.boundBy : "system",
+              boundBy: typeof input.metadata?.boundBy === "string" ? input.metadata.boundBy : "system",
               agentId: "codex",
               webhookId: "wh-1",
             },
@@ -343,27 +323,20 @@ describe("spawnAcpDirect", () => {
       accountId: "default",
       capabilities: createSessionBindingCapabilities(),
       bind: async (input) => await hoisted.sessionBindingBindMock(input),
-      listBySession: (targetSessionKey) =>
-        hoisted.sessionBindingListBySessionMock(targetSessionKey),
+      listBySession: (targetSessionKey) => hoisted.sessionBindingListBySessionMock(targetSessionKey),
       resolveByConversation: (ref) => hoisted.sessionBindingResolveByConversationMock(ref),
       unbind: async (input) => await hoisted.sessionBindingUnbindMock(input),
     });
-    hoisted.startAcpSpawnParentStreamRelayMock
-      .mockReset()
-      .mockImplementation(() => createRelayHandle());
+    hoisted.startAcpSpawnParentStreamRelayMock.mockReset().mockImplementation(() => createRelayHandle());
     startAcpSpawnParentStreamRelaySpy
       .mockReset()
       .mockImplementation((...args) => hoisted.startAcpSpawnParentStreamRelayMock(...args));
-    hoisted.resolveAcpSpawnStreamLogPathMock
-      .mockReset()
-      .mockReturnValue("/tmp/sess-main.acp-stream.jsonl");
+    hoisted.resolveAcpSpawnStreamLogPathMock.mockReset().mockReturnValue("/tmp/sess-main.acp-stream.jsonl");
     resolveAcpSpawnStreamLogPathSpy
       .mockReset()
       .mockImplementation((...args) => hoisted.resolveAcpSpawnStreamLogPathMock(...args));
     hoisted.resolveStorePathMock.mockReset().mockReturnValue("/tmp/codex-sessions.json");
-    resolveStorePathSpy
-      .mockReset()
-      .mockImplementation((store, opts) => hoisted.resolveStorePathMock(store, opts));
+    resolveStorePathSpy.mockReset().mockImplementation((store, opts) => hoisted.resolveStorePathMock(store, opts));
     sessionStoreGetSpy
       .mockReset()
       .mockImplementation((storePath, sessionKey) => realSessionStoreGet(storePath, sessionKey));
@@ -382,31 +355,25 @@ describe("spawnAcpDirect", () => {
         },
       });
     });
-    loadSessionStoreSpy
-      .mockReset()
-      .mockImplementation((storePath) => hoisted.loadSessionStoreMock(storePath));
-    hoisted.resolveSessionTranscriptFileMock
-      .mockReset()
-      .mockImplementation(async (params: unknown) => {
-        const typed = params as { threadId?: string };
-        const sessionFile = typed.threadId
-          ? `/tmp/agents/codex/sessions/sess-123-topic-${typed.threadId}.jsonl`
-          : "/tmp/agents/codex/sessions/sess-123.jsonl";
-        return {
+    loadSessionStoreSpy.mockReset().mockImplementation((storePath) => hoisted.loadSessionStoreMock(storePath));
+    hoisted.resolveSessionTranscriptFileMock.mockReset().mockImplementation(async (params: unknown) => {
+      const typed = params as { threadId?: string };
+      const sessionFile = typed.threadId
+        ? `/tmp/agents/codex/sessions/sess-123-topic-${typed.threadId}.jsonl`
+        : "/tmp/agents/codex/sessions/sess-123.jsonl";
+      return {
+        sessionFile,
+        sessionEntry: {
+          sessionId: "sess-123",
+          updatedAt: Date.now(),
           sessionFile,
-          sessionEntry: {
-            sessionId: "sess-123",
-            updatedAt: Date.now(),
-            sessionFile,
-          },
-        };
-      });
+        },
+      };
+    });
     resolveSessionTranscriptFileSpy
       .mockReset()
       .mockImplementation(async (params) => await hoisted.resolveSessionTranscriptFileMock(params));
-    areHeartbeatsEnabledSpy
-      .mockReset()
-      .mockImplementation(() => hoisted.areHeartbeatsEnabledMock());
+    areHeartbeatsEnabledSpy.mockReset().mockImplementation(() => hoisted.areHeartbeatsEnabledMock());
   });
 
   afterEach(() => {
@@ -514,10 +481,7 @@ describe("spawnAcpDirect", () => {
     // The child must land in the spawner's Project -- otherwise project-scoped
     // surfaces (sidebar) file it under Default Project, away from its parent.
     expect(inheritSessionProjectIdSpy).toHaveBeenCalledTimes(1);
-    expect(inheritSessionProjectIdSpy).toHaveBeenCalledWith(
-      "agent:main:aa:webchat-parent",
-      result.childSessionKey,
-    );
+    expect(inheritSessionProjectIdSpy).toHaveBeenCalledWith("agent:main:aa:webchat-parent", result.childSessionKey);
     expectAgentGatewayCall({
       deliver: false,
       channel: undefined,
@@ -543,8 +507,7 @@ describe("spawnAcpDirect", () => {
             parentConversationId: input.conversation.parentConversationId ?? "!room:example",
           },
           metadata: {
-            boundBy:
-              typeof input.metadata?.boundBy === "string" ? input.metadata.boundBy : "system",
+            boundBy: typeof input.metadata?.boundBy === "string" ? input.metadata.boundBy : "system",
             agentId: "codex",
             webhookId: "wh-1",
           },
@@ -936,10 +899,7 @@ describe("spawnAcpDirect", () => {
     expect(agentCall?.params?.channel).toBeUndefined();
     expect(agentCall?.params?.to).toBeUndefined();
     expect(agentCall?.params?.threadId).toBeUndefined();
-    expect(sessionStoreGetSpy).toHaveBeenCalledWith(
-      "/tmp/codex-sessions.json",
-      "agent:main:subagent:parent",
-    );
+    expect(sessionStoreGetSpy).toHaveBeenCalledWith("/tmp/codex-sessions.json", "agent:main:subagent:parent");
     expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
       expect.objectContaining({
         parentSessionKey: "agent:main:subagent:parent",
@@ -1224,8 +1184,7 @@ describe("spawnAcpDirect", () => {
       accountId: "default",
       capabilities: createSessionBindingCapabilities(),
       bind: async (input) => await hoisted.sessionBindingBindMock(input),
-      listBySession: (targetSessionKey) =>
-        hoisted.sessionBindingListBySessionMock(targetSessionKey),
+      listBySession: (targetSessionKey) => hoisted.sessionBindingListBySessionMock(targetSessionKey),
       resolveByConversation: (ref) => hoisted.sessionBindingResolveByConversationMock(ref),
       unbind: async (input) => await hoisted.sessionBindingUnbindMock(input),
     });
@@ -1333,10 +1292,7 @@ describe("spawnAcpDirect", () => {
       error: "cwd could not be created: /proc/nope/x (EACCES: permission denied)",
     });
 
-    const result = await spawnAcpDirect(
-      createSpawnRequest({ cwd: "/proc/nope/x" }),
-      createRequesterContext(),
-    );
+    const result = await spawnAcpDirect(createSpawnRequest({ cwd: "/proc/nope/x" }), createRequesterContext());
 
     expect(result.status).toBe("error");
     expect(result.error).toBe("cwd could not be created: /proc/nope/x (EACCES: permission denied)");
@@ -1346,10 +1302,7 @@ describe("spawnAcpDirect", () => {
   });
 
   it("rejects a relative cwd with a plain error before any session state exists", async () => {
-    const result = await spawnAcpDirect(
-      createSpawnRequest({ cwd: "relative/dir" }),
-      createRequesterContext(),
-    );
+    const result = await spawnAcpDirect(createSpawnRequest({ cwd: "relative/dir" }), createRequesterContext());
 
     expect(result.status).toBe("error");
     expect(result.error).toContain("absolute path");
@@ -1359,10 +1312,7 @@ describe("spawnAcpDirect", () => {
   });
 
   it("seeds the child transcript header with the session cwd at spawn time", async () => {
-    const result = await spawnAcpDirect(
-      createSpawnRequest({ cwd: "/home/bob/clawd" }),
-      createRequesterContext(),
-    );
+    const result = await spawnAcpDirect(createSpawnRequest({ cwd: "/home/bob/clawd" }), createRequesterContext());
 
     expect(result.status).toBe("accepted");
     expect(ensureSessionTranscriptHeaderSpy).toHaveBeenCalledWith(
@@ -1377,10 +1327,7 @@ describe("spawnAcpDirect", () => {
   it("rejects a duplicate label before creating any session state", async () => {
     isLabelTakenSpy.mockReturnValue(true);
 
-    const result = await spawnAcpDirect(
-      createSpawnRequest({ label: "codex-hello-world" }),
-      createRequesterContext(),
-    );
+    const result = await spawnAcpDirect(createSpawnRequest({ label: "codex-hello-world" }), createRequesterContext());
 
     expect(result.status).toBe("error");
     expect(result.error).toBe("label already in use: codex-hello-world");
@@ -1390,14 +1337,9 @@ describe("spawnAcpDirect", () => {
   });
 
   it("deletes the pre-created session entry after a failed spawn so a same-label retry succeeds", async () => {
-    hoisted.initializeSessionMock.mockRejectedValueOnce(
-      new Error("ACP session init failed: backend exploded"),
-    );
+    hoisted.initializeSessionMock.mockRejectedValueOnce(new Error("ACP session init failed: backend exploded"));
 
-    const failed = await spawnAcpDirect(
-      createSpawnRequest({ label: "retry-me" }),
-      createRequesterContext(),
-    );
+    const failed = await spawnAcpDirect(createSpawnRequest({ label: "retry-me" }), createRequesterContext());
 
     expect(failed.status).toBe("error");
     const gatewayCalls = hoisted.callGatewayMock.mock.calls.map(
@@ -1415,17 +1357,12 @@ describe("spawnAcpDirect", () => {
     });
 
     // Retry with the SAME label: the deleted row no longer reserves it.
-    const retry = await spawnAcpDirect(
-      createSpawnRequest({ label: "retry-me" }),
-      createRequesterContext(),
-    );
+    const retry = await spawnAcpDirect(createSpawnRequest({ label: "retry-me" }), createRequesterContext());
     expect(retry.status).toBe("accepted");
   });
 
   it("releases the label when the failed-spawn session delete fails", async () => {
-    hoisted.initializeSessionMock.mockRejectedValueOnce(
-      new Error("ACP session init failed: backend exploded"),
-    );
+    hoisted.initializeSessionMock.mockRejectedValueOnce(new Error("ACP session init failed: backend exploded"));
     hoisted.callGatewayMock.mockImplementation(async (argsUnknown: unknown) => {
       const args = argsUnknown as { method?: string };
       if (args.method === "sessions.patch") {
@@ -1442,10 +1379,7 @@ describe("spawnAcpDirect", () => {
         : realSessionStoreGet(storePath, sessionKey),
     );
 
-    const result = await spawnAcpDirect(
-      createSpawnRequest({ label: "stuck-label" }),
-      createRequesterContext(),
-    );
+    const result = await spawnAcpDirect(createSpawnRequest({ label: "stuck-label" }), createRequesterContext());
 
     expect(result.status).toBe("error");
     const gatewayCalls = hoisted.callGatewayMock.mock.calls.map(

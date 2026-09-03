@@ -31,12 +31,8 @@ describe("config compaction settings", () => {
         expect(cfg.agents?.defaults?.compaction?.reserveTokens).toBeUndefined();
         expect(cfg.agents?.defaults?.compaction?.keepRecentTokens).toBeUndefined();
         expect(cfg.agents?.defaults?.compaction?.identifierPolicy).toBe("custom");
-        expect(cfg.agents?.defaults?.compaction?.identifierInstructions).toBe(
-          "Keep ticket IDs unchanged.",
-        );
-        expect(cfg.agents?.defaults?.compaction?.reportInstructions).toBe(
-          "Emphasise decisions and unresolved asks.",
-        );
+        expect(cfg.agents?.defaults?.compaction?.identifierInstructions).toBe("Keep ticket IDs unchanged.");
+        expect(cfg.agents?.defaults?.compaction?.reportInstructions).toBe("Emphasise decisions and unresolved asks.");
         expect(cfg.agents?.defaults?.compaction?.qualityGuard?.enabled).toBe(true);
         expect(cfg.agents?.defaults?.compaction?.qualityGuard?.maxRetries).toBe(2);
       },

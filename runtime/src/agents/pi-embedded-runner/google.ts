@@ -25,12 +25,7 @@ import {
 import { prepareSystemMessagesForModel } from "../system-message-context.js";
 import type { TranscriptPolicy } from "../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
-import {
-  makeZeroUsageSnapshot,
-  normalizeUsage,
-  type AssistantUsageSnapshot,
-  type UsageLike,
-} from "../usage.js";
+import { makeZeroUsageSnapshot, normalizeUsage, type AssistantUsageSnapshot, type UsageLike } from "../usage.js";
 import { log } from "./logger.js";
 import { dropThinkingBlocks } from "./thinking.js";
 import { describeUnknownError } from "./utils.js";
@@ -72,10 +67,7 @@ function describeAssistantContentKind(content: unknown): string {
   return typeof content;
 }
 
-function canonicalizeAssistantHistoryMessages(params: {
-  messages: AgentMessage[];
-  sessionId: string;
-}): AgentMessage[] {
+function canonicalizeAssistantHistoryMessages(params: { messages: AgentMessage[]; sessionId: string }): AgentMessage[] {
   let touched = false;
   let repairedCount = 0;
   const repairedKinds = new Set<string>();
@@ -139,9 +131,7 @@ function stripStaleAssistantUsageBeforeLatestCompaction(messages: AgentMessage[]
       continue;
     }
     latestCompactionSummaryIndex = i;
-    latestCompactionTimestamp = parseMessageTimestamp(
-      (entry as { timestamp?: unknown }).timestamp ?? null,
-    );
+    latestCompactionTimestamp = parseMessageTimestamp((entry as { timestamp?: unknown }).timestamp ?? null);
   }
   if (latestCompactionSummaryIndex === -1) {
     return messages;
@@ -150,9 +140,7 @@ function stripStaleAssistantUsageBeforeLatestCompaction(messages: AgentMessage[]
   const out = [...messages];
   let touched = false;
   for (let i = 0; i < out.length; i += 1) {
-    const candidate = out[i] as
-      | (AgentMessage & { usage?: unknown; timestamp?: unknown })
-      | undefined;
+    const candidate = out[i] as (AgentMessage & { usage?: unknown; timestamp?: unknown }) | undefined;
     if (!candidate || candidate.role !== "assistant") {
       continue;
     }
@@ -162,9 +150,7 @@ function stripStaleAssistantUsageBeforeLatestCompaction(messages: AgentMessage[]
 
     const messageTimestamp = parseMessageTimestamp(candidate.timestamp);
     const staleByTimestamp =
-      latestCompactionTimestamp !== null &&
-      messageTimestamp !== null &&
-      messageTimestamp <= latestCompactionTimestamp;
+      latestCompactionTimestamp !== null && messageTimestamp !== null && messageTimestamp <= latestCompactionTimestamp;
     const staleByLegacyOrdering = i < latestCompactionSummaryIndex;
     if (!staleByTimestamp && !staleByLegacyOrdering) {
       continue;
@@ -253,9 +239,7 @@ function ensureAssistantUsageSnapshots(messages: AgentMessage[]): AgentMessage[]
     }
     const normalizedUsage = normalizeAssistantUsageSnapshot(message.usage);
     const usageCost =
-      message.usage && typeof message.usage === "object"
-        ? (message.usage as { cost?: unknown }).cost
-        : undefined;
+      message.usage && typeof message.usage === "object" ? (message.usage as { cost?: unknown }).cost : undefined;
     const normalizedCost = normalizedUsage.cost;
     if (
       message.usage &&
@@ -292,9 +276,7 @@ export function findUnsupportedSchemaKeywords(schema: unknown, path: string): st
     return [];
   }
   if (Array.isArray(schema)) {
-    return schema.flatMap((item, index) =>
-      findUnsupportedSchemaKeywords(item, `${path}[${index}]`),
-    );
+    return schema.flatMap((item, index) => findUnsupportedSchemaKeywords(item, `${path}[${index}]`));
   }
   const record = schema as Record<string, unknown>;
   const violations: string[] = [];
@@ -321,10 +303,7 @@ export function findUnsupportedSchemaKeywords(schema: unknown, path: string): st
   return violations;
 }
 
-export function sanitizeToolsForGoogle<
-  TSchemaType extends TSchema = TSchema,
-  TResult = unknown,
->(params: {
+export function sanitizeToolsForGoogle<TSchemaType extends TSchema = TSchema, TResult = unknown>(params: {
   tools: AgentTool<TSchemaType, TResult>[];
   provider: string;
 }): AgentTool<TSchemaType, TResult>[] {
@@ -341,9 +320,7 @@ export function sanitizeToolsForGoogle<
     }
     return inheritPluginToolMeta(tool, {
       ...tool,
-      parameters: cleanToolSchemaForGemini(
-        tool.parameters as Record<string, unknown>,
-      ) as TSchemaType,
+      parameters: cleanToolSchemaForGemini(tool.parameters as Record<string, unknown>) as TSchemaType,
     });
   });
 }
@@ -462,9 +439,7 @@ function isSameModelSnapshot(a: ModelSnapshotEntry, b: ModelSnapshotEntry): bool
   // pair alone, and pi-native model_change records carry no modelApi — a
   // modelApi-only difference would just write a snapshot no reader shows.
   const normalize = (value?: string | null) => value ?? "";
-  return (
-    normalize(a.provider) === normalize(b.provider) && normalize(a.modelId) === normalize(b.modelId)
-  );
+  return normalize(a.provider) === normalize(b.provider) && normalize(a.modelId) === normalize(b.modelId);
 }
 
 // Thinking-level twin of the model snapshot above: one custom record per
@@ -589,9 +564,7 @@ export async function sanitizeSessionHistory(params: {
   // The abort notice ("[Response interrupted by user]") is a separate
   // transcript entry injected by the chat.abort handler -- it survives
   // this filter and tells the LLM what happened.
-  const withoutAborted = params.messages.filter(
-    (m) => !(m as unknown as Record<string, unknown>).openclawAbort,
-  );
+  const withoutAborted = params.messages.filter((m) => !(m as unknown as Record<string, unknown>).openclawAbort);
   // Every typed system entry is agent context. Convert legacy assistant-role
   // notices and user-role entries into the same labelled user-context shape;
   // UI visibility remains a separate concern.
@@ -601,21 +574,15 @@ export async function sanitizeSessionHistory(params: {
     messages: withoutDisplayMetadata,
     sessionId: params.sessionId,
   });
-  const sanitizedImages = await sanitizeSessionMessagesImages(
-    canonicalizedAssistantHistory,
-    "session:history",
-    {
-      sanitizeMode: policy.sanitizeMode,
-      sanitizeToolCallIds: policy.sanitizeToolCallIds,
-      toolCallIdMode: policy.toolCallIdMode,
-      preserveSignatures: policy.preserveSignatures,
-      sanitizeThoughtSignatures: policy.sanitizeThoughtSignatures,
-      ...resolveImageSanitizationLimits(params.config),
-    },
-  );
-  const droppedThinking = policy.dropThinkingBlocks
-    ? dropThinkingBlocks(sanitizedImages)
-    : sanitizedImages;
+  const sanitizedImages = await sanitizeSessionMessagesImages(canonicalizedAssistantHistory, "session:history", {
+    sanitizeMode: policy.sanitizeMode,
+    sanitizeToolCallIds: policy.sanitizeToolCallIds,
+    toolCallIdMode: policy.toolCallIdMode,
+    preserveSignatures: policy.preserveSignatures,
+    sanitizeThoughtSignatures: policy.sanitizeThoughtSignatures,
+    ...resolveImageSanitizationLimits(params.config),
+  });
+  const droppedThinking = policy.dropThinkingBlocks ? dropThinkingBlocks(sanitizedImages) : sanitizedImages;
   const sanitizedToolCalls = sanitizeToolCallInputs(droppedThinking);
   const repairedTools = policy.repairToolUseResultPairing
     ? sanitizeToolUseResultPairing(sanitizedToolCalls)
@@ -625,8 +592,7 @@ export async function sanitizeSessionHistory(params: {
     stripStaleAssistantUsageBeforeLatestCompaction(sanitizedToolResults),
   );
 
-  const isOpenAIResponsesApi =
-    params.modelApi === "openai-responses" || params.modelApi === "openai-codex-responses";
+  const isOpenAIResponsesApi = params.modelApi === "openai-responses" || params.modelApi === "openai-codex-responses";
   const hasSnapshot = Boolean(params.provider || params.modelApi || params.modelId);
   const priorSnapshot = hasSnapshot ? readLastModelSnapshot(params.sessionManager) : null;
   const modelChanged = priorSnapshot
@@ -638,9 +604,7 @@ export async function sanitizeSessionHistory(params: {
       })
     : false;
   const sanitizedOpenAI = isOpenAIResponsesApi
-    ? downgradeOpenAIFunctionCallReasoningPairs(
-        downgradeOpenAIReasoningBlocks(sanitizedCompactionUsage),
-      )
+    ? downgradeOpenAIFunctionCallReasoningPairs(downgradeOpenAIReasoningBlocks(sanitizedCompactionUsage))
     : sanitizedCompactionUsage;
 
   if (hasSnapshot && (!priorSnapshot || modelChanged)) {

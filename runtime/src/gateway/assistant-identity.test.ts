@@ -12,9 +12,7 @@ describe("resolveAssistantIdentity avatar normalization", () => {
       },
     };
 
-    expect(resolveAssistantIdentity({ cfg, workspaceDir: "" }).avatar).toBe(
-      DEFAULT_ASSISTANT_IDENTITY.avatar,
-    );
+    expect(resolveAssistantIdentity({ cfg, workspaceDir: "" }).avatar).toBe(DEFAULT_ASSISTANT_IDENTITY.avatar);
   });
 
   it("keeps short text avatars", () => {

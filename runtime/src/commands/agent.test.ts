@@ -52,12 +52,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { migrateEasyDb } from "../easy-db/schema.js";
 import { createEngramLaunchAdmission } from "../engram/admission.js";
 import { ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR } from "../engram/runtime-policy.js";
-import {
-  claimNextEngram,
-  enqueueEngram,
-  importLegacyEngramSettings,
-  prepareEngramLaunch,
-} from "../engram/store.js";
+import { claimNextEngram, enqueueEngram, importLegacyEngramSettings, prepareEngramLaunch } from "../engram/store.js";
 import { ensurePassthroughSessionGenerationIdentity } from "../gateway/passthrough-session-identity.js";
 import {
   appendInjectedAssistantMessageToTranscript,
@@ -118,8 +113,7 @@ vi.mock("../agents/workspace.js", () => {
 });
 
 vi.mock("../auto-reply/reply/agent-runner-memory.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../auto-reply/reply/agent-runner-memory.js")>();
+  const actual = await importOriginal<typeof import("../auto-reply/reply/agent-runner-memory.js")>();
   return {
     ...actual,
     runMemoryReminderIfNeeded: vi.fn(actual.runMemoryReminderIfNeeded),
@@ -210,18 +204,12 @@ async function runEmbeddedWithTempConfig(params: {
   });
 }
 
-function writeSessionStoreSeed(
-  storePath: string,
-  sessions: Record<string, Record<string, unknown>>,
-) {
+function writeSessionStoreSeed(storePath: string, sessions: Record<string, Record<string, unknown>>) {
   fs.mkdirSync(path.dirname(storePath), { recursive: true });
   fs.writeFileSync(storePath, JSON.stringify(sessions, null, 2));
 }
 
-function createDefaultAgentResult(params?: {
-  payloads?: Array<Record<string, unknown>>;
-  durationMs?: number;
-}) {
+function createDefaultAgentResult(params?: { payloads?: Array<Record<string, unknown>>; durationMs?: number }) {
   return {
     payloads: params?.payloads ?? [{ text: "ok" }],
     meta: {
@@ -260,10 +248,7 @@ async function withCrossAgentResumeFixture(
         systemSent: true,
       },
     });
-    const cfg = mockConfig(home, storePattern, undefined, undefined, [
-      { id: "dev" },
-      { id: "exec", default: true },
-    ]);
+    const cfg = mockConfig(home, storePattern, undefined, undefined, [{ id: "dev" }, { id: "exec", default: true }]);
     await run({ sessionId, sessionKey, cfg });
   });
 }
@@ -327,11 +312,7 @@ function createTelegramOutboundPlugin() {
     mediaUrl?: string,
   ) => {
     const sendTelegram = ctx.deps?.["telegram"] as
-      | ((
-          to: string,
-          text: string,
-          opts: Record<string, unknown>,
-        ) => Promise<{ messageId: string; chatId: string }>)
+      | ((to: string, text: string, opts: Record<string, unknown>) => Promise<{ messageId: string; chatId: string }>)
       | undefined;
     if (!sendTelegram) {
       throw new Error("sendTelegram dependency missing");
@@ -389,9 +370,7 @@ describe("agentCommand", () => {
         },
         runtime,
       ),
-    ).rejects.toThrow(
-      "The Engram execution lane is reserved for coordinator-admitted Engram runs.",
-    );
+    ).rejects.toThrow("The Engram execution lane is reserved for coordinator-admitted Engram runs.");
     expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
   });
 
@@ -414,9 +393,7 @@ describe("agentCommand", () => {
 
       const call = getLastEmbeddedCall();
       expect(call?.sessionFile).toBeTruthy();
-      expect(fs.readFileSync(call?.sessionFile ?? "", "utf8")).toContain(
-        '"source":"memory-reminder"',
-      );
+      expect(fs.readFileSync(call?.sessionFile ?? "", "utf8")).toContain('"source":"memory-reminder"');
       expect(vi.mocked(updateSessionStoreAfterAgentRun)).toHaveBeenCalledWith(
         expect.objectContaining({ incrementMemoryReminderReply: true }),
       );
@@ -601,9 +578,7 @@ describe("agentCommand", () => {
       MODEL_CONTEXT_TOKEN_CACHE.set("gpt-small", 128_000);
       let dispatchSawRefusal = false;
       vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
-        dispatchSawRefusal = fs
-          .readFileSync(params.sessionFile, "utf8")
-          .includes('"type":"model-refused"');
+        dispatchSawRefusal = fs.readFileSync(params.sessionFile, "utf8").includes('"type":"model-refused"');
         return createDefaultAgentResult();
       });
 
@@ -660,9 +635,7 @@ describe("agentCommand", () => {
 
       expect(callArgs?.prompt).toBe("hi");
       expect(callArgs?.extraSystemPrompt).toBeUndefined();
-      expect(callArgs?.inboundSystemContext).toBe(
-        "[system] time: 1:30:59pm 6/Jul/2026 UTC [/system]",
-      );
+      expect(callArgs?.inboundSystemContext).toBe("[system] time: 1:30:59pm 6/Jul/2026 UTC [/system]");
     } finally {
       nowSpy.mockRestore();
     }
@@ -745,9 +718,7 @@ describe("agentCommand", () => {
       );
 
       const run = getLastEmbeddedCall();
-      const entry = readSessionStore<{ sessionId?: string; sessionFile?: string }>(store)[
-        sessionKey
-      ];
+      const entry = readSessionStore<{ sessionId?: string; sessionFile?: string }>(store)[sessionKey];
       const runSessionId = run?.sessionId;
       if (!runSessionId) {
         throw new Error("fresh ingress run did not reach the embedded runner");
@@ -778,12 +749,10 @@ describe("agentCommand", () => {
         );
 
         const run = getLastEmbeddedCall();
-        const entry = readSessionStore<{ sessionId?: string; sessionFile?: string }>(store)[
-          sessionKey
-        ];
-        const header = JSON.parse(
-          fs.readFileSync(entry?.sessionFile ?? "", "utf8").split("\n", 1)[0] ?? "{}",
-        ) as { id?: string };
+        const entry = readSessionStore<{ sessionId?: string; sessionFile?: string }>(store)[sessionKey];
+        const header = JSON.parse(fs.readFileSync(entry?.sessionFile ?? "", "utf8").split("\n", 1)[0] ?? "{}") as {
+          id?: string;
+        };
         expect(getChat(sessionKey)).toMatchObject({
           sessionId: run?.sessionId,
           agentId: "passthrough",
@@ -809,10 +778,7 @@ describe("agentCommand", () => {
       const previousSessionId = "stale-generation";
       const previousSessionFile = path.join(home, "sessions", `${previousSessionId}.jsonl`);
       fs.mkdirSync(path.dirname(previousSessionFile), { recursive: true });
-      fs.writeFileSync(
-        previousSessionFile,
-        `${JSON.stringify({ type: "session", id: previousSessionId })}\n`,
-      );
+      fs.writeFileSync(previousSessionFile, `${JSON.stringify({ type: "session", id: previousSessionId })}\n`);
       writeSessionStoreSeed(store, {
         [sessionKey]: {
           sessionId: previousSessionId,
@@ -1097,30 +1063,28 @@ describe("agentCommand", () => {
       const competingSessionId = "reminder-reset-generation";
       setChatCatalogDbPathForTests(path.join(home, "easy.db"));
       mockConfig(home, store);
-      vi.mocked(memoryReminderModule.runMemoryReminderIfNeeded).mockImplementationOnce(
-        async (params) => {
-          const previousSessionId = params.sessionEntry?.sessionId;
-          const competing = await mutateSessionStoreEntry({
-            storePath: store,
+      vi.mocked(memoryReminderModule.runMemoryReminderIfNeeded).mockImplementationOnce(async (params) => {
+        const previousSessionId = params.sessionEntry?.sessionId;
+        const competing = await mutateSessionStoreEntry({
+          storePath: store,
+          sessionKey,
+          mutate: (existing) => ({
+            ...existing,
+            sessionId: competingSessionId,
+            sessionFile: undefined,
+            updatedAt: Date.now(),
+          }),
+        });
+        expect(
+          transitionChatSessionIdentity({
             sessionKey,
-            mutate: (existing) => ({
-              ...existing,
-              sessionId: competingSessionId,
-              sessionFile: undefined,
-              updatedAt: Date.now(),
-            }),
-          });
-          expect(
-            transitionChatSessionIdentity({
-              sessionKey,
-              expectedSessionId: previousSessionId ?? null,
-              nextSessionId: competingSessionId,
-              agentId: "passthrough",
-            }),
-          ).toBe("transitioned");
-          return competing ?? params.sessionEntry;
-        },
-      );
+            expectedSessionId: previousSessionId ?? null,
+            nextSessionId: competingSessionId,
+            agentId: "passthrough",
+          }),
+        ).toBe("transitioned");
+        return competing ?? params.sessionEntry;
+      });
       try {
         await expect(
           agentCommandFromIngress(
@@ -1157,20 +1121,14 @@ describe("agentCommand", () => {
       let originalSessionFile = "";
       const staleTerminalEvents: Array<Record<string, unknown>> = [];
       const stopEvents = onAgentEvent((event) => {
-        if (
-          event.runId === runId &&
-          event.stream === "lifecycle" &&
-          event.data?.phase === "error"
-        ) {
+        if (event.runId === runId && event.stream === "lifecycle" && event.data?.phase === "error") {
           staleTerminalEvents.push(event.data);
         }
       });
       setChatCatalogDbPathForTests(path.join(home, "easy.db"));
       mockConfig(home, store);
       vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
-        expect(getAgentRunContext(params.runId)?.beforeTranscriptWrite).toEqual(
-          expect.any(Function),
-        );
+        expect(getAgentRunContext(params.runId)?.beforeTranscriptWrite).toEqual(expect.any(Function));
         originalSessionFile = params.sessionFile;
         const previousSessionId = params.sessionId;
         await mutateSessionStoreEntry({
@@ -1209,13 +1167,9 @@ describe("agentCommand", () => {
           ),
         ).rejects.toThrow();
 
-        expect(readSessionStore<{ sessionId?: string }>(store)[sessionKey]?.sessionId).toBe(
-          replacementSessionId,
-        );
+        expect(readSessionStore<{ sessionId?: string }>(store)[sessionKey]?.sessionId).toBe(replacementSessionId);
         expect(getChat(sessionKey)?.sessionId).toBe(replacementSessionId);
-        expect(
-          fs.readFileSync(originalSessionFile, "utf8").split(/\r?\n/).filter(Boolean),
-        ).toHaveLength(1);
+        expect(fs.readFileSync(originalSessionFile, "utf8").split(/\r?\n/).filter(Boolean)).toHaveLength(1);
         expect(staleTerminalEvents).toEqual([]);
       } finally {
         stopEvents();
@@ -1254,9 +1208,9 @@ describe("agentCommand", () => {
       ).rejects.toThrow("session generation changed before session entry persistence");
 
       expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
-      expect(
-        readSessionStore<{ sessionId?: string; sessionFile?: string }>(store)[sessionKey],
-      ).toMatchObject({ sessionId: competingSessionId });
+      expect(readSessionStore<{ sessionId?: string; sessionFile?: string }>(store)[sessionKey]).toMatchObject({
+        sessionId: competingSessionId,
+      });
     });
   });
 
@@ -1325,10 +1279,7 @@ describe("agentCommand", () => {
   it("threads team-chat reply context through the live ingress runner", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
-      mockConfig(home, store, undefined, undefined, [
-        { id: "main", default: true },
-        { id: "researcher" },
-      ]);
+      mockConfig(home, store, undefined, undefined, [{ id: "main", default: true }, { id: "researcher" }]);
       const teamChat = {
         record: {
           threadId: "thread-live-ingress",
@@ -1388,9 +1339,7 @@ describe("agentCommand", () => {
       expect(resolution.sessionKey).toBe(sessionKey);
       const agentId = resolveSessionAgentId({ sessionKey: resolution.sessionKey, config: cfg });
       expect(agentId).toBe("exec");
-      expect(resolveAgentDir(cfg, agentId)).toContain(
-        `${path.sep}agents${path.sep}exec${path.sep}agent`,
-      );
+      expect(resolveAgentDir(cfg, agentId)).toContain(`${path.sep}agents${path.sep}exec${path.sep}agent`);
     });
   });
 
@@ -1429,9 +1378,7 @@ describe("agentCommand", () => {
 
       await agentCommand({ message: "resume me", sessionId: "session-custom-123" }, runtime);
 
-      const matchingCall = resolveSessionFilePathSpy.mock.calls.find(
-        (call) => call[0] === "session-custom-123",
-      );
+      const matchingCall = resolveSessionFilePathSpy.mock.calls.find((call) => call[0] === "session-custom-123");
       expect(matchingCall?.[2]).toEqual(
         expect.objectContaining({
           agentId: "main",
@@ -1561,10 +1508,7 @@ describe("agentCommand", () => {
         });
 
       try {
-        await agentCommand(
-          { message: "test bounded fallback", sessionKey: "agent:main:subagent:bounded" },
-          runtime,
-        );
+        await agentCommand({ message: "test bounded fallback", sessionKey: "agent:main:subagent:bounded" }, runtime);
         expect(runEmbeddedPiAgent).toHaveBeenCalledTimes(3);
         expect(boundedSignal?.aborted).toBe(true);
         expect(boundedSignal?.reason?.abortReason).toBe("candidate_timeout");
@@ -1645,11 +1589,7 @@ describe("agentCommand", () => {
         .map((line) => JSON.parse(line) as { type?: string; message?: Record<string, unknown> })
         .filter((entry) => entry.type === "message")
         .map((entry) => entry.message);
-      expect(persistedMessages.map((message) => message?.role)).toEqual([
-        "assistant",
-        "user",
-        "user",
-      ]);
+      expect(persistedMessages.map((message) => message?.role)).toEqual(["assistant", "user", "user"]);
       expect(persistedMessages[1]).toMatchObject({
         content: "first turn",
         idempotencyKey: "pre-prompt-run",
@@ -2103,10 +2043,7 @@ describe("agentCommand", () => {
             };
           });
         try {
-          await agentCommand(
-            { message: "original task", sessionKey: "agent:main:subagent:retry-swap" },
-            runtime,
-          );
+          await agentCommand({ message: "original task", sessionKey: "agent:main:subagent:retry-swap" }, runtime);
         } finally {
           stop();
         }
@@ -2185,9 +2122,7 @@ describe("agentCommand", () => {
       });
       expect(saved?.providerOverride).toBe("openai");
       expect(saved?.modelOverride).toBe("gpt-5.2");
-      expect(lifecycle).toContainEqual(
-        expect.objectContaining({ phase: "fallback", promoted: true }),
-      );
+      expect(lifecycle).toContainEqual(expect.objectContaining({ phase: "fallback", promoted: true }));
     });
 
     it("continues the failed turn after a post-prompt failover", async () => {
@@ -2237,15 +2172,12 @@ describe("agentCommand", () => {
 
     it("keeps the original prompt when Codex OAuth fails before session.prompt", async () => {
       const { calls } = await runFallbackRetry({
-        firstError: new FailoverError(
-          "OAuth token refresh failed for openai-codex: refresh_token_reused",
-          {
-            reason: "auth",
-            provider: "openai-codex",
-            profileId: "openai-codex:default",
-            status: 401,
-          },
-        ),
+        firstError: new FailoverError("OAuth token refresh failed for openai-codex: refresh_token_reused", {
+          reason: "auth",
+          provider: "openai-codex",
+          profileId: "openai-codex:default",
+          status: 401,
+        }),
         firstTurnPersisted: false,
         chain: ["openai-codex/gpt-5.6-terra", "openai/gpt-5.2"],
       });
@@ -2302,17 +2234,10 @@ describe("agentCommand", () => {
             },
           });
 
-        await agentCommand(
-          { message: "original task", sessionKey: "agent:main:subagent:retry-three" },
-          runtime,
-        );
+        await agentCommand({ message: "original task", sessionKey: "agent:main:subagent:retry-three" }, runtime);
         const calls = vi.mocked(runEmbeddedPiAgent).mock.calls.map((call) => call[0]);
         expect(calls.map((call) => call.resumeFailedTurn)).toEqual([false, false, true]);
-        expect(calls.map((call) => call.prompt)).toEqual([
-          "original task",
-          "original task",
-          "original task",
-        ]);
+        expect(calls.map((call) => call.prompt)).toEqual(["original task", "original task", "original task"]);
         const requestContexts = calls.map((call) => call.inboundSystemContext);
         expect(requestContexts[0]).toMatch(/^\[system\] time: .+ UTC \[\/system\]$/);
         expect(new Set(requestContexts).size).toBe(1);
@@ -2618,9 +2543,7 @@ describe("agentCommand", () => {
             },
             runtime,
           ),
-        ).rejects.toThrow(
-          'Model override "anthropic/claude-haiku-4-5" is not allowed for agent "main".',
-        );
+        ).rejects.toThrow('Model override "anthropic/claude-haiku-4-5" is not allowed for agent "main".');
       });
     } finally {
       parseModelRefSpy.mockRestore();
@@ -2718,9 +2641,7 @@ describe("agentCommand", () => {
         // The pin SURVIVES the outage, organically (operator ruling): it is
         // never cleared by a provider-off, so the moment the provider is back
         // on the same stored pin serves again -- nothing restores or re-applies.
-        const saved = readSessionStore<{ providerOverride?: string; modelOverride?: string }>(
-          store,
-        )[sessionKey];
+        const saved = readSessionStore<{ providerOverride?: string; modelOverride?: string }>(store)[sessionKey];
         expect(saved?.modelOverride).toBe("gpt-4.1-mini");
 
         // Next turn, same standing state: the warning repeats every turn until
@@ -2795,14 +2716,8 @@ describe("agentCommand", () => {
         const store = path.join(home, "sessions.json");
         seedRoutingDefaultChain(["openai/gpt-4.1-mini", "anthropic/claude-opus-4-5"]);
         setProvidersDbPathForTests(path.join(home, "providers.db"));
-        upsertProvider(
-          { id: "openai", type: "openai", enabled: false, discovery: false },
-          "operator",
-        );
-        upsertProvider(
-          { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
-          "operator",
-        );
+        upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false }, "operator");
+        upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
         mockConfig(home, store, { models: { "anthropic/claude-opus-4-5": {} } });
 
         await runAgentWithSessionKey("agent:main:subagent:provider-off-default-silent");
@@ -2939,13 +2854,9 @@ describe("agentCommand", () => {
         authProfileOverrideSource?: string;
         authProfileOverrideCompactionCount?: number;
       }>(store);
-      expect(saved["agent:main:subagent:temp-openai-run"]?.authProfileOverride).toBe(
-        "anthropic:work",
-      );
+      expect(saved["agent:main:subagent:temp-openai-run"]?.authProfileOverride).toBe("anthropic:work");
       expect(saved["agent:main:subagent:temp-openai-run"]?.authProfileOverrideSource).toBe("user");
-      expect(saved["agent:main:subagent:temp-openai-run"]?.authProfileOverrideCompactionCount).toBe(
-        2,
-      );
+      expect(saved["agent:main:subagent:temp-openai-run"]?.authProfileOverrideCompactionCount).toBe(2);
     });
   });
 
@@ -3067,9 +2978,7 @@ describe("agentCommand", () => {
 
         const cliPrompt = runCliAgentSpy.mock.calls[0]?.[0]?.prompt;
         expect(cliPrompt).toMatch(/^\[system\] time: .+ UTC \[\/system\]\n\n/);
-        expect(cliPrompt).toContain(
-          '[Team chat: message from agent "coordinator", not the operator]',
-        );
+        expect(cliPrompt).toContain('[Team chat: message from agent "coordinator", not the operator]');
         const persistedStore = loadSessionStore(store) as Record<string, { sessionFile?: string }>;
         const sessionFile = persistedStore[sessionKey]?.sessionFile;
         const messages = readSessionMessages("session-cli-team", store, sessionFile);
@@ -3208,9 +3117,7 @@ describe("agentCommand", () => {
         ).rejects.toThrow(`${ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR}:cli`);
         expect(getSkillsSnapshotVersion).not.toHaveBeenCalled();
         expect(buildWorkspaceSkillSnapshot).not.toHaveBeenCalled();
-        expect(
-          readSessionStore<{ skillsSnapshot?: unknown }>(store)[sessionKey]?.skillsSnapshot,
-        ).toBeUndefined();
+        expect(readSessionStore<{ skillsSnapshot?: unknown }>(store)[sessionKey]?.skillsSnapshot).toBeUndefined();
         expect(runCliAgentSpy).not.toHaveBeenCalled();
         expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
       });
@@ -3257,9 +3164,7 @@ describe("agentCommand", () => {
             },
             runtime,
           ),
-        ).rejects.toThrow(
-          "Live voice cannot start with a CLI-backed model. Select an API-backed model and try again.",
-        );
+        ).rejects.toThrow("Live voice cannot start with a CLI-backed model. Select an API-backed model and try again.");
         expect(runCliAgentSpy).not.toHaveBeenCalled();
         expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
       });
@@ -3301,17 +3206,11 @@ describe("agentCommand", () => {
           )
           .mockRejectedValue(new Error("retry failed"));
 
-        await expect(agentCommand({ message: "hi", sessionKey }, runtime)).rejects.toThrow(
-          "retry failed",
-        );
+        await expect(agentCommand({ message: "hi", sessionKey }, runtime)).rejects.toThrow("retry failed");
 
         expect(runCliAgentSpy).toHaveBeenCalledTimes(2);
-        const firstCall = runCliAgentSpy.mock.calls[0]?.[0] as
-          | { cliSessionId?: string }
-          | undefined;
-        const secondCall = runCliAgentSpy.mock.calls[1]?.[0] as
-          | { cliSessionId?: string }
-          | undefined;
+        const firstCall = runCliAgentSpy.mock.calls[0]?.[0] as { cliSessionId?: string } | undefined;
+        const secondCall = runCliAgentSpy.mock.calls[1]?.[0] as { cliSessionId?: string } | undefined;
         expect(firstCall?.cliSessionId).toBe("stale-cli-session");
         expect(secondCall?.cliSessionId).toBeUndefined();
 
@@ -3360,10 +3259,7 @@ describe("agentCommand", () => {
         agentCommand({ message: "hi", sessionKey: "agent:ghost:subagent:proxy:forged" }, runtime),
       ).rejects.toThrow("Session agent is not registered");
       await expect(
-        agentCommand(
-          { message: "hi", sessionKey: "agent:passthrough:openai:proxy:forged" },
-          runtime,
-        ),
+        agentCommand({ message: "hi", sessionKey: "agent:passthrough:openai:proxy:forged" }, runtime),
       ).rejects.toThrow("Session agent is not registered");
       expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
     });
@@ -3527,9 +3423,7 @@ describe("agentCommand", () => {
       const store = path.join(home, "sessions.json");
       mockConfig(home, store, undefined, { botToken: "t-1" });
       setActivePluginRegistry(
-        createTestRegistry([
-          { pluginId: "telegram", plugin: createTelegramOutboundPlugin(), source: "test" },
-        ]),
+        createTestRegistry([{ pluginId: "telegram", plugin: createTelegramOutboundPlugin(), source: "test" }]),
       );
       const deps = {
         sendMessageWhatsApp: vi.fn(),
@@ -3638,12 +3532,7 @@ describe("agentCommand", () => {
   // build that ignores the project.
   describe("skills snapshot: the session's project (#657)", () => {
     async function withProjectHome<T>(
-      fn: (params: {
-        home: string;
-        store: string;
-        projectId: string;
-        skillsDir: string;
-      }) => Promise<T>,
+      fn: (params: { home: string; store: string; projectId: string; skillsDir: string }) => Promise<T>,
     ): Promise<T> {
       return await withTempHome(async (home) => {
         const stateDir = process.env.EASY_STATE_DIR ?? path.join(home, ".openclaw");

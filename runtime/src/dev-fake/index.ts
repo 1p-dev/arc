@@ -14,13 +14,12 @@
 // Config writes use the shared config transaction so concurrent boot writers
 // cannot erase one another's changes.
 
-import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import * as path from "node:path";
-import {
-  easyStatePath as statePath,
-  easyWorkspaceDir as workspaceDirFor,
-} from "../canon/paths.js";
-
+import { ensureAuthProfileSymlink } from "../agents/auth-profiles/symlinks.js";
+import { bootstrapAgentWorkspace } from "../agents/registry/agent-workspace-bootstrap.js";
+import { easyStatePath as statePath, easyWorkspaceDir as workspaceDirFor } from "../canon/paths.js";
+import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import {
   DEV_FAKE_MODELS,
   DEV_FAKE_PROVIDER_ID,
@@ -32,11 +31,8 @@ import {
   resolveDevFakePort,
   type DevFakeModel,
 } from "./catalog.js";
-import { createDevFakeServer } from "./server.js";
 import { reconcileDevFakeRouting } from "./routing.js";
-import { bootstrapAgentWorkspace } from "../agents/registry/agent-workspace-bootstrap.js";
-import { ensureAuthProfileSymlink } from "../agents/auth-profiles/symlinks.js";
-import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { createDevFakeServer } from "./server.js";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
 
@@ -102,10 +98,7 @@ function keepResolvedToolPolicy(
   return { profile: wanted };
 }
 
-function buildAgentEntry(
-  model: DevFakeModel,
-  existing?: Record<string, unknown>,
-): Record<string, unknown> {
+function buildAgentEntry(model: DevFakeModel, existing?: Record<string, unknown>): Record<string, unknown> {
   const id = devFakeAgentId(model);
   const name = devFakeAgentName(model);
   return {
@@ -243,9 +236,7 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
       (freshConfig) => {
         const config = freshConfig as EasyConfig;
         const beforeIds = new Set(
-          (config.agents?.list ?? [])
-            .map((entry) => String(entry?.id ?? ""))
-            .filter(isDevFakeAgentId),
+          (config.agents?.list ?? []).map((entry) => String(entry?.id ?? "")).filter(isDevFakeAgentId),
         );
         const before = structuredClone(config);
         // Both gates, in this order, and neither is redundant. The boolean
@@ -264,15 +255,9 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
         if (changedPaths.length === 0) return SKIP_WRITE;
 
         const afterIds = new Set(
-          (config.agents?.list ?? [])
-            .map((entry) => String(entry?.id ?? ""))
-            .filter(isDevFakeAgentId),
+          (config.agents?.list ?? []).map((entry) => String(entry?.id ?? "")).filter(isDevFakeAgentId),
         );
-        agentFileDeleteIds.splice(
-          0,
-          agentFileDeleteIds.length,
-          ...[...beforeIds].filter((id) => !afterIds.has(id)),
-        );
+        agentFileDeleteIds.splice(0, agentFileDeleteIds.length, ...[...beforeIds].filter((id) => !afterIds.has(id)));
         return true;
       },
       {
@@ -295,9 +280,7 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
       );
       return;
     }
-    logger.warn(
-      `[dev-fake] failed to update config: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    logger.warn(`[dev-fake] failed to update config: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -317,9 +300,7 @@ async function bootstrapDevFakeWorkspaces(logger: Logger): Promise<void> {
         role: "worker",
       });
       if (result.filesWritten.length > 0) {
-        logger.info(
-          `[dev-fake] bootstrapped ${id} workspace (${result.filesWritten.length} files)`,
-        );
+        logger.info(`[dev-fake] bootstrapped ${id} workspace (${result.filesWritten.length} files)`);
       }
     } catch (err) {
       logger.warn(
@@ -348,9 +329,7 @@ function reconcileDevFakeAgentTags(enabled: boolean, logger: Logger): void {
   try {
     db = getDb();
   } catch (err) {
-    logger.warn(
-      `[dev-fake] tag DB unavailable: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    logger.warn(`[dev-fake] tag DB unavailable: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
   try {
@@ -362,10 +341,7 @@ function reconcileDevFakeAgentTags(enabled: boolean, logger: Logger): void {
         const maxRow = db.prepare("SELECT MAX(position) AS maxPos FROM tag_order").get() as
           | { maxPos: number | null }
           | undefined;
-        db.prepare("INSERT INTO tag_order (tag, position) VALUES (?, ?)").run(
-          SYSTEM_TAG,
-          (maxRow?.maxPos ?? -1) + 1,
-        );
+        db.prepare("INSERT INTO tag_order (tag, position) VALUES (?, ?)").run(SYSTEM_TAG, (maxRow?.maxPos ?? -1) + 1);
       }
       for (const model of DEV_FAKE_MODELS) {
         db.prepare("INSERT OR IGNORE INTO agent_tags (agentId, tag) VALUES (?, ?)").run(
@@ -376,16 +352,11 @@ function reconcileDevFakeAgentTags(enabled: boolean, logger: Logger): void {
       logger.info(`[dev-fake] tagged ${DEV_FAKE_MODELS.length} agents under "${SYSTEM_TAG}"`);
     } else {
       for (const model of DEV_FAKE_MODELS) {
-        db.prepare("DELETE FROM agent_tags WHERE agentId = ? AND tag = ?").run(
-          devFakeAgentId(model),
-          SYSTEM_TAG,
-        );
+        db.prepare("DELETE FROM agent_tags WHERE agentId = ? AND tag = ?").run(devFakeAgentId(model), SYSTEM_TAG);
       }
     }
   } catch (err) {
-    logger.warn(
-      `[dev-fake] tag reconcile failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    logger.warn(`[dev-fake] tag reconcile failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

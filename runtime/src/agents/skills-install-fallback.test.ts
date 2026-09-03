@@ -3,11 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSkill } from "./skills-install.js";
-import {
-  hasBinaryMock,
-  runCommandWithTimeoutMock,
-  scanDirectoryWithSummaryMock,
-} from "./skills-install.test-mocks.js";
+import { hasBinaryMock, runCommandWithTimeoutMock, scanDirectoryWithSummaryMock } from "./skills-install.test-mocks.js";
 import { buildWorkspaceSkillStatus } from "./skills-status.js";
 
 vi.mock("../process/exec.js", () => ({
@@ -125,9 +121,7 @@ describe("skills-install fallback edge cases", () => {
       {
         label: "sudo probe throws executable-not-found",
         setup: () =>
-          runCommandWithTimeoutMock.mockRejectedValueOnce(
-            new Error('Executable not found in $PATH: "sudo"'),
-          ),
+          runCommandWithTimeoutMock.mockRejectedValueOnce(new Error('Executable not found in $PATH: "sudo"')),
         assert: (result: { message: string; stderr: string }) => {
           expect(result.message).toContain("sudo is not usable");
           expect(result.stderr).toContain("Executable not found");

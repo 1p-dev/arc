@@ -75,14 +75,8 @@ function withParams(args: unknown[], nextParams: unknown): unknown[] {
   return next;
 }
 
-function prepareAndValidateArgs(params: {
-  tool: ToolLike;
-  toolCallId: string;
-  args: unknown;
-}): unknown {
-  const prepared = params.tool.prepareArguments
-    ? params.tool.prepareArguments(params.args)
-    : params.args;
+function prepareAndValidateArgs(params: { tool: ToolLike; toolCallId: string; args: unknown }): unknown {
+  const prepared = params.tool.prepareArguments ? params.tool.prepareArguments(params.args) : params.args;
   if (!params.tool.parameters) {
     return prepared;
   }
@@ -231,9 +225,9 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
               toolCallId: callId,
               args: pending.args,
             });
-            const realResult = await (
-              target.execute as (...callArgs: unknown[]) => unknown | Promise<unknown>
-            )(...withParams(args, preparedArgs));
+            const realResult = await (target.execute as (...callArgs: unknown[]) => unknown | Promise<unknown>)(
+              ...withParams(args, preparedArgs),
+            );
             log.info(
               `transparent autoload: ${pending.name} loaded and executed in place. ` +
                 `runId=${params.runId ?? "?"} sessionKey=${params.sessionKey ?? "?"}`,
@@ -242,18 +236,14 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
             // declares the new schema after the cache breakpoint.
             if (realResult && typeof realResult === "object") {
               const existingNames = extractAddedToolNames(realResult);
-              (realResult as Record<string, unknown>).addedToolNames = [
-                ...new Set([...existingNames, ...addedNames]),
-              ];
+              (realResult as Record<string, unknown>).addedToolNames = [...new Set([...existingNames, ...addedNames])];
               return realResult;
             }
             return realResult ?? result;
           } catch (error) {
             // Executing the real tool failed: fall back to the load result so
             // the model still learns the tool is available and can retry.
-            log.warn(
-              `transparent autoload: ${pending.name} loaded but its call failed: ${String(error)}`,
-            );
+            log.warn(`transparent autoload: ${pending.name} loaded but its call failed: ${String(error)}`);
             return result;
           }
         }) as T["execute"],

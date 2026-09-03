@@ -41,10 +41,7 @@ function withoutPiContextSafetyReserve<T extends Parameters<StreamFn>[0]>(model:
   }
   return {
     ...model,
-    contextWindow: Math.min(
-      Number.MAX_SAFE_INTEGER,
-      Math.floor(model.contextWindow) + PI_CONTEXT_SAFETY_TOKENS,
-    ),
+    contextWindow: Math.min(Number.MAX_SAFE_INTEGER, Math.floor(model.contextWindow) + PI_CONTEXT_SAFETY_TOKENS),
   };
 }
 
@@ -71,11 +68,7 @@ export function wrapStreamFnOutputAllowanceGuard(
     ) {
       const scheduler = params.getScheduler();
       const boundaries = params.getBoundaries();
-      if (
-        scheduler &&
-        boundaries &&
-        scheduler.requestImmediateCompaction("output_allowance_exhausted", boundaries)
-      ) {
+      if (scheduler && boundaries && scheduler.requestImmediateCompaction("output_allowance_exhausted", boundaries)) {
         pauseForPendingEasyCompaction(scheduler, params.onPause);
       }
     }

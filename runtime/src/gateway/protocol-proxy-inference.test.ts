@@ -1,10 +1,4 @@
-import type {
-  Api,
-  AssistantMessageEventStream,
-  Context,
-  Model,
-  ProviderStreamOptions,
-} from "@earendil-works/pi-ai";
+import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 
@@ -110,8 +104,7 @@ describe("raw protocol model resolution", () => {
       source: "gcloud adc",
       mode: "api-key",
     });
-    const { listProtocolProxyModels, resolveProtocolProxyModel } =
-      await import("./protocol-proxy-inference.js");
+    const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
 
     await expect(listProtocolProxyModels()).resolves.toEqual([]);
     await expect(
@@ -129,9 +122,10 @@ describe("raw protocol model resolution", () => {
     );
     const { resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
 
-    await expect(
-      resolveProtocolProxyModel({ requested: "openai/gpt-test" }),
-    ).resolves.toMatchObject({ id: "openai/gpt-test", apiKey: "provider-secret" });
+    await expect(resolveProtocolProxyModel({ requested: "openai/gpt-test" })).resolves.toMatchObject({
+      id: "openai/gpt-test",
+      apiKey: "provider-secret",
+    });
     for (const requested of [undefined, "", "gpt-test", "agent:main", "openai/missing"]) {
       await expect(resolveProtocolProxyModel({ requested })).resolves.toBeUndefined();
     }

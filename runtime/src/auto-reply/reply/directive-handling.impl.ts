@@ -1,8 +1,4 @@
-import {
-  resolveAgentConfig,
-  resolveAgentDir,
-  resolveSessionAgentId,
-} from "../../agents/agent-scope.js";
+import { resolveAgentConfig, resolveAgentDir, resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
@@ -12,10 +8,7 @@ import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js"
 import type { ExecAsk, ExecHost, ExecSecurity } from "../../infra/exec-approvals.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
-import {
-  assertSessionFitsCandidateModel,
-  formatModelFitRefusal,
-} from "../../sessions/model-fit-check.js";
+import { assertSessionFitsCandidateModel, formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { formatThinkingLevels, reconcileThinkLevel } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
@@ -34,15 +27,14 @@ import {
 } from "./directive-handling.shared.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel } from "./directives.js";
 
-function resolveExecDefaults(params: {
-  cfg: EasyConfig;
-  sessionEntry?: SessionEntry;
-  agentId?: string;
-}): { host: ExecHost; security: ExecSecurity; ask: ExecAsk; node?: string } {
+function resolveExecDefaults(params: { cfg: EasyConfig; sessionEntry?: SessionEntry; agentId?: string }): {
+  host: ExecHost;
+  security: ExecSecurity;
+  ask: ExecAsk;
+  node?: string;
+} {
   const globalExec = params.cfg.tools?.exec;
-  const agentExec = params.agentId
-    ? resolveAgentConfig(params.cfg, params.agentId)?.tools?.exec
-    : undefined;
+  const agentExec = params.agentId ? resolveAgentConfig(params.cfg, params.agentId)?.tools?.exec : undefined;
   return {
     host:
       (params.sessionEntry?.execHost as ExecHost | undefined) ??
@@ -63,9 +55,7 @@ function resolveExecDefaults(params: {
   };
 }
 
-export async function handleDirectiveOnly(
-  params: HandleDirectiveOnlyParams,
-): Promise<ReplyPayload | undefined> {
+export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Promise<ReplyPayload | undefined> {
   const {
     directives,
     sessionEntry,
@@ -175,9 +165,7 @@ export async function handleDirectiveOnly(
       if (!appended.ok) {
         throw new Error(`Failed to persist model refusal: ${appended.error}`);
       }
-      return params.surface === "webchat"
-        ? undefined
-        : { text: formatModelFitRefusal(fitCheck.refusal) };
+      return params.surface === "webchat" ? undefined : { text: formatModelFitRefusal(fitCheck.refusal) };
     }
   }
 
@@ -191,18 +179,14 @@ export async function handleDirectiveOnly(
     sessionEntry,
   });
   const effectiveFastMode = directives.fastMode ?? currentFastMode ?? fastModeState.enabled;
-  const effectiveFastModeSource =
-    directives.fastMode !== undefined ? "session" : fastModeState.source;
+  const effectiveFastModeSource = directives.fastMode !== undefined ? "session" : fastModeState.source;
 
   if (directives.hasThinkDirective && !directives.thinkLevel) {
     // If no argument was provided, show the current level
     if (!directives.rawThinkLevel) {
       const level = currentThinkLevel ?? "off";
       return {
-        text: withOptions(
-          `Current thinking level: ${level}.`,
-          formatThinkingLevels(resolvedProvider, resolvedModel),
-        ),
+        text: withOptions(`Current thinking level: ${level}.`, formatThinkingLevels(resolvedProvider, resolvedModel)),
       };
     }
     return {
@@ -223,16 +207,9 @@ export async function handleDirectiveOnly(
   if (directives.hasFastDirective && directives.fastMode === undefined) {
     if (!directives.rawFastMode) {
       const sourceSuffix =
-        effectiveFastModeSource === "config"
-          ? " (config)"
-          : effectiveFastModeSource === "default"
-            ? " (default)"
-            : "";
+        effectiveFastModeSource === "config" ? " (config)" : effectiveFastModeSource === "default" ? " (default)" : "";
       return {
-        text: withOptions(
-          `Current fast mode: ${effectiveFastMode ? "on" : "off"}${sourceSuffix}.`,
-          "on, off",
-        ),
+        text: withOptions(`Current fast mode: ${effectiveFastMode ? "on" : "off"}${sourceSuffix}.`, "on, off"),
       };
     }
     return {
@@ -377,10 +354,7 @@ export async function handleDirectiveOnly(
   const prevReasoningLevel =
     currentReasoningLevel ?? (sessionEntry.reasoningLevel as ReasoningLevel | undefined) ?? "off";
   let elevatedChanged =
-    directives.hasElevatedDirective &&
-    directives.elevatedLevel !== undefined &&
-    elevatedEnabled &&
-    elevatedAllowed;
+    directives.hasElevatedDirective && directives.elevatedLevel !== undefined && elevatedEnabled && elevatedAllowed;
   const shouldPersistSessionEntry =
     (directives.hasThinkDirective && Boolean(directives.thinkLevel)) ||
     (directives.hasFastDirective && directives.fastMode !== undefined) ||
@@ -392,11 +366,8 @@ export async function handleDirectiveOnly(
     directives.hasQueueDirective ||
     shouldReconcileInheritedThink;
   const fastModeChanged =
-    directives.hasFastDirective &&
-    directives.fastMode !== undefined &&
-    directives.fastMode !== currentFastMode;
-  let reasoningChanged =
-    directives.hasReasoningDirective && directives.reasoningLevel !== undefined;
+    directives.hasFastDirective && directives.fastMode !== undefined && directives.fastMode !== currentFastMode;
+  let reasoningChanged = directives.hasReasoningDirective && directives.reasoningLevel !== undefined;
   if (shouldPersistSessionEntry) {
     if (directives.hasThinkDirective && directives.thinkLevel) {
       sessionEntry.thinkingLevel = directives.thinkLevel;
@@ -417,16 +388,14 @@ export async function handleDirectiveOnly(
       } else {
         sessionEntry.reasoningLevel = directives.reasoningLevel;
       }
-      reasoningChanged =
-        directives.reasoningLevel !== prevReasoningLevel && directives.reasoningLevel !== undefined;
+      reasoningChanged = directives.reasoningLevel !== prevReasoningLevel && directives.reasoningLevel !== undefined;
     }
     if (directives.hasElevatedDirective && directives.elevatedLevel) {
       // Unlike other toggles, elevated defaults can be "on".
       // Persist "off" explicitly so `/elevated off` actually overrides defaults.
       sessionEntry.elevatedLevel = directives.elevatedLevel;
       elevatedChanged =
-        elevatedChanged ||
-        (directives.elevatedLevel !== prevElevatedLevel && directives.elevatedLevel !== undefined);
+        elevatedChanged || (directives.elevatedLevel !== prevElevatedLevel && directives.elevatedLevel !== undefined);
     }
     if (directives.hasExecDirective && directives.hasExecOptions && allowInternalExecPersistence) {
       if (directives.execHost) {
@@ -499,20 +468,12 @@ export async function handleDirectiveOnly(
   const parts: string[] = [];
   if (directives.hasThinkDirective && directives.thinkLevel) {
     const base =
-      directives.thinkLevel === "off"
-        ? "Thinking disabled"
-        : `Thinking level set to ${directives.thinkLevel}`;
-    parts.push(
-      thinkClampedFrom
-        ? `${base} (${thinkClampedFrom} is not supported on this model).`
-        : `${base}.`,
-    );
+      directives.thinkLevel === "off" ? "Thinking disabled" : `Thinking level set to ${directives.thinkLevel}`;
+    parts.push(thinkClampedFrom ? `${base} (${thinkClampedFrom} is not supported on this model).` : `${base}.`);
   }
   if (directives.hasFastDirective && directives.fastMode !== undefined) {
     parts.push(
-      directives.fastMode
-        ? formatDirectiveAck("Fast mode enabled.")
-        : formatDirectiveAck("Fast mode disabled."),
+      directives.fastMode ? formatDirectiveAck("Fast mode enabled.") : formatDirectiveAck("Fast mode disabled."),
     );
   }
   if (directives.hasVerboseDirective && directives.verboseLevel) {
@@ -575,9 +536,7 @@ export async function handleDirectiveOnly(
     const label = `${modelSelection.provider}/${modelSelection.model}`;
     const labelWithAlias = modelSelection.alias ? `${modelSelection.alias} (${label})` : label;
     parts.push(
-      modelSelection.isDefault
-        ? `Model reset to default (${labelWithAlias}).`
-        : `Model set to ${labelWithAlias}.`,
+      modelSelection.isDefault ? `Model reset to default (${labelWithAlias}).` : `Model set to ${labelWithAlias}.`,
     );
     if (profileOverride) {
       parts.push(`Auth profile set to ${profileOverride}.`);

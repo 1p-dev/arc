@@ -90,10 +90,7 @@ describe("runWithModelFallback context-window fit gate", () => {
 
   it("attempts a fallback whose window comfortably holds the thread", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set(FALLBACK_MODEL, 1_000_000);
-    const run = vi
-      .fn()
-      .mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini"))
-      .mockResolvedValueOnce("ok");
+    const run = vi.fn().mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini")).mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
       cfg: makeModelFallbackCfg(),
@@ -110,10 +107,7 @@ describe("runWithModelFallback context-window fit gate", () => {
 
   it("attempts a fallback with an unknown window (lenient cache miss)", async () => {
     // No cache entry for FALLBACK_MODEL -> window unknown -> not gated.
-    const run = vi
-      .fn()
-      .mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini"))
-      .mockResolvedValueOnce("ok");
+    const run = vi.fn().mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini")).mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
       cfg: makeModelFallbackCfg(),
@@ -129,10 +123,7 @@ describe("runWithModelFallback context-window fit gate", () => {
 
   it("does not gate when sessionInputTokens is omitted (back-compat)", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set(FALLBACK_MODEL, 8_000); // small, but no thread size provided
-    const run = vi
-      .fn()
-      .mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini"))
-      .mockResolvedValueOnce("ok");
+    const run = vi.fn().mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini")).mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
       cfg: makeModelFallbackCfg(),
@@ -510,9 +501,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     });
 
     expect(result.result).toBe("easy-dev-fake/echo-64k");
-    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([
-      "easy-dev-fake/echo-64k",
-    ]);
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual(["easy-dev-fake/echo-64k"]);
   });
 
   it("dispatches a later fitting candidate before an undersized selected primary", async () => {
@@ -529,8 +518,7 @@ describe("runWithModelFallback context-window fit gate", () => {
       },
     } as never);
     const run = vi.fn(
-      async (provider: string, model: string, _options?: ModelFallbackRunOptions) =>
-        `${provider}/${model}`,
+      async (provider: string, model: string, _options?: ModelFallbackRunOptions) => `${provider}/${model}`,
     );
 
     const result = await runWithModelFallback({
@@ -642,8 +630,7 @@ describe("runWithModelFallback context-window fit gate", () => {
       return { compacted: true, projectedInputTokens: projected };
     });
     const run = vi.fn(
-      async (provider: string, model: string, _options?: ModelFallbackRunOptions) =>
-        `${provider}/${model}`,
+      async (provider: string, model: string, _options?: ModelFallbackRunOptions) => `${provider}/${model}`,
     );
 
     const result = await runWithModelFallback({
@@ -686,10 +673,7 @@ describe("runWithModelFallback context-window fit gate", () => {
       projected = 4_000;
       return { compacted: true, projectedInputTokens: projected };
     });
-    const run = vi
-      .fn()
-      .mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini"))
-      .mockResolvedValueOnce("ok");
+    const run = vi.fn().mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini")).mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
       cfg,
@@ -758,10 +742,7 @@ describe("runWithModelFallback context-window fit gate", () => {
       },
     } as never);
     let projected = 180_000;
-    const run = vi
-      .fn()
-      .mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini"))
-      .mockResolvedValueOnce("ok");
+    const run = vi.fn().mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini")).mockResolvedValueOnce("ok");
 
     const result = await runWithModelFallback({
       cfg,

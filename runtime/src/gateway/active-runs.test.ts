@@ -99,9 +99,7 @@ describe("countActiveAgentsForInstance", () => {
   });
 
   it("treats a legacy unscoped run as the main agent", () => {
-    expect(
-      countActiveAgentsForInstance([{ sessionKey: "main", instanceId: "current" }], "current"),
-    ).toBe(1);
+    expect(countActiveAgentsForInstance([{ sessionKey: "main", instanceId: "current" }], "current")).toBe(1);
   });
 });
 
@@ -352,9 +350,7 @@ describe("gateway restart notices", () => {
       failed: 0,
     });
     expect(deliver).toHaveBeenCalledTimes(1);
-    expect(deliver).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionKey: "agent:main:chat-a" }),
-    );
+    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: "agent:main:chat-a" }));
     expect(readStoredRuns()).toEqual([]);
   });
 
@@ -437,9 +433,7 @@ describe("gateway restart notices", () => {
       expect.objectContaining({
         idempotencyKey: "interrupted-run:gateway-restart:second-gateway",
         input: expect.objectContaining({
-          text: expect.stringMatching(
-            /second recovery event.*threshold has not been reached.*Resume/i,
-          ),
+          text: expect.stringMatching(/second recovery event.*threshold has not been reached.*Resume/i),
           data: expect.objectContaining({
             restartId: "second-gateway",
             restartCount: 2,
@@ -927,9 +921,7 @@ describe("gateway interruption notices from the abort path", () => {
   };
 
   const laneEntries = (): LaneEntry[] =>
-    systemEntryMocks.appendSystemEntryInSessionLane.mock.calls.map(
-      (call) => (call as unknown as [LaneEntry])[0],
-    );
+    systemEntryMocks.appendSystemEntryInSessionLane.mock.calls.map((call) => (call as unknown as [LaneEntry])[0]);
 
   beforeEach(() => {
     systemEntryMocks.appendSystemEntry.mockClear();

@@ -88,9 +88,7 @@ describe("generateVoiceResponse", () => {
   });
 
   it("extracts spoken text from fenced JSON", async () => {
-    const { result } = await runGenerateVoiceResponse([
-      { text: '```json\n{"spoken":"Fenced JSON works."}\n```' },
-    ]);
+    const { result } = await runGenerateVoiceResponse([{ text: '```json\n{"spoken":"Fenced JSON works."}\n```' }]);
 
     expect(result.text).toBe("Fenced JSON works.");
   });
@@ -114,9 +112,7 @@ describe("generateVoiceResponse", () => {
   });
 
   it("keeps plain conversational output when no JSON contract is followed", async () => {
-    const { result } = await runGenerateVoiceResponse([
-      { text: "Absolutely. Tell me what you want to do next." },
-    ]);
+    const { result } = await runGenerateVoiceResponse([{ text: "Absolutely. Tell me what you want to do next." }]);
 
     expect(result.text).toBe("Absolutely. Tell me what you want to do next.");
   });

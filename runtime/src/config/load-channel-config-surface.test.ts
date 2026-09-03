@@ -61,14 +61,7 @@ describe("loadChannelConfigSurfaceModule", () => {
       "utf8",
     );
 
-    const poisonedStorePackage = path.join(
-      repoRoot,
-      "node_modules",
-      ".pnpm",
-      "zod@0.0.0",
-      "node_modules",
-      "zod",
-    );
+    const poisonedStorePackage = path.join(repoRoot, "node_modules", ".pnpm", "zod@0.0.0", "node_modules", "zod");
     fs.mkdirSync(poisonedStorePackage, { recursive: true });
     fs.mkdirSync(path.join(packageRoot, "node_modules"), { recursive: true });
     fs.symlinkSync(

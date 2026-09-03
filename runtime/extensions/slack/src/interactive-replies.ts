@@ -6,9 +6,7 @@ function resolveInteractiveRepliesFromCapabilities(capabilities: unknown): boole
     return false;
   }
   if (Array.isArray(capabilities)) {
-    return capabilities.some(
-      (entry) => String(entry).trim().toLowerCase() === "interactivereplies",
-    );
+    return capabilities.some((entry) => String(entry).trim().toLowerCase() === "interactivereplies");
   }
   if (typeof capabilities === "object") {
     return (capabilities as { interactiveReplies?: unknown }).interactiveReplies === true;
@@ -16,10 +14,7 @@ function resolveInteractiveRepliesFromCapabilities(capabilities: unknown): boole
   return false;
 }
 
-export function isSlackInteractiveRepliesEnabled(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): boolean {
+export function isSlackInteractiveRepliesEnabled(params: { cfg: EasyConfig; accountId?: string | null }): boolean {
   if (params.accountId) {
     const account = resolveSlackAccount({ cfg: params.cfg, accountId: params.accountId });
     return resolveInteractiveRepliesFromCapabilities(account.config.capabilities);

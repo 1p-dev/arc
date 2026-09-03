@@ -20,14 +20,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../plugins/sdk-alias.js";
-import {
-  startChannelProviderReconciler,
-  stopChannelProviderReconciler,
-} from "./channel-provider-reconciler.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
+import { startChannelProviderReconciler, stopChannelProviderReconciler } from "./channel-provider-reconciler.js";
 
 type PluginSdkFlowdownTools = typeof import("../../flowdown/ingress/channel-provider-reconciler.js");
 

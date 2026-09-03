@@ -24,15 +24,13 @@ import {
 const OPENAI_RATE_LIMIT_MESSAGE =
   "Rate limit reached for gpt-4.1-mini in organization org_test on requests per min. Limit: 3.000000 / min. Current: 3.000000 / min.";
 // Gemini RESOURCE_EXHAUSTED troubleshooting example: https://ai.google.dev/gemini-api/docs/troubleshooting
-const GEMINI_RESOURCE_EXHAUSTED_MESSAGE =
-  "RESOURCE_EXHAUSTED: Resource has been exhausted (e.g. check quota).";
+const GEMINI_RESOURCE_EXHAUSTED_MESSAGE = "RESOURCE_EXHAUSTED: Resource has been exhausted (e.g. check quota).";
 // Anthropic overloaded_error example shape: https://docs.anthropic.com/en/api/errors
 const ANTHROPIC_OVERLOADED_PAYLOAD =
   '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"},"request_id":"req_test"}';
 // OpenRouter 402 billing example: https://openrouter.ai/docs/api-reference/errors
 const OPENROUTER_CREDITS_MESSAGE = "Payment Required: insufficient credits";
-const OPENROUTER_NO_ENDPOINTS_MESSAGE =
-  "404 No endpoints found for orcea-ai/trinity-large-preview:free";
+const OPENROUTER_NO_ENDPOINTS_MESSAGE = "404 No endpoints found for orcea-ai/trinity-large-preview:free";
 // Issue-backed Anthropic/OpenAI-compatible insufficient_quota payload under HTTP 400:
 // https://github.com/openclaw/openclaw/issues/23440
 const INSUFFICIENT_QUOTA_PAYLOAD =
@@ -43,16 +41,11 @@ const TOGETHER_PAYMENT_REQUIRED_MESSAGE =
 const TOGETHER_ENGINE_OVERLOADED_MESSAGE =
   "503 Engine Overloaded: The server is experiencing a high volume of requests and is temporarily overloaded.";
 // Groq error code examples: https://console.groq.com/docs/errors
-const GROQ_TOO_MANY_REQUESTS_MESSAGE =
-  "429 Too Many Requests: Too many requests were sent in a given timeframe.";
+const GROQ_TOO_MANY_REQUESTS_MESSAGE = "429 Too Many Requests: Too many requests were sent in a given timeframe.";
 const GROQ_SERVICE_UNAVAILABLE_MESSAGE =
   "503 Service Unavailable: The server is temporarily unable to handle the request due to overloading or maintenance."; // pragma: allowlist secret
 
-function expectMessageMatches(
-  matcher: (message: string) => boolean,
-  samples: readonly string[],
-  expected: boolean,
-) {
+function expectMessageMatches(matcher: (message: string) => boolean, samples: readonly string[], expected: boolean) {
   for (const sample of samples) {
     expect(matcher(sample), sample).toBe(expected);
   }
@@ -526,9 +519,7 @@ describe("extractObservedOverflowTokenCount", () => {
         '400 {"type":"error","error":{"message":"prompt is too long: 277403 tokens > 200000 maximum"}}',
       ),
     ).toBe(277403);
-    expect(
-      extractObservedOverflowTokenCount("Context window exceeded: requested 12000 tokens"),
-    ).toBe(12000);
+    expect(extractObservedOverflowTokenCount("Context window exceeded: requested 12000 tokens")).toBe(12000);
     expect(
       extractObservedOverflowTokenCount(
         "This model's maximum context length is 128000 tokens. However, your messages resulted in 145000 tokens.",
@@ -571,9 +562,7 @@ describe("classifyFailoverReasonFromHttpStatus", () => {
 
   it("treats HTTP 422 as format error", () => {
     expect(classifyFailoverReasonFromHttpStatus(422)).toBe("format");
-    expect(classifyFailoverReasonFromHttpStatus(422, "check open ai req parameter error")).toBe(
-      "format",
-    );
+    expect(classifyFailoverReasonFromHttpStatus(422, "check open ai req parameter error")).toBe("format");
     expect(classifyFailoverReasonFromHttpStatus(422, "Unprocessable Entity")).toBe("format");
   });
 
@@ -600,27 +589,19 @@ describe("classifyFailoverReasonFromHttpStatus", () => {
     // xAI region gate: model-scoped -- must not read as a credential failure
     // (an auth classification benches the profile and poisons every other
     // model on the provider).
-    expect(
-      classifyFailoverReasonFromHttpStatus(
-        403,
-        "The model grok-4.5 is not available in your region.",
-      ),
-    ).toBe("model_not_found");
+    expect(classifyFailoverReasonFromHttpStatus(403, "The model grok-4.5 is not available in your region.")).toBe(
+      "model_not_found",
+    );
     // A 403 without a model reference stays auth.
     expect(classifyFailoverReasonFromHttpStatus(403, "Forbidden")).toBe("auth");
     // Endpoint/account-level region blocks (no model named) stay auth too.
-    expect(
-      classifyFailoverReasonFromHttpStatus(403, "Service is not available in your region."),
-    ).toBe("auth");
+    expect(classifyFailoverReasonFromHttpStatus(403, "Service is not available in your region.")).toBe("auth");
   });
 
   it("treats HTTP 429 with an insufficient-balance body as billing, not rate_limit", () => {
     // z.ai/GLM overload 429 for "out of credit" -- a top-up problem, not transient.
     expect(
-      classifyFailoverReasonFromHttpStatus(
-        429,
-        "Insufficient balance or no resource package. Please recharge.",
-      ),
+      classifyFailoverReasonFromHttpStatus(429, "Insufficient balance or no resource package. Please recharge."),
     ).toBe("billing");
     // A genuine transient 429 (no balance signal) stays rate_limit.
     expect(classifyFailoverReasonFromHttpStatus(429, "Too Many Requests")).toBe("rate_limit");
@@ -628,9 +609,7 @@ describe("classifyFailoverReasonFromHttpStatus", () => {
   });
 
   it("treats OpenRouter's model-scoped HTTP 404 as model_not_found", () => {
-    expect(classifyFailoverReasonFromHttpStatus(404, OPENROUTER_NO_ENDPOINTS_MESSAGE)).toBe(
-      "model_not_found",
-    );
+    expect(classifyFailoverReasonFromHttpStatus(404, OPENROUTER_NO_ENDPOINTS_MESSAGE)).toBe("model_not_found");
     expect(classifyFailoverReasonFromHttpStatus(404, "Route not found")).toBeNull();
   });
 });
@@ -752,18 +731,12 @@ describe("classifyFailoverReasonFromHttpStatus – 402 temporary limits", () => 
   });
 
   it("keeps 402 as billing when explicit billing signals are present", () => {
-    expect(
-      classifyFailoverReasonFromHttpStatus(
-        402,
-        "Your credit balance is too low. Monthly limit exceeded.",
-      ),
-    ).toBe("billing");
-    expect(
-      classifyFailoverReasonFromHttpStatus(
-        402,
-        "Insufficient credits. Organization limit reached.",
-      ),
-    ).toBe("billing");
+    expect(classifyFailoverReasonFromHttpStatus(402, "Your credit balance is too low. Monthly limit exceeded.")).toBe(
+      "billing",
+    );
+    expect(classifyFailoverReasonFromHttpStatus(402, "Insufficient credits. Organization limit reached.")).toBe(
+      "billing",
+    );
     expect(
       classifyFailoverReasonFromHttpStatus(
         402,
@@ -796,9 +769,7 @@ describe("classifyFailoverReasonFromHttpStatus – 402 temporary limits", () => 
 
   it("keeps explicit 402 rate-limit messages in the rate_limit lane", () => {
     const transientMessage = "rate limit exceeded";
-    expect(classifyFailoverReason(`HTTP 402 Payment Required: ${transientMessage}`)).toBe(
-      "rate_limit",
-    );
+    expect(classifyFailoverReason(`HTTP 402 Payment Required: ${transientMessage}`)).toBe("rate_limit");
     expect(classifyFailoverReasonFromHttpStatus(402, transientMessage)).toBe("rate_limit");
   });
 
@@ -838,41 +809,29 @@ describe("classifyFailoverReason", () => {
         'No API key found for provider "openai". Auth store: /tmp/openclaw-agent-abc/auth-profiles.json (agentDir: /tmp/openclaw-agent-abc).',
       ),
     ).toBe("auth");
-    expect(classifyFailoverReason("You have insufficient permissions for this operation.")).toBe(
-      "auth",
-    );
+    expect(classifyFailoverReason("You have insufficient permissions for this operation.")).toBe("auth");
     expect(classifyFailoverReason("Missing scopes: model.request")).toBe("auth");
-    expect(
-      classifyFailoverReason("model_cooldown: All credentials for model gpt-5 are cooling down"),
-    ).toBe("rate_limit");
+    expect(classifyFailoverReason("model_cooldown: All credentials for model gpt-5 are cooling down")).toBe(
+      "rate_limit",
+    );
     expect(classifyFailoverReason("all credentials for model x are cooling down")).toBeNull();
     expect(classifyFailoverReason("invalid request format")).toBe("format");
     expect(classifyFailoverReason("credit balance too low")).toBe("billing");
     // Billing with "limit exhausted" must stay billing, not rate_limit (avoids key-disable regression)
-    expect(
-      classifyFailoverReason("HTTP 402 payment required. Your limit exhausted for this plan."),
-    ).toBe("billing");
-    expect(classifyFailoverReason("402 Payment Required: Weekly/Monthly Limit Exhausted")).toBe(
+    expect(classifyFailoverReason("HTTP 402 payment required. Your limit exhausted for this plan.")).toBe("billing");
+    expect(classifyFailoverReason("402 Payment Required: Weekly/Monthly Limit Exhausted")).toBe("billing");
+    // Poe returns 402 without "payment required"; must be recognized for fallback
+    expect(classifyFailoverReason("402 You've used up your points! Visit https://poe.com/api/keys to get more.")).toBe(
       "billing",
     );
-    // Poe returns 402 without "payment required"; must be recognized for fallback
-    expect(
-      classifyFailoverReason(
-        "402 You've used up your points! Visit https://poe.com/api/keys to get more.",
-      ),
-    ).toBe("billing");
     expect(classifyFailoverReason(INSUFFICIENT_QUOTA_PAYLOAD)).toBe("billing");
     expect(classifyFailoverReason("deadline exceeded")).toBe("timeout");
     expect(classifyFailoverReason("request ended without sending any chunks")).toBe("timeout");
-    expect(classifyFailoverReason("Provider response stalled before first content (180s).")).toBe(
-      "timeout",
-    );
+    expect(classifyFailoverReason("Provider response stalled before first content (180s).")).toBe("timeout");
     expect(classifyFailoverReason("Connection error.")).toBe("timeout");
     expect(classifyFailoverReason("fetch failed")).toBe("timeout");
     expect(classifyFailoverReason("network error: ECONNREFUSED")).toBe("timeout");
-    expect(
-      classifyFailoverReason("dial tcp: lookup api.example.com: no such host (ENOTFOUND)"),
-    ).toBe("timeout");
+    expect(classifyFailoverReason("dial tcp: lookup api.example.com: no such host (ENOTFOUND)")).toBe("timeout");
     expect(classifyFailoverReason("temporary dns failure EAI_AGAIN")).toBe("timeout");
     expect(
       classifyFailoverReason(
@@ -892,35 +851,27 @@ describe("classifyFailoverReason", () => {
     // The bare token "429" matches the rate-limit pattern, but the body says the
     // account is out of credit -- billing must win, so the operator sees the real
     // actionable cause (recharge) instead of a misleading transient "try again".
-    expect(
-      classifyFailoverReason("429 Insufficient balance or no resource package. Please recharge."),
-    ).toBe("billing");
+    expect(classifyFailoverReason("429 Insufficient balance or no resource package. Please recharge.")).toBe("billing");
     expect(classifyFailoverReason("429 No resource package. Please recharge.")).toBe("billing");
     // Regression: a genuine transient 429 (Groq-style) stays rate_limit.
-    expect(
-      classifyFailoverReason(
-        "429 Too Many Requests: Too many requests were sent in a given timeframe.",
-      ),
-    ).toBe("rate_limit");
+    expect(classifyFailoverReason("429 Too Many Requests: Too many requests were sent in a given timeframe.")).toBe(
+      "rate_limit",
+    );
     // Regression: Gemini RESOURCE_EXHAUSTED quota stays rate_limit (not billing).
     expect(classifyFailoverReason(GEMINI_RESOURCE_EXHAUSTED_MESSAGE)).toBe("rate_limit");
   });
   it("classifies OpenAI usage limit errors as rate_limit", () => {
-    expect(classifyFailoverReason("You have hit your ChatGPT usage limit (plus plan)")).toBe(
+    expect(classifyFailoverReason("You have hit your ChatGPT usage limit (plus plan)")).toBe("rate_limit");
+  });
+  it("classifies AWS Bedrock too-many-tokens-per-day errors as rate_limit", () => {
+    expect(classifyFailoverReason("AWS Bedrock: Too many tokens per day. Please try again tomorrow.")).toBe(
       "rate_limit",
     );
   });
-  it("classifies AWS Bedrock too-many-tokens-per-day errors as rate_limit", () => {
-    expect(
-      classifyFailoverReason("AWS Bedrock: Too many tokens per day. Please try again tomorrow."),
-    ).toBe("rate_limit");
-  });
   it("classifies provider high-demand / service-unavailable messages as overloaded", () => {
-    expect(
-      classifyFailoverReason(
-        "This model is currently experiencing high demand. Please try again later.",
-      ),
-    ).toBe("overloaded");
+    expect(classifyFailoverReason("This model is currently experiencing high demand. Please try again later.")).toBe(
+      "overloaded",
+    );
     // "service unavailable" combined with overload/capacity indicator → overloaded
     // (exercises the new regex — none of the standalone patterns match here)
     expect(classifyFailoverReason("service unavailable due to capacity limits")).toBe("overloaded");
@@ -958,14 +909,10 @@ describe("classifyFailoverReason", () => {
   });
   it("classifies JSON api_error with transient signal as timeout", () => {
     expect(
-      classifyFailoverReason(
-        '{"type":"error","error":{"type":"api_error","message":"Internal server error"}}',
-      ),
+      classifyFailoverReason('{"type":"error","error":{"type":"api_error","message":"Internal server error"}}'),
     ).toBe("timeout");
     // MiniMax non-standard message
-    expect(
-      classifyFailoverReason('{"type":"api_error","message":"unknown error, 520 (1000)"}'),
-    ).toBe("timeout");
+    expect(classifyFailoverReason('{"type":"api_error","message":"unknown error, 520 (1000)"}')).toBe("timeout");
     // Overloaded variant
     expect(
       classifyFailoverReason(
@@ -988,40 +935,28 @@ describe("classifyFailoverReason", () => {
     ).not.toBe("timeout");
     // Generic unknown api_error without transient wording - should not be retried
     expect(
-      classifyFailoverReason(
-        '{"type":"error","error":{"type":"api_error","message":"invalid input format"}}',
-      ),
+      classifyFailoverReason('{"type":"error","error":{"type":"api_error","message":"invalid input format"}}'),
     ).not.toBe("timeout");
   });
   it("does not shadow billing errors that carry api_error type", () => {
     // A provider may wrap a billing error in a JSON payload with "type":"api_error".
     // The billing classifier must win over the broad api_error transient match.
     expect(
-      classifyFailoverReason(
-        '{"type":"error","error":{"type":"api_error","message":"insufficient credits"}}',
-      ),
+      classifyFailoverReason('{"type":"error","error":{"type":"api_error","message":"insufficient credits"}}'),
     ).toBe("billing");
-    expect(
-      classifyFailoverReason(
-        '{"type":"error","error":{"type":"api_error","message":"Payment required"}}',
-      ),
-    ).toBe("billing");
+    expect(classifyFailoverReason('{"type":"error","error":{"type":"api_error","message":"Payment required"}}')).toBe(
+      "billing",
+    );
   });
   it("does not shadow auth errors that carry api_error type", () => {
-    expect(
-      classifyFailoverReason(
-        '{"type":"error","error":{"type":"api_error","message":"invalid api key"}}',
-      ),
-    ).toBe("auth");
-    expect(
-      classifyFailoverReason(
-        '{"type":"error","error":{"type":"api_error","message":"unauthorized"}}',
-      ),
-    ).toBe("auth");
-    expect(
-      classifyFailoverReason(
-        '{"type":"error","error":{"type":"api_error","message":"permission_error"}}',
-      ),
-    ).toBe("auth_permanent");
+    expect(classifyFailoverReason('{"type":"error","error":{"type":"api_error","message":"invalid api key"}}')).toBe(
+      "auth",
+    );
+    expect(classifyFailoverReason('{"type":"error","error":{"type":"api_error","message":"unauthorized"}}')).toBe(
+      "auth",
+    );
+    expect(classifyFailoverReason('{"type":"error","error":{"type":"api_error","message":"permission_error"}}')).toBe(
+      "auth_permanent",
+    );
   });
 });

@@ -46,16 +46,11 @@ async function resolveProvidersForModelsJson(params: {
   });
 }
 
-function resolveExplicitBaseUrlProviders(
-  providers: EasyConfig["models"] | undefined,
-): ReadonlySet<string> {
+function resolveExplicitBaseUrlProviders(providers: EasyConfig["models"] | undefined): ReadonlySet<string> {
   return new Set(
     Object.entries(providers?.providers ?? {})
       .map(([key, provider]) => [key.trim(), provider] as const)
-      .filter(
-        ([key, provider]) =>
-          Boolean(key) && typeof provider?.baseUrl === "string" && provider.baseUrl.trim(),
-      )
+      .filter(([key, provider]) => Boolean(key) && typeof provider?.baseUrl === "string" && provider.baseUrl.trim())
       .map(([key]) => key),
   );
 }
@@ -74,10 +69,7 @@ async function resolveProvidersForMode(params: {
   if (!isRecord(existing) || !isRecord(existing.providers)) {
     return params.providers;
   }
-  const existingProviders = existing.providers as Record<
-    string,
-    NonNullable<ModelsConfig["providers"]>[string]
-  >;
+  const existingProviders = existing.providers as Record<string, NonNullable<ModelsConfig["providers"]>[string]>;
   return mergeWithExistingProviderSecrets({
     nextProviders: params.providers,
     existingProviders: existingProviders as Record<string, ExistingProviderConfig>,

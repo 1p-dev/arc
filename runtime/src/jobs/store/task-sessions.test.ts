@@ -17,12 +17,7 @@ import {
 import { saveJob } from "./jobs.js";
 import { insertRun } from "./runs.js";
 import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask } from "./store-test-support.js";
-import {
-  findClaimedTasksForSession,
-  listJobSessions,
-  listTaskSessions,
-  recordTaskSession,
-} from "./task-sessions.js";
+import { findClaimedTasksForSession, listJobSessions, listTaskSessions, recordTaskSession } from "./task-sessions.js";
 import { insertTask } from "./tasks.js";
 
 const JOB = "job-sessions";
@@ -41,9 +36,9 @@ afterEach(() => {
 });
 
 function rawSessions(): Array<Record<string, unknown>> {
-  return getOrchestrationDb()
-    .prepare("SELECT * FROM task_sessions ORDER BY rowid ASC")
-    .all() as Array<Record<string, unknown>>;
+  return getOrchestrationDb().prepare("SELECT * FROM task_sessions ORDER BY rowid ASC").all() as Array<
+    Record<string, unknown>
+  >;
 }
 
 function seedSession(over: Record<string, unknown>): void {
@@ -130,9 +125,7 @@ describe("recordTaskSession", () => {
   it("binds an omitted message as null instead of throwing on undefined", () => {
     // node:sqlite rejects `undefined`; task_claim / task_complete / task_link
     // pass no message at all, and every claim threw until this coercion landed.
-    expect(() =>
-      recordTaskSession({ jobId: JOB, taskId: "t1", sessionKey: "agent:w:1", role: "claim" }),
-    ).not.toThrow();
+    expect(() => recordTaskSession({ jobId: JOB, taskId: "t1", sessionKey: "agent:w:1", role: "claim" })).not.toThrow();
     expect(rawSessions()[0].message).toBeNull();
     expect(rawSessions()[0].agentId).toBe("w");
   });
@@ -180,24 +173,15 @@ describe("findClaimedTasksForSession", () => {
   it("returns only the tasks that session is still holding", async () => {
     await insertTask(JOB, mkTask("held", JOB, { status: "claimed", sessionKey: "agent:w:1" }));
     await insertTask(JOB, mkTask("finished", JOB, { status: "done", sessionKey: "agent:w:1" }));
-    await insertTask(
-      JOB,
-      mkTask("someone-else", JOB, { status: "claimed", sessionKey: "agent:w:2" }),
-    );
+    await insertTask(JOB, mkTask("someone-else", JOB, { status: "claimed", sessionKey: "agent:w:2" }));
     await insertTask(JOB, mkTask("unclaimed", JOB, { status: "pending" }));
 
     expect(findClaimedTasksForSession("agent:w:1").map((t) => t.id)).toEqual(["held"]);
   });
 
   it("crosses job boundaries -- the session key is the identity, not the job", async () => {
-    await insertTask(
-      "job-a",
-      mkTask("a1", "job-a", { status: "claimed", sessionKey: "agent:w:1" }),
-    );
-    await insertTask(
-      "job-b",
-      mkTask("b1", "job-b", { status: "claimed", sessionKey: "agent:w:1" }),
-    );
+    await insertTask("job-a", mkTask("a1", "job-a", { status: "claimed", sessionKey: "agent:w:1" }));
+    await insertTask("job-b", mkTask("b1", "job-b", { status: "claimed", sessionKey: "agent:w:1" }));
 
     expect(
       findClaimedTasksForSession("agent:w:1")
@@ -236,10 +220,7 @@ describe("listJobSessions", () => {
         coordinatorSessionKey: "agent:coord-agent:2",
       }),
     );
-    await insertTask(
-      JOB,
-      mkTask("t1", JOB, { runId: "r1", title: "Run one task", status: "done" }),
-    );
+    await insertTask(JOB, mkTask("t1", JOB, { runId: "r1", title: "Run one task", status: "done" }));
     await insertTask(JOB, mkTask("t2", JOB, { runId: "r2", title: "Run two task" }));
   });
 

@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { acquireTurnSlot, getTurnBudgetSnapshot, resetTurnBudgetForTests } from "../process/turn-budget.js";
 import type { CgroupReader } from "./resource-cgroup.js";
 import { clearDiskTestOverride, setDiskTestOverride } from "./resource-disk-test-override.js";
 import type { DiskUsageEntry, StatfsFn } from "./resource-disk.js";
@@ -17,11 +18,6 @@ import {
   type ResourceDiskAlertEvent,
   type ResourceMonitor,
 } from "./resource-monitor.js";
-import {
-  acquireTurnSlot,
-  getTurnBudgetSnapshot,
-  resetTurnBudgetForTests,
-} from "../process/turn-budget.js";
 import { setResourceDbPathForTests } from "./resource-store.js";
 
 // Integration tests for the disk leg of the monitor tick (#138 Phase 5):
@@ -72,9 +68,7 @@ afterEach(async () => {
   // Windows: teardown can race the monitor's fire-and-forget marker write; let
   // fs.rm retry natively on the transient ENOTEMPTY/EBUSY instead of throwing.
   await Promise.all(
-    tempDirs
-      .splice(0)
-      .map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 })),
+    tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 })),
   );
 });
 
@@ -184,9 +178,7 @@ describe("resource monitor disk sampling", () => {
           errors: [],
         };
       },
-      diskAttribution: async () => [
-        { label: "media", path: "/state/media", bytes: 42 * GIB, truncated: false },
-      ],
+      diskAttribution: async () => [{ label: "media", path: "/state/media", bytes: 42 * GIB, truncated: false }],
     });
     await vi.waitFor(() => {
       expect(getResourceMonitorSnapshot()?.disk?.state).toBe("high");
@@ -483,9 +475,7 @@ describe("resource monitor disk sampling", () => {
 
     await vi.waitFor(() => expect(getDiskSafeguardStatus().active).toBe(true));
     expect(getResourceMonitorSnapshot()?.disk?.mounts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ label: "development test override", fraction: 0.995 }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ label: "development test override", fraction: 0.995 })]),
     );
 
     await clearDiskTestOverride({ stateDir, holdForSafeguardRecovery: true });
@@ -493,9 +483,7 @@ describe("resource monitor disk sampling", () => {
     await requestResourceDiskRefresh();
     expect(getDiskSafeguardStatus().active).toBe(false);
     expect(
-      getResourceMonitorSnapshot()?.disk?.mounts.some(
-        (mount) => mount.label === "development test override",
-      ),
+      getResourceMonitorSnapshot()?.disk?.mounts.some((mount) => mount.label === "development test override"),
     ).toBe(false);
   });
 });

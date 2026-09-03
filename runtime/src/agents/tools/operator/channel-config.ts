@@ -25,10 +25,7 @@ import {
   normaliseChannelTargets,
   type OperatorChannelTarget,
 } from "../../../channels/operator/registry.js";
-import {
-  readOperatorChannelConfig,
-  writeOperatorChannelConfig,
-} from "../../../channels/operator/store.js";
+import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../../channels/operator/store.js";
 
 const OperatorChannelConfigInput = {
   type: "object",
@@ -51,10 +48,10 @@ const OperatorChannelConfigInput = {
       description:
         "For action=set. Per-urgency routing arrays, e.g. { default: ['telegram','in-app'], critical: ['telegram','slack','in-app'] }.",
       properties: {
-        default:  { type: "array", items: { type: "string" } },
+        default: { type: "array", items: { type: "string" } },
         critical: { type: "array", items: { type: "string" } },
-        normal:   { type: "array", items: { type: "string" } },
-        fyi:      { type: "array", items: { type: "string" } },
+        normal: { type: "array", items: { type: "string" } },
+        fyi: { type: "array", items: { type: "string" } },
       },
     },
     channel: {
@@ -156,7 +153,9 @@ export function createOperatorChannelConfigTool() {
             channel: channelId,
             ok: ok_,
             failed: failedChannels,
-            error: ok_ ? undefined : failedChannels.find((f) => f.channel.startsWith(channelId))?.error ?? "send_failed",
+            error: ok_
+              ? undefined
+              : (failedChannels.find((f) => f.channel.startsWith(channelId))?.error ?? "send_failed"),
           });
         }
       }

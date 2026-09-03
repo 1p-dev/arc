@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
-import {
-  engramRecoveredLeaseFailure,
-  isPermanentMemorySpaceFailure,
-} from "./failure-classification.js";
+import { engramRecoveredLeaseFailure, isPermanentMemorySpaceFailure } from "./failure-classification.js";
 import {
   ENGRAM_HEALTH_LEASE_GRACE_MS,
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
@@ -195,9 +192,7 @@ function parseJsonObject(value: string | null): Record<string, unknown> | null {
   if (!value) return null;
   try {
     const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
   } catch {
     return null;
   }
@@ -206,9 +201,7 @@ function parseJsonObject(value: string | null): Record<string, unknown> | null {
 function parseStringArray(value: string): string[] {
   try {
     const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string")
-      : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
   } catch {
     return [];
   }
@@ -225,10 +218,7 @@ function organizeOnceItemFromPendingKey(key: string): string | null {
   return match?.[1] || null;
 }
 
-function pendingItems(
-  keys: readonly string[],
-  itemFromKey: (key: string) => string | null,
-): string[] {
+function pendingItems(keys: readonly string[], itemFromKey: (key: string) => string | null): string[] {
   return keys.flatMap((key) => {
     const item = itemFromKey(key);
     return item === null ? [] : [item];
@@ -265,8 +255,7 @@ function parseTargetBinding(value: string | null): EngramTargetBinding | null {
   const parsed = parseJsonObject(value);
   if (!parsed) return null;
   const memoryId = typeof parsed.memoryId === "string" ? parsed.memoryId.trim() : "";
-  const rootFingerprint =
-    typeof parsed.rootFingerprint === "string" ? parsed.rootFingerprint.trim() : "";
+  const rootFingerprint = typeof parsed.rootFingerprint === "string" ? parsed.rootFingerprint.trim() : "";
   const workspaceId = typeof parsed.workspaceId === "string" ? parsed.workspaceId.trim() : "";
   const bindingVersion = parsed.bindingVersion;
   const basePath = parsed.basePath;
@@ -312,8 +301,7 @@ function parseTargetBinding(value: string | null): EngramTargetBinding | null {
         const zone = raw as Record<string, unknown>;
         const path = typeof zone.path === "string" ? zone.path.trim() : "";
         const policy = zone.policy;
-        return validRelativePath(path) &&
-          ["curated", "organize-once", "sharded", "untouched"].includes(String(policy))
+        return validRelativePath(path) && ["curated", "organize-once", "sharded", "untouched"].includes(String(policy))
           ? [{ path, policy: policy as EngramTargetBinding["zones"][number]["policy"] }]
           : [];
       })
@@ -333,13 +321,9 @@ function parseTargetBinding(value: string | null): EngramTargetBinding | null {
     !validRelativePath(indexedRoot, true) ||
     (zoneRootsExplicit !== undefined && typeof zoneRootsExplicit !== "boolean") ||
     excludedRoots.length !==
-      (Array.isArray(rawExcludedRoots)
-        ? rawExcludedRoots.length
-        : rawExcludedRoots === undefined
-          ? 0
-          : -1) ||
-    new Set(excludedRoots.map((root) => (process.platform === "win32" ? root.toLowerCase() : root)))
-      .size !== excludedRoots.length ||
+      (Array.isArray(rawExcludedRoots) ? rawExcludedRoots.length : rawExcludedRoots === undefined ? 0 : -1) ||
+    new Set(excludedRoots.map((root) => (process.platform === "win32" ? root.toLowerCase() : root))).size !==
+      excludedRoots.length ||
     zones.length !== (Array.isArray(rawZones) ? rawZones.length : -1)
   ) {
     throw new Error("engram_target_binding_invalid");
@@ -470,20 +454,14 @@ function runFromRow(row: RunRow): EngramRun {
     pendingBefore: row.pending_before,
     pendingAfter: row.pending_after,
     inboxItemsAdmitted: parseStringArray(row.inbox_items_admitted_json),
-    inboxItemsCleared:
-      row.inbox_items_cleared_json === null ? null : parseStringArray(row.inbox_items_cleared_json),
+    inboxItemsCleared: row.inbox_items_cleared_json === null ? null : parseStringArray(row.inbox_items_cleared_json),
     inboxItemsRemaining:
-      row.inbox_items_remaining_json === null
-        ? null
-        : parseStringArray(row.inbox_items_remaining_json),
+      row.inbox_items_remaining_json === null ? null : parseStringArray(row.inbox_items_remaining_json),
     organizeOnceItemsAdmitted: parseStringArray(row.organize_once_items_admitted_json),
     organizeOnceItemsCleared:
-      row.organize_once_items_cleared_json === null
-        ? null
-        : parseStringArray(row.organize_once_items_cleared_json),
+      row.organize_once_items_cleared_json === null ? null : parseStringArray(row.organize_once_items_cleared_json),
     cleanupPendingBefore: row.cleanup_pending_before === 1,
-    cleanupPendingAfter:
-      row.cleanup_pending_after === null ? null : row.cleanup_pending_after === 1,
+    cleanupPendingAfter: row.cleanup_pending_after === null ? null : row.cleanup_pending_after === 1,
     cleanupCompleted: row.cleanup_completed === null ? null : row.cleanup_completed === 1,
     summary: parseJsonObject(row.summary_json),
     error: row.error,
@@ -528,13 +506,12 @@ function recordTerminalEngramRunHistoryInTransaction(runId: string, db: Database
   const durationMs = Math.max(0, row.finished_at - row.started_at);
   const inboxItemsAdmitted = parseStringArray(row.inbox_items_admitted_json).length;
   const inboxItemsCleared =
-    row.inbox_items_cleared_json === null
-      ? 0
-      : parseStringArray(row.inbox_items_cleared_json).length;
+    row.inbox_items_cleared_json === null ? 0 : parseStringArray(row.inbox_items_cleared_json).length;
   const statusCounts = Object.fromEntries(
-    (["completed", "partial", "faulted", "failed", "timed_out", "cancelled"] as const).map(
-      (status) => [status, row.status === status ? 1 : 0],
-    ),
+    (["completed", "partial", "faulted", "failed", "timed_out", "cancelled"] as const).map((status) => [
+      status,
+      row.status === status ? 1 : 0,
+    ]),
   ) as Record<EngramRunTerminalStatus, number>;
   const day = new Date(row.finished_at).toISOString().slice(0, 10);
 
@@ -573,9 +550,7 @@ function recordTerminalEngramRunHistoryInTransaction(runId: string, db: Database
     row.finished_at,
   );
   const marked = db
-    .prepare(
-      "UPDATE engram_runs SET history_aggregated = 1 WHERE id = ? AND history_aggregated = 0",
-    )
+    .prepare("UPDATE engram_runs SET history_aggregated = 1 WHERE id = ? AND history_aggregated = 0")
     .run(row.id);
   if (Number(marked.changes) !== 1) throw new Error("engram_run_history_settlement_lost");
 
@@ -654,9 +629,7 @@ function rollback(db: DatabaseSync, error: unknown): never {
   throw error;
 }
 
-export function getEngramCoordinatorSettings(
-  db: DatabaseSync = getEasyDb(),
-): EngramCoordinatorSettings {
+export function getEngramCoordinatorSettings(db: DatabaseSync = getEasyDb()): EngramCoordinatorSettings {
   const row = db.prepare("SELECT * FROM engram_coordinator_settings WHERE id = 1").get() as
     | CoordinatorSettingsRow
     | undefined;
@@ -678,21 +651,13 @@ export function updateEngramCoordinatorSettings(
   ) {
     throw new Error("engram_health_check_interval_fixed");
   }
-  if (
-    patch.healthReplyMinutes !== undefined &&
-    patch.healthReplyMinutes !== ENGRAM_HEALTH_REPLY_MINUTES
-  ) {
+  if (patch.healthReplyMinutes !== undefined && patch.healthReplyMinutes !== ENGRAM_HEALTH_REPLY_MINUTES) {
     throw new Error("engram_health_reply_window_fixed");
   }
   const next = {
     ...current,
     ...patch,
-    maxConcurrent: positiveInteger(
-      patch.maxConcurrent ?? current.maxConcurrent,
-      "max_concurrent",
-      1,
-      8,
-    ),
+    maxConcurrent: positiveInteger(patch.maxConcurrent ?? current.maxConcurrent, "max_concurrent", 1, 8),
     scanIntervalSeconds: positiveInteger(
       patch.scanIntervalSeconds ?? current.scanIntervalSeconds,
       "scan_interval_seconds",
@@ -759,9 +724,7 @@ export function updateEngramCoordinatorSettings(
         const lastStartedAt = item.last_started_at ? Date.parse(item.last_started_at) : Number.NaN;
         const notBeforeAt = Math.max(
           item.queued_at,
-          Number.isFinite(lastStartedAt)
-            ? lastStartedAt + next.minStartIntervalMinutes * MINUTE_MS
-            : item.queued_at,
+          Number.isFinite(lastStartedAt) ? lastStartedAt + next.minStartIntervalMinutes * MINUTE_MS : item.queued_at,
         );
         retime.run(notBeforeAt, updatedAt, item.id);
       }
@@ -875,10 +838,7 @@ export function clearEngramCircuitCooldown(
   return getEngramCoordinatorSettings(db);
 }
 
-export function reenableEngramCircuit(
-  now = Date.now(),
-  db: DatabaseSync = getEasyDb(),
-): EngramCoordinatorSettings {
+export function reenableEngramCircuit(now = Date.now(), db: DatabaseSync = getEasyDb()): EngramCoordinatorSettings {
   const reenabledAt = requireTimestamp(now, "now");
   const updatedAt = new Date(reenabledAt).toISOString();
   db.exec("BEGIN IMMEDIATE");
@@ -1010,9 +970,9 @@ export function importLegacyEngramSettings(
   let imported = 0;
   db.exec("BEGIN IMMEDIATE");
   try {
-    const previous = db
-      .prepare("SELECT value FROM easy_meta WHERE key = 'engram_settings_import_v1'")
-      .get() as { value: string } | undefined;
+    const previous = db.prepare("SELECT value FROM easy_meta WHERE key = 'engram_settings_import_v1'").get() as
+      | { value: string }
+      | undefined;
     if (previous) {
       db.exec("COMMIT");
       return { imported: 0, discovered: spaces.length };
@@ -1047,9 +1007,7 @@ export function syncEngramMemoryInventory(
 
 export function listEngramMemorySettings(db: DatabaseSync = getEasyDb()): EngramMemorySettings[] {
   return (
-    db
-      .prepare("SELECT * FROM engram_memory_settings ORDER BY title COLLATE NOCASE, slug")
-      .all() as MemorySettingsRow[]
+    db.prepare("SELECT * FROM engram_memory_settings ORDER BY title COLLATE NOCASE, slug").all() as MemorySettingsRow[]
   ).map(memorySettingsFromRow);
 }
 
@@ -1115,10 +1073,7 @@ export function discoverEngramMemorySettings(
   return getEngramMemorySettings(slug, db)!;
 }
 
-export function getEngramMemorySettings(
-  slug: string,
-  db: DatabaseSync = getEasyDb(),
-): EngramMemorySettings | null {
+export function getEngramMemorySettings(slug: string, db: DatabaseSync = getEasyDb()): EngramMemorySettings | null {
   const row = db.prepare("SELECT * FROM engram_memory_settings WHERE slug = ?").get(slug.trim()) as
     | MemorySettingsRow
     | undefined;
@@ -1183,12 +1138,10 @@ export function recordEngramBaselineMaintenance(
   const checkedAt = new Date(now).toISOString();
   const memoryId = params.identity?.id?.trim() || current.baselineMemoryId;
   const bindingVersion =
-    typeof params.identity?.bindingVersion === "number" &&
-    Number.isSafeInteger(params.identity.bindingVersion)
+    typeof params.identity?.bindingVersion === "number" && Number.isSafeInteger(params.identity.bindingVersion)
       ? params.identity.bindingVersion
       : current.baselineBindingVersion;
-  const rootFingerprint =
-    params.identity?.rootFingerprint?.trim() || current.baselineRootFingerprint;
+  const rootFingerprint = params.identity?.rootFingerprint?.trim() || current.baselineRootFingerprint;
   const code = params.code?.trim().slice(0, 200) || null;
   const reason = params.reason?.trim().slice(0, 1_000) || null;
   db.prepare(
@@ -1224,9 +1177,7 @@ export function recordEngramBaselineMaintenance(
 
 export function updateEngramMemorySettings(
   slug: string,
-  patch: Partial<
-    Pick<EngramMemorySettings, "sleepEnabled" | "thresholdFiles" | "thresholdMinutes">
-  >,
+  patch: Partial<Pick<EngramMemorySettings, "sleepEnabled" | "thresholdFiles" | "thresholdMinutes">>,
   db: DatabaseSync = getEasyDb(),
 ): EngramMemorySettings {
   const current = getEngramMemorySettings(slug, db);
@@ -1244,22 +1195,14 @@ export function updateEngramMemorySettings(
     5_256_000,
   );
   const sleepEnabled = patch.sleepEnabled ?? current.sleepEnabled;
-  const baselineNextCheckAt =
-    sleepEnabled && !current.sleepEnabled ? null : current.baselineNextCheckAt;
+  const baselineNextCheckAt = sleepEnabled && !current.sleepEnabled ? null : current.baselineNextCheckAt;
   const updatedAt = nowIso();
   db.prepare(
     `UPDATE engram_memory_settings
         SET sleep_enabled = ?, threshold_files = ?, threshold_minutes = ?,
             baseline_next_check_at = ?, updated_at = ?
       WHERE slug = ?`,
-  ).run(
-    sleepEnabled ? 1 : 0,
-    thresholdFiles,
-    thresholdMinutes,
-    baselineNextCheckAt,
-    updatedAt,
-    current.slug,
-  );
+  ).run(sleepEnabled ? 1 : 0, thresholdFiles, thresholdMinutes, baselineNextCheckAt, updatedAt, current.slug);
   return getEngramMemorySettings(current.slug, db)!;
 }
 
@@ -1281,9 +1224,7 @@ export function disableEngramMemoryAfterScanFailure(
   const faultAtText = new Date(faultAt).toISOString();
   db.exec("BEGIN IMMEDIATE");
   try {
-    const queue = db.prepare("SELECT * FROM engram_queue WHERE slug = ?").get(slug) as
-      | QueueRow
-      | undefined;
+    const queue = db.prepare("SELECT * FROM engram_queue WHERE slug = ?").get(slug) as QueueRow | undefined;
     if (params.expectedQueueId && queue?.id !== params.expectedQueueId) {
       db.exec("COMMIT");
       return null;
@@ -1380,18 +1321,13 @@ export function listEngramQueue(
   return { items, total, hasMore: offset + items.length < total, limit, offset };
 }
 
-export function listEngramQueueForSlugs(
-  slugs: readonly string[],
-  db: DatabaseSync = getEasyDb(),
-): EngramQueueItem[] {
+export function listEngramQueueForSlugs(slugs: readonly string[], db: DatabaseSync = getEasyDb()): EngramQueueItem[] {
   const normalized = [...new Set(slugs.map((slug) => slug.trim()).filter(Boolean))];
   if (normalized.length === 0) return [];
   if (normalized.length > 200) throw new Error("engram_slug_query_out_of_range");
   const placeholders = normalized.map(() => "?").join(", ");
   return (
-    db
-      .prepare(`SELECT * FROM engram_queue WHERE slug IN (${placeholders})`)
-      .all(...normalized) as QueueRow[]
+    db.prepare(`SELECT * FROM engram_queue WHERE slug IN (${placeholders})`).all(...normalized) as QueueRow[]
   ).map(queueFromRow);
 }
 
@@ -1446,9 +1382,7 @@ export function claimNextEngram(
       coordinator.probationAfterAt !== null ? 1 : coordinator.maxConcurrent,
     );
     const active = db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM engram_queue WHERE status IN ('launching', 'running')",
-      )
+      .prepare("SELECT COUNT(*) AS count FROM engram_queue WHERE status IN ('launching', 'running')")
       .get() as { count: number };
     if (Number(active.count) >= durableCapacity) {
       db.exec("COMMIT");
@@ -1491,9 +1425,7 @@ export function claimNextEngram(
       db.exec("COMMIT");
       return null;
     }
-    const refreshed = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(row.id) as
-      | QueueRow
-      | undefined;
+    const refreshed = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(row.id) as QueueRow | undefined;
     if (!refreshed) throw new Error("engram_claim_disappeared");
     db.exec("COMMIT");
     return queueFromRow(refreshed);
@@ -1542,13 +1474,11 @@ export function prepareEngramLaunch(
   const leaseExpiresAt = requireFutureLease(params.leaseExpiresAt, now);
   db.exec("BEGIN IMMEDIATE");
   try {
-    const claimed = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
-      | QueueRow
-      | undefined;
+    const claimed = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as QueueRow | undefined;
     if (!claimed) throw new Error("engram_queue_claim_lost");
-    const memoryRow = db
-      .prepare("SELECT * FROM engram_memory_settings WHERE slug = ?")
-      .get(claimed.slug) as MemorySettingsRow | undefined;
+    const memoryRow = db.prepare("SELECT * FROM engram_memory_settings WHERE slug = ?").get(claimed.slug) as
+      | MemorySettingsRow
+      | undefined;
     if (!memoryRow) throw new Error("engram_memory_space_not_found");
     let pendingSnapshot = withRequiredInitialCleanup(memorySettingsFromRow(memoryRow), {
       hasWork: params.pendingSnapshot.length > 0,
@@ -1558,13 +1488,9 @@ export function prepareEngramLaunch(
     }).pendingKeys;
     const initialCleanupMode = engramCleanupModeFromPendingKeys(pendingSnapshot);
     if (initialCleanupMode === "first_sleep") {
-      pendingSnapshot = pendingSnapshot.filter(
-        (key) => key !== ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
-      );
+      pendingSnapshot = pendingSnapshot.filter((key) => key !== ENGRAM_PERIODIC_CLEANUP_PENDING_KEY);
     } else {
-      const hasOrdinaryPending = pendingSnapshot.some(
-        (key) => engramCleanupModeFromPendingKeys([key]) === "none",
-      );
+      const hasOrdinaryPending = pendingSnapshot.some((key) => engramCleanupModeFromPendingKeys([key]) === "none");
       if (
         initialCleanupMode === "none" &&
         hasOrdinaryPending &&
@@ -1602,16 +1528,12 @@ export function prepareEngramLaunch(
         sessionKey,
       );
     if (Number(prepared.changes) !== 1) throw new Error("engram_queue_claim_lost");
-    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
-      | QueueRow
-      | undefined;
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as QueueRow | undefined;
     if (!row) throw new Error("engram_prepared_launch_disappeared");
     const startedAt = row.started_at ?? now;
     const startedIso = new Date(startedAt).toISOString();
     const memoryUpdated = db
-      .prepare(
-        "UPDATE engram_memory_settings SET last_started_at = ?, updated_at = ? WHERE slug = ?",
-      )
+      .prepare("UPDATE engram_memory_settings SET last_started_at = ?, updated_at = ? WHERE slug = ?")
       .run(startedIso, startedIso, row.slug);
     if (Number(memoryUpdated.changes) !== 1) throw new Error("engram_memory_space_not_found");
     db.exec("COMMIT");
@@ -1663,9 +1585,7 @@ export function markEngramRunning(
         startedAt,
       );
     if (Number(marked.changes) !== 1) throw new Error("engram_queue_claim_lost");
-    const queue = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
-      | QueueRow
-      | undefined;
+    const queue = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as QueueRow | undefined;
     if (!queue?.session_key || !queue.target_binding_json) {
       throw new Error("engram_prepared_launch_missing");
     }
@@ -1754,9 +1674,7 @@ export function adoptEngramContinuationRun(
     if (Number(runUpdated.changes) !== 1) {
       throw new Error("engram_continuation_run_missing");
     }
-    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(queueId) as
-      | QueueRow
-      | undefined;
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(queueId) as QueueRow | undefined;
     if (!row) {
       throw new Error("engram_continuation_queue_missing");
     }
@@ -1791,9 +1709,7 @@ export function recordEngramCheckpoint(
       )
       .run(now, nextHealthCheckAt, leaseExpiresAt, now, params.queueId, owner, now, now);
     if (Number(checkpointed.changes) !== 1) throw new Error("engram_checkpoint_claim_lost");
-    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
-      | QueueRow
-      | undefined;
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as QueueRow | undefined;
     if (!row) throw new Error("engram_checkpoint_disappeared");
     db.exec("COMMIT");
     return queueFromRow(row);
@@ -1825,9 +1741,7 @@ export function markEngramHealthCheckSent(
       )
       .run(deadline, leaseExpiresAt, now, params.queueId, owner, now, now);
     if (Number(marked.changes) !== 1) throw new Error("engram_health_check_claim_lost");
-    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
-      | QueueRow
-      | undefined;
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as QueueRow | undefined;
     if (!row) throw new Error("engram_health_check_disappeared");
     db.exec("COMMIT");
     return queueFromRow(row);
@@ -1869,9 +1783,7 @@ export function extendEngramHealthCheckDeadline(
       )
       .run(deadline, leaseExpiresAt, now, params.queueId, owner, now);
     if (Number(extended.changes) !== 1) throw new Error("engram_health_check_claim_lost");
-    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as
-      | QueueRow
-      | undefined;
+    const row = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(params.queueId) as QueueRow | undefined;
     if (!row) throw new Error("engram_health_check_disappeared");
     db.exec("COMMIT");
     return queueFromRow(row);
@@ -1923,14 +1835,9 @@ export function getEngramRun(runId: string, db: DatabaseSync = getEasyDb()): Eng
   return row ? runFromRow(row) : null;
 }
 
-export function getActiveEngramBySession(
-  sessionKey: string,
-  db: DatabaseSync = getEasyDb(),
-): EngramQueueItem | null {
+export function getActiveEngramBySession(sessionKey: string, db: DatabaseSync = getEasyDb()): EngramQueueItem | null {
   const row = db
-    .prepare(
-      "SELECT * FROM engram_queue WHERE status IN ('launching', 'running') AND session_key = ? LIMIT 1",
-    )
+    .prepare("SELECT * FROM engram_queue WHERE status IN ('launching', 'running') AND session_key = ? LIMIT 1")
     .get(sessionKey) as QueueRow | undefined;
   return row ? queueFromRow(row) : null;
 }
@@ -1948,9 +1855,7 @@ export function listEngramRuns(
     : (db.prepare("SELECT COUNT(*) AS count FROM engram_runs").get() as { count: number });
   const rows = slug
     ? (db
-        .prepare(
-          "SELECT * FROM engram_runs WHERE slug = ? ORDER BY started_at DESC, id LIMIT ? OFFSET ?",
-        )
+        .prepare("SELECT * FROM engram_runs WHERE slug = ? ORDER BY started_at DESC, id LIMIT ? OFFSET ?")
         .all(slug, limit, offset) as RunRow[])
     : (db
         .prepare("SELECT * FROM engram_runs ORDER BY started_at DESC, id LIMIT ? OFFSET ?")
@@ -1972,12 +1877,7 @@ export function listEngramRuns(
   return { items, total, hasMore: offset + items.length < total, limit, offset, daily };
 }
 
-function cancelQueueRowInTransaction(
-  queue: QueueRow,
-  reason: string,
-  finishedAt: number,
-  db: DatabaseSync,
-): string {
+function cancelQueueRowInTransaction(queue: QueueRow, reason: string, finishedAt: number, db: DatabaseSync): string {
   const error = reason.slice(0, 2000);
   const pendingSnapshot = parseStringArray(queue.pending_snapshot_json);
   let runId: string;
@@ -2025,18 +1925,12 @@ function cancelQueueRowInTransaction(
   }
   recordTerminalEngramRunHistoryInTransaction(runId, db);
 
-  const deleted = db
-    .prepare("DELETE FROM engram_queue WHERE id = ? AND status = ?")
-    .run(queue.id, queue.status);
+  const deleted = db.prepare("DELETE FROM engram_queue WHERE id = ? AND status = ?").run(queue.id, queue.status);
   if (Number(deleted.changes) !== 1) throw new Error("engram_queue_cancellation_lost");
   return runId;
 }
 
-export function cancelActiveEngram(
-  queueId: string,
-  reason: string,
-  db: DatabaseSync = getEasyDb(),
-): EngramRun | null {
+export function cancelActiveEngram(queueId: string, reason: string, db: DatabaseSync = getEasyDb()): EngramRun | null {
   const id = requireNonEmpty(queueId, "queue_id");
   const error = requireNonEmpty(reason, "cancellation_reason");
   const finishedAt = Date.now();
@@ -2093,15 +1987,9 @@ export function deleteEngramMemory(
   let result: EngramMemoryDeletion;
   db.exec("BEGIN IMMEDIATE");
   try {
-    const queue = db.prepare("SELECT * FROM engram_queue WHERE slug = ?").get(normalized) as
-      | QueueRow
-      | undefined;
-    const cancelledRunId = queue
-      ? cancelQueueRowInTransaction(queue, cancellationReason, finishedAt, db)
-      : null;
-    const removed = db
-      .prepare("DELETE FROM engram_memory_settings WHERE slug = ?")
-      .run(normalized);
+    const queue = db.prepare("SELECT * FROM engram_queue WHERE slug = ?").get(normalized) as QueueRow | undefined;
+    const cancelledRunId = queue ? cancelQueueRowInTransaction(queue, cancellationReason, finishedAt, db) : null;
+    const removed = db.prepare("DELETE FROM engram_memory_settings WHERE slug = ?").run(normalized);
     result = {
       slug: normalized,
       memorySettingsDeleted: Number(removed.changes ?? 0) > 0,
@@ -2114,7 +2002,6 @@ export function deleteEngramMemory(
   }
   return result;
 }
-
 
 export function finishEngramRun(
   params: {
@@ -2131,17 +2018,13 @@ export function finishEngramRun(
   },
   db: DatabaseSync = getEasyDb(),
 ): EngramRun {
-  if (
-    params.pendingAfter !== null &&
-    (!Number.isInteger(params.pendingAfter) || params.pendingAfter < 0)
-  ) {
+  if (params.pendingAfter !== null && (!Number.isInteger(params.pendingAfter) || params.pendingAfter < 0)) {
     throw new Error("engram_pending_after_out_of_range");
   }
   const pendingSnapshotAfter = params.pendingSnapshotAfter ?? null;
   if (
     pendingSnapshotAfter !== null &&
-    (pendingSnapshotAfter.some((key) => typeof key !== "string") ||
-      params.pendingAfter !== pendingSnapshotAfter.length)
+    (pendingSnapshotAfter.some((key) => typeof key !== "string") || params.pendingAfter !== pendingSnapshotAfter.length)
   ) {
     throw new Error("engram_pending_after_mismatch");
   }
@@ -2149,45 +2032,34 @@ export function finishEngramRun(
   const finishedIso = new Date(finishedAt).toISOString();
   const summaryJson = params.summary ? JSON.stringify(params.summary) : null;
   const error = params.error?.slice(0, 2000) ?? null;
-  if (
-    (params.disableSpace || params.status === "faulted") &&
-    !isPermanentMemorySpaceFailure(params.failure)
-  ) {
+  if ((params.disableSpace || params.status === "faulted") && !isPermanentMemorySpaceFailure(params.failure)) {
     throw new Error("engram_memory_fault_not_permanent_local");
   }
   db.exec("BEGIN IMMEDIATE");
   try {
-    const row = db
-      .prepare("SELECT * FROM engram_runs WHERE id = ? AND status = 'running'")
-      .get(params.runId) as RunRow | undefined;
+    const row = db.prepare("SELECT * FROM engram_runs WHERE id = ? AND status = 'running'").get(params.runId) as
+      | RunRow
+      | undefined;
     if (!row?.queue_id) throw new Error("engram_run_not_active");
     const run = runFromRow(row);
-    const queue = db
-      .prepare("SELECT * FROM engram_queue WHERE id = ? AND status = 'running'")
-      .get(row.queue_id) as QueueRow | undefined;
+    const queue = db.prepare("SELECT * FROM engram_queue WHERE id = ? AND status = 'running'").get(row.queue_id) as
+      | QueueRow
+      | undefined;
     if (!queue) throw new Error("engram_queue_settlement_lost");
     const pendingSnapshotBefore = parseStringArray(queue.pending_snapshot_json);
     const cleanupMode = engramCleanupModeFromPendingKeys(pendingSnapshotBefore);
     const reportsUsefulCompletion = params.status === "completed" || params.status === "partial";
-    if (
-      reportsUsefulCompletion &&
-      run.cleanupPendingBefore &&
-      typeof params.cleanupCompleted !== "boolean"
-    ) {
+    if (reportsUsefulCompletion && run.cleanupPendingBefore && typeof params.cleanupCompleted !== "boolean") {
       throw new Error("engram_cleanup_completion_required");
     }
     const cleanupCompleted =
-      run.cleanupPendingBefore && typeof params.cleanupCompleted === "boolean"
-        ? params.cleanupCompleted
-        : null;
-    const advancesLastSleep =
-      reportsUsefulCompletion && !(cleanupMode === "first_sleep" && cleanupCompleted !== true);
+      run.cleanupPendingBefore && typeof params.cleanupCompleted === "boolean" ? params.cleanupCompleted : null;
+    const advancesLastSleep = reportsUsefulCompletion && !(cleanupMode === "first_sleep" && cleanupCompleted !== true);
     const cleanupSucceeded = advancesLastSleep && cleanupCompleted === true;
     const initialCleanupSucceeded = cleanupMode === "first_sleep" && cleanupSucceeded;
     if (
       cleanupSucceeded &&
-      (pendingSnapshotAfter === null ||
-        engramCleanupModeFromPendingKeys(pendingSnapshotAfter) !== "none")
+      (pendingSnapshotAfter === null || engramCleanupModeFromPendingKeys(pendingSnapshotAfter) !== "none")
     ) {
       throw new Error("engram_cleanup_completion_unverified");
     }
@@ -2198,19 +2070,11 @@ export function finishEngramRun(
     const inboxItemsRemaining =
       pendingSnapshotAfter === null
         ? null
-        : remainingPendingItems(
-            pendingSnapshotBefore,
-            pendingSnapshotAfter,
-            inboxItemFromPendingKey,
-          );
+        : remainingPendingItems(pendingSnapshotBefore, pendingSnapshotAfter, inboxItemFromPendingKey);
     const organizeOnceItemsCleared =
       pendingSnapshotAfter === null
         ? null
-        : clearedPendingItems(
-            pendingSnapshotBefore,
-            pendingSnapshotAfter,
-            organizeOnceItemFromPendingKey,
-          );
+        : clearedPendingItems(pendingSnapshotBefore, pendingSnapshotAfter, organizeOnceItemFromPendingKey);
     const settled = db
       .prepare(
         `UPDATE engram_runs
@@ -2374,16 +2238,8 @@ function faultQueueRowInTransaction(
         // `pending_after` is derived from the array, never taken on trust --
         // a length mismatch must not be able to throw inside a failure
         // episode, which is the one path that has to finish.
-        const cleared = clearedPendingItems(
-          pendingSnapshot,
-          pendingSnapshotAfter,
-          inboxItemFromPendingKey,
-        );
-        const remaining = remainingPendingItems(
-          pendingSnapshot,
-          pendingSnapshotAfter,
-          inboxItemFromPendingKey,
-        );
+        const cleared = clearedPendingItems(pendingSnapshot, pendingSnapshotAfter, inboxItemFromPendingKey);
+        const remaining = remainingPendingItems(pendingSnapshot, pendingSnapshotAfter, inboxItemFromPendingKey);
         const organizeCleared = clearedPendingItems(
           pendingSnapshot,
           pendingSnapshotAfter,
@@ -2444,9 +2300,7 @@ function faultQueueRowInTransaction(
   }
   for (const runId of runIds) recordTerminalEngramRunHistoryInTransaction(runId, db);
 
-  const deleted = db
-    .prepare("DELETE FROM engram_queue WHERE id = ? AND status = ?")
-    .run(queue.id, queue.status);
+  const deleted = db.prepare("DELETE FROM engram_queue WHERE id = ? AND status = ?").run(queue.id, queue.status);
   if (Number(deleted.changes) !== 1) throw new Error("engram_queue_fault_settlement_lost");
   const memoryUpdated = db
     .prepare(
@@ -2487,22 +2341,12 @@ export function faultEngramQueueItem(
   let runId: string | null = null;
   db.exec("BEGIN IMMEDIATE");
   try {
-    const queue = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(queueId) as
-      | QueueRow
-      | undefined;
+    const queue = db.prepare("SELECT * FROM engram_queue WHERE id = ?").get(queueId) as QueueRow | undefined;
     if (!queue) {
       db.exec("COMMIT");
       return null;
     }
-    const result = faultQueueRowInTransaction(
-      queue,
-      reason,
-      status,
-      now,
-      db,
-      disableSpace,
-      failure,
-    );
+    const result = faultQueueRowInTransaction(queue, reason, status, now, db, disableSpace, failure);
     runId = result.runIds[0] ?? null;
     db.exec("COMMIT");
   } catch (error) {
@@ -2585,10 +2429,7 @@ export function recordEngramFailureEpisode(
       if (sibling.id === trigger.id) continue;
       cancelledRunIds.push(cancelQueueRowInTransaction(sibling, siblingReason, now, db));
     }
-    const transition = recordEngramSuspiciousFailureInTransaction(
-      { reason, now, cooldownMs: params.cooldownMs },
-      db,
-    );
+    const transition = recordEngramSuspiciousFailureInTransaction({ reason, now, cooldownMs: params.cooldownMs }, db);
     result = {
       applied: true,
       faultedRunIds: faulted.runIds,
@@ -2761,10 +2602,7 @@ export function recoverExpiredEngramLeases(
   return result;
 }
 
-export function recoverExpiredEngramLaunches(
-  now = Date.now(),
-  db: DatabaseSync = getEasyDb(),
-): EngramLeaseRecovery {
+export function recoverExpiredEngramLaunches(now = Date.now(), db: DatabaseSync = getEasyDb()): EngramLeaseRecovery {
   let result: EngramLeaseRecovery;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -2789,10 +2627,7 @@ export function recoverExpiredEngramLaunches(
   return result;
 }
 
-export function listTimedOutEngramQueueItems(
-  now = Date.now(),
-  db: DatabaseSync = getEasyDb(),
-): EngramQueueItem[] {
+export function listTimedOutEngramQueueItems(now = Date.now(), db: DatabaseSync = getEasyDb()): EngramQueueItem[] {
   return (
     db
       .prepare(
@@ -2807,7 +2642,5 @@ export function listTimedOutEngramQueueItems(
 
 export function cancelQueuedEngramById(queueId: string, db: DatabaseSync = getEasyDb()): boolean {
   const id = requireNonEmpty(queueId, "queue_id");
-  return (
-    db.prepare("DELETE FROM engram_queue WHERE id = ? AND status = 'queued'").run(id).changes > 0
-  );
+  return db.prepare("DELETE FROM engram_queue WHERE id = ? AND status = 'queued'").run(id).changes > 0;
 }

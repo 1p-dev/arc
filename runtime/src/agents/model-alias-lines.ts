@@ -14,7 +14,5 @@ export function buildModelAliasLines(cfg?: EasyConfig) {
     }
     entries.push({ alias, model });
   }
-  return entries
-    .toSorted((a, b) => a.alias.localeCompare(b.alias))
-    .map((entry) => `- ${entry.alias}: ${entry.model}`);
+  return entries.toSorted((a, b) => a.alias.localeCompare(b.alias)).map((entry) => `- ${entry.alias}: ${entry.model}`);
 }

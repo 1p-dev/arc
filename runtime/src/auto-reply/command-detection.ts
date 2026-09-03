@@ -7,11 +7,7 @@ import {
 } from "./commands-registry.js";
 import { isAbortTrigger } from "./reply/abort-primitives.js";
 
-export function hasControlCommand(
-  text?: string,
-  cfg?: EasyConfig,
-  options?: CommandNormalizeOptions,
-): boolean {
+export function hasControlCommand(text?: string, cfg?: EasyConfig, options?: CommandNormalizeOptions): boolean {
   if (!text) {
     return false;
   }
@@ -45,11 +41,7 @@ export function hasControlCommand(
   return false;
 }
 
-export function isControlCommandMessage(
-  text?: string,
-  cfg?: EasyConfig,
-  options?: CommandNormalizeOptions,
-): boolean {
+export function isControlCommandMessage(text?: string, cfg?: EasyConfig, options?: CommandNormalizeOptions): boolean {
   if (!text) {
     return false;
   }

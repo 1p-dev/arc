@@ -49,10 +49,7 @@ describe("Engram continuation run adoption", () => {
       ],
       db,
     );
-    const queued = enqueueEngram(
-      { slug: "memory-one", triggerKind: "automatic", reason: "files", priority: 1 },
-      db,
-    );
+    const queued = enqueueEngram({ slug: "memory-one", triggerKind: "automatic", reason: "files", priority: 1 }, db);
     const claimed = claimNextEngram(1, "coordinator", 60_000, NOW, db);
     expect(claimed?.id).toBe(queued.id);
     prepareEngramLaunch(

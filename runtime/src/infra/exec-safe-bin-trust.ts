@@ -60,10 +60,7 @@ export function buildTrustedSafeBinDirs(params: TrustedSafeBinDirsParams = {}): 
   const extraDirs = params.extraDirs ?? [];
   // Trust is explicit only. Do not derive from PATH, which is user/environment controlled.
   return new Set(
-    resolveTrustedSafeBinDirs([
-      ...normalizeTrustedSafeBinDirs(baseDirs),
-      ...normalizeTrustedSafeBinDirs(extraDirs),
-    ]),
+    resolveTrustedSafeBinDirs([...normalizeTrustedSafeBinDirs(baseDirs), ...normalizeTrustedSafeBinDirs(extraDirs)]),
   );
 }
 

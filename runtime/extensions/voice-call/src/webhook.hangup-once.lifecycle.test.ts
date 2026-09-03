@@ -25,9 +25,7 @@ const createConfig = (overrides: Partial<VoiceCallConfig> = {}): VoiceCallConfig
 };
 
 async function postWebhookForm(server: VoiceCallWebhookServer, baseUrl: string, body: string) {
-  const address = (
-    server as unknown as { server?: { address?: () => unknown } }
-  ).server?.address?.();
+  const address = (server as unknown as { server?: { address?: () => unknown } }).server?.address?.();
   const requestUrl = new URL(baseUrl);
   if (
     !address ||

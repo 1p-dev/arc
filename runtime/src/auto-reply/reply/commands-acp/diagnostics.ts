@@ -37,12 +37,8 @@ export async function handleAcpDoctorAction(
   lines.push(`evictedIdleRuntimes: ${managerSnapshot.runtimeCache.evictedTotal}`);
   lines.push(`activeTurns: ${managerSnapshot.turns.active}`);
   lines.push(`queueDepth: ${managerSnapshot.turns.queueDepth}`);
-  lines.push(
-    `turnLatencyMs: avg=${managerSnapshot.turns.averageLatencyMs}, max=${managerSnapshot.turns.maxLatencyMs}`,
-  );
-  lines.push(
-    `turnCounts: completed=${managerSnapshot.turns.completed}, failed=${managerSnapshot.turns.failed}`,
-  );
+  lines.push(`turnLatencyMs: avg=${managerSnapshot.turns.averageLatencyMs}, max=${managerSnapshot.turns.maxLatencyMs}`);
+  lines.push(`turnCounts: completed=${managerSnapshot.turns.completed}, failed=${managerSnapshot.turns.failed}`);
   const errorStatsText =
     Object.entries(managerSnapshot.errorsByCode)
       .map(([code, count]) => `${code}=${count}`)
@@ -108,10 +104,7 @@ export async function handleAcpDoctorAction(
   }
 }
 
-export function handleAcpInstallAction(
-  params: HandleCommandsParams,
-  restTokens: string[],
-): CommandHandlerResult {
+export function handleAcpInstallAction(params: HandleCommandsParams, restTokens: string[]): CommandHandlerResult {
   if (restTokens.length > 0) {
     return stopWithText(`⚠️ ${ACP_INSTALL_USAGE}`);
   }
@@ -144,10 +137,7 @@ function formatAcpSessionLine(params: {
   return `${marker} ${label} (${acp.mode}, ${acp.state}, backend:${acp.backend}${threadText}) -> ${params.key}`;
 }
 
-export function handleAcpSessionsAction(
-  params: HandleCommandsParams,
-  restTokens: string[],
-): CommandHandlerResult {
+export function handleAcpSessionsAction(params: HandleCommandsParams, restTokens: string[]): CommandHandlerResult {
   if (restTokens.length > 0) {
     return stopWithText(ACP_SESSIONS_USAGE);
   }
@@ -184,7 +174,8 @@ export function handleAcpSessionsAction(
   const normalizedAccountId = bindingContext.accountId || undefined;
   const bindingService = getSessionBindingService();
 
-  const rows = acpRows.map(([key, entry]) => {
+  const rows = acpRows
+    .map(([key, entry]) => {
       const bindingThreadId = bindingService
         .listBySession(key)
         .find(

@@ -9,14 +9,10 @@ import { resolveToolDisplay } from "./tool-display.js";
 // `runtime/apps/` shared with the gateway. It now lives beside its override
 // sibling here; these pins say its BYTES and every display it resolves are
 // identical to what the app tree held.
-const SHARED_TOOL_DISPLAY_PATH = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "tool-display.json",
-);
+const SHARED_TOOL_DISPLAY_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "tool-display.json");
 
 // sha256 of the file's bytes, recorded 2026-08-30 before the move.
-const SHARED_TOOL_DISPLAY_SHA256 =
-  "6b5610d766581dbf7a4137ca9b7393c0fd03917131c19ed47f004d0ce1993662";
+const SHARED_TOOL_DISPLAY_SHA256 = "6b5610d766581dbf7a4137ca9b7393c0fd03917131c19ed47f004d0ce1993662";
 
 type DisplaySpec = {
   label?: string;
@@ -100,9 +96,7 @@ describe("shared tool-display map", () => {
   });
 
   it("resolves every tool and action to the same display", () => {
-    expect(createHash("sha256").update(renderResolvedSurface(), "utf8").digest("hex")).toBe(
-      RESOLVED_SURFACE_SHA256,
-    );
+    expect(createHash("sha256").update(renderResolvedSurface(), "utf8").digest("hex")).toBe(RESOLVED_SURFACE_SHA256);
   });
 
   it("keeps the canvas rows the phone apps read, a2ui_push included", () => {

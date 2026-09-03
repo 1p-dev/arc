@@ -4,9 +4,7 @@ import type { TelegramBotDeps } from "./bot-deps.js";
 const buildTelegramMessageContext = vi.hoisted(() => vi.fn());
 const dispatchTelegramMessage = vi.hoisted(() => vi.fn());
 const getGlobalHookRunner = vi.hoisted(() => vi.fn());
-const upsertChannelPairingRequest = vi.hoisted(() =>
-  vi.fn(async () => ({ code: "PAIRCODE", created: true })),
-);
+const upsertChannelPairingRequest = vi.hoisted(() => vi.fn(async () => ({ code: "PAIRCODE", created: true })));
 
 vi.mock("./bot-message-context.js", () => ({
   buildTelegramMessageContext,
@@ -60,9 +58,7 @@ describe("telegram bot message processor", () => {
     opts: {},
   } as unknown as Parameters<typeof createTelegramMessageProcessor>[0];
 
-  async function processSampleMessage(
-    processMessage: ReturnType<typeof createTelegramMessageProcessor>,
-  ) {
+  async function processSampleMessage(processMessage: ReturnType<typeof createTelegramMessageProcessor>) {
     await processMessage(
       {
         message: {
@@ -76,10 +72,7 @@ describe("telegram bot message processor", () => {
     );
   }
 
-  function createDispatchFailureHarness(
-    context: Record<string, unknown>,
-    sendMessage: ReturnType<typeof vi.fn>,
-  ) {
+  function createDispatchFailureHarness(context: Record<string, unknown>, sendMessage: ReturnType<typeof vi.fn>) {
     const runtimeError = vi.fn();
     buildTelegramMessageContext.mockResolvedValue(context);
     dispatchTelegramMessage.mockRejectedValue(new Error("dispatch exploded"));

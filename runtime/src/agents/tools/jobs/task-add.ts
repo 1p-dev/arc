@@ -1,14 +1,14 @@
 import { randomUUID } from "crypto";
-import { TaskAddInput } from "../registry/tool-schemas.js";
+import { reactivateJobIfNeeded } from "../../../jobs/model/reactivate.js";
+import { authoriseRunMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob } from "../../../jobs/store/jobs.js";
 import { listRuns, insertRun, updateRun, appendJobRunId } from "../../../jobs/store/runs.js";
 import { listTasks, insertTask } from "../../../jobs/store/tasks.js";
-import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
-import { reactivateJobIfNeeded } from "../../../jobs/model/reactivate.js";
-import { authoriseRunMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
 import type { Run, Task } from "../../../orchestration/types.js";
+import { TaskAddInput } from "../registry/tool-schemas.js";
 
 const log = getTaggedLogger("task-add");
 
@@ -20,8 +20,7 @@ export function createTaskAddTool(agentId?: string, ctxSessionKey?: string) {
   return {
     name: "task_add",
     label: "Add Task",
-    description:
-      "Add a task to a job run. Optionally specify dependency task IDs that must complete first.",
+    description: "Add a task to a job run. Optionally specify dependency task IDs that must complete first.",
     parameters: TaskAddInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -36,7 +35,9 @@ export function createTaskAddTool(agentId?: string, ctxSessionKey?: string) {
       const job = await getJob(input.jobId);
       if (!job) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${input.jobId} not found.` }) }],
+          content: [
+            { type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${input.jobId} not found.` }) },
+          ],
         };
       }
 
@@ -47,7 +48,9 @@ export function createTaskAddTool(agentId?: string, ctxSessionKey?: string) {
           const taskIds = new Set(tasks.map((task) => task.id));
           const missing = input.dependsOn.filter((id) => !taskIds.has(id));
           if (missing.length) {
-            return { error: { error: "invalid_dependency", message: `Unknown task IDs in dependsOn: ${missing.join(", ")}` } } as const;
+            return {
+              error: { error: "invalid_dependency", message: `Unknown task IDs in dependsOn: ${missing.join(", ")}` },
+            } as const;
           }
         }
 
@@ -56,7 +59,12 @@ export function createTaskAddTool(agentId?: string, ctxSessionKey?: string) {
             (index) => !Number.isInteger(index) || index < 0 || index >= job.workspaces.length,
           );
           if (invalid.length) {
-            return { error: { error: "invalid_workspace_index", message: `Invalid workspace index values: ${invalid.join(", ")}` } } as const;
+            return {
+              error: {
+                error: "invalid_workspace_index",
+                message: `Invalid workspace index values: ${invalid.join(", ")}`,
+              },
+            } as const;
           }
         }
 
@@ -66,7 +74,9 @@ export function createTaskAddTool(agentId?: string, ctxSessionKey?: string) {
         if (input.runId) {
           run = runs.find((candidate) => candidate.id === input.runId);
           if (!run) {
-            return { error: { error: "run_not_found", message: `Run ${input.runId} not found for job ${input.jobId}.` } } as const;
+            return {
+              error: { error: "run_not_found", message: `Run ${input.runId} not found for job ${input.jobId}.` },
+            } as const;
           }
         }
 
@@ -138,7 +148,10 @@ export function createTaskAddTool(agentId?: string, ctxSessionKey?: string) {
         const newTasks = [...run.tasks, task.id];
         await updateRun(run.id, { tasks: newTasks });
 
-        await appendActivity(input.jobId, buildActivity(input.jobId, task.id, "created", agentId ?? "unknown", task.title));
+        await appendActivity(
+          input.jobId,
+          buildActivity(input.jobId, task.id, "created", agentId ?? "unknown", task.title),
+        );
 
         return { task } as const;
       });

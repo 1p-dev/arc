@@ -125,9 +125,7 @@ describe("image-generation runtime helpers", () => {
 
     // The bundled fal/google/openai built-ins are always present now, so assert
     // on the active-registry provider specifically rather than the whole list.
-    expect(
-      listRuntimeImageGenerationProviders().find((provider) => provider.id === "image-plugin"),
-    ).toMatchObject({
+    expect(listRuntimeImageGenerationProviders().find((provider) => provider.id === "image-plugin")).toMatchObject({
       id: "image-plugin",
       defaultModel: "img-v1",
       models: ["img-v1", "img-v2"],
@@ -186,15 +184,15 @@ describe("image-generation runtime helpers", () => {
 
     // Sample provider is whatever lists first (the fal built-in now), so assert
     // the stable prefix rather than a specific provider/model.
-    await expect(
-      generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" }),
-    ).rejects.toThrow("Set agents.defaults.imageGenerationModel.primary to a provider/model like");
-    await expect(
-      generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" }),
-    ).rejects.toThrow("google: GEMINI_API_KEY / GOOGLE_API_KEY");
-    await expect(
-      generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" }),
-    ).rejects.toThrow("openai: OPENAI_API_KEY");
+    await expect(generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" })).rejects.toThrow(
+      "Set agents.defaults.imageGenerationModel.primary to a provider/model like",
+    );
+    await expect(generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" })).rejects.toThrow(
+      "google: GEMINI_API_KEY / GOOGLE_API_KEY",
+    );
+    await expect(generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" })).rejects.toThrow(
+      "openai: OPENAI_API_KEY",
+    );
   });
 
   it("does not crash on prototype-like provider ids in auth hints", async () => {
@@ -217,9 +215,9 @@ describe("image-generation runtime helpers", () => {
     });
     setActivePluginRegistry(pluginRegistry);
 
-    await expect(
-      generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" }),
-    ).rejects.toThrow("No image-generation model configured.");
+    await expect(generateImage({ cfg: {} as EasyConfig, prompt: "draw a cat" })).rejects.toThrow(
+      "No image-generation model configured.",
+    );
   });
 
   it("reports a pinned model's failure instead of silently swapping to the default", async () => {
@@ -247,9 +245,9 @@ describe("image-generation runtime helpers", () => {
 
     // Pinned to an unavailable provider with no opt-in: the failure is reported,
     // NOT silently swapped for the configured google default.
-    await expect(
-      generateImage({ cfg, prompt: "draw a cat", modelOverride: "madeup/model-x" }),
-    ).rejects.toThrow(/madeup/);
+    await expect(generateImage({ cfg, prompt: "draw a cat", modelOverride: "madeup/model-x" })).rejects.toThrow(
+      /madeup/,
+    );
 
     // allowFallback re-enables the configured chain, so google serves.
     const result = await generateImage({
@@ -367,9 +365,9 @@ describe("image-generation runtime helpers", () => {
     // quietly serving the prompt from another provider bills a different account
     // and returns a different model's work with no way to notice. Fail, and let
     // the caller drop the parameter or pin something else on purpose.
-    await expect(
-      generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" }),
-    ).rejects.toThrow(/openai generate does not support aspectRatio/i);
+    await expect(generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" })).rejects.toThrow(
+      /openai generate does not support aspectRatio/i,
+    );
     expect(openaiGenerate).not.toHaveBeenCalled();
     expect(googleGenerate).not.toHaveBeenCalled();
   });
@@ -659,9 +657,9 @@ describe("image-generation runtime helpers", () => {
 
     // Control: the SAME resolution requested explicitly is a real constraint
     // and still excludes the provider.
-    await expect(
-      generateImage({ cfg, prompt: "edit this", resolution: "1K", inputImages }),
-    ).rejects.toThrow("plugin-img edit does not support resolution overrides.");
+    await expect(generateImage({ cfg, prompt: "edit this", resolution: "1K", inputImages })).rejects.toThrow(
+      "plugin-img edit does not support resolution overrides.",
+    );
 
     // The eligible provider must not receive the hint it cannot honor -- the
     // serving call, not only selection, has to drop it (an inferred 2K used to
@@ -723,8 +721,8 @@ describe("image-generation runtime helpers", () => {
 
     // Control: the same 2K requested EXPLICITLY is a real constraint -- the
     // per-model geometry excludes the candidate instead of dropping the value.
-    await expect(
-      generateImage({ cfg, prompt: "edit this", resolution: "2K", inputImages }),
-    ).rejects.toThrow("plugin-img edit resolution must be one of 1K.");
+    await expect(generateImage({ cfg, prompt: "edit this", resolution: "2K", inputImages })).rejects.toThrow(
+      "plugin-img edit resolution must be one of 1K.",
+    );
   });
 });

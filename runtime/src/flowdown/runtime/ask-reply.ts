@@ -12,9 +12,9 @@
  * where none is needed.
  */
 import { appendRuntimeEvent } from "../store/runs.js";
-import { markCompleted as markAskCompleted } from "./pending-asks.js";
-import { publishEvent } from "./event-bus.js";
 import { getFlowRuntimeAskReplyHost } from "./ask-reply-host.js";
+import { publishEvent } from "./event-bus.js";
+import { markCompleted as markAskCompleted } from "./pending-asks.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -54,18 +54,21 @@ export async function completeAskWithReply(
       // raw text is the right fallback -- it is what a failed parse already does
       // -- but it must not be silent: a reply landing as raw text reads exactly
       // like a schema that never wanted parsing.
-      appendRuntimeEvent(ask.ownerRunId, "ask_reply_parse_unavailable", {
-        correlationId: ask.correlationId,
-        message:
-          "no flow runtime ask-reply host is registered, so the reply was kept as raw text",
-      }, "runtime");
+      appendRuntimeEvent(
+        ask.ownerRunId,
+        "ask_reply_parse_unavailable",
+        {
+          correlationId: ask.correlationId,
+          message: "no flow runtime ask-reply host is registered, so the reply was kept as raw text",
+        },
+        "runtime",
+      );
     } else {
       try {
         const metadata = isPlainObject(ask.metadata) ? ask.metadata : null;
         const metadataStep = typeof metadata?.step === "string" ? metadata.step.trim() : "";
-        const ownerStep = typeof ask.ownerStep === "string" && ask.ownerStep.trim()
-          ? ask.ownerStep.trim()
-          : metadataStep || null;
+        const ownerStep =
+          typeof ask.ownerStep === "string" && ask.ownerStep.trim() ? ask.ownerStep.trim() : metadataStep || null;
         const parsed = await host.parseReplyAgainstSchema({
           ownerRunId: ask.ownerRunId,
           schema: ask.schema,
@@ -77,7 +80,9 @@ export async function completeAskWithReply(
             if (!(k in replyPayload)) replyPayload[k] = v;
           }
           replyPayload.parsed = parsed;
-          host.info(`[runtime ask-match] parsed reply against ask schema correlationId=${ask.correlationId} keys=${Object.keys(parsed).join(",")}`);
+          host.info(
+            `[runtime ask-match] parsed reply against ask schema correlationId=${ask.correlationId} keys=${Object.keys(parsed).join(",")}`,
+          );
         }
       } catch (err) {
         host.warn(`[runtime ask-match] reply schema-parse failed (using raw): ${(err as Error).message}`);

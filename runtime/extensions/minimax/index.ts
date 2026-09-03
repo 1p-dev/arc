@@ -68,15 +68,13 @@ function resolvePortalCatalog(ctx: ProviderCatalogContext) {
     allowKeychainPrompt: false,
   });
   const hasProfiles = listProfilesForProvider(authStore, PORTAL_PROVIDER_ID).length > 0;
-  const explicitApiKey =
-    typeof explicitProvider?.apiKey === "string" ? explicitProvider.apiKey.trim() : undefined;
+  const explicitApiKey = typeof explicitProvider?.apiKey === "string" ? explicitProvider.apiKey.trim() : undefined;
   const apiKey = envApiKey ?? explicitApiKey ?? (hasProfiles ? MINIMAX_OAUTH_MARKER : undefined);
   if (!apiKey) {
     return null;
   }
 
-  const explicitBaseUrl =
-    typeof explicitProvider?.baseUrl === "string" ? explicitProvider.baseUrl.trim() : undefined;
+  const explicitBaseUrl = typeof explicitProvider?.baseUrl === "string" ? explicitProvider.baseUrl.trim() : undefined;
 
   return {
     provider: buildPortalProviderCatalog({
@@ -236,8 +234,7 @@ export default definePluginEntry({
         return apiKey ? { token: apiKey } : null;
       },
       isModernModelRef: ({ modelId }) => isMiniMaxModernModelId(modelId),
-      fetchUsageSnapshot: async (ctx) =>
-        await fetchMinimaxUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
+      fetchUsageSnapshot: async (ctx) => await fetchMinimaxUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
     });
 
     api.registerProvider({

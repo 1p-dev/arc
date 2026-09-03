@@ -137,8 +137,7 @@ export function buildZaiModelDefinition(params: {
           ? ([...legacy.input] as ("text" | "image")[])
           : ["text"]),
     cost: params.cost ?? curated?.cost ?? legacy?.cost ?? ZAI_DEFAULT_COST,
-    contextWindow:
-      params.contextWindow ?? curated?.contextWindow ?? legacy?.contextWindow ?? 202800,
+    contextWindow: params.contextWindow ?? curated?.contextWindow ?? legacy?.contextWindow ?? 202800,
     maxTokens: params.maxTokens ?? curated?.maxTokens ?? legacy?.maxTokens ?? 131072, // secret-scan-ok: output-token limit
     capabilities: projected?.capabilities,
     releasedAt: curated?.releasedAt,

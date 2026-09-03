@@ -1,14 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import {
-  getFreePort,
-  installGatewayTestHooks,
-  startGatewayServer,
-} from "../../gateway/test-helpers.js";
-import {
-  clearVaultMigrationEntryPointsForTests,
-  vaultMigrationEntryPointsRegistered,
-} from "./registry.js";
+import { getFreePort, installGatewayTestHooks, startGatewayServer } from "../../gateway/test-helpers.js";
+import { clearVaultMigrationEntryPointsForTests, vaultMigrationEntryPointsRegistered } from "./registry.js";
 
 installGatewayTestHooks();
 

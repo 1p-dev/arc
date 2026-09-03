@@ -10,10 +10,7 @@ export function isBtwRequestText(text?: string, options?: CommandNormalizeOption
   return BTW_COMMAND_RE.test(normalized);
 }
 
-export function extractBtwQuestion(
-  text?: string,
-  options?: CommandNormalizeOptions,
-): string | null {
+export function extractBtwQuestion(text?: string, options?: CommandNormalizeOptions): string | null {
   if (!text) {
     return null;
   }

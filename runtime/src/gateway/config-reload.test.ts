@@ -148,10 +148,7 @@ describe("buildGatewayReloadPlan", () => {
   });
 
   it("restarts heartbeat when model-related config changes", () => {
-    const plan = buildGatewayReloadPlan([
-      "models.providers.openai.models",
-      "agents.defaults.model",
-    ]);
+    const plan = buildGatewayReloadPlan(["models.providers.openai.models", "agents.defaults.model"]);
     expect(plan.restartGateway).toBe(false);
     expect(plan.restartSentry).toBe(true);
     expect(plan.hotReasons).toEqual(
@@ -304,9 +301,7 @@ function createReloaderHarness(
 ) {
   const watcher = createWatcherMock();
   vi.spyOn(chokidar, "watch").mockReturnValue(watcher as unknown as never);
-  const onHotReload = vi.fn(
-    async (_plan: ReturnType<typeof buildGatewayReloadPlan>, _nextConfig: EasyConfig) => {},
-  );
+  const onHotReload = vi.fn(async (_plan: ReturnType<typeof buildGatewayReloadPlan>, _nextConfig: EasyConfig) => {});
   const onRestart = vi.fn();
   const log = {
     info: vi.fn(),
@@ -375,10 +370,7 @@ describe("startGatewayConfigReloader", () => {
         hash: "unchanged-source",
       }),
     );
-    const { watcher, onHotReload, onRestart, log, reloader } = createReloaderHarness(
-      readSnapshot,
-      initialSourceConfig,
-    );
+    const { watcher, onHotReload, onRestart, log, reloader } = createReloaderHarness(readSnapshot, initialSourceConfig);
 
     watcher.emit("change");
     await vi.runOnlyPendingTimersAsync();
@@ -528,10 +520,7 @@ describe("startGatewayConfigReloader", () => {
       const readSnapshot = vi
         .fn<() => Promise<ConfigFileSnapshot>>()
         .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
-      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(
-        readSnapshot,
-        initialSourceConfig,
-      );
+      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(readSnapshot, initialSourceConfig);
 
       await expect(
         reloader.applyChannelSourceConfig({
@@ -580,10 +569,7 @@ describe("startGatewayConfigReloader", () => {
       const readSnapshot = vi
         .fn<() => Promise<ConfigFileSnapshot>>()
         .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
-      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(
-        readSnapshot,
-        initialSourceConfig,
-      );
+      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(readSnapshot, initialSourceConfig);
 
       await expect(
         reloader.applyChannelSourceConfig({
@@ -621,14 +607,9 @@ describe("startGatewayConfigReloader", () => {
       const readSnapshot = vi
         .fn<() => Promise<ConfigFileSnapshot>>()
         .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
-      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(
-        readSnapshot,
-        initialSourceConfig,
-      );
+      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(readSnapshot, initialSourceConfig);
 
-      await expect(
-        reloader.applyChannelSourceConfig({ previousSourceConfig, sourceConfig }),
-      ).resolves.toBe(true);
+      await expect(reloader.applyChannelSourceConfig({ previousSourceConfig, sourceConfig })).resolves.toBe(true);
       expect(onHotReload).toHaveBeenCalledTimes(1);
       expect(onHotReload.mock.calls[0]?.[0].changedPaths).toEqual(["channels.slack"]);
 
@@ -690,10 +671,7 @@ describe("startGatewayConfigReloader", () => {
       const readSnapshot = vi
         .fn<() => Promise<ConfigFileSnapshot>>()
         .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
-      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(
-        readSnapshot,
-        initialSourceConfig,
-      );
+      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(readSnapshot, initialSourceConfig);
       let releaseHotReload!: () => void;
       let markHotReloadStarted!: () => void;
       const hotReloadStarted = new Promise<void>((resolve) => {
@@ -739,10 +717,7 @@ describe("startGatewayConfigReloader", () => {
       const readSnapshot = vi
         .fn<() => Promise<ConfigFileSnapshot>>()
         .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
-      const { watcher, onHotReload, reloader } = createReloaderHarness(
-        readSnapshot,
-        initialSourceConfig,
-      );
+      const { watcher, onHotReload, reloader } = createReloaderHarness(readSnapshot, initialSourceConfig);
       onHotReload.mockRejectedValueOnce(new Error("temporary channel apply failure"));
 
       await expect(
@@ -771,10 +746,7 @@ describe("startGatewayConfigReloader", () => {
       const readSnapshot = vi
         .fn<() => Promise<ConfigFileSnapshot>>()
         .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
-      const { onHotReload, onRestart, reloader } = createReloaderHarness(
-        readSnapshot,
-        initialSourceConfig,
-      );
+      const { onHotReload, onRestart, reloader } = createReloaderHarness(readSnapshot, initialSourceConfig);
       onRestart.mockRejectedValueOnce(new Error("temporary restart preflight failure"));
 
       await expect(

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  shouldEnqueueCronMainSummary,
-  shouldSkipSentryOnlyDelivery,
-} from "./sentry-policy.js";
+import { shouldEnqueueCronMainSummary, shouldSkipSentryOnlyDelivery } from "./sentry-policy.js";
 
 describe("shouldSkipSentryOnlyDelivery", () => {
   it("suppresses empty payloads", () => {
@@ -10,20 +7,14 @@ describe("shouldSkipSentryOnlyDelivery", () => {
   });
 
   it("suppresses when any payload is a heartbeat ack and no media is present", () => {
-    expect(
-      shouldSkipSentryOnlyDelivery(
-        [{ text: "Checked inbox and calendar." }, { text: "HEARTBEAT_OK" }],
-        300,
-      ),
-    ).toBe(true);
+    expect(shouldSkipSentryOnlyDelivery([{ text: "Checked inbox and calendar." }, { text: "HEARTBEAT_OK" }], 300)).toBe(
+      true,
+    );
   });
 
   it("does not suppress when media is present", () => {
     expect(
-      shouldSkipSentryOnlyDelivery(
-        [{ text: "HEARTBEAT_OK", mediaUrl: "https://example.com/image.png" }],
-        300,
-      ),
+      shouldSkipSentryOnlyDelivery([{ text: "HEARTBEAT_OK", mediaUrl: "https://example.com/image.png" }], 300),
     ).toBe(false);
   });
 });

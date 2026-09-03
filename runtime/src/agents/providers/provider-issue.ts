@@ -18,9 +18,7 @@ type ProviderIssueContext = {
   activeAccountState?: boolean;
 };
 
-type ProviderIssueOverride = Partial<
-  Pick<ProviderIssue, "title" | "message" | "action" | "actionLabel" | "attention">
->;
+type ProviderIssueOverride = Partial<Pick<ProviderIssue, "title" | "message" | "action" | "actionLabel" | "attention">>;
 
 type ProviderIssuePresenter = (context: ProviderIssueContext) => ProviderIssueOverride | null;
 
@@ -38,19 +36,13 @@ const PROVIDER_LABEL_OVERRIDES: Record<string, string> = {
 export function providerDisplayName(provider: string): string {
   const normalised = normalizeProviderId(provider);
   return (
-    PROVIDER_LABEL_OVERRIDES[normalised] ??
-    getKnownProvider(normalised)?.displayName ??
-    (provider.trim() || "Provider")
+    PROVIDER_LABEL_OVERRIDES[normalised] ?? getKnownProvider(normalised)?.displayName ?? (provider.trim() || "Provider")
   );
 }
 
 const PROVIDER_ISSUE_PRESENTERS: Record<string, ProviderIssuePresenter> = {
   "openai-codex": (context) => {
-    if (
-      context.reason !== "auth" &&
-      context.reason !== "auth_permanent" &&
-      context.reason !== "session_expired"
-    ) {
+    if (context.reason !== "auth" && context.reason !== "auth_permanent" && context.reason !== "session_expired") {
       return null;
     }
     return {

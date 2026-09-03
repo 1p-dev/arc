@@ -2,9 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EasyConfig } from "../../config/config.js";
 import { clearAgentAvatarImageCacheForTests } from "../../agents/avatar-http-image.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
+import type { EasyConfig } from "../../config/config.js";
 import { listAgentsForGateway } from "../session-utils.js";
 import { createAgentAvatarHttpHandler, createAvatarPoolHttpHandler } from "./routes.js";
 
@@ -73,9 +73,7 @@ async function serve(
 
 function bodyLength(recorded: Recorded): number {
   if (recorded.body === undefined) return 0;
-  return typeof recorded.body === "string"
-    ? Buffer.byteLength(recorded.body)
-    : recorded.body.length;
+  return typeof recorded.body === "string" ? Buffer.byteLength(recorded.body) : recorded.body.length;
 }
 
 /** The URL the runtime actually advertises for this agent, fingerprint and all. */
@@ -85,9 +83,7 @@ function advertisedAvatarUrl(): string {
     // `identity.avatar` is what makes listAgentsForGateway advertise a URL at
     // all (session-utils only builds one for a configured avatar filename).
     agents: {
-      list: [
-        { id: "main", default: true, workspace: workspaceDir, identity: { avatar: "avatar.webp" } },
-      ],
+      list: [{ id: "main", default: true, workspace: workspaceDir, identity: { avatar: "avatar.webp" } }],
     },
   } as EasyConfig;
   const url = listAgentsForGateway(cfg).agents[0]?.identity?.avatarUrl;
@@ -192,9 +188,7 @@ describe("/__avatars__ cache policy (#659)", () => {
     // The stale URL must not be answered immutably, or a client would hold the
     // superseded face for a year.
     expect((await serve(before)).headers["cache-control"]).toBe("public, max-age=300");
-    expect((await serve(after)).headers["cache-control"]).toBe(
-      "public, max-age=31536000, immutable",
-    );
+    expect((await serve(after)).headers["cache-control"]).toBe("public, max-age=31536000, immutable");
   });
 
   it("CONTROL: an unknown agent still 404s", async () => {

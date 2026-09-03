@@ -21,19 +21,12 @@ export type CodeSpanIndex = {
 
 export function buildCodeSpanIndex(text: string, inlineState?: InlineCodeState): CodeSpanIndex {
   const fenceSpans = parseFenceSpans(text);
-  const startState = inlineState
-    ? { open: inlineState.open, ticks: inlineState.ticks }
-    : createInlineCodeState();
-  const { spans: inlineSpans, state: nextInlineState } = parseInlineCodeSpans(
-    text,
-    fenceSpans,
-    startState,
-  );
+  const startState = inlineState ? { open: inlineState.open, ticks: inlineState.ticks } : createInlineCodeState();
+  const { spans: inlineSpans, state: nextInlineState } = parseInlineCodeSpans(text, fenceSpans, startState);
 
   return {
     inlineState: nextInlineState,
-    isInside: (index: number) =>
-      isInsideFenceSpan(index, fenceSpans) || isInsideInlineSpan(index, inlineSpans),
+    isInside: (index: number) => isInsideFenceSpan(index, fenceSpans) || isInsideInlineSpan(index, inlineSpans),
   };
 }
 

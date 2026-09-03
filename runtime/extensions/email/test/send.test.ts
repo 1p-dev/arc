@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { sendEmail } from "../src/outbound/send.js";
-import { InMemoryThreadStore } from "../src/thread-store.js";
 import type { SmtpSendInput, SmtpSendResult, SmtpTransport } from "../src/outbound/smtp-adapter.js";
+import { InMemoryThreadStore } from "../src/thread-store.js";
 import type { ResolvedEmailAccount } from "../src/types.js";
 
 function makeAccount(): ResolvedEmailAccount {
@@ -162,10 +162,7 @@ describe("sendEmail", () => {
     const transport = makeMockTransport();
     const threadStore = new InMemoryThreadStore();
     await expect(
-      sendEmail(
-        { account, transport, threadStore },
-        { sessionKey: "s", to: [], subject: "x", body: "y" },
-      ),
+      sendEmail({ account, transport, threadStore }, { sessionKey: "s", to: [], subject: "x", body: "y" }),
     ).rejects.toThrow(/recipient/);
   });
 
@@ -184,9 +181,7 @@ describe("sendEmail", () => {
         subject: "x",
         body: "hi",
         extraHeaders: { "X-Custom": "yes" },
-        attachments: [
-          { filename: "note.txt", contentType: "text/plain", content: "hello" },
-        ],
+        attachments: [{ filename: "note.txt", contentType: "text/plain", content: "hello" }],
       },
     );
 

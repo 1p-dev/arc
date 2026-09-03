@@ -28,13 +28,9 @@ export async function warnIfModelConfigLooksOff(
     useCache: false,
   });
   if (catalog.length > 0) {
-    const known = catalog.some(
-      (entry) => entry.provider === ref.provider && entry.id === ref.model,
-    );
+    const known = catalog.some((entry) => entry.provider === ref.provider && entry.id === ref.model);
     if (!known) {
-      warnings.push(
-        `Model not found: ${ref.provider}/${ref.model}. Update agents.defaults.model or run /models list.`,
-      );
+      warnings.push(`Model not found: ${ref.provider}/${ref.model}. Update agents.defaults.model or run /models list.`);
     }
   }
 

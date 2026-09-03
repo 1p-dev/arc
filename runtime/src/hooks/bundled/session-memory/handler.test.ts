@@ -72,27 +72,21 @@ async function runNewWithPreviousSessionEntry(params: {
   sessionKey?: string;
   workspaceDirOverride?: string;
 }): Promise<{ files: string[]; memoryContent: string }> {
-  const event = createHookEvent(
-    "command",
-    params.action ?? "new",
-    params.sessionKey ?? "agent:main:main",
-    {
-      cfg:
-        params.cfg ??
-        ({
-          agents: { defaults: { workspace: params.tempDir } },
-        } satisfies EasyConfig),
-      previousSessionEntry: params.previousSessionEntry,
-      ...(params.workspaceDirOverride ? { workspaceDir: params.workspaceDirOverride } : {}),
-    },
-  );
+  const event = createHookEvent("command", params.action ?? "new", params.sessionKey ?? "agent:main:main", {
+    cfg:
+      params.cfg ??
+      ({
+        agents: { defaults: { workspace: params.tempDir } },
+      } satisfies EasyConfig),
+    previousSessionEntry: params.previousSessionEntry,
+    ...(params.workspaceDirOverride ? { workspaceDir: params.workspaceDirOverride } : {}),
+  });
 
   await handler(event);
 
   const memoryDir = path.join(params.tempDir, "memory");
   const files = await fs.readdir(memoryDir);
-  const memoryContent =
-    files.length > 0 ? await fs.readFile(path.join(memoryDir, files[0]), "utf-8") : "";
+  const memoryContent = files.length > 0 ? await fs.readFile(path.join(memoryDir, files[0]), "utf-8") : "";
   return { files, memoryContent };
 }
 
@@ -172,12 +166,7 @@ async function readSessionTranscript(params: {
   return getRecentSessionContent(sessionFile, params.messageCount);
 }
 
-function expectMemoryConversation(params: {
-  memoryContent: string;
-  user: string;
-  assistant: string;
-  absent?: string;
-}) {
+function expectMemoryConversation(params: { memoryContent: string; user: string; assistant: string; absent?: string }) {
   expect(params.memoryContent).toContain(`user: ${params.user}`);
   expect(params.memoryContent).toContain(`assistant: ${params.assistant}`);
   if (params.absent) {

@@ -3,10 +3,7 @@ import { createTestPluginApi } from "../../test/helpers/extensions/plugin-api.js
 import plugin from "./index.js";
 import type { EasyPluginApi } from "./runtime-api.js";
 
-function createApi(
-  registrationMode: EasyPluginApi["registrationMode"],
-  registerHttpRoute = vi.fn(),
-): EasyPluginApi {
+function createApi(registrationMode: EasyPluginApi["registrationMode"], registerHttpRoute = vi.fn()): EasyPluginApi {
   return createTestPluginApi({
     id: "mattermost",
     name: "Mattermost",

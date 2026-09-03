@@ -16,16 +16,12 @@
 // runtime method") even though they worked over the WebSocket
 // runtime from the SDK.
 
-import type { EasyPluginApi } from "../../../plugins/types.js";
 import { registerFlowRuntimeLocalBridgeHandlers } from "../../../flowdown/runtime/local-bridge.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 
 export type PrimitiveHandler = (params: Record<string, unknown>) => Promise<unknown>;
 
-export function registerRuntimeMethod(
-  api: EasyPluginApi,
-  method: string,
-  handler: PrimitiveHandler,
-): void {
+export function registerRuntimeMethod(api: EasyPluginApi, method: string, handler: PrimitiveHandler): void {
   // Runtime side (WebSocket / SDK / tests).
   api.registerGatewayMethod(method, async ({ params, respond }: any) => {
     try {
@@ -51,10 +47,12 @@ export function registerRuntimeMethod(
 }
 
 function isErrorEnvelope(value: unknown): value is { error: string; message: string } {
-  return !!value
-    && typeof value === "object"
-    && !Array.isArray(value)
-    && typeof (value as { error?: unknown }).error === "string"
-    && typeof (value as { message?: unknown }).message === "string"
-    && !("correlationId" in (value as object));
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    typeof (value as { error?: unknown }).error === "string" &&
+    typeof (value as { message?: unknown }).message === "string" &&
+    !("correlationId" in (value as object))
+  );
 }

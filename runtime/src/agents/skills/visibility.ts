@@ -196,7 +196,9 @@ export async function resolveSkillVisibilityFromInputs(
     if (workspaceDir) {
       try {
         allSkills = await discoverWorkspaceSkillsCached(workspaceDir, inputs.discoverWorkspaceSkills);
-      } catch { /* workspace scan is best-effort */ }
+      } catch {
+        /* workspace scan is best-effort */
+      }
     }
   } else if (workspaceDir) {
     // Merge the agent's own workspace skills over the global index so a
@@ -210,7 +212,9 @@ export async function resolveSkillVisibilityFromInputs(
         const localNames = new Set(local.map((s) => s.name));
         allSkills = [...local, ...allSkills.filter((s) => !localNames.has(s.name))];
       }
-    } catch { /* workspace scan is best-effort */ }
+    } catch {
+      /* workspace scan is best-effort */
+    }
   }
   if (projectSkills.length > 0) {
     const projectNames = new Set(projectSkills.map((skill) => skill.name));
@@ -227,12 +231,7 @@ export async function resolveSkillVisibilityFromInputs(
   // Keep nano entries ahead of non-nano entries here; the prompt renderer then
   // partitions that stable order into shared, role and agent cache scopes.
   // Per-session-loaded nano-skills join the nano block in load order.
-  const merged = [
-    ...effective.forceLoaded,
-    ...projectConfig.forceLoaded,
-    ...loadedSessionSkills,
-    ...inputs.modeForced,
-  ];
+  const merged = [...effective.forceLoaded, ...projectConfig.forceLoaded, ...loadedSessionSkills, ...inputs.modeForced];
   const seen = new Set<string>();
   const deduped = merged.filter((n) => {
     if (seen.has(n)) return false;

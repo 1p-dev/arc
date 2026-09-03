@@ -24,9 +24,7 @@ export function resolveWhatsAppGroupRequireMention(params: WhatsAppGroupContext)
   });
 }
 
-export function resolveWhatsAppGroupToolPolicy(
-  params: WhatsAppGroupContext,
-): GroupToolPolicyConfig | undefined {
+export function resolveWhatsAppGroupToolPolicy(params: WhatsAppGroupContext): GroupToolPolicyConfig | undefined {
   return resolveChannelGroupToolsPolicy({
     cfg: params.cfg,
     channel: "whatsapp",

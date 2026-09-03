@@ -44,10 +44,7 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
   });
 
   it("rejects non-agent-creatable kinds", async () => {
-    const r = await createWebhookEndpoint(
-      { kind: "one_shot" as unknown as "notify", target: {} },
-      deps(),
-    );
+    const r = await createWebhookEndpoint({ kind: "one_shot" as unknown as "notify", target: {} }, deps());
     expect(r).toMatchObject({ ok: false, error: "invalid_kind" });
   });
 
@@ -67,7 +64,11 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
 
   it("still accepts URL-safe punctuation and an omitted name", async () => {
     const named = await createWebhookEndpoint(
-      { name: "ci.alerts_v2~final-1", kind: "notify", target: { channel: "telegram", to: "123", messageTemplate: "{{payload.text}}" } },
+      {
+        name: "ci.alerts_v2~final-1",
+        kind: "notify",
+        target: { channel: "telegram", to: "123", messageTemplate: "{{payload.text}}" },
+      },
       deps(),
     );
     expect(named.ok).toBe(true);
@@ -86,7 +87,11 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
 
   it("creates a notify endpoint when the target resolves, returning a public /webhooks URL", async () => {
     const r = await createWebhookEndpoint(
-      { name: "alerts", kind: "notify", target: { channel: "telegram", to: "123", messageTemplate: "{{payload.text}}" } },
+      {
+        name: "alerts",
+        kind: "notify",
+        target: { channel: "telegram", to: "123", messageTemplate: "{{payload.text}}" },
+      },
       deps(),
     );
     expect(r.ok).toBe(true);
@@ -113,7 +118,10 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
 
   it("rejects a duplicate active name", async () => {
     await createWebhookEndpoint({ name: "dup", kind: "notify", target: { channel: "telegram", to: "1" } }, deps());
-    const r = await createWebhookEndpoint({ name: "dup", kind: "notify", target: { channel: "telegram", to: "1" } }, deps());
+    const r = await createWebhookEndpoint(
+      { name: "dup", kind: "notify", target: { channel: "telegram", to: "1" } },
+      deps(),
+    );
     expect(r).toMatchObject({ ok: false, error: "name_in_use" });
   });
 

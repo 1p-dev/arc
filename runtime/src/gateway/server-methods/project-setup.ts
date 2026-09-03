@@ -10,12 +10,7 @@
  * `runtime/src/projects/setup.ts`.
  */
 
-import {
-  createProvisionedProject,
-  errorMessage,
-  readAvatar,
-  required,
-} from "../../projects/setup.js";
+import { createProvisionedProject, errorMessage, readAvatar, required } from "../../projects/setup.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const projectSetupHandlers: GatewayRequestHandlers = {
@@ -24,10 +19,7 @@ export const projectSetupHandlers: GatewayRequestHandlers = {
       const input = (params ?? {}) as Record<string, unknown>;
       const result = await createProvisionedProject({
         name: required(input.name, "project_name_required"),
-        description:
-          typeof input.description === "string" || input.description === null
-            ? input.description
-            : null,
+        description: typeof input.description === "string" || input.description === null ? input.description : null,
         ...(input.avatar !== undefined ? { avatar: readAvatar(input.avatar) } : {}),
       });
       respond(true, { ...result, created: true });

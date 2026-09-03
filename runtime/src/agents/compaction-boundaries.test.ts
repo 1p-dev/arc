@@ -33,16 +33,13 @@ describe("resolveCompactionBoundaries", () => {
     [128_000, 108_000, 103_000],
     [200_000, 180_000, 175_000],
     [1_000_000, 980_000, 975_000],
-  ])(
-    "resolves the interim trigger and warning boundary for a %i-token window",
-    (window, trigger, warning) => {
-      expect(resolveForWindow(window)).toMatchObject({
-        contextWindowTokens: window,
-        compactionTriggerTokens: trigger,
-        warningBoundaryTokens: warning,
-      });
-    },
-  );
+  ])("resolves the interim trigger and warning boundary for a %i-token window", (window, trigger, warning) => {
+    expect(resolveForWindow(window)).toMatchObject({
+      contextWindowTokens: window,
+      compactionTriggerTokens: trigger,
+      warningBoundaryTokens: warning,
+    });
+  });
 
   it("uses the uncapped configured model window while deriving the trigger from the effective window", () => {
     expect(
@@ -98,9 +95,7 @@ describe("resolveCompactionBoundaries", () => {
     ).toMatchObject({
       compactionTriggerTokens: 108_000,
       warningBoundaryTokens: 103_000,
-      reasons: expect.arrayContaining([
-        "compaction_trigger:configured_clamped_to_effective_window_minus_reserve",
-      ]),
+      reasons: expect.arrayContaining(["compaction_trigger:configured_clamped_to_effective_window_minus_reserve"]),
     });
   });
 
@@ -202,9 +197,7 @@ describe("resolveCompactionBoundaries", () => {
         tools,
         charsPerToken: 2.9,
       }),
-    ).toBe(
-      Math.ceil(finalSystemPrompt.length / 2.9) + Math.ceil(JSON.stringify(tools).length / 2.9),
-    );
+    ).toBe(Math.ceil(finalSystemPrompt.length / 2.9) + Math.ceil(JSON.stringify(tools).length / 2.9));
     expect(
       estimateCompactionImmutablePromptTokens({
         systemPrompt: finalSystemPrompt,
@@ -257,9 +250,7 @@ describe("resolveCompactionBoundaries", () => {
           tools: [],
         }),
     });
-    expect(finalBoundaries.compactionTriggerTokens).toBeGreaterThan(
-      baseBoundaries.compactionTriggerTokens,
-    );
+    expect(finalBoundaries.compactionTriggerTokens).toBeGreaterThan(baseBoundaries.compactionTriggerTokens);
   });
 
   it("re-resolves the managed trigger when the immutable tool prefix grows", () => {
@@ -354,9 +345,7 @@ describe("resolveCompactionBoundaries", () => {
     ).toMatchObject({
       compactionTriggerTokens: 56_000,
       warningBoundaryTokens: 51_000,
-      reasons: expect.arrayContaining([
-        "compaction_trigger:configured_raised_to_model_relative_viability_floor",
-      ]),
+      reasons: expect.arrayContaining(["compaction_trigger:configured_raised_to_model_relative_viability_floor"]),
     });
   });
 
@@ -454,9 +443,7 @@ describe("resolveCompactionBoundaries", () => {
     ).toMatchObject({
       compactionTriggerTokens: 16_000,
       warningBoundaryTokens: 11_000,
-      reasons: expect.not.arrayContaining([
-        "compaction_viability:base_prompt_exceeds_model_window",
-      ]),
+      reasons: expect.not.arrayContaining(["compaction_viability:base_prompt_exceeds_model_window"]),
     });
   });
 

@@ -2,10 +2,7 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
-import {
-  configureEngramCoordinatorClient,
-  readCoordinatedMemoryStates,
-} from "./coordinator-bridge.js";
+import { configureEngramCoordinatorClient, readCoordinatedMemoryStates } from "./coordinator-bridge.js";
 
 /**
  * The bound coordinator client is ONE per process across the plugin loader's
@@ -32,9 +29,7 @@ const stubClient = {
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/engram"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/engram\.ts$/,
-  );
+  expect(aliasMap["easy/plugin-sdk/engram"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/engram\.ts$/);
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,

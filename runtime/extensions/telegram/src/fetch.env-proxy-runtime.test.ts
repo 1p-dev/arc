@@ -14,9 +14,7 @@ function getOwnSymbolValue(
   target: Record<PropertyKey, unknown>,
   description: string,
 ): Record<string, unknown> | undefined {
-  const symbol = Object.getOwnPropertySymbols(target).find(
-    (entry) => entry.description === description,
-  );
+  const symbol = Object.getOwnPropertySymbols(target).find((entry) => entry.description === description);
   const value = symbol ? target[symbol] : undefined;
   return value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
 }
@@ -37,19 +35,14 @@ describe("undici env proxy semantics", () => {
     const noProxyAgent = withoutProxyTls[kNoProxyAgent] as Record<PropertyKey, unknown>;
     const httpsProxyAgent = withoutProxyTls[kHttpsProxyAgent] as Record<PropertyKey, unknown>;
 
-    expect(getOwnSymbolValue(noProxyAgent, "options")?.connect).toEqual(
-      expect.objectContaining(connect),
-    );
+    expect(getOwnSymbolValue(noProxyAgent, "options")?.connect).toEqual(expect.objectContaining(connect));
     expect(getOwnSymbolValue(httpsProxyAgent, "proxy tls settings")).toBeUndefined();
 
     const withProxyTls = new EnvHttpProxyAgent({
       connect,
       proxyTls: connect,
     });
-    const httpsProxyAgentWithProxyTls = withProxyTls[kHttpsProxyAgent] as Record<
-      PropertyKey,
-      unknown
-    >;
+    const httpsProxyAgentWithProxyTls = withProxyTls[kHttpsProxyAgent] as Record<PropertyKey, unknown>;
 
     expect(getOwnSymbolValue(httpsProxyAgentWithProxyTls, "proxy tls settings")).toEqual(
       expect.objectContaining(connect),

@@ -47,9 +47,7 @@ interface SubagentRunRecord {
 
 function readSubagentRuns(): SubagentRunRecord[] {
   try {
-    const parsed = JSON.parse(
-      fs.readFileSync(statePath("subagents", "runs.json"), "utf-8"),
-    ) as unknown;
+    const parsed = JSON.parse(fs.readFileSync(statePath("subagents", "runs.json"), "utf-8")) as unknown;
     const runs = (parsed as { runs?: unknown })?.runs;
     if (!runs || typeof runs !== "object") return [];
     return Object.values(runs as Record<string, SubagentRunRecord>).filter(
@@ -76,8 +74,7 @@ export function createSubagentRunsTool() {
     parameters: SubagentRunsInput,
     // eslint-disable-next-line @typescript-eslint/require-await
     async execute(_id: string, params: Record<string, unknown>) {
-      const filterKey =
-        typeof params?.requesterSessionKey === "string" ? params.requesterSessionKey.trim() : "";
+      const filterKey = typeof params?.requesterSessionKey === "string" ? params.requesterSessionKey.trim() : "";
       const includeEnded = params?.includeEnded === true;
       const now = Date.now();
 

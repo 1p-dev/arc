@@ -39,8 +39,8 @@ import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
-import { inAppAdapter } from "./adapters/in-app.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
+import { inAppAdapter } from "./adapters/in-app.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -55,10 +55,8 @@ import {
   setOperatorOutboundSender,
 } from "./registry.js";
 
-type PluginSdkOperatorChannel = 
-  typeof import("../../channels/operator/adapters/in-app.js") &
-  typeof import("../../channels/operator/registry.js")
-;
+type PluginSdkOperatorChannel = typeof import("../../channels/operator/adapters/in-app.js") &
+  typeof import("../../channels/operator/registry.js");
 type OrchestrationDbModule = typeof import("../../easy-db/orchestration-store.js");
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -93,8 +91,12 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "channels", "operator", "adapters", "in-app.ts"))) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "channels", "operator", "registry.ts"))) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "channels", "operator", "adapters", "in-app.ts"),
+    )) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "channels", "operator", "registry.ts"),
+    )) as object,
   ) as PluginSdkOperatorChannel;
 
   // Under vitest the orchestration store defaults to `:memory:`, one per module
@@ -202,9 +204,7 @@ describe("the operator registry is one set of state per process", () => {
     });
 
     expect(result.notifiedChannels).toEqual(["in-app"]);
-    expect(result.failedChannels).toEqual([
-      { channel: "telegram", error: "sender_not_wired" },
-    ]);
+    expect(result.failedChannels).toEqual([{ channel: "telegram", error: "sender_not_wired" }]);
   });
 
   it("shares the config reader, so reply correlation sees the same targets", () => {
@@ -229,9 +229,7 @@ describe("the operator registry is one set of state per process", () => {
     ).toBe(true);
 
     // Control: a conversation the reader does not name is refused in both.
-    expect(
-      isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "tg-stranger" }),
-    ).toBe(false);
+    expect(isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "tg-stranger" })).toBe(false);
   });
 
   it("shares the adapter registry in both directions", () => {
@@ -240,12 +238,16 @@ describe("the operator registry is one set of state per process", () => {
 
     expect(getOperatorChannelAdapter("in-app")).not.toBeNull();
     expect(pluginGraph.getOperatorChannelAdapter("signal")).not.toBeNull();
-    expect(listOperatorChannelAdapters().map((a) => a.id).toSorted()).toEqual([
-      "in-app",
-      "signal",
-    ]);
     expect(
-      pluginGraph.listOperatorChannelAdapters().map((a) => a.id).toSorted(),
+      listOperatorChannelAdapters()
+        .map((a) => a.id)
+        .toSorted(),
+    ).toEqual(["in-app", "signal"]);
+    expect(
+      pluginGraph
+        .listOperatorChannelAdapters()
+        .map((a) => a.id)
+        .toSorted(),
     ).toEqual(["in-app", "signal"]);
 
     // The plugin graph's in-app adapter and core's are different objects from
@@ -314,12 +316,12 @@ describe("the operator registry is one set of state per process", () => {
       // The reader was installed in the plugin graph; core's notifyOpenChat
       // must consult it, or an unknown agent id mints a dead-end nudge.
       const { notifyOpenChat } = await import("./registry.js");
-      await expect(
-        notifyOpenChat({ prompt: "go", agentId: "ghost-agent" }),
-      ).rejects.toThrow('unknown agent id "ghost-agent"');
-      await expect(
-        notifyOpenChat({ prompt: "go", agentId: "known-agent" }),
-      ).resolves.toMatchObject({ deduplicated: false });
+      await expect(notifyOpenChat({ prompt: "go", agentId: "ghost-agent" })).rejects.toThrow(
+        'unknown agent id "ghost-agent"',
+      );
+      await expect(notifyOpenChat({ prompt: "go", agentId: "known-agent" })).resolves.toMatchObject({
+        deduplicated: false,
+      });
     } finally {
       pluginGraph.setOpenChatAgentExistsReaderForTests(null);
     }

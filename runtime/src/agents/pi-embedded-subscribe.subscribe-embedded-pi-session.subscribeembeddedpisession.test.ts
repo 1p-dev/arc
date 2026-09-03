@@ -38,9 +38,7 @@ describe("subscribeEmbeddedPiSession", () => {
     return { emit, subscription };
   }
 
-  function createSubscribedHarness(
-    options: Omit<Parameters<typeof subscribeEmbeddedPiSession>[0], "session">,
-  ) {
+  function createSubscribedHarness(options: Omit<Parameters<typeof subscribeEmbeddedPiSession>[0], "session">) {
     const { session, emit } = createStubSessionHarness();
     subscribeEmbeddedPiSession({
       session,
@@ -156,52 +154,49 @@ describe("subscribeEmbeddedPiSession", () => {
       ]);
     },
   );
-  it.each(THINKING_TAG_CASES)(
-    "suppresses <%s> blocks across chunk boundaries",
-    async ({ open, close }) => {
-      const onBlockReply = vi.fn();
+  it.each(THINKING_TAG_CASES)("suppresses <%s> blocks across chunk boundaries", async ({ open, close }) => {
+    const onBlockReply = vi.fn();
 
-      const { emit } = createSubscribedHarness({
-        runId: "run",
-        onBlockReply,
-        blockReplyBreak: "text_end",
-        blockReplyChunking: {
-          minChars: 5,
-          maxChars: 50,
-          breakPreference: "newline",
-        },
-      });
+    const { emit } = createSubscribedHarness({
+      runId: "run",
+      onBlockReply,
+      blockReplyBreak: "text_end",
+      blockReplyChunking: {
+        minChars: 5,
+        maxChars: 50,
+        breakPreference: "newline",
+      },
+    });
 
-      emit({ type: "message_start", message: { role: "assistant" } });
-      emitAssistantTextDelta(emit, `${open}Reasoning chunk that should not leak`);
+    emit({ type: "message_start", message: { role: "assistant" } });
+    emitAssistantTextDelta(emit, `${open}Reasoning chunk that should not leak`);
 
-      await flushBlockReplies();
+    await flushBlockReplies();
 
-      expect(onBlockReply).not.toHaveBeenCalled();
+    expect(onBlockReply).not.toHaveBeenCalled();
 
-      emitAssistantTextDelta(emit, `${close}\n\nFinal answer`);
-      emit({
-        type: "message_update",
-        message: { role: "assistant" },
-        assistantMessageEvent: { type: "text_end" },
-      });
+    emitAssistantTextDelta(emit, `${close}\n\nFinal answer`);
+    emit({
+      type: "message_update",
+      message: { role: "assistant" },
+      assistantMessageEvent: { type: "text_end" },
+    });
 
-      // Block replies emit on a microtask; flush before asserting.
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    // Block replies emit on a microtask; flush before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
-      await flushBlockReplies();
-      const payloadTexts = onBlockReply.mock.calls
-        .map((call) => call[0]?.text)
-        .filter((value): value is string => typeof value === "string");
-      expect(payloadTexts.length).toBeGreaterThan(0);
-      for (const text of payloadTexts) {
-        expect(text).not.toContain("Reasoning");
-        expect(text).not.toContain(open);
-      }
-      const combined = payloadTexts.join(" ").replace(/\s+/g, " ").trim();
-      expect(combined).toBe("Final answer");
-    },
-  );
+    await flushBlockReplies();
+    const payloadTexts = onBlockReply.mock.calls
+      .map((call) => call[0]?.text)
+      .filter((value): value is string => typeof value === "string");
+    expect(payloadTexts.length).toBeGreaterThan(0);
+    for (const text of payloadTexts) {
+      expect(text).not.toContain("Reasoning");
+      expect(text).not.toContain(open);
+    }
+    const combined = payloadTexts.join(" ").replace(/\s+/g, " ").trim();
+    expect(combined).toBe("Final answer");
+  });
 
   it("streams native thinking_delta events and signals reasoning end", async () => {
     const onReasoningStream = vi.fn();

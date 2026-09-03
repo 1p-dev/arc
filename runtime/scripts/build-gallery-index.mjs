@@ -23,12 +23,12 @@
  * commit the regenerated index. Neither build line runs it in the image.
  */
 
-import * as esbuild from "esbuild";
 import * as fs from "fs/promises";
+import { createRequire } from "module";
+import { tmpdir } from "os";
 import * as path from "path";
 import { fileURLToPath } from "url";
-import { tmpdir } from "os";
-import { createRequire } from "module";
+import * as esbuild from "esbuild";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // A RUNTIME build step since plugin-migration chunk 23 (verify-61 item 2): the
@@ -122,9 +122,23 @@ await esbuild.build({
   target: "es2022",
   outfile: tmpFile,
   external: [
-    "crypto", "fs", "fs/promises", "path", "os", "zlib", "http", "https",
-    "child_process", "node:crypto", "node:fs", "node:fs/promises", "node:os",
-    "node:path", "node:url", "process", "node:process",
+    "crypto",
+    "fs",
+    "fs/promises",
+    "path",
+    "os",
+    "zlib",
+    "http",
+    "https",
+    "child_process",
+    "node:crypto",
+    "node:fs",
+    "node:fs/promises",
+    "node:os",
+    "node:path",
+    "node:url",
+    "process",
+    "node:process",
   ],
   plugins: [stubEasyPathsPlugin, realEasyInfraPlugin],
   logLevel: "warning",
@@ -149,9 +163,7 @@ const registry = require(tmpFile);
 process.env.AGENCY_BUNDLED_TEMPLATES_DIR ??= path.join(runtimePackageRoot, "assets", "templates");
 
 const templates = await registry.loadTemplates();
-const summaries = templates
-  .filter((t) => t.source === "bundled")
-  .map(registry.templateToSummary);
+const summaries = templates.filter((t) => t.source === "bundled").map(registry.templateToSummary);
 
 // ---------------------------------------------------------------------------
 // 3. Write the index + clean up.

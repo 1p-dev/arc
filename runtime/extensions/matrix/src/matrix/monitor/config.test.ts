@@ -17,26 +17,22 @@ function createRuntime() {
 describe("resolveMatrixMonitorConfig", () => {
   it("canonicalizes resolved user aliases and room keys without keeping stale aliases", async () => {
     const runtime = createRuntime();
-    const resolveTargets = vi.fn(
-      async ({ inputs, kind }: { inputs: string[]; kind: "user" | "group" }) => {
-        if (kind === "user") {
-          return inputs.map((input) => {
-            if (input === "Bob") {
-              return { input, resolved: true, id: "@bob:example.org" };
-            }
-            if (input === "Dana") {
-              return { input, resolved: true, id: "@dana:example.org" };
-            }
-            return { input, resolved: false };
-          });
-        }
-        return inputs.map((input) =>
-          input === "General"
-            ? { input, resolved: true, id: "!general:example.org" }
-            : { input, resolved: false },
-        );
-      },
-    );
+    const resolveTargets = vi.fn(async ({ inputs, kind }: { inputs: string[]; kind: "user" | "group" }) => {
+      if (kind === "user") {
+        return inputs.map((input) => {
+          if (input === "Bob") {
+            return { input, resolved: true, id: "@bob:example.org" };
+          }
+          if (input === "Dana") {
+            return { input, resolved: true, id: "@dana:example.org" };
+          }
+          return { input, resolved: false };
+        });
+      }
+      return inputs.map((input) =>
+        input === "General" ? { input, resolved: true, id: "!general:example.org" } : { input, resolved: false },
+      );
+    });
 
     const roomsConfig: MatrixRoomsConfig = {
       "*": { allow: true },
@@ -100,13 +96,12 @@ describe("resolveMatrixMonitorConfig", () => {
 
   it("strips config prefixes before lookups and logs unresolved guidance once per section", async () => {
     const runtime = createRuntime();
-    const resolveTargets = vi.fn(
-      async ({ kind, inputs }: { inputs: string[]; kind: "user" | "group" }) =>
-        inputs.map((input) => ({
-          input,
-          resolved: false,
-          ...(kind === "group" ? { note: `missing ${input}` } : {}),
-        })),
+    const resolveTargets = vi.fn(async ({ kind, inputs }: { inputs: string[]; kind: "user" | "group" }) =>
+      inputs.map((input) => ({
+        input,
+        resolved: false,
+        ...(kind === "group" ? { note: `missing ${input}` } : {}),
+      })),
     );
 
     const result = await resolveMatrixMonitorConfig({
@@ -156,18 +151,16 @@ describe("resolveMatrixMonitorConfig", () => {
 
   it("resolves exact room aliases to canonical room ids instead of trusting alias keys directly", async () => {
     const runtime = createRuntime();
-    const resolveTargets = vi.fn(
-      async ({ kind, inputs }: { inputs: string[]; kind: "user" | "group" }) => {
-        if (kind === "group") {
-          return inputs.map((input) =>
-            input === "#allowed:example.org"
-              ? { input, resolved: true, id: "!allowed-room:example.org" }
-              : { input, resolved: false },
-          );
-        }
-        return [];
-      },
-    );
+    const resolveTargets = vi.fn(async ({ kind, inputs }: { inputs: string[]; kind: "user" | "group" }) => {
+      if (kind === "group") {
+        return inputs.map((input) =>
+          input === "#allowed:example.org"
+            ? { input, resolved: true, id: "!allowed-room:example.org" }
+            : { input, resolved: false },
+        );
+      }
+      return [];
+    });
 
     const result = await resolveMatrixMonitorConfig({
       cfg: {} as CoreConfig,

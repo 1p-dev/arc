@@ -1,10 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
-import {
-  clampEffortLevel,
-  curatedEffortSpec,
-  type EffortLevel,
-} from "../../catalog/curated-models.js";
+import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 import { log } from "./logger.js";
@@ -23,9 +19,7 @@ function isDirectOpenAIBaseUrl(baseUrl: unknown): boolean {
 
   try {
     const host = new URL(baseUrl).hostname.toLowerCase();
-    return (
-      host === "api.openai.com" || host === "chatgpt.com" || host.endsWith(".openai.azure.com")
-    );
+    return host === "api.openai.com" || host === "chatgpt.com" || host.endsWith(".openai.azure.com");
   } catch {
     const normalized = baseUrl.toLowerCase();
     return (
@@ -96,11 +90,7 @@ function shouldApplyOpenAIAttributionHeaders(model: {
 // trigger -- so a gauge reading on a non-OpenAI-direct session means
 // something different than on a direct-OpenAI one.
 function compatDisablesStore(compat: unknown): boolean {
-  return (
-    !!compat &&
-    typeof compat === "object" &&
-    (compat as { supportsStore?: unknown }).supportsStore === false
-  );
+  return !!compat && typeof compat === "object" && (compat as { supportsStore?: unknown }).supportsStore === false;
 }
 
 function shouldForceResponsesStore(model: {
@@ -178,10 +168,7 @@ export function shouldEnableOpenAIResponsesServerCompaction(
   return false;
 }
 
-function shouldStripResponsesStore(
-  model: { api?: unknown; compat?: unknown },
-  forceStore: boolean,
-): boolean {
+function shouldStripResponsesStore(model: { api?: unknown; compat?: unknown }, forceStore: boolean): boolean {
   if (forceStore) {
     return false;
   }
@@ -236,12 +223,7 @@ function normalizeOpenAIServiceTier(value: unknown): OpenAIServiceTier | undefin
     return undefined;
   }
   const normalized = value.trim().toLowerCase();
-  if (
-    normalized === "auto" ||
-    normalized === "default" ||
-    normalized === "flex" ||
-    normalized === "priority"
-  ) {
+  if (normalized === "auto" || normalized === "default" || normalized === "flex" || normalized === "priority") {
     return normalized;
   }
   return undefined;
@@ -288,9 +270,7 @@ function normalizeOpenAIFastMode(value: unknown): boolean | undefined {
   return undefined;
 }
 
-export function resolveOpenAIFastMode(
-  extraParams: Record<string, unknown> | undefined,
-): boolean | undefined {
+export function resolveOpenAIFastMode(extraParams: Record<string, unknown> | undefined): boolean | undefined {
   const raw = extraParams?.fastMode ?? extraParams?.fast_mode;
   const normalized = normalizeOpenAIFastMode(raw);
   if (raw !== undefined && normalized === undefined) {
@@ -357,8 +337,7 @@ export function createOpenAIResponsesContextManagementWrapper(
     }
 
     const compactThreshold =
-      parsePositiveInteger(extraParams?.responsesCompactThreshold) ??
-      resolveOpenAIResponsesCompactThreshold(model);
+      parsePositiveInteger(extraParams?.responsesCompactThreshold) ?? resolveOpenAIResponsesCompactThreshold(model);
     const originalOnPayload = options?.onPayload;
     return underlying(model, context, {
       ...options,
@@ -410,11 +389,7 @@ export function createOpenAIServiceTierWrapper(
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
-    if (
-      model.api !== "openai-responses" ||
-      model.provider !== "openai" ||
-      !isOpenAIPublicApiBaseUrl(model.baseUrl)
-    ) {
+    if (model.api !== "openai-responses" || model.provider !== "openai" || !isOpenAIPublicApiBaseUrl(model.baseUrl)) {
       return underlying(model, context, options);
     }
     return streamWithPayloadPatch(underlying, model, context, options, (payloadObj) => {
@@ -437,9 +412,7 @@ export function createCodexDefaultTransportWrapper(baseStreamFn: StreamFn | unde
 export function createOpenAIDefaultTransportWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
-    const typedOptions = options as
-      | (SimpleStreamOptions & { openaiWsWarmup?: boolean })
-      | undefined;
+    const typedOptions = options as (SimpleStreamOptions & { openaiWsWarmup?: boolean }) | undefined;
     const mergedOptions = {
       ...options,
       transport: options?.transport ?? "auto",
@@ -449,9 +422,7 @@ export function createOpenAIDefaultTransportWrapper(baseStreamFn: StreamFn | und
   };
 }
 
-export function createOpenAIAttributionHeadersWrapper(
-  baseStreamFn: StreamFn | undefined,
-): StreamFn {
+export function createOpenAIAttributionHeadersWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
     const attributionProvider = shouldApplyOpenAIAttributionHeaders(model);

@@ -24,10 +24,7 @@ function writePlugin(params: { id: string; body: string }): TempPlugin {
   return { id: params.id, file };
 }
 
-function loadRegistry(
-  plugins: TempPlugin[],
-  options: { onlyPluginIds?: string[]; throwOnLoadError?: boolean } = {},
-) {
+function loadRegistry(plugins: TempPlugin[], options: { onlyPluginIds?: string[]; throwOnLoadError?: boolean } = {}) {
   process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
   return loadEasyPlugins({
     cache: false,

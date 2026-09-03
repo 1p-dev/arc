@@ -7,11 +7,7 @@ import {
   SessionStore,
 } from "../../config/sessions.js";
 import { sessionsDbReady } from "../../config/sessions/sessions-db.js";
-import {
-  mergeSessionEntry,
-  type SessionAcpMeta,
-  type SessionEntry,
-} from "../../config/sessions/types.js";
+import { mergeSessionEntry, type SessionAcpMeta, type SessionEntry } from "../../config/sessions/types.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 
 export type AcpSessionStoreEntry = {
@@ -24,10 +20,10 @@ export type AcpSessionStoreEntry = {
   storeReadFailed?: boolean;
 };
 
-export function resolveSessionStorePathForAcp(params: {
-  sessionKey: string;
-  cfg?: EasyConfig;
-}): { cfg: EasyConfig; storePath: string } {
+export function resolveSessionStorePathForAcp(params: { sessionKey: string; cfg?: EasyConfig }): {
+  cfg: EasyConfig;
+  storePath: string;
+} {
   const cfg = params.cfg ?? loadConfig();
   const parsed = parseAgentSessionKey(params.sessionKey);
   const storePath = resolveStorePath(cfg.session?.store, {
@@ -36,10 +32,7 @@ export function resolveSessionStorePathForAcp(params: {
   return { cfg, storePath };
 }
 
-export function readAcpSessionEntry(params: {
-  sessionKey: string;
-  cfg?: EasyConfig;
-}): AcpSessionStoreEntry | null {
+export function readAcpSessionEntry(params: { sessionKey: string; cfg?: EasyConfig }): AcpSessionStoreEntry | null {
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) {
     return null;
@@ -69,10 +62,7 @@ export async function listAcpSessionEntries(params: {
   env?: NodeJS.ProcessEnv;
 }): Promise<AcpSessionStoreEntry[]> {
   const cfg = params.cfg ?? loadConfig();
-  const storeTargets = await resolveAllAgentSessionStoreTargets(
-    cfg,
-    params.env ? { env: params.env } : undefined,
-  );
+  const storeTargets = await resolveAllAgentSessionStoreTargets(cfg, params.env ? { env: params.env } : undefined);
   const entries: AcpSessionStoreEntry[] = [];
 
   for (const target of storeTargets) {
@@ -98,10 +88,7 @@ export async function listAcpSessionEntries(params: {
 export async function upsertAcpSessionMeta(params: {
   sessionKey: string;
   cfg?: EasyConfig;
-  mutate: (
-    current: SessionAcpMeta | undefined,
-    entry: SessionEntry | undefined,
-  ) => SessionAcpMeta | null | undefined;
+  mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
 }): Promise<SessionEntry | null> {
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) {

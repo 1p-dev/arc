@@ -58,9 +58,7 @@ export function resolveCredentialLayout(
   // (#553). `allCredentialDirs` is a MUTATION list -- `security audit --fix`
   // chmods every entry -- so a run scoped to a scratch home reached into the
   // operator's real one.
-  const legacyHomeDir = path.resolve(
-    params.legacyHomeDir ?? resolveRequiredHomeDir(env, os.homedir),
-  );
+  const legacyHomeDir = path.resolve(params.legacyHomeDir ?? resolveRequiredHomeDir(env, os.homedir));
   const stateCredentialsDir = path.join(stateDir, "credentials");
   const oauthDir = path.resolve(resolveOAuthDir(env, stateDir));
   const legacyHomeCredentialsDir = path.join(easyConfigHomeUnder(legacyHomeDir, env), "credentials");
@@ -70,10 +68,6 @@ export function resolveCredentialLayout(
     oauthDir,
     legacyHomeCredentialsDir,
     legacyUserPromptCredentialsDir: path.join(legacyHomeCredentialsDir, "user-prompt"),
-    allCredentialDirs: uniquePaths([
-      stateCredentialsDir,
-      oauthDir,
-      legacyHomeCredentialsDir,
-    ]),
+    allCredentialDirs: uniquePaths([stateCredentialsDir, oauthDir, legacyHomeCredentialsDir]),
   };
 }

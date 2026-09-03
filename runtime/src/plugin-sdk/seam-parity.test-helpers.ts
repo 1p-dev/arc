@@ -22,7 +22,5 @@
  * prose and any other mention.
  */
 export function ambientDeclaredNames(block: string): string[] {
-  return [
-    ...block.matchAll(/^\s*export\s+(?:type|interface|const|function|class|enum)\s+(\w+)/gm),
-  ].map((m) => m[1]!);
+  return [...block.matchAll(/^\s*export\s+(?:type|interface|const|function|class|enum)\s+(\w+)/gm)].map((m) => m[1]!);
 }

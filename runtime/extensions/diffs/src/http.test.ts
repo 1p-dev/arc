@@ -42,9 +42,7 @@ describe("createDiffsHttpHandler", () => {
 
   it("rejects invalid tokens", async () => {
     const artifact = await createViewerArtifact(store);
-    const { handled, res } = await handleLocalGet(
-      artifact.viewerPath.replace(artifact.token, "bad-token"),
-    );
+    const { handled, res } = await handleLocalGet(artifact.viewerPath.replace(artifact.token, "bad-token"));
 
     expect(handled).toBe(true);
     expect(res.statusCode).toBe(404);
@@ -181,11 +179,7 @@ async function createViewerArtifact(store: DiffArtifactStore) {
   });
 }
 
-function localReq(input: {
-  method: string;
-  url: string;
-  headers?: Record<string, string>;
-}): IncomingMessage {
+function localReq(input: { method: string; url: string; headers?: Record<string, string> }): IncomingMessage {
   return {
     ...input,
     headers: input.headers ?? {},
@@ -193,11 +187,7 @@ function localReq(input: {
   } as unknown as IncomingMessage;
 }
 
-function remoteReq(input: {
-  method: string;
-  url: string;
-  headers?: Record<string, string>;
-}): IncomingMessage {
+function remoteReq(input: { method: string; url: string; headers?: Record<string, string> }): IncomingMessage {
   return {
     ...input,
     headers: input.headers ?? {},

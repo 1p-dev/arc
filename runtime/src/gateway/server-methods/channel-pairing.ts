@@ -25,9 +25,7 @@ function projectPairingRequest(request: PairingRequest) {
     code: request.code,
     createdAt: request.createdAt,
     ...(accountId ? { accountId } : {}),
-    ...(typeof request.lastSeenAt === "string" && request.lastSeenAt
-      ? { lastSeenAt: request.lastSeenAt }
-      : {}),
+    ...(typeof request.lastSeenAt === "string" && request.lastSeenAt ? { lastSeenAt: request.lastSeenAt } : {}),
   };
 }
 

@@ -114,10 +114,7 @@ export function resolveBootstrapWarningSignaturesSeen(report?: {
   if (truncation?.warningMode === "off") {
     return [];
   }
-  const single =
-    typeof truncation?.promptWarningSignature === "string"
-      ? truncation.promptWarningSignature.trim()
-      : "";
+  const single = typeof truncation?.promptWarningSignature === "string" ? truncation.promptWarningSignature.trim() : "";
   return single ? [single] : [];
 }
 
@@ -220,9 +217,7 @@ export function analyzeBootstrapBudget(params: {
   };
 }
 
-export function buildBootstrapTruncationSignature(
-  analysis: BootstrapBudgetAnalysis,
-): string | undefined {
+export function buildBootstrapTruncationSignature(analysis: BootstrapBudgetAnalysis): string | undefined {
   if (!analysis.hasTruncation) {
     return undefined;
   }
@@ -271,14 +266,8 @@ export function formatBootstrapTruncationWarningLines(params: {
   }, new Map<string, number>());
   const topFiles = params.analysis.truncatedFiles.slice(0, maxFiles);
   for (const file of topFiles) {
-    const pct =
-      file.rawChars > 0
-        ? Math.round(((file.rawChars - file.injectedChars) / file.rawChars) * 100)
-        : 0;
-    const causeText =
-      file.causes.length > 0
-        ? file.causes.map((cause) => formatWarningCause(cause)).join(", ")
-        : "";
+    const pct = file.rawChars > 0 ? Math.round(((file.rawChars - file.injectedChars) / file.rawChars) * 100) : 0;
+    const causeText = file.causes.length > 0 ? file.causes.map((cause) => formatWarningCause(cause)).join(", ") : "";
     const nameLabel =
       (duplicateNameCounts.get(file.name) ?? 0) > 1 && file.path.trim().length > 0
         ? `${file.name} (${file.path})`
@@ -288,9 +277,7 @@ export function formatBootstrapTruncationWarningLines(params: {
     );
   }
   if (params.analysis.truncatedFiles.length > topFiles.length) {
-    lines.push(
-      `+${params.analysis.truncatedFiles.length - topFiles.length} more truncated file(s).`,
-    );
+    lines.push(`+${params.analysis.truncatedFiles.length - topFiles.length} more truncated file(s).`);
   }
   lines.push(
     "If unintentional, raise agents.defaults.bootstrapMaxChars and/or agents.defaults.bootstrapTotalMaxChars.",
@@ -311,12 +298,9 @@ export function buildBootstrapPromptWarning(params: {
     seenSignatures = appendSeenSignature(seenSignatures, params.previousSignature);
   }
   const hasSeenSignature = Boolean(signature && seenSignatures.includes(signature));
-  const warningShown =
-    params.mode !== "off" && Boolean(signature) && (params.mode === "always" || !hasSeenSignature);
+  const warningShown = params.mode !== "off" && Boolean(signature) && (params.mode === "always" || !hasSeenSignature);
   const warningSignaturesSeen =
-    signature && params.mode !== "off"
-      ? appendSeenSignature(seenSignatures, signature)
-      : seenSignatures;
+    signature && params.mode !== "off" ? appendSeenSignature(seenSignatures, signature) : seenSignatures;
   return {
     signature,
     warningShown,

@@ -19,10 +19,7 @@ export const EASY_PLUGIN_MANIFEST_FILENAME = "easy.plugin.json";
 export const INHERITED_PLUGIN_MANIFEST_FILENAME = "openclaw.plugin.json";
 
 /** Both spellings in preference order. */
-export const PLUGIN_MANIFEST_FILENAMES = [
-  EASY_PLUGIN_MANIFEST_FILENAME,
-  INHERITED_PLUGIN_MANIFEST_FILENAME,
-];
+export const PLUGIN_MANIFEST_FILENAMES = [EASY_PLUGIN_MANIFEST_FILENAME, INHERITED_PLUGIN_MANIFEST_FILENAME];
 
 /** True when `name` is one of the two manifest filenames, either spelling. */
 export function isPluginManifestFilename(name) {

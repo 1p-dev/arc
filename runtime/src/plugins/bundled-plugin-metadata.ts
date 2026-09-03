@@ -31,9 +31,7 @@ export function resolveBundledPluginGeneratedPath(
     return null;
   }
   const candidates = [entry.built, entry.source]
-    .filter(
-      (candidate): candidate is string => typeof candidate === "string" && candidate.length > 0,
-    )
+    .filter((candidate): candidate is string => typeof candidate === "string" && candidate.length > 0)
     .map((candidate) => path.resolve(rootDir, candidate));
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {

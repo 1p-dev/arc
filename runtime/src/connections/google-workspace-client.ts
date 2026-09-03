@@ -1,9 +1,6 @@
 import type { VaultStoredItem } from "../vault/types.js";
 import { parseGoogleOAuthWebClient, type GoogleOAuthWebClient } from "./google-workspace-config.js";
-import {
-  GOOGLE_WORKSPACE_BROKER_CONSUMER,
-  parseGoogleWorkspaceOAuthBundle,
-} from "./google-workspace-oauth.js";
+import { GOOGLE_WORKSPACE_BROKER_CONSUMER, parseGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 
 export type GoogleOAuthClientSource = "captured-client" | "connected-bundle";
 
@@ -25,10 +22,7 @@ export function assertGoogleOAuthClientSource(item: VaultStoredItem): GoogleOAut
       "credentialRef must reference captured Google OAuth client JSON or an existing Google Workspace connection",
     );
   }
-  if (
-    item.metadata.provenance?.sourceType !== "user-prompt" &&
-    !item.metadata.tags.includes("user-prompt")
-  ) {
+  if (item.metadata.provenance?.sourceType !== "user-prompt" && !item.metadata.tags.includes("user-prompt")) {
     throw new Error("credentialRef must come from Easy secure browser capture");
   }
   if (!item.metadata.tags.includes("user-supplied")) {

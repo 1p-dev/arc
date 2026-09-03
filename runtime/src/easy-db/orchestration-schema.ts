@@ -820,9 +820,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   `);
 
   // Stamp the flowdown schema version in the meta table if not already present.
-  db.prepare(
-    "INSERT OR IGNORE INTO meta(key, value) VALUES ('flowdown_schema_version', '1')",
-  ).run();
+  db.prepare("INSERT OR IGNORE INTO meta(key, value) VALUES ('flowdown_schema_version', '1')").run();
 
   // Migrations for existing databases
   // Legacy message_offset_index/message_offsets tables are intentionally left
@@ -986,24 +984,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "session_index", "lastTurnCacheReadTokens", "INTEGER NOT NULL DEFAULT 0");
   migrateAddColumn(db, "session_index", "lastTurnCacheWriteTokens", "INTEGER NOT NULL DEFAULT 0");
   migrateAddColumn(db, "session_index", "sinceCompactionInputTokens", "INTEGER NOT NULL DEFAULT 0");
-  migrateAddColumn(
-    db,
-    "session_index",
-    "sinceCompactionOutputTokens",
-    "INTEGER NOT NULL DEFAULT 0",
-  );
-  migrateAddColumn(
-    db,
-    "session_index",
-    "sinceCompactionCacheReadTokens",
-    "INTEGER NOT NULL DEFAULT 0",
-  );
-  migrateAddColumn(
-    db,
-    "session_index",
-    "sinceCompactionCacheWriteTokens",
-    "INTEGER NOT NULL DEFAULT 0",
-  );
+  migrateAddColumn(db, "session_index", "sinceCompactionOutputTokens", "INTEGER NOT NULL DEFAULT 0");
+  migrateAddColumn(db, "session_index", "sinceCompactionCacheReadTokens", "INTEGER NOT NULL DEFAULT 0");
+  migrateAddColumn(db, "session_index", "sinceCompactionCacheWriteTokens", "INTEGER NOT NULL DEFAULT 0");
   migrateAddColumn(db, "session_index", "sinceCompactionTurnCount", "INTEGER NOT NULL DEFAULT 0");
   // Provider id (e.g. "anthropic", "ollama", "xai") for the session's active
   // model, captured on llm_input alongside `model`. Lets the topbar usage chips
@@ -1053,12 +1036,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "flow_runs", "runCode", "TEXT");
   // Runtime context is fixed when a run starts. This prevents a later browser
   // project switch from changing which project skills a live/resumed run sees.
-  migrateAddColumn(
-    db,
-    "flow_runs",
-    "projectId",
-    "TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000'",
-  );
+  migrateAddColumn(db, "flow_runs", "projectId", "TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000'");
 
   migrateAddColumn(db, "flow_builds", "sourceHash", "TEXT");
   migrateAddColumn(db, "flow_builds", "compileReport", "TEXT");
@@ -1159,12 +1137,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "flow_trigger_state", "updatedAt", "INTEGER NOT NULL DEFAULT 0");
 
   migrateAddColumn(db, "flow_readiness_reports", "ingressDigest", "TEXT");
-  migrateAddColumn(
-    db,
-    "flow_readiness_reports",
-    "readyForActivation",
-    "INTEGER NOT NULL DEFAULT 0",
-  );
+  migrateAddColumn(db, "flow_readiness_reports", "readyForActivation", "INTEGER NOT NULL DEFAULT 0");
   migrateAddColumn(db, "flow_readiness_reports", "buildId", "TEXT");
   migrateAddColumn(db, "flow_dispatch_permits", "consumedAt", "INTEGER");
   migrateAddColumn(db, "flow_dispatch_permits", "consumedByJobId", "TEXT");
@@ -1206,12 +1179,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "flow_provider_events", "dedupeKey", "TEXT");
   migrateAddColumn(db, "flow_provider_events", "payloadJson", "TEXT NOT NULL DEFAULT '{}'");
   migrateAddColumn(db, "flow_provider_events", "state", "TEXT NOT NULL DEFAULT 'draft'");
-  migrateAddColumn(
-    db,
-    "flow_provider_events",
-    "matchedFlowNamesJson",
-    "TEXT NOT NULL DEFAULT '[]'",
-  );
+  migrateAddColumn(db, "flow_provider_events", "matchedFlowNamesJson", "TEXT NOT NULL DEFAULT '[]'");
   migrateAddColumn(db, "flow_provider_events", "startedRunIdsJson", "TEXT NOT NULL DEFAULT '[]'");
   migrateAddColumn(db, "flow_provider_events", "droppedReason", "TEXT");
   migrateAddColumn(db, "flow_provider_events", "occurredAt", "TEXT");
@@ -1553,21 +1521,12 @@ function seedDefaultTags(db: DatabaseSync): void {
   try {
     let position = 0;
     for (const [tag, agentIds] of Object.entries(defaults)) {
-      db.prepare("INSERT OR IGNORE INTO tag_order (tag, position) VALUES (?, ?)").run(
-        tag,
-        position++,
-      );
+      db.prepare("INSERT OR IGNORE INTO tag_order (tag, position) VALUES (?, ?)").run(tag, position++);
       for (const agentId of agentIds) {
-        db.prepare("INSERT OR IGNORE INTO agent_tags (agentId, tag) VALUES (?, ?)").run(
-          agentId,
-          tag,
-        );
+        db.prepare("INSERT OR IGNORE INTO agent_tags (agentId, tag) VALUES (?, ?)").run(agentId, tag);
       }
     }
-    db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run(
-      "agent_tags_seeded",
-      new Date().toISOString(),
-    );
+    db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run("agent_tags_seeded", new Date().toISOString());
     db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");
@@ -1589,18 +1548,14 @@ export function repairRequiredSystemAgentTagsInDb(db: DatabaseSync): void {
         | undefined;
       position = (maxRow?.maxPos ?? -1) + 1;
     }
-    db.prepare("INSERT INTO tag_order (tag, position) VALUES (?, ?)").run(
-      SYSTEM_AGENT_TAG,
-      position,
-    );
+    db.prepare("INSERT INTO tag_order (tag, position) VALUES (?, ?)").run(SYSTEM_AGENT_TAG, position);
     for (const agentId of REQUIRED_SYSTEM_AGENT_IDS) {
-      db.prepare(
-        "DELETE FROM agent_tags WHERE agentId = ? AND lower(tag) = lower(?) AND tag <> ?",
-      ).run(agentId, SYSTEM_AGENT_TAG, SYSTEM_AGENT_TAG);
-      db.prepare("INSERT OR IGNORE INTO agent_tags (agentId, tag) VALUES (?, ?)").run(
+      db.prepare("DELETE FROM agent_tags WHERE agentId = ? AND lower(tag) = lower(?) AND tag <> ?").run(
         agentId,
         SYSTEM_AGENT_TAG,
+        SYSTEM_AGENT_TAG,
       );
+      db.prepare("INSERT OR IGNORE INTO agent_tags (agentId, tag) VALUES (?, ?)").run(agentId, SYSTEM_AGENT_TAG);
     }
     db.exec("COMMIT");
   } catch (err) {
@@ -1631,9 +1586,9 @@ export function repairRequiredSystemAgentTagsInDb(db: DatabaseSync): void {
  */
 export function markSyncBaselinesAuthoritative(db: DatabaseSync): void {
   try {
-    const existing = db
-      .prepare("SELECT value FROM meta WHERE key = ?")
-      .get("sync_baselines_authoritative") as { value?: unknown } | undefined;
+    const existing = db.prepare("SELECT value FROM meta WHERE key = ?").get("sync_baselines_authoritative") as
+      | { value?: unknown }
+      | undefined;
     if (existing && typeof existing.value === "string") {
       try {
         const parsed = JSON.parse(existing.value) as { commit?: unknown };
@@ -1656,9 +1611,7 @@ export function markSyncBaselinesAuthoritative(db: DatabaseSync): void {
     );
   } catch (err) {
     // A record about the store must never stop the store opening.
-    console.warn(
-      `[orchestration-store] sync_baselines authority marker failed: ${(err as Error).message}`,
-    );
+    console.warn(`[orchestration-store] sync_baselines authority marker failed: ${(err as Error).message}`);
   }
 }
 
@@ -1692,9 +1645,7 @@ function backfillMemorySystemIdentity(db: DatabaseSync): void {
     binding_version: unknown;
   }>;
   const seen = new Set<string>();
-  const update = db.prepare(
-    "UPDATE memory_systems SET memory_id = ?, binding_version = ? WHERE rowid = ?",
-  );
+  const update = db.prepare("UPDATE memory_systems SET memory_id = ?, binding_version = ? WHERE rowid = ?");
 
   for (const row of rows) {
     const candidate = typeof row.memory_id === "string" ? row.memory_id : "";
@@ -1709,8 +1660,7 @@ function backfillMemorySystemIdentity(db: DatabaseSync): void {
     seen.add(memoryId.toLowerCase());
 
     const parsedVersion = Number(row.binding_version);
-    const bindingVersion =
-      Number.isSafeInteger(parsedVersion) && parsedVersion >= 1 ? parsedVersion : 1;
+    const bindingVersion = Number.isSafeInteger(parsedVersion) && parsedVersion >= 1 ? parsedVersion : 1;
     if (memoryId !== row.memory_id || bindingVersion !== parsedVersion) {
       update.run(memoryId, bindingVersion, row.rowid);
     }

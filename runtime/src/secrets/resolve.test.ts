@@ -4,11 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { INVALID_EXEC_SECRET_REF_IDS } from "../test-utils/secret-ref-test-vectors.js";
-import {
-  resolveSecretRefString,
-  resolveSecretRefValue,
-  resolveSecretRefValues,
-} from "./resolve.js";
+import { resolveSecretRefString, resolveSecretRefValue, resolveSecretRefValues } from "./resolve.js";
 
 async function writeSecureFile(filePath: string, content: string, mode = 0o600): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -56,10 +52,7 @@ describe("secret ref resolver", () => {
     timeoutMs?: number;
   };
 
-  function createExecProviderConfig(
-    command: string,
-    overrides: Partial<ExecProviderConfig> = {},
-  ): ExecProviderConfig {
+  function createExecProviderConfig(command: string, overrides: Partial<ExecProviderConfig> = {}): ExecProviderConfig {
     return {
       source: "exec",
       command,
@@ -68,10 +61,7 @@ describe("secret ref resolver", () => {
     };
   }
 
-  async function resolveExecSecret(
-    command: string,
-    overrides: Partial<ExecProviderConfig> = {},
-  ): Promise<string> {
+  async function resolveExecSecret(command: string, overrides: Partial<ExecProviderConfig> = {}): Promise<string> {
     return resolveSecretRefString(
       { source: "exec", provider: "execmain", id: "openai/api-key" },
       {
@@ -86,10 +76,7 @@ describe("secret ref resolver", () => {
     );
   }
 
-  function createFileProviderConfig(
-    filePath: string,
-    overrides: Partial<FileProviderConfig> = {},
-  ): FileProviderConfig {
+  function createFileProviderConfig(filePath: string, overrides: Partial<FileProviderConfig> = {}): FileProviderConfig {
     return {
       source: "file",
       path: filePath,
@@ -106,19 +93,12 @@ describe("secret ref resolver", () => {
     execProtocolV1ScriptPath = path.join(sharedExecDir, "resolver-v1.sh");
     await writeSecureFile(
       execProtocolV1ScriptPath,
-      [
-        "#!/bin/sh",
-        'printf \'{"protocolVersion":1,"values":{"openai/api-key":"value:openai/api-key"}}\'',
-      ].join("\n"),
+      ["#!/bin/sh", 'printf \'{"protocolVersion":1,"values":{"openai/api-key":"value:openai/api-key"}}\''].join("\n"),
       0o700,
     );
 
     execPlainScriptPath = path.join(sharedExecDir, "resolver-plain.sh");
-    await writeSecureFile(
-      execPlainScriptPath,
-      ["#!/bin/sh", "printf 'plain-secret'"].join("\n"),
-      0o700,
-    );
+    await writeSecureFile(execPlainScriptPath, ["#!/bin/sh", "printf 'plain-secret'"].join("\n"), 0o700);
 
     execProtocolV2ScriptPath = path.join(sharedExecDir, "resolver-v2.sh");
     await writeSecureFile(
@@ -135,11 +115,7 @@ describe("secret ref resolver", () => {
     );
 
     execInvalidJsonScriptPath = path.join(sharedExecDir, "resolver-invalid-json.sh");
-    await writeSecureFile(
-      execInvalidJsonScriptPath,
-      ["#!/bin/sh", "printf 'not-json'"].join("\n"),
-      0o700,
-    );
+    await writeSecureFile(execInvalidJsonScriptPath, ["#!/bin/sh", "printf 'not-json'"].join("\n"), 0o700);
 
     execFastExitScriptPath = path.join(sharedExecDir, "resolver-fast-exit.sh");
     await writeSecureFile(execFastExitScriptPath, ["#!/bin/sh", "exit 0"].join("\n"), 0o700);
@@ -274,29 +250,26 @@ describe("secret ref resolver", () => {
     }
   });
 
-  itPosix(
-    "rejects group-readable files outside the legacy credential root with mode detail",
-    async () => {
-      const root = await createCaseDir("group-readable-file");
-      const filePath = path.join(root, "secrets.json");
-      await writeSecureFile(
-        filePath,
-        JSON.stringify({ apiKey: "value" }), // secret-scan-ok: synthetic fixture
-        0o640,
-      );
+  itPosix("rejects group-readable files outside the legacy credential root with mode detail", async () => {
+    const root = await createCaseDir("group-readable-file");
+    const filePath = path.join(root, "secrets.json");
+    await writeSecureFile(
+      filePath,
+      JSON.stringify({ apiKey: "value" }), // secret-scan-ok: synthetic fixture
+      0o640,
+    );
 
-      await expect(
-        resolveSecretRefString(
-          { source: "file", provider: "filemain", id: "/apiKey" },
-          {
-            config: {
-              secrets: { providers: { filemain: createFileProviderConfig(filePath) } },
-            },
+    await expect(
+      resolveSecretRefString(
+        { source: "file", provider: "filemain", id: "/apiKey" },
+        {
+          config: {
+            secrets: { providers: { filemain: createFileProviderConfig(filePath) } },
           },
-        ),
-      ).rejects.toThrow(/mode=640; expected owner-only mode 600/);
-    },
-  );
+        },
+      ),
+    ).rejects.toThrow(/mode=640; expected owner-only mode 600/);
+  });
 
   itPosix("resolves exec refs with protocolVersion 1 response", async () => {
     const value = await resolveExecSecret(execProtocolV1ScriptPath);
@@ -309,11 +282,7 @@ describe("secret ref resolver", () => {
     // Keep the fixture cheap to start so this stays deterministic under a busy test run.
     await writeSecureFile(
       scriptPath,
-      [
-        "#!/bin/sh",
-        "sleep 0.03",
-        'printf \'{"protocolVersion":1,"values":{"delayed":"ok"}}\'',
-      ].join("\n"),
+      ["#!/bin/sh", "sleep 0.03", 'printf \'{"protocolVersion":1,"values":{"delayed":"ok"}}\''].join("\n"),
       0o700,
     );
 
@@ -342,39 +311,34 @@ describe("secret ref resolver", () => {
     expect(value).toBe("plain-secret");
   });
 
-  itPosix(
-    "tolerates stdin write errors when exec provider exits before consuming a large request",
-    async () => {
-      const refs = Array.from({ length: 256 }, (_, index) => ({
-        source: "exec" as const,
-        provider: "execmain",
-        id: `openai/${String(index).padStart(3, "0")}/${"x".repeat(240)}`,
-      }));
-      await expect(
-        resolveSecretRefValues(refs, {
-          config: {
-            secrets: {
-              providers: {
-                execmain: {
-                  source: "exec",
-                  command: execFastExitScriptPath,
-                },
+  itPosix("tolerates stdin write errors when exec provider exits before consuming a large request", async () => {
+    const refs = Array.from({ length: 256 }, (_, index) => ({
+      source: "exec" as const,
+      provider: "execmain",
+      id: `openai/${String(index).padStart(3, "0")}/${"x".repeat(240)}`,
+    }));
+    await expect(
+      resolveSecretRefValues(refs, {
+        config: {
+          secrets: {
+            providers: {
+              execmain: {
+                source: "exec",
+                command: execFastExitScriptPath,
               },
             },
           },
-        }),
-      ).rejects.toThrow('Exec provider "execmain" returned empty stdout.');
-    },
-  );
+        },
+      }),
+    ).rejects.toThrow('Exec provider "execmain" returned empty stdout.');
+  });
 
   itPosix("rejects symlink command paths unless allowSymlinkCommand is enabled", async () => {
     const root = await createCaseDir("exec-link-reject");
     const symlinkPath = path.join(root, "resolver-link.mjs");
     await fs.symlink(execPlainScriptPath, symlinkPath);
 
-    await expect(resolveExecSecret(symlinkPath, { jsonOnly: false })).rejects.toThrow(
-      "must not be a symlink",
-    );
+    await expect(resolveExecSecret(symlinkPath, { jsonOnly: false })).rejects.toThrow("must not be a symlink");
   });
 
   itPosix("allows symlink command paths when allowSymlinkCommand is enabled", async () => {
@@ -391,41 +355,36 @@ describe("secret ref resolver", () => {
     expect(value).toBe("plain-secret");
   });
 
-  itPosix(
-    "handles Homebrew-style symlinked exec commands with args only when explicitly allowed",
-    async () => {
-      const root = await createCaseDir("homebrew");
-      const binDir = path.join(root, "opt", "homebrew", "bin");
-      const cellarDir = path.join(root, "opt", "homebrew", "Cellar", "node", "25.0.0", "bin");
-      await fs.mkdir(binDir, { recursive: true });
-      await fs.mkdir(cellarDir, { recursive: true });
+  itPosix("handles Homebrew-style symlinked exec commands with args only when explicitly allowed", async () => {
+    const root = await createCaseDir("homebrew");
+    const binDir = path.join(root, "opt", "homebrew", "bin");
+    const cellarDir = path.join(root, "opt", "homebrew", "Cellar", "node", "25.0.0", "bin");
+    await fs.mkdir(binDir, { recursive: true });
+    await fs.mkdir(cellarDir, { recursive: true });
 
-      const targetCommand = path.join(cellarDir, "node");
-      const symlinkCommand = path.join(binDir, "node");
-      await writeSecureFile(
-        targetCommand,
-        [
-          "#!/bin/sh",
-          'suffix="${1:-missing}"',
-          'printf \'{"protocolVersion":1,"values":{"openai/api-key":"%s:openai/api-key"}}\' "$suffix"',
-        ].join("\n"),
-        0o700,
-      );
-      await fs.symlink(targetCommand, symlinkCommand);
-      const trustedRoot = await fs.realpath(root);
+    const targetCommand = path.join(cellarDir, "node");
+    const symlinkCommand = path.join(binDir, "node");
+    await writeSecureFile(
+      targetCommand,
+      [
+        "#!/bin/sh",
+        'suffix="${1:-missing}"',
+        'printf \'{"protocolVersion":1,"values":{"openai/api-key":"%s:openai/api-key"}}\' "$suffix"',
+      ].join("\n"),
+      0o700,
+    );
+    await fs.symlink(targetCommand, symlinkCommand);
+    const trustedRoot = await fs.realpath(root);
 
-      await expect(resolveExecSecret(symlinkCommand, { args: ["brew"] })).rejects.toThrow(
-        "must not be a symlink",
-      );
+    await expect(resolveExecSecret(symlinkCommand, { args: ["brew"] })).rejects.toThrow("must not be a symlink");
 
-      const value = await resolveExecSecret(symlinkCommand, {
-        args: ["brew"],
-        allowSymlinkCommand: true,
-        trustedDirs: [trustedRoot],
-      });
-      expect(value).toBe("brew:openai/api-key");
-    },
-  );
+    const value = await resolveExecSecret(symlinkCommand, {
+      args: ["brew"],
+      allowSymlinkCommand: true,
+      trustedDirs: [trustedRoot],
+    });
+    expect(value).toBe("brew:openai/api-key");
+  });
 
   itPosix("checks trustedDirs against resolved symlink target", async () => {
     const root = await createCaseDir("exec-link-trusted");
@@ -442,15 +401,11 @@ describe("secret ref resolver", () => {
   });
 
   itPosix("rejects exec refs when protocolVersion is not 1", async () => {
-    await expect(resolveExecSecret(execProtocolV2ScriptPath)).rejects.toThrow(
-      "protocolVersion must be 1",
-    );
+    await expect(resolveExecSecret(execProtocolV2ScriptPath)).rejects.toThrow("protocolVersion must be 1");
   });
 
   itPosix("rejects exec refs when response omits requested id", async () => {
-    await expect(resolveExecSecret(execMissingIdScriptPath)).rejects.toThrow(
-      'response missing id "openai/api-key"',
-    );
+    await expect(resolveExecSecret(execMissingIdScriptPath)).rejects.toThrow('response missing id "openai/api-key"');
   });
 
   itPosix("rejects exec refs with invalid JSON when jsonOnly is true", async () => {

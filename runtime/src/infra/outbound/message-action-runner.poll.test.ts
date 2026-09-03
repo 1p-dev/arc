@@ -95,9 +95,7 @@ describe("runMessageAction poll handling", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.doMock("./outbound-send-service.js", async () => {
-      const actual = await vi.importActual<typeof import("./outbound-send-service.js")>(
-        "./outbound-send-service.js",
-      );
+      const actual = await vi.importActual<typeof import("./outbound-send-service.js")>("./outbound-send-service.js");
       return {
         ...actual,
         executePollAction: mocks.executePollAction,

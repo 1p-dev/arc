@@ -1,24 +1,16 @@
+import { execFile as execFileCb } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
-import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
-import {
-  easyStatePath,
-  easyWorkspaceDir,
-  resolveEasyConfigPath,
-} from "../../canon/paths.js";
-import {
-  composeAgentsIntoConfig,
-  mutateConfigFile,
-  SKIP_WRITE,
-} from "../../config/mutate.js";
-import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { easyStatePath, easyWorkspaceDir, resolveEasyConfigPath } from "../../canon/paths.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
 import { writeAgentProfile } from "../agent-registry.js";
-import { persistPreloadSkills } from "./preload-skills.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { setAgentOwner } from "../sandbox/ownership.js";
+import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
+import { persistPreloadSkills } from "./preload-skills.js";
 const execFile = promisify(execFileCb);
 
 const SANDBOX_AGENT_CLI = "/usr/local/bin/sandbox-agent";
@@ -103,17 +95,14 @@ export async function deprovisionSandboxUser(agentId: string): Promise<void> {
   }
 }
 
-import { bootstrapAgentWorkspace } from "./agent-workspace-bootstrap.js";
 import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
-import { WORKER_PLUGIN_TOOLS } from "./provision.js";
-import {
-  ensureNamedWorkspaceForLocalPath,
-  workspaceFindByLocalPath,
-} from "../../workspaces/manager.js";
 import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
-import { deleteLinksForEntity } from "../../projects/store.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
+import { deleteLinksForEntity } from "../../projects/store.js";
 import { resolveCreationProjectIds } from "../../projects/store.js";
+import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "../../workspaces/manager.js";
+import { bootstrapAgentWorkspace } from "./agent-workspace-bootstrap.js";
+import { WORKER_PLUGIN_TOOLS } from "./provision.js";
 
 const AVATAR_FILENAME = "avatar.webp";
 
@@ -180,8 +169,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
   return {
     name: "agent_create",
     label: "Create Agent",
-    description:
-      "Provision a new agent with workspace and bootstrap files.",
+    description: "Provision a new agent with workspace and bootstrap files.",
     parameters: AgentCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {
@@ -225,7 +213,9 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         });
       } catch (error) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "project_not_found", message: (error as Error).message }) }],
+          content: [
+            { type: "text", text: JSON.stringify({ error: "project_not_found", message: (error as Error).message }) },
+          ],
         };
       }
 
@@ -247,7 +237,12 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       const normalised = agentId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
       if (normalised === "default" || normalised === ENGRAM_AGENT_ID) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "reserved_id", message: `'${normalised}' is a reserved agent ID.` }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ error: "reserved_id", message: `'${normalised}' is a reserved agent ID.` }),
+            },
+          ],
         };
       }
 
@@ -255,7 +250,12 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       const config = await readConfigOrNull();
       if (!config) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "config_not_found", message: "Could not read openclaw.json" }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ error: "config_not_found", message: "Could not read openclaw.json" }),
+            },
+          ],
         };
       }
 
@@ -277,16 +277,22 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       const existing = findAgent(config, normalised);
       if (existing) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              agentId: normalised,
-              workspace: existing.workspace || workspace,
-              agentDir: existing.agentDir || agDir,
-              created: false,
-              message: `Agent '${normalised}' already exists.`,
-            }, null, 2),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  agentId: normalised,
+                  workspace: existing.workspace || workspace,
+                  agentDir: existing.agentDir || agDir,
+                  created: false,
+                  message: `Agent '${normalised}' already exists.`,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
         };
       }
 
@@ -298,8 +304,12 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // `skills: []` injection. Keeps the native path free for operator-
       // added per-agent skills that aren't force-loaded.
       const skillList = sandbox
-        ? (skills?.length ? [...skills] : [])
-        : (skills?.length ? skills : ["job-worker", `job-worker-${domain}`]);
+        ? skills?.length
+          ? [...skills]
+          : []
+        : skills?.length
+          ? skills
+          : ["job-worker", `job-worker-${domain}`];
 
       const emoji = emojiOverride || DOMAIN_EMOJI[domain] || "📋";
 
@@ -317,9 +327,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
 
       // If sandboxed, provision the OS layer FIRST. This creates the Unix
       // user, SSH key, sshd drop-in. On any subsequent failure we roll back.
-      let sandboxInfo:
-        | Awaited<ReturnType<typeof provisionSandbox>>
-        | null = null;
+      let sandboxInfo: Awaited<ReturnType<typeof provisionSandbox>> | null = null;
       // Set when step (e) ADOPTED a pre-existing workspace row (matched by
       // localPath) rather than creating one. The failure-path rollback restores
       // its original ownership before teardown so the existing row and Fold
@@ -358,280 +366,295 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // searchKeywords, resolved by createAgentFromSpec). Normalise to a
       // clean string[] or drop the field entirely.
       const resolvedSearchKeywords = Array.isArray(searchKeywords)
-        ? searchKeywords.map(String).map((k) => k.trim()).filter(Boolean)
+        ? searchKeywords
+            .map(String)
+            .map((k) => k.trim())
+            .filter(Boolean)
         : [];
 
       // Any failure between here and the config write should roll back
       // the OS sandbox provisioning (if we did it) so we don't leave an
       // orphaned oc-<id> user + sshd drop-in around.
       try {
-
-      // --- b) Write the capability profile ---
-      // profile.json IS the registry: the runtime reads it per call and
-      // revalidates by stat, so there is nothing to register in memory.
-      // Persist profile + preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
-      await writeAgentProfile({
-        agentId: normalised,
-        name,
-        domain,
-        role: "worker",
-        capabilities: [`${domain}-specialist`],
-        strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
-        antiPatterns: [],
-        ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
-        preloadSkills: resolvedPreloadSkills,
-      });
-      await persistPreloadSkills(normalised, resolvedPreloadSkills);
-
-      // --- c) Bootstrap workspace with all files + Engram ---
-      const result = await bootstrapAgentWorkspace({
-        workspace,
-        agentDir: agDir,
-        name,
-        domain,
-        description,
-      });
-
-      // --- c.1) Seed prompt-config.json for sandboxed agents ---
-      // Sandboxed agents use a minimal kernel (sandbox-agent-core is the
-      // entire prompt). Seed the config so the per-agent defaults are
-      // right from turn one; non-sandboxed agents rely on their role
-      // defaults loaded lazily by the prompt-config layer.
-      if (sandbox) {
-        try {
-          const { getDefaultConfig, writePromptConfigIfMissing } = await import("../prompt-config/config.js");
-          await writePromptConfigIfMissing(workspace, getDefaultConfig("sandbox"));
-        } catch {
-          // Non-fatal -- the role default still applies at read time.
-        }
-      }
-
-      // --- d) Copy avatar into workspace ---
-      const avatarCopied = await copyAvatarToWorkspace(workspace, domain);
-      if (avatarCopied) result.filesWritten.push(AVATAR_FILENAME);
-
-      // --- e) Register the agent's working directory as a named workspace.
-      // We used to also register the agent's config dir (~/.openclaw/agents/<id>)
-      // as a second "files" workspace, but that cluttered the operator's
-      // workspace picker with internal config paths they never want to
-      // browse -- and doubled the row count on provisioning races. The
-      // working-dir (kind="agent") is the only user-facing surface.
-      let agentWorkspaceId: string | null = null;
-      try {
-        const db = getOrchestrationDb();
-        const now = new Date().toISOString();
-        // Detect adoption BEFORE the ensure: a row already matched by localPath
-        // is someone else's (or a previous life's) -- the rollback must restore
-        // it, never delete it.
-        const preExistingRow = await workspaceFindByLocalPath(workspace);
-        const ws = preExistingRow ?? await ensureNamedWorkspaceForLocalPath({
-          localPath: workspace,
-          name,
-          description: `Workspace for the ${name} agent`,
-          projectIds,
+        // --- b) Write the capability profile ---
+        // profile.json IS the registry: the runtime reads it per call and
+        // revalidates by stat, so there is nothing to register in memory.
+        // Persist profile + preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
+        await writeAgentProfile({
           agentId: normalised,
-          projectLinkMode: "owner-managed",
+          name,
+          domain,
+          role: "worker",
+          capabilities: [`${domain}-specialist`],
+          strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
+          antiPatterns: [],
+          ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
+          preloadSkills: resolvedPreloadSkills,
         });
-        if (preExistingRow && !preExistingRow.isDefault) {
-          adoptedWorkspaceOriginal = {
-            id: preExistingRow.id,
-            agentId: preExistingRow.agentId ?? null,
-            kind: preExistingRow.kind ?? "workspace",
+        await persistPreloadSkills(normalised, resolvedPreloadSkills);
+
+        // --- c) Bootstrap workspace with all files + Engram ---
+        const result = await bootstrapAgentWorkspace({
+          workspace,
+          agentDir: agDir,
+          name,
+          domain,
+          description,
+        });
+
+        // --- c.1) Seed prompt-config.json for sandboxed agents ---
+        // Sandboxed agents use a minimal kernel (sandbox-agent-core is the
+        // entire prompt). Seed the config so the per-agent defaults are
+        // right from turn one; non-sandboxed agents rely on their role
+        // defaults loaded lazily by the prompt-config layer.
+        if (sandbox) {
+          try {
+            const { getDefaultConfig, writePromptConfigIfMissing } = await import("../prompt-config/config.js");
+            await writePromptConfigIfMissing(workspace, getDefaultConfig("sandbox"));
+          } catch {
+            // Non-fatal -- the role default still applies at read time.
+          }
+        }
+
+        // --- d) Copy avatar into workspace ---
+        const avatarCopied = await copyAvatarToWorkspace(workspace, domain);
+        if (avatarCopied) result.filesWritten.push(AVATAR_FILENAME);
+
+        // --- e) Register the agent's working directory as a named workspace.
+        // We used to also register the agent's config dir (~/.openclaw/agents/<id>)
+        // as a second "files" workspace, but that cluttered the operator's
+        // workspace picker with internal config paths they never want to
+        // browse -- and doubled the row count on provisioning races. The
+        // working-dir (kind="agent") is the only user-facing surface.
+        let agentWorkspaceId: string | null = null;
+        try {
+          const db = getOrchestrationDb();
+          const now = new Date().toISOString();
+          // Detect adoption BEFORE the ensure: a row already matched by localPath
+          // is someone else's (or a previous life's) -- the rollback must restore
+          // it, never delete it.
+          const preExistingRow = await workspaceFindByLocalPath(workspace);
+          const ws =
+            preExistingRow ??
+            (await ensureNamedWorkspaceForLocalPath({
+              localPath: workspace,
+              name,
+              description: `Workspace for the ${name} agent`,
+              projectIds,
+              agentId: normalised,
+              projectLinkMode: "owner-managed",
+            }));
+          if (preExistingRow && !preExistingRow.isDefault) {
+            adoptedWorkspaceOriginal = {
+              id: preExistingRow.id,
+              agentId: preExistingRow.agentId ?? null,
+              kind: preExistingRow.kind ?? "workspace",
+            };
+          }
+          if (!ws.isDefault) {
+            db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
+              normalised,
+              now,
+              ws.id,
+            );
+            agentWorkspaceId = ws.id as string;
+          }
+        } catch {
+          // Non-fatal: workspace registration failure should not block agent creation
+        }
+
+        // --- e.1) Auto-attach Fold to the agent's working workspace ---
+        // Semantic indexing over the agent's own WORKING CORPUS (the `fold/`
+        // subdir: legacy engram, KNOWLEDGE spillover). Scoped to `fold/` via
+        // `subdir` -- matching the boot sweep (ensureFoldAttachedForAgentWorkspaces)
+        // -- so it does NOT index the workspace ROOT (ROLE.md/USER.md/
+        // prompt-config.json/avatar.webp). Rooting at the root with include **/*
+        // both leaked those files into search and, because it slugs by the agent
+        // id, raced the agent's memory-system Fold project for the same slug.
+        // Silently no-ops when Fold is not configured on this deploy (no FOLD_URL).
+        // Best-effort: failure here must not block agent creation -- main can
+        // re-run `fold.attach` later via the `fold-tools` skill (fold-api router).
+        if (agentWorkspaceId) {
+          try {
+            const [{ foldAttach }, { isFoldConfigured }] = await Promise.all([
+              import("../../knowledge/fold-manager.js"),
+              import("../../knowledge/fold-client.js"),
+            ]);
+            if (isFoldConfigured()) {
+              await foldAttach({
+                workspaceId: agentWorkspaceId,
+                name,
+                description: description ?? `Workspace for the ${name} agent`,
+                subdir: "fold",
+              });
+            }
+          } catch (err) {
+            // Non-fatal: Fold attach failure (server down, network, etc.) is
+            // recoverable later. The agent is otherwise fully provisioned.
+            // MUST be logged, never swallowed bare: a silent failure here left
+            // duplicate-named agents (eira-2) with foldProjectId null and no
+            // trace to debug from (found live on ai.host.example.com, 2026-07-02).
+            console.warn(
+              `[agent-create] fold attach failed for workspace ${agentWorkspaceId} (agent ${normalised}): ` +
+                (err instanceof Error ? err.message : String(err)),
+            );
+          }
+        }
+
+        // --- f) Record ownership ---
+        // Every sandboxed agent has an owner (defaults to "main"); only the
+        // owner can mutate tools/skills/prompt/workspaces. Non-sandboxed
+        // agents also get an owner recorded -- callers can still use the
+        // owner-check helper safely for any agent.
+        try {
+          await setAgentOwner(normalised, ownerAgentId ?? "main");
+        } catch {
+          // Non-fatal: ownership is an authorisation hint, not a security
+          // primitive. The CLI + Unix uid still bound sandboxed agents.
+        }
+
+        // --- g) Write config LAST (see writeConfigFile below) -- so everything
+        // above (workspace, DB, sandbox) is in place before the agent goes live ---
+        // Route sandboxed agents through the `support` group so the initial
+        // tool config matches what the provisioning sweep will produce on
+        // subsequent boots. Previously we wrote `profile: "research"` + a
+        // hardcoded allow-list, and the sweep then inferred `worker` role
+        // and broadened tools to workspace_delete / job_* /
+        // task_* / oc_sessions_spawn -- catastrophic for a public-facing bot.
+        const { resolveTools } = await import("../tools/policy/agent-groups.js");
+        const sandboxToolConfig = resolveTools("support");
+        const agentEntry: Record<string, unknown> = {
+          id: normalised,
+          name,
+          workspace,
+          agentDir: agDir,
+          skills: skillList,
+          tools: sandbox ? sandboxToolConfig : { profile: "coding", alsoAllow: standardToolsAlsoAllow },
+          // Sandboxed agents cannot spawn other agents (no orchestration
+          // surface exposed to public-facing LLMs).
+          subagents: sandbox ? { allowAgents: [] } : { allowAgents: ["*"] },
+          identity: {
+            name,
+            emoji,
+            avatar: AVATAR_FILENAME,
+          },
+        };
+        // `title` (structural role label like "Coder" / "Writer") lives in
+        // plugin-state.json, NOT openclaw.json -- Easy's strict schema
+        // rejects unknown keys on agent entries. See agent-title.ts.
+        if (title) {
+          try {
+            const { setAgentTitle } = await import("./title.js");
+            await setAgentTitle(normalised, title);
+          } catch {
+            // Non-fatal -- title is a display-only field
+          }
+        }
+
+        if (sandboxInfo) {
+          agentEntry.sandbox = {
+            mode: "all",
+            scope: "agent",
+            backend: "ssh",
+            workspaceAccess: "rw",
+            ssh: {
+              target: sandboxInfo.sshTarget,
+              identityFile: sandboxInfo.identityFile,
+              workspaceRoot: sandboxInfo.workspaceRoot,
+              strictHostKeyChecking: false,
+            },
           };
         }
-        if (!ws.isDefault) {
-          db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
-            normalised, now, ws.id,
-          );
-          agentWorkspaceId = ws.id as string;
-        }
-      } catch {
-        // Non-fatal: workspace registration failure should not block agent creation
-      }
 
-      // --- e.1) Auto-attach Fold to the agent's working workspace ---
-      // Semantic indexing over the agent's own WORKING CORPUS (the `fold/`
-      // subdir: legacy engram, KNOWLEDGE spillover). Scoped to `fold/` via
-      // `subdir` -- matching the boot sweep (ensureFoldAttachedForAgentWorkspaces)
-      // -- so it does NOT index the workspace ROOT (ROLE.md/USER.md/
-      // prompt-config.json/avatar.webp). Rooting at the root with include **/*
-      // both leaked those files into search and, because it slugs by the agent
-      // id, raced the agent's memory-system Fold project for the same slug.
-      // Silently no-ops when Fold is not configured on this deploy (no FOLD_URL).
-      // Best-effort: failure here must not block agent creation -- main can
-      // re-run `fold.attach` later via the `fold-tools` skill (fold-api router).
-      if (agentWorkspaceId) {
+        // Register the entry under the shared config write lock, re-reading the
+        // file inside the critical section (mutateConfigFile). This used to push
+        // onto the config object read at the top of execute() and write THAT
+        // back -- so N parallel agent_create calls (a model happily issues 14
+        // in one message) each wrote a list containing only their own agent,
+        // and the last writer silently dropped the rest while every call
+        // reported created:true. mutateConfigFile persists via openclaw's
+        // writeConfigFile, so the running runtime's in-process snapshot
+        // refreshes immediately -- no restart, no reliance on the config-file
+        // watcher (which never fires on k8s volumes). SecretRefs are preserved
+        // on disk. Generous lock timeout: parallel creates queue behind each
+        // other, and a queued create must wait its turn rather than time out.
+        let registered = true;
         try {
-          const [{ foldAttach }, { isFoldConfigured }] = await Promise.all([
-            import("../../knowledge/fold-manager.js"),
-            import("../../knowledge/fold-client.js"),
-          ]);
-          if (isFoldConfigured()) {
-            await foldAttach({
-              workspaceId: agentWorkspaceId,
-              name,
-              description: description ?? `Workspace for the ${name} agent`,
-              subdir: "fold",
-            });
+          const outcome = await mutateConfigFile(
+            (fresh) => {
+              if (findAgent(fresh, normalised)) return SKIP_WRITE;
+              if (!fresh.agents) fresh.agents = {};
+              if (!Array.isArray(fresh.agents.list)) fresh.agents.list = [];
+              fresh.agents.list.push(agentEntry);
+              return true;
+            },
+            { label: "agent-create", lockTimeoutMs: 60_000, agentFileReviveIds: [normalised] },
+          );
+          registered = outcome !== SKIP_WRITE;
+        } catch (writeErr: any) {
+          // A genuine file-write failure must propagate (triggers sandbox rollback).
+          // A snapshot-refresh failure means the agent IS persisted to disk -- it
+          // will activate on the next config write or restart -- so don't roll back.
+          const msg = writeErr?.message ?? String(writeErr);
+          if (writeErr?.persisted === true) {
+            console.warn(
+              `[agent_create] '${normalised}' written to config but live snapshot refresh failed; ` +
+                `it activates on the next config change or restart: ${msg}`,
+            );
+          } else {
+            throw writeErr;
           }
-        } catch (err) {
-          // Non-fatal: Fold attach failure (server down, network, etc.) is
-          // recoverable later. The agent is otherwise fully provisioned.
-          // MUST be logged, never swallowed bare: a silent failure here left
-          // duplicate-named agents (eira-2) with foldProjectId null and no
-          // trace to debug from (found live on ai.host.example.com, 2026-07-02).
-          console.warn(
-            `[agent-create] fold attach failed for workspace ${agentWorkspaceId} (agent ${normalised}): ` +
-              (err instanceof Error ? err.message : String(err)),
-          );
         }
-      }
-
-      // --- f) Record ownership ---
-      // Every sandboxed agent has an owner (defaults to "main"); only the
-      // owner can mutate tools/skills/prompt/workspaces. Non-sandboxed
-      // agents also get an owner recorded -- callers can still use the
-      // owner-check helper safely for any agent.
-      try {
-        await setAgentOwner(normalised, ownerAgentId ?? "main");
-      } catch {
-        // Non-fatal: ownership is an authorisation hint, not a security
-        // primitive. The CLI + Unix uid still bound sandboxed agents.
-      }
-
-      // --- g) Write config LAST (see writeConfigFile below) -- so everything
-      // above (workspace, DB, sandbox) is in place before the agent goes live ---
-      // Route sandboxed agents through the `support` group so the initial
-      // tool config matches what the provisioning sweep will produce on
-      // subsequent boots. Previously we wrote `profile: "research"` + a
-      // hardcoded allow-list, and the sweep then inferred `worker` role
-      // and broadened tools to workspace_delete / job_* /
-      // task_* / oc_sessions_spawn -- catastrophic for a public-facing bot.
-      const { resolveTools } = await import("../tools/policy/agent-groups.js");
-      const sandboxToolConfig = resolveTools("support");
-      const agentEntry: Record<string, unknown> = {
-        id: normalised,
-        name,
-        workspace,
-        agentDir: agDir,
-        skills: skillList,
-        tools: sandbox
-          ? sandboxToolConfig
-          : { profile: "coding", alsoAllow: standardToolsAlsoAllow },
-        // Sandboxed agents cannot spawn other agents (no orchestration
-        // surface exposed to public-facing LLMs).
-        subagents: sandbox ? { allowAgents: [] } : { allowAgents: ["*"] },
-        identity: {
-          name,
-          emoji,
-          avatar: AVATAR_FILENAME,
-        },
-      };
-      // `title` (structural role label like "Coder" / "Writer") lives in
-      // plugin-state.json, NOT openclaw.json -- Easy's strict schema
-      // rejects unknown keys on agent entries. See agent-title.ts.
-      if (title) {
-        try {
-          const { setAgentTitle } = await import("./title.js");
-          await setAgentTitle(normalised, title);
-        } catch {
-          // Non-fatal -- title is a display-only field
+        if (agentWorkspaceId) deleteLinksForEntity("workspace", agentWorkspaceId);
+        if (!registered) {
+          // A concurrent agent_create with the same id won the lock first.
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    agentId: normalised,
+                    workspace,
+                    agentDir: agDir,
+                    created: false,
+                    message: `Agent '${normalised}' already exists.`,
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          };
         }
-      }
+        ensureProjectEntityLinked("agent", normalised, projectIds);
 
-      if (sandboxInfo) {
-        agentEntry.sandbox = {
-          mode: "all",
-          scope: "agent",
-          backend: "ssh",
-          workspaceAccess: "rw",
-          ssh: {
-            target: sandboxInfo.sshTarget,
-            identityFile: sandboxInfo.identityFile,
-            workspaceRoot: sandboxInfo.workspaceRoot,
-            strictHostKeyChecking: false,
-          },
-        };
-      }
-
-      // Register the entry under the shared config write lock, re-reading the
-      // file inside the critical section (mutateConfigFile). This used to push
-      // onto the config object read at the top of execute() and write THAT
-      // back -- so N parallel agent_create calls (a model happily issues 14
-      // in one message) each wrote a list containing only their own agent,
-      // and the last writer silently dropped the rest while every call
-      // reported created:true. mutateConfigFile persists via openclaw's
-      // writeConfigFile, so the running runtime's in-process snapshot
-      // refreshes immediately -- no restart, no reliance on the config-file
-      // watcher (which never fires on k8s volumes). SecretRefs are preserved
-      // on disk. Generous lock timeout: parallel creates queue behind each
-      // other, and a queued create must wait its turn rather than time out.
-      let registered = true;
-      try {
-        const outcome = await mutateConfigFile(
-          (fresh) => {
-            if (findAgent(fresh, normalised)) return SKIP_WRITE;
-            if (!fresh.agents) fresh.agents = {};
-            if (!Array.isArray(fresh.agents.list)) fresh.agents.list = [];
-            fresh.agents.list.push(agentEntry);
-            return true;
-          },
-          { label: "agent-create", lockTimeoutMs: 60_000, agentFileReviveIds: [normalised] },
-        );
-        registered = outcome !== SKIP_WRITE;
-      } catch (writeErr: any) {
-        // A genuine file-write failure must propagate (triggers sandbox rollback).
-        // A snapshot-refresh failure means the agent IS persisted to disk -- it
-        // will activate on the next config write or restart -- so don't roll back.
-        const msg = writeErr?.message ?? String(writeErr);
-        if (writeErr?.persisted === true) {
-          console.warn(
-            `[agent_create] '${normalised}' written to config but live snapshot refresh failed; ` +
-              `it activates on the next config change or restart: ${msg}`,
-          );
-        } else {
-          throw writeErr;
-        }
-      }
-      if (agentWorkspaceId) deleteLinksForEntity("workspace", agentWorkspaceId);
-      if (!registered) {
-        // A concurrent agent_create with the same id won the lock first.
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              agentId: normalised,
-              workspace,
-              agentDir: agDir,
-              created: false,
-              message: `Agent '${normalised}' already exists.`,
-            }, null, 2),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  agentId: normalised,
+                  workspace,
+                  agentDir: agDir,
+                  created: true,
+                  skills: skillList,
+                  filesWritten: result.filesWritten,
+                  sandboxed: !!sandboxInfo,
+                  sandboxUser: sandboxInfo?.user,
+                  sandboxUid: sandboxInfo?.uid,
+                  admin: !!(sandbox && admin),
+                  message: sandboxInfo
+                    ? `Agent '${normalised}' created as sandboxed user ${sandboxInfo.user} (uid ${sandboxInfo.uid}) with ${result.filesWritten.length} workspace files + Engram + DB registration. The agent is live now -- no restart needed.`
+                    : `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. The agent is live now -- no restart needed.`,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
         };
-      }
-      ensureProjectEntityLinked("agent", normalised, projectIds);
-
-      return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            agentId: normalised,
-            workspace,
-            agentDir: agDir,
-            created: true,
-            skills: skillList,
-            filesWritten: result.filesWritten,
-            sandboxed: !!sandboxInfo,
-            sandboxUser: sandboxInfo?.user,
-            sandboxUid: sandboxInfo?.uid,
-            admin: !!(sandbox && admin),
-            message: sandboxInfo
-              ? `Agent '${normalised}' created as sandboxed user ${sandboxInfo.user} (uid ${sandboxInfo.uid}) with ${result.filesWritten.length} workspace files + Engram + DB registration. The agent is live now -- no restart needed.`
-              : `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. The agent is live now -- no restart needed.`,
-          }, null, 2),
-        }],
-      };
-
       } catch (err: any) {
         // Roll back EVERYTHING this create provisioned, not just the OS
         // sandbox: registry + profile.json, the named-workspace DB row, the
@@ -678,11 +701,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
               try {
                 getOrchestrationDb()
                   .prepare("UPDATE workspaces SET agentId = ?, kind = ? WHERE id = ?")
-                  .run(
-                    adoptedWorkspaceOriginal.agentId,
-                    adoptedWorkspaceOriginal.kind,
-                    adoptedWorkspaceOriginal.id,
-                  );
+                  .run(adoptedWorkspaceOriginal.agentId, adoptedWorkspaceOriginal.kind, adoptedWorkspaceOriginal.id);
               } catch {
                 // Best-effort: if the un-tag fails the teardown may still
                 // remove the adopted row; prefer attempting it over aborting
@@ -708,14 +727,10 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
               },
             });
             rollbackSteps.push(...report.steps);
-            sandboxRolledBack = report.steps.some(
-              (s) => s.step === "sandbox_deprovision" && s.ok,
-            );
+            sandboxRolledBack = report.steps.some((s) => s.step === "sandbox_deprovision" && s.ok);
           }
         } catch (rollbackErr: any) {
-          console.warn(
-            `[agent_create] rollback for '${normalised}' failed: ${rollbackErr?.message ?? rollbackErr}`,
-          );
+          console.warn(`[agent_create] rollback for '${normalised}' failed: ${rollbackErr?.message ?? rollbackErr}`);
         }
         // FLOOR: preserve the pre-teardown guarantee. If this call provisioned
         // the OS sandbox and the teardown did not get to deprovision it (it
@@ -737,16 +752,18 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
           }
         }
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "agent_create_failed",
-              message: err?.message || String(err),
-              rolledBackSandbox: sandboxRolledBack,
-              rollback: rollbackSteps,
-              ...(rollbackSkipped ? { rollbackSkipped } : {}),
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "agent_create_failed",
+                message: err?.message || String(err),
+                rolledBackSandbox: sandboxRolledBack,
+                rollback: rollbackSteps,
+                ...(rollbackSkipped ? { rollbackSkipped } : {}),
+              }),
+            },
+          ],
         };
       }
     },

@@ -6,10 +6,7 @@ import { resolveAgentConfig } from "../agents/agent-scope.js";
 import { loadAuthProfileStoreForSecretsRuntime } from "../agents/auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
-import {
-  resolveAuthProfileStoreIdentity,
-  withAuthProfileStoreLock,
-} from "../agents/auth-profiles/store.js";
+import { resolveAuthProfileStoreIdentity, withAuthProfileStoreLock } from "../agents/auth-profiles/store.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveStateDir, type EasyConfig } from "../config/config.js";
 import type { ConfigWriteOptions } from "../config/io.js";
@@ -140,9 +137,7 @@ function planContainsExecReferences(plan: SecretsApplyPlan): boolean {
   return Object.values(plan.providerUpserts ?? {}).some((provider) => provider.source === "exec");
 }
 
-function resolveTarget(
-  target: SecretsPlanTarget,
-): NonNullable<ReturnType<typeof resolveValidatedPlanTarget>> {
+function resolveTarget(target: SecretsPlanTarget): NonNullable<ReturnType<typeof resolveValidatedPlanTarget>> {
   const resolved = resolveValidatedPlanTarget(target);
   if (!resolved) {
     throw new Error(`Invalid plan target path for ${target.type}: ${target.path}`);
@@ -185,10 +180,7 @@ export function scrubEnvRaw(
   const hadTrailingNewline = raw.endsWith("\n");
   const joined = nextLines.join("\n");
   return {
-    nextRaw:
-      hadTrailingNewline || joined.length === 0
-        ? `${joined}${joined.endsWith("\n") ? "" : "\n"}`
-        : joined,
+    nextRaw: hadTrailingNewline || joined.length === 0 ? `${joined}${joined.endsWith("\n") ? "" : "\n"}` : joined,
     removed,
   };
 }
@@ -288,16 +280,11 @@ async function projectPlanState(params: {
       if (resolved.entry.configFile !== "openclaw.json") continue;
       const currentValue = getPath(snapshot.config, resolved.pathSegments);
       const expectedValue = getPath(params.expectedSourceConfig, resolved.pathSegments);
-      const currentRef = resolved.refPathSegments
-        ? getPath(snapshot.config, resolved.refPathSegments)
-        : undefined;
+      const currentRef = resolved.refPathSegments ? getPath(snapshot.config, resolved.refPathSegments) : undefined;
       const expectedRef = resolved.refPathSegments
         ? getPath(params.expectedSourceConfig, resolved.refPathSegments)
         : undefined;
-      if (
-        !isDeepStrictEqual(currentValue, expectedValue) ||
-        !isDeepStrictEqual(currentRef, expectedRef)
-      ) {
+      if (!isDeepStrictEqual(currentValue, expectedValue) || !isDeepStrictEqual(currentRef, expectedRef)) {
         throw new Error(`Secrets apply source changed at ${target.path}; re-scan before cutover.`);
       }
     }
@@ -552,9 +539,7 @@ function scrubAuthStoresForProviderTargets(params: {
   return params.authStoreByPath;
 }
 
-function ensureMutableAuthStore(
-  store: Record<string, unknown> | undefined,
-): MutableAuthProfileStore {
+function ensureMutableAuthStore(store: Record<string, unknown> | undefined): MutableAuthProfileStore {
   const next: Record<string, unknown> = store ? structuredClone(store) : {};
   if (!isRecord(next.profiles)) {
     next.profiles = {};
@@ -591,16 +576,9 @@ function asConfigPathRoot(store: MutableAuthProfileStore): EasyConfig {
   return store as unknown as EasyConfig;
 }
 
-function resolveAuthStorePathForAgent(params: {
-  nextConfig: EasyConfig;
-  stateDir: string;
-  agentId: string;
-}): string {
+function resolveAuthStorePathForAgent(params: { nextConfig: EasyConfig; stateDir: string; agentId: string }): string {
   const normalizedAgentId = normalizeAgentId(params.agentId);
-  const configuredAgentDir = resolveAgentConfig(
-    params.nextConfig,
-    normalizedAgentId,
-  )?.agentDir?.trim();
+  const configuredAgentDir = resolveAgentConfig(params.nextConfig, normalizedAgentId)?.agentDir?.trim();
   if (configuredAgentDir) {
     return resolveUserPath(resolveAuthStorePath(configuredAgentDir));
   }
@@ -609,12 +587,7 @@ function resolveAuthStorePathForAgent(params: {
   // too. With the flag off this is byte-for-byte the same per-agent path as
   // before; with it on it resolves the one canonical store like every other
   // reader/writer.
-  const agentDir = path.join(
-    resolveUserPath(params.stateDir),
-    "agents",
-    normalizedAgentId,
-    "agent",
-  );
+  const agentDir = path.join(resolveUserPath(params.stateDir), "agents", normalizedAgentId, "agent");
   return resolveUserPath(resolveAuthStorePath(agentDir));
 }
 
@@ -637,10 +610,7 @@ function ensureAuthProfileContainer(params: {
         `Auth profile "${profileId}" type mismatch for ${params.target.path}: expected "${expectedType}", got "${current.type}".`,
       );
     }
-    if (
-      !isNonEmptyString(current.provider) &&
-      isNonEmptyString(params.target.authProfileProvider)
-    ) {
+    if (!isNonEmptyString(current.provider) && isNonEmptyString(params.target.authProfileProvider)) {
       const wroteProvider = setPathCreateStrict(
         asConfigPathRoot(params.store),
         [...profilePathSegments, "provider"],
@@ -651,15 +621,11 @@ function ensureAuthProfileContainer(params: {
     return changed;
   }
   if (!expectedType) {
-    throw new Error(
-      `Auth profile target ${params.target.path} is missing auth profile type metadata.`,
-    );
+    throw new Error(`Auth profile target ${params.target.path} is missing auth profile type metadata.`);
   }
   const provider = String(params.target.authProfileProvider ?? "").trim();
   if (!provider) {
-    throw new Error(
-      `Cannot create auth profile "${profileId}" for ${params.target.path} without authProfileProvider.`,
-    );
+    throw new Error(`Cannot create auth profile "${profileId}" for ${params.target.path} without authProfileProvider.`);
   }
   const wroteProfile = setPathCreateStrict(asConfigPathRoot(params.store), profilePathSegments, {
     type: expectedType,
@@ -702,11 +668,7 @@ function applyAuthProfileTargetMutation(params: {
     if (!refPathSegments) {
       throw new Error(`Missing sibling ref path for auth-profiles target ${params.target.path}.`);
     }
-    const wroteRef = setPathCreateStrict(
-      asConfigPathRoot(store),
-      refPathSegments,
-      params.target.ref,
-    );
+    const wroteRef = setPathCreateStrict(asConfigPathRoot(store), refPathSegments, params.target.ref);
     const deletedPlaintext = deletePathStrict(asConfigPathRoot(store), targetPathSegments);
     changed = changed || wroteRef || deletedPlaintext;
     return changed;
@@ -715,11 +677,7 @@ function applyAuthProfileTargetMutation(params: {
   if (isNonEmptyString(previous)) {
     params.scrubbedValues.add(previous.trim());
   }
-  const wroteRef = setPathCreateStrict(
-    asConfigPathRoot(store),
-    targetPathSegments,
-    params.target.ref,
-  );
+  const wroteRef = setPathCreateStrict(asConfigPathRoot(store), targetPathSegments, params.target.ref);
   changed = changed || wroteRef;
   return changed;
 }
@@ -845,9 +803,7 @@ async function validateProjectedSecretsState(params: {
         const storePath = resolveUserPath(resolveAuthStorePath(agentDir));
         const override = authStoreLookup.get(storePath);
         if (override) {
-          return structuredClone(override) as unknown as ReturnType<
-            typeof loadAuthProfileStoreForSecretsRuntime
-          >;
+          return structuredClone(override) as unknown as ReturnType<typeof loadAuthProfileStoreForSecretsRuntime>;
         }
         return loadAuthProfileStoreForSecretsRuntime(agentDir);
       },
@@ -908,11 +864,7 @@ function resolveAuthStoreLockTargets(paths: Iterable<string>): AuthStoreLockTarg
   return [...byIdentity.values()].toSorted((a, b) => a.identity.localeCompare(b.identity));
 }
 
-async function withAuthStoreLocks<T>(
-  targets: AuthStoreLockTarget[],
-  task: () => Promise<T>,
-  index = 0,
-): Promise<T> {
+async function withAuthStoreLocks<T>(targets: AuthStoreLockTarget[], task: () => Promise<T>, index = 0): Promise<T> {
   const target = targets[index];
   if (!target) {
     return await task();
@@ -923,14 +875,8 @@ async function withAuthStoreLocks<T>(
   });
 }
 
-function assertAuthStorePathsAreLocked(
-  projected: ProjectedState,
-  lockedIdentities: ReadonlySet<string>,
-): void {
-  const requiredPaths = new Set([
-    ...projected.authStoreLockPaths,
-    ...projected.authStoreByPath.keys(),
-  ]);
+function assertAuthStorePathsAreLocked(projected: ProjectedState, lockedIdentities: ReadonlySet<string>): void {
+  const requiredPaths = new Set([...projected.authStoreLockPaths, ...projected.authStoreByPath.keys()]);
   const unlocked = resolveAuthStoreLockTargets(requiredPaths).filter(
     (target) => !lockedIdentities.has(target.identity),
   );
@@ -942,10 +888,7 @@ function assertAuthStorePathsAreLocked(
   );
 }
 
-function buildApplyResult(
-  projected: ProjectedState,
-  mode: SecretsApplyResult["mode"],
-): SecretsApplyResult {
+function buildApplyResult(projected: ProjectedState, mode: SecretsApplyResult["mode"]): SecretsApplyResult {
   const changedFiles = [...projected.changedFiles].toSorted();
   return {
     mode,
@@ -959,9 +902,7 @@ function buildApplyResult(
     skippedExecRefs: mode === "write" ? 0 : projected.skippedExecRefs,
     warningCount: projected.warnings.length,
     warnings: projected.warnings,
-    ...(projected.environmentMigration
-      ? { environmentMigration: projected.environmentMigration }
-      : {}),
+    ...(projected.environmentMigration ? { environmentMigration: projected.environmentMigration } : {}),
   };
 }
 

@@ -50,11 +50,7 @@ function installSimplePipeline(targets: unknown[]) {
       req,
       res,
     }: {
-      handle: (input: {
-        targets: unknown[];
-        req: IncomingMessage;
-        res: ServerResponse;
-      }) => Promise<unknown>;
+      handle: (input: { targets: unknown[]; req: IncomingMessage; res: ServerResponse }) => Promise<unknown>;
       req: IncomingMessage;
       res: ServerResponse;
     }) =>

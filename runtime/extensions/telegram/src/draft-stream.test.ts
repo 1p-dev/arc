@@ -36,19 +36,11 @@ function createDraftStream(
   });
 }
 
-async function expectInitialForumSend(
-  api: ReturnType<typeof createMockDraftApi>,
-  text = "Hello",
-): Promise<void> {
-  await vi.waitFor(() =>
-    expect(api.sendMessage).toHaveBeenCalledWith(123, text, { message_thread_id: 99 }),
-  );
+async function expectInitialForumSend(api: ReturnType<typeof createMockDraftApi>, text = "Hello"): Promise<void> {
+  await vi.waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith(123, text, { message_thread_id: 99 }));
 }
 
-function expectDmMessagePreviewViaSendMessage(
-  api: ReturnType<typeof createMockDraftApi>,
-  text = "Hello",
-): void {
+function expectDmMessagePreviewViaSendMessage(api: ReturnType<typeof createMockDraftApi>, text = "Hello"): void {
   expect(api.sendMessage).toHaveBeenCalledWith(123, text, { message_thread_id: 42 });
   expect(api.editMessageText).not.toHaveBeenCalled();
 }
@@ -71,13 +63,8 @@ async function createDmDraftTransportStream(params: {
 
 function createForceNewMessageHarness(params: { throttleMs?: number } = {}) {
   const api = createMockDraftApi();
-  api.sendMessage
-    .mockResolvedValueOnce({ message_id: 17 })
-    .mockResolvedValueOnce({ message_id: 42 });
-  const stream = createDraftStream(
-    api,
-    params.throttleMs != null ? { throttleMs: params.throttleMs } : {},
-  );
+  api.sendMessage.mockResolvedValueOnce({ message_id: 17 }).mockResolvedValueOnce({ message_id: 42 });
+  const stream = createDraftStream(api, params.throttleMs != null ? { throttleMs: params.throttleMs } : {});
   return { api, stream };
 }
 
@@ -348,10 +335,10 @@ describe("createTelegramDraftStream", () => {
       editMessageText: vi.fn().mockResolvedValue(true),
       deleteMessage: vi.fn().mockResolvedValue(true),
     };
-    const stream = createThreadedDraftStream(
-      api as unknown as ReturnType<typeof createMockDraftApi>,
-      { id: 42, scope: "dm" },
-    );
+    const stream = createThreadedDraftStream(api as unknown as ReturnType<typeof createMockDraftApi>, {
+      id: 42,
+      scope: "dm",
+    });
 
     stream.update("Message A");
     await vi.waitFor(() => expect(api.sendMessageDraft).toHaveBeenCalledTimes(1));

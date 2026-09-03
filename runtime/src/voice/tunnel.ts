@@ -8,9 +8,7 @@
  * calls through the same registry the `voice.*` RPCs use.
  */
 import { createHash, randomBytes } from "node:crypto";
-
 import WebSocket from "ws";
-
 import { ROUTING_SURFACE_HEADER, isWireHeaderName } from "../canon/wire-headers.js";
 import { setAgentVoiceConfig } from "./config.js";
 import { resolveVoiceCredentials } from "./credentials.js";
@@ -24,7 +22,11 @@ import {
   startVoiceSession,
 } from "./sessions.js";
 
-type Logger = { info: (msg: string, ...args: any[]) => void; warn: (msg: string, ...args: any[]) => void; error: (msg: string, ...args: any[]) => void };
+type Logger = {
+  info: (msg: string, ...args: any[]) => void;
+  warn: (msg: string, ...args: any[]) => void;
+  error: (msg: string, ...args: any[]) => void;
+};
 
 type TunnelRequest = {
   type: "request";
@@ -80,9 +82,7 @@ export class VoiceTunnelClient {
     this.authenticated = false;
     this.capabilities.clear();
 
-    const url = this.voiceBotUrl.endsWith("/tunnel")
-      ? this.voiceBotUrl
-      : `${this.voiceBotUrl}/tunnel`;
+    const url = this.voiceBotUrl.endsWith("/tunnel") ? this.voiceBotUrl : `${this.voiceBotUrl}/tunnel`;
 
     this.logger.info(`[voice-tunnel] connecting to ${url} (gatewayId=${this.gatewayId})`);
 
@@ -97,11 +97,13 @@ export class VoiceTunnelClient {
     this.ws.on("open", () => {
       this.logger.info("[voice-tunnel] connected, sending auth");
       this.reconnectDelay = 1000;
-      this.ws!.send(JSON.stringify({
-        type: "auth",
-        gatewayId: this.gatewayId,
-        token: this.gatewayToken,
-      }));
+      this.ws!.send(
+        JSON.stringify({
+          type: "auth",
+          gatewayId: this.gatewayId,
+          token: this.gatewayToken,
+        }),
+      );
     });
 
     this.ws.on("message", (data: Buffer | string) => {
@@ -148,7 +150,13 @@ export class VoiceTunnelClient {
     return this.ws?.readyState === WebSocket.OPEN;
   }
 
-  status(): { configured: boolean; connected: boolean; gatewayId: string; voiceBotUrl: string; voiceBotVersion: string | null } {
+  status(): {
+    configured: boolean;
+    connected: boolean;
+    gatewayId: string;
+    voiceBotUrl: string;
+    voiceBotVersion: string | null;
+  } {
     return {
       configured: true,
       connected: this.isConnected(),
@@ -185,7 +193,9 @@ export class VoiceTunnelClient {
             cleanup();
             resolve(Math.round(performance.now() - t0));
           }
-        } catch { /* ignore non-JSON */ }
+        } catch {
+          /* ignore non-JSON */
+        }
       };
 
       const cleanup = () => {
@@ -229,7 +239,9 @@ export class VoiceTunnelClient {
         }
       }
       this.authenticated = true;
-      this.logger.info(`[voice-tunnel] authenticated as ${msg.gatewayId} (voice-bot v${this.voiceBotVersion ?? "unknown"})`);
+      this.logger.info(
+        `[voice-tunnel] authenticated as ${msg.gatewayId} (voice-bot v${this.voiceBotVersion ?? "unknown"})`,
+      );
       return;
     }
 
@@ -329,19 +341,13 @@ export class VoiceTunnelClient {
    * Handle a control request (start/end/update-config) by dispatching to
    * the existing voice session functions.
    */
-  private async handleControlRequest(
-    correlationId: string,
-    method: string,
-    body: any,
-  ): Promise<void> {
+  private async handleControlRequest(correlationId: string, method: string, body: any): Promise<void> {
     const action = method.replace("control.", "");
 
     if (action === "start") {
       // Same call-start bookkeeping as the voice.session.start RPC: a start
       // against a registered sessionKey is a reconnect, not a new call.
-      const preexistingCall = body?.sessionKey
-        ? getVoiceSession({ sessionKey: body.sessionKey })
-        : undefined;
+      const preexistingCall = body?.sessionKey ? getVoiceSession({ sessionKey: body.sessionKey }) : undefined;
       // Resolve the selected providers before mutating the live-call registry.
       // Otherwise an invalid direct/control start leaves voice mode stuck on
       // even though the voice-bot never received a usable session.
@@ -349,14 +355,10 @@ export class VoiceTunnelClient {
         stateDir: this.stateDir,
         sttProvider: body?.sttProvider ?? body?.stt_provider ?? preexistingCall?.sttProvider,
         ttsProvider: body?.ttsProvider ?? body?.tts_provider ?? preexistingCall?.ttsProvider,
-        sttCredentialId:
-          body?.sttCredentialId ?? body?.stt_credential_id ?? preexistingCall?.sttCredentialId,
-        ttsCredentialId:
-          body?.ttsCredentialId ?? body?.tts_credential_id ?? preexistingCall?.ttsCredentialId,
+        sttCredentialId: body?.sttCredentialId ?? body?.stt_credential_id ?? preexistingCall?.sttCredentialId,
+        ttsCredentialId: body?.ttsCredentialId ?? body?.tts_credential_id ?? preexistingCall?.ttsCredentialId,
       });
-      const supportsPreparationAck = this.supportsCapability(
-        VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK,
-      );
+      const supportsPreparationAck = this.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK);
       const session = startVoiceSession({
         ...(body ?? {}),
         instanceIdRequired: supportsPreparationAck,

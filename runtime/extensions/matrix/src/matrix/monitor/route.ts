@@ -41,11 +41,8 @@ export function resolveMatrixInboundRoute(params: {
       : undefined,
   });
   const bindingConversationId =
-    params.threadRootId && params.threadRootId !== params.messageId
-      ? params.threadRootId
-      : params.roomId;
-  const bindingParentConversationId =
-    bindingConversationId === params.roomId ? undefined : params.roomId;
+    params.threadRootId && params.threadRootId !== params.messageId ? params.threadRootId : params.roomId;
+  const bindingParentConversationId = bindingConversationId === params.roomId ? undefined : params.roomId;
   const sessionBindingService = getSessionBindingService();
   const runtimeBinding = sessionBindingService.resolveByConversation({
     channel: "matrix",
@@ -87,9 +84,7 @@ export function resolveMatrixInboundRoute(params: {
             ...baseRoute,
             sessionKey: configuredSessionKey,
             agentId:
-              resolveAgentIdFromSessionKey(configuredSessionKey) ||
-              configuredBinding.spec.agentId ||
-              baseRoute.agentId,
+              resolveAgentIdFromSessionKey(configuredSessionKey) || configuredBinding.spec.agentId || baseRoute.agentId,
             matchedBy: "binding.channel",
           }
         : baseRoute,

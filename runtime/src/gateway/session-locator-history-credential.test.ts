@@ -1,20 +1,9 @@
-import {
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import {
-  HISTORY_READ_SERVICE_KEY_NAME,
-  listApiKeys,
-  resolveApiKeyByToken,
-} from "./api-keys-store.js";
+import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys, resolveApiKeyByToken } from "./api-keys-store.js";
 import { provisionHistoryReadServiceCredential } from "./session-locator-history-credential.js";
 
 let directory = "";

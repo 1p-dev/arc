@@ -3,10 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import {
-  transcribeAudioAttachments,
-  webchatTranscribableAttachments,
-} from "./agent-audio-transcription.js";
+import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 
 describe("transcribeAudioAttachments", () => {
   it("uses the shared media transcriber, preserves order, and removes temp files", async () => {
@@ -72,9 +69,7 @@ describe("transcribeAudioAttachments", () => {
         model: "whisper-large-v3-turbo",
       }),
     );
-    expect(result.message).toBe(
-      "First words.\n\nSecond words.\n\n<chat-attachments>[]</chat-attachments>",
-    );
+    expect(result.message).toBe("First words.\n\nSecond words.\n\n<chat-attachments>[]</chat-attachments>");
     expect(result.nonAudioAttachments).toEqual([
       expect.objectContaining({ mimeType: "image/png", fileName: "image.png" }),
     ]);
@@ -139,13 +134,15 @@ describe("transcribeAudioAttachments workspace references", () => {
       let transcribedFrom: string | undefined;
       const result = await transcribeAudioAttachments({
         message: "",
-        attachments: [{
-          mimeType: "audio/webm",
-          fileName: "recording.webm",
-          workspaceId: "workspace-test",
-          path: relative,
-          size,
-        }],
+        attachments: [
+          {
+            mimeType: "audio/webm",
+            fileName: "recording.webm",
+            workspaceId: "workspace-test",
+            path: relative,
+            size,
+          },
+        ],
         cfg: {} as EasyConfig,
         workspaceRoot: root,
         transcribeFile: async ({ filePath: seen }) => {
@@ -202,14 +199,16 @@ describe("transcribeAudioAttachments raw RPC shape", () => {
 
       const result = await transcribeAudioAttachments({
         message: "<chat-attachments>[]</chat-attachments>",
-        attachments: [{
-          type: "audio",
-          mimeType: "audio/webm",
-          fileName: "steered.webm",
-          workspaceId: "workspace-test",
-          path: relative,
-          size: (await fs.stat(filePath)).size,
-        }],
+        attachments: [
+          {
+            type: "audio",
+            mimeType: "audio/webm",
+            fileName: "steered.webm",
+            workspaceId: "workspace-test",
+            path: relative,
+            size: (await fs.stat(filePath)).size,
+          },
+        ],
         cfg: {} as EasyConfig,
         workspaceRoot: root,
         transcribeFile: async () => ({ text: "Stop and look at this." }),

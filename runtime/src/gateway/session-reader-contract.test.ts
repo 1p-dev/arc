@@ -21,20 +21,16 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
-import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
-import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
-import { createApiKey } from "./api-keys-store.js";
-import { testState } from "./test-helpers.mocks.js";
-import {
-  createGatewaySuiteHarness,
-  installGatewayTestHooks,
-  writeSessionStore,
-} from "./test-helpers.server.js";
 // The contract lives with the consumer (it is consumer-driven, and the
 // search-indexer image builds from its own package directory). The checker is
 // shared with services/search-indexer/src/__tests__/gateway-reader-contract.test.ts
 // so the two services cannot drift in how they read the contract.
 import { checkShape } from "../../../services/search-indexer/contracts/gateway-session-reader/check-shape.mjs";
+import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
+import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
+import { createApiKey } from "./api-keys-store.js";
+import { testState } from "./test-helpers.mocks.js";
+import { createGatewaySuiteHarness, installGatewayTestHooks, writeSessionStore } from "./test-helpers.server.js";
 
 installGatewayTestHooks();
 
@@ -69,9 +65,7 @@ const SESSION_KEY = "agent:main:main";
 const cleanupDirs: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    cleanupDirs.splice(0).map((dir) => fsp.rm(dir, { recursive: true, force: true })),
-  );
+  await Promise.all(cleanupDirs.splice(0).map((dir) => fsp.rm(dir, { recursive: true, force: true })));
 });
 
 function historyReadHeader(): Record<string, string> {
@@ -217,20 +211,18 @@ describe("gateway session-reader wire contract", () => {
       const base = `http://127.0.0.1:${harness.port}`;
       const ghostKey = "agent:main:ghost";
 
-      const catalogResponse = await fetch(
-        `${base}/sessions/catalog?sessionKey=${encodeURIComponent(ghostKey)}`,
-        { headers },
-      );
+      const catalogResponse = await fetch(`${base}/sessions/catalog?sessionKey=${encodeURIComponent(ghostKey)}`, {
+        headers,
+      });
       expect(catalogResponse.status).toBe(200);
       const catalog = (await catalogResponse.json()) as {
         sessions: Array<{ sessionKey: string; rev: string }>;
       };
       expect(catalog.sessions).toHaveLength(1);
 
-      const historyResponse = await fetch(
-        `${base}/sessions/${encodeURIComponent(ghostKey)}/history?after=0&limit=10`,
-        { headers },
-      );
+      const historyResponse = await fetch(`${base}/sessions/${encodeURIComponent(ghostKey)}/history?after=0&limit=10`, {
+        headers,
+      });
       expect(historyResponse.status).toBe(200);
       const history = (await historyResponse.json()) as { items: unknown[]; rev: string };
 

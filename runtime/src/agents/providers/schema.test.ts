@@ -30,9 +30,9 @@ describe("assertNoCredentialFields", () => {
   });
 
   it("rejects a credential buried in meta.headers, naming its path", () => {
-    expect(() =>
-      assertNoCredentialFields({ meta: { headers: { Authorization: "Bearer x" } } }),
-    ).toThrow(/provider\.meta\.headers\.Authorization/);
+    expect(() => assertNoCredentialFields({ meta: { headers: { Authorization: "Bearer x" } } })).toThrow(
+      /provider\.meta\.headers\.Authorization/,
+    );
   });
 
   it("rejects a credential nested inside an array", () => {
@@ -40,9 +40,7 @@ describe("assertNoCredentialFields", () => {
   });
 
   it("does not flag benign lookalike keys", () => {
-    expect(() =>
-      assertNoCredentialFields({ author: "a", keyword: "k", description: "d" }),
-    ).not.toThrow();
+    expect(() => assertNoCredentialFields({ author: "a", keyword: "k", description: "d" })).not.toThrow();
   });
 });
 
@@ -66,11 +64,7 @@ describe("ProviderWriteSchema", () => {
   });
 
   it("rejects unknown top-level keys (strict) -- apiKey and models cannot enter", () => {
-    expect(ProviderWriteSchema.safeParse({ id: "m5", type: "openai", apiKey: "x" }).success).toBe(
-      false,
-    );
-    expect(ProviderWriteSchema.safeParse({ id: "m5", type: "openai", models: [] }).success).toBe(
-      false,
-    );
+    expect(ProviderWriteSchema.safeParse({ id: "m5", type: "openai", apiKey: "x" }).success).toBe(false);
+    expect(ProviderWriteSchema.safeParse({ id: "m5", type: "openai", models: [] }).success).toBe(false);
   });
 });

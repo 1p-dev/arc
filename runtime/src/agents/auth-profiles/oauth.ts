@@ -10,10 +10,7 @@ import {
 } from "../../vault/oauth-credentials.js";
 import { createVaultSecretRefResolver } from "../../vault/runtime.js";
 import { FailoverError, resolveFailoverReasonFromError } from "../failover-error.js";
-import {
-  exchangeProviderOAuthCredential,
-  ProviderOAuthRefreshNotSupportedError,
-} from "../provider-oauth-refresh.js";
+import { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError } from "../provider-oauth-refresh.js";
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
@@ -64,9 +61,7 @@ type ReactiveOAuthRefreshDeadline = {
 };
 
 function createReactiveOAuthRefreshDeadline(): ReactiveOAuthRefreshDeadline {
-  const timeoutError = new AmbiguousReactiveOAuthRefreshTimeoutError(
-    REACTIVE_OAUTH_REFRESH_DEADLINE_MS,
-  );
+  const timeoutError = new AmbiguousReactiveOAuthRefreshTimeoutError(REACTIVE_OAUTH_REFRESH_DEADLINE_MS);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let started = false;
   let didExpire = false;
@@ -138,10 +133,7 @@ async function buildOAuthApiKey(
   return typeof formatted === "string" && formatted.length > 0 ? formatted : credentials.access;
 }
 
-function hasUsableOAuthRefreshResult(
-  provider: string,
-  credential: unknown,
-): credential is OAuthCredentials {
+function hasUsableOAuthRefreshResult(provider: string, credential: unknown): credential is OAuthCredentials {
   if (credential === null || typeof credential !== "object") {
     return false;
   }
@@ -158,10 +150,7 @@ function hasUsableOAuthRefreshResult(
   // OpenRouter's OAuth exchange yields a permanent API key, not a rotating
   // refresh token. Every other registered refresh path must return a usable
   // refresh credential so a malformed/consumed success is never persisted.
-  return (
-    provider === "openrouter" ||
-    (typeof value.refresh === "string" && value.refresh.trim().length > 0)
-  );
+  return provider === "openrouter" || (typeof value.refresh === "string" && value.refresh.trim().length > 0);
 }
 
 function buildApiKeyProfileResult(params: { apiKey: string; provider: string; email?: string }) {
@@ -225,11 +214,7 @@ function deferredOAuthRefreshError(params: {
   );
 }
 
-function inFlightOAuthRefreshError(params: {
-  provider: string;
-  profileId: string;
-  cause?: unknown;
-}): FailoverError {
+function inFlightOAuthRefreshError(params: { provider: string; profileId: string; cause?: unknown }): FailoverError {
   return new FailoverError(`OAuth token refresh for ${params.provider} is still in progress.`, {
     reason: "timeout",
     provider: params.provider,
@@ -424,10 +409,7 @@ async function refreshOAuthTokenOwned(
 
       // Forced attempt: clear transient history so escalation restarts from
       // this attempt's result (see RefreshOAuthTokenParams.force).
-      if (
-        params.force &&
-        store.usageStats?.[params.profileId]?.oauthRefreshFailure?.kind === "transient"
-      ) {
+      if (params.force && store.usageStats?.[params.profileId]?.oauthRefreshFailure?.kind === "transient") {
         store.usageStats[params.profileId] = {
           ...store.usageStats[params.profileId],
           oauthRefreshFailure: undefined,
@@ -603,10 +585,7 @@ async function refreshOAuthTokenOwned(
     throw transientOAuthRefreshError({
       provider: cred.provider,
       profileId: params.profileId,
-      retryAfterMs: Math.max(
-        1,
-        (failureState.retryAt ?? failureState.failedAt + 1) - failureState.failedAt,
-      ),
+      retryAfterMs: Math.max(1, (failureState.retryAt ?? failureState.failedAt + 1) - failureState.failedAt),
       cause: exchangeError,
     });
   };

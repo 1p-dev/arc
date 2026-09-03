@@ -9,10 +9,7 @@ import {
 } from "easy/plugin-sdk/config-runtime";
 import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
 import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import {
-  readStoreAllowFromForDmPolicy,
-  resolveDmGroupAccessWithLists,
-} from "easy/plugin-sdk/security-runtime";
+import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "easy/plugin-sdk/security-runtime";
 import { isSelfChatMode, normalizeE164 } from "easy/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount } from "../accounts.js";
 import { whatsappInboundLog } from "../auto-reply/loggers.js";
@@ -36,11 +33,7 @@ const PAIRING_REPLY_HISTORY_GRACE_MS = 30_000;
 const announcedBlockedGroups = new Set<string>();
 const MAX_ANNOUNCED_BLOCKED_GROUPS = 500;
 
-function announceBlockedGroupOnce(params: {
-  accountId: string;
-  remoteJid: string;
-  reason: string;
-}): void {
+function announceBlockedGroupOnce(params: { accountId: string; remoteJid: string; reason: string }): void {
   const key = `${params.accountId}:${params.remoteJid}:${params.reason}`;
   if (announcedBlockedGroups.has(key)) {
     return;
@@ -104,11 +97,9 @@ export async function checkInboundAccessControl(params: {
     dmPolicy,
   });
   // Without user config, default to self-only DM access so the owner can talk to themselves.
-  const defaultAllowFrom =
-    configuredAllowFrom.length === 0 && params.selfE164 ? [params.selfE164] : [];
+  const defaultAllowFrom = configuredAllowFrom.length === 0 && params.selfE164 ? [params.selfE164] : [];
   const dmAllowFrom = configuredAllowFrom.length > 0 ? configuredAllowFrom : defaultAllowFrom;
-  const groupAllowFrom =
-    account.groupAllowFrom ?? (configuredAllowFrom.length > 0 ? configuredAllowFrom : undefined);
+  const groupAllowFrom = account.groupAllowFrom ?? (configuredAllowFrom.length > 0 ? configuredAllowFrom : undefined);
   const isSamePhone = params.from === params.selfE164;
   const isSelfChat = account.selfChatMode ?? isSelfChatMode(params.selfE164, configuredAllowFrom);
   const pairingGraceMs =
@@ -149,8 +140,7 @@ export async function checkInboundAccessControl(params: {
     });
   }
   const normalizedDmSender = normalizeE164(params.from);
-  const normalizedGroupSender =
-    typeof params.senderE164 === "string" ? normalizeE164(params.senderE164) : null;
+  const normalizedGroupSender = typeof params.senderE164 === "string" ? normalizeE164(params.senderE164) : null;
   const access = resolveDmGroupAccessWithLists({
     isGroup: params.group,
     dmPolicy,
@@ -165,9 +155,7 @@ export async function checkInboundAccessControl(params: {
         return true;
       }
       const normalizedEntrySet = new Set(
-        allowEntries
-          .map((entry) => normalizeE164(String(entry)))
-          .filter((entry): entry is string => Boolean(entry)),
+        allowEntries.map((entry) => normalizeE164(String(entry))).filter((entry): entry is string => Boolean(entry)),
       );
       if (!params.group && isSamePhone) {
         return true;
@@ -183,9 +171,7 @@ export async function checkInboundAccessControl(params: {
     } else if (access.reason === "groupPolicy=allowlist (empty allowlist)") {
       logVerbose("Blocked group message (groupPolicy: allowlist, no groupAllowFrom)");
     } else {
-      logVerbose(
-        `Blocked group message from ${params.senderE164 ?? "unknown sender"} (groupPolicy: allowlist)`,
-      );
+      logVerbose(`Blocked group message from ${params.senderE164 ?? "unknown sender"} (groupPolicy: allowlist)`);
     }
     announceBlockedGroupOnce({
       accountId: account.accountId,
@@ -239,9 +225,7 @@ export async function checkInboundAccessControl(params: {
           senderIdLine: `Your WhatsApp phone number: ${candidate}`,
           meta: { name: (params.pushName ?? "").trim() || undefined },
           onCreated: () => {
-            logVerbose(
-              `whatsapp pairing request sender=${candidate} name=${params.pushName ?? "unknown"}`,
-            );
+            logVerbose(`whatsapp pairing request sender=${candidate} name=${params.pushName ?? "unknown"}`);
           },
           sendPairingReply: async (text) => {
             await params.sock.sendMessage(params.remoteJid, { text });

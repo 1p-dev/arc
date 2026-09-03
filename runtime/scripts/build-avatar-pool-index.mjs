@@ -20,9 +20,9 @@
  * and commit the regenerated index. Neither build line runs it in the image.
  */
 
-import * as fs from "fs/promises";
-import { existsSync, readFileSync, readdirSync } from "fs";
 import { createHash } from "crypto";
+import { existsSync, readFileSync, readdirSync } from "fs";
+import * as fs from "fs/promises";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
@@ -35,12 +35,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // catalogue exists.
 const runtimePackageRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(runtimePackageRoot, "..");
-const cataloguePath = path.join(
-  repoRoot,
-  "planning",
-  "agent-template-catalogue",
-  "avatar-gender-pool.json",
-);
+const cataloguePath = path.join(repoRoot, "planning", "agent-template-catalogue", "avatar-gender-pool.json");
 const avatarAssetsDir = path.join(runtimePackageRoot, "assets", "avatars");
 const poolDir = path.join(avatarAssetsDir, "pool");
 const outPath = path.join(poolDir, "index.json");
@@ -96,7 +91,11 @@ if (existsSync(legacyDir)) {
     if (!existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
       if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
-      reservedHashes.add(createHash("md5").update(readFileSync(path.join(dir, f))).digest("hex"));
+      reservedHashes.add(
+        createHash("md5")
+          .update(readFileSync(path.join(dir, f)))
+          .digest("hex"),
+      );
       reservedSlugs.add(f.replace(/\.(webp|png|jpe?g)$/i, ""));
     }
   }
@@ -113,10 +112,7 @@ for (const a of entries) {
     missing++;
     continue;
   }
-  if (
-    reservedSlugs.has(a.slug) ||
-    reservedHashes.has(createHash("md5").update(readFileSync(imgPath)).digest("hex"))
-  ) {
+  if (reservedSlugs.has(a.slug) || reservedHashes.has(createHash("md5").update(readFileSync(imgPath)).digest("hex"))) {
     usedByPacks++;
     continue;
   }

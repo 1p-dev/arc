@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  installModelsConfigTestHooks,
-  withModelsTempHome as withTempHome,
-} from "./models-config.e2e-harness.js";
+import { installModelsConfigTestHooks, withModelsTempHome as withTempHome } from "./models-config.e2e-harness.js";
 import { ensureEasyModelsJson } from "./models-config.js";
 import { readGeneratedModelsJson } from "./models-config.test-utils.js";
 

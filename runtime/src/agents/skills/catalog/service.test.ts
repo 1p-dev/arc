@@ -82,7 +82,12 @@ describe("build + resolve", () => {
     await writeSkill(bundled.rootDir, "a");
     await writeSkill(bundled.rootDir, "b");
     const cat2 = await buildCatalog([bundled]);
-    expect(cat2.allEntries().map((e) => e.name).sort()).toEqual(["a", "b"]);
+    expect(
+      cat2
+        .allEntries()
+        .map((e) => e.name)
+        .sort(),
+    ).toEqual(["a", "b"]);
   });
 });
 
@@ -149,10 +154,7 @@ describe("note homes", () => {
     const cat = await buildCatalog([bundled, custom, ws]);
 
     const homes = cat.noteHomesFor("google-workspace", { agentId: "blake" });
-    expect(homes.map((h) => path.basename(path.dirname(path.dirname(h.path))))).toEqual([
-      "workspace-blake",
-      "custom",
-    ]);
+    expect(homes.map((h) => path.basename(path.dirname(path.dirname(h.path))))).toEqual(["workspace-blake", "custom"]);
 
     const shared = cat.noteHomesFor("google-workspace", { agentId: "mona" });
     expect(shared).toHaveLength(1);

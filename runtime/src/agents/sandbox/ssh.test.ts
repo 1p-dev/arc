@@ -41,9 +41,7 @@ describe("sandbox ssh helpers", () => {
     const configDir = session.configPath.slice(0, session.configPath.lastIndexOf("/"));
     expect(await fs.readFile(`${configDir}/identity`, "utf8")).toBe("PRIVATE KEY\n");
     expect(await fs.readFile(`${configDir}/certificate.pub`, "utf8")).toBe("SSH CERT\n");
-    expect(await fs.readFile(`${configDir}/known_hosts`, "utf8")).toBe(
-      "example.com ssh-ed25519 AAAATEST\n",
-    );
+    expect(await fs.readFile(`${configDir}/known_hosts`, "utf8")).toBe("example.com ssh-ed25519 AAAATEST\n");
   });
 
   it("normalizes CRLF and escaped-newline private keys before writing temp files", async () => {
@@ -60,10 +58,7 @@ describe("sandbox ssh helpers", () => {
 
     const configDir = session.configPath.slice(0, session.configPath.lastIndexOf("/"));
     expect(await fs.readFile(`${configDir}/identity`, "utf8")).toBe(
-      "-----BEGIN OPENSSH PRIVATE KEY-----\n" +
-        "bGluZTE=\n" +
-        "bGluZTI=\n" +
-        "-----END OPENSSH PRIVATE KEY-----\n",
+      "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "bGluZTE=\n" + "bGluZTI=\n" + "-----END OPENSSH PRIVATE KEY-----\n",
     );
   });
 
@@ -73,18 +68,14 @@ describe("sandbox ssh helpers", () => {
       target: "peter@example.com:2222",
       strictHostKeyChecking: true,
       updateHostKeys: false,
-      identityData:
-        "-----BEGIN OPENSSH PRIVATE KEY-----\nline-1\\nline-2\n-----END OPENSSH PRIVATE KEY-----",
+      identityData: "-----BEGIN OPENSSH PRIVATE KEY-----\nline-1\\nline-2\n-----END OPENSSH PRIVATE KEY-----",
       knownHostsData: "example.com ssh-ed25519 AAAATEST",
     });
     sessions.push(session);
 
     const configDir = session.configPath.slice(0, session.configPath.lastIndexOf("/"));
     expect(await fs.readFile(`${configDir}/identity`, "utf8")).toBe(
-      "-----BEGIN OPENSSH PRIVATE KEY-----\n" +
-        "line-1\n" +
-        "line-2\n" +
-        "-----END OPENSSH PRIVATE KEY-----\n",
+      "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "line-1\n" + "line-2\n" + "-----END OPENSSH PRIVATE KEY-----\n",
     );
   });
 

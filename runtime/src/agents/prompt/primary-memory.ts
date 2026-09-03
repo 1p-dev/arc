@@ -1,5 +1,4 @@
 import * as nodePath from "node:path";
-
 // Moved out of `plugin/src/primary-memory-prompt.ts` by plugin-migration chunk 22, body verbatim.
 import { readFileCached } from "../../infra/file-cache.js";
 import { getPrimaryAgentMemorySystem, type MemorySystemRow } from "../../knowledge/memory-systems.js";
@@ -31,9 +30,7 @@ export async function buildPrimaryMemoryReadSection(
     const primaryMemory = dependencies.getPrimaryMemorySystem(agentId);
     if (!primaryMemory) return "";
 
-    const content = await dependencies.readFile(
-      nodePath.join(primaryMemory.system_root, "READ.md"),
-    );
+    const content = await dependencies.readFile(nodePath.join(primaryMemory.system_root, "READ.md"));
     const trimmed = content?.trim();
     if (!trimmed) return "";
 

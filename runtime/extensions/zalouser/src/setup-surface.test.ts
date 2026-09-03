@@ -59,19 +59,17 @@ describe("zalouser setup wizard", () => {
         }
         return false;
       }),
-      select: vi.fn(
-        async ({ message, options }: { message: string; options: Array<{ value: string }> }) => {
-          const first = options[0];
-          if (!first) {
-            throw new Error("no options");
-          }
-          seen.push(message);
-          if (message === "Zalo Personal DM policy") {
-            return "pairing";
-          }
-          return first.value;
-        },
-      ) as ReturnType<typeof createTestWizardPrompter>["select"],
+      select: vi.fn(async ({ message, options }: { message: string; options: Array<{ value: string }> }) => {
+        const first = options[0];
+        if (!first) {
+          throw new Error("no options");
+        }
+        seen.push(message);
+        if (message === "Zalo Personal DM policy") {
+          return "pairing";
+        }
+        return first.value;
+      }) as ReturnType<typeof createTestWizardPrompter>["select"],
     });
 
     const result = await runSetup({
@@ -85,9 +83,7 @@ describe("zalouser setup wizard", () => {
     expect(result.cfg.channels?.zalouser?.dmPolicy).toBe("pairing");
     expect(seen.indexOf("Zalo Personal DM policy")).toBeGreaterThanOrEqual(0);
     expect(seen.indexOf("Configure Zalo groups access?")).toBeGreaterThanOrEqual(0);
-    expect(seen.indexOf("Zalo Personal DM policy")).toBeLessThan(
-      seen.indexOf("Configure Zalo groups access?"),
-    );
+    expect(seen.indexOf("Zalo Personal DM policy")).toBeLessThan(seen.indexOf("Configure Zalo groups access?"));
   });
 
   it("allows an empty quickstart DM allowlist with a warning", async () => {
@@ -103,18 +99,16 @@ describe("zalouser setup wizard", () => {
         }
         return false;
       }),
-      select: vi.fn(
-        async ({ message, options }: { message: string; options: Array<{ value: string }> }) => {
-          const first = options[0];
-          if (!first) {
-            throw new Error("no options");
-          }
-          if (message === "Zalo Personal DM policy") {
-            return "allowlist";
-          }
-          return first.value;
-        },
-      ) as ReturnType<typeof createTestWizardPrompter>["select"],
+      select: vi.fn(async ({ message, options }: { message: string; options: Array<{ value: string }> }) => {
+        const first = options[0];
+        if (!first) {
+          throw new Error("no options");
+        }
+        if (message === "Zalo Personal DM policy") {
+          return "allowlist";
+        }
+        return first.value;
+      }) as ReturnType<typeof createTestWizardPrompter>["select"],
       text: vi.fn(async ({ message }: { message: string }) => {
         if (message === "Zalouser allowFrom (name or user id)") {
           return "";
@@ -133,11 +127,9 @@ describe("zalouser setup wizard", () => {
     expect(result.cfg.plugins?.entries?.zalouser?.enabled).toBe(true);
     expect(result.cfg.channels?.zalouser?.dmPolicy).toBe("allowlist");
     expect(result.cfg.channels?.zalouser?.allowFrom).toEqual([]);
-    expect(
-      note.mock.calls.some(([message]) =>
-        String(message).includes("No DM allowlist entries added yet."),
-      ),
-    ).toBe(true);
+    expect(note.mock.calls.some(([message]) => String(message).includes("No DM allowlist entries added yet."))).toBe(
+      true,
+    );
   });
 
   it("allows an empty group allowlist with a warning", async () => {
@@ -153,18 +145,16 @@ describe("zalouser setup wizard", () => {
         }
         return false;
       }),
-      select: vi.fn(
-        async ({ message, options }: { message: string; options: Array<{ value: string }> }) => {
-          const first = options[0];
-          if (!first) {
-            throw new Error("no options");
-          }
-          if (message === "Zalo groups access") {
-            return "allowlist";
-          }
-          return first.value;
-        },
-      ) as ReturnType<typeof createTestWizardPrompter>["select"],
+      select: vi.fn(async ({ message, options }: { message: string; options: Array<{ value: string }> }) => {
+        const first = options[0];
+        if (!first) {
+          throw new Error("no options");
+        }
+        if (message === "Zalo groups access") {
+          return "allowlist";
+        }
+        return first.value;
+      }) as ReturnType<typeof createTestWizardPrompter>["select"],
       text: vi.fn(async ({ message }: { message: string }) => {
         if (message === "Zalo groups allowlist (comma-separated)") {
           return "";
@@ -177,11 +167,9 @@ describe("zalouser setup wizard", () => {
 
     expect(result.cfg.channels?.zalouser?.groupPolicy).toBe("allowlist");
     expect(result.cfg.channels?.zalouser?.groups).toEqual({});
-    expect(
-      note.mock.calls.some(([message]) =>
-        String(message).includes("No group allowlist entries added yet."),
-      ),
-    ).toBe(true);
+    expect(note.mock.calls.some(([message]) => String(message).includes("No group allowlist entries added yet."))).toBe(
+      true,
+    );
   });
 
   it("preserves non-quickstart forceAllowFrom behavior", async () => {
@@ -214,11 +202,9 @@ describe("zalouser setup wizard", () => {
     expect(result.cfg.channels?.zalouser?.allowFrom).toEqual([]);
     expect(seen).not.toContain("Zalo Personal DM policy");
     expect(seen).toContain("Zalouser allowFrom (name or user id)");
-    expect(
-      note.mock.calls.some(([message]) =>
-        String(message).includes("No DM allowlist entries added yet."),
-      ),
-    ).toBe(true);
+    expect(note.mock.calls.some(([message]) => String(message).includes("No DM allowlist entries added yet."))).toBe(
+      true,
+    );
   });
 
   it("allowlists the plugin when a plugin allowlist already exists", async () => {

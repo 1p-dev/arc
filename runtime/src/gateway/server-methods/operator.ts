@@ -40,21 +40,17 @@ import {
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
-import {
-  readOperatorChannelConfig,
-  writeOperatorChannelConfig,
-} from "../../channels/operator/store.js";
+import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
-function withProjectId<T extends {
-  source: OperatorRequestSource;
-  action?: OperatorRequestAction;
-}>(
-  request: T,
-): T & { projectId?: string } {
-  const actionProjectId =
-    request.action?.kind === "open_chat" ? request.action.projectId : undefined;
+function withProjectId<
+  T extends {
+    source: OperatorRequestSource;
+    action?: OperatorRequestAction;
+  },
+>(request: T): T & { projectId?: string } {
+  const actionProjectId = request.action?.kind === "open_chat" ? request.action.projectId : undefined;
   return {
     ...request,
     projectId: actionProjectId ?? projectIdForOperatorRequest(request.source),
@@ -264,7 +260,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         ok: ok_,
         notified: notifiedChannels,
         failed: failedChannels,
-        error: ok_ ? undefined : failedChannels.find((f) => f.channel.startsWith(channel))?.error ?? "send_failed",
+        error: ok_ ? undefined : (failedChannels.find((f) => f.channel.startsWith(channel))?.error ?? "send_failed"),
       });
     } catch (e: any) {
       respond(false, { error: "test_failed", message: e?.message ?? String(e) });

@@ -30,10 +30,7 @@ function normalizeDiscordChatType(raw?: string): "direct" | "group" | "channel" 
   return undefined;
 }
 
-export function normalizeExplicitDiscordSessionKey(
-  sessionKey: string,
-  ctx: DiscordSessionKeyContext,
-): string {
+export function normalizeExplicitDiscordSessionKey(sessionKey: string, ctx: DiscordSessionKeyContext): string {
   let normalized = sessionKey.trim().toLowerCase();
   if (normalizeDiscordChatType(ctx.ChatType) !== "direct") {
     return normalized;

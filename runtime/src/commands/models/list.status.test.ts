@@ -43,9 +43,7 @@ const mocks = vi.hoisted(() => {
         .map(([id]) => id);
     }),
     resolveAuthProfileDisplayLabel: vi.fn(({ profileId }: { profileId: string }) => profileId),
-    resolveAuthStorePathForDisplay: vi
-      .fn()
-      .mockReturnValue("/tmp/openclaw-agent/auth-profiles.json"),
+    resolveAuthStorePathForDisplay: vi.fn().mockReturnValue("/tmp/openclaw-agent/auth-profiles.json"),
     resolveEnvApiKey: vi.fn((provider: string) => {
       if (provider === "openai") {
         return {
@@ -144,9 +142,8 @@ vi.mock("../../infra/provider-usage.js", async (importOriginal) => {
 
 import { modelsStatusCommand } from "./list.status-command.js";
 
-const defaultResolveEnvApiKeyImpl:
-  | ((provider: string) => { apiKey: string; source: string } | null)
-  | undefined = mocks.resolveEnvApiKey.getMockImplementation();
+const defaultResolveEnvApiKeyImpl: ((provider: string) => { apiKey: string; source: string } | null) | undefined =
+  mocks.resolveEnvApiKey.getMockImplementation();
 
 const runtime = {
   log: vi.fn(),
@@ -237,12 +234,8 @@ describe("modelsStatusCommand auth overview", () => {
     expect(openai?.env?.source).toContain("OPENAI_API_KEY");
     expect(openai?.env?.value).toContain("...");
 
-    expect(
-      (payload.auth.providersWithOAuth as string[]).some((e) => e.startsWith("anthropic")),
-    ).toBe(true);
-    expect(
-      (payload.auth.providersWithOAuth as string[]).some((e) => e.startsWith("openai-codex")),
-    ).toBe(true);
+    expect((payload.auth.providersWithOAuth as string[]).some((e) => e.startsWith("anthropic"))).toBe(true);
+    expect((payload.auth.providersWithOAuth as string[]).some((e) => e.startsWith("openai-codex"))).toBe(true);
   });
 
   it("does not emit raw short api-key values in JSON labels", async () => {
@@ -307,9 +300,7 @@ describe("modelsStatusCommand auth overview", () => {
       },
       async () => {
         await modelsStatusCommand({ agent: "main" }, localRuntime as never);
-        const output = (localRuntime.log as Mock).mock.calls
-          .map((call: unknown[]) => String(call[0]))
-          .join("\n");
+        const output = (localRuntime.log as Mock).mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
         expect(output).toContain("Default (defaults)");
         expect(output).toContain("Fallbacks (0) (defaults)");
       },

@@ -95,9 +95,7 @@ describe("fetchMinimaxUsage", () => {
       },
       expected: {
         plan: "Starter",
-        windows: [
-          { label: "30m", usedPercent: 25, resetAt: new Date("2026-01-08T00:00:00Z").getTime() },
-        ],
+        windows: [{ label: "30m", usedPercent: 25, resetAt: new Date("2026-01-08T00:00:00Z").getTime() }],
       },
     },
     {
@@ -135,9 +133,7 @@ describe("fetchMinimaxUsage", () => {
   });
 
   it("returns unsupported response shape when no usage fields are present", async () => {
-    const mockFetch = createProviderUsageFetch(async () =>
-      makeResponse(200, { data: { foo: "bar" } }),
-    );
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(200, { data: { foo: "bar" } }));
     const result = await fetchMinimaxUsage("key", 5000, mockFetch);
 
     expect(result.error).toBe("Unsupported response shape");

@@ -93,9 +93,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         onUpdate,
       );
       const details =
-        result.details && typeof result.details === "object"
-          ? (result.details as Record<string, unknown>)
-          : {};
+        result.details && typeof result.details === "object" ? (result.details as Record<string, unknown>) : {};
       const payload = {
         status: details.status,
         replyId: details.replyId,
@@ -103,9 +101,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         hopsRemaining: details.hopsRemaining,
         error: details.error,
       };
-      const teamChatMessages = Array.isArray(details.teamChatMessages)
-        ? details.teamChatMessages
-        : [];
+      const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {
         ...payload,
         ...(teamChatMessages.length > 0 ? { teamChatMessages } : {}),

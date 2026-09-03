@@ -27,12 +27,8 @@ vi.mock("./register.maintenance.js", () => ({
   },
 }));
 
-const {
-  getCoreCliCommandNames,
-  getCoreCliCommandsWithSubcommands,
-  registerCoreCliByName,
-  registerCoreCliCommands,
-} = await import("./command-registry.js");
+const { getCoreCliCommandNames, getCoreCliCommandsWithSubcommands, registerCoreCliByName, registerCoreCliCommands } =
+  await import("./command-registry.js");
 
 vi.mock("./register.status-health-sessions.js", () => ({
   registerStatusHealthSessionsCommands: (program: Command) => {

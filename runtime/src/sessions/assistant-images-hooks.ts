@@ -2,30 +2,25 @@
 // except the two caches, which sit on process-wide slots (see installAssistantImagesHook).
 import * as fs from "fs";
 import * as nodePath from "path";
-import type { EasyPluginApi } from "../plugins/types.js";
-
-import {
-  type SavedAssistantImage,
-  detectAssistantImages,
-  saveAssistantImages,
-} from "./assistant-images.js";
-import { resolveWorkspaceIdForLocalPathSync } from "../jobs/model/coordination-context.js";
-import { resolveSessionProjectWorkspace } from "../agents/session-project-workspace.js";
 import {
   consumeSuccessHint,
   detectToolFailure,
   TOOL_FAILURE_INLINE_HINT,
   TOOL_SUCCESS_AFTER_FAILURE_HINT,
 } from "../agents/memory/turn-failures.js";
-import { classifyNotFound, type NotFoundCase } from "../agents/tools/policy/not-found.js";
+import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
+import { resolveSessionProjectWorkspace } from "../agents/session-project-workspace.js";
 import {
   getInlineLoopStop,
   matchNotFoundTool,
   recordToolCallOutcome,
   resetFailureLoop,
 } from "../agents/tools/policy/failure-loop-tracker.js";
-import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
+import { classifyNotFound, type NotFoundCase } from "../agents/tools/policy/not-found.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../jobs/model/coordination-context.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { type SavedAssistantImage, detectAssistantImages, saveAssistantImages } from "./assistant-images.js";
 
 /** Flatten a tool-result message body (+ runtime error) to scannable text for
  *  the failure-loop tracker. Covers string and content-array shapes. */
@@ -141,10 +136,7 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
   }
 
   /** Drain a session's pending entry, cancelling its expiry timer. */
-  function takePending<T>(
-    cache: Map<string, PendingEntry<T>>,
-    sessionKey: string,
-  ): T[] | undefined {
+  function takePending<T>(cache: Map<string, PendingEntry<T>>, sessionKey: string): T[] | undefined {
     const entry = cache.get(sessionKey);
     if (!entry) return undefined;
     clearTimeout(entry.timer);
@@ -181,9 +173,7 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
         logger: api.logger,
       });
       if (saved.length > 0) {
-        stashPending(assistantImageCache, sessionKey, saved, (img) =>
-          nodePath.basename(img.localPath),
-        );
+        stashPending(assistantImageCache, sessionKey, saved, (img) => nodePath.basename(img.localPath));
         api.logger.info(
           `assistant-images: saved ${saved.length} image(s) from ${_event.model ?? "unknown"} to ${mediaDir}`,
         );
@@ -232,8 +222,7 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
         // ONLY channel that updates between tool calls within a single run, so
         // loop-breaking has to ride it (the system prompt is frozen mid-run).
         const isError = !!(msg as any).isError;
-        const toolName =
-          typeof (msg as any).toolName === "string" ? (msg as any).toolName : undefined;
+        const toolName = typeof (msg as any).toolName === "string" ? (msg as any).toolName : undefined;
         const resultText = extractToolResultText(msg.content, (msg as any).error);
 
         // Classify a "Tool X not found" failure so the inline STOP can be
@@ -298,9 +287,7 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
               (b) => b && typeof b === "object" && (b.type === "text" || typeof b.text === "string"),
             );
             if (firstTextIdx >= 0) {
-              newContent = arr.map((b, i) => i === firstTextIdx
-                ? { ...b, text: prefix + (b.text ?? "") }
-                : b);
+              newContent = arr.map((b, i) => (i === firstTextIdx ? { ...b, text: prefix + (b.text ?? "") } : b));
             } else {
               newContent = [{ type: "text", text: prefix.trimEnd() }, ...arr];
             }
@@ -309,7 +296,9 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
             return { message: { ...msg, content: newContent } };
           }
         }
-      } catch { /* never break the hook chain on hint injection */ }
+      } catch {
+        /* never break the hook chain on hint injection */
+      }
 
       return;
     }
@@ -335,14 +324,15 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     const hasSaved = !!(saved && saved.length > 0);
     const hasPending = !!(pendingMedia && pendingMedia.length > 0);
     const textHasManifest = content.some(
-      (b: any) =>
-        b.type === "text" && typeof b.text === "string" && b.text.includes("<chat-attachments>"),
+      (b: any) => b.type === "text" && typeof b.text === "string" && b.text.includes("<chat-attachments>"),
     );
     if (!hasSaved && !hasPending && !textHasManifest) return;
 
     // For tool images, wait until there is actual text content
     if (hasPending && !hasSaved) {
-      const hasText = content.some((b: any) => b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0);
+      const hasText = content.some(
+        (b: any) => b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0,
+      );
       if (!hasText) return; // Wait for the text message, not thinking-only
     }
 
@@ -360,7 +350,9 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
       return;
     }
     const destDir = nodePath.join(workspaceDir, "media", "generated");
-    try { fs.mkdirSync(destDir, { recursive: true }); } catch {}
+    try {
+      fs.mkdirSync(destDir, { recursive: true });
+    } catch {}
 
     // This hook is the SOLE authority for <chat-attachments> manifests. Models
     // parrot manifests they see in the transcript into their OWN text, with
@@ -405,9 +397,13 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
           const destPath = nodePath.join(destDir, filename);
           // Move if not already in the workspace media dir
           if (img.localPath !== destPath) {
-            try { fs.renameSync(img.localPath, destPath); } catch (e: any) {
-              if (e?.code === "EXDEV") { fs.copyFileSync(img.localPath, destPath); fs.unlinkSync(img.localPath); }
-              else if (e?.code !== "ENOENT") throw e;
+            try {
+              fs.renameSync(img.localPath, destPath);
+            } catch (e: any) {
+              if (e?.code === "EXDEV") {
+                fs.copyFileSync(img.localPath, destPath);
+                fs.unlinkSync(img.localPath);
+              } else if (e?.code !== "ENOENT") throw e;
             }
           }
           const stat = fs.statSync(destPath);
@@ -456,8 +452,12 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     // Verify each attachment file actually exists on disk (dual-eval can
     // cause one context to reference files that were moved by the other).
     const verified = attachments.filter((a: any) => {
-      try { fs.statSync(nodePath.join(destDir, nodePath.basename(a.path))); return true; }
-      catch { return false; }
+      try {
+        fs.statSync(nodePath.join(destDir, nodePath.basename(a.path)));
+        return true;
+      } catch {
+        return false;
+      }
     });
 
     // Dedupe verified attachments by path (defensive: the same file could arrive
@@ -474,12 +474,8 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     // parroted manifest must still come out — otherwise it reaches the UI as
     // a broken placeholder.
     const stampManifest = deduped.length > 0;
-    const manifest = stampManifest
-      ? `\n<chat-attachments>${JSON.stringify(deduped)}</chat-attachments>`
-      : "";
-    const savedIndices = new Set(
-      stampManifest && hasSaved ? saved!.map((s: any) => s.blockIndex) : [],
-    );
+    const manifest = stampManifest ? `\n<chat-attachments>${JSON.stringify(deduped)}</chat-attachments>` : "";
+    const savedIndices = new Set(stampManifest && hasSaved ? saved!.map((s: any) => s.blockIndex) : []);
     let mutated = savedIndices.size > 0;
     const newContent = content
       .filter((_b: any, i: number) => !savedIndices.has(i)) // Remove native image blocks

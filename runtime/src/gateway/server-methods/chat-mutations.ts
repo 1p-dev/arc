@@ -5,10 +5,7 @@ import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { updateChat } from "../../chat-catalog/store.js";
 import { publishSessionIndexUpdated } from "../../chat-catalog/title-cache.js";
-import {
-  createChatTranscriptPathUsagePatch,
-  createChatUsageResetPatch,
-} from "../../chat-catalog/types.js";
+import { createChatTranscriptPathUsagePatch, createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import {
   copySessionTokenUsage,
   createConservativeSessionTokenUsage,
@@ -57,12 +54,7 @@ function resolveMutationTarget(requestedSessionKey: string): MutationTarget | nu
     return null;
 
   const agentId = resolveAgentIdFromSessionKey(loaded.canonicalKey);
-  const filePath = resolveExistingSessionTranscriptPath(
-    sessionId,
-    loaded.storePath,
-    entry.sessionFile,
-    agentId,
-  );
+  const filePath = resolveExistingSessionTranscriptPath(sessionId, loaded.storePath, entry.sessionFile, agentId);
   if (!filePath) return null;
 
   return {
@@ -98,15 +90,12 @@ function errorMessage(error: unknown, fallback: string): string {
  * from: not the message, not the type, not the stack.
  */
 function logMutationFailure(method: string, sessionKey: string | undefined, error: unknown): void {
-  log.error(
-    `${method} failed`,
-    {
-      sessionKey,
-      errorType: error?.constructor?.name ?? typeof error,
-      message: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined,
-    },
-  );
+  log.error(`${method} failed`, {
+    sessionKey,
+    errorType: error?.constructor?.name ?? typeof error,
+    message: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
+  });
 }
 
 async function createRewrittenTranscriptUsage(
@@ -127,9 +116,7 @@ async function createRewrittenTranscriptUsage(
   ) {
     return createConservativeSessionTokenUsage({}, Math.floor(selectedPathConservativeInputTokens));
   }
-  const transcriptBytes = hasKnownSessionProjectedInputTokens(entry)
-    ? 0
-    : (await fs.stat(filePath)).size;
+  const transcriptBytes = hasKnownSessionProjectedInputTokens(entry) ? 0 : (await fs.stat(filePath)).size;
   return createConservativeSessionTokenUsage(entry, transcriptBytes);
 }
 
@@ -163,8 +150,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const cutoffSeq =
-      typeof p.transcriptSeq === "number" && p.transcriptSeq > 0 ? p.transcriptSeq : Infinity;
+    const cutoffSeq = typeof p.transcriptSeq === "number" && p.transcriptSeq > 0 ? p.transcriptSeq : Infinity;
     const laneKey = loadSessionEntry(sourceSessionKey).canonicalKey;
 
     try {
@@ -210,9 +196,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         await fs.mkdir(sessionsDir, { recursive: true });
         const newFile = path.join(sessionsDir, `${newSessionId}.jsonl`);
         const sourceEasySessionVersion =
-          source.entry.easySessionVersion === CURRENT_EASY_SESSION_VERSION
-            ? CURRENT_EASY_SESSION_VERSION
-            : undefined;
+          source.entry.easySessionVersion === CURRENT_EASY_SESSION_VERSION ? CURRENT_EASY_SESSION_VERSION : undefined;
         const baseHeader = (extract.header ?? {
           type: "session",
           version: 3,
@@ -245,25 +229,17 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
           extract.conservativeProjectedInputTokens === undefined ||
           extract.conservativeProjectedInputTokens === sourceProjectedTokens;
         const copiesSourceUsage =
-          cutoffSeq === Infinity &&
-          hasKnownSessionProjectedInputTokens(source.entry) &&
-          selectedPathMatchesSource;
+          cutoffSeq === Infinity && hasKnownSessionProjectedInputTokens(source.entry) && selectedPathMatchesSource;
         const forkUsage = copiesSourceUsage
           ? copySessionTokenUsage(source.entry)
-          : await createRewrittenTranscriptUsage(
-              source.entry,
-              newFile,
-              extract.conservativeProjectedInputTokens,
-            );
+          : await createRewrittenTranscriptUsage(source.entry, newFile, extract.conservativeProjectedInputTokens);
         const forkProjectedTokens = resolveSessionProjectedInputTokens({
           ...source.entry,
           ...forkUsage,
         });
         await SessionStore.upsert(source.storePath, newSessionKey, {
           sessionId: newSessionId,
-          ...(sourceEasySessionVersion !== undefined
-            ? { easySessionVersion: sourceEasySessionVersion }
-            : {}),
+          ...(sourceEasySessionVersion !== undefined ? { easySessionVersion: sourceEasySessionVersion } : {}),
           sessionFile: newFile,
           updatedAt: nowMs,
           label: source.entry.label ? `Fork of ${source.entry.label}` : undefined,
@@ -277,15 +253,11 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         const sourceProjectId = inheritSessionProjectId(source.sessionKey, newSessionKey);
         updateChat(newSessionKey, {
           usageSchemaVersion:
-            sourceEasySessionVersion === CURRENT_EASY_SESSION_VERSION
-              ? CURRENT_EASY_SESSION_VERSION
-              : 0,
+            sourceEasySessionVersion === CURRENT_EASY_SESSION_VERSION ? CURRENT_EASY_SESSION_VERSION : 0,
           messageCount: extract.messageCount,
           ...createChatUsageResetPatch(),
           ...createChatTranscriptPathUsagePatch(
-            copiesSourceUsage
-              ? forkProjectedTokens
-              : (extract.projectedInputTokens ?? forkProjectedTokens),
+            copiesSourceUsage ? forkProjectedTokens : (extract.projectedInputTokens ?? forkProjectedTokens),
           ),
           lastTextAt: now,
           updatedAt: now,
@@ -374,10 +346,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         const selectedConservativeTokens = selectedPath.targetFound // secret-scan-ok -- numeric token projection
           ? selectedPath.conservativeProjectedInputTokens
           : 0;
-        const projectedTokens = await persistRewrittenTranscriptUsage(
-          target,
-          selectedConservativeTokens,
-        );
+        const projectedTokens = await persistRewrittenTranscriptUsage(target, selectedConservativeTokens);
         updateChat(target.sessionKey, {
           messageCount: remaining,
           ...createChatTranscriptPathUsagePatch(selectedDisplayTokens ?? projectedTokens),
@@ -402,11 +371,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
     };
     const { sessionKey } = p;
     const cutoffSeq =
-      typeof p.transcriptSeq === "number"
-        ? p.transcriptSeq
-        : typeof p.messageIndex === "number"
-          ? p.messageIndex
-          : -1;
+      typeof p.transcriptSeq === "number" ? p.transcriptSeq : typeof p.messageIndex === "number" ? p.messageIndex : -1;
     if (!sessionKey || cutoffSeq < 0) {
       respond(false, { error: "sessionKey and transcriptSeq (>= 0) are required" });
       return;
@@ -424,10 +389,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
           return;
         }
 
-        const extract = await extractCoherentPath(
-          target.filePath,
-          cutoffSeq === 0 ? -1 : cutoffSeq,
-        );
+        const extract = await extractCoherentPath(target.filePath, cutoffSeq === 0 ? -1 : cutoffSeq);
         if (!extract.headerLine) {
           respond(false, {
             error: "no_header",
@@ -480,10 +442,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
         const remaining = extract.messageCount;
         const removedCount = Math.max(0, extract.totalMessageCount - remaining);
-        const projectedTokens = await persistRewrittenTranscriptUsage(
-          target,
-          extract.conservativeProjectedInputTokens,
-        );
+        const projectedTokens = await persistRewrittenTranscriptUsage(target, extract.conservativeProjectedInputTokens);
         updateChat(target.sessionKey, {
           messageCount: remaining,
           ...createChatTranscriptPathUsagePatch(extract.projectedInputTokens ?? projectedTokens),

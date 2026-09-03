@@ -48,16 +48,16 @@ export function listTags(): TagWithCount[] {
 /** Get all tags for a specific agent. */
 export function getAgentTags(agentId: string): string[] {
   const db = getOrchestrationDb();
-  const rows = db
-    .prepare("SELECT tag FROM agent_tags WHERE agentId = ? ORDER BY tag")
-    .all(agentId) as Array<{ tag: string }>;
+  const rows = db.prepare("SELECT tag FROM agent_tags WHERE agentId = ? ORDER BY tag").all(agentId) as Array<{
+    tag: string;
+  }>;
   return rows.map((r) => r.tag);
 }
 
 export function getSystemTaggedAgentIds(): string[] {
-  const rows = getOrchestrationDb().prepare(
-    "SELECT DISTINCT agentId FROM agent_tags WHERE lower(tag) = lower(?) ORDER BY agentId",
-  ).all(SYSTEM_AGENT_TAG) as Array<{ agentId: string }>;
+  const rows = getOrchestrationDb()
+    .prepare("SELECT DISTINCT agentId FROM agent_tags WHERE lower(tag) = lower(?) ORDER BY agentId")
+    .all(SYSTEM_AGENT_TAG) as Array<{ agentId: string }>;
   return rows.map((row) => row.agentId);
 }
 
@@ -88,11 +88,17 @@ export function setAgentTags(agentId: string, tags: string[]): string[] {
   if (currentlySystem && !requestedSystem) {
     throw new Error("system_tag_required");
   }
-  const canonicalTags = [...new Map(tags.map((tag) => {
-    const trimmed = tag.trim();
-    const canonical = isSystemAgentTag(trimmed) ? SYSTEM_AGENT_TAG : trimmed;
-    return [canonical.toLocaleLowerCase(), canonical] as const;
-  }).filter(([, tag]) => Boolean(tag))).values()];
+  const canonicalTags = [
+    ...new Map(
+      tags
+        .map((tag) => {
+          const trimmed = tag.trim();
+          const canonical = isSystemAgentTag(trimmed) ? SYSTEM_AGENT_TAG : trimmed;
+          return [canonical.toLocaleLowerCase(), canonical] as const;
+        })
+        .filter(([, tag]) => Boolean(tag)),
+    ).values(),
+  ];
   if (isRequiredSystemAgentId(agentId) && !canonicalTags.some(isSystemAgentTag)) {
     canonicalTags.push(SYSTEM_AGENT_TAG);
   }
@@ -105,13 +111,11 @@ export function setAgentTags(agentId: string, tags: string[]): string[] {
       if (trimmed) insert.run(agentId, trimmed);
     }
     // Ensure new tags get a position entry
-    const maxRow = db
-      .prepare("SELECT MAX(position) AS maxPos FROM tag_order")
-      .get() as { maxPos: number | null } | undefined;
+    const maxRow = db.prepare("SELECT MAX(position) AS maxPos FROM tag_order").get() as
+      | { maxPos: number | null }
+      | undefined;
     let nextPos = (maxRow?.maxPos ?? -1) + 1;
-    const insertOrder = db.prepare(
-      "INSERT OR IGNORE INTO tag_order (tag, position) VALUES (?, ?)",
-    );
+    const insertOrder = db.prepare("INSERT OR IGNORE INTO tag_order (tag, position) VALUES (?, ?)");
     for (const tag of canonicalTags) {
       const trimmed = tag.trim();
       if (trimmed) insertOrder.run(trimmed, nextPos++);
@@ -146,9 +150,10 @@ export function reorderTags(orderedTags: string[]): void {
 /** Bulk fetch: agentId -> tags[] for all agents that have tags. */
 export function getAllAgentTags(): Map<string, string[]> {
   const db = getOrchestrationDb();
-  const rows = db
-    .prepare("SELECT agentId, tag FROM agent_tags ORDER BY agentId, tag")
-    .all() as Array<{ agentId: string; tag: string }>;
+  const rows = db.prepare("SELECT agentId, tag FROM agent_tags ORDER BY agentId, tag").all() as Array<{
+    agentId: string;
+    tag: string;
+  }>;
   const map = new Map<string, string[]>();
   for (const row of rows) {
     const existing = map.get(row.agentId);

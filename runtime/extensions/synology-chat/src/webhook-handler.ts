@@ -182,33 +182,25 @@ function parsePayload(req: IncomingMessage, body: string): SynologyWebhookPayloa
   const queryFields = parseQueryParams(req);
   const headerToken = extractTokenFromHeaders(req);
 
-  const token =
-    pickAlias(bodyFields, ["token"]) ?? pickAlias(queryFields, ["token"]) ?? headerToken;
+  const token = pickAlias(bodyFields, ["token"]) ?? pickAlias(queryFields, ["token"]) ?? headerToken;
   const userId =
-    pickAlias(bodyFields, ["user_id", "userId", "user"]) ??
-    pickAlias(queryFields, ["user_id", "userId", "user"]);
+    pickAlias(bodyFields, ["user_id", "userId", "user"]) ?? pickAlias(queryFields, ["user_id", "userId", "user"]);
   const text =
-    pickAlias(bodyFields, ["text", "message", "content"]) ??
-    pickAlias(queryFields, ["text", "message", "content"]);
+    pickAlias(bodyFields, ["text", "message", "content"]) ?? pickAlias(queryFields, ["text", "message", "content"]);
 
   if (!token || !userId || !text) return null;
 
   return {
     token,
-    channel_id:
-      pickAlias(bodyFields, ["channel_id"]) ?? pickAlias(queryFields, ["channel_id"]) ?? undefined,
-    channel_name:
-      pickAlias(bodyFields, ["channel_name"]) ??
-      pickAlias(queryFields, ["channel_name"]) ??
-      undefined,
+    channel_id: pickAlias(bodyFields, ["channel_id"]) ?? pickAlias(queryFields, ["channel_id"]) ?? undefined,
+    channel_name: pickAlias(bodyFields, ["channel_name"]) ?? pickAlias(queryFields, ["channel_name"]) ?? undefined,
     user_id: userId,
     username:
       pickAlias(bodyFields, ["username", "user_name", "name"]) ??
       pickAlias(queryFields, ["username", "user_name", "name"]) ??
       "unknown",
     post_id: pickAlias(bodyFields, ["post_id"]) ?? pickAlias(queryFields, ["post_id"]) ?? undefined,
-    timestamp:
-      pickAlias(bodyFields, ["timestamp"]) ?? pickAlias(queryFields, ["timestamp"]) ?? undefined,
+    timestamp: pickAlias(bodyFields, ["timestamp"]) ?? pickAlias(queryFields, ["timestamp"]) ?? undefined,
     text,
     trigger_word:
       pickAlias(bodyFields, ["trigger_word", "triggerWord"]) ??
@@ -301,19 +293,13 @@ function authorizeSynologyWebhook(params: {
     return { ok: false, statusCode: 401, error: "Invalid token" };
   }
 
-  const auth = authorizeUserForDm(
-    params.payload.user_id,
-    params.account.dmPolicy,
-    params.account.allowedUserIds,
-  );
+  const auth = authorizeUserForDm(params.payload.user_id, params.account.dmPolicy, params.account.allowedUserIds);
   if (!auth.allowed) {
     if (auth.reason === "disabled") {
       return { ok: false, statusCode: 403, error: "DMs are disabled" };
     }
     if (auth.reason === "allowlist-empty") {
-      params.log?.warn(
-        "Synology Chat allowlist is empty while dmPolicy=allowlist; rejecting message",
-      );
+      params.log?.warn("Synology Chat allowlist is empty while dmPolicy=allowlist; rejecting message");
       return {
         ok: false,
         statusCode: 403,
@@ -438,21 +424,12 @@ async function processAuthorizedSynologyWebhook(params: {
       return;
     }
 
-    await sendMessage(
-      params.account.incomingUrl,
-      reply,
-      deliveryUserId,
-      params.account.allowInsecureSsl,
-    );
+    await sendMessage(params.account.incomingUrl, reply, deliveryUserId, params.account.allowInsecureSsl);
     const replyPreview = reply.length > 100 ? `${reply.slice(0, 100)}...` : reply;
-    params.log?.info?.(
-      `Reply sent to ${params.message.payload.username} (${deliveryUserId}): ${replyPreview}`,
-    );
+    params.log?.info?.(`Reply sent to ${params.message.payload.username} (${deliveryUserId}): ${replyPreview}`);
   } catch (err) {
     const errMsg = err instanceof Error ? `${err.message}\n${err.stack}` : String(err);
-    params.log?.error?.(
-      `Failed to process message from ${params.message.payload.username}: ${errMsg}`,
-    );
+    params.log?.error?.(`Failed to process message from ${params.message.payload.username}: ${errMsg}`);
     await sendMessage(
       params.account.incomingUrl,
       "Sorry, an error occurred while processing your message.",

@@ -14,18 +14,16 @@ const account = {
 } as ResolvedGoogleChatAccount;
 
 function stubSuccessfulSend(name: string) {
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue(new Response(JSON.stringify({ name }), { status: 200 }));
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ name }), { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
 
 async function expectDownloadToRejectForResponse(response: Response) {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
-  await expect(
-    downloadGoogleChatMedia({ account, resourceName: "media/123", maxBytes: 10 }),
-  ).rejects.toThrow(/max bytes/i);
+  await expect(downloadGoogleChatMedia({ account, resourceName: "media/123", maxBytes: 10 })).rejects.toThrow(
+    /max bytes/i,
+  );
 }
 
 describe("downloadGoogleChatMedia", () => {

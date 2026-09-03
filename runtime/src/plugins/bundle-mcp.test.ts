@@ -155,9 +155,7 @@ describe("loadEnabledBundleMcpConfig", () => {
     const env = captureEnv(["HOME", "USERPROFILE", "EASY_HOME", "EASY_STATE_DIR"]);
     try {
       const homeDir = await tempHarness.createTempDir("easy-bundle-inline-placeholder-home-");
-      const workspaceDir = await tempHarness.createTempDir(
-        "easy-bundle-inline-placeholder-workspace-",
-      );
+      const workspaceDir = await tempHarness.createTempDir("easy-bundle-inline-placeholder-workspace-");
       process.env.HOME = homeDir;
       process.env.USERPROFILE = homeDir;
       delete process.env.EASY_HOME;
@@ -201,8 +199,7 @@ describe("loadEnabledBundleMcpConfig", () => {
       const loadedArgs = getServerArgs(loadedServer);
       const loadedCommand = isRecord(loadedServer) ? loadedServer.command : undefined;
       const loadedCwd = isRecord(loadedServer) ? loadedServer.cwd : undefined;
-      const loadedEnv =
-        isRecord(loadedServer) && isRecord(loadedServer.env) ? loadedServer.env : {};
+      const loadedEnv = isRecord(loadedServer) && isRecord(loadedServer.env) ? loadedServer.env : {};
 
       expect(loaded.diagnostics).toEqual([]);
       await expectResolvedPathEqual(loadedCwd, pluginRoot);
@@ -217,9 +214,7 @@ describe("loadEnabledBundleMcpConfig", () => {
       );
       expect(
         loadedArgs?.map((entry) =>
-          typeof entry === "string"
-            ? normalizePathForAssertion(path.relative(loadedCwd, entry))
-            : entry,
+          typeof entry === "string" ? normalizePathForAssertion(path.relative(loadedCwd, entry)) : entry,
         ),
       ).toEqual([
         normalizePathForAssertion(path.join("servers", "probe.mjs")),

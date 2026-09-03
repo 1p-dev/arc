@@ -87,9 +87,7 @@ export async function readPostCompactionContext(
     // Extract configured sections from AGENTS.md (default: Session Startup + Red Lines).
     // An explicit empty array disables post-compaction context injection entirely.
     const configuredSections = cfg?.agents?.defaults?.compaction?.postCompactionSections;
-    const sectionNames = Array.isArray(configuredSections)
-      ? configuredSections
-      : DEFAULT_POST_COMPACTION_SECTIONS;
+    const sectionNames = Array.isArray(configuredSections) ? configuredSections : DEFAULT_POST_COMPACTION_SECTIONS;
 
     if (sectionNames.length === 0) {
       return null;
@@ -104,8 +102,7 @@ export async function readPostCompactionContext(
     // explicitly configures the default pair, so that pinning the documented
     // defaults never silently changes behavior vs. leaving the field unset.
     const isDefaultSections =
-      !Array.isArray(configuredSections) ||
-      matchesSectionSet(configuredSections, DEFAULT_POST_COMPACTION_SECTIONS);
+      !Array.isArray(configuredSections) || matchesSectionSet(configuredSections, DEFAULT_POST_COMPACTION_SECTIONS);
     if (sections.length === 0 && isDefaultSections) {
       sections = extractSections(content, LEGACY_POST_COMPACTION_SECTIONS, foundSectionNames);
     }
@@ -126,9 +123,7 @@ export async function readPostCompactionContext(
 
     const combined = sections.join("\n\n").replaceAll("YYYY-MM-DD", dateStamp);
     const safeContent =
-      combined.length > MAX_CONTEXT_CHARS
-        ? combined.slice(0, MAX_CONTEXT_CHARS) + "\n...[truncated]..."
-        : combined;
+      combined.length > MAX_CONTEXT_CHARS ? combined.slice(0, MAX_CONTEXT_CHARS) + "\n...[truncated]..." : combined;
 
     // When using the default section set, use precise prose that names the
     // "Session Startup" sequence explicitly. When custom sections are configured,
@@ -145,9 +140,7 @@ export async function readPostCompactionContext(
       : `Injected sections from AGENTS.md (${displayNames.join(", ")}):`;
 
     return (
-      "[Post-compaction context refresh]\n\n" +
-      `${prose}\n\n` +
-      `${sectionLabel}\n\n${safeContent}\n\n${timeLine}`
+      "[Post-compaction context refresh]\n\n" + `${prose}\n\n` + `${sectionLabel}\n\n${safeContent}\n\n${timeLine}`
     );
   } catch {
     return null;
@@ -160,11 +153,7 @@ export async function readPostCompactionContext(
  * Skips content inside fenced code blocks.
  * Captures until the next heading of same or higher level, or end of string.
  */
-export function extractSections(
-  content: string,
-  sectionNames: string[],
-  foundNames?: string[],
-): string[] {
+export function extractSections(content: string, sectionNames: string[], foundNames?: string[]): string[] {
   const results: string[] = [];
   const lines = content.split("\n");
 

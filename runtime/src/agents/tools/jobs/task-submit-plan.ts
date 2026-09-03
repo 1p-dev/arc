@@ -1,11 +1,11 @@
 import { randomUUID } from "crypto";
-import { TaskSubmitPlanInput } from "../registry/tool-schemas.js";
+import { planLifecycleRejection } from "../../../jobs/model/plan-routing.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob } from "../../../jobs/store/jobs.js";
 import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
 import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
-import { planLifecycleRejection } from "../../../jobs/model/plan-routing.js";
 import type { MailboxMessage } from "../../../orchestration/types.js";
+import { TaskSubmitPlanInput } from "../registry/tool-schemas.js";
 
 export function createTaskSubmitPlanTool(agentId?: string) {
   return {
@@ -34,7 +34,9 @@ export function createTaskSubmitPlanTool(agentId?: string) {
       const task = tasks.find((candidate) => candidate.id === taskId);
       if (!task) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
+          content: [
+            { type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) },
+          ],
         };
       }
 
@@ -67,14 +69,16 @@ export function createTaskSubmitPlanTool(agentId?: string) {
       await saveMessages(jobId, messages);
 
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            status: "submitted",
-            taskId,
-            notifiedCoordinator: job.team.coordinator.agentId,
-          }),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              status: "submitted",
+              taskId,
+              notifiedCoordinator: job.team.coordinator.agentId,
+            }),
+          },
+        ],
       };
     },
   };

@@ -178,9 +178,7 @@ export function createAnthropicPayloadLogger(params: {
           effective = {
             ...(payload as Record<string, unknown>),
             diagnostics: {
-              previous_message_id: params.sessionKey
-                ? (lastResponseIdBySession.get(params.sessionKey) ?? null)
-                : null,
+              previous_message_id: params.sessionKey ? (lastResponseIdBySession.get(params.sessionKey) ?? null) : null,
             },
           };
         }

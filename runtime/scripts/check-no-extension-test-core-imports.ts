@@ -58,18 +58,14 @@ function main() {
   }
 
   if (offenders.length > 0) {
-    console.error(
-      "Extension test files must stay on extension test bridges or public plugin-sdk surfaces.",
-    );
+    console.error("Extension test files must stay on extension test bridges or public plugin-sdk surfaces.");
     for (const offender of offenders.toSorted((a, b) => a.file.localeCompare(b.file))) {
       console.error(`- ${relativeToCwd(offender.file)}: ${offender.hint}`);
     }
     process.exit(1);
   }
 
-  console.log(
-    `OK: extension test files avoid direct core test/internal imports (${files.length} checked).`,
-  );
+  console.log(`OK: extension test files avoid direct core test/internal imports (${files.length} checked).`);
 }
 
 main();

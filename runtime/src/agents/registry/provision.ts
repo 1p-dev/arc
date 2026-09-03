@@ -18,18 +18,14 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
 import { easyStatePath, easyWorkspaceDir, resolveEasyConfigPath } from "../../canon/paths.js";
-import {
-  resolveAgentWorkspaceDirSync,
-  resolveDefaultAgentId,
-} from "./agent-workspace.js";
-import {
-  bootstrapAgentWorkspace,
-  seedMainAgentWorkspace,
-  type AgentRole,
-} from "./agent-workspace-bootstrap.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
+// The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
+import { writeAgentProfile } from "../agent-registry.js";
+import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import {
   getDefaultConfig,
   getDefaultForceLoadedSkills,
@@ -42,25 +38,18 @@ import {
   writePromptConfigIfMissing,
   type PromptConfig,
 } from "../prompt-config/config.js";
-import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
-import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
-import {
-  sameResolvedConfig,
-  type ResolvedToolConfig,
-} from "../tools/policy/agent-groups.js";
-import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
-import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
-import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
-// The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
-import { writeAgentProfile } from "../agent-registry.js";
-import type { ProvisionDeps, ProvisionLogger } from "./provision-types.js";
+import { sameResolvedConfig, type ResolvedToolConfig } from "../tools/policy/agent-groups.js";
+import { bootstrapAgentWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
+import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "./agent-workspace.js";
+import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
 import {
   WORKER_PLUGIN_TOOLS,
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
   resolveAgentTools,
 } from "./provision-tool-policy.js";
+import type { ProvisionDeps, ProvisionLogger } from "./provision-types.js";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 const FLOWDOWN_SKILL_HINTS = [
   "flowdown",
@@ -109,11 +98,7 @@ export {
   isRetainedAgentToolPolicy,
   resolveAgentTools,
 } from "./provision-tool-policy.js";
-export {
-  ALLOWED_AGENT_KEYS,
-  canonicaliseEngramAgentEntry,
-  isCoreAgentId,
-} from "./agent-entry-canon.js";
+export { ALLOWED_AGENT_KEYS, canonicaliseEngramAgentEntry, isCoreAgentId } from "./agent-entry-canon.js";
 
 async function ensureFlowdownCompilerPromptConfig(
   workspace: string,
@@ -232,10 +217,7 @@ async function copyAvatarToWorkspaceOverwrite(
  * Seed voice-config.json for an agent if it doesn't already exist.
  * Uses the default voice from the agent definition.
  */
-function seedVoiceConfig(
-  def: AgentDef,
-  log: { info: (msg: string) => void; warn: (msg: string) => void },
-): void {
+function seedVoiceConfig(def: AgentDef, log: { info: (msg: string) => void; warn: (msg: string) => void }): void {
   if (!def.voice) return;
   const existing = getAgentVoiceConfig(def.id);
   if (existing) return; // already configured -- don't overwrite
@@ -257,10 +239,7 @@ export const ensurePlannerAgents = ensureCoreAgents;
  * Provision the debugger agent on demand (called by /debug command).
  * Not part of CORE_AGENTS -- only materialises when the operator requests it.
  */
-export async function ensureDebuggerAgent(
-  log: ProvisionLogger,
-  deps: ProvisionDeps = {},
-): Promise<void> {
+export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionDeps = {}): Promise<void> {
   const avatarAssetsDir = deps.avatarAssetsDir ?? resolveAvatarAssetsDir();
   // Existence pre-check on a composed read; the registration itself happens
   // under the shared config lock below (#139), re-checked against the fresh
@@ -289,7 +268,20 @@ export async function ensureDebuggerAgent(
     workspace,
     agentDir: agDir,
     skills: ["job-debugger", "skill-catalogue-worker"],
-    tools: { profile: "coding", alsoAllow: ["web_search", "web_fetch", "browser", "oc_message", "oc_agents_list", ...WORKER_PLUGIN_TOOLS, "debug_session_list", "debug_session_read", "debug_job_trace"] },
+    tools: {
+      profile: "coding",
+      alsoAllow: [
+        "web_search",
+        "web_fetch",
+        "browser",
+        "oc_message",
+        "oc_agents_list",
+        ...WORKER_PLUGIN_TOOLS,
+        "debug_session_list",
+        "debug_session_read",
+        "debug_job_trace",
+      ],
+    },
     subagents: { allowAgents: ["*"] },
     identity: {
       name: "Debugger",
@@ -340,10 +332,7 @@ export async function ensureDebuggerAgent(
   }
 }
 
-export async function ensureCoreAgents(
-  log: ProvisionLogger,
-  deps: ProvisionDeps = {},
-): Promise<void> {
+export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps = {}): Promise<void> {
   const avatarAssetsDir = deps.avatarAssetsDir ?? resolveAvatarAssetsDir();
   // Read config
   let raw: string;
@@ -375,12 +364,9 @@ export async function ensureCoreAgents(
 
     if (existing) {
       // Use the actual workspace path from config (may differ from default)
-      const configuredWorkspace = typeof existing.workspace === "string"
-        ? existing.workspace
-        : agentWorkspaceDir(def.id);
-      const existingWorkspace = def.role === "engram"
-        ? agentWorkspaceDir(def.id)
-        : configuredWorkspace;
+      const configuredWorkspace =
+        typeof existing.workspace === "string" ? existing.workspace : agentWorkspaceDir(def.id);
+      const existingWorkspace = def.role === "engram" ? agentWorkspaceDir(def.id) : configuredWorkspace;
 
       // Passthrough agent: ensure tools are denied.
       //
@@ -401,7 +387,9 @@ export async function ensureCoreAgents(
         // Seed passthrough prompt config (mode: "none")
         try {
           await writePromptConfigIfMissing(existingWorkspace, getDefaultConfig("passthrough"));
-        } catch { /* non-fatal */ }
+        } catch {
+          /* non-fatal */
+        }
         if (!existing.identity || typeof existing.identity !== "object") existing.identity = {};
         if (existing.identity.avatar !== AVATAR_FILENAME) {
           existing.identity.avatar = AVATAR_FILENAME;
@@ -438,7 +426,12 @@ export async function ensureCoreAgents(
         } catch (err) {
           log.warn(`agent-provision: failed to enforce Engram prompt config: ${err}`);
         }
-        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
+        const refreshed = await copyAvatarToWorkspaceOverwrite(
+          existingWorkspace,
+          def.avatarAsset,
+          log,
+          avatarAssetsDir,
+        );
         if (refreshed) log.info("agent-provision: refreshed 'engram' avatar");
         try {
           await persistCanonicalEngramProfile();
@@ -456,7 +449,9 @@ export async function ensureCoreAgents(
         if (!sameResolvedConfig(current, targetTools)) {
           existing.tools = targetTools;
           configChanged = true;
-          log.info(`agent-provision: resolved ${def.id} tools (profile=${targetTools.profile ?? "none"}, ${((targetTools.allow ?? targetTools.alsoAllow) ?? []).length} allow, ${(targetTools.deny ?? []).length} deny)`);
+          log.info(
+            `agent-provision: resolved ${def.id} tools (profile=${targetTools.profile ?? "none"}, ${(targetTools.allow ?? targetTools.alsoAllow ?? []).length} allow, ${(targetTools.deny ?? []).length} deny)`,
+          );
         }
       }
 
@@ -486,7 +481,12 @@ export async function ensureCoreAgents(
         log.info(`agent-provision: set identity.avatar on '${def.id}'`);
       }
       if (def.id === "flowdown-compiler") {
-        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
+        const refreshed = await copyAvatarToWorkspaceOverwrite(
+          existingWorkspace,
+          def.avatarAsset,
+          log,
+          avatarAssetsDir,
+        );
         if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
         try {
           await ensureFlowdownCompilerPromptConfig(existingWorkspace, log);
@@ -498,7 +498,12 @@ export async function ensureCoreAgents(
         // the first deploy. Re-check on every boot so the asset catches up on
         // existing installs; `copyAvatarToWorkspaceOverwrite` compares the
         // bytes first, so a converged install writes nothing and says nothing.
-        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
+        const refreshed = await copyAvatarToWorkspaceOverwrite(
+          existingWorkspace,
+          def.avatarAsset,
+          log,
+          avatarAssetsDir,
+        );
         if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
       } else {
         await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
@@ -601,7 +606,7 @@ export async function ensureCoreAgents(
   // Sweep non-core agents: resolve each one's tool config from its stored
   // group + overrides. Main agent (default: true) is resolved like any other
   // -- the `main` group is explicit and no longer special-cased.
-  const coreIds = new Set(CORE_AGENTS.map(d => d.id));
+  const coreIds = new Set(CORE_AGENTS.map((d) => d.id));
   for (const agent of config.agents.list) {
     if (!agent.id || coreIds.has(agent.id)) continue;
     // Infer role from current tools when no override is stored. This lets
@@ -675,23 +680,27 @@ export async function ensureCoreAgents(
     try {
       const { changed, removed } = await stripDeprecatedForceLoadedFromConfig(ws);
       if (changed) {
-        log.info(`agent-provision: stripped deprecated force-loaded skill(s) [${removed.join(", ")}] from '${agent.id}'`);
+        log.info(
+          `agent-provision: stripped deprecated force-loaded skill(s) [${removed.join(", ")}] from '${agent.id}'`,
+        );
       }
       const toolResult = await stripDeprecatedForceLoadedToolsFromConfig(ws);
       if (toolResult.changed) {
-        log.info(`agent-provision: stripped deprecated force-loaded tool(s) [${toolResult.removed.join(", ")}] from '${agent.id}'`);
+        log.info(
+          `agent-provision: stripped deprecated force-loaded tool(s) [${toolResult.removed.join(", ")}] from '${agent.id}'`,
+        );
       }
       // Reserve the ROUTER/ORCHESTRATOR roles from the worker hint-strip so they
       // keep COMMON_HINTS. Identify them the way the rest of this file does --
       // main by `default`, coordinator by the `messaging` tools profile -- not by
       // literal id, since a main/coordinator can carry a non-canonical id.
       const reservedFromHintStrip =
-        RESERVED_HINT_AGENTS.has(agent.id) ||
-        !!agent.default ||
-        agent.tools?.profile === "messaging";
+        RESERVED_HINT_AGENTS.has(agent.id) || !!agent.default || agent.tools?.profile === "messaging";
       const hintResult = await stripDeprecatedHintedFromConfig(ws, !reservedFromHintStrip);
       if (hintResult.changed) {
-        log.info(`agent-provision: stripped deprecated hinted skill(s) [${hintResult.removed.join(", ")}] from '${agent.id}'`);
+        log.info(
+          `agent-provision: stripped deprecated hinted skill(s) [${hintResult.removed.join(", ")}] from '${agent.id}'`,
+        );
       }
     } catch (err) {
       log.warn(`agent-provision: failed to migrate prompt-config for '${agent.id}': ${err}`);
@@ -706,83 +715,86 @@ export async function ensureCoreAgents(
     // #137 clobber class: the runtime's next own config write reverted the
     // sweep's tool/identity sync until the following restart.
     try {
-      const outcome = await mutateConfigFile((fresh) => {
-        const before = stableStringify(fresh);
-        if (Array.isArray(fresh.agents?.list)) {
-          for (const agent of fresh.agents.list) {
-            const ours = config.agents.list.find((a: any) => a.id === agent.id);
-            if (!ours) continue;
-            // Only where it DIFFERS. Assigning unconditionally replaced a
-            // stored object with a freshly built one of equal content but
-            // different key and array order, which is a change to any
-            // order-sensitive comparison and to nothing else.
-            if (!sameResolvedConfig(agent.tools ?? {}, ours.tools ?? {})) {
-              agent.tools = ours.tools;
+      const outcome = await mutateConfigFile(
+        (fresh) => {
+          const before = stableStringify(fresh);
+          if (Array.isArray(fresh.agents?.list)) {
+            for (const agent of fresh.agents.list) {
+              const ours = config.agents.list.find((a: any) => a.id === agent.id);
+              if (!ours) continue;
+              // Only where it DIFFERS. Assigning unconditionally replaced a
+              // stored object with a freshly built one of equal content but
+              // different key and array order, which is a change to any
+              // order-sensitive comparison and to nothing else.
+              if (!sameResolvedConfig(agent.tools ?? {}, ours.tools ?? {})) {
+                agent.tools = ours.tools;
+              }
+              if (stableStringify(agent.identity) !== stableStringify(ours.identity)) {
+                agent.identity = ours.identity;
+              }
             }
-            if (stableStringify(agent.identity) !== stableStringify(ours.identity)) {
-              agent.identity = ours.identity;
+            // Append only the core registrations this pass intentionally created.
+            // Never copy unrelated entries from the pre-lock snapshot into fresh.
+            for (const agentId of createdCoreAgentIds) {
+              const ours = config.agents.list.find((a: any) => a.id === agentId);
+              if (ours && !fresh.agents.list.find((a: any) => a.id === agentId)) {
+                fresh.agents.list.push(ours);
+              }
             }
+            // The two repairs that decide whether this write is ACCEPTED and
+            // whether the next boot has anything left to do. Both were applied to
+            // the pre-lock snapshot only, and the merge above copies nothing but
+            // `tools` and `identity`, so neither ever reached disk:
+            //
+            //  - the unknown-key strip. `.strict()` validates THIS object, so a
+            //    key the snapshot pass removed but this one still carries makes
+            //    the write fail outright and drops the whole sweep.
+            //  - the Engram canonicalisation. Without it a key outside
+            //    ENGRAM_AGENT_ENTRY_KEYS survives here, and the next boot repeats
+            //    the canonicalisation, the log line and this write, for ever.
+            //
+            // Both operate on the fresh read, so neither can resurrect anything
+            // from the stale snapshot -- and both SAY when they change something.
+            // They were silent, on the reasoning that the snapshot pass had
+            // already logged what it found. That reasoning is wrong: these run on
+            // a DIFFERENT object, so they can repair something the snapshot pass
+            // never saw, and then the boot writes with nothing in the journal
+            // naming the reason. Every other branch that decides to write says
+            // why; these are inside the transaction, so they must too.
+            stripUnknownAgentKeys(fresh.agents.list, (message) => {
+              log.info(`${message} (in the write transaction)`);
+            });
+            if (engramCanonicalParams) {
+              const freshEngram = fresh.agents.list.find((a: any) => a?.id === ENGRAM_AGENT_ID);
+              if (freshEngram && canonicaliseEngramAgentEntry(freshEngram, engramCanonicalParams)) {
+                log.info(
+                  "agent-provision: restored Engram's canonical system configuration (in the write transaction)",
+                );
+              }
+            }
+          } else {
+            fresh.agents ??= {};
+            fresh.agents.list = createdCoreAgentIds
+              .map((agentId) => config.agents.list.find((a: any) => a.id === agentId))
+              .filter(Boolean);
           }
-          // Append only the core registrations this pass intentionally created.
-          // Never copy unrelated entries from the pre-lock snapshot into fresh.
-          for (const agentId of createdCoreAgentIds) {
-            const ours = config.agents.list.find((a: any) => a.id === agentId);
-            if (ours && !fresh.agents.list.find((a: any) => a.id === agentId)) {
-              fresh.agents.list.push(ours);
-            }
-          }
-          // The two repairs that decide whether this write is ACCEPTED and
-          // whether the next boot has anything left to do. Both were applied to
-          // the pre-lock snapshot only, and the merge above copies nothing but
-          // `tools` and `identity`, so neither ever reached disk:
-          //
-          //  - the unknown-key strip. `.strict()` validates THIS object, so a
-          //    key the snapshot pass removed but this one still carries makes
-          //    the write fail outright and drops the whole sweep.
-          //  - the Engram canonicalisation. Without it a key outside
-          //    ENGRAM_AGENT_ENTRY_KEYS survives here, and the next boot repeats
-          //    the canonicalisation, the log line and this write, for ever.
-          //
-          // Both operate on the fresh read, so neither can resurrect anything
-          // from the stale snapshot -- and both SAY when they change something.
-          // They were silent, on the reasoning that the snapshot pass had
-          // already logged what it found. That reasoning is wrong: these run on
-          // a DIFFERENT object, so they can repair something the snapshot pass
-          // never saw, and then the boot writes with nothing in the journal
-          // naming the reason. Every other branch that decides to write says
-          // why; these are inside the transaction, so they must too.
-          stripUnknownAgentKeys(fresh.agents.list, (message) => {
-            log.info(`${message} (in the write transaction)`);
-          });
-          if (engramCanonicalParams) {
-            const freshEngram = fresh.agents.list.find((a: any) => a?.id === ENGRAM_AGENT_ID);
-            if (freshEngram && canonicaliseEngramAgentEntry(freshEngram, engramCanonicalParams)) {
-              log.info(
-                "agent-provision: restored Engram's canonical system configuration (in the write transaction)",
-              );
-            }
-          }
-        } else {
-          fresh.agents ??= {};
-          fresh.agents.list = createdCoreAgentIds
-            .map((agentId) => config.agents.list.find((a: any) => a.id === agentId))
-            .filter(Boolean);
-        }
-        // A reconciler writes when the content differs and not otherwise.
-        // `mutateConfigFile` has no diff check of its own -- any return but
-        // SKIP_WRITE writes -- so without this a `configChanged` flag raised by
-        // a repair that turns out to be a no-op against the fresh config still
-        // moves the file's bytes and mtime on every boot. That is what
-        // `platform-tests/unit/boot-config-not-rewritten.test.ts` exists to forbid for
-        // the other boot writers, and this one is now held to it too.
-        if (stableStringify(fresh) === before) return SKIP_WRITE;
-        return true;
-        // Generous lock budget: boot writers queue on the shared config lock.
-      }, {
-        lockTimeoutMs: 60_000,
-        agentFileReviveIds: createdCoreAgentIds,
-        label: "core-agents-provision",
-      });
+          // A reconciler writes when the content differs and not otherwise.
+          // `mutateConfigFile` has no diff check of its own -- any return but
+          // SKIP_WRITE writes -- so without this a `configChanged` flag raised by
+          // a repair that turns out to be a no-op against the fresh config still
+          // moves the file's bytes and mtime on every boot. That is what
+          // `platform-tests/unit/boot-config-not-rewritten.test.ts` exists to forbid for
+          // the other boot writers, and this one is now held to it too.
+          if (stableStringify(fresh) === before) return SKIP_WRITE;
+          return true;
+          // Generous lock budget: boot writers queue on the shared config lock.
+        },
+        {
+          lockTimeoutMs: 60_000,
+          agentFileReviveIds: createdCoreAgentIds,
+          label: "core-agents-provision",
+        },
+      );
       if (outcome !== SKIP_WRITE) {
         log.info("agent-provision: updated openclaw.json with core agents");
       }
@@ -824,5 +836,4 @@ export async function ensureCoreAgents(
       }
     }
   }
-
 }

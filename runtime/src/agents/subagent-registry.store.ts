@@ -74,12 +74,7 @@ export function loadSubagentRegistryFromDisk(): Map<string, SubagentRunRecord> {
     diskCache = null;
     return new Map();
   }
-  if (
-    diskCache &&
-    diskCache.path === pathname &&
-    diskCache.mtimeMs === stat.mtimeMs &&
-    diskCache.size === stat.size
-  ) {
+  if (diskCache && diskCache.path === pathname && diskCache.mtimeMs === stat.mtimeMs && diskCache.size === stat.size) {
     return new Map(diskCache.runs);
   }
   const raw = loadJsonFile(pathname);
@@ -106,9 +101,7 @@ export function loadSubagentRegistryFromDisk(): Map<string, SubagentRunRecord> {
       continue;
     }
     const legacyCompletedAt =
-      isLegacy && typeof typed.announceCompletedAt === "number"
-        ? typed.announceCompletedAt
-        : undefined;
+      isLegacy && typeof typed.announceCompletedAt === "number" ? typed.announceCompletedAt : undefined;
     const cleanupCompletedAt =
       typeof typed.cleanupCompletedAt === "number" ? typed.cleanupCompletedAt : legacyCompletedAt;
     const cleanupHandled =
@@ -120,8 +113,7 @@ export function loadSubagentRegistryFromDisk(): Map<string, SubagentRunRecord> {
     const requesterOrigin = normalizeDeliveryContext(
       typed.requesterOrigin ?? {
         channel: typeof typed.requesterChannel === "string" ? typed.requesterChannel : undefined,
-        accountId:
-          typeof typed.requesterAccountId === "string" ? typed.requesterAccountId : undefined,
+        accountId: typeof typed.requesterAccountId === "string" ? typed.requesterAccountId : undefined,
       },
     );
     const {

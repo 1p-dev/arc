@@ -66,15 +66,10 @@ function legacyImplicitPrimary(cfg: EasyConfig): string {
 
 /** True when the config still carries any legacy model keys worth migrating. */
 export function hasLegacyModelConfig(cfg: EasyConfig): boolean {
-  if (
-    legacyPrimary(cfg.agents?.defaults?.model) ||
-    hasLegacyFallbackOverride(cfg.agents?.defaults?.model)
-  ) {
+  if (legacyPrimary(cfg.agents?.defaults?.model) || hasLegacyFallbackOverride(cfg.agents?.defaults?.model)) {
     return true;
   }
-  return (cfg.agents?.list ?? []).some(
-    (entry) => legacyPrimary(entry.model) || hasLegacyFallbackOverride(entry.model),
-  );
+  return (cfg.agents?.list ?? []).some((entry) => legacyPrimary(entry.model) || hasLegacyFallbackOverride(entry.model));
 }
 
 export function buildMigratedRoutingTable(cfg: EasyConfig): ModelRoutingConfig {
@@ -84,9 +79,7 @@ export function buildMigratedRoutingTable(cfg: EasyConfig): ModelRoutingConfig {
     ? (legacyPrimary(defaults) ?? legacyImplicitPrimary(cfg))
     : undefined;
   const defaultFallbacks = legacyFallbacks(defaults);
-  const defaultChain = effectiveDefaultPrimary
-    ? [effectiveDefaultPrimary, ...defaultFallbacks]
-    : [];
+  const defaultChain = effectiveDefaultPrimary ? [effectiveDefaultPrimary, ...defaultFallbacks] : [];
 
   const rules: RoutingRule[] = [];
   for (const entry of cfg.agents?.list ?? []) {
@@ -109,9 +102,7 @@ export function buildMigratedRoutingTable(cfg: EasyConfig): ModelRoutingConfig {
     // primary when only fallbacks were overridden), then the agent fallbacks
     // (an explicit empty fallbacks array used to disable global fallbacks --
     // a single-model chain preserves that).
-    const chain = [primary ?? effectiveDefaultPrimary, ...fallbacks].filter(
-      (value): value is string => Boolean(value),
-    );
+    const chain = [primary ?? effectiveDefaultPrimary, ...fallbacks].filter((value): value is string => Boolean(value));
     if (chain.length === 0) {
       continue;
     }

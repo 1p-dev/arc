@@ -230,11 +230,7 @@ export type InputItem =
   | { type: "reasoning"; content?: string; encrypted_content?: string; summary?: string }
   | { type: "item_reference"; id: string };
 
-export type ToolChoice =
-  | "auto"
-  | "none"
-  | "required"
-  | { type: "function"; function: { name: string } };
+export type ToolChoice = "auto" | "none" | "required" | { type: "function"; function: { name: string } };
 
 export interface FunctionToolDefinition {
   type: "function";
@@ -347,8 +343,7 @@ export class OpenAIWebSocketManager extends EventEmitter<InternalEvents> {
     this.wsUrl = options.url ?? OPENAI_WS_URL;
     this.maxRetries = options.maxRetries ?? MAX_RETRIES;
     this.backoffDelaysMs = options.backoffDelaysMs ?? BACKOFF_DELAYS_MS;
-    this.socketFactory =
-      options.socketFactory ?? ((url, socketOptions) => new WebSocket(url, socketOptions));
+    this.socketFactory = options.socketFactory ?? ((url, socketOptions) => new WebSocket(url, socketOptions));
   }
 
   // ─── Public API ────────────────────────────────────────────────────────────
@@ -439,9 +434,7 @@ export class OpenAIWebSocketManager extends EventEmitter<InternalEvents> {
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           "OpenAI-Beta": "responses-websocket=v1",
-          ...(isOpenAIPublicWebSocketUrl(this.wsUrl)
-            ? resolveProviderAttributionHeaders("openai")
-            : undefined),
+          ...(isOpenAIPublicWebSocketUrl(this.wsUrl) ? resolveProviderAttributionHeaders("openai") : undefined),
         },
       });
 
@@ -491,14 +484,11 @@ export class OpenAIWebSocketManager extends EventEmitter<InternalEvents> {
       return;
     }
     if (this.retryCount >= this.maxRetries) {
-      this._safeEmitError(
-        new Error(`OpenAIWebSocketManager: max reconnect retries (${this.maxRetries}) exceeded.`),
-      );
+      this._safeEmitError(new Error(`OpenAIWebSocketManager: max reconnect retries (${this.maxRetries}) exceeded.`));
       return;
     }
 
-    const delayMs =
-      this.backoffDelaysMs[Math.min(this.retryCount, this.backoffDelaysMs.length - 1)] ?? 1000;
+    const delayMs = this.backoffDelaysMs[Math.min(this.retryCount, this.backoffDelaysMs.length - 1)] ?? 1000;
     this.retryCount++;
 
     this.retryTimer = setTimeout(() => {
@@ -545,17 +535,13 @@ export class OpenAIWebSocketManager extends EventEmitter<InternalEvents> {
     try {
       parsed = JSON.parse(text);
     } catch {
-      this._safeEmitError(
-        new Error(`OpenAIWebSocketManager: failed to parse message: ${text.slice(0, 200)}`),
-      );
+      this._safeEmitError(new Error(`OpenAIWebSocketManager: failed to parse message: ${text.slice(0, 200)}`));
       return;
     }
 
     if (!parsed || typeof parsed !== "object" || !("type" in parsed)) {
       this._safeEmitError(
-        new Error(
-          `OpenAIWebSocketManager: unexpected message shape (no "type" field): ${text.slice(0, 200)}`,
-        ),
+        new Error(`OpenAIWebSocketManager: unexpected message shape (no "type" field): ${text.slice(0, 200)}`),
       );
       return;
     }

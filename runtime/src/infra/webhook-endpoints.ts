@@ -23,12 +23,7 @@ import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration
 // Types
 // ---------------------------------------------------------------------------
 
-export type WebhookEndpointKind =
-  | "flow_trigger"
-  | "agent_turn"
-  | "notify"
-  | "one_shot"
-  | "consumer";
+export type WebhookEndpointKind = "flow_trigger" | "agent_turn" | "notify" | "one_shot" | "consumer";
 
 export type WebhookEndpointSource = "config" | "flow_build" | "runtime" | "agent" | "plugin";
 
@@ -42,13 +37,7 @@ export type WebhookAuth = {
   secretRef?: string;
 };
 
-export const REVOKE_REASONS = [
-  "one_shot_fired",
-  "expired",
-  "explicit",
-  "run_terminated",
-  "config_removed",
-] as const;
+export const REVOKE_REASONS = ["one_shot_fired", "expired", "explicit", "run_terminated", "config_removed"] as const;
 export type WebhookRevokeReason = (typeof REVOKE_REASONS)[number];
 
 export type WebhookEndpoint = {
@@ -133,8 +122,7 @@ export function createEndpoint(input: CreateEndpointInput): WebhookEndpoint {
     Number.isFinite(input.maxBytes) && (input.maxBytes as number) > 0
       ? Math.floor(input.maxBytes as number)
       : DEFAULT_MAX_BYTES;
-  const ipAllowlist =
-    Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
+  const ipAllowlist = Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
   try {
     getDb()
       .prepare(
@@ -179,8 +167,7 @@ export function upsertEndpoint(input: CreateEndpointInput & { id: string }): Web
     Number.isFinite(input.maxBytes) && (input.maxBytes as number) > 0
       ? Math.floor(input.maxBytes as number)
       : DEFAULT_MAX_BYTES;
-  const ipAllowlist =
-    Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
+  const ipAllowlist = Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
   try {
     getDb()
       .prepare(
@@ -232,16 +219,14 @@ export function upsertEndpoint(input: CreateEndpointInput & { id: string }): Web
 }
 
 export function getEndpointById(id: string): WebhookEndpoint | null {
-  const row = getDb()
-    .prepare(`SELECT ${COLS} FROM webhook_endpoints WHERE id = ?`)
-    .get(id) as RawRow | undefined;
+  const row = getDb().prepare(`SELECT ${COLS} FROM webhook_endpoints WHERE id = ?`).get(id) as RawRow | undefined;
   return row ? hydrate(row) : null;
 }
 
 export function getEndpointByName(name: string): WebhookEndpoint | null {
-  const row = getDb()
-    .prepare(`SELECT ${COLS} FROM webhook_endpoints WHERE name = ? AND revokedAt IS NULL`)
-    .get(name) as RawRow | undefined;
+  const row = getDb().prepare(`SELECT ${COLS} FROM webhook_endpoints WHERE name = ? AND revokedAt IS NULL`).get(name) as
+    | RawRow
+    | undefined;
   return row ? hydrate(row) : null;
 }
 
@@ -286,9 +271,7 @@ export function recordEndpointFireByName(
     const row = getEndpointByName(name);
     if (row) recordEndpointFire(row.id, outcome, nowMs);
   } catch (err) {
-    console.warn(
-      `[webhook-endpoints] recordEndpointFireByName failed for ${name}: ${(err as Error).message}`,
-    );
+    console.warn(`[webhook-endpoints] recordEndpointFireByName failed for ${name}: ${(err as Error).message}`);
   }
 }
 
@@ -299,15 +282,9 @@ export function setEndpointEnabled(id: string, enabled: boolean): boolean {
   return Number(res.changes ?? 0) > 0;
 }
 
-export function revokeEndpoint(
-  id: string,
-  reason: WebhookRevokeReason,
-  nowMs: number = Date.now(),
-): boolean {
+export function revokeEndpoint(id: string, reason: WebhookRevokeReason, nowMs: number = Date.now()): boolean {
   const res = getDb()
-    .prepare(
-      `UPDATE webhook_endpoints SET revokedAt = ?, revokedReason = ? WHERE id = ? AND revokedAt IS NULL`,
-    )
+    .prepare(`UPDATE webhook_endpoints SET revokedAt = ?, revokedReason = ? WHERE id = ? AND revokedAt IS NULL`)
     .run(...sqlParams(nowMs, reason, id));
   return Number(res.changes ?? 0) > 0;
 }

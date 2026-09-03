@@ -8,10 +8,7 @@ import {
   stopWithText,
 } from "./shared.js";
 
-function formatConversationBindingText(params: {
-  channel: string;
-  conversationId: string;
-}): string {
+function formatConversationBindingText(params: { channel: string; conversationId: string }): string {
   if (params.channel === "discord") {
     return `thread:${params.conversationId}`;
   }
@@ -72,9 +69,7 @@ export function handleSubagentsAgentsAction(ctx: SubagentsCommandContext): Comma
     }
   }
 
-  const requesterBindings = resolveSessionBindings(requesterKey).filter(
-    (entry) => entry.targetKind === "session",
-  );
+  const requesterBindings = resolveSessionBindings(requesterKey).filter((entry) => entry.targetKind === "session");
   if (requesterBindings.length > 0) {
     lines.push("", "acp/session bindings:", "-----");
     for (const binding of requesterBindings) {

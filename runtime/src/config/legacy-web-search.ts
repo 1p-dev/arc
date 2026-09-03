@@ -3,13 +3,7 @@ import { mergeMissing } from "./legacy.shared.js";
 
 type JsonRecord = Record<string, unknown>;
 
-const GENERIC_WEB_SEARCH_KEYS = new Set([
-  "enabled",
-  "provider",
-  "maxResults",
-  "timeoutSeconds",
-  "cacheTtlMinutes",
-]);
+const GENERIC_WEB_SEARCH_KEYS = new Set(["enabled", "provider", "maxResults", "timeoutSeconds", "cacheTtlMinutes"]);
 
 const LEGACY_PROVIDER_MAP = {
   brave: "brave",
@@ -49,10 +43,7 @@ function resolveLegacySearchConfig(raw: unknown): JsonRecord | undefined {
   return isRecord(web?.search) ? web.search : undefined;
 }
 
-function copyLegacyProviderConfig(
-  search: JsonRecord,
-  providerKey: LegacyProviderId,
-): JsonRecord | undefined {
+function copyLegacyProviderConfig(search: JsonRecord, providerKey: LegacyProviderId): JsonRecord | undefined {
   const current = search[providerKey];
   return isRecord(current) ? cloneRecord(current) : undefined;
 }
@@ -69,9 +60,7 @@ function hasMappedLegacyWebSearchConfig(raw: unknown): boolean {
   if (hasOwnKey(search, "apiKey")) {
     return true;
   }
-  return (Object.keys(LEGACY_PROVIDER_MAP) as LegacyProviderId[]).some((providerId) =>
-    isRecord(search[providerId]),
-  );
+  return (Object.keys(LEGACY_PROVIDER_MAP) as LegacyProviderId[]).some((providerId) => isRecord(search[providerId]));
 }
 
 function migratePluginWebSearchConfig(params: {
@@ -179,9 +168,7 @@ function normalizeLegacyWebSearchConfigRecord<T extends JsonRecord>(
     if (key === "apiKey") {
       continue;
     }
-    if (
-      (Object.keys(LEGACY_PROVIDER_MAP) as LegacyProviderId[]).includes(key as LegacyProviderId)
-    ) {
+    if ((Object.keys(LEGACY_PROVIDER_MAP) as LegacyProviderId[]).includes(key as LegacyProviderId)) {
       if (isRecord(value)) {
         continue;
       }
@@ -200,9 +187,7 @@ function normalizeLegacyWebSearchConfigRecord<T extends JsonRecord>(
   if (Object.keys(braveConfig).length > 0) {
     migratePluginWebSearchConfig({
       root: nextRoot,
-      legacyPath: hasOwnKey(search, "apiKey")
-        ? "tools.web.search.apiKey"
-        : "tools.web.search.brave",
+      legacyPath: hasOwnKey(search, "apiKey") ? "tools.web.search.apiKey" : "tools.web.search.brave",
       targetPath:
         hasOwnKey(search, "apiKey") && !legacyBraveConfig
           ? "plugins.entries.brave.config.webSearch.apiKey"

@@ -11,17 +11,13 @@ export type BundledSkillsContext = {
   names: Set<string>;
 };
 
-export function resolveBundledSkillsContext(
-  opts: BundledSkillsResolveOptions = {},
-): BundledSkillsContext {
+export function resolveBundledSkillsContext(opts: BundledSkillsResolveOptions = {}): BundledSkillsContext {
   const dir = resolveBundledSkillsDir(opts);
   const names = new Set<string>();
   if (!dir) {
     if (!hasWarnedMissingBundledDir) {
       hasWarnedMissingBundledDir = true;
-      skillsLogger.warn(
-        "Bundled skills directory could not be resolved; built-in skills may be missing.",
-      );
+      skillsLogger.warn("Bundled skills directory could not be resolved; built-in skills may be missing.");
     }
     return { dir, names };
   }

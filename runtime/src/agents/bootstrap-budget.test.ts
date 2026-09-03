@@ -107,9 +107,7 @@ describe("analyzeBootstrapBudget", () => {
 
 describe("bootstrap prompt warnings", () => {
   it("appends warning details to the turn prompt instead of mutating the system prompt", () => {
-    const prompt = appendBootstrapPromptWarning("Please continue.", [
-      "AGENTS.md: 200 raw -> 0 injected",
-    ]);
+    const prompt = appendBootstrapPromptWarning("Please continue.", ["AGENTS.md: 200 raw -> 0 injected"]);
     expect(prompt.startsWith("Please continue.")).toBe(true);
     expect(prompt).toContain("[Bootstrap truncation warning]");
     expect(prompt).toContain("Treat Project Context as partial");
@@ -118,9 +116,7 @@ describe("bootstrap prompt warnings", () => {
   });
 
   it("preserves raw prompt whitespace when appending warning details", () => {
-    const prompt = appendBootstrapPromptWarning("  indented\nkeep tail  ", [
-      "AGENTS.md: 200 raw -> 0 injected",
-    ]);
+    const prompt = appendBootstrapPromptWarning("  indented\nkeep tail  ", ["AGENTS.md: 200 raw -> 0 injected"]);
 
     expect(prompt).toContain("  indented\nkeep tail  ");
     expect(prompt.indexOf("  indented\nkeep tail  ")).toBe(0);
@@ -390,9 +386,7 @@ describe("bootstrap prompt warnings", () => {
       bootstrapMaxChars: 120,
       bootstrapTotalMaxChars: 200,
     });
-    expect(buildBootstrapTruncationSignature(left)).not.toBe(
-      buildBootstrapTruncationSignature(right),
-    );
+    expect(buildBootstrapTruncationSignature(left)).not.toBe(buildBootstrapTruncationSignature(right));
   });
 
   it("builds truncation report metadata from analysis + warning decision", () => {
@@ -436,11 +430,7 @@ describe("bootstrap prompt warnings", () => {
     });
     const optimizedTurns = [stableSystemPrompt, stableSystemPrompt, stableSystemPrompt];
     const injectLegacyWarning = (prompt: string, lines: string[]) => {
-      const warningBlock = [
-        "⚠ Bootstrap truncation warning:",
-        ...lines.map((line) => `- ${line}`),
-        "",
-      ].join("\n");
+      const warningBlock = ["⚠ Bootstrap truncation warning:", ...lines.map((line) => `- ${line}`), ""].join("\n");
       return prompt.replace("## AGENTS.md", `${warningBlock}## AGENTS.md`);
     };
     const legacyTurns = [

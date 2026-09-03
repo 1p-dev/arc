@@ -20,25 +20,14 @@ describe("stripAssistantInternalScaffolding", () => {
   });
 
   it("supports relevant_memories tag variants", () => {
-    const input = [
-      "<relevant_memories>",
-      "Internal memory note",
-      "</relevant_memories>",
-      "Visible",
-    ].join("\n");
+    const input = ["<relevant_memories>", "Internal memory note", "</relevant_memories>", "Visible"].join("\n");
     expect(stripAssistantInternalScaffolding(input)).toBe("Visible");
   });
 
   it("keeps relevant-memories tags inside fenced code", () => {
-    const input = [
-      "```xml",
-      "<relevant-memories>",
-      "sample",
-      "</relevant-memories>",
-      "```",
-      "",
-      "Visible text",
-    ].join("\n");
+    const input = ["```xml", "<relevant-memories>", "sample", "</relevant-memories>", "```", "", "Visible text"].join(
+      "\n",
+    );
     expect(stripAssistantInternalScaffolding(input)).toBe(input);
   });
 

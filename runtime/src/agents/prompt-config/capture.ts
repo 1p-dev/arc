@@ -1,3 +1,4 @@
+import * as crypto from "crypto";
 /**
  * What was actually sent to the model, kept for the operator.
  *
@@ -12,11 +13,9 @@
  * workspace authority directly -- same function, one hop fewer.
  */
 import * as fs from "fs/promises";
-import * as crypto from "crypto";
 import * as nodePath from "path";
-
-import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 
 /**
  * Latest-LLM-input capture for an agent. One file per agent, overwritten on
@@ -85,12 +84,7 @@ export function summariseTool(raw: any): CapturedTool | null {
   const name = typeof raw.name === "string" ? raw.name : "";
   if (!name) return null;
   const description = typeof raw.description === "string" ? raw.description : "";
-  const schema =
-    raw.parameters ??
-    raw.inputSchema ??
-    raw.input_schema ??
-    raw.schema ??
-    null;
+  const schema = raw.parameters ?? raw.inputSchema ?? raw.input_schema ?? raw.schema ?? null;
   return { name, description, schema };
 }
 
@@ -192,10 +186,7 @@ function parseCapture(parsed: any): CapturedLlmInput | null {
  * the per-session capture file under `<workspaceDir>/captures/`. When omitted,
  * reads the agent-level "latest" file (whichever session most recently fired).
  */
-export async function loadCaptureFromDisk(
-  agentId: string,
-  sessionKey?: string,
-): Promise<CapturedLlmInput | null> {
+export async function loadCaptureFromDisk(agentId: string, sessionKey?: string): Promise<CapturedLlmInput | null> {
   try {
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
     const path = sessionKey
@@ -208,7 +199,9 @@ export async function loadCaptureFromDisk(
       setLlmInputCapture(cacheKey, full);
       return full;
     }
-  } catch { /* missing or invalid */ }
+  } catch {
+    /* missing or invalid */
+  }
   return null;
 }
 
@@ -230,18 +223,20 @@ export function saveCapturedToDisk(
   data: CapturedLlmInput,
   logger: { warn: (msg: string) => void },
 ): void {
-  resolveAgentWorkspaceDir(agentId).then(async (workspaceDir) => {
-    const payload = JSON.stringify(data) + "\n";
-    const agentLevelPath = nodePath.join(workspaceDir, CAPTURE_FILENAME);
-    await fs.writeFile(agentLevelPath, payload, "utf-8").catch((err: unknown) => {
-      logger.warn(`[prompt-capture] failed to persist agent-level capture for ${agentId}: ${err}`);
-    });
-    if (data.sessionKey) {
-      const sessionPath = sessionCapturePath(workspaceDir, data.sessionKey);
-      await fs.mkdir(nodePath.dirname(sessionPath), { recursive: true }).catch(() => {});
-      await fs.writeFile(sessionPath, payload, "utf-8").catch((err: unknown) => {
-        logger.warn(`[prompt-capture] failed to persist per-session capture for ${data.sessionKey}: ${err}`);
+  resolveAgentWorkspaceDir(agentId)
+    .then(async (workspaceDir) => {
+      const payload = JSON.stringify(data) + "\n";
+      const agentLevelPath = nodePath.join(workspaceDir, CAPTURE_FILENAME);
+      await fs.writeFile(agentLevelPath, payload, "utf-8").catch((err: unknown) => {
+        logger.warn(`[prompt-capture] failed to persist agent-level capture for ${agentId}: ${err}`);
       });
-    }
-  }).catch(() => {});
+      if (data.sessionKey) {
+        const sessionPath = sessionCapturePath(workspaceDir, data.sessionKey);
+        await fs.mkdir(nodePath.dirname(sessionPath), { recursive: true }).catch(() => {});
+        await fs.writeFile(sessionPath, payload, "utf-8").catch((err: unknown) => {
+          logger.warn(`[prompt-capture] failed to persist per-session capture for ${data.sessionKey}: ${err}`);
+        });
+      }
+    })
+    .catch(() => {});
 }

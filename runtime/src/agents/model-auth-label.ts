@@ -1,10 +1,6 @@
 import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
-import {
-  ensureAuthProfileStore,
-  resolveAuthProfileDisplayLabel,
-  resolveAuthProfileOrder,
-} from "./auth-profiles.js";
+import { ensureAuthProfileStore, resolveAuthProfileDisplayLabel, resolveAuthProfileOrder } from "./auth-profiles.js";
 import { resolveEnvApiKey, resolveUsableCustomProviderApiKey } from "./model-auth.js";
 import { normalizeProviderId } from "./model-selection.js";
 

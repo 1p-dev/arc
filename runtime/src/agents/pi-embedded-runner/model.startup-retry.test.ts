@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const discoverAuthStorageMock = vi.fn<(agentDir?: string) => { mocked: true }>(() => ({
   mocked: true,
 }));
-const discoverModelsMock = vi.fn<
-  (authStorage: unknown, agentDir: string) => { find: ReturnType<typeof vi.fn> }
->(() => ({ find: vi.fn(() => null) }));
+const discoverModelsMock = vi.fn<(authStorage: unknown, agentDir: string) => { find: ReturnType<typeof vi.fn> }>(
+  () => ({ find: vi.fn(() => null) }),
+);
 
 let hookCacheCleared = false;
 const clearProviderRuntimeHookCacheMock = vi.fn<() => void>(() => {

@@ -30,9 +30,7 @@ let pluginGraph: PluginSdkProjects;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/projects"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/projects\.ts$/,
-  );
+  expect(aliasMap["easy/plugin-sdk/projects"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/projects\.ts$/);
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,

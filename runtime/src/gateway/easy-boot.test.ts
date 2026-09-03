@@ -164,7 +164,7 @@ vi.mock("../knowledge/fold-heal.js", () => ({
   runFoldNoChunksHeal: stepMocks.step("fold-heal-chunks", { ran: false }),
 }));
 
-import { runEasyBootSequence } from "./easy-boot.js";
+import type { EasyConfig } from "../config/types.easy.js";
 import {
   isOnboardingDone,
   profilesReadyGate,
@@ -173,10 +173,10 @@ import {
   updateGateMainWorkspace,
 } from "../infra/boot-state.js";
 import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
-import { checkUpdateGate } from "../update-gate/gate.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
+import { checkUpdateGate } from "../update-gate/gate.js";
 import { resolveEasyShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
-import type { EasyConfig } from "../config/types.easy.js";
+import { runEasyBootSequence } from "./easy-boot.js";
 
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 let root: string;
@@ -260,13 +260,32 @@ describe("runEasyBootSequence", () => {
 
     const once = (name: string) => stepMocks.order.filter((n) => n === name).length;
     for (const name of [
-      "vault-broker", "vault-exec-use", "fold-credentials", "events-init",
-      "component-versions", "dev-fake", "legacy-model-keys", "model-routing",
-      "skills-sync", "sandbox-cli", "prompt-mode", "profiles-load",
-      "core-agents", "default-workspace", "project-defaults", "project-reconciler",
-      "session-mirror", "memory-systems-workspace", "auth-profiles",
-      "passthrough-reaper", "core-memory", "recall-backfill", "context-sources",
-      "wait-for-fold", "update-gate-seed", "gateway-warmup",
+      "vault-broker",
+      "vault-exec-use",
+      "fold-credentials",
+      "events-init",
+      "component-versions",
+      "dev-fake",
+      "legacy-model-keys",
+      "model-routing",
+      "skills-sync",
+      "sandbox-cli",
+      "prompt-mode",
+      "profiles-load",
+      "core-agents",
+      "default-workspace",
+      "project-defaults",
+      "project-reconciler",
+      "session-mirror",
+      "memory-systems-workspace",
+      "auth-profiles",
+      "passthrough-reaper",
+      "core-memory",
+      "recall-backfill",
+      "context-sources",
+      "wait-for-fold",
+      "update-gate-seed",
+      "gateway-warmup",
     ]) {
       expect(once(name), `${name} must fire exactly once`).toBe(1);
     }

@@ -238,12 +238,8 @@ describe("gateway config write concurrency", () => {
       }
 
       const outcomes = await runAtSameBaseHash(baseHash);
-      const responses = outcomes.flatMap((outcome) =>
-        outcome.status === "fulfilled" ? [outcome.value] : [],
-      );
-      const rejected = outcomes.flatMap((outcome) =>
-        outcome.status === "rejected" ? [outcome.reason] : [],
-      );
+      const responses = outcomes.flatMap((outcome) => (outcome.status === "fulfilled" ? [outcome.value] : []));
+      const rejected = outcomes.flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []));
       const responseConflicts = responses.filter(
         (response) => !response.ok && isExplicitConflict(response.error?.message),
       );
@@ -253,14 +249,10 @@ describe("gateway config write concurrency", () => {
         gateway?: { port?: number };
       };
       const missingSuccessfulEffects = [
-        ...(outcomes[0].status === "fulfilled" &&
-        outcomes[0].value.ok &&
-        persisted.logging?.level !== "debug"
+        ...(outcomes[0].status === "fulfilled" && outcomes[0].value.ok && persisted.logging?.level !== "debug"
           ? ["logging.level"]
           : []),
-        ...(outcomes[1].status === "fulfilled" &&
-        outcomes[1].value.ok &&
-        persisted.gateway?.port !== 18790
+        ...(outcomes[1].status === "fulfilled" && outcomes[1].value.ok && persisted.gateway?.port !== 18790
           ? ["gateway.port"]
           : []),
       ];
@@ -268,8 +260,7 @@ describe("gateway config write concurrency", () => {
       expect({
         successCount: responses.filter((response) => response.ok).length,
         explicitConflictCount: responseConflicts.length + rejectedConflicts.length,
-        unexpectedFailureCount:
-          responses.filter((response) => !response.ok).length - responseConflicts.length,
+        unexpectedFailureCount: responses.filter((response) => !response.ok).length - responseConflicts.length,
         unexpectedRejectionCount: rejected.length - rejectedConflicts.length,
         missingSuccessfulEffects,
       }).toEqual({
@@ -293,11 +284,7 @@ describe("gateway config write concurrency", () => {
         }
         centralWriterFault.current = new ConfigWriteConflictError();
 
-        const { response, context } = await callConfigWriteMethod(
-          method,
-          { logging: { level: "debug" } },
-          baseHash,
-        );
+        const { response, context } = await callConfigWriteMethod(method, { logging: { level: "debug" } }, baseHash);
 
         expect(response).toEqual({
           ok: false,

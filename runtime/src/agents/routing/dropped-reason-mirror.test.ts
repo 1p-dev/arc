@@ -25,9 +25,7 @@ const uiFile = path.resolve(here, "..", "..", "..", "..", "ui", "src", "gateway"
 
 function reasonUnion(filePath: string): string[] {
   const source = fs.readFileSync(filePath, "utf8");
-  const typeBlock = source.match(
-    /export type RouteDroppedModel = \{[\s\S]*?reason:([\s\S]*?);[\s\S]*?\}/u,
-  );
+  const typeBlock = source.match(/export type RouteDroppedModel = \{[\s\S]*?reason:([\s\S]*?);[\s\S]*?\}/u);
   if (!typeBlock) {
     throw new Error(`No RouteDroppedModel reason union found in ${filePath}`);
   }

@@ -299,17 +299,14 @@ function scoreFlow(entry: IndexedFlow, queryStemmed: string[]): number {
     const inAll = entry.allStems.includes(qStem);
     const prefixMatch =
       !inAll &&
-      entry.allStems.some(
-        (s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
-      );
+      entry.allStems.some((s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3));
 
     if (inAll || prefixMatch) {
       score += inAll ? 1 : 0.5;
       if (
         entry.nameStems.includes(qStem) ||
         entry.nameStems.some(
-          (s) =>
-            (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
+          (s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
         )
       ) {
         score += 2;
@@ -339,11 +336,7 @@ function scoreFlow(entry: IndexedFlow, queryStemmed: string[]): number {
  *
  * Empty query returns empty array.
  */
-export function searchFlows(
-  query: string,
-  opts: FlowSearchOptions,
-  limit: number = 5,
-): SearchableFlow[] {
+export function searchFlows(query: string, opts: FlowSearchOptions, limit: number = 5): SearchableFlow[] {
   if (!query) return [];
   const queryStemmed = tokenise(query);
   if (queryStemmed.length === 0) return [];
@@ -360,9 +353,7 @@ export function searchFlows(
     entries.push(...getOrBuildDirIndex(opts.globalWorkspacePath, false).indexed);
   }
 
-  const scored = entries
-    .map((entry) => ({ entry, score: scoreFlow(entry, queryStemmed) }))
-    .filter((r) => r.score > 0);
+  const scored = entries.map((entry) => ({ entry, score: scoreFlow(entry, queryStemmed) })).filter((r) => r.score > 0);
 
   // Dedupe by absolute path -- if the same file is in both dirs (unusual
   // but possible via symlinks), keep the agent-local variant.

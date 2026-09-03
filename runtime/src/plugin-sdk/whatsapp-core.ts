@@ -1,19 +1,12 @@
 export type { ChannelPlugin } from "./channel-plugin-common.js";
 export type { EasyConfig } from "../config/config.js";
-export {
-  DEFAULT_ACCOUNT_ID,
-  buildChannelConfigSchema,
-  getChatChannelMeta,
-} from "./channel-plugin-common.js";
+export { DEFAULT_ACCOUNT_ID, buildChannelConfigSchema, getChatChannelMeta } from "./channel-plugin-common.js";
 export {
   formatWhatsAppConfigAllowFromEntries,
   resolveWhatsAppConfigAllowFrom,
   resolveWhatsAppConfigDefaultTo,
 } from "./channel-config-helpers.js";
-export {
-  resolveWhatsAppGroupRequireMention,
-  resolveWhatsAppGroupToolPolicy,
-} from "../../extensions/whatsapp/api.js";
+export { resolveWhatsAppGroupRequireMention, resolveWhatsAppGroupToolPolicy } from "../../extensions/whatsapp/api.js";
 export { resolveWhatsAppGroupIntroHint } from "../channels/plugins/whatsapp-shared.js";
 export {
   ToolAuthorizationError,

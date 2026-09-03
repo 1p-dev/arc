@@ -30,12 +30,14 @@ describe("project browser profile bindings", () => {
   it("makes the first linked profile the project default and supports several profiles", () => {
     const project = createProject({ name: "Launch" });
 
-    expect(
-      linkProjectBrowserProfile({ projectId: project.id, profileName: "Client-One" }),
-    ).toMatchObject({ profileName: "client-one", isDefault: true });
-    expect(
-      linkProjectBrowserProfile({ projectId: project.id, profileName: "client-two" }),
-    ).toMatchObject({ profileName: "client-two", isDefault: false });
+    expect(linkProjectBrowserProfile({ projectId: project.id, profileName: "Client-One" })).toMatchObject({
+      profileName: "client-one",
+      isDefault: true,
+    });
+    expect(linkProjectBrowserProfile({ projectId: project.id, profileName: "client-two" })).toMatchObject({
+      profileName: "client-two",
+      isDefault: false,
+    });
     expect(listProjectBrowserProfiles(project.id)).toEqual([
       expect.objectContaining({ profileName: "client-one", isDefault: true }),
       expect.objectContaining({ profileName: "client-two", isDefault: false }),

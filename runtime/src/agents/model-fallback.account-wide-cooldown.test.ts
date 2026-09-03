@@ -31,9 +31,7 @@ type AuthProfilesModule = typeof import("./auth-profiles.js");
 type ModelFallbackModule = typeof import("./model-fallback.js");
 type FixtureModule = typeof import("./test-helpers/model-fallback-config-fixture.js");
 
-let mockedEnsureAuthProfileStore: ReturnType<
-  typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>
->;
+let mockedEnsureAuthProfileStore: ReturnType<typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>>;
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let _probeThrottleInternals: ModelFallbackModule["_probeThrottleInternals"];
 let makeCfg: FixtureModule["makeModelFallbackCfg"];
@@ -51,10 +49,7 @@ const HEALTHY = { provider: "anthropic", model: "claude-haiku-3-5" };
  * healthy provider (no profiles => the walk dispatches it without consulting
  * cooldowns, exactly as it does live for a provider on an env key).
  */
-function storeWithCooledAccounts(params: {
-  until: number;
-  reason: string | undefined;
-}): AuthProfileStore {
+function storeWithCooledAccounts(params: { until: number; reason: string | undefined }): AuthProfileStore {
   const ids = ["openai:D1", "openai:D2", "openai:D3"];
   const store: AuthProfileStore = {
     version: 1,
@@ -88,10 +83,7 @@ function chainCfg(): EasyConfig {
       defaults: {
         model: {
           primary: `${PRIMARY.provider}/${PRIMARY.model}`,
-          fallbacks: [
-            `${SIBLING.provider}/${SIBLING.model}`,
-            `${HEALTHY.provider}/${HEALTHY.model}`,
-          ],
+          fallbacks: [`${SIBLING.provider}/${SIBLING.model}`, `${HEALTHY.provider}/${HEALTHY.model}`],
         },
       },
     },
@@ -118,9 +110,7 @@ describe("runWithModelFallback – a sibling model cannot escape an account-wide
     vi.resetModules();
     const authProfilesModule = await import("./auth-profiles.js");
     const modelFallbackModule = await import("./model-fallback.js");
-    const fixtureModule: FixtureModule = await import(
-      "./test-helpers/model-fallback-config-fixture.js"
-    );
+    const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
     mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
     runWithModelFallback = modelFallbackModule.runWithModelFallback;
     _probeThrottleInternals = modelFallbackModule._probeThrottleInternals;
@@ -154,9 +144,7 @@ describe("runWithModelFallback – a sibling model cannot escape an account-wide
   // The skip must not make the walk lie: the record the sibling leaves behind
   // still names every cooled account and when the first one comes back.
   it("still names every cooled account and its reset in the skipped sibling's record", async () => {
-    const { result } = await walk(
-      storeWithCooledAccounts({ until: WEEK_LIMIT_UNTIL, reason: "weekly-limit" }),
-    );
+    const { result } = await walk(storeWithCooledAccounts({ until: WEEK_LIMIT_UNTIL, reason: "weekly-limit" }));
 
     const siblingAttempt = result.attempts.find(
       (attempt) => attempt.provider === SIBLING.provider && attempt.model === SIBLING.model,
@@ -184,9 +172,7 @@ describe("runWithModelFallback – a sibling model cannot escape an account-wide
   // CONTROL — fail open. Nobody recorded why the account is cooling, so the walk
   // keeps today's behaviour rather than inventing a skip from a missing reason.
   it("still dispatches the sibling when no cooldown reason was recorded", async () => {
-    const { dispatched } = await walk(
-      storeWithCooledAccounts({ until: WEEK_LIMIT_UNTIL, reason: undefined }),
-    );
+    const { dispatched } = await walk(storeWithCooledAccounts({ until: WEEK_LIMIT_UNTIL, reason: undefined }));
 
     expect(dispatched[0]).toBe(`${SIBLING.provider}/${SIBLING.model}`);
   });

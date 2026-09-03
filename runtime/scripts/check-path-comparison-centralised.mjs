@@ -44,11 +44,7 @@ const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "
 const SOURCE_ROOTS = ["src", "extensions"];
 
 /** The API, and the two primitives it is built from. */
-const CANON_FILES = new Set([
-  "src/canon/paths.ts",
-  "src/infra/path-guards.ts",
-  "src/infra/boundary-path.ts",
-]);
+const CANON_FILES = new Set(["src/canon/paths.ts", "src/infra/path-guards.ts", "src/infra/boundary-path.ts"]);
 
 /**
  * Inline escape hatch, for a file that is mostly in-class but holds one
@@ -237,10 +233,7 @@ function isDotDotComparison(node) {
   }
   if (ts.isBinaryExpression(node)) {
     const op = node.operatorToken.kind;
-    if (
-      op !== ts.SyntaxKind.EqualsEqualsEqualsToken &&
-      op !== ts.SyntaxKind.ExclamationEqualsEqualsToken
-    ) {
+    if (op !== ts.SyntaxKind.EqualsEqualsEqualsToken && op !== ts.SyntaxKind.ExclamationEqualsEqualsToken) {
       return false;
     }
     const [left, right] = [node.left, node.right];
@@ -330,7 +323,7 @@ function main() {
   }
   console.error("Hand-rolled path containment found. Use the canon API instead:");
   console.error("");
-  console.error("  import { isSamePath, isWithin, relativeWithin, findContaining } from \"<...>/canon/paths.js\";");
+  console.error('  import { isSamePath, isWithin, relativeWithin, findContaining } from "<...>/canon/paths.js";');
   console.error("");
   console.error("Take the remainder from `relativeWithin`, never from `isWithin` plus a separate");
   console.error("`path.relative` -- the remainder is only meaningful against the spelling that matched.");

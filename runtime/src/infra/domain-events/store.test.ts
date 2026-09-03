@@ -60,9 +60,7 @@ function mkEvent(overrides: Partial<DomainEvent> = {}): DomainEvent {
 }
 
 function rawRow(seq: number): Record<string, unknown> {
-  return getOrchestrationDb()
-    .prepare("SELECT * FROM domain_events WHERE seq = ?")
-    .get(seq) as Record<string, unknown>;
+  return getOrchestrationDb().prepare("SELECT * FROM domain_events WHERE seq = ?").get(seq) as Record<string, unknown>;
 }
 
 describe("appendDomainEvent", () => {
@@ -141,9 +139,7 @@ describe("listDomainEventsSince", () => {
     await seed(3);
     const rows = await listDomainEventsSince();
     expect(rows.map((row) => row.entityId)).toEqual(["e-0", "e-1", "e-2"]);
-    expect(rows.map((row) => row.seq)).toEqual(
-      [...rows].toSorted((a, b) => a.seq - b.seq).map((row) => row.seq),
-    );
+    expect(rows.map((row) => row.seq)).toEqual([...rows].toSorted((a, b) => a.seq - b.seq).map((row) => row.seq));
   });
 
   it("returns only events strictly after the cursor", async () => {

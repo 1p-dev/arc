@@ -4,11 +4,7 @@ import {
   normalizeInputProvenance,
   type InputProvenance,
 } from "./input-provenance.js";
-import {
-  buildSystemEntryMessage,
-  normalizeSystemEntryMeta,
-  type SystemEntryAgentMessage,
-} from "./system-entry.js";
+import { buildSystemEntryMessage, normalizeSystemEntryMeta, type SystemEntryAgentMessage } from "./system-entry.js";
 
 export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
 export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
@@ -89,17 +85,13 @@ function readOptionalStrings(value: unknown): string[] | undefined {
     return undefined;
   }
   const values = [
-    ...new Set(
-      value.map((item) => readOptionalString(item)).filter((item): item is string => Boolean(item)),
-    ),
+    ...new Set(value.map((item) => readOptionalString(item)).filter((item): item is string => Boolean(item))),
   ];
   return values.length > 0 ? values : undefined;
 }
 
 function isDeliveryMode(value: unknown): value is TeamChatDeliveryMode {
-  return (
-    typeof value === "string" && (TEAM_CHAT_DELIVERY_MODES as readonly string[]).includes(value)
-  );
+  return typeof value === "string" && (TEAM_CHAT_DELIVERY_MODES as readonly string[]).includes(value);
 }
 
 function isDirection(value: unknown): value is TeamChatDirection {
@@ -219,9 +211,7 @@ export function applyTeamChatToPersistedMessage(
   return message;
 }
 
-export function normalizeTeamChatMessageDescriptor(
-  value: unknown,
-): TeamChatMessageDescriptor | undefined {
+export function normalizeTeamChatMessageDescriptor(value: unknown): TeamChatMessageDescriptor | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
@@ -405,10 +395,7 @@ function stripTeamChatReplyRouteFooter(text: string): string {
   while (lastContent >= 0 && !lines[lastContent]?.trim()) {
     lastContent -= 1;
   }
-  if (
-    lastContent < 0 ||
-    !RESERVED_TEAM_CHAT_REPLY_ROUTE_RE.test(lines[lastContent]?.trim() ?? "")
-  ) {
+  if (lastContent < 0 || !RESERVED_TEAM_CHAT_REPLY_ROUTE_RE.test(lines[lastContent]?.trim() ?? "")) {
     return text;
   }
   lines.splice(lastContent, 1);
@@ -438,9 +425,7 @@ export function stripTeamChatModelEnvelope(text: string): string {
   return withoutReplyRoute.slice(cursor).trimStart();
 }
 
-export function stripTeamChatModelEnvelopeFromAssistantMessage(
-  message: AgentMessage,
-): AgentMessage {
+export function stripTeamChatModelEnvelopeFromAssistantMessage(message: AgentMessage): AgentMessage {
   const raw = message as unknown as Record<string, unknown>;
   if (raw.role !== "assistant") return message;
   if (typeof raw.content === "string") {

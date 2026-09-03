@@ -80,8 +80,7 @@ function resolveNamespaceMatch(
   }
 
   const separatorIndex = trimmedData.indexOf(":");
-  const namespace =
-    separatorIndex >= 0 ? trimmedData.slice(0, separatorIndex) : normalizeNamespace(trimmedData);
+  const namespace = separatorIndex >= 0 ? trimmedData.slice(0, separatorIndex) : normalizeNamespace(trimmedData);
   const registration = interactiveHandlers.get(toRegistryKey(channel, namespace));
   if (!registration) {
     return null;
@@ -191,17 +190,11 @@ export async function dispatchPluginInteractiveHandler(params: {
   data: string;
   callbackId?: string;
   interactionId?: string;
-  ctx:
-    | TelegramInteractiveDispatchContext
-    | DiscordInteractiveDispatchContext
-    | SlackInteractiveDispatchContext;
+  ctx: TelegramInteractiveDispatchContext | DiscordInteractiveDispatchContext | SlackInteractiveDispatchContext;
   respond:
     | {
         reply: (params: { text: string; buttons?: PluginInteractiveButtons }) => Promise<void>;
-        editMessage: (params: {
-          text: string;
-          buttons?: PluginInteractiveButtons;
-        }) => Promise<void>;
+        editMessage: (params: { text: string; buttons?: PluginInteractiveButtons }) => Promise<void>;
         editButtons: (params: { buttons: PluginInteractiveButtons }) => Promise<void>;
         clearButtons: () => Promise<void>;
         deleteMessage: () => Promise<void>;
@@ -215,8 +208,7 @@ export async function dispatchPluginInteractiveHandler(params: {
     return { matched: false, handled: false, duplicate: false };
   }
 
-  const dedupeKey =
-    params.channel === "telegram" ? params.callbackId?.trim() : params.interactionId?.trim();
+  const dedupeKey = params.channel === "telegram" ? params.callbackId?.trim() : params.interactionId?.trim();
   if (dedupeKey && callbackDedupe.peek(dedupeKey)) {
     return { matched: true, handled: true, duplicate: true };
   }
@@ -229,8 +221,7 @@ export async function dispatchPluginInteractiveHandler(params: {
     | ReturnType<PluginInteractiveSlackHandlerRegistration["handler"]>;
   if (params.channel === "telegram") {
     result = dispatchTelegramInteractiveHandler({
-      registration: match.registration as RegisteredInteractiveHandler &
-        PluginInteractiveTelegramHandlerRegistration,
+      registration: match.registration as RegisteredInteractiveHandler & PluginInteractiveTelegramHandlerRegistration,
       data: params.data,
       namespace: match.namespace,
       payload: match.payload,
@@ -239,8 +230,7 @@ export async function dispatchPluginInteractiveHandler(params: {
     });
   } else if (params.channel === "discord") {
     result = dispatchDiscordInteractiveHandler({
-      registration: match.registration as RegisteredInteractiveHandler &
-        PluginInteractiveDiscordHandlerRegistration,
+      registration: match.registration as RegisteredInteractiveHandler & PluginInteractiveDiscordHandlerRegistration,
       data: params.data,
       namespace: match.namespace,
       payload: match.payload,
@@ -249,8 +239,7 @@ export async function dispatchPluginInteractiveHandler(params: {
     });
   } else {
     result = dispatchSlackInteractiveHandler({
-      registration: match.registration as RegisteredInteractiveHandler &
-        PluginInteractiveSlackHandlerRegistration,
+      registration: match.registration as RegisteredInteractiveHandler & PluginInteractiveSlackHandlerRegistration,
       data: params.data,
       namespace: match.namespace,
       payload: match.payload,

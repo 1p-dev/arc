@@ -1,32 +1,23 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { OPENAI_CODEX_DEFAULT_MODEL } from "../provider-model-defaults.js";
-import {
-  expectCodexMissingAuthHint,
-  openaiCodexCatalogEntries,
-} from "../provider-runtime.test-support.js";
+import { expectCodexMissingAuthHint, openaiCodexCatalogEntries } from "../provider-runtime.test-support.js";
 import { requireProviderContractProvider } from "./registry.js";
 
 type ResolvePluginProviders = typeof import("../providers.runtime.js").resolvePluginProviders;
-type ResolveOwningPluginIdsForProvider =
-  typeof import("../providers.js").resolveOwningPluginIdsForProvider;
-type ResolveNonBundledProviderPluginIds =
-  typeof import("../providers.js").resolveNonBundledProviderPluginIds;
+type ResolveOwningPluginIdsForProvider = typeof import("../providers.js").resolveOwningPluginIdsForProvider;
+type ResolveNonBundledProviderPluginIds = typeof import("../providers.js").resolveNonBundledProviderPluginIds;
 
 const resolvePluginProvidersMock = vi.hoisted(() => vi.fn<ResolvePluginProviders>(() => []));
 const resolveOwningPluginIdsForProviderMock = vi.hoisted(() =>
-  vi.fn<ResolveOwningPluginIdsForProvider>((params) =>
-    resolveProviderContractPluginIdsForProvider(params.provider),
-  ),
+  vi.fn<ResolveOwningPluginIdsForProvider>((params) => resolveProviderContractPluginIdsForProvider(params.provider)),
 );
 const resolveNonBundledProviderPluginIdsMock = vi.hoisted(() =>
   vi.fn<ResolveNonBundledProviderPluginIds>((_) => [] as string[]),
 );
 
 vi.mock("../providers.js", () => ({
-  resolveOwningPluginIdsForProvider: (params: unknown) =>
-    resolveOwningPluginIdsForProviderMock(params as never),
-  resolveNonBundledProviderPluginIds: (params: unknown) =>
-    resolveNonBundledProviderPluginIdsMock(params as never),
+  resolveOwningPluginIdsForProvider: (params: unknown) => resolveOwningPluginIdsForProviderMock(params as never),
+  resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
 }));
 
 vi.mock("../providers.runtime.js", () => ({

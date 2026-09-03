@@ -47,10 +47,7 @@ describe("pi-embedded runner run registry", () => {
     const abortCompacting = vi.fn();
     const abortNormal = vi.fn();
 
-    setActiveEmbeddedRun(
-      "session-compacting",
-      createRunHandle({ isCompacting: true, abort: abortCompacting }),
-    );
+    setActiveEmbeddedRun("session-compacting", createRunHandle({ isCompacting: true, abort: abortCompacting }));
 
     setActiveEmbeddedRun("session-normal", createRunHandle({ abort: abortNormal }));
 
@@ -78,12 +75,7 @@ describe("pi-embedded runner run registry", () => {
     const abortMain = vi.fn();
     const abortWorker = vi.fn();
     const abortUnknown = vi.fn();
-    setActiveEmbeddedRun(
-      "session-main",
-      createRunHandle({ abort: abortMain }),
-      "agent:owner:webchat:main",
-      "owner",
-    );
+    setActiveEmbeddedRun("session-main", createRunHandle({ abort: abortMain }), "agent:owner:webchat:main", "owner");
     setActiveEmbeddedRun(
       "session-worker",
       createRunHandle({ abort: abortWorker }),
@@ -108,12 +100,7 @@ describe("pi-embedded runner run registry", () => {
     const subscriber = vi.fn();
     const unsubscribe = onActiveEmbeddedRunStarted(subscriber);
 
-    setActiveEmbeddedRun(
-      "session-started",
-      createRunHandle(),
-      "agent:worker:subagent:started",
-      "worker",
-    );
+    setActiveEmbeddedRun("session-started", createRunHandle(), "agent:worker:subagent:started", "worker");
 
     expect(subscriber).toHaveBeenCalledWith({
       sessionId: "session-started",
@@ -159,14 +146,8 @@ describe("pi-embedded runner run registry", () => {
   });
 
   it("shares active run state across distinct module instances", async () => {
-    const runsA = await importFreshModule<typeof import("./runs.js")>(
-      import.meta.url,
-      "./runs.js?scope=shared-a",
-    );
-    const runsB = await importFreshModule<typeof import("./runs.js")>(
-      import.meta.url,
-      "./runs.js?scope=shared-b",
-    );
+    const runsA = await importFreshModule<typeof import("./runs.js")>(import.meta.url, "./runs.js?scope=shared-a");
+    const runsB = await importFreshModule<typeof import("./runs.js")>(import.meta.url, "./runs.js?scope=shared-b");
     const handle = createRunHandle();
 
     runsA.__testing.resetActiveEmbeddedRuns();
@@ -220,12 +201,8 @@ describe("pi-embedded runner run registry", () => {
         threadId: "7",
       }),
     ).toBe(true);
-    expect(isEmbeddedPiRunSteerEligible("session-origin", { ...origin, to: "telegram:456" })).toBe(
-      false,
-    );
-    expect(isEmbeddedPiRunSteerEligible("session-origin", { ...origin, provider: "slack" })).toBe(
-      false,
-    );
+    expect(isEmbeddedPiRunSteerEligible("session-origin", { ...origin, to: "telegram:456" })).toBe(false);
+    expect(isEmbeddedPiRunSteerEligible("session-origin", { ...origin, provider: "slack" })).toBe(false);
   });
 
   it("reports the exact reason when a custom steer is rejected", () => {
@@ -257,11 +234,7 @@ describe("pi-embedded runner run registry", () => {
       to: "telegram:123",
     };
     const handle = createRunHandle({ origin: activeOrigin });
-    setActiveEmbeddedRun(
-      "session-browser-steer",
-      handle,
-      "agent:main:telegram:groupREDACTED",
-    );
+    setActiveEmbeddedRun("session-browser-steer", handle, "agent:main:telegram:groupREDACTED");
 
     expect(
       steerCustomEmbeddedPiMessage(

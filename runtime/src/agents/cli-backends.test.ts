@@ -156,12 +156,7 @@ describe("resolveCliBackendConfig claude-cli defaults", () => {
     expect(resolved?.config.args).not.toContain("--dangerously-skip-permissions");
     expect(resolved?.config.args).toEqual(["-p", "--permission-mode", "acceptEdits"]);
     expect(resolved?.config.resumeArgs).not.toContain("--dangerously-skip-permissions");
-    expect(resolved?.config.resumeArgs).toEqual([
-      "-p",
-      "--permission-mode=acceptEdits",
-      "--resume",
-      "{sessionId}",
-    ]);
+    expect(resolved?.config.resumeArgs).toEqual(["-p", "--permission-mode=acceptEdits", "--resume", "{sessionId}"]);
     expect(resolved?.config.args).not.toContain("bypassPermissions");
     expect(resolved?.config.resumeArgs).not.toContain("bypassPermissions");
   });

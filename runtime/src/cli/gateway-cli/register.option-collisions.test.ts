@@ -10,11 +10,7 @@ const gatewayStatusCommand = vi.fn(async (_opts: unknown, _runtime: unknown) => 
 const { defaultRuntime, resetRuntimeCapture } = createCliRuntimeCapture();
 
 vi.mock("../cli-utils.js", () => ({
-  runCommandWithRuntime: async (
-    _runtime: unknown,
-    action: () => Promise<void>,
-    onError: (err: unknown) => void,
-  ) => {
+  runCommandWithRuntime: async (_runtime: unknown, action: () => Promise<void>, onError: (err: unknown) => void) => {
     try {
       await action();
     } catch (err) {
@@ -41,15 +37,12 @@ vi.mock("./call.js", () => ({
       .option("--timeout <ms>", "Timeout in ms", "10000")
       .option("--expect-final", "Wait for final response (agent)", false)
       .option("--json", "Output JSON", false),
-  callGatewayCli: (method: string, opts: unknown, params?: unknown) =>
-    callGatewayCli(method, opts, params),
+  callGatewayCli: (method: string, opts: unknown, params?: unknown) => callGatewayCli(method, opts, params),
 }));
 
 vi.mock("./run.js", () => ({
   addGatewayRunCommand: (cmd: Command) =>
-    cmd
-      .option("--token <token>", "Gateway token")
-      .option("--password <password>", "Gateway password"),
+    cmd.option("--token <token>", "Gateway token").option("--password <password>", "Gateway password"),
 }));
 
 vi.mock("../daemon-cli.js", () => ({

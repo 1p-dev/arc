@@ -39,10 +39,7 @@ import type { AuthProfileFailureReason } from "./reason-policy.js";
  * operator disable. Owned here; auth-profiles/usage.ts derives its private
  * bypass check from this set.
  */
-export const AUTH_COOLDOWN_BYPASS_PROVIDERS: ReadonlySet<string> = new Set([
-  "openrouter",
-  "kilocode",
-]);
+export const AUTH_COOLDOWN_BYPASS_PROVIDERS: ReadonlySet<string> = new Set(["openrouter", "kilocode"]);
 
 export function isAuthCooldownBypassedProvider(provider: string | undefined): boolean {
   return AUTH_COOLDOWN_BYPASS_PROVIDERS.has(normalizeProviderId(provider ?? ""));
@@ -75,11 +72,7 @@ export type AgentDisable = {
  * cannot drift from what the store actually persists. */
 export type AvailabilityStats = Pick<
   ProfileUsageStats,
-  | "cooldownUntil"
-  | "disabledUntil"
-  | "disabledReason"
-  | "usageCooldownUntil"
-  | "usageCooldownReason"
+  "cooldownUntil" | "disabledUntil" | "disabledReason" | "usageCooldownUntil" | "usageCooldownReason"
 > & {
   oauthRefreshFailure?: Pick<OAuthRefreshFailureState, "kind" | "retryAt">;
 };
@@ -102,9 +95,7 @@ export type AccountAvailability =
     };
 
 function activeWindow(until: number | undefined, now: number): number | null {
-  return typeof until === "number" && Number.isFinite(until) && until > 0 && now < until
-    ? until
-    : null;
+  return typeof until === "number" && Number.isFinite(until) && until > 0 && now < until ? until : null;
 }
 
 /**
@@ -121,9 +112,7 @@ export function hasTerminalOAuthRefreshEvidence(
 }
 
 /** A refresh exchange is durably in flight; render "refreshing", not a verdict. */
-export function hasInFlightOAuthRefresh(
-  refresh: AvailabilityStats["oauthRefreshFailure"] | undefined,
-): boolean {
+export function hasInFlightOAuthRefresh(refresh: AvailabilityStats["oauthRefreshFailure"] | undefined): boolean {
   return refresh?.kind === "in_flight";
 }
 
@@ -139,10 +128,7 @@ export function hasActiveOAuthRefreshBackoff(
  * and in_flight are deliberately NOT windows here — terminal projects
  * auth_permanent through its own suppression path (#480), in_flight
  * resolves within one exchange. */
-function activeRefreshWindow(
-  refresh: AvailabilityStats["oauthRefreshFailure"],
-  now: number,
-): number | null {
+function activeRefreshWindow(refresh: AvailabilityStats["oauthRefreshFailure"], now: number): number | null {
   if (refresh?.kind !== "transient") {
     return null;
   }
@@ -179,10 +165,7 @@ export function resolveUnusableUntil(stats: AvailabilityStats): number | null {
  * restores a cached value (rule 2 is structural here). The injector registers
  * against this slot the way class O registers against attemptProviderDispatch.
  */
-export type AvailabilityFaultHook = (input: {
-  provider?: string;
-  profileId?: string;
-}) => AccountAvailability | null;
+export type AvailabilityFaultHook = (input: { provider?: string; profileId?: string }) => AccountAvailability | null;
 
 const availabilityFaultSlot = resolveGlobalSingleton<{ hook: AvailabilityFaultHook | null }>(
   Symbol.for("openclaw.canon.availability-fault-hook.v1"),
@@ -352,10 +335,7 @@ export function isProviderStatedUsageCooldownActive(
   stats: Pick<AvailabilityStats, "usageCooldownUntil" | "usageCooldownReason"> | undefined,
   now: number,
 ): boolean {
-  return (
-    isUsageCooldownActive(stats, now) &&
-    isProviderStatedUsageWindowReason(stats?.usageCooldownReason)
-  );
+  return isUsageCooldownActive(stats, now) && isProviderStatedUsageWindowReason(stats?.usageCooldownReason);
 }
 
 /**
@@ -374,9 +354,7 @@ export function isProviderStatedUsageCooldownActive(
  * - No accounts at all → available (nothing known against it; eligibility
  *   is a different fact and a different filter).
  */
-export function aggregateProviderAvailability(
-  verdicts: readonly AccountAvailability[],
-): AccountAvailability {
+export function aggregateProviderAvailability(verdicts: readonly AccountAvailability[]): AccountAvailability {
   if (verdicts.length === 0) {
     return { state: "available" };
   }
@@ -396,12 +374,7 @@ export function aggregateProviderAvailability(
   let earliest: AccountAvailability | undefined;
   let earliestUntil = Number.POSITIVE_INFINITY;
   for (const verdict of blocked) {
-    const until =
-      verdict.state === "cooled"
-        ? verdict.until
-        : verdict.state === "disabled"
-          ? verdict.until
-          : undefined;
+    const until = verdict.state === "cooled" ? verdict.until : verdict.state === "disabled" ? verdict.until : undefined;
     if (typeof until === "number" && until < earliestUntil) {
       earliest = verdict;
       earliestUntil = until;
@@ -423,10 +396,7 @@ export function isAgentDisableActive(disable: AgentDisable | undefined, now: num
   return disable.until === undefined || activeWindow(disable.until, now) !== null;
 }
 
-export function isOperatorDisableActive(
-  disable: OperatorDisable | undefined,
-  now: number,
-): boolean {
+export function isOperatorDisableActive(disable: OperatorDisable | undefined, now: number): boolean {
   if (!disable) {
     return false;
   }

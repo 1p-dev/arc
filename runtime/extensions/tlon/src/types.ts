@@ -61,18 +61,13 @@ function resolveMergedTlonAccountConfig(
   }
   return resolveMergedAccountConfig<Record<string, unknown> & TlonAccountConfig>({
     channelConfig: (channel ?? {}) as Record<string, unknown> & TlonAccountConfig,
-    accounts: channel?.accounts as
-      | Record<string, Partial<Record<string, unknown> & TlonAccountConfig>>
-      | undefined,
+    accounts: channel?.accounts as Record<string, Partial<Record<string, unknown> & TlonAccountConfig>> | undefined,
     accountId,
     normalizeAccountId,
   });
 }
 
-export function resolveTlonAccount(
-  cfg: EasyConfig,
-  accountId?: string | null,
-): TlonResolvedAccount {
+export function resolveTlonAccount(cfg: EasyConfig, accountId?: string | null): TlonResolvedAccount {
   const resolvedAccountId = normalizeAccountId(accountId);
   const base = resolveTlonChannelConfig(cfg);
 

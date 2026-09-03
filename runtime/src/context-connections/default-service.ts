@@ -1,11 +1,11 @@
+import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   createContextConnectionsService,
   type ConnectionProjectLink,
   type ConnectionSourceRecord,
   type ContextConnectionsService,
 } from "./service.js";
-import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**
  * The wiring is built once and shared. It has to be a `resolveGlobalSingleton`
@@ -68,15 +68,18 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
       if (entityType === "memory") {
         const { listGlobalMemoryConnections, listProjectMemoryConnections } =
           await import("../projects/memory-connections.js");
-        const links = new Map<string, {
-          entityId: string;
-          access: "use" | "manage";
-          projectAccess: "use" | "manage" | null;
-          globalAccess: "use" | "manage" | null;
-          mutable: boolean;
-          relation: "direct" | "inherited";
-          global: boolean;
-        }>();
+        const links = new Map<
+          string,
+          {
+            entityId: string;
+            access: "use" | "manage";
+            projectAccess: "use" | "manage" | null;
+            globalAccess: "use" | "manage" | null;
+            mutable: boolean;
+            relation: "direct" | "inherited";
+            global: boolean;
+          }
+        >();
         for (const link of listProjectMemoryConnections(projectId)) {
           links.set(link.memoryId, {
             entityId: link.memoryId,
@@ -91,22 +94,25 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         for (const link of listGlobalMemoryConnections()) {
           const current = links.get(link.memoryId);
           const globalAccess = link.access === "knowledge_write" ? "manage" : "use";
-          links.set(link.memoryId, current
-            ? {
-                ...current,
-                access: current.access === "manage" || globalAccess === "manage" ? "manage" : "use",
-                globalAccess,
-                global: true,
-              }
-            : {
-                entityId: link.memoryId,
-                access: globalAccess,
-                projectAccess: null,
-                globalAccess,
-                mutable: false,
-                relation: "inherited",
-                global: true,
-              });
+          links.set(
+            link.memoryId,
+            current
+              ? {
+                  ...current,
+                  access: current.access === "manage" || globalAccess === "manage" ? "manage" : "use",
+                  globalAccess,
+                  global: true,
+                }
+              : {
+                  entityId: link.memoryId,
+                  access: globalAccess,
+                  projectAccess: null,
+                  globalAccess,
+                  mutable: false,
+                  relation: "inherited",
+                  global: true,
+                },
+          );
         }
         return [...links.values()];
       }
@@ -120,32 +126,33 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
           projectAccess: link.access,
           globalAccess: null as "use" | "manage" | null,
           mutable,
-          relation: mutable ? "direct" as const : "inherited" as const,
+          relation: mutable ? ("direct" as const) : ("inherited" as const),
           global: false,
         };
       });
       if (entityType === "agent") return direct;
-      const links = new Map<string, ConnectionProjectLink>(
-        direct.map((link) => [link.entityId, link]),
-      );
+      const links = new Map<string, ConnectionProjectLink>(direct.map((link) => [link.entityId, link]));
       for (const link of listGlobalLinks(entityType)) {
         const current = links.get(link.entityId);
-        links.set(link.entityId, current
-          ? {
-              ...current,
-              access: current.access === "manage" || link.access === "manage" ? "manage" : "use",
-              globalAccess: link.access,
-              global: true,
-            }
-          : {
-              entityId: link.entityId,
-              access: link.access,
-              projectAccess: null,
-              globalAccess: link.access,
-              mutable: false,
-              relation: "inherited",
-              global: true,
-            });
+        links.set(
+          link.entityId,
+          current
+            ? {
+                ...current,
+                access: current.access === "manage" || link.access === "manage" ? "manage" : "use",
+                globalAccess: link.access,
+                global: true,
+              }
+            : {
+                entityId: link.entityId,
+                access: link.access,
+                projectAccess: null,
+                globalAccess: link.access,
+                mutable: false,
+                relation: "inherited",
+                global: true,
+              },
+        );
       }
       return [...links.values()];
     },
@@ -268,9 +275,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         ...(workspace.agentId ? { agentId: workspace.agentId } : {}),
         memorySpaceIds: ownershipById.get(workspace.id)?.memorySpaceIds ?? [],
         foldAttached: Boolean(workspace.foldProjectId),
-        sourceId: workspace.foldProjectId
-          ? sourceIdByFoldProjectId.get(workspace.foldProjectId) ?? null
-          : null,
+        sourceId: workspace.foldProjectId ? (sourceIdByFoldProjectId.get(workspace.foldProjectId) ?? null) : null,
       }));
     },
 
@@ -305,10 +310,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async resolveSources(agentId, projectId, sources, selection) {
-      const [
-        { buildProjectContextSearchScope, resolveContextSearchSources },
-        { listSources },
-      ] = await Promise.all([
+      const [{ buildProjectContextSearchScope, resolveContextSearchSources }, { listSources }] = await Promise.all([
         import("../search/context-search-scope.js"),
         import("../context-sources/service.js"),
       ]);

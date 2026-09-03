@@ -24,9 +24,7 @@ describe("sandbox fs bridge boundary validation", () => {
     });
     const bridge = createSandboxFsBridge({ sandbox });
 
-    await expect(
-      bridge.writeFile({ filePath: "/workspace-two/new.txt", data: "hello" }),
-    ).rejects.toThrow(/read-only/);
+    await expect(bridge.writeFile({ filePath: "/workspace-two/new.txt", data: "hello" })).rejects.toThrow(/read-only/);
     expect(mockedExecDockerRaw).not.toHaveBeenCalled();
   });
 
@@ -52,9 +50,7 @@ describe("sandbox fs bridge boundary validation", () => {
         }),
       });
 
-      await expect(bridge.mkdirp({ filePath: "memory/kemik" })).rejects.toThrow(
-        /cannot create directories/i,
-      );
+      await expect(bridge.mkdirp({ filePath: "memory/kemik" })).rejects.toThrow(/cannot create directories/i);
       expect(findCallByDockerArg(1, "mkdirp")).toBeUndefined();
     });
   });

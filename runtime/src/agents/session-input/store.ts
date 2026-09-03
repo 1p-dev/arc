@@ -44,10 +44,7 @@ type DeliveryStatusRow = {
 
 export type SessionInputQueueStore = ReturnType<typeof createSessionInputQueueStore>;
 
-const queuedSessionQueryByDatabase = new WeakMap<
-  DatabaseSync,
-  ReturnType<DatabaseSync["prepare"]>
->();
+const queuedSessionQueryByDatabase = new WeakMap<DatabaseSync, ReturnType<DatabaseSync["prepare"]>>();
 
 export function hasQueuedSessionInput(db: DatabaseSync, sessionKey: string): boolean {
   let query = queuedSessionQueryByDatabase.get(db);
@@ -123,9 +120,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
        outcome = excluded.outcome,
        completed_at = excluded.completed_at`,
   );
-  const deleteClaimed = db.prepare(
-    "DELETE FROM session_input_queue WHERE delivery_id = ? AND lease_owner = ?",
-  );
+  const deleteClaimed = db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ? AND lease_owner = ?");
 
   const settleClaimed = (params: {
     deliveryId: string;
@@ -135,13 +130,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
     outcome: "processed" | "dropped";
     now: number;
   }): void => {
-    upsertReceipt.run(
-      params.sessionKey,
-      params.idempotencyKey,
-      params.deliveryId,
-      params.outcome,
-      params.now,
-    );
+    upsertReceipt.run(params.sessionKey, params.idempotencyKey, params.deliveryId, params.outcome, params.now);
     const deleted = deleteClaimed.run(params.deliveryId, params.owner);
     if (Number(deleted.changes ?? 0) !== 1) {
       throw new Error(`Session input settlement lost its claim: ${params.deliveryId}`);
@@ -165,9 +154,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       }
       const now = options.now ?? Date.now();
       const processing =
-        row.lease_owner !== null &&
-        row.lease_expires_at !== null &&
-        Number(row.lease_expires_at) > now;
+        row.lease_owner !== null && row.lease_expires_at !== null && Number(row.lease_expires_at) > now;
       return {
         deliveryId: row.delivery_id,
         status: processing ? "processing" : "queued",
@@ -176,16 +163,11 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       };
     },
 
-    cancel(
-      params: CancelSessionInputParams,
-      options: { now?: number } = {},
-    ): CancelSessionInputResult {
+    cancel(params: CancelSessionInputParams, options: { now?: number } = {}): CancelSessionInputResult {
       const now = options.now ?? Date.now();
       db.exec("BEGIN IMMEDIATE");
       try {
-        const receipt = findReceipt.get(params.sessionKey, params.idempotencyKey) as
-          | ReceiptRow
-          | undefined;
+        const receipt = findReceipt.get(params.sessionKey, params.idempotencyKey) as ReceiptRow | undefined;
         if (receipt) {
           db.exec("COMMIT");
           return {
@@ -194,23 +176,13 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             reason: receipt.outcome,
           };
         }
-        const queued = findQueued.get(params.sessionKey, params.idempotencyKey) as
-          | QueueRow
-          | undefined;
+        const queued = findQueued.get(params.sessionKey, params.idempotencyKey) as QueueRow | undefined;
         if (!queued) {
           db.exec("COMMIT");
           return { cancelled: false, reason: "missing" };
         }
-        upsertReceipt.run(
-          queued.session_key,
-          queued.idempotency_key,
-          queued.delivery_id,
-          "dropped",
-          now,
-        );
-        const deleted = db
-          .prepare("DELETE FROM session_input_queue WHERE delivery_id = ?")
-          .run(queued.delivery_id);
+        upsertReceipt.run(queued.session_key, queued.idempotency_key, queued.delivery_id, "dropped", now);
+        const deleted = db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ?").run(queued.delivery_id);
         if (Number(deleted.changes ?? 0) !== 1) {
           throw new Error(`Session input cancellation lost its row: ${queued.delivery_id}`);
         }
@@ -255,9 +227,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           modelOverrideAuthorized: true,
         })
       ) {
-        throw new Error(
-          "session input model override authorization requires a deferred user model override",
-        );
+        throw new Error("session input model override authorization requires a deferred user model override");
       }
       const payload: StoredSessionInputPayload = {
         version: 1,
@@ -274,9 +244,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
 
       db.exec("BEGIN IMMEDIATE");
       try {
-        const receipt = findReceipt.get(params.sessionKey, params.idempotencyKey) as
-          | ReceiptRow
-          | undefined;
+        const receipt = findReceipt.get(params.sessionKey, params.idempotencyKey) as ReceiptRow | undefined;
         if (receipt) {
           db.exec("COMMIT");
           return { deliveryId: receipt.delivery_id, status: receipt.outcome };
@@ -292,9 +260,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           now,
           now,
         );
-        const queued = findQueued.get(params.sessionKey, params.idempotencyKey) as
-          | QueueRow
-          | undefined;
+        const queued = findQueued.get(params.sessionKey, params.idempotencyKey) as QueueRow | undefined;
         if (!queued) {
           throw new Error("Session input enqueue completed without a queue row");
         }
@@ -320,9 +286,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       try {
         const excluded = [...new Set(params.excludeSessionKeys ?? [])];
         const excludeSql =
-          excluded.length > 0
-            ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})`
-            : "";
+          excluded.length > 0 ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})` : "";
         const candidates = db
           .prepare(
             `SELECT current.delivery_id
@@ -402,9 +366,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
     countReadyHeads(params: { now: number; excludeSessionKeys?: readonly string[] }): number {
       const excluded = [...new Set(params.excludeSessionKeys ?? [])];
       const excludeSql =
-        excluded.length > 0
-          ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})`
-          : "";
+        excluded.length > 0 ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})` : "";
       const row = db
         .prepare(
           `SELECT COUNT(*) AS n
@@ -439,21 +401,14 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
                 AND available_at <= ?
                 AND (lease_expires_at IS NULL OR lease_expires_at <= ?)`,
           )
-          .run(
-            params.owner,
-            params.now + params.leaseMs,
-            params.now,
-            params.deliveryId,
-            params.now,
-            params.now,
-          );
+          .run(params.owner, params.now + params.leaseMs, params.now, params.deliveryId, params.now, params.now);
         if (Number(claimed.changes ?? 0) !== 1) {
           db.exec("COMMIT");
           return undefined;
         }
-        const row = db
-          .prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?")
-          .get(params.deliveryId) as QueueRow | undefined;
+        const row = db.prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?").get(params.deliveryId) as
+          | QueueRow
+          | undefined;
         if (!row) {
           throw new Error(`Claimed session input disappeared: ${params.deliveryId}`);
         }
@@ -475,12 +430,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return Number(result.changes ?? 0) === 1;
     },
 
-    extendLease(params: {
-      deliveryId: string;
-      owner: string;
-      now: number;
-      leaseMs: number;
-    }): boolean {
+    extendLease(params: { deliveryId: string; owner: string; now: number; leaseMs: number }): boolean {
       const result = db
         .prepare(
           `UPDATE session_input_queue
@@ -520,9 +470,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           params.owner,
         );
       if (Number(result.changes ?? 0) !== 1) return null;
-      const row = db
-        .prepare("SELECT attempts FROM session_input_queue WHERE delivery_id = ?")
-        .get(params.deliveryId) as { attempts: number } | undefined;
+      const row = db.prepare("SELECT attempts FROM session_input_queue WHERE delivery_id = ?").get(params.deliveryId) as
+        | { attempts: number }
+        | undefined;
       return row ? Number(row.attempts) : null;
     },
 
@@ -562,24 +512,22 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
     },
 
     pruneReceipts(before: number): number {
-      const result = db
-        .prepare("DELETE FROM session_input_receipts WHERE completed_at < ?")
-        .run(before);
+      const result = db.prepare("DELETE FROM session_input_receipts WHERE completed_at < ?").run(before);
       return Number(result.changes ?? 0);
     },
 
     get(deliveryId: string): QueuedSessionInput | undefined {
-      const row = db
-        .prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?")
-        .get(deliveryId) as QueueRow | undefined;
+      const row = db.prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?").get(deliveryId) as
+        | QueueRow
+        | undefined;
       return row ? fromRow(row) : undefined;
     },
 
     countQueued(sessionKey?: string): number {
       const row = sessionKey
-        ? (db
-            .prepare("SELECT COUNT(*) AS count FROM session_input_queue WHERE session_key = ?")
-            .get(sessionKey) as { count: number })
+        ? (db.prepare("SELECT COUNT(*) AS count FROM session_input_queue WHERE session_key = ?").get(sessionKey) as {
+            count: number;
+          })
         : (db.prepare("SELECT COUNT(*) AS count FROM session_input_queue").get() as {
             count: number;
           });

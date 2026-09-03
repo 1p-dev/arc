@@ -18,9 +18,7 @@ import { setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js
  */
 export function makeModelFallbackCfg(overrides: Partial<EasyConfig> = {}): EasyConfig {
   type LegacyModel = string | { primary?: string; fallbacks?: string[] };
-  const agents = overrides.agents as
-    | { defaults?: { model?: LegacyModel } & Record<string, unknown> }
-    | undefined;
+  const agents = overrides.agents as { defaults?: { model?: LegacyModel } & Record<string, unknown> } | undefined;
   const legacy = agents?.defaults?.model;
 
   let chain: string[];
@@ -29,9 +27,7 @@ export function makeModelFallbackCfg(overrides: Partial<EasyConfig> = {}): EasyC
   } else if (typeof legacy === "string") {
     chain = [legacy];
   } else {
-    chain = [legacy.primary, ...(legacy.fallbacks ?? [])].filter(
-      (value): value is string => Boolean(value),
-    );
+    chain = [legacy.primary, ...(legacy.fallbacks ?? [])].filter((value): value is string => Boolean(value));
   }
 
   seedRoutingDefaultChain(chain);

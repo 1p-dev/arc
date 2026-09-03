@@ -79,9 +79,9 @@ vi.mock("../../infra/outbound/deliver-runtime.js", async () => {
     deliverOutboundPayloads: mocks.deliverOutboundPayloads,
   };
 });
-const actualDeliver = await vi.importActual<
-  typeof import("../../infra/outbound/deliver-runtime.js")
->("../../infra/outbound/deliver-runtime.js");
+const actualDeliver = await vi.importActual<typeof import("../../infra/outbound/deliver-runtime.js")>(
+  "../../infra/outbound/deliver-runtime.js",
+);
 
 const { routeReply } = await import("./route-reply.js");
 
@@ -142,8 +142,8 @@ const createMSTeamsPlugin = (params: { outbound: ChannelOutboundAdapter }): Chan
 
 const slackMessaging: ChannelMessagingAdapter = {
   enableInteractiveReplies: ({ cfg }) =>
-    (cfg.channels?.slack as { capabilities?: { interactiveReplies?: boolean } } | undefined)
-      ?.capabilities?.interactiveReplies === true,
+    (cfg.channels?.slack as { capabilities?: { interactiveReplies?: boolean } } | undefined)?.capabilities
+      ?.interactiveReplies === true,
   hasStructuredReplyPayload: ({ payload }) => {
     const blocks = (payload.channelData?.slack as { blocks?: unknown } | undefined)?.blocks;
     if (typeof blocks === "string") {
@@ -263,11 +263,7 @@ describe("routeReply", () => {
       to: "channel:C123",
       cfg,
     });
-    expect(mocks.sendMessageSlack).toHaveBeenCalledWith(
-      "channel:C123",
-      "[openclaw] hi",
-      expect.any(Object),
-    );
+    expect(mocks.sendMessageSlack).toHaveBeenCalledWith("channel:C123", "[openclaw] hi", expect.any(Object));
   });
 
   it("routes directive-only Slack replies when interactive replies are enabled", async () => {

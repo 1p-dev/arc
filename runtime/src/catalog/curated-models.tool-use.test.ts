@@ -54,9 +54,7 @@ describe("toModelDefinition tool-support projection", () => {
 
   it("leaves a tool-capable row's compat untouched", () => {
     expect(toModelDefinition(row({})).compat).toBeUndefined();
-    expect(
-      toModelDefinition(row({ capabilities: { "tool-use": "native" } })).compat,
-    ).toBeUndefined();
+    expect(toModelDefinition(row({ capabilities: { "tool-use": "native" } })).compat).toBeUndefined();
     expect(toModelDefinition(row({ compat: { supportsToolSearch: true } })).compat).toStrictEqual({
       supportsToolSearch: true,
     });
@@ -65,9 +63,7 @@ describe("toModelDefinition tool-support projection", () => {
   it("never leaves supportsTools set on a row that can use tools", () => {
     // The inverse of the guard: a stray `false` here would silently strip the
     // tool surface of a perfectly capable model.
-    expect(
-      toModelDefinition(row({ capabilities: { "tool-use": "limited" } })).compat?.supportsTools,
-    ).toBeUndefined();
+    expect(toModelDefinition(row({ capabilities: { "tool-use": "limited" } })).compat?.supportsTools).toBeUndefined();
   });
 });
 
@@ -95,8 +91,7 @@ describe("the shipped catalogue", () => {
     // tool schema, and explicit operator fallbacks are deliberately NOT filtered
     // by the model allowlist, so one could otherwise be routed to as a fallback.
     const specialists = all.filter(
-      (m) =>
-        !m.api && (m.capabilities?.image === "native" || m.capabilities?.translate === "native"),
+      (m) => !m.api && (m.capabilities?.image === "native" || m.capabilities?.translate === "native"),
     );
     expect(specialists.length).toBeGreaterThan(0);
     for (const model of specialists) {

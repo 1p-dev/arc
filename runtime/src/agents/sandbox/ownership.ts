@@ -124,8 +124,6 @@ export async function deleteAgentOwner(agentId: string): Promise<void> {
 export function assertOwnerOrThrow(callerAgentId: string, targetAgentId: string): void {
   const owner = getAgentOwner(targetAgentId) ?? "main";
   if (callerAgentId !== owner) {
-    throw new Error(
-      `not_owner: agent '${callerAgentId}' cannot edit '${targetAgentId}' (owner is '${owner}')`,
-    );
+    throw new Error(`not_owner: agent '${callerAgentId}' cannot edit '${targetAgentId}' (owner is '${owner}')`);
   }
 }

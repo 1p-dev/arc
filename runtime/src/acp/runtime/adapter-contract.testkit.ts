@@ -10,15 +10,10 @@ export type AcpRuntimeAdapterContractParams = {
   errorPrompt?: string;
   includeControlChecks?: boolean;
   assertSuccessEvents?: (events: AcpRuntimeEvent[]) => void | Promise<void>;
-  assertErrorOutcome?: (params: {
-    events: AcpRuntimeEvent[];
-    thrown: unknown;
-  }) => void | Promise<void>;
+  assertErrorOutcome?: (params: { events: AcpRuntimeEvent[]; thrown: unknown }) => void | Promise<void>;
 };
 
-export async function runAcpRuntimeAdapterContract(
-  params: AcpRuntimeAdapterContractParams,
-): Promise<void> {
+export async function runAcpRuntimeAdapterContract(params: AcpRuntimeAdapterContractParams): Promise<void> {
   const runtime = await params.createRuntime();
   const sessionKey = `agent:${params.agentId ?? "codex"}:acp:contract-${randomUUID()}`;
   const agent = params.agentId ?? "codex";
@@ -44,10 +39,7 @@ export async function runAcpRuntimeAdapterContract(
   expect(
     successEvents.some(
       (event) =>
-        event.type === "done" ||
-        event.type === "text_delta" ||
-        event.type === "status" ||
-        event.type === "tool_call",
+        event.type === "done" || event.type === "text_delta" || event.type === "status" || event.type === "tool_call",
     ),
   ).toBe(true);
   await params.assertSuccessEvents?.(successEvents);

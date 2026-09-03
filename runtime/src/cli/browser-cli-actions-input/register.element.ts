@@ -2,17 +2,9 @@ import type { Command } from "commander";
 import { danger } from "../../globals.js";
 import { defaultRuntime } from "../../runtime.js";
 import type { BrowserParentOpts } from "../browser-cli-shared.js";
-import {
-  callBrowserAct,
-  logBrowserActionResult,
-  requireRef,
-  resolveBrowserActionContext,
-} from "./shared.js";
+import { callBrowserAct, logBrowserActionResult, requireRef, resolveBrowserActionContext } from "./shared.js";
 
-export function registerBrowserElementCommands(
-  browser: Command,
-  parentOpts: (cmd: Command) => BrowserParentOpts,
-) {
+export function registerBrowserElementCommands(browser: Command, parentOpts: (cmd: Command) => BrowserParentOpts) {
   const runElementAction = async (params: {
     cmd: Command;
     body: Record<string, unknown>;
@@ -28,9 +20,7 @@ export function registerBrowserElementCommands(
         timeoutMs: params.timeoutMs,
       });
       const successMessage =
-        typeof params.successMessage === "function"
-          ? params.successMessage(result)
-          : params.successMessage;
+        typeof params.successMessage === "function" ? params.successMessage(result) : params.successMessage;
       logBrowserActionResult(parent, result, successMessage);
     } catch (err) {
       defaultRuntime.error(danger(String(err)));
@@ -133,9 +123,7 @@ export function registerBrowserElementCommands(
     .description("Scroll an element into view by ref from snapshot")
     .argument("<ref>", "Ref id from snapshot")
     .option("--target-id <id>", "CDP target id (or unique prefix)")
-    .option("--timeout-ms <ms>", "How long to wait for scroll (default: 20000)", (v: string) =>
-      Number(v),
-    )
+    .option("--timeout-ms <ms>", "How long to wait for scroll (default: 20000)", (v: string) => Number(v))
     .action(async (ref: string | undefined, opts, cmd) => {
       const refValue = requireRef(ref);
       if (!refValue) {

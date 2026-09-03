@@ -72,10 +72,7 @@ describe("config io write concurrency", () => {
         await sharedReadBarrier();
         return result;
       };
-      const [firstRead, secondRead] = await Promise.all([
-        readAtSharedBaseline(),
-        readAtSharedBaseline(),
-      ]);
+      const [firstRead, secondRead] = await Promise.all([readAtSharedBaseline(), readAtSharedBaseline()]);
 
       const firstCandidate: EasyConfig = {
         ...firstRead.snapshot.config,
@@ -89,21 +86,15 @@ describe("config io write concurrency", () => {
         await settle(io.writeConfigFile(firstCandidate, firstRead.writeOptions)),
         await settle(io.writeConfigFile(secondCandidate, secondRead.writeOptions)),
       ];
-      const rejected = outcomes.flatMap((outcome) =>
-        outcome.status === "rejected" ? [outcome.reason] : [],
-      );
+      const rejected = outcomes.flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []));
       const explicitConflicts = rejected.filter(isExplicitConflict);
       const persisted = JSON.parse(await fs.readFile(configPath, "utf-8")) as {
         logging?: { level?: string };
         gateway?: { port?: number };
       };
       const missingSuccessfulEffects = [
-        ...(outcomes[0].status === "fulfilled" && persisted.logging?.level !== "debug"
-          ? ["logging.level"]
-          : []),
-        ...(outcomes[1].status === "fulfilled" && persisted.gateway?.port !== 18790
-          ? ["gateway.port"]
-          : []),
+        ...(outcomes[0].status === "fulfilled" && persisted.logging?.level !== "debug" ? ["logging.level"] : []),
+        ...(outcomes[1].status === "fulfilled" && persisted.gateway?.port !== 18790 ? ["gateway.port"] : []),
       ];
 
       expect({

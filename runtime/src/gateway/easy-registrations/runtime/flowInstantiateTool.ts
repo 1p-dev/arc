@@ -6,9 +6,7 @@
 
 import { runFlowInstantiate } from "../flowRuntimeGateway.js";
 
-type ToolResult =
-  | { status: "ok"; [k: string]: unknown }
-  | { status: "error"; error: string; message: string };
+type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
 
 function ok(data: Record<string, unknown> = {}): ToolResult {
   return { status: "ok", ...data };
@@ -55,7 +53,7 @@ export function createFlowInstantiateTool() {
           type: "object",
           description:
             "Optional bindings overrides to merge into the variant's bindings.json (e.g. " +
-            "{\"salesListId\": \"list_sales\", \"sensitiveThreshold\": 5000}). Keys not present in the " +
+            '{"salesListId": "list_sales", "sensitiveThreshold": 5000}). Keys not present in the ' +
             "source's bindings are added; keys present are overwritten. Pass {} or omit for an exact fork.",
         },
         note: {
@@ -74,9 +72,10 @@ export function createFlowInstantiateTool() {
       if (ws.length < 2 || sourceFlowName.length < 2 || newFlowName.length < 2) {
         return err("missing_field", "workspaceId, sourceFlowName and newFlowName are required.");
       }
-      const bindings = params.bindings && typeof params.bindings === "object" && !Array.isArray(params.bindings)
-        ? (params.bindings as Record<string, unknown>)
-        : undefined;
+      const bindings =
+        params.bindings && typeof params.bindings === "object" && !Array.isArray(params.bindings)
+          ? (params.bindings as Record<string, unknown>)
+          : undefined;
       try {
         const result = await runFlowInstantiate({
           workspaceId: ws,

@@ -71,9 +71,7 @@ describe("orchestration store: where the file is", () => {
     expect(resolveOrchestrationDbPath()).toBe(expected);
     // An explicit state dir is honoured verbatim: the container preflight
     // passes one in before any environment is set.
-    expect(resolveOrchestrationDbPath({ stateDir: "/elsewhere" })).toBe(
-      join("/elsewhere", "jobs", "orchestration.db"),
-    );
+    expect(resolveOrchestrationDbPath({ stateDir: "/elsewhere" })).toBe(join("/elsewhere", "jobs", "orchestration.db"));
 
     expect(existsSync(expected)).toBe(false);
     getOrchestrationDb();

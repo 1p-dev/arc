@@ -40,11 +40,7 @@ export async function writeSessionStoreEntries(
   return storePath;
 }
 
-export function makeCfg(
-  home: string,
-  storePath: string,
-  overrides: Partial<EasyConfig> = {},
-): EasyConfig {
+export function makeCfg(home: string, storePath: string, overrides: Partial<EasyConfig> = {}): EasyConfig {
   const base: EasyConfig = {
     agents: {
       defaults: {

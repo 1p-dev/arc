@@ -4,21 +4,14 @@
 // the master manifest (full entity list + dependency graph). Subsequent parts
 // carry a slim part manifest (export id, part number, file list, checksums).
 
-import type {
-  GlobalLinkEntityType,
-  ProjectAvatar,
-  ResourceAccessPolicy,
-} from "../projects/store.js";
-import { assertProjectId } from "../projects/store.js";
 import { parseProjectSkillEntityId } from "../projects/skills-store.js";
+import type { GlobalLinkEntityType, ProjectAvatar, ResourceAccessPolicy } from "../projects/store.js";
+import { assertProjectId } from "../projects/store.js";
 
 export const BACKUP_SCHEMA_VERSION = 6;
 export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, 4, 5, BACKUP_SCHEMA_VERSION] as const;
 
-export type ExportScope =
-  | { kind: "project"; projectId: string }
-  | { kind: "allProjects" }
-  | { kind: "global" };
+export type ExportScope = { kind: "project"; projectId: string } | { kind: "allProjects" } | { kind: "global" };
 
 export type EntityType =
   | "agent"
@@ -154,26 +147,16 @@ export type ManifestProject = {
   isDefault: boolean;
 };
 
-export type ProjectEntityType =
-  | "agent"
-  | "workspace"
-  | "memory"
-  | "job"
-  | "flow"
-  | "scheduled_task"
-  | "contact_list";
+export type ProjectEntityType = "agent" | "workspace" | "memory" | "job" | "flow" | "scheduled_task" | "contact_list";
 
-export const MANIFEST_GLOBAL_LINK_ENTITY_TYPES = ["workspace", "memory"] as const satisfies
-  readonly GlobalLinkEntityType[];
+export const MANIFEST_GLOBAL_LINK_ENTITY_TYPES = [
+  "workspace",
+  "memory",
+] as const satisfies readonly GlobalLinkEntityType[];
 export type ManifestGlobalLinkEntityType = GlobalLinkEntityType;
 
-export function isManifestGlobalLinkEntityType(
-  value: unknown,
-): value is ManifestGlobalLinkEntityType {
-  return (
-    typeof value === "string" &&
-    MANIFEST_GLOBAL_LINK_ENTITY_TYPES.includes(value as ManifestGlobalLinkEntityType)
-  );
+export function isManifestGlobalLinkEntityType(value: unknown): value is ManifestGlobalLinkEntityType {
+  return typeof value === "string" && MANIFEST_GLOBAL_LINK_ENTITY_TYPES.includes(value as ManifestGlobalLinkEntityType);
 }
 
 export type ManifestMembership = {
@@ -281,9 +264,7 @@ export interface PartManifest {
   }>;
 }
 
-export function isMasterManifest(
-  manifest: MasterManifest | PartManifest,
-): manifest is MasterManifest {
+export function isMasterManifest(manifest: MasterManifest | PartManifest): manifest is MasterManifest {
   return manifest.partNumber === 1 && "entities" in manifest;
 }
 
@@ -318,43 +299,55 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
 }
 
 export function isFoldProjectUuid(value: unknown): value is string {
-  return typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
 export function isMasterManifestV2(manifest: MasterManifest): manifest is MasterManifestV2 {
-  return (manifest.schemaVersion === 2 || manifest.schemaVersion === 3 ||
-      manifest.schemaVersion === 4 || manifest.schemaVersion === 5 ||
+  return (
+    (manifest.schemaVersion === 2 ||
+      manifest.schemaVersion === 3 ||
+      manifest.schemaVersion === 4 ||
+      manifest.schemaVersion === 5 ||
       manifest.schemaVersion === 6) &&
     manifest.scope !== undefined &&
-    Array.isArray(manifest.projects) && Array.isArray(manifest.memberships);
+    Array.isArray(manifest.projects) &&
+    Array.isArray(manifest.memberships)
+  );
 }
 
 export function isMasterManifestV4(manifest: MasterManifest): manifest is MasterManifestV4 {
-  return manifest.schemaVersion === 4 && isMasterManifestV2(manifest) &&
-    Array.isArray(manifest.foldSourceConnections);
+  return manifest.schemaVersion === 4 && isMasterManifestV2(manifest) && Array.isArray(manifest.foldSourceConnections);
 }
 
 export function isMasterManifestV5(manifest: MasterManifest): manifest is MasterManifestV5 {
-  return (manifest.schemaVersion === 5 || manifest.schemaVersion === 6) &&
+  return (
+    (manifest.schemaVersion === 5 || manifest.schemaVersion === 6) &&
     isMasterManifestV2(manifest) &&
-    Array.isArray(manifest.foldSourceConnections) && Array.isArray(manifest.globalLinks) &&
-    manifest.globalLinks.every((link) =>
-      link !== null && typeof link === "object" &&
-      isManifestGlobalLinkEntityType(link.entityType) &&
-      typeof link.sourceEntityId === "string" && link.sourceEntityId.trim() !== "" &&
-      (link.access === "use" || link.access === "manage")
-    );
+    Array.isArray(manifest.foldSourceConnections) &&
+    Array.isArray(manifest.globalLinks) &&
+    manifest.globalLinks.every(
+      (link) =>
+        link !== null &&
+        typeof link === "object" &&
+        isManifestGlobalLinkEntityType(link.entityType) &&
+        typeof link.sourceEntityId === "string" &&
+        link.sourceEntityId.trim() !== "" &&
+        (link.access === "use" || link.access === "manage"),
+    )
+  );
 }
 
 export function isMasterManifestV6(manifest: MasterManifest): manifest is MasterManifestV6 {
-  return manifest.schemaVersion === 6 && isMasterManifestV5(manifest) &&
-    manifest.projects.every((project) =>
-      Object.prototype.hasOwnProperty.call(project, "defaultWorkspaceSourceId") &&
-      (project.defaultWorkspaceSourceId === null ||
-        (typeof project.defaultWorkspaceSourceId === "string" &&
-          project.defaultWorkspaceSourceId.trim() !== ""))
-    );
+  return (
+    manifest.schemaVersion === 6 &&
+    isMasterManifestV5(manifest) &&
+    manifest.projects.every(
+      (project) =>
+        Object.prototype.hasOwnProperty.call(project, "defaultWorkspaceSourceId") &&
+        (project.defaultWorkspaceSourceId === null ||
+          (typeof project.defaultWorkspaceSourceId === "string" && project.defaultWorkspaceSourceId.trim() !== "")),
+    )
+  );
 }
 
 /** Compose a dep id (`agent:xyz`). */
@@ -363,9 +356,7 @@ export function depId(type: EntityType, id: string): string {
 }
 
 /** Parse a dep id back into (type, id). Returns null if malformed. */
-export function parseDepId(
-  dep: string,
-): { type: EntityType; id: string } | null {
+export function parseDepId(dep: string): { type: EntityType; id: string } | null {
   const idx = dep.indexOf(":");
   if (idx <= 0) return null;
   const type = dep.slice(0, idx) as EntityType;

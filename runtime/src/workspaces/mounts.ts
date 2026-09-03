@@ -7,8 +7,8 @@
 // `easy-workspaces` seam, so anything imported here is loaded by the plugin
 // graph too (the type-only import below is erased and adds nothing).
 
-import type { MountMirrorWarning, SyncDirection, SyncOperationStatus } from "../orchestration/types.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
+import type { MountMirrorWarning, SyncDirection, SyncOperationStatus } from "../orchestration/types.js";
 
 // ---------------------------------------------------------------------------
 // Sync-error classification -- raw rclone output is operator/debug material;
@@ -89,9 +89,7 @@ export function assessWorkspaceMountCapacity(
   if (!Number.isFinite(availableBytes) || availableBytes < 0) {
     throw new Error("Available workspace storage is invalid.");
   }
-  const fractionOfAvailable = availableBytes === 0
-    ? Number.POSITIVE_INFINITY
-    : remoteBytes / availableBytes;
+  const fractionOfAvailable = availableBytes === 0 ? Number.POSITIVE_INFINITY : remoteBytes / availableBytes;
   if (fractionOfAvailable >= WORKSPACE_MOUNT_CAPACITY_BLOCK_FRACTION) {
     return { decision: "block", fractionOfAvailable };
   }
@@ -122,14 +120,16 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
   if (/insufficientparentpermissions|insufficient permissions for the specified parent/.test(lower)) {
     return {
       kind: "permissions",
-      message: "Failed: Google Drive is connected, but this account cannot create folders here. Give it Editor access, or Content manager or Manager access for a Shared Drive, then sync again.",
+      message:
+        "Failed: Google Drive is connected, but this account cannot create folders here. Give it Editor access, or Content manager or Manager access for a Shared Drive, then sync again.",
       detail,
     };
   }
   if (/\beacces\b|\beperm\b|permission denied/.test(lower)) {
     return {
       kind: "permissions",
-      message: "Failed — a file was not writable. If this workspace synced before, the sync service may be running as the wrong user.",
+      message:
+        "Failed — a file was not writable. If this workspace synced before, the sync service may be running as the wrong user.",
       detail,
     };
   }
@@ -147,7 +147,11 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
       detail,
     };
   }
-  if (/no such host|connection refused|connection reset|network is unreachable|timeout|couldn'?t connect|context deadline exceeded/.test(lower)) {
+  if (
+    /no such host|connection refused|connection reset|network is unreachable|timeout|couldn'?t connect|context deadline exceeded/.test(
+      lower,
+    )
+  ) {
     return {
       kind: "network",
       message: "Failed — could not reach the cloud provider (network problem).",
@@ -161,7 +165,8 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
     // one is what rows written before the #417 fix carry.
     return {
       kind: "service",
-      message: "Result unconfirmed — the sync finished but its outcome expired before it could be read (usually a restart). The next sync settles it.",
+      message:
+        "Result unconfirmed — the sync finished but its outcome expired before it could be read (usually a restart). The next sync settles it.",
       detail,
     };
   }
@@ -176,9 +181,9 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
     return {
       kind: "mass_delete_guard",
       message:
-        "Stopped on purpose — more than half the files on one side had gone, so nothing was changed. "
-        + "This is a safety check, not a failure. If the deletion was intended, sync again to let it through; "
-        + "if it was not, the other side still has the files.",
+        "Stopped on purpose — more than half the files on one side had gone, so nothing was changed. " +
+        "This is a safety check, not a failure. If the deletion was intended, sync again to let it through; " +
+        "if it was not, the other side still has the files.",
       detail,
     };
   }
@@ -248,10 +253,10 @@ export function assessMountMirror(params: {
     kind: "never_baselined",
     resyncPasses,
     message:
-      "This two-way folder has never finished a normal sync, so every pass re-baselines it. "
-      + "A re-baseline copies files that are missing from either side and deletes nothing, "
-      + "so files deleted in one place keep coming back from the other and the folder only grows. "
-      + "Nothing is lost; what is shown is out of date.",
+      "This two-way folder has never finished a normal sync, so every pass re-baselines it. " +
+      "A re-baseline copies files that are missing from either side and deletes nothing, " +
+      "so files deleted in one place keep coming back from the other and the folder only grows. " +
+      "Nothing is lost; what is shown is out of date.",
   };
 }
 
@@ -466,7 +471,10 @@ export function remoteContainerName(remote: { label?: string | null; provider: s
  * Workspace-relative default local sub-path for a cloud folder synced under
  * the remote's container. Twin of localSubPathFor in cloudMountPaths.ts.
  */
-export function defaultLocalSubPathFor(remote: { label?: string | null; provider: string }, remotePath: string): string {
+export function defaultLocalSubPathFor(
+  remote: { label?: string | null; provider: string },
+  remotePath: string,
+): string {
   const container = remoteContainerName(remote);
   return remotePath ? `${container}/${remotePath}` : container;
 }

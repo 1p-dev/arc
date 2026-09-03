@@ -7,11 +7,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
-import {
-  AcpRuntimeError,
-  toAcpRuntimeError,
-  withAcpRuntimeErrorBoundary,
-} from "../runtime/errors.js";
+import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import {
   createIdentityFromEnsure,
   identityEquals,
@@ -29,10 +25,7 @@ import type {
   AcpRuntimeStatus,
 } from "../runtime/types.js";
 import { reconcileManagerRuntimeSessionIdentifiers } from "./manager.identity-reconcile.js";
-import {
-  applyManagerRuntimeControls,
-  resolveManagerRuntimeCapabilities,
-} from "./manager.runtime-controls.js";
+import { applyManagerRuntimeControls, resolveManagerRuntimeCapabilities } from "./manager.runtime-controls.js";
 import {
   type AcpCloseSessionInput,
   type AcpCloseSessionResult,
@@ -88,8 +81,7 @@ export class AcpSessionManager {
   private readonly activeTurnBySession = new Map<string, ActiveTurnState>();
 
   cancelActiveNonMainTurns(params: { cfg: EasyConfig; defaultAgentId?: string }): number {
-    const defaultAgentId =
-      params.defaultAgentId ?? resolveSessionAgentIds({ config: params.cfg }).defaultAgentId;
+    const defaultAgentId = params.defaultAgentId ?? resolveSessionAgentIds({ config: params.cfg }).defaultAgentId;
     let cancelled = 0;
     for (const [sessionKey, activeTurn] of this.activeTurnBySession) {
       const { sessionAgentId } = resolveSessionAgentIds({
@@ -152,8 +144,7 @@ export class AcpSessionManager {
 
   getObservabilitySnapshot(cfg: EasyConfig): AcpManagerObservabilitySnapshot {
     const completedTurns = this.turnLatencyStats.completed + this.turnLatencyStats.failed;
-    const averageLatencyMs =
-      completedTurns > 0 ? Math.round(this.turnLatencyStats.totalMs / completedTurns) : 0;
+    const averageLatencyMs = completedTurns > 0 ? Math.round(this.turnLatencyStats.totalMs / completedTurns) : 0;
     return {
       runtimeCache: {
         activeSessions: this.runtimeCache.size(),
@@ -175,9 +166,7 @@ export class AcpSessionManager {
     };
   }
 
-  async reconcilePendingSessionIdentities(params: {
-    cfg: EasyConfig;
-  }): Promise<AcpStartupIdentityReconcileResult> {
+  async reconcilePendingSessionIdentities(params: { cfg: EasyConfig }): Promise<AcpStartupIdentityReconcileResult> {
     let checked = 0;
     let resolved = 0;
     let failed = 0;
@@ -231,9 +220,7 @@ export class AcpSessionManager {
         }
       } catch (error) {
         failed += 1;
-        logVerbose(
-          `acp-manager: startup identity reconcile failed for ${session.sessionKey}: ${String(error)}`,
-        );
+        logVerbose(`acp-manager: startup identity reconcile failed for ${session.sessionKey}: ${String(error)}`);
       }
     }
 
@@ -302,9 +289,7 @@ export class AcpSessionManager {
         runtimeSessionName: handle.runtimeSessionName,
         identity: initializedIdentity,
         mode: input.mode,
-        ...(Object.keys(effectiveRuntimeOptions).length > 0
-          ? { runtimeOptions: effectiveRuntimeOptions }
-          : {}),
+        ...(Object.keys(effectiveRuntimeOptions).length > 0 ? { runtimeOptions: effectiveRuntimeOptions } : {}),
         cwd: effectiveCwd,
         state: "idle",
         lastActivityAt: Date.now(),
@@ -317,10 +302,7 @@ export class AcpSessionManager {
           failOnError: true,
         });
         if (!persisted?.acp) {
-          throw new AcpRuntimeError(
-            "ACP_SESSION_INIT_FAILED",
-            `Could not persist ACP metadata for ${sessionKey}.`,
-          );
+          throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", `Could not persist ACP metadata for ${sessionKey}.`);
         }
       } catch (error) {
         await runtime
@@ -509,10 +491,7 @@ export class AcpSessionManager {
       });
       const inferredPatch = inferRuntimeOptionPatchFromConfigOption(key, value);
       const capabilities = await this.resolveRuntimeCapabilities({ runtime, handle });
-      if (
-        !capabilities.controls.includes("session/set_config_option") ||
-        !runtime.setConfigOption
-      ) {
+      if (!capabilities.controls.includes("session/set_config_option") || !runtime.setConfigOption) {
         throw createUnsupportedControlError({
           backend: handle.backend || meta.backend,
           control: "session/set_config_option",
@@ -520,9 +499,7 @@ export class AcpSessionManager {
       }
 
       const advertisedKeys = new Set(
-        (capabilities.configOptionKeys ?? [])
-          .map((entry) => normalizeText(entry))
-          .filter(Boolean) as string[],
+        (capabilities.configOptionKeys ?? []).map((entry) => normalizeText(entry)).filter(Boolean) as string[],
       );
       if (advertisedKeys.size > 0 && !advertisedKeys.has(key)) {
         throw new AcpRuntimeError(
@@ -589,10 +566,7 @@ export class AcpSessionManager {
     });
   }
 
-  async resetSessionRuntimeOptions(params: {
-    cfg: EasyConfig;
-    sessionKey: string;
-  }): Promise<AcpSessionRuntimeOptions> {
+  async resetSessionRuntimeOptions(params: { cfg: EasyConfig; sessionKey: string }): Promise<AcpSessionRuntimeOptions> {
     const sessionKey = canonicalizeAcpSessionKey(params);
     if (!sessionKey) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");
@@ -815,14 +789,7 @@ export class AcpSessionManager {
             if (activeTurn && this.activeTurnBySession.get(actorKey) === activeTurn) {
               this.activeTurnBySession.delete(actorKey);
             }
-            if (
-              !retryFreshHandle &&
-              !skipPostTurnCleanup &&
-              runtime &&
-              handle &&
-              meta &&
-              meta.mode !== "oneshot"
-            ) {
+            if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode !== "oneshot") {
               ({ handle } = await this.reconcileRuntimeSessionIdentifiers({
                 cfg: input.cfg,
                 sessionKey,
@@ -832,23 +799,14 @@ export class AcpSessionManager {
                 failOnStatusError: false,
               }));
             }
-            if (
-              !retryFreshHandle &&
-              !skipPostTurnCleanup &&
-              runtime &&
-              handle &&
-              meta &&
-              meta.mode === "oneshot"
-            ) {
+            if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode === "oneshot") {
               try {
                 await runtime.close({
                   handle,
                   reason: "oneshot-complete",
                 });
               } catch (error) {
-                logVerbose(
-                  `acp-manager: ACP oneshot close failed for ${sessionKey}: ${String(error)}`,
-                );
+                logVerbose(`acp-manager: ACP oneshot close failed for ${sessionKey}: ${String(error)}`);
               } finally {
                 this.clearCachedRuntimeState(sessionKey);
               }
@@ -1048,11 +1006,7 @@ export class AcpSessionManager {
     }
   }
 
-  async cancelSession(params: {
-    cfg: EasyConfig;
-    sessionKey: string;
-    reason?: string;
-  }): Promise<void> {
+  async cancelSession(params: { cfg: EasyConfig; sessionKey: string; reason?: string }): Promise<void> {
     const sessionKey = canonicalizeAcpSessionKey(params);
     if (!sessionKey) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");
@@ -1215,8 +1169,7 @@ export class AcpSessionManager {
     sessionKey: string;
     meta: SessionAcpMeta;
   }): Promise<{ runtime: AcpRuntime; handle: AcpRuntimeHandle; meta: SessionAcpMeta }> {
-    const agent =
-      params.meta.agent?.trim() || resolveAcpAgentFromSessionKey(params.sessionKey, "main");
+    const agent = params.meta.agent?.trim() || resolveAcpAgentFromSessionKey(params.sessionKey, "main");
     const mode = params.meta.mode;
     const runtimeOptions = resolveRuntimeOptionsFromMeta(params.meta);
     const cwd = runtimeOptions.cwd ?? normalizeText(params.meta.cwd);
@@ -1311,12 +1264,8 @@ export class AcpSessionManager {
     const nextHandleIdentifiers = resolveRuntimeHandleIdentifiersFromIdentity(nextIdentity);
     const nextHandle: AcpRuntimeHandle = {
       ...ensured,
-      ...(nextHandleIdentifiers.backendSessionId
-        ? { backendSessionId: nextHandleIdentifiers.backendSessionId }
-        : {}),
-      ...(nextHandleIdentifiers.agentSessionId
-        ? { agentSessionId: nextHandleIdentifiers.agentSessionId }
-        : {}),
+      ...(nextHandleIdentifiers.backendSessionId ? { backendSessionId: nextHandleIdentifiers.backendSessionId } : {}),
+      ...(nextHandleIdentifiers.agentSessionId ? { agentSessionId: nextHandleIdentifiers.agentSessionId } : {}),
     };
     const nextMeta: SessionAcpMeta = {
       backend: ensured.backend || backend.id,
@@ -1407,8 +1356,7 @@ export class AcpSessionManager {
     if (!status) {
       return false;
     }
-    const detailsStatus =
-      typeof status.details?.status === "string" ? status.details.status.trim().toLowerCase() : "";
+    const detailsStatus = typeof status.details?.status === "string" ? status.details.status.trim().toLowerCase() : "";
     if (detailsStatus === "no-session") {
       return true;
     }
@@ -1655,10 +1603,7 @@ export class AcpSessionManager {
   private async writeSessionMeta(params: {
     cfg: EasyConfig;
     sessionKey: string;
-    mutate: (
-      current: SessionAcpMeta | undefined,
-      entry: SessionEntry | undefined,
-    ) => SessionAcpMeta | null | undefined;
+    mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
     failOnError?: boolean;
   }): Promise<SessionEntry | null> {
     try {
@@ -1671,18 +1616,12 @@ export class AcpSessionManager {
       if (params.failOnError) {
         throw error;
       }
-      logVerbose(
-        `acp-manager: failed persisting ACP metadata for ${params.sessionKey}: ${String(error)}`,
-      );
+      logVerbose(`acp-manager: failed persisting ACP metadata for ${params.sessionKey}: ${String(error)}`);
       return null;
     }
   }
 
-  private async withSessionActor<T>(
-    sessionKey: string,
-    op: () => Promise<T>,
-    signal?: AbortSignal,
-  ): Promise<T> {
+  private async withSessionActor<T>(sessionKey: string, op: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const actorKey = normalizeActorKey(sessionKey);
     this.throwIfAborted(signal);
 
@@ -1755,10 +1694,7 @@ export class AcpSessionManager {
     this.runtimeCache.clear(normalizeActorKey(sessionKey));
   }
 
-  private clearCachedRuntimeStateIfHandleMatches(params: {
-    sessionKey: string;
-    handle: AcpRuntimeHandle;
-  }): void {
+  private clearCachedRuntimeStateIfHandleMatches(params: { sessionKey: string; handle: AcpRuntimeHandle }): void {
     const cached = this.getCachedRuntimeState(params.sessionKey);
     if (!cached || !this.runtimeHandlesMatch(cached.handle, params.handle)) {
       return;

@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { VaultAccessDeniedError } from "../vault/service.js";
-import {
-  GoogleWorkspaceAccessTokenProjector,
-  serializeGoogleWorkspaceOAuthBundle,
-} from "./google-workspace-oauth.js";
+import { GoogleWorkspaceAccessTokenProjector, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { createConnectionService } from "./service.js";
 
 function connectedGoogleItem() {

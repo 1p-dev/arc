@@ -26,11 +26,7 @@ import { logVerbose } from "../globals.js";
 import { createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
-import {
-  isSubagentSessionKey,
-  normalizeAgentId,
-  parseAgentSessionKey,
-} from "../routing/session-key.js";
+import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { dropIndexBestEffort } from "./chat-history-index.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import {
@@ -56,9 +52,7 @@ type PassthroughResetStoreSnapshot = {
 
 class PassthroughResetSafetyError extends Error {}
 
-function capturePassthroughResetStoreSnapshot(
-  entry: SessionEntry | undefined,
-): PassthroughResetStoreSnapshot {
+function capturePassthroughResetStoreSnapshot(entry: SessionEntry | undefined): PassthroughResetStoreSnapshot {
   return {
     present: entry !== undefined,
     sessionId: entry?.sessionId ?? null,
@@ -218,10 +212,7 @@ async function ensureSessionRuntimeCleanup(params: {
     await closeTrackedBrowserTabs();
     return undefined;
   }
-  return errorShape(
-    ErrorCodes.UNAVAILABLE,
-    `Session ${params.key} is still active; try again in a moment.`,
-  );
+  return errorShape(ErrorCodes.UNAVAILABLE, `Session ${params.key} is still active; try again in a moment.`);
 }
 
 async function runAcpCleanupStep(params: {
@@ -262,15 +253,10 @@ async function closeAcpRuntimeForSession(params: {
     },
   });
   if (cancelOutcome.status === "timeout") {
-    return errorShape(
-      ErrorCodes.UNAVAILABLE,
-      `Session ${params.sessionKey} is still active; try again in a moment.`,
-    );
+    return errorShape(ErrorCodes.UNAVAILABLE, `Session ${params.sessionKey} is still active; try again in a moment.`);
   }
   if (cancelOutcome.status === "error") {
-    logVerbose(
-      `sessions.${params.reason}: ACP cancel failed for ${params.sessionKey}: ${String(cancelOutcome.error)}`,
-    );
+    logVerbose(`sessions.${params.reason}: ACP cancel failed for ${params.sessionKey}: ${String(cancelOutcome.error)}`);
   }
 
   const closeOutcome = await runAcpCleanupStep({
@@ -285,10 +271,7 @@ async function closeAcpRuntimeForSession(params: {
     },
   });
   if (closeOutcome.status === "timeout") {
-    return errorShape(
-      ErrorCodes.UNAVAILABLE,
-      `Session ${params.sessionKey} is still active; try again in a moment.`,
-    );
+    return errorShape(ErrorCodes.UNAVAILABLE, `Session ${params.sessionKey} is still active; try again in a moment.`);
   }
   if (closeOutcome.status === "error") {
     logVerbose(
@@ -328,10 +311,7 @@ export async function performGatewaySessionReset(params: {
   key: string;
   reason: "new" | "reset";
   commandSource: string;
-}): Promise<
-  | { ok: true; key: string; entry: SessionEntry }
-  | { ok: false; error: ReturnType<typeof errorShape> }
-> {
+}): Promise<{ ok: true; key: string; entry: SessionEntry } | { ok: false; error: ReturnType<typeof errorShape> }> {
   const { cfg, target, storePath } = (() => {
     const cfg = loadConfig();
     const target = resolveGatewaySessionStoreTarget({ cfg, key: params.key });
@@ -341,11 +321,8 @@ export async function performGatewaySessionReset(params: {
   const hadExistingEntry = Boolean(entry);
   const initialResetSessionKey = target.canonicalKey ?? canonicalKey ?? params.key;
   const isPassthroughReset =
-    target.agentId === "passthrough" &&
-    initialResetSessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX);
-  const passthroughStoreSnapshot = isPassthroughReset
-    ? capturePassthroughResetStoreSnapshot(entry)
-    : undefined;
+    target.agentId === "passthrough" && initialResetSessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX);
+  const passthroughStoreSnapshot = isPassthroughReset ? capturePassthroughResetStoreSnapshot(entry) : undefined;
   let passthroughTranscriptFile: string | undefined;
   let cataloguePreflight: PreflightChatSessionIdentityTransitionResult | undefined;
   if (isPassthroughReset) {
@@ -369,27 +346,18 @@ export async function performGatewaySessionReset(params: {
       logVerbose(
         `sessions.${params.reason}: passthrough catalogue preflight failed for ${initialResetSessionKey}: ${String(error)}`,
       );
-      return passthroughResetUnavailable(
-        "Session reset could not safely verify chat identity; try again.",
-      );
+      return passthroughResetUnavailable("Session reset could not safely verify chat identity; try again.");
     }
     if (cataloguePreflight === "conflict") {
-      return passthroughResetUnavailable(
-        "Session reset could not safely verify chat identity; try again.",
-      );
+      return passthroughResetUnavailable("Session reset could not safely verify chat identity; try again.");
     }
   }
-  const hookEvent = createInternalHookEvent(
-    "command",
-    params.reason,
-    target.canonicalKey ?? params.key,
-    {
-      sessionEntry: entry,
-      previousSessionEntry: entry,
-      commandSource: params.commandSource,
-      cfg,
-    },
-  );
+  const hookEvent = createInternalHookEvent("command", params.reason, target.canonicalKey ?? params.key, {
+    sessionEntry: entry,
+    previousSessionEntry: entry,
+    commandSource: params.commandSource,
+    cfg,
+  });
   await triggerInternalHook(hookEvent);
   const mutationCleanupError = await cleanupSessionBeforeMutation({
     cfg,
@@ -415,13 +383,8 @@ export async function performGatewaySessionReset(params: {
       store,
     });
     const currentEntry = store[primaryKey];
-    if (
-      passthroughStoreSnapshot &&
-      !matchesPassthroughResetStoreSnapshot(currentEntry, passthroughStoreSnapshot)
-    ) {
-      throw new PassthroughResetSafetyError(
-        `passthrough reset store snapshot changed for ${primaryKey}`,
-      );
+    if (passthroughStoreSnapshot && !matchesPassthroughResetStoreSnapshot(currentEntry, passthroughStoreSnapshot)) {
+      throw new PassthroughResetSafetyError(`passthrough reset store snapshot changed for ${primaryKey}`);
     }
     resetSessionKey = primaryKey;
     const resetEntry = stripRuntimeModelState(currentEntry);
@@ -484,9 +447,7 @@ export async function performGatewaySessionReset(params: {
             allowReentrant: false,
           });
         } catch (error) {
-          throw new PassthroughResetSafetyError(
-            `passthrough reset could not lock transcript: ${String(error)}`,
-          );
+          throw new PassthroughResetSafetyError(`passthrough reset could not lock transcript: ${String(error)}`);
         }
       }
       next = await updateSessionStoreWithCommit({
@@ -494,13 +455,8 @@ export async function performGatewaySessionReset(params: {
         mutate: mutateResetStore,
         commit: (resetEntry) => {
           catalogueTransitionAttempted = true;
-          if (
-            resetAgentId !== "passthrough" ||
-            !resetSessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX)
-          ) {
-            throw new PassthroughResetSafetyError(
-              `passthrough reset target changed namespace to ${resetSessionKey}`,
-            );
+          if (resetAgentId !== "passthrough" || !resetSessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX)) {
+            throw new PassthroughResetSafetyError(`passthrough reset target changed namespace to ${resetSessionKey}`);
           }
           const transition = transitionChatSessionIdentity({
             sessionKey: resetSessionKey,
@@ -508,13 +464,8 @@ export async function performGatewaySessionReset(params: {
             nextSessionId: resetEntry.sessionId,
             agentId: "passthrough",
           });
-          if (
-            transition === "conflict" ||
-            (transition === "missing" && cataloguePreflight !== "missing")
-          ) {
-            throw new PassthroughResetSafetyError(
-              `passthrough catalogue transition returned ${transition}`,
-            );
+          if (transition === "conflict" || (transition === "missing" && cataloguePreflight !== "missing")) {
+            throw new PassthroughResetSafetyError(`passthrough catalogue transition returned ${transition}`);
           }
         },
       });
@@ -537,9 +488,7 @@ export async function performGatewaySessionReset(params: {
       logVerbose(
         `sessions.${params.reason}: passthrough catalogue transition failed for ${resetSessionKey}: ${String(error)}`,
       );
-      return passthroughResetUnavailable(
-        "Session reset could not safely update chat identity; try again.",
-      );
+      return passthroughResetUnavailable("Session reset could not safely update chat identity; try again.");
     } finally {
       await transcriptLock?.release();
     }

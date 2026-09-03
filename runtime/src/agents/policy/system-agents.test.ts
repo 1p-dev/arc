@@ -24,12 +24,7 @@ describe("the reserved tag and ids", () => {
     // Pinned as a set with its order, because the list is the repair sweep's
     // input: an entry dropped here stops that agent healing, and an entry added
     // makes boot start writing a tag onto an agent that never had one.
-    expect([...REQUIRED_SYSTEM_AGENT_IDS]).toEqual([
-      "passthrough",
-      "flowdown-compiler",
-      "engram",
-      "coordinator",
-    ]);
+    expect([...REQUIRED_SYSTEM_AGENT_IDS]).toEqual(["passthrough", "flowdown-compiler", "engram", "coordinator"]);
   });
 
   it("exports the two ids other modules name directly", () => {

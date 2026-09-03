@@ -32,9 +32,7 @@ function touchProfile(agentId: string): void {
 /** `sandbox` is typed as it is on disk -- the config block, not a boolean.
  *  Typing it `sandbox?: boolean` is why no test here ever handed the registry
  *  the real shape, and why `!!entry.sandbox` survived (issue #649). */
-function cfgWith(
-  ...ids: Array<{ id: string; name?: string; sandbox?: Record<string, unknown> }>
-): EasyConfig {
+function cfgWith(...ids: Array<{ id: string; name?: string; sandbox?: Record<string, unknown> }>): EasyConfig {
   return { agents: { list: ids } } as EasyConfig;
 }
 
@@ -127,11 +125,7 @@ describe("registration authority", () => {
       { env },
     );
 
-    expect(
-      Object.fromEntries(
-        [...registry.entries()].map(([id, record]) => [id, record.sandbox]),
-      ),
-    ).toEqual({
+    expect(Object.fromEntries([...registry.entries()].map(([id, record]) => [id, record.sandbox]))).toEqual({
       plain: false,
       offblock: false,
       noneblock: false,
@@ -282,7 +276,12 @@ describe("admission is listAgentIds, not the raw array", () => {
 
   it("keeps the first of duplicate ids", () => {
     const cfg = {
-      agents: { list: [{ id: "w", name: "First" }, { id: "w", name: "Second" }] },
+      agents: {
+        list: [
+          { id: "w", name: "First" },
+          { id: "w", name: "Second" },
+        ],
+      },
     } as EasyConfig;
 
     expect(loadAgentRegistry(cfg, { env }).get("w")?.name).toBe("First");
@@ -314,9 +313,9 @@ describe("briefFromProfile", () => {
   });
 
   it("collapses the multi-line prose profiles carry", () => {
-    expect(
-      briefFromProfile({ agentId: "wanda", strengths: "Plans trips\nend to end.\nBooks nothing." }),
-    ).toBe("Plans trips end to end.");
+    expect(briefFromProfile({ agentId: "wanda", strengths: "Plans trips\nend to end.\nBooks nothing." })).toBe(
+      "Plans trips end to end.",
+    );
   });
 
   it("truncates a long first sentence on a word boundary", () => {
@@ -335,27 +334,23 @@ describe("briefFromProfile", () => {
   it("falls back to description when strengths is an empty string", () => {
     // persistAgentProfile declares strengths required, so a profile forged
     // without strengths text stores "" rather than omitting the key.
-    expect(briefFromProfile({ agentId: "x", strengths: "", description: "Does a thing." })).toBe(
-      "Does a thing.",
-    );
+    expect(briefFromProfile({ agentId: "x", strengths: "", description: "Does a thing." })).toBe("Does a thing.");
   });
 
   it("does not end the sentence on an abbreviation", () => {
-    expect(
-      briefFromProfile({ agentId: "x", strengths: "Handles U.S. tax filings. Nothing else." }),
-    ).toBe("Handles U.S. tax filings.");
-    expect(
-      briefFromProfile({ agentId: "x", strengths: "Runs e.g. migrations and backups. Not more." }),
-    ).toBe("Runs e.g. migrations and backups.");
-    expect(
-      briefFromProfile({ agentId: "x", strengths: "Dr. Chen reviews protocols. Not more." }),
-    ).toBe("Dr. Chen reviews protocols.");
+    expect(briefFromProfile({ agentId: "x", strengths: "Handles U.S. tax filings. Nothing else." })).toBe(
+      "Handles U.S. tax filings.",
+    );
+    expect(briefFromProfile({ agentId: "x", strengths: "Runs e.g. migrations and backups. Not more." })).toBe(
+      "Runs e.g. migrations and backups.",
+    );
+    expect(briefFromProfile({ agentId: "x", strengths: "Dr. Chen reviews protocols. Not more." })).toBe(
+      "Dr. Chen reviews protocols.",
+    );
   });
 
   it("ends on ! and ?", () => {
-    expect(briefFromProfile({ agentId: "x", strengths: "Ships fast! Then rests." })).toBe(
-      "Ships fast!",
-    );
+    expect(briefFromProfile({ agentId: "x", strengths: "Ships fast! Then rests." })).toBe("Ships fast!");
     expect(briefFromProfile({ agentId: "x", strengths: "Why not? Because." })).toBe("Why not?");
   });
 

@@ -1,8 +1,5 @@
 import { resolveAgentConfig } from "../agents/agent-scope.js";
-import {
-  resolveSandboxConfigForAgent,
-  resolveSandboxToolPolicyForAgent,
-} from "../agents/sandbox.js";
+import { resolveSandboxConfigForAgent, resolveSandboxToolPolicyForAgent } from "../agents/sandbox.js";
 import { normalizeAnyChannelId } from "../channels/registry.js";
 import type { EasyConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
@@ -32,11 +29,7 @@ type SandboxExplainOptions = {
 
 const SANDBOX_DOCS_URL = "https://docs.openclaw.ai/sandbox";
 
-function normalizeExplainSessionKey(params: {
-  cfg: EasyConfig;
-  agentId: string;
-  session?: string;
-}): string {
+function normalizeExplainSessionKey(params: { cfg: EasyConfig; agentId: string; session?: string }): string {
   const raw = (params.session ?? "").trim();
   if (!raw) {
     return resolveAgentMainSessionKey({
@@ -56,10 +49,7 @@ function normalizeExplainSessionKey(params: {
   });
 }
 
-function inferProviderFromSessionKey(params: {
-  cfg: EasyConfig;
-  sessionKey: string;
-}): string | undefined {
+function inferProviderFromSessionKey(params: { cfg: EasyConfig; sessionKey: string }): string | undefined {
   const parsed = parseAgentSessionKey(params.sessionKey);
   if (!parsed) {
     return undefined;
@@ -86,11 +76,7 @@ function inferProviderFromSessionKey(params: {
   return normalizeAnyChannelId(candidate) ?? undefined;
 }
 
-function resolveActiveChannel(params: {
-  cfg: EasyConfig;
-  agentId: string;
-  sessionKey: string;
-}): string | undefined {
+function resolveActiveChannel(params: { cfg: EasyConfig; agentId: string; sessionKey: string }): string | undefined {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.agentId,
   });
@@ -103,13 +89,7 @@ function resolveActiveChannel(params: {
         provider?: string;
       }
     | undefined;
-  const candidate = (
-    entry?.lastChannel ??
-    entry?.channel ??
-    entry?.lastProvider ??
-    entry?.provider ??
-    ""
-  )
+  const candidate = (entry?.lastChannel ?? entry?.channel ?? entry?.lastProvider ?? entry?.provider ?? "")
     .trim()
     .toLowerCase();
   if (candidate === INTERNAL_MESSAGE_CHANNEL) {
@@ -125,10 +105,7 @@ function resolveActiveChannel(params: {
   });
 }
 
-export async function sandboxExplainCommand(
-  opts: SandboxExplainOptions,
-  runtime: RuntimeEnv,
-): Promise<void> {
+export async function sandboxExplainCommand(opts: SandboxExplainOptions, runtime: RuntimeEnv): Promise<void> {
   const cfg = loadConfig();
 
   const defaultAgentId = resolveAgentIdFromSessionKey(resolveMainSessionKey(cfg));
@@ -153,11 +130,7 @@ export async function sandboxExplainCommand(
     agentId: resolvedAgentId,
   });
   const sessionIsSandboxed =
-    sandboxCfg.mode === "all"
-      ? true
-      : sandboxCfg.mode === "off"
-        ? false
-        : sessionKey.trim() !== mainSessionKey.trim();
+    sandboxCfg.mode === "all" ? true : sandboxCfg.mode === "off" ? false : sessionKey.trim() !== mainSessionKey.trim();
 
   const channel = resolveActiveChannel({
     cfg,
@@ -175,8 +148,7 @@ export async function sandboxExplainCommand(
   const globalAllow = channel ? elevatedGlobal?.allowFrom?.[channel] : undefined;
   const agentAllow = channel ? elevatedAgent?.allowFrom?.[channel] : undefined;
 
-  const allowTokens = (values?: Array<string | number>) =>
-    (values ?? []).map((v) => String(v).trim()).filter(Boolean);
+  const allowTokens = (values?: Array<string | number>) => (values ?? []).map((v) => String(v).trim()).filter(Boolean);
   const globalAllowTokens = allowTokens(globalAllow);
   const agentAllowTokens = allowTokens(agentAllow);
 
@@ -279,9 +251,7 @@ export async function sandboxExplainCommand(
   lines.push(`  ${key("agentId:")} ${value(payload.agentId)}`);
   lines.push(`  ${key("sessionKey:")} ${value(payload.sessionKey)}`);
   lines.push(`  ${key("mainSessionKey:")} ${value(payload.mainSessionKey)}`);
-  lines.push(
-    `  ${key("runtime:")} ${payload.sandbox.sessionIsSandboxed ? warn("sandboxed") : ok("direct")}`,
-  );
+  lines.push(`  ${key("runtime:")} ${payload.sandbox.sessionIsSandboxed ? warn("sandboxed") : ok("direct")}`);
   lines.push(
     `  ${key("mode:")} ${value(payload.sandbox.mode)} ${key("scope:")} ${value(
       payload.sandbox.scope,
@@ -311,17 +281,13 @@ export async function sandboxExplainCommand(
   lines.push(`  ${key("allowedByConfig:")} ${bool(payload.elevated.allowedByConfig)}`);
   if (payload.elevated.failures.length > 0) {
     lines.push(
-      `  ${key("failing gates:")} ${warn(
-        payload.elevated.failures.map((f) => `${f.gate} (${f.key})`).join(", "),
-      )}`,
+      `  ${key("failing gates:")} ${warn(payload.elevated.failures.map((f) => `${f.gate} (${f.key})`).join(", "))}`,
     );
   }
   if (payload.sandbox.mode === "non-main" && payload.sandbox.sessionIsSandboxed) {
     lines.push("");
     lines.push(
-      `${warn("Hint:")} sandbox mode is non-main; use main session key to run direct: ${value(
-        payload.mainSessionKey,
-      )}`,
+      `${warn("Hint:")} sandbox mode is non-main; use main session key to run direct: ${value(payload.mainSessionKey)}`,
     );
   }
   lines.push("");

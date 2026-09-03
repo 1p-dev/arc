@@ -2,13 +2,8 @@ import { isTruthyEnvValue } from "../infra/env.js";
 
 export const LIVE_OK_PROMPT = "Reply with the word ok.";
 
-export function isLiveTestEnabled(
-  extraEnvVars: readonly string[] = [],
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return [...extraEnvVars, "LIVE", "EASY_LIVE_TEST"].some((name) =>
-    isTruthyEnvValue(env[name]),
-  );
+export function isLiveTestEnabled(extraEnvVars: readonly string[] = [], env: NodeJS.ProcessEnv = process.env): boolean {
+  return [...extraEnvVars, "LIVE", "EASY_LIVE_TEST"].some((name) => isTruthyEnvValue(env[name]));
 }
 
 export function createSingleUserPromptMessage(content = LIVE_OK_PROMPT) {

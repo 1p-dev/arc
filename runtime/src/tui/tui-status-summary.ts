@@ -54,9 +54,7 @@ export function formatStatusSummary(summary: GatewayStatusSummary) {
   const defaults = summary.sessions?.defaults;
   const defaultModel = defaults?.model ?? "unknown";
   const defaultCtx =
-    typeof defaults?.contextTokens === "number"
-      ? ` (${formatTokenCount(defaults.contextTokens)} ctx)`
-      : "";
+    typeof defaults?.contextTokens === "number" ? ` (${formatTokenCount(defaults.contextTokens)} ctx)` : "";
   lines.push(`Default model: ${defaultModel}${defaultCtx}`);
 
   const sessionCount = summary.sessions?.count ?? 0;

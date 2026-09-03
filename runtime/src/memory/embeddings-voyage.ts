@@ -69,9 +69,7 @@ export async function createVoyageEmbeddingProvider(
   };
 }
 
-export async function resolveVoyageEmbeddingClient(
-  options: EmbeddingProviderOptions,
-): Promise<VoyageEmbeddingClient> {
+export async function resolveVoyageEmbeddingClient(options: EmbeddingProviderOptions): Promise<VoyageEmbeddingClient> {
   const { baseUrl, headers, ssrfPolicy } = await resolveRemoteEmbeddingBearerClient({
     provider: "voyage",
     options,

@@ -35,8 +35,7 @@ export const examplePromptsHandlers: GatewayRequestHandlers = {
   "agent.examplePrompts": ({ params, respond }) => {
     const cfg = loadConfig();
     const known = listAgentIds(cfg);
-    const requested =
-      typeof params?.agentId === "string" ? normalizeAgentId(params.agentId.trim()) : "";
+    const requested = typeof params?.agentId === "string" ? normalizeAgentId(params.agentId.trim()) : "";
     const agentId = requested && known.includes(requested) ? requested : MAIN_AGENT_ID;
 
     const limitRaw =

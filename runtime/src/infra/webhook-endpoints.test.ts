@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 import {
   createEndpoint,
   deriveEndpointId,
@@ -15,7 +16,6 @@ import {
   upsertEndpoint,
   WebhookEndpointNameInUseError,
 } from "./webhook-endpoints.js";
-import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 
 describe("webhook endpoints registry (Plan 04, runtime-owned)", () => {
   beforeEach(() => setOrchestrationDbPathForTests(":memory:"));
@@ -92,7 +92,11 @@ describe("webhook endpoints registry (Plan 04, runtime-owned)", () => {
 
   describe("reconcileEndpoints (config sync)", () => {
     const spec = (key: string, target: Record<string, unknown> = {}) => ({
-      key, name: key, kind: "notify" as const, target, creator: "operator",
+      key,
+      name: key,
+      kind: "notify" as const,
+      target,
+      creator: "operator",
     });
 
     it("upserts the set, refreshes targets, and revokes vanished rows", () => {

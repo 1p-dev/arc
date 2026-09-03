@@ -60,9 +60,7 @@ export function workspaceErrorMessage(error: unknown): string {
   }
 }
 
-export async function ensureJobWorkspace(
-  job: Job,
-): Promise<{ provider: string; uri: string; mountPath?: string }> {
+export async function ensureJobWorkspace(job: Job): Promise<{ provider: string; uri: string; mountPath?: string }> {
   return ensureJobWorkspaceSelection(job).then((result) => result.workspace);
 }
 
@@ -74,11 +72,7 @@ export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function makeCoordinationSessionKey(
-  coordinatorId: string,
-  jobId: string,
-  runId: string,
-): string {
+export function makeCoordinationSessionKey(coordinatorId: string, jobId: string, runId: string): string {
   return `agent:${coordinatorId}:subagent:job-${jobId}-${runId}`;
 }
 
@@ -100,23 +94,17 @@ export function resolveTranscriptPathForSession(sessionKey: string): string | nu
   }
   const storePath = easyStatePath("agents", agentId, "sessions", "sessions.json");
   try {
-    const entry = SessionStore.get(storePath, sessionKey) as
-      | { sessionFile?: string; sessionId?: string }
-      | undefined;
+    const entry = SessionStore.get(storePath, sessionKey) as { sessionFile?: string; sessionId?: string } | undefined;
     if (!entry) {
       return null;
     }
     const sessionFile =
       entry.sessionFile ??
-      (entry.sessionId
-        ? easyStatePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`)
-        : undefined);
+      (entry.sessionId ? easyStatePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
     if (!sessionFile) {
       return null;
     }
-    return sessionFile.startsWith("/")
-      ? sessionFile
-      : path.join(resolveEasyStateDir(), sessionFile);
+    return sessionFile.startsWith("/") ? sessionFile : path.join(resolveEasyStateDir(), sessionFile);
   } catch {
     return null;
   }
@@ -281,11 +269,7 @@ async function readContextFile(workspace: WorkspaceRef): Promise<string | null> 
   }
 }
 
-export async function buildTaskWorkerContext(
-  job: Job,
-  task: Task,
-  workspaceRefs: WorkspaceRef[],
-): Promise<string> {
+export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs: WorkspaceRef[]): Promise<string> {
   const indexes = task.workspaceIndexes?.length ? task.workspaceIndexes : [0];
   const workspaceLines = indexes
     .map((index) => workspaceRefs[index])
@@ -343,9 +327,7 @@ export async function buildTaskWorkerContext(
 export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string): string {
   const myTasks = tasks.filter((task) => task.assignedTo === agentId);
   const pendingCount = tasks.filter((task) => task.status === "pending").length;
-  const inProgressCount = tasks.filter((task) =>
-    ["planning", "approved", "claimed"].includes(task.status),
-  ).length;
+  const inProgressCount = tasks.filter((task) => ["planning", "approved", "claimed"].includes(task.status)).length;
   const doneCount = tasks.filter((task) => task.status === "done").length;
   const role = job.team.members.find((member) => member.agentId === agentId)?.role ?? "member";
 
@@ -420,9 +402,7 @@ export async function ensureJobWorkspaceSelection(
 
     if (workspace.provider === "local") {
       const hasUri = workspace.uri.trim().length > 0;
-      const defaultUri = primaryLocal?.uri
-        ? path.join(primaryLocal.uri, `workspace-${index + 1}`)
-        : undefined;
+      const defaultUri = primaryLocal?.uri ? path.join(primaryLocal.uri, `workspace-${index + 1}`) : undefined;
       const localWorkspace = await initLocalWorkspace(
         hasUri ? job.id : `${job.id}-${index + 1}`,
         hasUri ? workspace.uri : index === 0 ? undefined : defaultUri,

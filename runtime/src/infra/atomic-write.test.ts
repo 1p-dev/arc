@@ -1,15 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { uniqueTempPath, writeFileAtomic } from "./atomic-write.js";
 
 async function freshDir(): Promise<string> {
-  const dir = path.join(
-    os.tmpdir(),
-    `atomic-write-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
+  const dir = path.join(os.tmpdir(), `atomic-write-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   await fs.mkdir(dir, { recursive: true });
   return dir;
 }

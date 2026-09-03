@@ -94,12 +94,8 @@ describe("provider vault credentials", () => {
   });
 
   it("rejects raw strings and legacy vault tokens as provider references", () => {
-    expect(() => parseProviderVaultRef("provider-secret-value")).toThrow(
-      ProviderVaultCredentialInputError,
-    );
-    expect(() => parseProviderVaultRef("vault:legacy-token")).toThrow(
-      ProviderVaultCredentialInputError,
-    );
+    expect(() => parseProviderVaultRef("provider-secret-value")).toThrow(ProviderVaultCredentialInputError);
+    expect(() => parseProviderVaultRef("vault:legacy-token")).toThrow(ProviderVaultCredentialInputError);
     expect(() =>
       parseProviderVaultRef({
         source: "vault",
@@ -208,9 +204,7 @@ describe("provider vault credentials", () => {
         projectId: "project-a",
       }),
     ]);
-    expect(
-      (await service.getManagedItem(projectOperator, captured.id)).metadata.provenance?.consumers,
-    ).toEqual([]);
+    expect((await service.getManagedItem(projectOperator, captured.id)).metadata.provenance?.consumers).toEqual([]);
   });
 
   it("rejects a captured ref owned by another project before granting it", async () => {
@@ -243,9 +237,7 @@ describe("provider vault credentials", () => {
     const grantsAfterLink = await service.listItemGrants(projectA, captured.id);
     expect(grantsAfterLink).toEqual(grantsBeforeLink);
     expect(
-      grantsAfterLink.filter(
-        (grant) => grant.principalType === "integration" || grant.projectId === "project-b",
-      ),
+      grantsAfterLink.filter((grant) => grant.principalType === "integration" || grant.projectId === "project-b"),
     ).toEqual([]);
   });
 
@@ -260,10 +252,7 @@ describe("provider vault credentials", () => {
     );
 
     expect(
-      await deleteProviderVaultCredentials(
-        { provider: "openai", labels: ["work"] },
-        { service, context: operator },
-      ),
+      await deleteProviderVaultCredentials({ provider: "openai", labels: ["work"] }, { service, context: operator }),
     ).toEqual([work.item.id]);
     expect(await service.findImportedItem(operator, work.sourceId)).toBeUndefined();
     expect(await service.findImportedItem(operator, personal.sourceId)).toMatchObject({
@@ -294,8 +283,6 @@ describe("provider vault credentials", () => {
         { service, context: operator },
       ),
     ).toEqual([oauth.item.id]);
-    expect(
-      await service.findImportedItem(operator, "auth-profile-oauth:openai-codex:work"),
-    ).toBeUndefined();
+    expect(await service.findImportedItem(operator, "auth-profile-oauth:openai-codex:work")).toBeUndefined();
   });
 });

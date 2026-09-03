@@ -30,10 +30,7 @@ describe("vault metadata search ranking", () => {
       fields: ["alias"],
     });
     expect(
-      rankVaultMetadataSearch(
-        buildVaultMetadataSearchIndex(metadata({ aliases: ["OPENAI_API_KEY"] })),
-        "openia",
-      ),
+      rankVaultMetadataSearch(buildVaultMetadataSearchIndex(metadata({ aliases: ["OPENAI_API_KEY"] })), "openia"),
     ).toMatchObject({ fields: ["alias"] });
     expect(rankVaultMetadataSearch(index, "voice call")).toEqual(
       expect.objectContaining({ fields: expect.arrayContaining(["consumer"]) }),

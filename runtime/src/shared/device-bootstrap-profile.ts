@@ -38,10 +38,7 @@ export function normalizeDeviceBootstrapProfile(
   };
 }
 
-export function sameDeviceBootstrapProfile(
-  left: DeviceBootstrapProfile,
-  right: DeviceBootstrapProfile,
-): boolean {
+export function sameDeviceBootstrapProfile(left: DeviceBootstrapProfile, right: DeviceBootstrapProfile): boolean {
   return (
     left.roles.length === right.roles.length &&
     left.scopes.length === right.scopes.length &&

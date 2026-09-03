@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { secretRefKey } from "../secrets/ref-contract.js";
 import type { SecretRef } from "../config/types.secrets.js";
+import { secretRefKey } from "../secrets/ref-contract.js";
 import { dashboardCommand } from "./dashboard.js";
 
 const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
@@ -93,9 +93,7 @@ describe("dashboardCommand", () => {
     });
     expect(copyToClipboardMock).toHaveBeenCalledWith("http://127.0.0.1:18789/#token=abc123");
     expect(openUrlMock).toHaveBeenCalledWith("http://127.0.0.1:18789/#token=abc123");
-    expect(runtime.log).toHaveBeenCalledWith(
-      "Opened in your browser. Keep that tab to control Easy.",
-    );
+    expect(runtime.log).toHaveBeenCalledWith("Opened in your browser. Keep that tab to control Easy.");
   });
 
   it("prints SSH hint when browser cannot open", async () => {
@@ -121,9 +119,7 @@ describe("dashboardCommand", () => {
 
     expect(detectBrowserOpenSupportMock).not.toHaveBeenCalled();
     expect(openUrlMock).not.toHaveBeenCalled();
-    expect(runtime.log).toHaveBeenCalledWith(
-      "Browser launch disabled (--no-open). Use the URL above.",
-    );
+    expect(runtime.log).toHaveBeenCalledWith("Browser launch disabled (--no-open). Use the URL above.");
   });
 
   it("prints non-tokenized URL with guidance when token SecretRef is unresolved", async () => {
@@ -140,13 +136,9 @@ describe("dashboardCommand", () => {
     await dashboardCommand(runtime);
 
     expect(copyToClipboardMock).toHaveBeenCalledWith("http://127.0.0.1:18789/");
+    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("Token auto-auth unavailable"));
     expect(runtime.log).toHaveBeenCalledWith(
-      expect.stringContaining("Token auto-auth unavailable"),
-    );
-    expect(runtime.log).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "gateway.auth.token SecretRef is unresolved (env:default:MISSING_GATEWAY_TOKEN).",
-      ),
+      expect.stringContaining("gateway.auth.token SecretRef is unresolved (env:default:MISSING_GATEWAY_TOKEN)."),
     );
     expect(runtime.log).not.toHaveBeenCalledWith(expect.stringContaining("missing env var"));
   });
@@ -170,9 +162,7 @@ describe("dashboardCommand", () => {
     expect(runtime.log).toHaveBeenCalledWith(
       expect.stringContaining("Token auto-auth is disabled for SecretRef-managed"),
     );
-    expect(runtime.log).not.toHaveBeenCalledWith(
-      expect.stringContaining("Token auto-auth unavailable"),
-    );
+    expect(runtime.log).not.toHaveBeenCalledWith(expect.stringContaining("Token auto-auth unavailable"));
   });
 
   it("resolves env-template gateway.auth.token before building dashboard URL", async () => {
@@ -180,18 +170,16 @@ describe("dashboardCommand", () => {
     process.env.CUSTOM_GATEWAY_TOKEN = "resolved-secret-token";
     // An `${ENV}` template is normalised to an env-source SecretRef and read
     // through the secrets resolver, so the mocked resolver has to serve it.
-    resolveSecretRefValuesMock.mockImplementation(
-      async (refs: SecretRef[], opts?: { env?: NodeJS.ProcessEnv }) => {
-        const resolved = new Map<string, string>();
-        for (const ref of refs) {
-          const value = (opts?.env ?? process.env)[ref.id];
-          if (typeof value === "string") {
-            resolved.set(secretRefKey(ref), value);
-          }
+    resolveSecretRefValuesMock.mockImplementation(async (refs: SecretRef[], opts?: { env?: NodeJS.ProcessEnv }) => {
+      const resolved = new Map<string, string>();
+      for (const ref of refs) {
+        const value = (opts?.env ?? process.env)[ref.id];
+        if (typeof value === "string") {
+          resolved.set(secretRefKey(ref), value);
         }
-        return resolved;
-      },
-    );
+      }
+      return resolved;
+    });
     copyToClipboardMock.mockResolvedValue(true);
     detectBrowserOpenSupportMock.mockResolvedValue({ ok: true });
     openUrlMock.mockResolvedValue(true);

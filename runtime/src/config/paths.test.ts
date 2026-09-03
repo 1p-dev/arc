@@ -19,9 +19,7 @@ describe("oauth paths", () => {
     } as NodeJS.ProcessEnv;
 
     expect(resolveOAuthDir(env, "/custom/state")).toBe(path.resolve("/custom/oauth"));
-    expect(resolveOAuthPath(env, "/custom/state")).toBe(
-      path.join(path.resolve("/custom/oauth"), "oauth.json"),
-    );
+    expect(resolveOAuthPath(env, "/custom/state")).toBe(path.join(path.resolve("/custom/oauth"), "oauth.json"));
   });
 
   it("derives oauth path from EASY_STATE_DIR when unset", () => {
@@ -30,9 +28,7 @@ describe("oauth paths", () => {
     } as NodeJS.ProcessEnv;
 
     expect(resolveOAuthDir(env, "/custom/state")).toBe(path.join("/custom/state", "credentials"));
-    expect(resolveOAuthPath(env, "/custom/state")).toBe(
-      path.join("/custom/state", "credentials", "oauth.json"),
-    );
+    expect(resolveOAuthPath(env, "/custom/state")).toBe(path.join("/custom/state", "credentials", "oauth.json"));
   });
 });
 
@@ -103,9 +99,7 @@ describe("state + config path candidates", () => {
     // the older spellings follow, oldest last. Only an EXISTING candidate is
     // ever returned, so the order decides nothing on an install that has one.
     const expected = [".easy", ".openclaw", ".clawdbot", ".moldbot"].flatMap((dir) =>
-      ["easy.json", "openclaw.json", "clawdbot.json", "moldbot.json"].map((name) =>
-        path.join(resolvedHome, dir, name),
-      ),
+      ["easy.json", "openclaw.json", "clawdbot.json", "moldbot.json"].map((name) => path.join(resolvedHome, dir, name)),
     );
     expect(candidates).toEqual(expected);
   });

@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  mapQueueOutcomeToDeliveryResult,
-  runSubagentAnnounceDispatch,
-} from "./subagent-announce-dispatch.js";
+import { mapQueueOutcomeToDeliveryResult, runSubagentAnnounceDispatch } from "./subagent-announce-dispatch.js";
 
 describe("mapQueueOutcomeToDeliveryResult", () => {
   it("maps steered to delivered", () => {
@@ -64,9 +61,7 @@ describe("runSubagentAnnounceDispatch", () => {
     expect(queue).toHaveBeenCalledTimes(1);
     expect(direct).not.toHaveBeenCalled();
     expect(result.path).toBe("queued");
-    expect(result.phases).toEqual([
-      { phase: "queue-primary", delivered: true, path: "queued", error: undefined },
-    ]);
+    expect(result.phases).toEqual([{ phase: "queue-primary", delivered: true, path: "queued", error: undefined }]);
   });
 
   it("uses direct-first ordering for completion mode", async () => {
@@ -82,9 +77,7 @@ describe("runSubagentAnnounceDispatch", () => {
     expect(direct).toHaveBeenCalledTimes(1);
     expect(queue).not.toHaveBeenCalled();
     expect(result.path).toBe("direct");
-    expect(result.phases).toEqual([
-      { phase: "direct-primary", delivered: true, path: "direct", error: undefined },
-    ]);
+    expect(result.phases).toEqual([{ phase: "direct-primary", delivered: true, path: "direct", error: undefined }]);
   });
 
   it("falls back to queue when completion direct send fails", async () => {

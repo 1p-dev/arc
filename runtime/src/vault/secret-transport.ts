@@ -60,8 +60,8 @@ const DEFAULT_TTL_MS = 60 * 60 * 1000; // 1 hour (non-owner / sandbox)
  * expiry. Non-owner / sandbox callers keep the shorter 1h default as a
  * defence-in-depth boundary.
  */
-const OWNER_TTL_MS = 24 * 60 * 60 * 1000;  // 24 hours
-const SWEEP_INTERVAL_MS = 30 * 1000;  // sweep every 30s
+const OWNER_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const SWEEP_INTERVAL_MS = 30 * 1000; // sweep every 30s
 
 // Periodic sweep of expired entries
 

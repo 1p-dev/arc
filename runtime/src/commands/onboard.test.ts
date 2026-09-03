@@ -52,9 +52,7 @@ describe("setupWizardCommand", () => {
       runtime,
     );
 
-    expect(runtime.error).toHaveBeenCalledWith(
-      'Invalid --secret-input-mode. Use "plaintext" or "ref".',
-    );
+    expect(runtime.error).toHaveBeenCalledWith('Invalid --secret-input-mode. Use "plaintext" or "ref".');
     expect(runtime.exit).toHaveBeenCalledWith(1);
     expect(mocks.runInteractiveSetup).not.toHaveBeenCalled();
     expect(mocks.runNonInteractiveSetup).not.toHaveBeenCalled();
@@ -90,11 +88,7 @@ describe("setupWizardCommand", () => {
       runtime,
     );
 
-    expect(mocks.handleReset).toHaveBeenCalledWith(
-      "config+creds+sessions",
-      expect.any(String),
-      runtime,
-    );
+    expect(mocks.handleReset).toHaveBeenCalledWith("config+creds+sessions", expect.any(String), runtime);
   });
 
   it("uses configured default workspace for --reset when --workspace is not provided", async () => {

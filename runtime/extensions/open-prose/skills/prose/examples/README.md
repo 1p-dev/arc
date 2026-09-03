@@ -73,12 +73,12 @@ These examples demonstrate workflows using OpenProse's full feature set.
 
 ### Orchestration Systems (28-31)
 
-| File                                  | Description                                                                                                                                                 |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `28-gas-town.prose`                   | Multi-agent orchestration ("Kubernetes for agents") with 7 worker roles, patrols, convoys, and GUPP propulsion                                              |
-| `29-captains-chair.prose`             | Full captain's chair pattern: coordinating agent dispatches subagents for all work, with parallel research, critic review cycles, and checkpoint validation |
-| `30-captains-chair-simple.prose`      | Minimal captain's chair: core pattern without complexity                                                                                                    |
-| `31-captains-chair-with-memory.prose` | Captain's chair with retrospective analysis and session-to-session learning                                                                                 |
+| File | Description |
+| --- | --- |
+| `28-gas-town.prose` | Multi-agent orchestration ("Kubernetes for agents") with 7 worker roles, patrols, convoys, and GUPP propulsion |
+| `29-captains-chair.prose` | Full captain's chair pattern: coordinating agent dispatches subagents for all work, with parallel research, critic review cycles, and checkpoint validation |
+| `30-captains-chair-simple.prose` | Minimal captain's chair: core pattern without complexity |
+| `31-captains-chair-with-memory.prose` | Captain's chair with retrospective analysis and session-to-session learning |
 
 ### Production Workflows (33-38)
 
@@ -93,8 +93,8 @@ These examples demonstrate workflows using OpenProse's full feature set.
 
 ### Architecture Patterns (39)
 
-| File                               | Description                                                                                          |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| File | Description |
+| --- | --- |
 | `39-architect-by-simulation.prose` | Design systems through simulated implementation phases with serial handoffs and persistent architect |
 
 ### Recursive Language Models (40-43)

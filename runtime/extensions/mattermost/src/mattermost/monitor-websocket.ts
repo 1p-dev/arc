@@ -98,9 +98,7 @@ export function parsePostedEvent(
   return parsePostedPayload(payload);
 }
 
-export function createMattermostConnectOnce(
-  opts: CreateMattermostConnectOnceOpts,
-): () => Promise<void> {
+export function createMattermostConnectOnce(opts: CreateMattermostConnectOnceOpts): () => Promise<void> {
   const webSocketFactory = opts.webSocketFactory ?? defaultMattermostWebSocketFactory;
   return async () => {
     const ws = webSocketFactory(opts.wsUrl);

@@ -6,7 +6,6 @@
  * registry beside it rather than the other way round.
  */
 import { randomUUID } from "node:crypto";
-
 import { easyStatePath } from "../canon/paths.js";
 import { SessionStore } from "../config/sessions.js";
 import { appendSystemEntry, type AppendSystemEntryResult } from "../gateway/system-entry.js";
@@ -66,25 +65,19 @@ async function persistSpeakBackMode(
   enabled: boolean,
 ): Promise<"changed" | "present" | "no-entry"> {
   let result: "changed" | "present" | "no-entry" = "no-entry";
-  const entry = await SessionStore.update(
-    storePathForAgent(record.agentId),
-    record.sessionKey,
-    async (existing) => {
-      const current = existing.conversationModes ?? [];
-      const isPresent = current.includes(SPEAK_BACK_MODE);
-      if (isPresent === enabled) {
-        result = "present";
-        return null;
-      }
-      result = "changed";
-      return {
-        conversationModes: enabled
-          ? [...current, SPEAK_BACK_MODE]
-          : current.filter((mode) => mode !== SPEAK_BACK_MODE),
-        updatedAt: Date.now(),
-      };
-    },
-  );
+  const entry = await SessionStore.update(storePathForAgent(record.agentId), record.sessionKey, async (existing) => {
+    const current = existing.conversationModes ?? [];
+    const isPresent = current.includes(SPEAK_BACK_MODE);
+    if (isPresent === enabled) {
+      result = "present";
+      return null;
+    }
+    result = "changed";
+    return {
+      conversationModes: enabled ? [...current, SPEAK_BACK_MODE] : current.filter((mode) => mode !== SPEAK_BACK_MODE),
+      updatedAt: Date.now(),
+    };
+  });
   return entry ? result : "no-entry";
 }
 
@@ -172,11 +165,7 @@ function scheduleEnableRetries(record: ActiveModeRecord): void {
   for (const delayMs of ENABLE_RETRY_DELAYS_MS) {
     setTimeout(() => {
       const current = modeState.speakBackBySession.get(record.sessionKey);
-      if (
-        current?.activationId !== record.activationId ||
-        current.agentId !== record.agentId ||
-        !current.pending
-      ) {
+      if (current?.activationId !== record.activationId || current.agentId !== record.agentId || !current.pending) {
         return;
       }
       void materialiseEnabledMode(record);
@@ -199,8 +188,7 @@ export async function setSpeakBackMode(params: {
 
   const existing = modeState.speakBackBySession.get(sessionKey);
   const persisted = getPersistedSpeakBack(agentId, sessionKey);
-  const wasEnabled =
-    persisted === true || (existing?.agentId === agentId && existing.pending === true);
+  const wasEnabled = persisted === true || (existing?.agentId === agentId && existing.pending === true);
   const activationId = cleanString(params.activationId) ?? existing?.activationId ?? randomUUID();
 
   if (params.enabled) {
@@ -228,10 +216,7 @@ export async function setSpeakBackMode(params: {
 }
 
 /** Standing prompt line used on the first turn before a new session can persist its mode entry. */
-export function buildConversationModeContext(
-  agentId: string,
-  sessionKey: string,
-): string | undefined {
+export function buildConversationModeContext(agentId: string, sessionKey: string): string | undefined {
   if (!isSpeakBackModeActive(agentId, sessionKey)) return undefined;
   if (hasActiveVoiceCall(sessionKey)) {
     return [

@@ -2,10 +2,7 @@ import { createConfigIO, getRuntimeConfigSnapshot } from "../config/config.js";
 import { resolveBrowserConfig, resolveProfile, type ResolvedBrowserProfile } from "./config.js";
 import type { BrowserServerState } from "./server-context.types.js";
 
-function changedProfileInvariants(
-  current: ResolvedBrowserProfile,
-  next: ResolvedBrowserProfile,
-): string[] {
+function changedProfileInvariants(current: ResolvedBrowserProfile, next: ResolvedBrowserProfile): string[] {
   const changed: string[] = [];
   if (current.cdpUrl !== next.cdpUrl) {
     changed.push("cdpUrl");
@@ -28,10 +25,7 @@ function changedProfileInvariants(
   return changed;
 }
 
-function applyResolvedConfig(
-  current: BrowserServerState,
-  freshResolved: BrowserServerState["resolved"],
-) {
+function applyResolvedConfig(current: BrowserServerState, freshResolved: BrowserServerState["resolved"]) {
   current.resolved = {
     ...freshResolved,
     // Keep the runtime evaluate gate stable across request-time profile refreshes.

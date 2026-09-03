@@ -15,12 +15,7 @@ export function extractMediaUserText(body?: string): string | undefined {
   return cleaned || undefined;
 }
 
-function formatSection(
-  title: string,
-  kind: "Transcript" | "Description",
-  text: string,
-  userText?: string,
-): string {
+function formatSection(title: string, kind: "Transcript" | "Description", text: string, userText?: string): string {
   const lines = [`[${title}]`];
   if (userText) {
     lines.push(`User text:\n${userText}`);
@@ -29,10 +24,7 @@ function formatSection(
   return lines.join("\n");
 }
 
-export function formatMediaUnderstandingBody(params: {
-  body?: string;
-  outputs: MediaUnderstandingOutput[];
-}): string {
+export function formatMediaUnderstandingBody(params: { body?: string; outputs: MediaUnderstandingOutput[] }): string {
   const outputs = params.outputs.filter((output) => output.text.trim());
   if (outputs.length === 0) {
     return params.body ?? "";
@@ -57,33 +49,18 @@ export function formatMediaUnderstandingBody(params: {
     const suffix = count > 1 ? ` ${next}/${count}` : "";
     if (output.kind === "audio.transcription") {
       sections.push(
-        formatSection(
-          `Audio${suffix}`,
-          "Transcript",
-          output.text,
-          outputs.length === 1 ? userText : undefined,
-        ),
+        formatSection(`Audio${suffix}`, "Transcript", output.text, outputs.length === 1 ? userText : undefined),
       );
       continue;
     }
     if (output.kind === "image.description") {
       sections.push(
-        formatSection(
-          `Image${suffix}`,
-          "Description",
-          output.text,
-          outputs.length === 1 ? userText : undefined,
-        ),
+        formatSection(`Image${suffix}`, "Description", output.text, outputs.length === 1 ? userText : undefined),
       );
       continue;
     }
     sections.push(
-      formatSection(
-        `Video${suffix}`,
-        "Description",
-        output.text,
-        outputs.length === 1 ? userText : undefined,
-      ),
+      formatSection(`Video${suffix}`, "Description", output.text, outputs.length === 1 ? userText : undefined),
     );
   }
 

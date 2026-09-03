@@ -186,12 +186,8 @@ describe("resolveMatrixConfig", () => {
   });
 
   it("uses collision-free scoped env var names for normalized account ids", () => {
-    expect(getMatrixScopedEnvVarNames("ops-prod").accessToken).toBe(
-      "MATRIX_OPS_X2D_PROD_ACCESS_TOKEN",
-    );
-    expect(getMatrixScopedEnvVarNames("ops_prod").accessToken).toBe(
-      "MATRIX_OPS_X5F_PROD_ACCESS_TOKEN",
-    );
+    expect(getMatrixScopedEnvVarNames("ops-prod").accessToken).toBe("MATRIX_OPS_X2D_PROD_ACCESS_TOKEN");
+    expect(getMatrixScopedEnvVarNames("ops_prod").accessToken).toBe("MATRIX_OPS_X5F_PROD_ACCESS_TOKEN");
   });
 
   it("prefers channels.matrix.accounts.default over global env for the default account", () => {
@@ -240,9 +236,7 @@ describe("resolveMatrixConfig", () => {
     } as CoreConfig;
 
     expect(resolveImplicitMatrixAccountId(cfg, {} as NodeJS.ProcessEnv)).toBe("default");
-    expect(resolveMatrixAuthContext({ cfg, env: {} as NodeJS.ProcessEnv }).accountId).toBe(
-      "default",
-    );
+    expect(resolveMatrixAuthContext({ cfg, env: {} as NodeJS.ProcessEnv }).accountId).toBe("default");
   });
 
   it("requires explicit defaultAccount selection when multiple named Matrix accounts exist", () => {
@@ -285,9 +279,9 @@ describe("resolveMatrixConfig", () => {
       },
     } as CoreConfig;
 
-    expect(() =>
-      resolveMatrixAuthContext({ cfg, env: {} as NodeJS.ProcessEnv, accountId: "typo" }),
-    ).toThrow(/Matrix account "typo" is not configured/i);
+    expect(() => resolveMatrixAuthContext({ cfg, env: {} as NodeJS.ProcessEnv, accountId: "typo" })).toThrow(
+      /Matrix account "typo" is not configured/i,
+    );
   });
 
   it("allows explicit non-default account ids backed only by scoped env vars", () => {
@@ -426,9 +420,7 @@ describe("resolveMatrixConfig", () => {
         allowPrivateNetwork: true,
         lookupFn: createLookupFn([{ address: "93.184.216.34", family: 4 }]),
       }),
-    ).rejects.toThrow(
-      "Matrix homeserver must use https:// unless it targets a private or loopback host",
-    );
+    ).rejects.toThrow("Matrix homeserver must use https:// unless it targets a private or loopback host");
   });
 });
 

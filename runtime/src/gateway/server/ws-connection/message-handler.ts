@@ -7,10 +7,7 @@ import {
   isCanonicalGatewayDeviceId,
 } from "../../../infra/canonical-gateway-device.js";
 import { verifyDeviceBootstrapToken } from "../../../infra/device-bootstrap.js";
-import {
-  deriveDeviceIdFromPublicKey,
-  normalizeDevicePublicKeyBase64Url,
-} from "../../../infra/device-identity.js";
+import { deriveDeviceIdFromPublicKey, normalizeDevicePublicKeyBase64Url } from "../../../infra/device-identity.js";
 import {
   approveDevicePairing,
   ensureDeviceToken,
@@ -42,19 +39,10 @@ import {
   authenticateLocalRuntimeGatewayCapability,
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "../../local-runtime-capability.js";
-import {
-  isLocalishHost,
-  isLoopbackAddress,
-  isTrustedProxyAddress,
-  resolveClientIp,
-} from "../../net.js";
+import { isLocalishHost, isLoopbackAddress, isTrustedProxyAddress, resolveClientIp } from "../../net.js";
 import { resolveNodeCommandAllowlist } from "../../node-command-policy.js";
 import { checkBrowserOrigin } from "../../origin-check.js";
-import {
-  GATEWAY_CLIENT_IDS,
-  GATEWAY_CLIENT_MODES,
-  isControlUiClientId,
-} from "../../protocol/client-info.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES, isControlUiClientId } from "../../protocol/client-info.js";
 import {
   ConnectErrorDetailCodes,
   resolveDeviceAuthConnectErrorDetailCode,
@@ -91,11 +79,7 @@ import {
   refreshGatewayHealthSnapshot,
 } from "../health-state.js";
 import type { GatewayWsClient } from "../ws-types.js";
-import {
-  type ConnectAuthState,
-  resolveConnectAuthDecision,
-  resolveConnectAuthState,
-} from "./auth-context.js";
+import { type ConnectAuthState, resolveConnectAuthDecision, resolveConnectAuthState } from "./auth-context.js";
 import { formatGatewayAuthFailureMessage } from "./auth-messages.js";
 import {
   evaluateMissingDeviceIdentity,
@@ -328,11 +312,7 @@ export function attachGatewayWsMessageHandler(params: {
         // Handshake must be a normal request:
         // { type:"req", method:"connect", params: ConnectParams }.
         const isRequestFrame = validateRequestFrame(parsed);
-        if (
-          !isRequestFrame ||
-          parsed.method !== "connect" ||
-          !validateConnectParams(parsed.params)
-        ) {
+        if (!isRequestFrame || parsed.method !== "connect" || !validateConnectParams(parsed.params)) {
           const handshakeError = isRequestFrame
             ? parsed.method === "connect"
               ? `invalid connect params: ${formatValidationErrors(validateConnectParams.errors)}`
@@ -430,9 +410,7 @@ export function attachGatewayWsMessageHandler(params: {
           isDirectConnection: isLocalClient && isLoopbackAddress(remoteAddr) && !hasProxyHeaders,
         });
         const localRuntimeCapability: LocalRuntimeGatewayCapabilityMetadata | undefined =
-          localRuntimeCapabilityAuth.kind === "authenticated"
-            ? localRuntimeCapabilityAuth.capability
-            : undefined;
+          localRuntimeCapabilityAuth.kind === "authenticated" ? localRuntimeCapabilityAuth.capability : undefined;
         if (localRuntimeCapability) {
           connectParams.client = {
             ...connectParams.client,
@@ -464,11 +442,7 @@ export function attachGatewayWsMessageHandler(params: {
         // Default-deny: scopes must be explicit. Empty/missing scopes means no permissions.
         // Note: If the client does not present a device identity, we can't bind scopes to a paired
         // device/token, so we will clear scopes after auth to avoid self-declared permissions.
-        let scopes = localRuntimeCapability
-          ? []
-          : Array.isArray(connectParams.scopes)
-            ? connectParams.scopes
-            : [];
+        let scopes = localRuntimeCapability ? [] : Array.isArray(connectParams.scopes) ? connectParams.scopes : [];
         connectParams.role = role;
         connectParams.scopes = scopes;
 
@@ -563,12 +537,11 @@ export function attachGatewayWsMessageHandler(params: {
           deviceTokenCandidateSource,
         } = connectAuthState;
         const rejectUnauthorized = (failedAuth: GatewayAuthResult) => {
-          const { authProvided, canRetryWithDeviceToken, recommendedNextStep } =
-            resolveUnauthorizedHandshakeContext({
-              connectAuth: connectParams.auth,
-              failedAuth,
-              hasDeviceIdentity: Boolean(device),
-            });
+          const { authProvided, canRetryWithDeviceToken, recommendedNextStep } = resolveUnauthorizedHandshakeContext({
+            connectAuth: connectParams.auth,
+            failedAuth,
+            hasDeviceIdentity: Boolean(device),
+          });
           markHandshakeFailure("unauthorized", {
             authMode: resolvedAuth.mode,
             authProvided,
@@ -641,8 +614,7 @@ export function attachGatewayWsMessageHandler(params: {
           }
 
           if (decision.kind === "reject-control-ui-insecure-auth") {
-            const errorMessage =
-              "control ui requires device identity (use HTTPS or localhost secure context)";
+            const errorMessage = "control ui requires device identity (use HTTPS or localhost secure context)";
             markHandshakeFailure("control-ui-insecure-auth", {
               insecureAuthConfigured: controlUiAuthPolicy.allowInsecureAuthConfigured,
             });
@@ -695,10 +667,7 @@ export function attachGatewayWsMessageHandler(params: {
             return;
           }
           const signedAt = device.signedAt;
-          if (
-            typeof signedAt !== "number" ||
-            Math.abs(Date.now() - signedAt) > DEVICE_SIGNATURE_SKEW_MS
-          ) {
+          if (typeof signedAt !== "number" || Math.abs(Date.now() - signedAt) > DEVICE_SIGNATURE_SKEW_MS) {
             rejectDeviceAuthInvalid("device-signature-stale", "device signature expired");
             return;
           }
@@ -783,13 +752,7 @@ export function attachGatewayWsMessageHandler(params: {
             hasBrowserOriginHeader,
             sharedAuthOk,
             authMethod,
-          }) ||
-          shouldSkipControlUiPairing(
-            controlUiAuthPolicy,
-            role,
-            trustedProxyAuthOk,
-            resolvedAuth.mode,
-          );
+          }) || shouldSkipControlUiPairing(controlUiAuthPolicy, role, trustedProxyAuthOk, resolvedAuth.mode);
         if (device && devicePublicKey && !skipPairing) {
           const isInternalNetworkDevice = isCanonicalGatewayDeviceId(device.id);
           const formatAuditList = (items: string[] | undefined): string => {
@@ -818,9 +781,7 @@ export function attachGatewayWsMessageHandler(params: {
             );
           };
           const clientPairingMetadata = {
-            displayName: isInternalNetworkDevice
-              ? EASY_INTERNAL_NETWORK_DEVICE_NAME
-              : connectParams.client.displayName,
+            displayName: isInternalNetworkDevice ? EASY_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
             platform: isInternalNetworkDevice ? undefined : connectParams.client.platform,
             deviceFamily: isInternalNetworkDevice ? undefined : connectParams.client.deviceFamily,
             clientId: connectParams.client.id,
@@ -830,9 +791,7 @@ export function attachGatewayWsMessageHandler(params: {
             remoteIp: reportedClientIp,
           };
           const clientAccessMetadata = {
-            displayName: isInternalNetworkDevice
-              ? EASY_INTERNAL_NETWORK_DEVICE_NAME
-              : connectParams.client.displayName,
+            displayName: isInternalNetworkDevice ? EASY_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
             ...(isInternalNetworkDevice ? { platform: undefined, deviceFamily: undefined } : {}),
             clientId: connectParams.client.id,
             clientMode: connectParams.client.mode,
@@ -881,8 +840,7 @@ export function attachGatewayWsMessageHandler(params: {
             // Scoped strictly to method "bootstrap-token" + the initial
             // "not-paired" so it can never widen pairing for shared-token or
             // device-token-less connections. See planning/auth-and-connections/per-device-gateway-tokens.md.
-            const allowBootstrapAutoPair =
-              authMethod === "bootstrap-token" && reason === "not-paired";
+            const allowBootstrapAutoPair = authMethod === "bootstrap-token" && reason === "not-paired";
             const allowSilentLocalPairing =
               allowBootstrapAutoPair ||
               shouldAllowSilentLocalPairing({
@@ -987,11 +945,7 @@ export function attachGatewayWsMessageHandler(params: {
                 connectParams.client.deviceFamily = metadataPinning.pinnedDeviceFamily;
               }
             }
-            const pairedRoles = Array.isArray(paired.roles)
-              ? paired.roles
-              : paired.role
-                ? [paired.role]
-                : [];
+            const pairedRoles = Array.isArray(paired.roles) ? paired.roles : paired.role ? [paired.role] : [];
             const pairedScopes = Array.isArray(paired.scopes)
               ? paired.scopes
               : Array.isArray(paired.approvedScopes)
@@ -1041,9 +995,7 @@ export function attachGatewayWsMessageHandler(params: {
           }
         }
 
-        const deviceToken = device
-          ? await ensureDeviceToken({ deviceId: device.id, role, scopes })
-          : null;
+        const deviceToken = device ? await ensureDeviceToken({ deviceId: device.id, role, scopes }) : null;
 
         if (role === "node") {
           const cfg = loadConfig();
@@ -1052,14 +1004,11 @@ export function attachGatewayWsMessageHandler(params: {
             deviceFamily: connectParams.client.deviceFamily,
           });
           const declared = Array.isArray(connectParams.commands) ? connectParams.commands : [];
-          const filtered = declared
-            .map((cmd) => cmd.trim())
-            .filter((cmd) => cmd.length > 0 && allowlist.has(cmd));
+          const filtered = declared.map((cmd) => cmd.trim()).filter((cmd) => cmd.length > 0 && allowlist.has(cmd));
           connectParams.commands = filtered;
         }
 
-        const shouldTrackPresence =
-          !localRuntimeCapability && !isGatewayCliClient(connectParams.client);
+        const shouldTrackPresence = !localRuntimeCapability && !isGatewayCliClient(connectParams.client);
         const clientId = connectParams.client.id;
         const instanceId = connectParams.client.instanceId;
         const presenceKey = shouldTrackPresence ? (device?.id ?? instanceId ?? connId) : undefined;
@@ -1099,9 +1048,7 @@ export function attachGatewayWsMessageHandler(params: {
           incrementPresenceVersion();
         }
 
-        const snapshot = localRuntimeCapability
-          ? buildLocalRuntimeSnapshot()
-          : buildGatewaySnapshot();
+        const snapshot = localRuntimeCapability ? buildLocalRuntimeSnapshot() : buildGatewaySnapshot();
         // Embed the slim health snapshot in hello: the UI reads only the agent
         // roster, and the full snapshot (channels/probes/session detail) stays
         // behind the `health` RPC for the CLI.
@@ -1110,11 +1057,8 @@ export function attachGatewayWsMessageHandler(params: {
           snapshot.health = cachedHealth;
           snapshot.stateVersion.health = getHealthVersion();
         }
-        const canvasCapability =
-          role === "node" && canvasHostUrl ? mintCanvasCapabilityToken() : undefined;
-        const canvasCapabilityExpiresAtMs = canvasCapability
-          ? Date.now() + CANVAS_CAPABILITY_TTL_MS
-          : undefined;
+        const canvasCapability = role === "node" && canvasHostUrl ? mintCanvasCapabilityToken() : undefined;
+        const canvasCapabilityExpiresAtMs = canvasCapability ? Date.now() + CANVAS_CAPABILITY_TTL_MS : undefined;
         const scopedCanvasHostUrl =
           canvasHostUrl && canvasCapability
             ? (buildCanvasScopedHostUrl(canvasHostUrl, canvasCapability) ?? canvasHostUrl)
@@ -1127,9 +1071,7 @@ export function attachGatewayWsMessageHandler(params: {
             connId,
           },
           features: {
-            methods: localRuntimeCapability
-              ? [...localRuntimeCapability.allowedMethods]
-              : gatewayMethods,
+            methods: localRuntimeCapability ? [...localRuntimeCapability.allowedMethods] : gatewayMethods,
             events: localRuntimeCapability ? [] : events,
           },
           snapshot,
@@ -1197,9 +1139,7 @@ export function attachGatewayWsMessageHandler(params: {
           for (const nodeId of nodeIdsForPairing) {
             void updatePairedNodeMetadata(nodeId, {
               lastConnectedAtMs: nodeSession.connectedAtMs,
-            }).catch((err) =>
-              logGateway.warn(`failed to record last connect for ${nodeId}: ${formatForLog(err)}`),
-            );
+            }).catch((err) => logGateway.warn(`failed to record last connect for ${nodeId}: ${formatForLog(err)}`));
           }
           recordRemoteNodeInfo({
             nodeId: nodeSession.nodeId,
@@ -1215,11 +1155,7 @@ export function attachGatewayWsMessageHandler(params: {
             deviceFamily: nodeSession.deviceFamily,
             commands: nodeSession.commands,
             cfg: loadConfig(),
-          }).catch((err) =>
-            logGateway.warn(
-              `remote bin probe failed for ${nodeSession.nodeId}: ${formatForLog(err)}`,
-            ),
-          );
+          }).catch((err) => logGateway.warn(`remote bin probe failed for ${nodeSession.nodeId}: ${formatForLog(err)}`));
           void loadVoiceWakeConfig()
             .then((cfg) => {
               context.nodeRegistry.sendEvent(nodeSession.nodeId, "voicewake.changed", {
@@ -1227,9 +1163,7 @@ export function attachGatewayWsMessageHandler(params: {
               });
             })
             .catch((err) =>
-              logGateway.warn(
-                `voicewake snapshot failed for ${nodeSession.nodeId}: ${formatForLog(err)}`,
-              ),
+              logGateway.warn(`voicewake snapshot failed for ${nodeSession.nodeId}: ${formatForLog(err)}`),
             );
         }
 
@@ -1263,12 +1197,7 @@ export function attachGatewayWsMessageHandler(params: {
       }
       const req = parsed;
       logWs("in", "req", { connId, id: req.id, method: req.method });
-      const respond = (
-        ok: boolean,
-        payload?: unknown,
-        error?: ErrorShape,
-        meta?: Record<string, unknown>,
-      ) => {
+      const respond = (ok: boolean, payload?: unknown, error?: ErrorShape, meta?: Record<string, unknown>) => {
         send({ type: "res", id: req.id, ok, payload, error });
         const unauthorizedRoleError = isUnauthorizedRoleError(error);
         let logMeta = meta;

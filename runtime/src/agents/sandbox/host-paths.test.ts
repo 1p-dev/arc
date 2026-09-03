@@ -2,10 +2,7 @@ import { mkdtempSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  normalizeSandboxHostPath,
-  resolveSandboxHostPathViaExistingAncestor,
-} from "./host-paths.js";
+import { normalizeSandboxHostPath, resolveSandboxHostPathViaExistingAncestor } from "./host-paths.js";
 
 describe("normalizeSandboxHostPath", () => {
   it("normalizes dot segments and strips trailing slash", () => {

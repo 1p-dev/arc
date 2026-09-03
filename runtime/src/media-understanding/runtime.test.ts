@@ -5,11 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
-import {
-  describeImageFile,
-  runMediaUnderstandingFile,
-  transcribeAudioFileWithProvider,
-} from "./runtime.js";
+import { describeImageFile, runMediaUnderstandingFile, transcribeAudioFileWithProvider } from "./runtime.js";
 
 describe("media-understanding runtime helpers", () => {
   afterEach(() => {

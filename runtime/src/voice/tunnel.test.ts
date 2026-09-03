@@ -86,8 +86,7 @@ vi.mock("./sessions.js", () => sessions);
 vi.mock("./credentials.js", () => credentials);
 vi.mock("./config.js", () => config);
 
-const { deriveGatewayId, VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK, VoiceTunnelClient } =
-  await import("./tunnel.js");
+const { deriveGatewayId, VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK, VoiceTunnelClient } = await import("./tunnel.js");
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -107,10 +106,7 @@ function connected(capabilities: string[] = [VOICE_TUNNEL_CAPABILITY_PREPARATION
   client.connect();
   const socket = sockets.at(-1)!;
   socket.emit("open");
-  socket.emit(
-    "message",
-    JSON.stringify({ type: "auth_ok", gatewayId: "gw", version: "9.9.9", capabilities }),
-  );
+  socket.emit("message", JSON.stringify({ type: "auth_ok", gatewayId: "gw", version: "9.9.9", capabilities }));
   return { client, socket };
 }
 
@@ -164,9 +160,7 @@ describe("connecting", () => {
     client.connect();
     const socket = sockets.at(-1)!;
     socket.emit("open");
-    expect(socket.frames()).toEqual([
-      { type: "auth", gatewayId: client.getGatewayId(), token: "tok-abc" },
-    ]);
+    expect(socket.frames()).toEqual([{ type: "auth", gatewayId: client.getGatewayId(), token: "tok-abc" }]);
   });
 
   it("is not connected, and claims no capability, before auth_ok", () => {
@@ -296,9 +290,7 @@ describe("control requests", () => {
 
     // Order matters: an invalid provider key must fail as a start error rather
     // than leave voice mode active with no usable call.
-    expect(credentials.resolveVoiceCredentials).toHaveBeenCalledWith(
-      expect.objectContaining({ stateDir: "/state" }),
-    );
+    expect(credentials.resolveVoiceCredentials).toHaveBeenCalledWith(expect.objectContaining({ stateDir: "/state" }));
     expect(sessions.startVoiceSession).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:v",
@@ -316,9 +308,7 @@ describe("control requests", () => {
     sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
     const { socket } = connected([]);
     await control(socket, "control.start", {});
-    expect(sessions.startVoiceSession).toHaveBeenCalledWith(
-      expect.objectContaining({ instanceIdRequired: false }),
-    );
+    expect(sessions.startVoiceSession).toHaveBeenCalledWith(expect.objectContaining({ instanceIdRequired: false }));
     expect(sessions.armVoiceSessionPreparationLease).not.toHaveBeenCalled();
   });
 
@@ -391,11 +381,7 @@ describe("control requests", () => {
   it("updates the agent's voice config without storing the agent id in it", async () => {
     const { socket } = connected();
     await control(socket, "control.update-config", { agentId: "support", ttsVoiceId: "rachel" });
-    expect(config.setAgentVoiceConfig).toHaveBeenCalledWith(
-      "support",
-      { ttsVoiceId: "rachel" },
-      "/state",
-    );
+    expect(config.setAgentVoiceConfig).toHaveBeenCalledWith("support", { ttsVoiceId: "rachel" }, "/state");
   });
 
   it("defaults the agent to main when the voice-bot names none", async () => {
@@ -419,9 +405,7 @@ describe("control requests", () => {
 
 describe("LLM proxying", () => {
   it("routes through the voice surface and forwards only Easy wire headers", async () => {
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
-        new Response("{}", { status: 200 }),
-      );
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
       const { socket } = connected();
@@ -454,9 +438,7 @@ describe("LLM proxying", () => {
     // One voice-bot serves a whole cluster, so it sends BOTH spellings of every
     // header. A filter keyed on the legacy prefix alone dropped the Easy half
     // on the floor, and the reader on the far side never saw it.
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
-      new Response("{}", { status: 200 }),
-    );
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
       const { socket } = connected();
@@ -491,9 +473,7 @@ describe("LLM proxying", () => {
   it("keeps its own auth and routing surface when a peer sends the same names", async () => {
     // Widening the copy filter to the Easy family let a tunnel peer name
     // `x-easy-routing-surface`; ours is applied last so it still wins.
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
-      new Response("{}", { status: 200 }),
-    );
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
       const { socket } = connected();
@@ -519,9 +499,7 @@ describe("LLM proxying", () => {
   it("targets the gateway port the environment names", async () => {
     const previous = process.env.EASY_GATEWAY_PORT;
     process.env.EASY_GATEWAY_PORT = "19999";
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
-        new Response("{}", { status: 200 }),
-      );
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
       const client = build();
@@ -529,10 +507,7 @@ describe("LLM proxying", () => {
       const socket = sockets.at(-1)!;
       socket.emit("open");
       socket.emit("message", JSON.stringify({ type: "auth_ok", capabilities: [] }));
-      socket.emit(
-        "message",
-        JSON.stringify({ type: "request", id: "llm-2", method: "llm.chat", body: {} }),
-      );
+      socket.emit("message", JSON.stringify({ type: "request", id: "llm-2", method: "llm.chat", body: {} }));
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
       expect(fetchMock.mock.calls[0]![0]).toBe("http://127.0.0.1:19999/v1/chat/completions");
     } finally {

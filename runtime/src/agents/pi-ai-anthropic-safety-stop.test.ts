@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-
 import type { Model } from "@earendil-works/pi-ai";
 import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vitest";
@@ -37,10 +36,7 @@ function sseEvent(name: string, data: Record<string, unknown>): string {
 // pi 0.8x consumes `client.messages.create({stream: true}).asResponse()` and
 // parses the SSE body itself (the 0.61-era `messages.stream()` async-iterator
 // transport is gone), so the mock serves a real SSE Response.
-function buildClient(params: {
-  stopReason: "refusal" | "sensitive";
-  explanation?: string;
-}): AnthropicClient {
+function buildClient(params: { stopReason: "refusal" | "sensitive"; explanation?: string }): AnthropicClient {
   const body =
     sseEvent("message_start", {
       type: "message_start",
@@ -89,10 +85,7 @@ function buildClient(params: {
   } as unknown as AnthropicClient;
 }
 
-async function runSafetyStop(params: {
-  stopReason: "refusal" | "sensitive";
-  explanation?: string;
-}) {
+async function runSafetyStop(params: { stopReason: "refusal" | "sensitive"; explanation?: string }) {
   return streamAnthropic(
     buildModel(),
     {

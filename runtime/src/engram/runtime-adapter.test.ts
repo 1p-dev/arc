@@ -209,9 +209,7 @@ describe("gateway Engram runtime adapter", () => {
       getProvider: () => harness.provider,
     });
 
-    await expect(
-      adapter.maintainBaseline?.(snapshot.slug, snapshot.identity),
-    ).resolves.toMatchObject({
+    await expect(adapter.maintainBaseline?.(snapshot.slug, snapshot.identity)).resolves.toMatchObject({
       version: MEMORY_SPACE_BASELINE_VERSION,
       status: "healthy",
       identity: snapshot.identity,
@@ -270,9 +268,9 @@ describe("gateway Engram runtime adapter", () => {
     await expect(adapter.inspectPending(snapshot.slug, binding)).resolves.toMatchObject({
       pendingKeys: snapshot.pending.pendingKeys,
     });
-    await expect(
-      adapter.inspectPending(snapshot.slug, { ...binding, rootFingerprint: "moved" }),
-    ).rejects.toThrow("engram_sleep_target_binding_changed");
+    await expect(adapter.inspectPending(snapshot.slug, { ...binding, rootFingerprint: "moved" })).rejects.toThrow(
+      "engram_sleep_target_binding_changed",
+    );
     expect(harness.getSnapshot).toHaveBeenCalledTimes(2);
     expect(harness.inspectPending).not.toHaveBeenCalled();
   });
@@ -427,12 +425,8 @@ describe("gateway Engram runtime adapter", () => {
     expect(contextEntry.text).not.toContain("Merge legal facts into the relevant case record.");
     expect(contextEntry.text).toContain("# Writing to legal memory");
     expect(contextEntry.text).toContain("# When to use legal memory");
-    expect(contextEntry.text).toContain(
-      "The Memory Space's purpose and remember/recall guidance is injected here:",
-    );
-    expect(contextEntry.text).toContain(
-      "The Memory Space's intake and retrievable-note guidance is injected here:",
-    );
+    expect(contextEntry.text).toContain("The Memory Space's purpose and remember/recall guidance is injected here:");
+    expect(contextEntry.text).toContain("The Memory Space's intake and retrievable-note guidance is injected here:");
     expect(contextEntry.text).not.toContain("recall-routing contract");
     expect(contextEntry.text).not.toContain("filing contract");
     expect(contextEntry.text).toContain("Scoped workspace tool path: `README.md`");
@@ -464,12 +458,7 @@ describe("gateway Engram runtime adapter", () => {
     });
 
     await expect(
-      adapter.launch(
-        launchRequest(initial, {}, [
-          "inbox:admitted.md",
-          MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
-        ]),
-      ),
+      adapter.launch(launchRequest(initial, {}, ["inbox:admitted.md", MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY])),
     ).resolves.toEqual({ agentRunId: "agent-run-1" });
 
     expect(loadCleanupPrompt).toHaveBeenCalledOnce();
@@ -526,9 +515,7 @@ describe("gateway Engram runtime adapter", () => {
     });
 
     await expect(
-      adapter.launch(
-        launchRequest(snapshot, {}, ["inbox:admitted.md", ENGRAM_PERIODIC_CLEANUP_PENDING_KEY]),
-      ),
+      adapter.launch(launchRequest(snapshot, {}, ["inbox:admitted.md", ENGRAM_PERIODIC_CLEANUP_PENDING_KEY])),
     ).resolves.toEqual({ agentRunId: "agent-run-1" });
 
     expect(loadCleanupPrompt).toHaveBeenCalledOnce();
@@ -574,9 +561,7 @@ describe("gateway Engram runtime adapter", () => {
       },
       pending: {
         ...initial.pending,
-        pendingKeys: initial.pending.pendingKeys.filter(
-          (key) => key !== MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
-        ),
+        pendingKeys: initial.pending.pendingKeys.filter((key) => key !== MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY),
       },
     } satisfies MemorySpaceSnapshot;
     const harness = providerHarness(initial);
@@ -590,12 +575,7 @@ describe("gateway Engram runtime adapter", () => {
     });
 
     await expect(
-      adapter.launch(
-        launchRequest(initial, {}, [
-          "inbox:admitted.md",
-          MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
-        ]),
-      ),
+      adapter.launch(launchRequest(initial, {}, ["inbox:admitted.md", MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY])),
     ).resolves.toEqual({ agentRunId: "agent-run-1" });
     expect(transport.run).toHaveBeenCalledOnce();
     expect(transport.run.mock.calls[0]![0].inputSystemEntry?.data).toMatchObject({
@@ -619,12 +599,7 @@ describe("gateway Engram runtime adapter", () => {
     });
 
     await expect(
-      adapter.launch(
-        launchRequest(snapshot, {}, [
-          "inbox:admitted.md",
-          MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
-        ]),
-      ),
+      adapter.launch(launchRequest(snapshot, {}, ["inbox:admitted.md", MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY])),
     ).rejects.toThrow("engram_cleanup_prompt_unavailable");
     expect(transport.run).not.toHaveBeenCalled();
   });
@@ -684,9 +659,7 @@ describe("gateway Engram runtime adapter", () => {
       loadOwnerRole: vi.fn(async () => null),
     });
 
-    await expect(adapter.launch(launchRequest(snapshot))).rejects.toThrow(
-      "engram_owner_role_missing",
-    );
+    await expect(adapter.launch(launchRequest(snapshot))).rejects.toThrow("engram_owner_role_missing");
     expect(transport.run).not.toHaveBeenCalled();
   });
 
@@ -709,9 +682,7 @@ describe("gateway Engram runtime adapter", () => {
       getProvider: () => harness.provider,
     });
 
-    await expect(adapter.launch(launchRequest(first))).rejects.toThrow(
-      "engram_sleep_target_binding_changed",
-    );
+    await expect(adapter.launch(launchRequest(first))).rejects.toThrow("engram_sleep_target_binding_changed");
     expect(transport.run).not.toHaveBeenCalled();
   });
 
@@ -801,9 +772,7 @@ describe("gateway Engram runtime adapter", () => {
         updatedAt: 1_700_000_000_000,
       }),
     ).toBe(1_700_000_500_000);
-    expect(latestSessionActivityAt({ transcriptMtimeMs: null, updatedAt: 1_700_000_000_000 })).toBe(
-      1_700_000_000_000,
-    );
+    expect(latestSessionActivityAt({ transcriptMtimeMs: null, updatedAt: 1_700_000_000_000 })).toBe(1_700_000_000_000);
     expect(
       latestSessionActivityAt({
         transcriptMtimeMs: 1_700_000_000_000,
@@ -872,9 +841,7 @@ describe("gateway Engram runtime adapter", () => {
       readSessionActivity,
     });
 
-    await expect(adapter.sessionActivityAt("agent:engram:sleep:x:alive")).resolves.toBe(
-      1_700_000_000_000,
-    );
+    await expect(adapter.sessionActivityAt("agent:engram:sleep:x:alive")).resolves.toBe(1_700_000_000_000);
     await expect(adapter.sessionActivityAt("agent:engram:sleep:x:gone")).resolves.toBeNull();
     expect(readSessionActivity).toHaveBeenCalledTimes(2);
   });

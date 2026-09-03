@@ -25,13 +25,13 @@
  * <slug>.webp files, read on demand by the HTTP route and avatar_set.
  */
 
+import { createHash } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { createHash } from "crypto";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 type PoolGender = "male" | "female" | "androgynous";
 
@@ -57,10 +57,10 @@ const DEFAULT_LIMIT = 10;
  * rather than give a wrong answer. Held on the singleton anyway: it is free,
  * and it makes "hashed once per process" true instead of nearly true.
  */
-const cache = resolveGlobalSingleton(
-  Symbol.for("easy.agents.avatar-pool-cache"),
-  () => ({ index: null as AvatarPoolIndex | null, hashes: null as Map<string, string> | null }),
-);
+const cache = resolveGlobalSingleton(Symbol.for("easy.agents.avatar-pool-cache"), () => ({
+  index: null as AvatarPoolIndex | null,
+  hashes: null as Map<string, string> | null,
+}));
 
 /**
  * Drop both memoised reads. Needed because the cache is process-wide by
@@ -89,7 +89,6 @@ async function loadIndex(): Promise<AvatarPoolIndex> {
 /** slug -> md5 of the bundled pool image. Pool files are static per deploy,
  *  so hash them once per process. */
 
-
 async function poolHashes(index: AvatarPoolIndex): Promise<Map<string, string>> {
   if (cache.hashes) return cache.hashes;
   const map = new Map<string, string>();
@@ -113,9 +112,7 @@ async function liveAgentAvatarHashes(): Promise<Set<string>> {
   const used = new Set<string>();
   let list: Array<Record<string, any>> = [];
   try {
-    const config = composeAgentsIntoConfig(
-      JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8")),
-    );
+    const config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8")));
     if (Array.isArray(config?.agents?.list)) list = config.agents.list;
   } catch {
     return used;
@@ -251,10 +248,14 @@ export function createAvatarBrowseTool() {
 
       const notes: string[] = [];
       if (page.length < total) {
-        notes.push(`${total - page.length} more match -- narrow with gender/category/query or raise limit (max ${MAX_LIMIT}).`);
+        notes.push(
+          `${total - page.length} more match -- narrow with gender/category/query or raise limit (max ${MAX_LIMIT}).`,
+        );
       }
       if (hiddenUsed > 0) {
-        notes.push(`${hiddenUsed} hidden (already worn by an agent on this instance) -- pass includeUsed:true to see them.`);
+        notes.push(
+          `${hiddenUsed} hidden (already worn by an agent on this instance) -- pass includeUsed:true to see them.`,
+        );
       }
 
       return {

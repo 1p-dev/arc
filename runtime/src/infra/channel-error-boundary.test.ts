@@ -17,9 +17,7 @@ describe("channel error boundary", () => {
         },
         () => {
           void Promise.resolve().then(() => {
-            resolve(
-              handleScopedChannelError(new Error("detached channel failure"), "unhandledRejection"),
-            );
+            resolve(handleScopedChannelError(new Error("detached channel failure"), "unhandledRejection"));
           });
         },
       );

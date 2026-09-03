@@ -18,20 +18,22 @@
 // Pairs with `flow_runs_get` (status check) for observability after
 // firing.
 
-import { clearRuns, getRun, getRunTree, listEvents, listRuns } from "../../../flowdown/store/runs.js";
-import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
-import { instantiateAgentFlowArtifact, startArtifactRun, vendorRuntimeIntoFlow } from "../../../flowdown/runtime/artifact-runner.js";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
-import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
-import { getSessionProjectId } from "../../../projects/store.js";
+import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
 // The one Entry Point rule, shared with the artifact runtime and the UI (#584).
 import { checkEntryPointInput } from "../../../flowdown/entry-point-schema.mjs";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
+import {
+  instantiateAgentFlowArtifact,
+  startArtifactRun,
+  vendorRuntimeIntoFlow,
+} from "../../../flowdown/runtime/artifact-runner.js";
+import { clearRuns, getRun, getRunTree, listEvents, listRuns } from "../../../flowdown/store/runs.js";
+import { getSessionProjectId } from "../../../projects/store.js";
 
-type ToolResult =
-  | { status: "ok"; [k: string]: unknown }
-  | { status: "error"; error: string; message: string };
+type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
 
 function ok(data: Record<string, unknown> = {}): ToolResult {
   return { status: "ok", ...data };
@@ -103,8 +105,7 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
         },
         flowPath: {
           type: "string",
-          description:
-            "Optional FLOW.md path (informational; defaults to the artifact's cwd/command).",
+          description: "Optional FLOW.md path (informational; defaults to the artifact's cwd/command).",
         },
         backbone: {
           type: "string",
@@ -123,14 +124,9 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
       if (!flowName) return err("missing_field", "flowName is required");
 
       const explicitArtifact = isPlainObject(params.artifact) ? params.artifact : null;
-      const build = explicitArtifact
-        ? null
-        : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+      const build = explicitArtifact ? null : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
       if (build && !build.artifactAvailable) {
-        return err(
-          "artifact_unavailable",
-          `Build ${build.id} for ${workspaceId}/${flowName} has no artifact files`,
-        );
+        return err("artifact_unavailable", `Build ${build.id} for ${workspaceId}/${flowName} has no artifact files`);
       }
       if (!explicitArtifact && !build) {
         return err(
@@ -155,8 +151,7 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
         // proven inline flow_step path. We also need the caller's session to
         // inject step 1 back into (Option A).
         const wantConductor =
-          optString(params.backbone) === "conductor" ||
-          process.env.FLOWDOWN_CONDUCTOR_SPAWN === "1";
+          optString(params.backbone) === "conductor" || process.env.FLOWDOWN_CONDUCTOR_SPAWN === "1";
         if (wantConductor && driverSessionKey) {
           try {
             return await startConductorRun({
@@ -274,8 +269,7 @@ async function startConductorRun(args: {
   } catch (e) {
     throw new Error(`could not read/parse FLOW.md at ${flowPath}: ${(e as Error).message}`);
   }
-  if (!Array.isArray(steps) || steps.length === 0)
-    throw new Error(`flow '${args.flowName}' has no steps`);
+  if (!Array.isArray(steps) || steps.length === 0) throw new Error(`flow '${args.flowName}' has no steps`);
 
   // Instantiate the conductor backbone into the flow dir + vendor its runtime
   // (idempotent: same artifact.mjs / runtime each call).
@@ -377,9 +371,7 @@ export function resolveStartInvocation(params: {
   explicitReason?: unknown;
 }): { ok: true; reason: "direct" | "trigger" } | { ok: false; code: string; message: string } {
   const explicit =
-    params.explicitReason === "direct" || params.explicitReason === "trigger"
-      ? params.explicitReason
-      : null;
+    params.explicitReason === "direct" || params.explicitReason === "trigger" ? params.explicitReason : null;
   if (!params.build) return { ok: true, reason: explicit ?? "trigger" };
   const schema = params.build.entryPointInputSchema ?? null;
   if (schema) {
@@ -532,8 +524,7 @@ export function createFlowDescribeTool() {
         isPlainObject(report) && Array.isArray(report.triggerSubscriptions)
           ? (report.triggerSubscriptions as unknown[])
           : [];
-      const description =
-        isPlainObject(report) && typeof report.description === "string" ? report.description : "";
+      const description = isPlainObject(report) && typeof report.description === "string" ? report.description : "";
       const longDescription = extractFlowMdSection(build.flowPath, "Description");
       const setup = extractFlowMdSection(build.flowPath, "Setup");
       const requirements = extractFlowMdSection(build.flowPath, "What This Process Needs");
@@ -664,29 +655,13 @@ export function createFlowRunsListTool() {
           oneOf: [
             {
               type: "string",
-              enum: [
-                "running",
-                "suspended",
-                "awaiting_child",
-                "completed",
-                "failed",
-                "stopped",
-                "cancelled",
-              ],
+              enum: ["running", "suspended", "awaiting_child", "completed", "failed", "stopped", "cancelled"],
             },
             {
               type: "array",
               items: {
                 type: "string",
-                enum: [
-                  "running",
-                  "suspended",
-                  "awaiting_child",
-                  "completed",
-                  "failed",
-                  "stopped",
-                  "cancelled",
-                ],
+                enum: ["running", "suspended", "awaiting_child", "completed", "failed", "stopped", "cancelled"],
               },
             },
           ],
@@ -750,8 +725,7 @@ export function createFlowRunsClearTool() {
         },
         flowName: {
           type: "string",
-          description:
-            "Restrict to one flow (kebab-case). Omit to clear across all flows in the workspace.",
+          description: "Restrict to one flow (kebab-case). Omit to clear across all flows in the workspace.",
         },
         status: {
           oneOf: [
@@ -765,16 +739,14 @@ export function createFlowRunsClearTool() {
         },
         olderThanMs: {
           type: "number",
-          description:
-            "Only clear runs older than this many ms (by completedAt, fallback startedAt).",
+          description: "Only clear runs older than this many ms (by completedAt, fallback startedAt).",
         },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       try {
         const workspaceId = optString(params.workspaceId) || undefined;
-        if (!workspaceId)
-          return err("missing_param", "workspaceId is required for flow_runs_clear");
+        if (!workspaceId) return err("missing_param", "workspaceId is required for flow_runs_clear");
         const flowName = optString(params.flowName) || undefined;
         const status = params.status as FlowRunStatus | FlowRunStatus[] | undefined;
         const olderThanMs = typeof params.olderThanMs === "number" ? params.olderThanMs : undefined;
@@ -815,8 +787,7 @@ export function createFlowRunsEventsTool() {
         kinds: {
           type: "array",
           items: { type: "string" },
-          description:
-            "Optional event-kind filter (e.g. ['runtime_log','artifact_failed','healing_requested']).",
+          description: "Optional event-kind filter (e.g. ['runtime_log','artifact_failed','healing_requested']).",
         },
         limit: { type: "number", description: "Max events (default 1000, max 10000)." },
       },

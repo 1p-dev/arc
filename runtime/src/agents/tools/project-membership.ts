@@ -1,4 +1,13 @@
-import { assertProjectEntityType, getSessionProjectId, linkEntity, listProjectsForEntity, resolveProjectIdByIdOrName, setEntityProjects, unlinkEntity, type ProjectEntityType } from "../../projects/store.js";
+import {
+  assertProjectEntityType,
+  getSessionProjectId,
+  linkEntity,
+  listProjectsForEntity,
+  resolveProjectIdByIdOrName,
+  setEntityProjects,
+  unlinkEntity,
+  type ProjectEntityType,
+} from "../../projects/store.js";
 
 type ProjectMembershipAction = "list" | "add" | "remove" | "set";
 
@@ -54,11 +63,12 @@ export function createProjectMembershipTool(sessionKey?: string) {
         const entityId = requiredString(raw.entity_id, "project_entity_id_required");
 
         if (action === "add" || action === "remove") {
-          const projectValue = typeof raw.project === "string" && raw.project.trim()
-            ? raw.project.trim()
-            : sessionKey
-              ? getSessionProjectId(sessionKey)
-              : "";
+          const projectValue =
+            typeof raw.project === "string" && raw.project.trim()
+              ? raw.project.trim()
+              : sessionKey
+                ? getSessionProjectId(sessionKey)
+                : "";
           const projectId = resolveProjectIdByIdOrName(projectValue);
           if (action === "add") linkEntity(entityType, entityId, projectId);
           else unlinkEntity(entityType, entityId, projectId);
@@ -71,25 +81,33 @@ export function createProjectMembershipTool(sessionKey?: string) {
         }
 
         return {
-          content: [{
-            type: "text" as const,
-            text: JSON.stringify({
-              action,
-              entity_type: entityType,
-              entity_id: entityId,
-              projects: listProjectsForEntity(entityType, entityId),
-            }, null, 2),
-          }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  action,
+                  entity_type: entityType,
+                  entity_id: entityId,
+                  projects: listProjectsForEntity(entityType, entityId),
+                },
+                null,
+                2,
+              ),
+            },
+          ],
         };
       } catch (error) {
         return {
-          content: [{
-            type: "text" as const,
-            text: JSON.stringify({
-              ok: false,
-              error: error instanceof Error ? error.message : String(error),
-            }),
-          }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            },
+          ],
           isError: true,
         };
       }

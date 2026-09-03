@@ -46,10 +46,7 @@ async function callTabAction(
   );
 }
 
-async function fetchBrowserStatus(
-  parent: BrowserParentOpts,
-  profile?: string,
-): Promise<BrowserStatus> {
+async function fetchBrowserStatus(parent: BrowserParentOpts, profile?: string): Promise<BrowserStatus> {
   return await callBrowserRequest<BrowserStatus>(
     parent,
     {
@@ -63,10 +60,7 @@ async function fetchBrowserStatus(
   );
 }
 
-async function runBrowserToggle(
-  parent: BrowserParentOpts,
-  params: { profile?: string; path: string },
-) {
+async function runBrowserToggle(parent: BrowserParentOpts, params: { profile?: string; path: string }) {
   await callBrowserRequest(parent, {
     method: "POST",
     path: params.path,
@@ -97,9 +91,7 @@ function logBrowserTabs(tabs: BrowserTab[], json?: boolean) {
     return;
   }
   defaultRuntime.log(
-    tabs
-      .map((t, i) => `${i + 1}. ${t.title || "(untitled)"}\n   ${t.url}\n   id: ${t.targetId}`)
-      .join("\n"),
+    tabs.map((t, i) => `${i + 1}. ${t.title || "(untitled)"}\n   ${t.url}\n   id: ${t.targetId}`).join("\n"),
   );
 }
 
@@ -120,9 +112,7 @@ function formatBrowserConnectionSummary(params: {
 }): string {
   if (usesChromeMcpTransport(params)) {
     const userDataDir = params.userDataDir ? shortenHomePath(params.userDataDir) : null;
-    return userDataDir
-      ? `transport: chrome-mcp, userDataDir: ${userDataDir}`
-      : "transport: chrome-mcp";
+    return userDataDir ? `transport: chrome-mcp, userDataDir: ${userDataDir}` : "transport: chrome-mcp";
   }
   if (params.isRemote) {
     return `cdpUrl: ${params.cdpUrl ?? "(unset)"}`;
@@ -130,10 +120,7 @@ function formatBrowserConnectionSummary(params: {
   return `port: ${params.cdpPort ?? "(unset)"}`;
 }
 
-export function registerBrowserManageCommands(
-  browser: Command,
-  parentOpts: (cmd: Command) => BrowserParentOpts,
-) {
+export function registerBrowserManageCommands(browser: Command, parentOpts: (cmd: Command) => BrowserParentOpts) {
   browser
     .command("status")
     .description("Show browser status")
@@ -151,9 +138,7 @@ export function registerBrowserManageCommands(
             `profile: ${status.profile ?? "openclaw"}`,
             `enabled: ${status.enabled}`,
             `running: ${status.running}`,
-            `transport: ${
-              usesChromeMcpTransport(status) ? "chrome-mcp" : (status.transport ?? "cdp")
-            }`,
+            `transport: ${usesChromeMcpTransport(status) ? "chrome-mcp" : (status.transport ?? "cdp")}`,
             ...(!usesChromeMcpTransport(status)
               ? [
                   `cdpPort: ${status.cdpPort ?? "(unset)"}`,
@@ -313,8 +298,7 @@ export function registerBrowserManageCommands(
     .action(async (index: number | undefined, _opts, cmd) => {
       const parent = parentOpts(cmd);
       const profile = parent?.browserProfile;
-      const idx =
-        typeof index === "number" && Number.isFinite(index) ? Math.floor(index) - 1 : undefined;
+      const idx = typeof index === "number" && Number.isFinite(index) ? Math.floor(index) - 1 : undefined;
       if (typeof idx === "number" && idx < 0) {
         defaultRuntime.error(danger("index must be >= 1"));
         defaultRuntime.exit(1);
@@ -443,11 +427,7 @@ export function registerBrowserManageCommands(
           profiles
             .map((p) => {
               const status = p.running ? "running" : "stopped";
-              const tabs = p.running
-                ? p.tabCount === null
-                  ? " (tabs unknown)"
-                  : ` (${p.tabCount} tabs)`
-                : "";
+              const tabs = p.running ? (p.tabCount === null ? " (tabs unknown)" : ` (${p.tabCount} tabs)`) : "";
               const def = p.isDefault ? " [default]" : "";
               const loc = formatBrowserConnectionSummary(p);
               const remote = p.isRemote ? " [remote]" : "";

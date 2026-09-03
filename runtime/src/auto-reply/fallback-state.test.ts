@@ -14,8 +14,7 @@ const baseAttempt = {
 };
 
 describe("shouldPromoteFallback", () => {
-  const attemptWith = (reason: string) =>
-    [{ ...baseAttempt, reason }] as Parameters<typeof shouldPromoteFallback>[0];
+  const attemptWith = (reason: string) => [{ ...baseAttempt, reason }] as Parameters<typeof shouldPromoteFallback>[0];
 
   it.each(["billing", "auth", "auth_permanent", "model_not_found"])(
     "promotes when the selected model failed with durable reason %s",
@@ -97,9 +96,7 @@ describe("fallback-state", () => {
     expect(resolved.fallbackTransitioned).toBe(true);
     expect(resolved.fallbackCleared).toBe(false);
     expect(resolved.stateChanged).toBe(true);
-    expect(resolved.reasonSummary).toBe(
-      "Provider fireworks is in cooldown (all profiles unavailable)",
-    );
+    expect(resolved.reasonSummary).toBe("Provider fireworks is in cooldown (all profiles unavailable)");
     expect(resolved.nextState.selectedModel).toBe("fireworks/minimax-m2p5");
     expect(resolved.nextState.activeModel).toBe("deepinfra/moonshotai/Kimi-K2.5");
   });

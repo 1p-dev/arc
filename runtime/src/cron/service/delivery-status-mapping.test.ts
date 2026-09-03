@@ -4,9 +4,9 @@ import {
   createDefaultIsolatedRunner,
   noopLogger,
 } from "../service.issue-regressions.test-helpers.js";
-import { applyJobResult } from "./timer.js";
-import { createCronServiceState } from "./state.js";
 import type { CronJob } from "../types.js";
+import { createCronServiceState } from "./state.js";
+import { applyJobResult } from "./timer.js";
 
 /**
  * Pins how a run's `delivered` flag becomes the persisted delivery status.

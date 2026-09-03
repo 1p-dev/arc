@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  getConfigValueAtPath,
-  parseConfigPath,
-  setConfigValueAtPath,
-  unsetConfigValueAtPath,
-} from "./config-paths.js";
+import { getConfigValueAtPath, parseConfigPath, setConfigValueAtPath, unsetConfigValueAtPath } from "./config-paths.js";
 import { readConfigFileSnapshot, validateConfigObject } from "./config.js";
 import { buildWebSearchProviderConfig, withTempHome, writeEasyConfig } from "./test-helpers.js";
 import { EasySchema } from "./zod-schema.js";

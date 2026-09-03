@@ -20,7 +20,6 @@
  * Both carry a TTL so a follow-up that never fires cannot suppress for ever.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   clearAutoBumpPending,
   clearAutoContinuationPending,

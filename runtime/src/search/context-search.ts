@@ -14,35 +14,15 @@ import {
   renderTemplateSection,
   searchForgeTemplates,
 } from "../agents/forge/template-search.js";
-import {
-  arePromptCataloguesHidden,
-  resolveEffectiveHintedSkills,
-} from "../agents/prompt-config/config.js";
-import {
-  type AgentProfile,
-} from "../agents/registry/builtin-profiles.js";
-import {
-  getAllAgentProfiles,
-} from "../agents/registry/profiles.js";
-import {
-  resolveAgentSkillRole,
-} from "../agents/skills/agent-skill-role.js";
-import {
-  formatSearchableSkillLocation,
-} from "../agents/skills/output.js";
-import {
-  searchSkills,
-  type SearchableSkill,
-} from "../agents/skills/sync.js";
-import {
-  searchTools,
-} from "../agents/tools/registry/catalog.js";
-import {
-  searchToolsets,
-} from "../agents/tools/registry/toolsets.js";
-import {
-  sessionIndexProjectMembershipSet,
-} from "../chat-catalog/session-index.js";
+import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "../agents/prompt-config/config.js";
+import { type AgentProfile } from "../agents/registry/builtin-profiles.js";
+import { getAllAgentProfiles } from "../agents/registry/profiles.js";
+import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
+import { formatSearchableSkillLocation } from "../agents/skills/output.js";
+import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
+import { searchTools } from "../agents/tools/registry/catalog.js";
+import { searchToolsets } from "../agents/tools/registry/toolsets.js";
+import { sessionIndexProjectMembershipSet } from "../chat-catalog/session-index.js";
 import {
   buildSourceAgentIndex,
   ensureSourcesSynced,
@@ -61,22 +41,10 @@ import {
   type ContextSourceResourceSnapshot,
   type MemoryProvenance,
 } from "../context-sources/service.js";
-import {
-  getFoldSource,
-  listFoldSourceProjectLinks,
-} from "../context-sources/store.js";
-import {
-  searchFlowRuntime,
-  type FlowRuntimeHit,
-} from "../flowdown/runtime-search.js";
-import {
-  searchFlows,
-  type SearchableFlow,
-} from "../flowdown/search.js";
-import {
-  gateWidthFromEnv,
-  type GateRunOptions,
-} from "../infra/request-gate.js";
+import { getFoldSource, listFoldSourceProjectLinks } from "../context-sources/store.js";
+import { searchFlowRuntime, type FlowRuntimeHit } from "../flowdown/runtime-search.js";
+import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
+import { gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
 import {
   resolveEffectiveContextSources,
   type ContextProjectRelation,
@@ -84,20 +52,13 @@ import {
   type EffectiveContextProjectScope,
   type EffectiveContextSources,
 } from "../knowledge/context-source-resolver.js";
-import {
-  type FoldSearchResult,
-} from "../knowledge/fold-client.js";
+import { type FoldSearchResult } from "../knowledge/fold-client.js";
 import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
 } from "../knowledge/memory-system-access-store.js";
-import {
-  resolveMemoryConnections,
-} from "../projects/memory-connections.js";
-import {
-  listProjectSkills,
-  readProjectSkillsConfig,
-} from "../projects/skills-store.js";
+import { resolveMemoryConnections } from "../projects/memory-connections.js";
+import { listProjectSkills, readProjectSkillsConfig } from "../projects/skills-store.js";
 import {
   flowProjectEntityId,
   getProject,
@@ -108,20 +69,10 @@ import {
   resolveEntityLinks,
   type ResolvedEntityLink,
 } from "../projects/store.js";
-import {
-  projectWorkspaceOwnershipById,
-} from "../projects/workspace-scope.js";
-import {
-  toChatReference,
-} from "../sessions/chat-reference.js";
-import {
-  getAgentWorkspaceIdSync,
-  workspaceGetDefault,
-} from "../workspaces/manager.js";
-import {
-  formatError,
-  formatResults,
-} from "./context-search-format.js";
+import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { toChatReference } from "../sessions/chat-reference.js";
+import { getAgentWorkspaceIdSync, workspaceGetDefault } from "../workspaces/manager.js";
+import { formatError, formatResults } from "./context-search-format.js";
 import {
   foldSourceSlug,
   searchAgentsProvider,
@@ -141,6 +92,23 @@ import {
   filterFoldFallbackResults,
   interleaveResults,
 } from "./context-search-rank.js";
+/**
+ * The project scope and source policy live beside this file
+ * (`context-search-scope.ts`). They were split out of it so the callers that
+ * use context_search as a SERVICE can bind them without this module's provider
+ * fan-out. Imported for the fan-out below and re-exported here, so nothing that
+ * bound these names through this module had to change.
+ */
+import {
+  buildContextSearchResourceScope,
+  buildProjectContextSearchScope,
+  contextSourceResourceScope,
+  filterProjectSkillShadows,
+  MAX_SEARCH_SOURCES,
+  projectScopeIncludesFlow,
+  resolveContextSearchSources,
+  type ProjectContextSearchScope,
+} from "./context-search-scope.js";
 import {
   ALL_FTS5_TYPES,
   ContextSearchParams,
@@ -168,32 +136,8 @@ import {
   handleSources,
   handleSync,
 } from "./context-search-sources.js";
-import {
-  filterSearchHitsForProject,
-  type ProjectSearchMembership,
-} from "./project-membership.js";
-import {
-  querySearchIndex,
-  type SearchQueryResult,
-} from "./search-indexer.js";
-
-/**
- * The project scope and source policy live beside this file
- * (`context-search-scope.ts`). They were split out of it so the callers that
- * use context_search as a SERVICE can bind them without this module's provider
- * fan-out. Imported for the fan-out below and re-exported here, so nothing that
- * bound these names through this module had to change.
- */
-import {
-  buildContextSearchResourceScope,
-  buildProjectContextSearchScope,
-  contextSourceResourceScope,
-  filterProjectSkillShadows,
-  MAX_SEARCH_SOURCES,
-  projectScopeIncludesFlow,
-  resolveContextSearchSources,
-  type ProjectContextSearchScope,
-} from "./context-search-scope.js";
+import { filterSearchHitsForProject, type ProjectSearchMembership } from "./project-membership.js";
+import { querySearchIndex, type SearchQueryResult } from "./search-indexer.js";
 
 export {
   buildContextSearchResourceScope,
@@ -241,11 +185,7 @@ export type { ContextSearchParams } from "./context-search-shared.js";
 // Tool factory
 // ---------------------------------------------------------------------------
 
-export function createContextSearchTool(
-  agentId: string,
-  workspaceDir?: string,
-  sessionKey?: string,
-) {
+export function createContextSearchTool(agentId: string, workspaceDir?: string, sessionKey?: string) {
   return {
     name: "context_search",
     label: "Context Search",
@@ -262,7 +202,7 @@ export function createContextSearchTool(
         query2: {
           type: "string",
           description:
-            "Optional second query from a GENUINELY DIFFERENT angle. Highest-value use: concrete task + meta/catalogue (\"upload telegram voice note and transcribe\" + \"skill for channel file handling\") -- hits live skill/tool/flow catalogues directly. Also: literal-vs-symptom, implementation-vs-concept, your-phrasing-vs-operator-phrasing. Skip when the first query is the only obvious framing -- do NOT add a paraphrase.",
+            'Optional second query from a GENUINELY DIFFERENT angle. Highest-value use: concrete task + meta/catalogue ("upload telegram voice note and transcribe" + "skill for channel file handling") -- hits live skill/tool/flow catalogues directly. Also: literal-vs-symptom, implementation-vs-concept, your-phrasing-vs-operator-phrasing. Skip when the first query is the only obvious framing -- do NOT add a paraphrase.',
         },
         keywords: {
           type: "string",
@@ -273,7 +213,7 @@ export function createContextSearchTool(
           type: "array",
           items: { type: "string" },
           description:
-            "Dynamic source IDs to search (e.g. [\"fold:agency-agent\"]). Narrows this call to available sources within project, Memory and Workspace access; it never widens access. Max 8 -- more fails fast.",
+            'Dynamic source IDs to search (e.g. ["fold:agency-agent"]). Narrows this call to available sources within project, Memory and Workspace access; it never widens access. Max 8 -- more fails fast.',
         },
         limit: {
           type: "number",
@@ -295,12 +235,12 @@ export function createContextSearchTool(
         after: {
           type: "string",
           description:
-            "ISO date, e.g. \"2026-04-01\" (a full RFC 3339 datetime also works). Only return timestamped FTS5 and Fold results on or after this date; a bare date is read as 00:00 UTC, so the named day is included. Catalogue providers without timestamps are skipped.",
+            'ISO date, e.g. "2026-04-01" (a full RFC 3339 datetime also works). Only return timestamped FTS5 and Fold results on or after this date; a bare date is read as 00:00 UTC, so the named day is included. Catalogue providers without timestamps are skipped.',
         },
         before: {
           type: "string",
           description:
-            "ISO date, e.g. \"2026-04-01\" (a full RFC 3339 datetime also works). Only return timestamped FTS5 and Fold results before this date; a bare date is read as 00:00 UTC, so the named day onward is excluded. Catalogue providers without timestamps are skipped.",
+            'ISO date, e.g. "2026-04-01" (a full RFC 3339 datetime also works). Only return timestamped FTS5 and Fold results before this date; a bare date is read as 00:00 UTC, so the named day onward is excluded. Catalogue providers without timestamps are skipped.',
         },
         providers: {
           type: "object",
@@ -311,8 +251,7 @@ export function createContextSearchTool(
             },
             fts5: {
               type: "number",
-              description:
-                "Max top-level FTS5 results (0 = skip). A session chat group counts as one. Default: 5.",
+              description: "Max top-level FTS5 results (0 = skip). A session chat group counts as one. Default: 5.",
             },
             skills: {
               type: "number",
@@ -392,25 +331,16 @@ export function createContextSearchTool(
         // Management actions
         if (p.action === "sources") return handleSources(agentId, projectId);
         if (p.action === "sync") return handleSync(agentId, projectId);
-        if (p.action === "set_defaults")
-          return handleSetDefaults(agentId, projectId, p.sourceIds ?? []);
-        if (p.action === "add_defaults")
-          return handleAddDefaults(agentId, projectId, p.sourceIds ?? []);
-        if (p.action === "remove_defaults")
-          return handleRemoveDefaults(agentId, projectId, p.sourceIds ?? []);
+        if (p.action === "set_defaults") return handleSetDefaults(agentId, projectId, p.sourceIds ?? []);
+        if (p.action === "add_defaults") return handleAddDefaults(agentId, projectId, p.sourceIds ?? []);
+        if (p.action === "remove_defaults") return handleRemoveDefaults(agentId, projectId, p.sourceIds ?? []);
 
         // Search mode -- need at least query or keywords
         if (!p.query && !p.keywords) {
           return handleSources(agentId, projectId);
         }
 
-        return handleSearch(
-          agentId,
-          p,
-          workspaceDir,
-          projectId,
-          { kind: "agent" },
-        );
+        return handleSearch(agentId, p, workspaceDir, projectId, { kind: "agent" });
       } catch (error) {
         return formatError((error as Error).message);
       }
@@ -418,14 +348,11 @@ export function createContextSearchTool(
   };
 }
 
-
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
 
-export type ContextSearchCallerPolicy =
-  | { kind: "agent" }
-  | { kind: "operator_memory"; sourceId: string };
+export type ContextSearchCallerPolicy = { kind: "agent" } | { kind: "operator_memory"; sourceId: string };
 
 /** One structured hit from a search -- the same facts the text output carries,
  *  without consumers having to parse `path:12-40` strings back apart. Used by
@@ -526,11 +453,7 @@ export async function handleSearchWithHits(
   const resourceScope = projectScope
     ? contextSourceResourceScope(projectScope)
     : buildContextSearchResourceScope(undefined, agentId);
-  const resourceSnapshot = getContextSourceResourceSnapshot(
-    agentId,
-    resourceScope,
-    registeredSources,
-  );
+  const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
 
   // Two-query mode: when query2 is set, per-provider defaults halve so total
   // output stays roughly comparable to single-query mode. User-supplied
@@ -557,8 +480,7 @@ export async function handleSearchWithHits(
     flows: params.providers?.flows ?? providerDefaults.flows,
     triggers: params.providers?.triggers ?? providerDefaults.triggers,
     fold: params.providers?.fold ?? providerDefaults.fold,
-    forge_templates:
-      params.providers?.forge_templates ?? providerDefaults.forge_templates,
+    forge_templates: params.providers?.forge_templates ?? providerDefaults.forge_templates,
     agents: params.providers?.agents ?? providerDefaults.agents,
   };
 
@@ -587,9 +509,7 @@ export async function handleSearchWithHits(
       agentId,
       registeredSources,
       projectScope,
-      params.sources
-        ? { kind: "explicit", sourceIds: params.sources }
-        : { kind: "automatic" },
+      params.sources ? { kind: "explicit", sourceIds: params.sources } : { kind: "automatic" },
       resourceSnapshot,
     );
     if (params.sources && resolution.rejected.length > 0) {
@@ -846,8 +766,7 @@ export async function handleSearchWithHits(
     (n): n is number => typeof n === "number" && Number.isFinite(n),
   );
   const explicitSum = explicitProviderCaps.reduce((a, b) => a + b, 0);
-  const agentsHeadroom =
-    params.providers?.agents === undefined ? limits.agents : 0;
+  const agentsHeadroom = params.providers?.agents === undefined ? limits.agents : 0;
   const perBucketLimit =
     params.limit ??
     Math.max(
@@ -879,4 +798,3 @@ export async function handleSearchWithHits(
   });
   return { text, hits: collectHits(results, hasQuery2) };
 }
-

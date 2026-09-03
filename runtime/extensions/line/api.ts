@@ -1,18 +1,10 @@
-export type {
-  ChannelPlugin,
-  EasyConfig,
-  EasyPluginApi,
-  PluginRuntime,
-} from "easy/plugin-sdk/core";
+export type { ChannelPlugin, EasyConfig, EasyPluginApi, PluginRuntime } from "easy/plugin-sdk/core";
 export { clearAccountEntryFields } from "easy/plugin-sdk/core";
 export { buildChannelConfigSchema } from "easy/plugin-sdk/channel-config-schema";
 export type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
 export type { ChannelAccountSnapshot, ChannelGatewayContext } from "easy/plugin-sdk/testing";
 export type { ChannelStatusIssue } from "easy/plugin-sdk/channel-contract";
-export {
-  buildComputedAccountStatusSnapshot,
-  buildTokenChannelStatusSummary,
-} from "easy/plugin-sdk/status-helpers";
+export { buildComputedAccountStatusSnapshot, buildTokenChannelStatusSummary } from "easy/plugin-sdk/status-helpers";
 export type {
   CardAction,
   LineChannelData,

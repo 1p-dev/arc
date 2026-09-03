@@ -3,12 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSessionStore, saveSessionStore, type SessionEntry } from "../../config/sessions.js";
-import {
-  clearFollowupQueue,
-  enqueueFollowupRun,
-  type FollowupRun,
-  type QueueSettings,
-} from "./queue.js";
+import { clearFollowupQueue, enqueueFollowupRun, type FollowupRun, type QueueSettings } from "./queue.js";
 import * as sessionRunAccounting from "./session-run-accounting.js";
 import { createMockFollowupRun, createMockTypingController } from "./test-helpers.js";
 
@@ -16,10 +11,7 @@ const runEmbeddedPiAgentMock = vi.fn();
 const routeReplyMock = vi.fn();
 const isRoutableChannelMock = vi.fn();
 
-vi.mock(
-  "../../agents/model-fallback.js",
-  async () => await import("../../test-utils/model-fallback.mock.js"),
-);
+vi.mock("../../agents/model-fallback.js", async () => await import("../../test-utils/model-fallback.mock.js"));
 
 vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
@@ -37,15 +29,7 @@ vi.mock("./route-reply.js", async (importOriginal) => {
 
 import { createFollowupRunner } from "./followup-runner.js";
 
-const ROUTABLE_TEST_CHANNELS = new Set([
-  "telegram",
-  "slack",
-  "discord",
-  "signal",
-  "imessage",
-  "whatsapp",
-  "feishu",
-]);
+const ROUTABLE_TEST_CHANNELS = new Set(["telegram", "slack", "discord", "signal", "imessage", "whatsapp", "feishu"]);
 
 beforeEach(() => {
   routeReplyMock.mockReset();
@@ -79,9 +63,7 @@ function mockCompactionRun(params: {
   };
 }) {
   runEmbeddedPiAgentMock.mockImplementationOnce(
-    async (args: {
-      onAgentEvent?: (evt: { stream: string; data: Record<string, unknown> }) => void;
-    }) => {
+    async (args: { onAgentEvent?: (evt: { stream: string; data: Record<string, unknown> }) => void }) => {
       args.onAgentEvent?.({
         stream: "compaction",
         data: { phase: "end", willRetry: params.willRetry, completed: true },
@@ -136,10 +118,7 @@ describe("createFollowupRunner deferred dispatch", () => {
 
 describe("createFollowupRunner compaction", () => {
   it("adds verbose auto-compaction notice and tracks count", async () => {
-    const storePath = path.join(
-      await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-")),
-      "sessions.json",
-    );
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-")), "sessions.json");
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
@@ -180,10 +159,7 @@ describe("createFollowupRunner compaction", () => {
   });
 
   it("tracks auto-compaction from embedded result metadata even when no compaction event is emitted", async () => {
-    const storePath = path.join(
-      await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-meta-")),
-      "sessions.json",
-    );
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-meta-")), "sessions.json");
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       sessionFile: path.join(path.dirname(storePath), "session.jsonl"),
@@ -235,10 +211,7 @@ describe("createFollowupRunner compaction", () => {
   });
 
   it("refreshes queued followup runs to the rotated transcript", async () => {
-    const storePath = path.join(
-      await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-queue-")),
-      "sessions.json",
-    );
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-queue-")), "sessions.json");
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       sessionFile: path.join(path.dirname(storePath), "session.jsonl"),
@@ -297,10 +270,7 @@ describe("createFollowupRunner compaction", () => {
   });
 
   it("does not count failed compaction end events in followup runs", async () => {
-    const storePath = path.join(
-      await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-failed-")),
-      "sessions.json",
-    );
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-failed-")), "sessions.json");
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
@@ -519,9 +489,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     const { onBlockReply } = await runMessagingCase({
       agentResult: {
         ...makeTextReplyDedupeResult(),
-        messagingToolSentTargets: [
-          { tool: "telegram", provider: "telegram", to: "268300329", accountId: "work" },
-        ],
+        messagingToolSentTargets: [{ tool: "telegram", provider: "telegram", to: "268300329", accountId: "work" }],
       },
       queued: {
         ...baseQueuedRun("heartbeat"),
@@ -565,10 +533,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   });
 
   it("persists usage even when replies are suppressed", async () => {
-    const storePath = path.join(
-      await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-")),
-      "sessions.json",
-    );
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-")), "sessions.json");
     const sessionKey = "main";
     const sessionEntry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
     const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };
@@ -612,10 +577,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   });
 
   it("passes queued config into usage persistence during drained followups", async () => {
-    const storePath = path.join(
-      await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-cfg-")),
-      "sessions.json",
-    );
+    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-cfg-")), "sessions.json");
     const sessionKey = "main";
     const sessionEntry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
     const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };

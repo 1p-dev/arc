@@ -94,9 +94,7 @@ describe("chat folder store", () => {
       parent: parent.id,
     }).folder;
 
-    expect(() => moveChatFolder(DEFAULT_PROJECT_ID, parent.id, child.id)).toThrow(
-      "chat_folder_cycle",
-    );
+    expect(() => moveChatFolder(DEFAULT_PROJECT_ID, parent.id, child.id)).toThrow("chat_folder_cycle");
     expect(readChatFolders(DEFAULT_PROJECT_ID).folders).toEqual([
       expect.objectContaining({ id: parent.id, parentId: null }),
       expect.objectContaining({ id: child.id, parentId: parent.id }),
@@ -111,11 +109,7 @@ describe("chat folder store", () => {
     const folder = createChatFolder(DEFAULT_PROJECT_ID, { name: "Work" }).folder;
 
     expect(() =>
-      assignChatsToFolder(
-        DEFAULT_PROJECT_ID,
-        ["agent:main:default", "agent:main:other"],
-        folder.id,
-      ),
+      assignChatsToFolder(DEFAULT_PROJECT_ID, ["agent:main:default", "agent:main:other"], folder.id),
     ).toThrow("chat_folder_sessions_outside_project:agent:main:other");
     expect(readChatFolders(DEFAULT_PROJECT_ID).assign).toEqual({});
   });

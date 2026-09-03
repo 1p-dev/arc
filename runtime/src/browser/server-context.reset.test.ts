@@ -38,9 +38,7 @@ function localEasyProfile(): Parameters<typeof createProfileResetOps>[0]["profil
   };
 }
 
-function createLocalEasyResetOps(
-  params: Omit<Parameters<typeof createProfileResetOps>[0], "profile">,
-) {
+function createLocalEasyResetOps(params: Omit<Parameters<typeof createProfileResetOps>[0], "profile">) {
   return createProfileResetOps({ profile: localEasyProfile(), ...params });
 }
 

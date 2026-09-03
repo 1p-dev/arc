@@ -16,10 +16,7 @@ import {
   resolveSessionTranscriptCandidates,
 } from "./session-utils.fs.js";
 
-function registerTempSessionStore(
-  prefix: string,
-  assignPaths: (tmpDir: string, storePath: string) => void,
-) {
+function registerTempSessionStore(prefix: string, assignPaths: (tmpDir: string, storePath: string) => void) {
   let dir = "";
   beforeAll(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -158,10 +155,7 @@ describe("readFirstUserMessageFromTranscript", () => {
   test("handles malformed JSON lines gracefully", () => {
     const sessionId = "test-session-5";
     const transcriptPath = path.join(tmpDir, `${sessionId}.jsonl`);
-    const lines = [
-      "not valid json",
-      JSON.stringify({ message: { role: "user", content: "Valid message" } }),
-    ];
+    const lines = ["not valid json", JSON.stringify({ message: { role: "user", content: "Valid message" } })];
     fs.writeFileSync(transcriptPath, lines.join("\n"), "utf-8");
 
     const result = readFirstUserMessageFromTranscript(sessionId, storePath);
@@ -280,10 +274,7 @@ describe("readLastMessagePreviewFromTranscript", () => {
   test("handles malformed JSON lines gracefully (last preview)", () => {
     const sessionId = "test-last-malformed";
     const transcriptPath = path.join(tmpDir, `${sessionId}.jsonl`);
-    const lines = [
-      JSON.stringify({ message: { role: "user", content: "Valid first" } }),
-      "not valid json at end",
-    ];
+    const lines = [JSON.stringify({ message: { role: "user", content: "Valid first" } }), "not valid json at end"];
     fs.writeFileSync(transcriptPath, lines.join("\n"), "utf-8");
 
     const result = readLastMessagePreviewFromTranscript(sessionId, storePath);
@@ -408,12 +399,8 @@ describe("shared transcript read behaviors", () => {
       "utf-8",
     );
 
-    expect(readFirstUserMessageFromTranscript(sessionId, storePath, firstPath)).toBe(
-      "Custom file message",
-    );
-    expect(readLastMessagePreviewFromTranscript(sessionId, storePath, lastPath)).toBe(
-      "Custom file last",
-    );
+    expect(readFirstUserMessageFromTranscript(sessionId, storePath, firstPath)).toBe("Custom file message");
+    expect(readLastMessagePreviewFromTranscript(sessionId, storePath, lastPath)).toBe("Custom file last");
   });
 
   test("trims whitespace in extracted previews", () => {
@@ -463,11 +450,7 @@ describe("readSessionTitleFieldsFromTranscript cache", () => {
 
   test("invalidates cache when transcript changes", () => {
     const sessionId = "test-cache-2";
-    const transcriptPath = writeTranscript(
-      tmpDir,
-      sessionId,
-      buildBasicSessionTranscript(sessionId, "First", "Old"),
-    );
+    const transcriptPath = writeTranscript(tmpDir, sessionId, buildBasicSessionTranscript(sessionId, "First", "Old"));
 
     const readSpy = vi.spyOn(fs, "readSync");
 
@@ -632,26 +615,13 @@ describe("readSessionMessages", () => {
     const cases = [
       {
         sessionId: "cross-agent-default-root",
-        sessionFile: path.join(
-          tmpDir,
-          "agents",
-          "ops",
-          "sessions",
-          "cross-agent-default-root.jsonl",
-        ),
+        sessionFile: path.join(tmpDir, "agents", "ops", "sessions", "cross-agent-default-root.jsonl"),
         wrongStorePath: path.join(tmpDir, "agents", "main", "sessions", "sessions.json"),
         message: { role: "user", content: "from-ops" },
       },
       {
         sessionId: "cross-agent-custom-root",
-        sessionFile: path.join(
-          tmpDir,
-          "custom",
-          "agents",
-          "ops",
-          "sessions",
-          "cross-agent-custom-root.jsonl",
-        ),
+        sessionFile: path.join(tmpDir, "custom", "agents", "ops", "sessions", "cross-agent-custom-root.jsonl"),
         wrongStorePath: path.join(tmpDir, "custom", "agents", "main", "sessions", "sessions.json"),
         message: { role: "assistant", content: "from-custom-ops" },
       },
@@ -668,11 +638,7 @@ describe("readSessionMessages", () => {
         "utf-8",
       );
 
-      const out = readSessionMessages(
-        testCase.sessionId,
-        testCase.wrongStorePath,
-        testCase.sessionFile,
-      );
+      const out = readSessionMessages(testCase.sessionId, testCase.wrongStorePath, testCase.sessionFile);
       expect(out).toHaveLength(1);
       expect(out[0]).toMatchObject(testCase.message);
       expect((out[0] as { __openclaw?: { seq?: number } }).__openclaw?.seq).toBe(1);
@@ -707,12 +673,7 @@ describe("readSessionMessages switch-marker dividers", () => {
     modelId,
   });
   const piThinking = (thinkingLevel: string) => ({ type: "thinking_level_change", thinkingLevel });
-  const snapModel = (
-    provider: string,
-    modelId: string,
-    credentialType?: string,
-    initiatedBy?: "agent",
-  ) => ({
+  const snapModel = (provider: string, modelId: string, credentialType?: string, initiatedBy?: "agent") => ({
     type: "custom",
     customType: "model-snapshot",
     data: {
@@ -731,8 +692,7 @@ describe("readSessionMessages switch-marker dividers", () => {
   });
   const kinds = (messages: unknown[]) =>
     messages.map((m) => (m as { __openclaw?: { kind?: string } }).__openclaw?.kind);
-  const seqs = (messages: unknown[]) =>
-    messages.map((m) => (m as { __openclaw?: { seq?: number } }).__openclaw?.seq);
+  const seqs = (messages: unknown[]) => messages.map((m) => (m as { __openclaw?: { seq?: number } }).__openclaw?.seq);
 
   function readLines(sessionId: string, lines: unknown[]): unknown[] {
     fs.writeFileSync(
@@ -823,9 +783,7 @@ describe("readSessionMessages switch-marker dividers", () => {
       __openclaw?: { initiatedBy?: string };
     };
     expect(divider.__openclaw?.initiatedBy).toBe("agent");
-    expect(divider.content?.[0]?.text).toBe(
-      "Switched to deepseek-v4-flash · effort medium · by the agent",
-    );
+    expect(divider.content?.[0]?.text).toBe("Switched to deepseek-v4-flash · effort medium · by the agent");
   });
 
   test("an operator switch stays unattributed", () => {
@@ -854,9 +812,10 @@ describe("readSessionMessages switch-marker dividers", () => {
       piModel("openai", "gpt-5.5"),
       userMsg("three"),
     ]);
-    const divider = out.find(
-      (m) => (m as { __openclaw?: { kind?: string } }).__openclaw?.kind === "model_change",
-    ) as { content?: Array<{ text?: string }>; __openclaw?: { initiatedBy?: string } };
+    const divider = out.find((m) => (m as { __openclaw?: { kind?: string } }).__openclaw?.kind === "model_change") as {
+      content?: Array<{ text?: string }>;
+      __openclaw?: { initiatedBy?: string };
+    };
     expect(divider.__openclaw?.initiatedBy).toBeUndefined();
     expect(divider.content?.[0]?.text).toBe("Switched to gpt-5.5");
   });
@@ -871,9 +830,7 @@ describe("readSessionMessages switch-marker dividers", () => {
     ]);
     expect(kinds(out)).toEqual([undefined, undefined, "thinking_level_change", undefined]);
     expect(seqs(out)).toEqual([2, 3, 4, 5]);
-    expect((out[2] as { __openclaw?: { thinkingLevel?: string } }).__openclaw?.thinkingLevel).toBe(
-      "medium",
-    );
+    expect((out[2] as { __openclaw?: { thinkingLevel?: string } }).__openclaw?.thinkingLevel).toBe("medium");
   });
 
   test("pi-native thinking-then-model order (no messages between) also folds into one divider", () => {
@@ -912,14 +869,7 @@ describe("readSessionPreviewItemsFromTranscript", () => {
   }
 
   function readPreview(sessionId: string, maxItems = 3, maxChars = 120) {
-    return readSessionPreviewItemsFromTranscript(
-      sessionId,
-      storePath,
-      undefined,
-      undefined,
-      maxItems,
-      maxChars,
-    );
+    return readSessionPreviewItemsFromTranscript(sessionId, storePath, undefined, undefined, maxItems, maxChars);
   }
 
   test("drops tool calls and keeps only the conversation", () => {
@@ -997,9 +947,7 @@ describe("readSessionPreviewItemsFromTranscript", () => {
 
     expect(result.map((item) => item.role)).toEqual(["user", "assistant"]);
     expect(result.map((item) => item.text)).toEqual(["Run it", "All done."]);
-    expect(
-      result.some((item) => item.text.includes("thinking") || item.text.includes("tool_result")),
-    ).toBe(false);
+    expect(result.some((item) => item.text.includes("thinking") || item.text.includes("tool_result"))).toBe(false);
   });
 
   test("drops toolResult turns and thinking/toolCall blocks in the real transcript shape", () => {
@@ -1263,9 +1211,7 @@ describe("resolveSessionTranscriptCandidates", () => {
 
     const candidates = resolveSessionTranscriptCandidates("sess-1", undefined);
     const fallback = candidates[candidates.length - 1];
-    expect(fallback).toBe(
-      path.join(path.resolve("/srv/openclaw-home"), ".openclaw", "sessions", "sess-1.jsonl"),
-    );
+    expect(fallback).toBe(path.join(path.resolve("/srv/openclaw-home"), ".openclaw", "sessions", "sess-1.jsonl"));
   });
 });
 
@@ -1283,14 +1229,8 @@ describe("resolveSessionTranscriptCandidates safety", () => {
     ] as const;
 
     for (const testCase of cases) {
-      const candidates = resolveSessionTranscriptCandidates(
-        "sess-safe",
-        testCase.storePath,
-        testCase.sessionFile,
-      );
-      expect(candidates.map((value) => path.resolve(value))).toContain(
-        path.resolve(testCase.sessionFile),
-      );
+      const candidates = resolveSessionTranscriptCandidates("sess-safe", testCase.storePath, testCase.sessionFile);
+      expect(candidates.map((value) => path.resolve(value))).toContain(path.resolve(testCase.sessionFile));
     }
   });
 
@@ -1305,11 +1245,7 @@ describe("resolveSessionTranscriptCandidates safety", () => {
 
   test("drops unsafe sessionFile candidates and keeps safe fallbacks", () => {
     const storePath = "/tmp/openclaw/agents/main/sessions/sessions.json";
-    const candidates = resolveSessionTranscriptCandidates(
-      "sess-safe",
-      storePath,
-      "../../etc/passwd",
-    );
+    const candidates = resolveSessionTranscriptCandidates("sess-safe", storePath, "../../etc/passwd");
     const normalizedCandidates = candidates.map((value) => path.resolve(value));
     const expectedFallback = path.resolve(path.dirname(storePath), "sess-safe.jsonl");
 

@@ -1,10 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { stripMessageDisplayMetadata } from "../sessions/message-display.js";
-import {
-  normalizeSystemEntryMeta,
-  SYSTEM_EVENT_TEXT_PREFIX,
-  type SystemEntryMeta,
-} from "../sessions/system-entry.js";
+import { normalizeSystemEntryMeta, SYSTEM_EVENT_TEXT_PREFIX, type SystemEntryMeta } from "../sessions/system-entry.js";
 
 export const SYSTEM_MESSAGE_MODEL_PREFIX = "[System message]";
 export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
@@ -143,17 +139,10 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
  * to turn. Eliding an EARLIER entry because a LATER one arrived is the thing
  * that was removed. */
 function isDuplicateVoiceInterruptionEntry(meta: SystemEntryMeta): boolean {
-  return (
-    meta.type === "system-notice" &&
-    meta.data?.source === "voice" &&
-    meta.data?.event === "interrupted"
-  );
+  return meta.type === "system-notice" && meta.data?.source === "voice" && meta.data?.event === "interrupted";
 }
 
-function applySystemMessageExplanations(
-  messages: AgentMessage[],
-  removeMarkers: boolean,
-): AgentMessage[] {
+function applySystemMessageExplanations(messages: AgentMessage[], removeMarkers: boolean): AgentMessage[] {
   let explainNext = true;
   let touched = false;
   const out: AgentMessage[] = [];
@@ -243,7 +232,5 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
  * after history limiting and removes private block markers before transport.
  */
 export function finalizeSystemMessagesForModel(messages: AgentMessage[]): AgentMessage[] {
-  return applySystemMessageExplanations(prepareSystemMessagesForModel(messages), true).map(
-    stripMessageDisplayMetadata,
-  );
+  return applySystemMessageExplanations(prepareSystemMessagesForModel(messages), true).map(stripMessageDisplayMetadata);
 }

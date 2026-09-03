@@ -201,9 +201,7 @@ describe("stripReasoningTagsFromText", () => {
     });
 
     it("still strips fully closed reasoning blocks in preserve mode", () => {
-      expect(stripReasoningTagsFromText("A <think>hidden</think> B", { mode: "preserve" })).toBe(
-        "A  B",
-      );
+      expect(stripReasoningTagsFromText("A <think>hidden</think> B", { mode: "preserve" })).toBe("A  B");
     });
   });
 

@@ -12,11 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { captureEnv } from "../test-utils/env.js";
-import {
-  MINIMAX_OAUTH_MARKER,
-  NON_ENV_SECRETREF_MARKER,
-  QWEN_OAUTH_MARKER,
-} from "./model-auth-markers.js";
+import { MINIMAX_OAUTH_MARKER, NON_ENV_SECRETREF_MARKER, QWEN_OAUTH_MARKER } from "./model-auth-markers.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 
 describe("models-config provider auth provenance", () => {

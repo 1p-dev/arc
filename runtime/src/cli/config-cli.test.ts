@@ -45,16 +45,13 @@ const mockReadConfigFileSnapshotForWrite = vi.fn(async () => ({
   snapshot: await mockReadConfigFileSnapshot(),
   writeOptions: { ...TEST_WRITE_OPTIONS },
 }));
-const mockWriteConfigFile = vi.fn<
-  (cfg: EasyConfig, options?: ConfigWriteTestOptions) => Promise<void>
->(async () => {});
+const mockWriteConfigFile = vi.fn<(cfg: EasyConfig, options?: ConfigWriteTestOptions) => Promise<void>>(async () => {});
 const mockResolveSecretRefValue = vi.fn();
 
 vi.mock("../config/config.js", () => ({
   readConfigFileSnapshot: () => mockReadConfigFileSnapshot(),
   readConfigFileSnapshotForWrite: () => mockReadConfigFileSnapshotForWrite(),
-  writeConfigFile: (cfg: EasyConfig, options?: ConfigWriteTestOptions) =>
-    mockWriteConfigFile(cfg, options),
+  writeConfigFile: (cfg: EasyConfig, options?: ConfigWriteTestOptions) => mockWriteConfigFile(cfg, options),
 }));
 
 vi.mock("../secrets/resolve.js", () => ({
@@ -105,10 +102,7 @@ function withRuntimeDefaults(resolved: EasyConfig): EasyConfig {
   };
 }
 
-function makeInvalidSnapshot(params: {
-  issues: ConfigFileSnapshot["issues"];
-  path?: string;
-}): ConfigFileSnapshot {
+function makeInvalidSnapshot(params: { issues: ConfigFileSnapshot["issues"]; path?: string }): ConfigFileSnapshot {
   return {
     path: params.path ?? "/tmp/custom-openclaw.json",
     exists: true,
@@ -267,9 +261,7 @@ describe("config cli", () => {
         allowTailscale: true,
       });
       expect(mockLog).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "Removed inactive gateway.auth.password for gateway.auth.mode=token",
-        ),
+        expect.stringContaining("Removed inactive gateway.auth.password for gateway.auth.mode=token"),
       );
     });
 
@@ -294,9 +286,7 @@ describe("config cli", () => {
         password: "password-keep", // pragma: allowlist secret
       });
       expect(mockLog).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "Removed inactive gateway.auth.token for gateway.auth.mode=password",
-        ),
+        expect.stringContaining("Removed inactive gateway.auth.token for gateway.auth.mode=password"),
       );
     });
 
@@ -326,9 +316,7 @@ describe("config cli", () => {
         token: "token-keep",
       });
       expect(mockLog).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "Removed inactive gateway.auth.password for gateway.auth.mode=token",
-        ),
+        expect.stringContaining("Removed inactive gateway.auth.password for gateway.auth.mode=token"),
       );
     });
   });
@@ -379,9 +367,7 @@ describe("config cli", () => {
       await expect(runConfigCommand(["config", "validate"])).rejects.toThrow("__exit__:1");
 
       expect(mockError).toHaveBeenCalledWith(expect.stringContaining("Config invalid at"));
-      expect(mockError).toHaveBeenCalledWith(
-        expect.stringContaining("agents.defaults.suppressToolErrorWarnings"),
-      );
+      expect(mockError).toHaveBeenCalledWith(expect.stringContaining("agents.defaults.suppressToolErrorWarnings"));
       expect(mockLog).not.toHaveBeenCalled();
     });
 
@@ -459,18 +445,18 @@ describe("config cli", () => {
     });
 
     it("throws when strict parsing is enabled via --strict-json", async () => {
-      await expect(
-        runConfigCommand(["config", "set", "gateway.auth.mode", "{bad", "--strict-json"]),
-      ).rejects.toThrow("__exit__:1");
+      await expect(runConfigCommand(["config", "set", "gateway.auth.mode", "{bad", "--strict-json"])).rejects.toThrow(
+        "__exit__:1",
+      );
 
       expect(mockWriteConfigFile).not.toHaveBeenCalled();
       expect(mockReadConfigFileSnapshot).not.toHaveBeenCalled();
     });
 
     it("keeps --json as a strict parsing alias", async () => {
-      await expect(
-        runConfigCommand(["config", "set", "gateway.auth.mode", "{bad", "--json"]),
-      ).rejects.toThrow("__exit__:1");
+      await expect(runConfigCommand(["config", "set", "gateway.auth.mode", "{bad", "--json"])).rejects.toThrow(
+        "__exit__:1",
+      );
 
       expect(mockWriteConfigFile).not.toHaveBeenCalled();
       expect(mockReadConfigFileSnapshot).not.toHaveBeenCalled();
@@ -521,9 +507,7 @@ describe("config cli", () => {
       expect(helpText).toContain("--dry-run");
       expect(helpText).toContain("--allow-exec");
       expect(helpText).toContain("easy config set gateway.port 19001 --strict-json");
-      expect(helpText).toContain(
-        "easy config set channels.discord.token --ref-provider default --ref-source",
-      );
+      expect(helpText).toContain("easy config set channels.discord.token --ref-provider default --ref-source");
       expect(helpText).toContain("--ref-id DISCORD_BOT_TOKEN");
       expect(helpText).toContain("easy config set --batch-file ./config-set.batch.json --dry-run");
     });
@@ -629,14 +613,7 @@ describe("config cli", () => {
       setSnapshot(resolved, resolved);
 
       await expect(
-        runConfigCommand([
-          "config",
-          "set",
-          "gateway.port",
-          '"not-a-number"',
-          "--strict-json",
-          "--dry-run",
-        ]),
+        runConfigCommand(["config", "set", "gateway.port", '"not-a-number"', "--strict-json", "--dry-run"]),
       ).rejects.toThrow("__exit__:1");
 
       expect(mockWriteConfigFile).not.toHaveBeenCalled();
@@ -656,13 +633,9 @@ describe("config cli", () => {
       expect(mockWriteConfigFile).not.toHaveBeenCalled();
       expect(mockResolveSecretRefValue).not.toHaveBeenCalled();
       expect(mockLog).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "Dry run note: value mode does not run schema/resolvability checks.",
-        ),
+        expect.stringContaining("Dry run note: value mode does not run schema/resolvability checks."),
       );
-      expect(mockLog).toHaveBeenCalledWith(
-        expect.stringContaining("Dry run successful: 1 update(s) validated"),
-      );
+      expect(mockLog).toHaveBeenCalledWith(expect.stringContaining("Dry run successful: 1 update(s) validated"));
     });
 
     it("supports batch mode for refs/providers in dry-run", async () => {
@@ -810,9 +783,7 @@ describe("config cli", () => {
       ).rejects.toThrow("__exit__:1");
 
       expect(mockResolveSecretRefValue).not.toHaveBeenCalled();
-      expect(mockError).toHaveBeenCalledWith(
-        expect.stringContaining('Secret provider "runner" is not configured'),
-      );
+      expect(mockError).toHaveBeenCalledWith(expect.stringContaining('Secret provider "runner" is not configured'));
     });
 
     it("fails dry-run when skipped exec refs use a provider with mismatched source", async () => {
@@ -845,9 +816,7 @@ describe("config cli", () => {
 
       expect(mockResolveSecretRefValue).not.toHaveBeenCalled();
       expect(mockError).toHaveBeenCalledWith(
-        expect.stringContaining(
-          'Secret provider "runner" has source "env" but ref requests "exec".',
-        ),
+        expect.stringContaining('Secret provider "runner" has source "env" but ref requests "exec".'),
       );
     });
 
@@ -901,9 +870,7 @@ describe("config cli", () => {
         ]),
       ).rejects.toThrow("__exit__:1");
 
-      expect(mockError).toHaveBeenCalledWith(
-        expect.stringContaining("config set mode error: choose exactly one mode"),
-      );
+      expect(mockError).toHaveBeenCalledWith(expect.stringContaining("config set mode error: choose exactly one mode"));
     });
 
     it("rejects mixing batch mode with builder flags", async () => {
@@ -923,9 +890,7 @@ describe("config cli", () => {
       ).rejects.toThrow("__exit__:1");
 
       expect(mockError).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "config set mode error: batch mode (--batch-json/--batch-file) cannot be combined",
-        ),
+        expect.stringContaining("config set mode error: batch mode (--batch-json/--batch-file) cannot be combined"),
       );
     });
 
@@ -956,16 +921,12 @@ describe("config cli", () => {
       );
       fs.writeFileSync(pathname, '{"path":"gateway.auth.mode","value":"token"}', "utf8");
       try {
-        await expect(runConfigCommand(["config", "set", "--batch-file", pathname])).rejects.toThrow(
-          "__exit__:1",
-        );
+        await expect(runConfigCommand(["config", "set", "--batch-file", pathname])).rejects.toThrow("__exit__:1");
       } finally {
         fs.rmSync(pathname, { force: true });
       }
 
-      expect(mockError).toHaveBeenCalledWith(
-        expect.stringContaining("--batch-file must be a JSON array."),
-      );
+      expect(mockError).toHaveBeenCalledWith(expect.stringContaining("--batch-file must be a JSON array."));
     });
 
     it("rejects malformed batch entries with mixed operation keys", async () => {
@@ -1140,9 +1101,7 @@ describe("config cli", () => {
       };
       expect(payload.ok).toBe(false);
       expect(payload.errors?.some((entry) => entry.kind === "resolvability")).toBe(true);
-      expect(
-        payload.errors?.some((entry) => entry.ref?.includes("default:DISCORD_BOT_TOKEN")),
-      ).toBe(true);
+      expect(payload.errors?.some((entry) => entry.ref?.includes("default:DISCORD_BOT_TOKEN"))).toBe(true);
     });
 
     it("aggregates schema and resolvability failures in --dry-run --json mode", async () => {
@@ -1177,9 +1136,7 @@ describe("config cli", () => {
       expect(payload.ok).toBe(false);
       expect(payload.errors?.some((entry) => entry.kind === "schema")).toBe(true);
       expect(payload.errors?.some((entry) => entry.kind === "resolvability")).toBe(true);
-      expect(
-        payload.errors?.some((entry) => entry.ref?.includes("default:DISCORD_BOT_TOKEN")),
-      ).toBe(true);
+      expect(payload.errors?.some((entry) => entry.ref?.includes("default:DISCORD_BOT_TOKEN"))).toBe(true);
     });
 
     it("fails dry-run when provider updates make existing refs unresolvable", async () => {
@@ -1209,14 +1166,7 @@ describe("config cli", () => {
       });
 
       await expect(
-        runConfigCommand([
-          "config",
-          "set",
-          "secrets.providers.vaultfile",
-          "--provider-source",
-          "env",
-          "--dry-run",
-        ]),
+        runConfigCommand(["config", "set", "secrets.providers.vaultfile", "--provider-source", "env", "--dry-run"]),
       ).rejects.toThrow("__exit__:1");
 
       expect(mockError).toHaveBeenCalledWith(
@@ -1287,18 +1237,18 @@ describe("config cli", () => {
     });
 
     it("rejects blocked prototype-key segments for config set", async () => {
-      await expect(
-        runConfigCommand(["config", "set", "tools.constructor.profile", '"sandbox"']),
-      ).rejects.toThrow("Invalid path segment: constructor");
+      await expect(runConfigCommand(["config", "set", "tools.constructor.profile", '"sandbox"'])).rejects.toThrow(
+        "Invalid path segment: constructor",
+      );
 
       expect(mockReadConfigFileSnapshot).not.toHaveBeenCalled();
       expect(mockWriteConfigFile).not.toHaveBeenCalled();
     });
 
     it("rejects blocked prototype-key segments for config unset", async () => {
-      await expect(
-        runConfigCommand(["config", "unset", "channels.prototype.enabled"]),
-      ).rejects.toThrow("Invalid path segment: prototype");
+      await expect(runConfigCommand(["config", "unset", "channels.prototype.enabled"])).rejects.toThrow(
+        "Invalid path segment: prototype",
+      );
 
       expect(mockReadConfigFileSnapshot).not.toHaveBeenCalled();
       expect(mockWriteConfigFile).not.toHaveBeenCalled();

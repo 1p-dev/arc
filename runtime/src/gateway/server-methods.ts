@@ -1,26 +1,21 @@
+import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
+import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
+import { skillsRpcHandlers } from "../agents/skills/rpc.js";
+import { agentUsageHandlers } from "../agents/usage/rpc.js";
 import { loadConfig } from "../config/config.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { isChatUiClient } from "../utils/message-channel.js";
-import {
-  buildChatRequestFailureMessage,
-  persistChatRequestFailureInSessionLane,
-} from "./chat-request-failure.js";
+import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "./chat-request-failure.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
-import {
-  consumeControlPlaneWriteBudget,
-  CONTROL_PLANE_WRITE_RATE_LIMIT,
-} from "./control-plane-rate-limit.js";
+import { consumeControlPlaneWriteBudget, CONTROL_PLANE_WRITE_RATE_LIMIT } from "./control-plane-rate-limit.js";
 import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
-import { agentHandlers } from "./server-methods/agent.js";
 import { agentInstructionsHandlers } from "./server-methods/agent-instructions.js";
-import { agentUsageHandlers } from "../agents/usage/rpc.js";
-import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
-import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentTagsHandlers } from "./server-methods/agent-tags.js";
+import { agentHandlers } from "./server-methods/agent.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
 import { browserHandlers } from "./server-methods/browser.js";
@@ -47,17 +42,18 @@ import { foldSourcesHandlers } from "./server-methods/fold-sources.js";
 import { foldHandlers } from "./server-methods/fold.js";
 import { healthHandlers } from "./server-methods/health.js";
 import { logsHandlers } from "./server-methods/logs.js";
+import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { modelsHandlers } from "./server-methods/models.js";
 import { nodePendingHandlers } from "./server-methods/nodes-pending.js";
 import { nodeHandlers } from "./server-methods/nodes.js";
 import { observeHandlers } from "./server-methods/observe.js";
+import { onboardHandlers } from "./server-methods/onboard.js";
 import { operatorHandlers } from "./server-methods/operator.js";
-import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
+import { platformStatusHandlers } from "./server-methods/platform-status.js";
 import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
+import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
-import { onboardHandlers } from "./server-methods/onboard.js";
-import { platformStatusHandlers } from "./server-methods/platform-status.js";
 import { providersHandlers } from "./server-methods/providers.js";
 import { pushHandlers } from "./server-methods/push.js";
 import {
@@ -65,9 +61,8 @@ import {
   rejectUnregisteredPluginChatAppend,
 } from "./server-methods/reserved-engram-session.js";
 import { routingHandlers } from "./server-methods/routing.js";
-import { sendHandlers } from "./server-methods/send.js";
-import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { searchEventsHandlers } from "./server-methods/search-events.js";
+import { sendHandlers } from "./server-methods/send.js";
 import { sessionIndexHandlers } from "./server-methods/session-index.js";
 import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
@@ -87,13 +82,12 @@ import { uiPrefsHandlers } from "./server-methods/ui-prefs.js";
 import { updateHandlers } from "./server-methods/update.js";
 import { usageHandlers } from "./server-methods/usage.js";
 import { voiceHandlers } from "./server-methods/voice.js";
-import { projectSetupHandlers } from "./server-methods/project-setup.js";
-import { workspaceMountActionHandlers } from "./server-methods/workspace-mount-actions.js";
-import { workspaceHandlers } from "./server-methods/workspace.js";
 import { voicewakeHandlers } from "./server-methods/voicewake.js";
 import { webHandlers } from "./server-methods/web.js";
 import { webhookHandlers } from "./server-methods/webhooks.js";
 import { wizardHandlers } from "./server-methods/wizard.js";
+import { workspaceMountActionHandlers } from "./server-methods/workspace-mount-actions.js";
+import { workspaceHandlers } from "./server-methods/workspace.js";
 
 const CONTROL_PLANE_WRITE_METHODS = new Set(["config.apply", "config.patch", "update.run"]);
 const UNSHADOWABLE_CORE_METHODS = new Set([
@@ -110,10 +104,7 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
     if (authorizeLocalRuntimeGatewayCapabilityMethod(localRuntimeCapability.capabilityId, method)) {
       return null;
     }
-    return errorShape(
-      ErrorCodes.INVALID_REQUEST,
-      "method not permitted by local runtime capability",
-    );
+    return errorShape(ErrorCodes.INVALID_REQUEST, "method not permitted by local runtime capability");
   }
   if (!client?.connect) {
     return null;
@@ -151,10 +142,7 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
  * loader takes its collision snapshot. Same map, same dispatch, refuse-by-name
  * on collision like the loader's own rule.
  */
-export function registerCoreGatewayHandler(
-  method: string,
-  handler: GatewayRequestHandlers[string],
-): void {
+export function registerCoreGatewayHandler(method: string, handler: GatewayRequestHandlers[string]): void {
   if (Object.prototype.hasOwnProperty.call(coreGatewayHandlers, method)) {
     throw new Error(`core gateway method already registered: ${method}`);
   }
@@ -279,11 +267,7 @@ export async function handleGatewayRequest(
     ? coreGatewayHandlers[req.method]
     : (opts.extraHandlers?.[req.method] ?? coreGatewayHandlers[req.method]);
   if (!handler) {
-    respond(
-      false,
-      undefined,
-      errorShape(ErrorCodes.INVALID_REQUEST, `unknown method: ${req.method}`),
-    );
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown method: ${req.method}`));
     return;
   }
   const requestParams = (req.params ?? {}) as Record<string, unknown>;
@@ -314,11 +298,7 @@ export async function handleGatewayRequest(
     error: Parameters<typeof respond>[2],
     meta: Parameters<typeof respond>[3],
   ): Promise<void> | undefined => {
-    if (
-      !error ||
-      (req.method !== "agent" && req.method !== "chat.send") ||
-      !isChatUiClient(client?.connect?.client)
-    ) {
+    if (!error || (req.method !== "agent" && req.method !== "chat.send") || !isChatUiClient(client?.connect?.client)) {
       return undefined;
     }
     const refusalDetails =
@@ -360,9 +340,7 @@ export async function handleGatewayRequest(
         });
         persisted = result.ok;
         if (!result.ok) {
-          context.logGateway.warn(
-            `chat request rejection persistence failed: ${result.error ?? "unknown error"}`,
-          );
+          context.logGateway.warn(`chat request rejection persistence failed: ${result.error ?? "unknown error"}`);
         }
       } catch (persistError) {
         context.logGateway.warn(
@@ -414,10 +392,7 @@ export async function handleGatewayRequest(
   // subagent methods (e.g. context engine tools spawning sub-agents
   // during tool execution) can dispatch back into the runtime.
   try {
-    await withPluginRuntimeGatewayRequestScope(
-      { context, client, isWebchatConnect },
-      invokeHandler,
-    );
+    await withPluginRuntimeGatewayRequestScope({ context, client, isWebchatConnect }, invokeHandler);
   } catch (handlerError) {
     if (deferredInitialFailure) {
       await deferredInitialFailure;

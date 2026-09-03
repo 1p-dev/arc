@@ -1,13 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  ackDelivery,
-  enqueueDelivery,
-  failDelivery,
-  loadPendingDeliveries,
-  moveToFailed,
-} from "./delivery-queue.js";
+import { ackDelivery, enqueueDelivery, failDelivery, loadPendingDeliveries, moveToFailed } from "./delivery-queue.js";
 import { installDeliveryQueueTmpDirHooks, readQueuedEntry } from "./delivery-queue.test-helpers.js";
 
 describe("delivery-queue storage", () => {
@@ -76,10 +70,7 @@ describe("delivery-queue storage", () => {
     });
 
     it("ack removes .delivered marker so recovery does not replay", async () => {
-      const id = await enqueueDelivery(
-        { channel: "whatsapp", to: "+1", payloads: [{ text: "ack-test" }] },
-        tmpDir(),
-      );
+      const id = await enqueueDelivery({ channel: "whatsapp", to: "+1", payloads: [{ text: "ack-test" }] }, tmpDir());
       const queueDir = path.join(tmpDir(), "delivery-queue");
 
       await ackDelivery(id, tmpDir());
@@ -89,10 +80,7 @@ describe("delivery-queue storage", () => {
     });
 
     it("loadPendingDeliveries cleans up stale .delivered markers without replaying", async () => {
-      const id = await enqueueDelivery(
-        { channel: "telegram", to: "99", payloads: [{ text: "stale" }] },
-        tmpDir(),
-      );
+      const id = await enqueueDelivery({ channel: "telegram", to: "99", payloads: [{ text: "stale" }] }, tmpDir());
       const queueDir = path.join(tmpDir(), "delivery-queue");
 
       fs.renameSync(path.join(queueDir, `${id}.json`), path.join(queueDir, `${id}.delivered`));
@@ -158,10 +146,7 @@ describe("delivery-queue storage", () => {
     });
 
     it("backfills lastAttemptAt for legacy retry entries during load", async () => {
-      const id = await enqueueDelivery(
-        { channel: "whatsapp", to: "+1", payloads: [{ text: "legacy" }] },
-        tmpDir(),
-      );
+      const id = await enqueueDelivery({ channel: "whatsapp", to: "+1", payloads: [{ text: "legacy" }] }, tmpDir());
       const filePath = path.join(tmpDir(), "delivery-queue", `${id}.json`);
       const legacyEntry = readQueuedEntry(tmpDir(), id);
       legacyEntry.retryCount = 2;

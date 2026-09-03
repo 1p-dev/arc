@@ -69,8 +69,7 @@ export function buildKimiModelDefinition(params: { id: string }): ModelDefinitio
         ? ([...legacy.input] as ("text" | "image")[])
         : ["text"],
     cost: curated?.cost ?? legacy?.cost ?? KIMI_CODING_DEFAULT_COST,
-    contextWindow:
-      curated?.contextWindow ?? legacy?.contextWindow ?? KIMI_CODING_DEFAULT_CONTEXT_WINDOW,
+    contextWindow: curated?.contextWindow ?? legacy?.contextWindow ?? KIMI_CODING_DEFAULT_CONTEXT_WINDOW,
     maxTokens: curated?.maxTokens ?? legacy?.maxTokens ?? KIMI_CODING_DEFAULT_MAX_TOKENS, // secret-scan-ok: output-token limit
     capabilities: projected?.capabilities,
     releasedAt: curated?.releasedAt,

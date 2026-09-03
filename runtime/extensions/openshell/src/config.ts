@@ -203,8 +203,7 @@ export function resolveOpenShellPluginConfig(value: unknown): ResolvedOpenShellP
   const parsed = createOpenShellPluginConfigSchema().safeParse?.(value);
   if (!parsed || !parsed.success) {
     const issues = parsed && !parsed.success ? parsed.error?.issues : undefined;
-    const message =
-      issues?.map((issue: { message: string }) => issue.message).join(", ") || "invalid config";
+    const message = issues?.map((issue: { message: string }) => issue.message).join(", ") || "invalid config";
     throw new Error(`Invalid openshell plugin config: ${message}`);
   }
   const raw = parsed.data ?? {};
@@ -224,13 +223,7 @@ export function resolveOpenShellPluginConfig(value: unknown): ResolvedOpenShellP
     gpu: cfg.gpu ?? false,
     autoProviders: cfg.autoProviders ?? true,
     remoteWorkspaceDir: normalizeRemotePath(cfg.remoteWorkspaceDir, DEFAULT_REMOTE_WORKSPACE_DIR),
-    remoteAgentWorkspaceDir: normalizeRemotePath(
-      cfg.remoteAgentWorkspaceDir,
-      DEFAULT_REMOTE_AGENT_WORKSPACE_DIR,
-    ),
-    timeoutMs:
-      typeof cfg.timeoutSeconds === "number"
-        ? Math.floor(cfg.timeoutSeconds * 1000)
-        : DEFAULT_TIMEOUT_MS,
+    remoteAgentWorkspaceDir: normalizeRemotePath(cfg.remoteAgentWorkspaceDir, DEFAULT_REMOTE_AGENT_WORKSPACE_DIR),
+    timeoutMs: typeof cfg.timeoutSeconds === "number" ? Math.floor(cfg.timeoutSeconds * 1000) : DEFAULT_TIMEOUT_MS,
   };
 }

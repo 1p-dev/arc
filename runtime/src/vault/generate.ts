@@ -31,10 +31,7 @@ export class InvalidVaultGenerateSpecError extends Error {
   }
 }
 
-export function parseVaultGenerateSpec(input: {
-  length?: unknown;
-  format?: unknown;
-}): VaultGenerateSpec {
+export function parseVaultGenerateSpec(input: { length?: unknown; format?: unknown }): VaultGenerateSpec {
   let length = VAULT_GENERATE_DEFAULT_LENGTH;
   if (input.length !== undefined) {
     if (
@@ -51,13 +48,8 @@ export function parseVaultGenerateSpec(input: {
   }
   let format: VaultGenerateFormat = "hex";
   if (input.format !== undefined) {
-    if (
-      typeof input.format !== "string" ||
-      !VAULT_GENERATE_FORMATS.includes(input.format as VaultGenerateFormat)
-    ) {
-      throw new InvalidVaultGenerateSpecError(
-        `format must be one of: ${VAULT_GENERATE_FORMATS.join(", ")}.`,
-      );
+    if (typeof input.format !== "string" || !VAULT_GENERATE_FORMATS.includes(input.format as VaultGenerateFormat)) {
+      throw new InvalidVaultGenerateSpecError(`format must be one of: ${VAULT_GENERATE_FORMATS.join(", ")}.`);
     }
     format = input.format as VaultGenerateFormat;
   }

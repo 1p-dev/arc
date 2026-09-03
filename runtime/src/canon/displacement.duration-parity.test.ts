@@ -21,16 +21,7 @@ import { describeTraceReason } from "./displacement.js";
 import { formatApproxDuration } from "./duration.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const uiDurationModule = path.resolve(
-  here,
-  "..",
-  "..",
-  "..",
-  "ui",
-  "src",
-  "lib",
-  "duration.ts",
-);
+const uiDurationModule = path.resolve(here, "..", "..", "..", "ui", "src", "lib", "duration.ts");
 
 let formatDurationSpan: (ms: number, style: "countdown" | "elapsed") => string;
 

@@ -134,8 +134,7 @@ describe("agent chat runtime", () => {
 
     expect(result.details).toMatchObject({
       status: "forbidden",
-      error:
-        'Agent "researcher" is not available in this Project. Use oc_agents_list to discover valid targets.',
+      error: 'Agent "researcher" is not available in this Project. Use oc_agents_list to discover valid targets.',
     });
     expect(gateway).not.toHaveBeenCalled();
     expect(deliverSessionInput).not.toHaveBeenCalled();
@@ -166,37 +165,33 @@ describe("agent chat runtime", () => {
 
     expect(result.details).toMatchObject({
       status: "forbidden",
-      error:
-        'Agent "researcher" is not available in this Project. Use oc_agents_list to discover valid targets.',
+      error: 'Agent "researcher" is not available in this Project. Use oc_agents_list to discover valid targets.',
     });
     expect(deliverSessionInput).not.toHaveBeenCalled();
   });
 
-  it.each(["close", "resume"])(
-    "rejects the retired %s action without opening a thread",
-    async (action) => {
-      const gateway = vi.fn();
-      const execute = createAgentChatRuntime({
-        agentSessionKey: "agent:main:main",
-        config: config(),
-        callGateway: gateway as never,
-      });
+  it.each(["close", "resume"])("rejects the retired %s action without opening a thread", async (action) => {
+    const gateway = vi.fn();
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      config: config(),
+      callGateway: gateway as never,
+    });
 
-      const result = await execute({ action, agentId: "researcher" });
+    const result = await execute({ action, agentId: "researcher" });
 
-      expect(result.details).toMatchObject({
-        status: "error",
-        error: `Unsupported action: ${action}`,
-      });
-      expect(
-        findPairTeamChatThread({
-          requesterSessionKey: "agent:main:main",
-          targetAgentId: "researcher",
-        }),
-      ).toBeUndefined();
-      expect(gateway).not.toHaveBeenCalled();
-    },
-  );
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: `Unsupported action: ${action}`,
+    });
+    expect(
+      findPairTeamChatThread({
+        requesterSessionKey: "agent:main:main",
+        targetAgentId: "researcher",
+      }),
+    ).toBeUndefined();
+    expect(gateway).not.toHaveBeenCalled();
+  });
 
   it("applies A2A grants and revocations on the same runtime", async () => {
     let liveConfig = configWithAllow(["main"]);
@@ -332,41 +327,38 @@ describe("agent chat runtime", () => {
     expect(gateway).toHaveBeenCalledTimes(3);
   });
 
-  it.each(["all", "non-main"] as const)(
-    "rejects first contact with a %s sandboxed target",
-    async (mode) => {
-      const gateway = vi.fn();
-      const deliverSessionInput = vi.fn();
-      const execute = createAgentChatRuntime(
-        {
-          agentSessionKey: "agent:main:main",
-          config: configWithSandbox(mode),
-          callGateway: gateway as never,
-        },
-        { deliverSessionInput },
-      );
+  it.each(["all", "non-main"] as const)("rejects first contact with a %s sandboxed target", async (mode) => {
+    const gateway = vi.fn();
+    const deliverSessionInput = vi.fn();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: configWithSandbox(mode),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput },
+    );
 
-      const result = await execute({
-        action: "start",
-        agentId: "researcher",
-        message: "Work in the background",
-      });
+    const result = await execute({
+      action: "start",
+      agentId: "researcher",
+      message: "Work in the background",
+    });
 
-      expect(result.details).toMatchObject({
-        status: "forbidden",
-        error:
-          'Target agent "researcher" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.',
-      });
-      expect(
-        findPairTeamChatThread({
-          requesterSessionKey: "agent:main:main",
-          targetAgentId: "researcher",
-        }),
-      ).toBeUndefined();
-      expect(gateway).not.toHaveBeenCalled();
-      expect(deliverSessionInput).not.toHaveBeenCalled();
-    },
-  );
+    expect(result.details).toMatchObject({
+      status: "forbidden",
+      error:
+        'Target agent "researcher" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.',
+    });
+    expect(
+      findPairTeamChatThread({
+        requesterSessionKey: "agent:main:main",
+        targetAgentId: "researcher",
+      }),
+    ).toBeUndefined();
+    expect(gateway).not.toHaveBeenCalled();
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
 
   it.each([
     { selector: "sessionKey", args: { sessionKey: "agent:researcher:main" } },
@@ -479,8 +471,7 @@ describe("agent chat runtime", () => {
 
     expect(result.details).toMatchObject({
       status: "forbidden",
-      error:
-        'Agent "researcher" is not available in this Project. Use oc_agents_list to discover valid targets.',
+      error: 'Agent "researcher" is not available in this Project. Use oc_agents_list to discover valid targets.',
     });
     expect(deliverSessionInput).not.toHaveBeenCalled();
   });
@@ -980,9 +971,8 @@ describe("agent chat runtime", () => {
       status: "accepted",
       teamChatMessages: [{ teamChat: { chain: { id: expect.any(String), hop: 1 } } }],
     });
-    const freshChain = (
-      fresh.details as { teamChatMessages: Array<{ teamChat: { chain: { id: string } } }> }
-    ).teamChatMessages[0]?.teamChat.chain.id;
+    const freshChain = (fresh.details as { teamChatMessages: Array<{ teamChat: { chain: { id: string } } }> })
+      .teamChatMessages[0]?.teamChat.chain.id;
     expect(freshChain).not.toBe("chain-1");
   });
 

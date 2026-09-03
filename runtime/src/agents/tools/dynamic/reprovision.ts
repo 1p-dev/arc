@@ -37,17 +37,20 @@ type Logger = { info: (m: string) => void; warn: (m: string) => void };
 export async function reprovisionSandboxAgentTools(agentId: string, log?: Logger): Promise<boolean> {
   if (!isAgentSandboxed(agentId)) return false;
   try {
-    const result = await mutateConfigFile((cfg) => {
-      const list = (cfg.agents?.list ?? []) as Array<Record<string, any>>;
-      const entry = list.find((a) => a?.id === agentId);
-      if (!entry || !isActiveSandboxMode(entry.sandbox)) return SKIP_WRITE;
-      // Non-negotiable: the `support` group ceiling + this agent's targeted
-      // dynamic `sandbox_` tools. No stored overrides can widen a jailed agent.
-      const target = applyDynamicTools(resolveTools("support"), listToolsForAgent(agentId, "support"));
-      if (sameResolvedConfig(entry.tools ?? {}, target)) return SKIP_WRITE;
-      entry.tools = target;
-      return true;
-    }, { label: "sandbox-tools-reprovision" });
+    const result = await mutateConfigFile(
+      (cfg) => {
+        const list = (cfg.agents?.list ?? []) as Array<Record<string, any>>;
+        const entry = list.find((a) => a?.id === agentId);
+        if (!entry || !isActiveSandboxMode(entry.sandbox)) return SKIP_WRITE;
+        // Non-negotiable: the `support` group ceiling + this agent's targeted
+        // dynamic `sandbox_` tools. No stored overrides can widen a jailed agent.
+        const target = applyDynamicTools(resolveTools("support"), listToolsForAgent(agentId, "support"));
+        if (sameResolvedConfig(entry.tools ?? {}, target)) return SKIP_WRITE;
+        entry.tools = target;
+        return true;
+      },
+      { label: "sandbox-tools-reprovision" },
+    );
     if (result === SKIP_WRITE) return false;
     log?.info(`agent-reprovision: made dynamic tools live for sandboxed '${agentId}' (no restart)`);
     return true;
@@ -55,7 +58,9 @@ export async function reprovisionSandboxAgentTools(agentId: string, log?: Logger
     // ConfigRuntimeRefreshError = disk write ok, in-process snapshot refresh
     // failed. Still corrected on the next session/boot, so treat as soft-success
     // and never fail the dynamic-tool create/update over it.
-    log?.warn(`agent-reprovision: '${agentId}' soft-failed (fixed on next boot): ${err instanceof Error ? err.message : String(err)}`);
+    log?.warn(
+      `agent-reprovision: '${agentId}' soft-failed (fixed on next boot): ${err instanceof Error ? err.message : String(err)}`,
+    );
     return false;
   }
 }

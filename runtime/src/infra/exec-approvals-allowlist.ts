@@ -38,9 +38,7 @@ export function normalizeSafeBins(entries?: readonly string[]): Set<string> {
   if (!Array.isArray(entries)) {
     return new Set();
   }
-  const normalized = entries
-    .map((entry) => entry.trim().toLowerCase())
-    .filter((entry) => entry.length > 0);
+  const normalized = entries.map((entry) => entry.trim().toLowerCase()).filter((entry) => entry.length > 0);
   return new Set(normalized);
 }
 
@@ -156,9 +154,7 @@ function normalizeSkillBinResolvedPath(value: string | undefined): string | null
   return resolved;
 }
 
-function buildSkillBinTrustIndex(
-  entries: readonly SkillBinTrustEntry[] | undefined,
-): Map<string, Set<string>> {
+function buildSkillBinTrustIndex(entries: readonly SkillBinTrustEntry[] | undefined): Map<string, Set<string>> {
   const trustByName = new Map<string, Set<string>>();
   if (!entries || entries.length === 0) {
     return trustByName;
@@ -223,8 +219,7 @@ function evaluateSegments(
       segment.resolution?.effectiveArgv && segment.resolution.effectiveArgv.length > 0
         ? segment.resolution.effectiveArgv
         : segment.argv;
-    const allowlistSegment =
-      effectiveArgv === segment.argv ? segment : { ...segment, argv: effectiveArgv };
+    const allowlistSegment = effectiveArgv === segment.argv ? segment : { ...segment, argv: effectiveArgv };
     const executableResolution = resolvePolicyTargetResolution(segment.resolution);
     const candidatePath = resolvePolicyTargetCandidatePath(segment.resolution, params.cwd);
     const candidateResolution =
@@ -276,13 +271,7 @@ function evaluateSegments(
       allowSkills,
       skillBinTrust,
     });
-    const by: ExecSegmentSatisfiedBy = match
-      ? "allowlist"
-      : safe
-        ? "safeBins"
-        : skillAllow
-          ? "skills"
-          : null;
+    const by: ExecSegmentSatisfiedBy = match ? "allowlist" : safe ? "safeBins" : skillAllow ? "skills" : null;
     segmentSatisfiedBy.push(by);
     return Boolean(by);
   });
@@ -336,10 +325,7 @@ export type ExecAllowlistAnalysis = {
   segmentSatisfiedBy: ExecSegmentSatisfiedBy[];
 };
 
-function hasSegmentExecutableMatch(
-  segment: ExecCommandSegment,
-  predicate: (token: string) => boolean,
-): boolean {
+function hasSegmentExecutableMatch(segment: ExecCommandSegment, predicate: (token: string) => boolean): boolean {
   const execution = resolveExecutionTargetResolution(segment.resolution);
   const candidates = [execution?.executableName, execution?.rawExecutable, segment.argv[0]];
   for (const candidate of candidates) {
@@ -526,8 +512,7 @@ function collectAllowAlwaysPatterns(params: {
     params.out.add(positionalArgvPath);
     return;
   }
-  const inlineCommand =
-    trustPlan.shellInlineCommand ?? extractShellWrapperInlineCommand(segment.argv);
+  const inlineCommand = trustPlan.shellInlineCommand ?? extractShellWrapperInlineCommand(segment.argv);
   if (!inlineCommand) {
     const scriptPath = resolveShellWrapperScriptCandidatePath({
       segment,

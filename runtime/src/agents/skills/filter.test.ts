@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
-import {
-  matchesSkillFilter,
-  normalizeSkillFilter,
-  normalizeSkillFilterForComparison,
-} from "./filter.js";
+import { matchesSkillFilter, normalizeSkillFilter, normalizeSkillFilterForComparison } from "./filter.js";
 
 describe("skills/filter", () => {
   it("normalizes configured filters with trimming", () => {
-    expect(normalizeSkillFilter([" weather ", "", "meme-factory"])).toEqual([
-      "weather",
-      "meme-factory",
-    ]);
+    expect(normalizeSkillFilter([" weather ", "", "meme-factory"])).toEqual(["weather", "meme-factory"]);
   });
 
   it("preserves explicit empty list as []", () => {
@@ -26,9 +19,7 @@ describe("skills/filter", () => {
   });
 
   it("matches equivalent filters after normalization", () => {
-    expect(matchesSkillFilter(["weather", "meme-factory"], [" meme-factory ", "weather"])).toBe(
-      true,
-    );
+    expect(matchesSkillFilter(["weather", "meme-factory"], [" meme-factory ", "weather"])).toBe(true);
     expect(matchesSkillFilter(undefined, undefined)).toBe(true);
     expect(matchesSkillFilter([], undefined)).toBe(false);
   });

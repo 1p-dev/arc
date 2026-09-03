@@ -33,8 +33,7 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
   return {
     ...actual,
     resolveConversationLabel: (...args: unknown[]) => mocks.resolveConversationLabelMock(...args),
-    recordInboundSessionMetaSafe: (...args: unknown[]) =>
-      mocks.recordSessionMetaFromInboundMock(...args),
+    recordInboundSessionMetaSafe: (...args: unknown[]) => mocks.recordSessionMetaFromInboundMock(...args),
   };
 });
 

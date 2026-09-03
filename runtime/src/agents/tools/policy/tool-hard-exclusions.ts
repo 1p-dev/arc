@@ -34,10 +34,7 @@ const VAULT_MANAGE_TOOL = "oc_vault_manage";
  * The exclusion covering this tool for this agent, or undefined when the tool
  * is merely subject to ordinary policy.
  */
-export function toolHardExclusion(
-  name: string,
-  context: ToolExclusionContext,
-): ToolHardExclusion | undefined {
+export function toolHardExclusion(name: string, context: ToolExclusionContext): ToolHardExclusion | undefined {
   if (name === VAULT_MANAGE_TOOL) {
     return {
       code: "vault_admin_operator_only",

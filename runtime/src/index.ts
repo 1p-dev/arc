@@ -3,10 +3,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { formatUncaughtError } from "./infra/errors.js";
 import { isMainModule } from "./infra/is-main.js";
-import {
-  installUncaughtExceptionHandler,
-  installUnhandledRejectionHandler,
-} from "./infra/unhandled-rejections.js";
+import { installUncaughtExceptionHandler, installUnhandledRejectionHandler } from "./infra/unhandled-rejections.js";
 
 type LegacyCliDeps = {
   installGaxiosFetchCompat: () => Promise<void>;
@@ -49,10 +46,7 @@ async function loadLegacyCliDeps(): Promise<LegacyCliDeps> {
 }
 
 // Legacy direct file entrypoint only. Package root exports now live in library.ts.
-export async function runLegacyCliEntry(
-  argv: string[] = process.argv,
-  deps?: LegacyCliDeps,
-): Promise<void> {
+export async function runLegacyCliEntry(argv: string[] = process.argv, deps?: LegacyCliDeps): Promise<void> {
   const { installGaxiosFetchCompat, runCli } = deps ?? (await loadLegacyCliDeps());
   await installGaxiosFetchCompat();
   await runCli(argv);

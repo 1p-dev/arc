@@ -12,19 +12,11 @@ import { formatTokenCount, formatUsd } from "../../utils/usage-format.js";
 import { parseActivationCommand } from "../group-activation.js";
 import { parseSendPolicyCommand } from "../send-policy.js";
 import { normalizeFastMode, normalizeUsageDisplay, resolveResponseUsageMode } from "../thinking.js";
-import {
-  isDiscordSurface,
-  isMatrixSurface,
-  isTelegramSurface,
-  resolveChannelAccountId,
-} from "./channel-context.js";
+import { isDiscordSurface, isMatrixSurface, isTelegramSurface, resolveChannelAccountId } from "./channel-context.js";
 import { handleAbortTrigger, handleStopCommand } from "./commands-session-abort.js";
 import { persistSessionEntry } from "./commands-session-store.js";
 import type { CommandHandler } from "./commands-types.js";
-import {
-  resolveMatrixConversationId,
-  resolveMatrixParentConversationId,
-} from "./matrix-context.js";
+import { resolveMatrixConversationId, resolveMatrixParentConversationId } from "./matrix-context.js";
 import { resolveTelegramConversationId } from "./telegram-context.js";
 
 const SESSION_COMMAND_PREFIX = "/session";
@@ -122,9 +114,7 @@ function resolveUpdatedLifecycleDurationMs(
   return Math.max(0, Math.floor(raw));
 }
 
-function toUpdatedLifecycleBinding(
-  binding: UpdatedLifecycleBinding | SessionBindingRecord,
-): UpdatedLifecycleBinding {
+function toUpdatedLifecycleBinding(binding: UpdatedLifecycleBinding | SessionBindingRecord): UpdatedLifecycleBinding {
   const lastActivityAt = isSessionBindingRecord(binding)
     ? resolveSessionBindingLastActivityAt(binding)
     : Math.max(Math.floor(binding.lastActivityAt), binding.boundAt);
@@ -185,9 +175,7 @@ export const handleActivationCommand: CommandHandler = async (params, allowTextC
     };
   }
   if (!params.command.isAuthorizedSender) {
-    logVerbose(
-      `Ignoring /activation from unauthorized sender in group: ${params.command.senderId || "<unknown>"}`,
-    );
+    logVerbose(`Ignoring /activation from unauthorized sender in group: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
   if (!activationCommand.mode) {
@@ -218,9 +206,7 @@ export const handleSendPolicyCommand: CommandHandler = async (params, allowTextC
     return null;
   }
   if (!params.command.isAuthorizedSender) {
-    logVerbose(
-      `Ignoring /send from unauthorized sender: ${params.command.senderId || "<unknown>"}`,
-    );
+    logVerbose(`Ignoring /send from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
   if (!sendPolicyCommand.mode) {
@@ -237,12 +223,7 @@ export const handleSendPolicyCommand: CommandHandler = async (params, allowTextC
     }
     await persistSessionEntry(params);
   }
-  const label =
-    sendPolicyCommand.mode === "inherit"
-      ? "inherit"
-      : sendPolicyCommand.mode === "allow"
-        ? "on"
-        : "off";
+  const label = sendPolicyCommand.mode === "inherit" ? "inherit" : sendPolicyCommand.mode === "allow" ? "on" : "off";
   return {
     shouldContinue: false,
     reply: { text: `⚙️ Send policy set to ${label}.` },
@@ -258,9 +239,7 @@ export const handleUsageCommand: CommandHandler = async (params, allowTextComman
     return null;
   }
   if (!params.command.isAuthorizedSender) {
-    logVerbose(
-      `Ignoring /usage from unauthorized sender: ${params.command.senderId || "<unknown>"}`,
-    );
+    logVerbose(`Ignoring /usage from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
 
@@ -277,9 +256,7 @@ export const handleUsageCommand: CommandHandler = async (params, allowTextComman
     const summary = await loadCostUsageSummary({ days: 30, config: params.cfg });
 
     const sessionCost = formatUsd(sessionSummary?.totalCost);
-    const sessionTokens = sessionSummary?.totalTokens
-      ? formatTokenCount(sessionSummary.totalTokens)
-      : undefined;
+    const sessionTokens = sessionSummary?.totalTokens ? formatTokenCount(sessionSummary.totalTokens) : undefined;
     const sessionMissing = sessionSummary?.missingCostEntries ?? 0;
     const sessionSuffix = sessionMissing > 0 ? " (partial)" : "";
     const sessionLine =
@@ -344,9 +321,7 @@ export const handleFastCommand: CommandHandler = async (params, allowTextCommand
     return null;
   }
   if (!params.command.isAuthorizedSender) {
-    logVerbose(
-      `Ignoring /fast from unauthorized sender: ${params.command.senderId || "<unknown>"}`,
-    );
+    logVerbose(`Ignoring /fast from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
 
@@ -402,9 +377,7 @@ export const handleSessionCommand: CommandHandler = async (params, allowTextComm
     return null;
   }
   if (!params.command.isAuthorizedSender) {
-    logVerbose(
-      `Ignoring /session from unauthorized sender: ${params.command.senderId || "<unknown>"}`,
-    );
+    logVerbose(`Ignoring /session from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
 
@@ -432,8 +405,7 @@ export const handleSessionCommand: CommandHandler = async (params, allowTextComm
 
   const accountId = resolveChannelAccountId(params);
   const sessionBindingService = getSessionBindingService();
-  const threadId =
-    params.ctx.MessageThreadId != null ? String(params.ctx.MessageThreadId).trim() : "";
+  const threadId = params.ctx.MessageThreadId != null ? String(params.ctx.MessageThreadId).trim() : "";
   const matrixConversationId = onMatrix
     ? resolveMatrixConversationId({
         ctx: {
@@ -461,9 +433,7 @@ export const handleSessionCommand: CommandHandler = async (params, allowTextComm
   const telegramConversationId = onTelegram ? resolveTelegramConversationId(params) : undefined;
   const channelRuntime = getChannelRuntime();
 
-  const discordManager = onDiscord
-    ? channelRuntime.discord.threadBindings.getManager(accountId)
-    : null;
+  const discordManager = onDiscord ? channelRuntime.discord.threadBindings.getManager(accountId) : null;
   if (onDiscord && !discordManager) {
     return {
       shouldContinue: false,
@@ -471,8 +441,7 @@ export const handleSessionCommand: CommandHandler = async (params, allowTextComm
     };
   }
 
-  const discordBinding =
-    onDiscord && threadId ? discordManager?.getByThreadId(threadId) : undefined;
+  const discordBinding = onDiscord && threadId ? discordManager?.getByThreadId(threadId) : undefined;
   const telegramBinding =
     onTelegram && telegramConversationId
       ? sessionBindingService.resolveByConversation({
@@ -551,8 +520,7 @@ export const handleSessionCommand: CommandHandler = async (params, allowTextComm
         defaultIdleTimeoutMs: discordManager!.getIdleTimeoutMs(),
       })
     : idleTimeoutMs > 0
-      ? resolveSessionBindingLastActivityAt((onMatrix ? matrixBinding : telegramBinding)!) +
-        idleTimeoutMs
+      ? resolveSessionBindingLastActivityAt((onMatrix ? matrixBinding : telegramBinding)!) + idleTimeoutMs
       : undefined;
   const maxAgeMs = onDiscord
     ? channelRuntime.discord.threadBindings.resolveMaxAgeMs({
@@ -572,11 +540,7 @@ export const handleSessionCommand: CommandHandler = async (params, allowTextComm
   const durationArgRaw = tokens.slice(1).join("");
   if (!durationArgRaw) {
     if (action === SESSION_ACTION_IDLE) {
-      if (
-        typeof idleExpiresAt === "number" &&
-        Number.isFinite(idleExpiresAt) &&
-        idleExpiresAt > Date.now()
-      ) {
+      if (typeof idleExpiresAt === "number" && Number.isFinite(idleExpiresAt) && idleExpiresAt > Date.now()) {
         return {
           shouldContinue: false,
           reply: {
@@ -590,11 +554,7 @@ export const handleSessionCommand: CommandHandler = async (params, allowTextComm
       };
     }
 
-    if (
-      typeof maxAgeExpiresAt === "number" &&
-      Number.isFinite(maxAgeExpiresAt) &&
-      maxAgeExpiresAt > Date.now()
-    ) {
+    if (typeof maxAgeExpiresAt === "number" && Number.isFinite(maxAgeExpiresAt) && maxAgeExpiresAt > Date.now()) {
       return {
         shouldContinue: false,
         reply: {
@@ -703,9 +663,7 @@ export const handleSessionCommand: CommandHandler = async (params, allowTextComm
     bindings: updatedBindings.map((binding) => toUpdatedLifecycleBinding(binding)),
   });
   const expiryLabel =
-    typeof nextExpiry === "number" && Number.isFinite(nextExpiry)
-      ? formatSessionExpiry(nextExpiry)
-      : "n/a";
+    typeof nextExpiry === "number" && Number.isFinite(nextExpiry) ? formatSessionExpiry(nextExpiry) : "n/a";
 
   return {
     shouldContinue: false,
@@ -725,9 +683,7 @@ export const handleRestartCommand: CommandHandler = async (params, allowTextComm
     return null;
   }
   if (!params.command.isAuthorizedSender) {
-    logVerbose(
-      `Ignoring /restart from unauthorized sender: ${params.command.senderId || "<unknown>"}`,
-    );
+    logVerbose(`Ignoring /restart from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
   if (!isRestartEnabled(params.cfg)) {

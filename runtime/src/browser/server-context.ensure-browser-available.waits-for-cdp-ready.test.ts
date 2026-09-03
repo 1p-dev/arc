@@ -7,18 +7,12 @@ vi.hoisted(() => {
 });
 
 import "./server-context.chrome-test-harness.js";
-import {
-  PROFILE_ATTACH_RETRY_TIMEOUT_MS,
-  PROFILE_HTTP_REACHABILITY_TIMEOUT_MS,
-} from "./cdp-timeouts.js";
+import { PROFILE_ATTACH_RETRY_TIMEOUT_MS, PROFILE_HTTP_REACHABILITY_TIMEOUT_MS } from "./cdp-timeouts.js";
 import * as chromeModule from "./chrome.js";
 import type { RunningChrome } from "./chrome.js";
 import type { BrowserServerState } from "./server-context.js";
 import { createBrowserRouteContext } from "./server-context.js";
-import {
-  registerVisualBrowserBackend,
-  resetVisualBrowserBackendsForTest,
-} from "./visual-browser-registry.js";
+import { registerVisualBrowserBackend, resetVisualBrowserBackendsForTest } from "./visual-browser-registry.js";
 
 const visualBackend = {
   mode: "local" as const,
@@ -61,10 +55,7 @@ function makeBrowserState(): BrowserServerState {
   };
 }
 
-function mockLaunchedChrome(
-  launchEasyChrome: { mockResolvedValue: (value: RunningChrome) => unknown },
-  pid: number,
-) {
+function mockLaunchedChrome(launchEasyChrome: { mockResolvedValue: (value: RunningChrome) => unknown }, pid: number) {
   const proc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
   launchEasyChrome.mockResolvedValue({
     pid,
@@ -112,8 +103,7 @@ afterEach(() => {
 
 describe("browser server-context ensureBrowserAvailable", () => {
   it("waits for CDP readiness after launching to avoid follow-up PortInUseError races (#21149)", async () => {
-    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
-      setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValueOnce(false).mockResolvedValue(true);
     mockLaunchedChrome(launchEasyChrome, 123);
 
@@ -127,8 +117,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("stops launched chrome when CDP readiness never arrives", async () => {
-    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
-      setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(false);
     mockLaunchedChrome(launchEasyChrome, 321);
 
@@ -142,8 +131,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("reaps a retained Chromium process group before relaunching after its root exits", async () => {
-    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
-      setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     const firstProc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
     const first: RunningChrome = {
@@ -183,8 +171,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("reaps a retained automation browser before refusing a headless visual fallback", async () => {
-    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
-      setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchEasyChrome, 123);
     await profile.ensureBrowserAvailable();
@@ -203,8 +190,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("stops a coexisting automation browser when the visual backend is stopped", async () => {
-    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
-      setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchEasyChrome, 123);
     await profile.ensureBrowserAvailable();
@@ -216,8 +202,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("retains browser ownership and reconciliation state when cleanup fails", async () => {
-    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile, state } =
-      setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile, state } = setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchEasyChrome, 123);
     await profile.ensureBrowserAvailable();
@@ -236,8 +221,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("retains browser ownership when root-exit cleanup fails", async () => {
-    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile, state } =
-      setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile, state } = setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     const proc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
     const running: RunningChrome = {
@@ -261,8 +245,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("reuses a pre-existing loopback browser after an initial short probe miss", async () => {
-    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
-      setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
     const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
 
     isChromeReachable.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
@@ -278,30 +261,22 @@ describe("browser server-context ensureBrowserAvailable", () => {
         allowPrivateNetwork: true,
       },
     );
-    expect(isChromeReachable).toHaveBeenNthCalledWith(
-      2,
-      "http://127.0.0.1:18800",
-      PROFILE_ATTACH_RETRY_TIMEOUT_MS,
-      {
-        allowPrivateNetwork: true,
-      },
-    );
+    expect(isChromeReachable).toHaveBeenNthCalledWith(2, "http://127.0.0.1:18800", PROFILE_ATTACH_RETRY_TIMEOUT_MS, {
+      allowPrivateNetwork: true,
+    });
     expect(launchEasyChrome).not.toHaveBeenCalled();
     expect(stopEasyChrome).not.toHaveBeenCalled();
   });
 
   it("refuses a reachable loopback browser that uses another profile directory", async () => {
-    const { launchEasyChrome, isChromeCdpReady, isOwnedChromeByCdp, profile } =
-      setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, isChromeCdpReady, isOwnedChromeByCdp, profile } = setupEnsureBrowserAvailableHarness();
     const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
 
     isChromeReachable.mockResolvedValue(true);
     isChromeCdpReady.mockResolvedValue(true);
     isOwnedChromeByCdp.mockResolvedValue(false);
 
-    await expect(profile.ensureBrowserAvailable()).rejects.toThrow(
-      "not using Easy's managed profile directory",
-    );
+    await expect(profile.ensureBrowserAvailable()).rejects.toThrow("not using Easy's managed profile directory");
 
     expect(launchEasyChrome).not.toHaveBeenCalled();
   });

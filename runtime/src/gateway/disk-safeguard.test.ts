@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActiveEmbeddedRunInfo } from "../agents/pi-embedded-runner/runs.js";
-import {
-  resetResourceMonitorForTests,
-  setDiskSafeguardStatusForTests,
-} from "../infra/resource-monitor.js";
+import { resetResourceMonitorForTests, setDiskSafeguardStatusForTests } from "../infra/resource-monitor.js";
 import type { DiskSafeguardChangeEvent } from "../infra/resource-monitor.js";
 import type { ActiveSessionRun } from "./active-session-runs.js";
 import {
@@ -199,20 +196,14 @@ describe("disk safeguard coordinator", () => {
     coordinator.handleChange(enteredEvent("episode-coordinator-test"));
 
     expect(steerMainRun).toHaveBeenCalledTimes(2);
-    expect(steerMainRun).toHaveBeenCalledWith(
-      "session-main",
-      expect.stringContaining(DISK_SAFEGUARD_MAIN_INSTRUCTION),
-    );
+    expect(steerMainRun).toHaveBeenCalledWith("session-main", expect.stringContaining(DISK_SAFEGUARD_MAIN_INSTRUCTION));
     expect(steerMainRun).toHaveBeenCalledWith(
       "session-main-two",
       expect.stringContaining("state (/state): 1.00% free"),
     );
     expect(abortTrackedRun).toHaveBeenCalledTimes(2);
     expect(abortTrackedRun).toHaveBeenCalledWith("run-worker", "agent:worker:main");
-    expect(abortTrackedRun).toHaveBeenCalledWith(
-      "run-main-background",
-      "agent:recovery:cron:job-1:run:run-1",
-    );
+    expect(abortTrackedRun).toHaveBeenCalledWith("run-main-background", "agent:recovery:cron:job-1:run:run-1");
     expect(abortEmbeddedRun).toHaveBeenCalledWith("session-main-background");
     expect(abortEmbeddedRunsExceptAgent).toHaveBeenCalledWith("recovery");
     expect(cancelAcpNonMainTurns).toHaveBeenCalledWith({
@@ -234,8 +225,6 @@ describe("disk safeguard coordinator", () => {
     );
     expect(entries.every((entry) => entry.type === "disk-safeguard")).toBe(true);
     expect(entries.every((entry) => entry.modelContextLimit === 1)).toBe(true);
-    expect(buildDiskSafeguardMainInstruction(enteredEvent("facts"))).toContain(
-      "state (/state): 1.00% free",
-    );
+    expect(buildDiskSafeguardMainInstruction(enteredEvent("facts"))).toContain("state (/state): 1.00% free");
   });
 });

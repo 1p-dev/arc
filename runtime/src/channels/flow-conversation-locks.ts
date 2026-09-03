@@ -34,10 +34,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createConversationBindingRecord, unbindConversationBindingRecord } from "../bindings/records.js";
-import { resolvePluginSourceRoots } from "../plugins/roots.js";
 // `getDb` is the name the plugin's `easy-orchestration-db` seam gave
 // `getOrchestrationDb`; kept as an alias so the bodies below are untouched.
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { resolvePluginSourceRoots } from "../plugins/roots.js";
 
 export interface ConversationLock {
   channel: string;
@@ -129,9 +129,7 @@ function gcExpired(now: number): void {
     .prepare(`SELECT bindingId, flowName FROM flow_conversation_locks WHERE expiresAt <= ?`)
     .all(now) as { bindingId: string | null; flowName: string }[];
   if (expired.length === 0) return;
-  getDb()
-    .prepare("DELETE FROM flow_conversation_locks WHERE expiresAt <= ?")
-    .run(now);
+  getDb().prepare("DELETE FROM flow_conversation_locks WHERE expiresAt <= ?").run(now);
   for (const row of expired) {
     if (!row.bindingId) continue;
     fireUnbind(row.bindingId, `lock_expired:${row.flowName}`);
@@ -151,13 +149,15 @@ function fireUnbind(bindingId: string, reason: string): void {
   })();
 }
 
-export function acquireConversationLock(params: ConversationLockKey & {
-  flowName: string;
-  runId?: string | null;
-  ttlMs?: number;
-  reason?: string | null;
-  logger?: { info?: (msg: string) => void };
-}): ConversationLock {
+export function acquireConversationLock(
+  params: ConversationLockKey & {
+    flowName: string;
+    runId?: string | null;
+    ttlMs?: number;
+    reason?: string | null;
+    logger?: { info?: (msg: string) => void };
+  },
+): ConversationLock {
   const key = normaliseKey(params);
   const now = Date.now();
   gcExpired(now);
@@ -166,7 +166,8 @@ export function acquireConversationLock(params: ConversationLockKey & {
   // ON CONFLICT preserves any bindingId already attached (from a
   // previous acquire on this chat). The runtime calls
   // setConversationLockBindingId after a fresh bind succeeds.
-  getDb().prepare(`
+  getDb()
+    .prepare(`
     INSERT INTO flow_conversation_locks (channel, accountId, conversationId, flowName, runId, acquiredAt, expiresAt, reason, bindingId)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
     ON CONFLICT(channel, accountId, conversationId) DO UPDATE SET
@@ -175,16 +176,17 @@ export function acquireConversationLock(params: ConversationLockKey & {
       acquiredAt = excluded.acquiredAt,
       expiresAt = excluded.expiresAt,
       reason = excluded.reason
-  `).run(
-    key.channel,
-    key.accountId,
-    key.conversationId,
-    params.flowName,
-    params.runId ?? null,
-    now,
-    expiresAt,
-    params.reason ?? null,
-  );
+  `)
+    .run(
+      key.channel,
+      key.accountId,
+      key.conversationId,
+      params.flowName,
+      params.runId ?? null,
+      now,
+      expiresAt,
+      params.reason ?? null,
+    );
   params.logger?.info?.(
     `[flow-conversation-lock] acquired channel=${key.channel} accountId=${key.accountId || "*"} conversationId=${key.conversationId} flow=${params.flowName} run=${params.runId ?? "?"} reason=${params.reason ?? "?"} ttlMs=${ttl}`,
   );
@@ -239,7 +241,9 @@ export async function claimConversationForRun(params: {
       logger: params.logger,
     });
   } catch (err) {
-    params.logger?.warn?.(`[flow-conversation-lock] acquire failed: ${err instanceof Error ? err.message : String(err)}`);
+    params.logger?.warn?.(
+      `[flow-conversation-lock] acquire failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
   try {
     // Easy's session-binding adapter is keyed per (channel, accountId);
@@ -278,7 +282,9 @@ export async function claimConversationForRun(params: {
           bindRecord.bindingId,
         );
       } catch (err) {
-        params.logger?.warn?.(`[flow-conversation-lock] persist bindingId failed: ${err instanceof Error ? err.message : String(err)}`);
+        params.logger?.warn?.(
+          `[flow-conversation-lock] persist bindingId failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
   } catch (err) {
@@ -286,10 +292,7 @@ export async function claimConversationForRun(params: {
   }
 }
 
-export function setConversationLockBindingId(
-  key: ConversationLockKey,
-  bindingId: string,
-): void {
+export function setConversationLockBindingId(key: ConversationLockKey, bindingId: string): void {
   const k = normaliseKey(key);
   // If a previous bindingId is being overwritten, unbind the stale one
   // so we don't leak bindings when a flow re-acquires a lock with a
@@ -303,11 +306,13 @@ export function setConversationLockBindingId(
   if (prior?.bindingId && prior.bindingId !== bindingId) {
     fireUnbind(prior.bindingId, "lock_rebound");
   }
-  getDb().prepare(`
+  getDb()
+    .prepare(`
     UPDATE flow_conversation_locks
     SET bindingId = ?
     WHERE channel = ? AND accountId = ? AND conversationId = ?
-  `).run(bindingId, k.channel, k.accountId, k.conversationId);
+  `)
+    .run(bindingId, k.channel, k.accountId, k.conversationId);
 }
 
 export function isConversationLocked(key: ConversationLockKey): ConversationLock | null {
@@ -326,10 +331,7 @@ export function isConversationLocked(key: ConversationLockKey): ConversationLock
 
 // Async: unbinds any paired Easy binding, then deletes the row.
 // Returns true if a row was deleted.
-export async function releaseConversationLock(
-  key: ConversationLockKey,
-  reason = "lock_released",
-): Promise<boolean> {
+export async function releaseConversationLock(key: ConversationLockKey, reason = "lock_released"): Promise<boolean> {
   const k = normaliseKey(key);
   const row = getDb()
     .prepare(`
@@ -345,20 +347,19 @@ export async function releaseConversationLock(
       // best-effort — proceed with the DB delete regardless
     }
   }
-  const result = getDb().prepare(`
+  const result = getDb()
+    .prepare(`
     DELETE FROM flow_conversation_locks
     WHERE channel = ? AND accountId = ? AND conversationId = ?
-  `).run(k.channel, k.accountId, k.conversationId);
+  `)
+    .run(k.channel, k.accountId, k.conversationId);
   return Number(result.changes ?? 0) > 0;
 }
 
-export async function releaseConversationLocksByRunId(
-  runId: string,
-  reason = "run_ended",
-): Promise<number> {
-  const rows = getDb()
-    .prepare(`SELECT bindingId FROM flow_conversation_locks WHERE runId = ?`)
-    .all(runId) as { bindingId: string | null }[];
+export async function releaseConversationLocksByRunId(runId: string, reason = "run_ended"): Promise<number> {
+  const rows = getDb().prepare(`SELECT bindingId FROM flow_conversation_locks WHERE runId = ?`).all(runId) as {
+    bindingId: string | null;
+  }[];
   if (rows.length === 0) return 0;
   for (const row of rows) {
     if (!row.bindingId) continue;
@@ -368,9 +369,11 @@ export async function releaseConversationLocksByRunId(
       // best-effort
     }
   }
-  const result = getDb().prepare(`
+  const result = getDb()
+    .prepare(`
     DELETE FROM flow_conversation_locks WHERE runId = ?
-  `).run(runId);
+  `)
+    .run(runId);
   return Number(result.changes ?? 0);
 }
 
@@ -383,12 +386,8 @@ export function listConversationLocks(): ConversationLock[] {
   return rows.map(rowToLock);
 }
 
-export async function clearAllConversationLocks(
-  reason = "cleared_by_operator",
-): Promise<number> {
-  const rows = getDb()
-    .prepare(`SELECT bindingId FROM flow_conversation_locks`)
-    .all() as { bindingId: string | null }[];
+export async function clearAllConversationLocks(reason = "cleared_by_operator"): Promise<number> {
+  const rows = getDb().prepare(`SELECT bindingId FROM flow_conversation_locks`).all() as { bindingId: string | null }[];
   for (const row of rows) {
     if (!row.bindingId) continue;
     try {

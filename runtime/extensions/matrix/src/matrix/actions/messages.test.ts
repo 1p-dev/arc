@@ -14,8 +14,7 @@ function createMessagesClient(params: {
     end: "end-token",
   }));
   const hydrateEvents = vi.fn(
-    async (_roomId: string, _events: Array<Record<string, unknown>>) =>
-      (params.hydratedChunk ?? params.chunk) as any,
+    async (_roomId: string, _events: Array<Record<string, unknown>>) => (params.hydratedChunk ?? params.chunk) as any,
   );
   const getEvent = vi.fn(async () => params.pollRoot ?? null);
   const getRelations = vi.fn(async () => ({
@@ -103,15 +102,9 @@ describe("matrix message actions", () => {
       expect.objectContaining({ limit: 2 }),
     );
     expect(getEvent).toHaveBeenCalledWith("!room:example.org", "$poll");
-    expect(getRelations).toHaveBeenCalledWith(
-      "!room:example.org",
-      "$poll",
-      "m.reference",
-      undefined,
-      {
-        from: undefined,
-      },
-    );
+    expect(getRelations).toHaveBeenCalledWith("!room:example.org", "$poll", "m.reference", undefined, {
+      from: undefined,
+    });
     expect(result.messages).toEqual([
       expect.objectContaining({
         eventId: "$poll",

@@ -22,17 +22,12 @@ export const resolveDefaultSignalAccountId = resolveDefaultAccountId;
 function mergeSignalAccountConfig(cfg: EasyConfig, accountId: string): SignalAccountConfig {
   return resolveMergedAccountConfig<SignalAccountConfig>({
     channelConfig: cfg.channels?.signal as SignalAccountConfig | undefined,
-    accounts: cfg.channels?.signal?.accounts as
-      | Record<string, Partial<SignalAccountConfig>>
-      | undefined,
+    accounts: cfg.channels?.signal?.accounts as Record<string, Partial<SignalAccountConfig>> | undefined,
     accountId,
   });
 }
 
-export function resolveSignalAccount(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): ResolvedSignalAccount {
+export function resolveSignalAccount(params: { cfg: EasyConfig; accountId?: string | null }): ResolvedSignalAccount {
   const accountId = normalizeAccountId(params.accountId);
   const baseEnabled = params.cfg.channels?.signal?.enabled !== false;
   const merged = mergeSignalAccountConfig(params.cfg, accountId);

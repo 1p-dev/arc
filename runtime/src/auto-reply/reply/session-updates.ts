@@ -16,11 +16,7 @@ import {
 } from "../../config/sessions.js";
 import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
-import {
-  resolveTimezone,
-  formatUtcTimestamp,
-  formatZonedTimestamp,
-} from "../../infra/format-time/format-datetime.ts";
+import { resolveTimezone, formatUtcTimestamp, formatZonedTimestamp } from "../../infra/format-time/format-datetime.ts";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
 import { drainSystemEventEntries } from "../../infra/system-events.js";
 import { resolveSessionProjectSkillsContext } from "../../projects/skill-context.js";
@@ -91,10 +87,7 @@ export async function drainFormattedSystemEvents(params: {
     if (zone.mode === "local") {
       return formatZonedTimestamp(date, { displaySeconds: true }) ?? "unknown-time";
     }
-    return (
-      formatZonedTimestamp(date, { timeZone: zone.timeZone, displaySeconds: true }) ??
-      "unknown-time"
-    );
+    return formatZonedTimestamp(date, { timeZone: zone.timeZone, displaySeconds: true }) ?? "unknown-time";
   };
 
   const systemLines: string[] = [];
@@ -125,9 +118,7 @@ export async function drainFormattedSystemEvents(params: {
   // so these gateway-originated lines are distinguishable by the model.
   // Each sub-line of a multi-line event gets its own System: prefix so continuation
   // lines can't be mistaken for user content.
-  return systemLines
-    .flatMap((line) => line.split("\n").map((subline) => `System: ${subline}`))
-    .join("\n");
+  return systemLines.flatMap((line) => line.split("\n").map((subline) => `System: ${subline}`)).join("\n");
 }
 
 async function persistSessionEntryUpdate(params: {
@@ -313,8 +304,7 @@ export async function incrementCompactionCount(params: {
       newSessionId,
     });
   }
-  const hasTokensAfter =
-    typeof tokensAfter === "number" && Number.isFinite(tokensAfter) && tokensAfter >= 0;
+  const hasTokensAfter = typeof tokensAfter === "number" && Number.isFinite(tokensAfter) && tokensAfter >= 0;
   if (hasTokensAfter) {
     updates.totalTokens = Math.floor(tokensAfter);
     updates.totalTokensFresh = true;
@@ -428,14 +418,9 @@ function rewriteSessionFileForNewSessionId(params: {
     return path.join(path.dirname(trimmed), `${params.nextSessionId}.jsonl`);
   }
   if (withoutExt.startsWith(`${params.previousSessionId}-topic-`)) {
-    return path.join(
-      path.dirname(trimmed),
-      `${params.nextSessionId}${base.slice(params.previousSessionId.length)}`,
-    );
+    return path.join(path.dirname(trimmed), `${params.nextSessionId}${base.slice(params.previousSessionId.length)}`);
   }
-  const forkMatch = withoutExt.match(
-    /^(\d{4}-\d{2}-\d{2}T[\w-]+(?:Z|[+-]\d{2}(?:-\d{2})?)?)_(.+)$/,
-  );
+  const forkMatch = withoutExt.match(/^(\d{4}-\d{2}-\d{2}T[\w-]+(?:Z|[+-]\d{2}(?:-\d{2})?)?)_(.+)$/);
   if (forkMatch?.[2] === params.previousSessionId) {
     return path.join(path.dirname(trimmed), `${forkMatch[1]}_${params.nextSessionId}.jsonl`);
   }

@@ -34,8 +34,8 @@ vi.mock("../channels/plugins/index.js", async (importOriginal) => {
   };
 });
 
-import { agentsBindCommand, agentsBindingsCommand, agentsUnbindCommand } from "./agents.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { agentsBindCommand, agentsBindingsCommand, agentsUnbindCommand } from "./agents.js";
 
 const runtime = createTestRuntime();
 
@@ -62,9 +62,7 @@ describe("agents bind/unbind commands", () => {
     await agentsBindingsCommand({}, runtime);
 
     expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("main <- matrix"));
-    expect(runtime.log).toHaveBeenCalledWith(
-      expect.stringContaining("ops <- telegram accountId=work"),
-    );
+    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("ops <- telegram accountId=work"));
   });
 
   it("binds routes to default agent when --agent is omitted", async () => {

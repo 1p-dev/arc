@@ -1,8 +1,23 @@
 import { createHash } from "node:crypto";
 import nodeFs from "node:fs";
-import nodePath from "node:path";
 import { isIP } from "node:net";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
+import nodePath from "node:path";
+import { checkFlowExecutionProjectBinding } from "../../../flowdown/builds/execution-project.js";
+import {
+  deriveIssuedFlowReadinessReportId,
+  saveIssuedFlowReadinessReport,
+  type IssuedFlowReadinessReport,
+} from "../../../flowdown/builds/readiness-registry.js";
+import { getLatestSuccessfulFlowBuild, type FlowBuild } from "../../../flowdown/builds/registry.js";
+import { reconcileChannelProvidersOnce } from "../../../flowdown/ingress/channel-provider-reconciler.js";
+import {
+  digestFlowdownIngressContract,
+  FlowdownIngressInputSchema,
+  parseFlowdownIngressContract,
+  type ChannelIngressExpectation,
+  type FlowdownIngressExpectation as IngressExpectation,
+  type WebhookIngressExpectation,
+} from "../../../flowdown/ingress/contract.js";
 import {
   assessChannelDeliveryReadiness,
   assessChannelReadiness,
@@ -22,38 +37,17 @@ import {
   channelEventMatches,
   flowTriggerSubscriptionCoveredByIngressContract,
 } from "../../../flowdown/ingress/trigger-matching.js";
-import {
-  digestFlowdownIngressContract,
-  FlowdownIngressInputSchema,
-  parseFlowdownIngressContract,
-  type ChannelIngressExpectation,
-  type FlowdownIngressExpectation as IngressExpectation,
-  type WebhookIngressExpectation,
-} from "../../../flowdown/ingress/contract.js";
-import {
-  getLatestSuccessfulFlowBuild,
-  type FlowBuild,
-} from "../../../flowdown/builds/registry.js";
-import { checkFlowExecutionProjectBinding } from "../../../flowdown/builds/execution-project.js";
-import { listRuns as listFlowRuns } from "../../../flowdown/store/runs.js";
-import {
-  deriveIssuedFlowReadinessReportId,
-  saveIssuedFlowReadinessReport,
-  type IssuedFlowReadinessReport,
-} from "../../../flowdown/builds/readiness-registry.js";
-import { reconcileChannelProvidersOnce } from "../../../flowdown/ingress/channel-provider-reconciler.js";
-import { getFlowProvider, type FlowProvider } from "../../../flowdown/store/provider-registry.js";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
+import { getFlowProvider, type FlowProvider } from "../../../flowdown/store/provider-registry.js";
+import { listRuns as listFlowRuns } from "../../../flowdown/store/runs.js";
 import type { FlowTriggerSubscription } from "../../../flowdown/store/trigger-registry.js";
 import { withLoopbackGateway } from "../../../gateway/loopback/client.js";
-import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";
 
-export type {
-  ChannelIngressExpectation,
-  WebhookIngressExpectation,
-} from "../../../flowdown/ingress/contract.js";
+export type { ChannelIngressExpectation, WebhookIngressExpectation } from "../../../flowdown/ingress/contract.js";
 
 type ChannelDeliveryExpectation = {
   id: string;
@@ -123,16 +117,9 @@ export type FlowdownReadinessDependencies = {
     | undefined;
   /** @deprecated Test seam retained while callers move to getLatestAcceptedBuild. */
   getLatestAcceptedAt?: (workspaceId: string, flowName: string) => number | undefined;
-  getRuns?: (params: {
-    workspaceId: string;
-    flowName: string;
-    limit: number;
-  }) => NaturalIngressRunEvidence[];
+  getRuns?: (params: { workspaceId: string; flowName: string; limit: number }) => NaturalIngressRunEvidence[];
   recordIssuedReport: (report: Omit<IssuedFlowReadinessReport, "issuedAt">) => void;
-  readGateway: (params: {
-    ingress: IngressExpectation[];
-    probe: boolean;
-  }) => Promise<GatewayReadinessSnapshot>;
+  readGateway: (params: { ingress: IngressExpectation[]; probe: boolean }) => Promise<GatewayReadinessSnapshot>;
 };
 
 const defaultDependencies: FlowdownReadinessDependencies = {
@@ -167,8 +154,7 @@ export const FlowdownCheckReadinessInput = {
     },
     probe: {
       type: "boolean",
-      description:
-        "Run channel adapter health probes as part of channels.status. Defaults to false.",
+      description: "Run channel adapter health probes as part of channels.status. Defaults to false.",
     },
     requireRecentEvidence: {
       type: "boolean",
@@ -177,8 +163,7 @@ export const FlowdownCheckReadinessInput = {
     },
     evidenceSince: {
       type: "string",
-      description:
-        "Earliest accepted live-evidence timestamp in ISO-8601 form. Defaults to 15 minutes ago.",
+      description: "Earliest accepted live-evidence timestamp in ISO-8601 form. Defaults to 15 minutes ago.",
     },
     ingress: FlowdownIngressInputSchema,
     delivery: {
@@ -233,11 +218,7 @@ export function createFlowdownCheckReadinessTool(
         workspaceRoot = resolution.workspaceRoot;
       } catch (error) {
         // The refusal carries its own code; the message is the sentence alone.
-        return toolError(
-          "workspace_access_failed",
-          (error as Error).message,
-          (error as { code?: string }).code,
-        );
+        return toolError("workspace_access_failed", (error as Error).message, (error as { code?: string }).code);
       }
       if (!nodeFs.existsSync(resolved)) {
         return toolError("not_found", "The selected FLOW.md file does not exist.");
@@ -299,14 +280,10 @@ export function createFlowdownCheckReadinessTool(
         // widens channel policy to compensate for a failed reconcile.
       }
       const [subscriptions, gateway] = await Promise.all([
-        dependencies.getSubscriptions(
-          typeof params.workspaceId === "string" ? params.workspaceId : undefined,
-        ),
+        dependencies.getSubscriptions(typeof params.workspaceId === "string" ? params.workspaceId : undefined),
         dependencies.readGateway({ ingress, probe: params.probe === true }),
       ]);
-      const flowSubscriptions = subscriptions.filter((subscription) =>
-        sameFlow(subscription, resolved),
-      );
+      const flowSubscriptions = subscriptions.filter((subscription) => sameFlow(subscription, resolved));
       if (!workspaceId) {
         const subscriptionWorkspaceIds = [
           ...new Set(flowSubscriptions.map((subscription) => subscription.workspaceId)),
@@ -316,9 +293,7 @@ export function createFlowdownCheckReadinessTool(
         }
       }
       const flowName = parsed.name || nodePath.basename(nodePath.dirname(resolved));
-      const acceptedBuild = workspaceId
-        ? dependencies.getLatestAcceptedBuild?.(workspaceId, flowName)
-        : undefined;
+      const acceptedBuild = workspaceId ? dependencies.getLatestAcceptedBuild?.(workspaceId, flowName) : undefined;
       // Trigger ids are stable across accepted rebuilds. Natural-ingress logs
       // from the previous artifact must not certify the replacement, so bind
       // the evidence window to the latest accepted build as well as the
@@ -328,8 +303,7 @@ export function createFlowdownCheckReadinessTool(
         Math.max(
           0,
           ...[...new Set(flowSubscriptions.map((subscription) => subscription.workspaceId))].map(
-            (subscriptionWorkspaceId) =>
-              dependencies.getLatestAcceptedAt?.(subscriptionWorkspaceId, flowName) ?? 0,
+            (subscriptionWorkspaceId) => dependencies.getLatestAcceptedAt?.(subscriptionWorkspaceId, flowName) ?? 0,
           ),
         );
       evidenceSince = clampFlowdownEvidenceSince({
@@ -356,9 +330,7 @@ export function createFlowdownCheckReadinessTool(
           : assessWebhookReadiness(
               buildWebhookSnapshot({
                 expectation,
-                provider: expectation.providerId
-                  ? dependencies.getProvider(expectation.providerId)
-                  : null,
+                provider: expectation.providerId ? dependencies.getProvider(expectation.providerId) : null,
                 subscriptions: flowSubscriptions,
                 gateway,
                 requireRecentEvidence,
@@ -370,10 +342,7 @@ export function createFlowdownCheckReadinessTool(
             ),
       );
       const deliveryResults = delivery.map((expectation) =>
-        assessChannelDeliveryReadiness(
-          buildChannelDeliverySnapshot({ expectation, gateway }),
-          phase,
-        ),
+        assessChannelDeliveryReadiness(buildChannelDeliverySnapshot({ expectation, gateway }), phase),
       );
 
       const currentActivationBuild =
@@ -410,8 +379,7 @@ export function createFlowdownCheckReadinessTool(
               status: executionProjectBinding?.ok ? "pass" : "block",
               required: true,
               message:
-                executionProjectBinding?.message ??
-                "No current accepted build exists to provide an execution Project.",
+                executionProjectBinding?.message ?? "No current accepted build exists to provide an execution Project.",
               evidence: {
                 projectId: executionProjectBinding?.projectId ?? null,
                 bindingStatus: executionProjectBinding?.status ?? "missing_build",
@@ -507,17 +475,13 @@ async function readGatewayReadinessSnapshot(params: {
       });
       for (const expectation of params.ingress) {
         if (expectation.kind !== "channel") continue;
-        const admission = await safeRequest<ChannelAdmissionPayload>(
-          client,
-          "channels.ingress.check",
-          {
-            channel: expectation.channel,
-            accountId: expectation.accountId,
-            senderIds: expectation.senderIds,
-            conversationId: expectation.conversationId,
-            messageType: expectation.messageType,
-          },
-        );
+        const admission = await safeRequest<ChannelAdmissionPayload>(client, "channels.ingress.check", {
+          channel: expectation.channel,
+          accountId: expectation.accountId,
+          senderIds: expectation.senderIds,
+          conversationId: expectation.conversationId,
+          messageType: expectation.messageType,
+        });
         snapshot.admissions.set(expectation.id, admission);
       }
       if (params.ingress.some((entry) => entry.kind === "webhook")) {
@@ -599,16 +563,9 @@ function buildChannelSnapshot(params: {
           channelEventMatches(subscription, messageFor(senderId)),
       ),
     ),
-    diagnostics: summariseGatewayDiagnostics(
-      params.gateway.lines,
-      params.expectation,
-      params.evidenceSince,
-      {
-        subscriptionIds: triggers
-          .filter((trigger) => trigger.compatible)
-          .map((trigger) => trigger.id),
-      },
-    ),
+    diagnostics: summariseGatewayDiagnostics(params.gateway.lines, params.expectation, params.evidenceSince, {
+      subscriptionIds: triggers.filter((trigger) => trigger.compatible).map((trigger) => trigger.id),
+    }),
     requireRecentEvidence: params.requireRecentEvidence,
     evidenceSince: params.evidenceSince,
   };
@@ -647,12 +604,8 @@ function buildWebhookSnapshot(params: {
   const evidenceSubscription = active
     .slice()
     .sort((left, right) => (right.lastFiredAt ?? 0) - (left.lastFiredAt ?? 0))[0];
-  const endpoints = Array.isArray(params.gateway.webhooks?.endpoints)
-    ? params.gateway.webhooks.endpoints
-    : [];
-  const endpoint = endpoints.find(
-    (row) => row.name === params.expectation.name && row.enabled !== false,
-  );
+  const endpoints = Array.isArray(params.gateway.webhooks?.endpoints) ? params.gateway.webhooks.endpoints : [];
+  const endpoint = endpoints.find((row) => row.name === params.expectation.name && row.enabled !== false);
   const endpointAuth = isPlainObject(endpoint?.auth) ? endpoint.auth : {};
   const declaration = compatible[0]?.declaration ?? {};
   const authMode = parseAuthMode(endpointAuth.mode) ?? inferredWebhookAuthMode(declaration);
@@ -669,9 +622,7 @@ function buildWebhookSnapshot(params: {
       compatible: compatible.length > 0,
       fireCount: evidenceSubscription?.fireCount ?? 0,
       lastFiredAt: evidenceSubscription?.lastFiredAt,
-      hasError:
-        compatible.some((subscription) => Boolean(subscription.lastError)) ||
-        Boolean(endpoint?.lastError),
+      hasError: compatible.some((subscription) => Boolean(subscription.lastError)) || Boolean(endpoint?.lastError),
       authMode,
       hasSecretRef,
     },
@@ -684,12 +635,9 @@ function buildWebhookSnapshot(params: {
       getRuns: params.getRuns,
       naturalReasons: ["webhook_received"],
     }),
-    diagnostics: summariseGatewayDiagnostics(
-      params.gateway.lines,
-      params.expectation,
-      params.evidenceSince,
-      { subscriptionIds: compatible.map((subscription) => subscription.id) },
-    ),
+    diagnostics: summariseGatewayDiagnostics(params.gateway.lines, params.expectation, params.evidenceSince, {
+      subscriptionIds: compatible.map((subscription) => subscription.id),
+    }),
     requireRecentEvidence: params.requireRecentEvidence,
     evidenceSince: params.evidenceSince,
   };
@@ -729,14 +677,10 @@ function latestDurableNaturalIngressAt(params: {
 }
 
 function providerSnapshot(provider: FlowProvider | null): ReadinessProviderSnapshot | undefined {
-  return provider
-    ? { id: provider.id, state: provider.state, hasError: Boolean(provider.lastError) }
-    : undefined;
+  return provider ? { id: provider.id, state: provider.state, hasError: Boolean(provider.lastError) } : undefined;
 }
 
-function accountSnapshot(
-  row: Record<string, unknown> | undefined,
-): ReadinessAccountSnapshot | undefined {
+function accountSnapshot(row: Record<string, unknown> | undefined): ReadinessAccountSnapshot | undefined {
   if (!row) return undefined;
   return {
     exists: true,
@@ -750,16 +694,12 @@ function accountSnapshot(
   };
 }
 
-function admissionSnapshot(
-  payload: ChannelAdmissionPayload | undefined,
-): ReadinessAdmissionSnapshot | undefined {
+function admissionSnapshot(payload: ChannelAdmissionPayload | undefined): ReadinessAdmissionSnapshot | undefined {
   if (!payload || !payload.decision || !Array.isArray(payload.checks)) return undefined;
   return {
     decision: payload.decision,
     checks: payload.checks.flatMap((entry) =>
-      entry.code && entry.status
-        ? [{ code: entry.code, status: entry.status, evidence: entry.evidence }]
-        : [],
+      entry.code && entry.status ? [{ code: entry.code, status: entry.status, evidence: entry.evidence }] : [],
     ),
   };
 }
@@ -797,17 +737,10 @@ export function summariseGatewayDiagnostics(
       }
       if (expectation.channel === "email") {
         const plainAccountPattern = escapeRegExp(expectation.accountId);
-        if (
-          new RegExp(`\\[email-channel\\].*\\baccount=${plainAccountPattern}(?:\\s|$)`, "i").test(
-            parsed.text,
-          )
-        ) {
-          const outcome = parsed.text
-            .match(/pipeline outcome=(accept|autoreply|reject)\b/i)?.[1]
-            ?.toLowerCase();
+        if (new RegExp(`\\[email-channel\\].*\\baccount=${plainAccountPattern}(?:\\s|$)`, "i").test(parsed.text)) {
+          const outcome = parsed.text.match(/pipeline outcome=(accept|autoreply|reject)\b/i)?.[1]?.toLowerCase();
           if (outcome === "reject") record("email_pipeline_rejected", parsed.at);
-          else if (outcome === "accept" || outcome === "autoreply")
-            record("email_pipeline_accepted", parsed.at);
+          else if (outcome === "accept" || outcome === "autoreply") record("email_pipeline_accepted", parsed.at);
           else if (/imap fetched\b/i.test(parsed.text)) record("email_imap_fetched", parsed.at);
           else if (/disconnected|monitor error|connection error/i.test(parsed.text)) {
             record("email_connection_error", parsed.at);
@@ -815,11 +748,7 @@ export function summariseGatewayDiagnostics(
           continue;
         }
       }
-      if (
-        new RegExp(`\\[flowdown\\] message_received channel=${channelPattern}\\b`, "i").test(
-          parsed.text,
-        )
-      ) {
+      if (new RegExp(`\\[flowdown\\] message_received channel=${channelPattern}\\b`, "i").test(parsed.text)) {
         const fired = Number(parsed.text.match(/\bfired=(\d+)/i)?.[1] ?? 0);
         const matched = Number(parsed.text.match(/\bmatched=(\d+)/i)?.[1] ?? 0);
         record(
@@ -845,12 +774,8 @@ export function summariseGatewayDiagnostics(
         record("webhook_natural_fired", parsed.at);
         continue;
       }
-      if (!new RegExp(`webhook.*${namePattern}|${namePattern}.*webhook`, "i").test(parsed.text))
-        continue;
-      record(
-        /reject|denied|error|failed/i.test(parsed.text) ? "webhook_rejected" : "webhook_observed",
-        parsed.at,
-      );
+      if (!new RegExp(`webhook.*${namePattern}|${namePattern}.*webhook`, "i").test(parsed.text)) continue;
+      record(/reject|denied|error|failed/i.test(parsed.text) ? "webhook_rejected" : "webhook_observed", parsed.at);
     }
   }
   return [...counts.entries()]
@@ -876,8 +801,7 @@ function parseLogLine(line: string): { text: string; at?: number } {
 function sameFlow(subscription: FlowTriggerSubscription, resolved: string): boolean {
   const left = nodePath.resolve(subscription.flowPath);
   const right = nodePath.resolve(resolved);
-  const pathMatches =
-    process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+  const pathMatches = process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
   return pathMatches;
 }
 
@@ -897,9 +821,7 @@ export function webhookEventScope(
   if (subscriptions.length === 0) return "mismatch";
   if (expected.length === 0) return "unknown";
   const declared = subscriptions.flatMap((subscription) => {
-    const filter = isPlainObject(subscription.declaration.filter)
-      ? subscription.declaration.filter
-      : {};
+    const filter = isPlainObject(subscription.declaration.filter) ? subscription.declaration.filter : {};
     return [
       ...stringArray(filter.eventTypes),
       ...stringArray(subscription.declaration.eventTypes),
@@ -913,9 +835,7 @@ export function webhookEventScope(
   return expected.every((value) => normalised.has(value.toLowerCase())) ? "compatible" : "mismatch";
 }
 
-function inferredWebhookAuthMode(
-  declaration: Record<string, unknown>,
-): "path" | "hmac" | "bearer" | undefined {
+function inferredWebhookAuthMode(declaration: Record<string, unknown>): "path" | "hmac" | "bearer" | undefined {
   if (declaration.signingSecretRef || declaration.signingHeader || declaration.signingAlgorithm) {
     return "hmac";
   }
@@ -1018,11 +938,7 @@ export function clampFlowdownEvidenceSince(params: {
   requestedSince: number;
   acceptedAt?: number;
 }): number {
-  return Math.max(
-    params.requestedSince,
-    params.now - FLOWDOWN_LIVE_PROOF_MAX_AGE_MS,
-    params.acceptedAt ?? 0,
-  );
+  return Math.max(params.requestedSince, params.now - FLOWDOWN_LIVE_PROOF_MAX_AGE_MS, params.acceptedAt ?? 0);
 }
 
 function timestampValue(value: unknown): number | undefined {
@@ -1080,8 +996,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function toolError(error: string, message: string, code?: string) {
   return {
-    content: [
-      { type: "text", text: JSON.stringify({ error, ...(code ? { code } : {}), message }) },
-    ],
+    content: [{ type: "text", text: JSON.stringify({ error, ...(code ? { code } : {}), message }) }],
   };
 }

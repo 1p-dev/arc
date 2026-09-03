@@ -1,11 +1,6 @@
 import fsPromises from "node:fs/promises";
 import path from "node:path";
-import type {
-  SandboxContext,
-  SandboxFsBridge,
-  SandboxFsStat,
-  SandboxResolvedPath,
-} from "easy/plugin-sdk/sandbox";
+import type { SandboxContext, SandboxFsBridge, SandboxFsStat, SandboxResolvedPath } from "easy/plugin-sdk/sandbox";
 import type { OpenShellSandboxBackend } from "./backend.js";
 import { movePathWithCopyFallback } from "./mirror.js";
 
@@ -37,11 +32,7 @@ class OpenShellFsBridge implements SandboxFsBridge {
     };
   }
 
-  async readFile(params: {
-    filePath: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<Buffer> {
+  async readFile(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<Buffer> {
     const target = this.resolveTarget(params);
     const hostPath = this.requireHostPath(target);
     await assertLocalPathSafety({
@@ -70,9 +61,7 @@ class OpenShellFsBridge implements SandboxFsBridge {
       allowMissingLeaf: true,
       allowFinalSymlinkForUnlink: false,
     });
-    const buffer = Buffer.isBuffer(params.data)
-      ? params.data
-      : Buffer.from(params.data, params.encoding ?? "utf8");
+    const buffer = Buffer.isBuffer(params.data) ? params.data : Buffer.from(params.data, params.encoding ?? "utf8");
     const parentDir = path.dirname(hostPath);
     if (params.mkdir !== false) {
       await fsPromises.mkdir(parentDir, { recursive: true });
@@ -134,12 +123,7 @@ class OpenShellFsBridge implements SandboxFsBridge {
     });
   }
 
-  async rename(params: {
-    from: string;
-    to: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<void> {
+  async rename(params: { from: string; to: string; cwd?: string; signal?: AbortSignal }): Promise<void> {
     const from = this.resolveTarget({ filePath: params.from, cwd: params.cwd });
     const to = this.resolveTarget({ filePath: params.to, cwd: params.cwd });
     const fromHostPath = this.requireHostPath(from);
@@ -167,11 +151,7 @@ class OpenShellFsBridge implements SandboxFsBridge {
     });
   }
 
-  async stat(params: {
-    filePath: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<SandboxFsStat | null> {
+  async stat(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<SandboxFsStat | null> {
     const target = this.resolveTarget(params);
     const hostPath = this.requireHostPath(target);
     const stats = await fsPromises.lstat(hostPath).catch(() => null);
@@ -191,12 +171,7 @@ class OpenShellFsBridge implements SandboxFsBridge {
     };
   }
 
-  async listFiles(params: {
-    dir?: string;
-    cwd?: string;
-    maxFiles: number;
-    signal?: AbortSignal;
-  }): Promise<string[]> {
+  async listFiles(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]> {
     const target = this.resolveTarget({ filePath: params.dir ?? ".", cwd: params.cwd });
     const hostPath = this.requireHostPath(target);
     await assertLocalPathSafety({
@@ -216,9 +191,7 @@ class OpenShellFsBridge implements SandboxFsBridge {
 
   private requireHostPath(target: ResolvedMountPath): string {
     if (!target.hostPath) {
-      throw new Error(
-        `OpenShell mirror bridge requires a local host path: ${target.containerPath}`,
-      );
+      throw new Error(`OpenShell mirror bridge requires a local host path: ${target.containerPath}`);
     }
     return target.hostPath;
   }
@@ -227,42 +200,30 @@ class OpenShellFsBridge implements SandboxFsBridge {
     const workspaceRoot = path.resolve(this.sandbox.workspaceDir);
     const agentRoot = path.resolve(this.sandbox.agentWorkspaceDir);
     const hasAgentMount = this.sandbox.workspaceAccess !== "none" && workspaceRoot !== agentRoot;
-    const agentContainerRoot = (this.backend.remoteAgentWorkspaceDir || "/agent").replace(
-      /\\/g,
-      "/",
-    );
+    const agentContainerRoot = (this.backend.remoteAgentWorkspaceDir || "/agent").replace(/\\/g, "/");
     const workspaceContainerRoot = this.sandbox.containerWorkdir.replace(/\\/g, "/");
     const input = params.filePath.trim();
 
     if (input.startsWith(`${workspaceContainerRoot}/`) || input === workspaceContainerRoot) {
       const relative = path.posix.relative(workspaceContainerRoot, input) || "";
-      const hostPath = relative
-        ? path.resolve(workspaceRoot, ...relative.split("/"))
-        : workspaceRoot;
+      const hostPath = relative ? path.resolve(workspaceRoot, ...relative.split("/")) : workspaceRoot;
       return {
         hostPath,
         relativePath: relative,
-        containerPath: relative
-          ? path.posix.join(workspaceContainerRoot, relative)
-          : workspaceContainerRoot,
+        containerPath: relative ? path.posix.join(workspaceContainerRoot, relative) : workspaceContainerRoot,
         mountHostRoot: workspaceRoot,
         writable: this.sandbox.workspaceAccess === "rw",
         source: "workspace",
       };
     }
 
-    if (
-      hasAgentMount &&
-      (input.startsWith(`${agentContainerRoot}/`) || input === agentContainerRoot)
-    ) {
+    if (hasAgentMount && (input.startsWith(`${agentContainerRoot}/`) || input === agentContainerRoot)) {
       const relative = path.posix.relative(agentContainerRoot, input) || "";
       const hostPath = relative ? path.resolve(agentRoot, ...relative.split("/")) : agentRoot;
       return {
         hostPath,
         relativePath: relative ? agentContainerRoot + "/" + relative : agentContainerRoot,
-        containerPath: relative
-          ? path.posix.join(agentContainerRoot, relative)
-          : agentContainerRoot,
+        containerPath: relative ? path.posix.join(agentContainerRoot, relative) : agentContainerRoot,
         mountHostRoot: agentRoot,
         writable: this.sandbox.workspaceAccess === "rw",
         source: "agent",
@@ -277,9 +238,7 @@ class OpenShellFsBridge implements SandboxFsBridge {
       return {
         hostPath,
         relativePath: relative,
-        containerPath: relative
-          ? path.posix.join(workspaceContainerRoot, relative)
-          : workspaceContainerRoot,
+        containerPath: relative ? path.posix.join(workspaceContainerRoot, relative) : workspaceContainerRoot,
         mountHostRoot: workspaceRoot,
         writable: this.sandbox.workspaceAccess === "rw",
         source: "workspace",
@@ -291,9 +250,7 @@ class OpenShellFsBridge implements SandboxFsBridge {
       return {
         hostPath,
         relativePath: relative ? `${agentContainerRoot}/${relative}` : agentContainerRoot,
-        containerPath: relative
-          ? path.posix.join(agentContainerRoot, relative)
-          : agentContainerRoot,
+        containerPath: relative ? path.posix.join(agentContainerRoot, relative) : agentContainerRoot,
         mountHostRoot: agentRoot,
         writable: this.sandbox.workspaceAccess === "rw",
         source: "agent",
@@ -351,14 +308,10 @@ async function assertLocalPathSafety(params: {
   if (!params.target.hostPath) {
     throw new Error(`Missing local host path for ${params.target.containerPath}`);
   }
-  const canonicalRoot = await fsPromises
-    .realpath(params.root)
-    .catch(() => path.resolve(params.root));
+  const canonicalRoot = await fsPromises.realpath(params.root).catch(() => path.resolve(params.root));
   const candidate = await resolveCanonicalCandidate(params.target.hostPath);
   if (!isPathInside(canonicalRoot, candidate)) {
-    throw new Error(
-      `Sandbox path escapes allowed mounts; cannot access: ${params.target.containerPath}`,
-    );
+    throw new Error(`Sandbox path escapes allowed mounts; cannot access: ${params.target.containerPath}`);
   }
 
   const relative = path.relative(params.root, params.target.hostPath);

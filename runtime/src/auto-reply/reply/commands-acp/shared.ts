@@ -15,20 +15,14 @@ export { resolveAcpInstallCommandHint, resolveConfiguredAcpBackendId } from "./i
 export const COMMAND = "/acp";
 export const ACP_SPAWN_USAGE =
   "Usage: /acp spawn [harness-id] [--mode persistent|oneshot] [--thread auto|here|off] [--cwd <path>] [--label <label>].";
-export const ACP_STEER_USAGE =
-  "Usage: /acp steer [--session <session-key|session-id|session-label>] <instruction>";
-export const ACP_SET_MODE_USAGE =
-  "Usage: /acp set-mode <mode> [session-key|session-id|session-label]";
+export const ACP_STEER_USAGE = "Usage: /acp steer [--session <session-key|session-id|session-label>] <instruction>";
+export const ACP_SET_MODE_USAGE = "Usage: /acp set-mode <mode> [session-key|session-id|session-label]";
 export const ACP_SET_USAGE = "Usage: /acp set <key> <value> [session-key|session-id|session-label]";
 export const ACP_CWD_USAGE = "Usage: /acp cwd <path> [session-key|session-id|session-label]";
-export const ACP_PERMISSIONS_USAGE =
-  "Usage: /acp permissions <profile> [session-key|session-id|session-label]";
-export const ACP_TIMEOUT_USAGE =
-  "Usage: /acp timeout <seconds> [session-key|session-id|session-label]";
-export const ACP_MODEL_USAGE =
-  "Usage: /acp model <model-id> [session-key|session-id|session-label]";
-export const ACP_RESET_OPTIONS_USAGE =
-  "Usage: /acp reset-options [session-key|session-id|session-label]";
+export const ACP_PERMISSIONS_USAGE = "Usage: /acp permissions <profile> [session-key|session-id|session-label]";
+export const ACP_TIMEOUT_USAGE = "Usage: /acp timeout <seconds> [session-key|session-id|session-label]";
+export const ACP_MODEL_USAGE = "Usage: /acp model <model-id> [session-key|session-id|session-label]";
+export const ACP_RESET_OPTIONS_USAGE = "Usage: /acp reset-options [session-key|session-id|session-label]";
 export const ACP_STATUS_USAGE = "Usage: /acp status [session-key|session-id|session-label]";
 export const ACP_INSTALL_USAGE = "Usage: /acp install";
 export const ACP_DOCTOR_USAGE = "Usage: /acp doctor";
@@ -80,8 +74,7 @@ export type ParsedSetCommandInput = {
   sessionToken?: string;
 };
 
-const ACP_UNICODE_DASH_PREFIX_RE =
-  /^[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63\uFF0D]+/;
+const ACP_UNICODE_DASH_PREFIX_RE = /^[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63\uFF0D]+/;
 
 export function stopWithText(text: string): CommandHandlerResult {
   return {
@@ -458,10 +451,7 @@ export function formatAcpCapabilitiesText(controls: string[]): string {
 
 export function resolveCommandRequestId(params: HandleCommandsParams): string {
   const value =
-    params.ctx.MessageSidFull ??
-    params.ctx.MessageSid ??
-    params.ctx.MessageSidFirst ??
-    params.ctx.MessageSidLast;
+    params.ctx.MessageSidFull ?? params.ctx.MessageSid ?? params.ctx.MessageSidFirst ?? params.ctx.MessageSidLast;
   if (typeof value === "string" && value.trim()) {
     return value.trim();
   }

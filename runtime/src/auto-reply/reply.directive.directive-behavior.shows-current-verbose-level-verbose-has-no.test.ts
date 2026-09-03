@@ -44,11 +44,7 @@ async function runCommand(
 }
 
 async function runElevatedCommand(home: string, body: string) {
-  return getReplyFromConfig(
-    { ...AUTHORIZED_WHATSAPP_COMMAND, Body: body },
-    {},
-    makeElevatedDirectiveConfig(home),
-  );
+  return getReplyFromConfig({ ...AUTHORIZED_WHATSAPP_COMMAND, Body: body }, {}, makeElevatedDirectiveConfig(home));
 }
 
 async function runQueueDirective(home: string, body: string) {
@@ -165,9 +161,7 @@ describe("directive behavior", () => {
           },
         },
       });
-      expect(execText).toContain(
-        "Current exec defaults: host=gateway, security=allowlist, ask=always, node=mac-1.",
-      );
+      expect(execText).toContain("Current exec defaults: host=gateway, security=allowlist, ask=always, node=mac-1.");
       expect(execText).toContain(
         "Options: host=sandbox|gateway|node, security=deny|allowlist|full, ask=off|on-miss|always, node=<id>.",
       );
@@ -288,10 +282,7 @@ describe("directive behavior", () => {
         {
           body: "/elevated off",
           config: makeAllowlistedElevatedConfig(home, { sandbox: { mode: "off" } }),
-          expectedSnippets: [
-            "Elevated mode disabled.",
-            "Runtime is direct; sandboxing does not apply.",
-          ],
+          expectedSnippets: ["Elevated mode disabled.", "Runtime is direct; sandboxing does not apply."],
         },
         {
           body: "/elevated maybe",
@@ -304,11 +295,7 @@ describe("directive behavior", () => {
           expectedSnippets: ["Elevated mode disabled.", "Verbose logging enabled."],
         },
       ]) {
-        const res = await getReplyFromConfig(
-          makeCommandMessage(scenario.body),
-          {},
-          scenario.config,
-        );
+        const res = await getReplyFromConfig(makeCommandMessage(scenario.body), {}, scenario.config);
         const text = replyText(res);
         for (const snippet of scenario.expectedSnippets) {
           expect(text).toContain(snippet);
@@ -327,10 +314,7 @@ describe("directive behavior", () => {
       let entry = Object.values(store)[0];
       expect(entry?.queueMode).toBe("interrupt");
 
-      const collectText = await runQueueDirective(
-        home,
-        "/queue collect debounce:2s cap:5 drop:old",
-      );
+      const collectText = await runQueueDirective(home, "/queue collect debounce:2s cap:5 drop:old");
 
       expect(collectText).toMatch(/^⚙️ Queue mode set to collect\./);
       expect(collectText).toMatch(/Queue debounce set to 2000ms/);

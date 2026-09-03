@@ -77,8 +77,7 @@ describe("the orphan Memory Space settings migration", () => {
     migration.run(context());
 
     expect(slugsNow()).toEqual(["live-one", "live-two"]);
-    expect(lines.some((line) => line.startsWith("info:") && line.includes("removed 1 row(s)")))
-      .toBe(true);
+    expect(lines.some((line) => line.startsWith("info:") && line.includes("removed 1 row(s)"))).toBe(true);
     expect(lines.some((line) => line.includes("retired-space"))).toBe(true);
     expect(migration.verify(context())).toBe(true);
   });
@@ -114,8 +113,7 @@ describe("the orphan Memory Space settings migration", () => {
     migration.run(context());
 
     expect(slugsNow()).toEqual(["live-one", "retired-space"]);
-    expect(lines.some((line) => line.startsWith("warn:") && line.includes("could not be read")))
-      .toBe(true);
+    expect(lines.some((line) => line.startsWith("warn:") && line.includes("could not be read"))).toBe(true);
     // Undeterminable reports as nothing to convert, so a tenant whose
     // orchestration database is slow to open does not report an unconverted
     // remainder on every boot forever.

@@ -108,7 +108,12 @@ describe("what core registers", () => {
     registerCoreHookInstallers([late as never]);
     const after = coreTypedHooks();
     expect(after).not.toBe(before);
-    expect(after.map((h) => h.hookName)).toEqual(["llm_output", "before_message_write", "before_prompt_build", "agent_end"]);
+    expect(after.map((h) => h.hookName)).toEqual([
+      "llm_output",
+      "before_message_write",
+      "before_prompt_build",
+      "agent_end",
+    ]);
   });
 
   it("a legacy hook registered after the runner was initialised is installed at once, under the same gate", () => {
@@ -169,7 +174,11 @@ describe("the runner's order with core appended after the plugins'", () => {
   it("a runner without the core option sees only the plugins' hooks (the targeted runners)", () => {
     const bare = createHookRunner(pluginRegistry());
     expect(bare.hasHooks("before_prompt_build")).toBe(false);
-    expect(bare.getHookOwners("before_message_write")).toEqual(["unattended-promise-guard", "dispatcher", "session-index"]);
+    expect(bare.getHookOwners("before_message_write")).toEqual([
+      "unattended-promise-guard",
+      "dispatcher",
+      "session-index",
+    ]);
   });
 });
 

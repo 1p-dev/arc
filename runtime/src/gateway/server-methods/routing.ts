@@ -1,19 +1,9 @@
 import { modelKey } from "../../agents/model-key.js";
-import {
-  diagnoseRoutingTable,
-  newRoutingDiagnosticErrors,
-} from "../../agents/routing/diagnostics.js";
+import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
-import {
-  ROUTING_PREDICATE_PROVIDERS,
-  type RoutingContext,
-} from "../../agents/routing/providers.js";
+import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
 import { MODEL_ROLES } from "../../agents/routing/roles.js";
-import {
-  primeRouterCatalog,
-  resolveProviderFlagships,
-  resolveRoute,
-} from "../../agents/routing/router.js";
+import { primeRouterCatalog, resolveProviderFlagships, resolveRoute } from "../../agents/routing/router.js";
 import {
   activateRoute,
   deactivateRoute,
@@ -26,10 +16,7 @@ import {
   writeRoutingTable,
 } from "../../agents/routing/store.js";
 import { loadConfig } from "../../config/config.js";
-import {
-  ModelRoutingSchema,
-  SessionRoutingOverrideSchema,
-} from "../../config/zod-schema.model-routing.js";
+import { ModelRoutingSchema, SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import {
   ErrorCodes,
   errorShape,
@@ -244,9 +231,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid routing.providers params: ${formatValidationErrors(
-            validateRoutingProvidersParams.errors,
-          )}`,
+          `invalid routing.providers params: ${formatValidationErrors(validateRoutingProvidersParams.errors)}`,
         ),
       );
       return;
@@ -268,9 +253,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid routing.flagships params: ${formatValidationErrors(
-            validateRoutingFlagshipsParams.errors,
-          )}`,
+          `invalid routing.flagships params: ${formatValidationErrors(validateRoutingFlagshipsParams.errors)}`,
         ),
       );
       return;
@@ -292,9 +275,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid routing.session.get params: ${formatValidationErrors(
-            validateRoutingSessionGetParams.errors,
-          )}`,
+          `invalid routing.session.get params: ${formatValidationErrors(validateRoutingSessionGetParams.errors)}`,
         ),
       );
       return;
@@ -310,9 +291,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid routing.session.set params: ${formatValidationErrors(
-            validateRoutingSessionSetParams.errors,
-          )}`,
+          `invalid routing.session.set params: ${formatValidationErrors(validateRoutingSessionSetParams.errors)}`,
         ),
       );
       return;
@@ -347,9 +326,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid routing.activate params: ${formatValidationErrors(
-            validateRoutingActivateParams.errors,
-          )}`,
+          `invalid routing.activate params: ${formatValidationErrors(validateRoutingActivateParams.errors)}`,
         ),
       );
       return;
@@ -393,9 +370,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid routing.deactivate params: ${formatValidationErrors(
-            validateRoutingDeactivateParams.errors,
-          )}`,
+          `invalid routing.deactivate params: ${formatValidationErrors(validateRoutingDeactivateParams.errors)}`,
         ),
       );
       return;

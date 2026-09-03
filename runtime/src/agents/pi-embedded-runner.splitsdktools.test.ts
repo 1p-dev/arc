@@ -17,13 +17,7 @@ describe("splitSdkTools", () => {
       sandboxEnabled: true,
     });
     expect(builtInTools).toEqual([]);
-    expect(customTools.map((tool) => tool.name)).toEqual([
-      "read",
-      "exec",
-      "edit",
-      "write",
-      "browser",
-    ]);
+    expect(customTools.map((tool) => tool.name)).toEqual(["read", "exec", "edit", "write", "browser"]);
   });
 
   it("routes all tools to customTools even when not sandboxed", () => {
@@ -32,12 +26,6 @@ describe("splitSdkTools", () => {
       sandboxEnabled: false,
     });
     expect(builtInTools).toEqual([]);
-    expect(customTools.map((tool) => tool.name)).toEqual([
-      "read",
-      "exec",
-      "edit",
-      "write",
-      "browser",
-    ]);
+    expect(customTools.map((tool) => tool.name)).toEqual(["read", "exec", "edit", "write", "browser"]);
   });
 });

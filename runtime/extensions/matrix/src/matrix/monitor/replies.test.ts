@@ -5,8 +5,7 @@ import type { MatrixClient } from "../sdk.js";
 const sendMessageMatrixMock = vi.hoisted(() => vi.fn().mockResolvedValue({ messageId: "mx-1" }));
 
 vi.mock("../send.js", () => ({
-  sendMessageMatrix: (to: string, message: string, opts?: unknown) =>
-    sendMessageMatrixMock(to, message, opts),
+  sendMessageMatrix: (to: string, message: string, opts?: unknown) => sendMessageMatrixMock(to, message, opts),
 }));
 
 import { setMatrixRuntime } from "../../runtime.js";
@@ -17,9 +16,7 @@ describe("deliverMatrixReplies", () => {
   const loadConfigMock = vi.fn(() => ({}));
   const resolveMarkdownTableModeMock = vi.fn<(params: unknown) => string>(() => "code");
   const convertMarkdownTablesMock = vi.fn((text: string) => text);
-  const resolveChunkModeMock = vi.fn<
-    (cfg: unknown, channel: unknown, accountId?: unknown) => string
-  >(() => "length");
+  const resolveChunkModeMock = vi.fn<(cfg: unknown, channel: unknown, accountId?: unknown) => string>(() => "length");
   const chunkMarkdownTextWithModeMock = vi.fn((text: string) => [text]);
 
   const runtimeStub = {
@@ -118,9 +115,7 @@ describe("deliverMatrixReplies", () => {
         replyToId: "reply-media",
       }),
     ]);
-    expect(sendMessageMatrixMock.mock.calls[2]?.[2]).toEqual(
-      expect.objectContaining({ replyToId: "reply-text" }),
-    );
+    expect(sendMessageMatrixMock.mock.calls[2]?.[2]).toEqual(expect.objectContaining({ replyToId: "reply-text" }));
   });
 
   it("suppresses replyToId when threadId is set", async () => {
@@ -149,11 +144,7 @@ describe("deliverMatrixReplies", () => {
   it("suppresses reasoning-only text before Matrix sends", async () => {
     await deliverMatrixReplies({
       cfg,
-      replies: [
-        { text: "Reasoning:\n_hidden_" },
-        { text: "<think>still hidden</think>" },
-        { text: "Visible answer" },
-      ],
+      replies: [{ text: "Reasoning:\n_hidden_" }, { text: "<think>still hidden</think>" }, { text: "Visible answer" }],
       roomId: "room:5",
       client: {} as MatrixClient,
       runtime: runtimeEnv,
@@ -162,11 +153,7 @@ describe("deliverMatrixReplies", () => {
     });
 
     expect(sendMessageMatrixMock).toHaveBeenCalledTimes(1);
-    expect(sendMessageMatrixMock).toHaveBeenCalledWith(
-      "room:5",
-      "Visible answer",
-      expect.objectContaining({ cfg }),
-    );
+    expect(sendMessageMatrixMock).toHaveBeenCalledWith("room:5", "Visible answer", expect.objectContaining({ cfg }));
   });
 
   it("uses supplied cfg for chunking and send delivery without reloading runtime config", async () => {

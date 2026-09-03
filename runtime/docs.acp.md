@@ -1,14 +1,10 @@
 # OpenClaw ACP Bridge
 
-This document describes how the Easy ACP (Agent Client Protocol) bridge works,
-how it maps ACP sessions to Runtime sessions, and how IDEs should invoke it.
+This document describes how the Easy ACP (Agent Client Protocol) bridge works, how it maps ACP sessions to Runtime sessions, and how IDEs should invoke it.
 
 ## Overview
 
-`openclaw acp` exposes an ACP agent over stdio and forwards prompts to a running
-Easy Runtime over WebSocket. It keeps ACP session ids mapped to Runtime
-session keys so IDEs can reconnect to the same agent transcript or reset it on
-request.
+`openclaw acp` exposes an ACP agent over stdio and forwards prompts to a running Easy Runtime over WebSocket. It keeps ACP session ids mapped to Runtime session keys so IDEs can reconnect to the same agent transcript or reset it on request.
 
 Key goals:
 
@@ -19,53 +15,36 @@ Key goals:
 
 ## Bridge Scope
 
-`openclaw acp` is a Gateway-backed ACP bridge, not a full ACP-native editor
-runtime. It is designed to route IDE prompts into an existing Easy Runtime
-session with predictable session mapping and basic streaming updates.
+`openclaw acp` is a Gateway-backed ACP bridge, not a full ACP-native editor runtime. It is designed to route IDE prompts into an existing Easy Runtime session with predictable session mapping and basic streaming updates.
 
 ## Compatibility Matrix
 
-| ACP area                                                              | Status      | Notes                                                                                                                                                                                                                                            |
-| --------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `initialize`, `newSession`, `prompt`, `cancel`                        | Implemented | Core bridge flow over stdio to Runtime chat/send + abort.                                                                                                                                                                                        |
-| `listSessions`, slash commands                                        | Implemented | Session list works against Runtime session state; commands are advertised via `available_commands_update`.                                                                                                                                       |
-| `loadSession`                                                         | Partial     | Rebinds the ACP session to a Runtime session key and replays stored user/assistant text history. Tool/system history is not reconstructed yet.                                                                                                   |
-| Prompt content (`text`, embedded `resource`, images)                  | Partial     | Text/resources are flattened into chat input; images become Runtime attachments.                                                                                                                                                                 |
-| Session modes                                                         | Partial     | `session/set_mode` is supported and the bridge exposes initial Gateway-backed session controls for thought level, tool verbosity, reasoning, usage detail, and elevated actions. Broader ACP-native mode/config surfaces are still out of scope. |
-| Session info and usage updates                                        | Partial     | The bridge emits `session_info_update` and best-effort `usage_update` notifications from cached Runtime session snapshots. Usage is approximate and only sent when Runtime token totals are marked fresh.                                        |
-| Tool streaming                                                        | Partial     | `tool_call` / `tool_call_update` events include raw I/O, text content, and best-effort file locations when Runtime tool args/results expose them. Embedded terminals and richer diff-native output are still not exposed.                        |
-| Per-session MCP servers (`mcpServers`)                                | Unsupported | Bridge mode rejects per-session MCP server requests. Configure MCP on the Easy runtime or agent instead.                                                                                                                                     |
-| Client filesystem methods (`fs/read_text_file`, `fs/write_text_file`) | Unsupported | The bridge does not call ACP client filesystem methods.                                                                                                                                                                                          |
-| Client terminal methods (`terminal/*`)                                | Unsupported | The bridge does not create ACP client terminals or stream terminal ids through tool calls.                                                                                                                                                       |
-| Session plans / thought streaming                                     | Unsupported | The bridge currently emits output text and tool status, not ACP plan or thought updates.                                                                                                                                                         |
+| ACP area | Status | Notes |
+| --- | --- | --- |
+| `initialize`, `newSession`, `prompt`, `cancel` | Implemented | Core bridge flow over stdio to Runtime chat/send + abort. |
+| `listSessions`, slash commands | Implemented | Session list works against Runtime session state; commands are advertised via `available_commands_update`. |
+| `loadSession` | Partial | Rebinds the ACP session to a Runtime session key and replays stored user/assistant text history. Tool/system history is not reconstructed yet. |
+| Prompt content (`text`, embedded `resource`, images) | Partial | Text/resources are flattened into chat input; images become Runtime attachments. |
+| Session modes | Partial | `session/set_mode` is supported and the bridge exposes initial Gateway-backed session controls for thought level, tool verbosity, reasoning, usage detail, and elevated actions. Broader ACP-native mode/config surfaces are still out of scope. |
+| Session info and usage updates | Partial | The bridge emits `session_info_update` and best-effort `usage_update` notifications from cached Runtime session snapshots. Usage is approximate and only sent when Runtime token totals are marked fresh. |
+| Tool streaming | Partial | `tool_call` / `tool_call_update` events include raw I/O, text content, and best-effort file locations when Runtime tool args/results expose them. Embedded terminals and richer diff-native output are still not exposed. |
+| Per-session MCP servers (`mcpServers`) | Unsupported | Bridge mode rejects per-session MCP server requests. Configure MCP on the Easy runtime or agent instead. |
+| Client filesystem methods (`fs/read_text_file`, `fs/write_text_file`) | Unsupported | The bridge does not call ACP client filesystem methods. |
+| Client terminal methods (`terminal/*`) | Unsupported | The bridge does not create ACP client terminals or stream terminal ids through tool calls. |
+| Session plans / thought streaming | Unsupported | The bridge currently emits output text and tool status, not ACP plan or thought updates. |
 
 ## Known Limitations
 
-- `loadSession` replays stored user and assistant text history, but it does not
-  reconstruct historic tool calls, system notices, or richer ACP-native event
-  types.
-- If multiple ACP clients share the same Runtime session key, event and cancel
-  routing are best-effort rather than strictly isolated per client. Prefer the
-  default isolated `acp:<uuid>` sessions when you need clean editor-local
-  turns.
-- Runtime stop states are translated into ACP stop reasons, but that mapping is
-  less expressive than a fully ACP-native runtime.
-- Initial session controls currently surface a focused subset of Runtime knobs:
-  thought level, tool verbosity, reasoning, usage detail, and elevated
-  actions. Model selection and exec-host controls are not yet exposed as ACP
-  config options.
-- `session_info_update` and `usage_update` are derived from Runtime session
-  snapshots, not live ACP-native runtime accounting. Usage is approximate,
-  carries no cost data, and is only emitted when the Runtime marks total token
-  data as fresh.
-- Tool follow-along data is best-effort. The bridge can surface file paths that
-  appear in known tool args/results, but it does not yet emit ACP terminals or
-  structured file diffs.
+- `loadSession` replays stored user and assistant text history, but it does not reconstruct historic tool calls, system notices, or richer ACP-native event types.
+- If multiple ACP clients share the same Runtime session key, event and cancel routing are best-effort rather than strictly isolated per client. Prefer the default isolated `acp:<uuid>` sessions when you need clean editor-local turns.
+- Runtime stop states are translated into ACP stop reasons, but that mapping is less expressive than a fully ACP-native runtime.
+- Initial session controls currently surface a focused subset of Runtime knobs: thought level, tool verbosity, reasoning, usage detail, and elevated actions. Model selection and exec-host controls are not yet exposed as ACP config options.
+- `session_info_update` and `usage_update` are derived from Runtime session snapshots, not live ACP-native runtime accounting. Usage is approximate, carries no cost data, and is only emitted when the Runtime marks total token data as fresh.
+- Tool follow-along data is best-effort. The bridge can surface file paths that appear in known tool args/results, but it does not yet emit ACP terminals or structured file diffs.
 
 ## How can I use this
 
-Use ACP when an IDE or tooling speaks Agent Client Protocol and you want it to
-drive an Easy Runtime session.
+Use ACP when an IDE or tooling speaks Agent Client Protocol and you want it to drive an Easy Runtime session.
 
 Quick steps:
 
@@ -98,9 +77,7 @@ openclaw acp --session agent:design:main
 openclaw acp --session agent:qa:bug-123
 ```
 
-Each ACP session maps to a single Runtime session key. One agent can have many
-sessions; ACP defaults to an isolated `acp:<uuid>` session unless you override
-the key or label.
+Each ACP session maps to a single Runtime session key. One agent can have many sessions; ACP defaults to an isolated `acp:<uuid>` session unless you override the key or label.
 
 ## Zed editor setup
 
@@ -127,15 +104,7 @@ To target a specific Runtime or agent:
     "OpenClaw ACP": {
       "type": "custom",
       "command": "openclaw",
-      "args": [
-        "acp",
-        "--url",
-        "wss://gateway-host:18789",
-        "--token",
-        "<token>",
-        "--session",
-        "agent:design:main"
-      ],
+      "args": ["acp", "--url", "wss://gateway-host:18789", "--token", "<token>", "--session", "agent:design:main"],
       "env": {}
     }
   }
@@ -190,9 +159,7 @@ Rules:
 
 ### Session Listing
 
-ACP `listSessions` maps to Runtime `sessions.list` and returns a filtered
-summary suitable for IDE session pickers. `_meta.limit` can cap the number of
-sessions returned.
+ACP `listSessions` maps to Runtime `sessions.list` and returns a filtered summary suitable for IDE session pickers. `_meta.limit` can cap the number of sessions returned.
 
 ## Prompt Translation
 
@@ -200,11 +167,9 @@ ACP prompt inputs are converted into a Runtime `chat.send`:
 
 - `text` and `resource` blocks become prompt text.
 - `resource_link` with image mime types become attachments.
-- The working directory can be prefixed into the prompt (default on, can be
-  disabled with `--no-prefix-cwd`).
+- The working directory can be prefixed into the prompt (default on, can be disabled with `--no-prefix-cwd`).
 
-Runtime streaming events are translated into ACP `message` and `tool_call`
-updates. Terminal Runtime states map to ACP `done` with stop reasons:
+Runtime streaming events are translated into ACP `message` and `tool_call` updates. Terminal Runtime states map to ACP `done` with stop reasons:
 
 - `complete` -> `stop`
 - `aborted` -> `cancel`
@@ -227,10 +192,8 @@ updates. Terminal Runtime states map to ACP `done` with stop reasons:
 ## Compatibility
 
 - ACP bridge uses `@agentclientprotocol/sdk` (currently 0.15.x).
-- Works with ACP clients that implement `initialize`, `newSession`,
-  `loadSession`, `prompt`, `cancel`, and `listSessions`.
-- Bridge mode rejects per-session `mcpServers` instead of silently ignoring
-  them. Configure MCP at the Runtime or agent layer.
+- Works with ACP clients that implement `initialize`, `newSession`, `loadSession`, `prompt`, `cancel`, and `listSessions`.
+- Bridge mode rejects per-session `mcpServers` instead of silently ignoring them. Configure MCP at the Runtime or agent layer.
 
 ## Testing
 

@@ -236,9 +236,7 @@ describe("runCronIsolatedAgentTurn — cron model override (#21057)", () => {
 
     // The run should still complete successfully despite the persist failure
     expect(result.status).toBe("ok");
-    expect(logWarnMock).toHaveBeenCalledWith(
-      expect.stringContaining("Failed to persist pre-run session entry"),
-    );
+    expect(logWarnMock).toHaveBeenCalledWith(expect.stringContaining("Failed to persist pre-run session entry"));
   });
 
   it("persists default model pre-run when no payload override is present", async () => {

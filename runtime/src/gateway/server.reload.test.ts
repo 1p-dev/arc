@@ -122,41 +122,35 @@ const hoisted = vi.hoisted(() => {
   let onHotReload: ((plan: unknown, nextConfig: unknown) => Promise<void>) | null = null;
   let onRestart: ((plan: unknown, nextConfig: unknown) => void) | null = null;
   let reloaderOptions: { initialSourceConfig: unknown } | null = null;
-  const applyChannelSourceConfig = vi.fn(
-    async (params: { previousSourceConfig: unknown; sourceConfig: unknown }) => {
-      if (!onHotReload) {
-        return false;
-      }
-      await onHotReload(
-        {
-          changedPaths: ["channels.slack"],
-          restartGateway: false,
-          restartReasons: [],
-          hotReasons: ["channels.slack"],
-          reloadHooks: false,
-          restartGmailWatcher: false,
-          restartBrowserControl: false,
-          restartCron: false,
-          restartSentry: false,
-          restartResourceMonitor: false,
-          restartHealthMonitor: false,
-          resetModelCatalog: false,
-          flushModelProviderCaches: false,
-          restartChannels: new Set(["slack"]),
-          noopPaths: [],
-        },
-        params.sourceConfig,
-      );
-      return true;
-    },
-  );
+  const applyChannelSourceConfig = vi.fn(async (params: { previousSourceConfig: unknown; sourceConfig: unknown }) => {
+    if (!onHotReload) {
+      return false;
+    }
+    await onHotReload(
+      {
+        changedPaths: ["channels.slack"],
+        restartGateway: false,
+        restartReasons: [],
+        hotReasons: ["channels.slack"],
+        reloadHooks: false,
+        restartGmailWatcher: false,
+        restartBrowserControl: false,
+        restartCron: false,
+        restartSentry: false,
+        restartResourceMonitor: false,
+        restartHealthMonitor: false,
+        resetModelCatalog: false,
+        flushModelProviderCaches: false,
+        restartChannels: new Set(["slack"]),
+        noopPaths: [],
+      },
+      params.sourceConfig,
+    );
+    return true;
+  });
 
   const startGatewayConfigReloader = vi.fn(
-    (opts: {
-      initialSourceConfig: unknown;
-      onHotReload: typeof onHotReload;
-      onRestart: typeof onRestart;
-    }) => {
+    (opts: { initialSourceConfig: unknown; onHotReload: typeof onHotReload; onRestart: typeof onRestart }) => {
       reloaderOptions = opts;
       onHotReload = opts.onHotReload;
       onRestart = opts.onRestart;
@@ -472,9 +466,7 @@ describe("gateway hot reload", () => {
   }) {
     await expect(params.applyReload()).rejects.toThrow(params.expectedError);
     const degradedEvents = drainSystemEvents(params.sessionKey);
-    expect(degradedEvents.some((event) => event.includes("[SECRETS_RELOADER_DEGRADED]"))).toBe(
-      true,
-    );
+    expect(degradedEvents.some((event) => event.includes("[SECRETS_RELOADER_DEGRADED]"))).toBe(true);
 
     await expect(params.applyReload()).rejects.toThrow(params.expectedError);
     expect(drainSystemEvents(params.sessionKey)).toEqual([]);
@@ -486,9 +478,7 @@ describe("gateway hot reload", () => {
   }) {
     await expect(params.applyReload()).resolves.toBeUndefined();
     const recoveredEvents = drainSystemEvents(params.sessionKey);
-    expect(recoveredEvents.some((event) => event.includes("[SECRETS_RELOADER_RECOVERED]"))).toBe(
-      true,
-    );
+    expect(recoveredEvents.some((event) => event.includes("[SECRETS_RELOADER_RECOVERED]"))).toBe(true);
   }
 
   async function expectOneShotOptionalSecretWarning(params: {
@@ -500,8 +490,7 @@ describe("gateway hot reload", () => {
     const degradedEvents = drainSystemEvents(params.sessionKey);
     expect(
       degradedEvents.some(
-        (event) =>
-          event.includes("[SECRETS_RELOADER_DEGRADED]") && event.includes(params.expectedWarning),
+        (event) => event.includes("[SECRETS_RELOADER_DEGRADED]") && event.includes(params.expectedWarning),
       ),
     ).toBe(true);
 
@@ -624,9 +613,7 @@ describe("gateway hot reload", () => {
 
       expect(hoisted.startSentryRunner).toHaveBeenCalledTimes(1);
       expect(hoisted.heartbeatUpdateConfig).toHaveBeenCalledTimes(1);
-      expect(hoisted.heartbeatUpdateConfig).toHaveBeenCalledWith(
-        expect.objectContaining(nextConfig),
-      );
+      expect(hoisted.heartbeatUpdateConfig).toHaveBeenCalledWith(expect.objectContaining(nextConfig));
 
       expect(hoisted.cronInstances.length).toBe(2);
       expect(hoisted.cronInstances[0].stop).toHaveBeenCalledTimes(1);

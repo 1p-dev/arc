@@ -73,8 +73,7 @@ class ChutesOAuthRefreshRequestError extends Error {
     this.status = params.status;
     this.oauthErrorCode = params.oauthErrorCode;
     this.oauthRefreshCredentialRejected =
-      params.oauthErrorCode !== undefined &&
-      TERMINAL_CHUTES_REFRESH_ERROR_CODES.has(params.oauthErrorCode);
+      params.oauthErrorCode !== undefined && TERMINAL_CHUTES_REFRESH_ERROR_CODES.has(params.oauthErrorCode);
   }
 }
 
@@ -123,12 +122,7 @@ export function parseOAuthCallbackInput(
     url = new URL(trimmed);
   } catch {
     // Code-only paste (common) is no longer accepted because it defeats state validation.
-    if (
-      !/\s/.test(trimmed) &&
-      !trimmed.includes("://") &&
-      !trimmed.includes("?") &&
-      !trimmed.includes("=")
-    ) {
+    if (!/\s/.test(trimmed) && !trimmed.includes("://") && !trimmed.includes("?") && !trimmed.includes("=")) {
       return { error: "Paste the full redirect URL (must include code + state)." };
     }
 
@@ -258,8 +252,7 @@ export async function refreshChutesTokens(params: {
   if (!clientId) {
     throw new Error("Missing CHUTES_CLIENT_ID for Chutes OAuth refresh (set env var or re-auth).");
   }
-  const clientSecret =
-    params.credential.clientSecret?.trim() || process.env.CHUTES_CLIENT_SECRET?.trim() || undefined;
+  const clientSecret = params.credential.clientSecret?.trim() || process.env.CHUTES_CLIENT_SECRET?.trim() || undefined;
 
   const body = new URLSearchParams({
     grant_type: "refresh_token",
@@ -308,11 +301,7 @@ export async function refreshChutesTokens(params: {
   if (data.refresh_token !== undefined && typeof data.refresh_token !== "string") {
     throw consumedChutesRefreshResponseFailure("invalid_refresh_token");
   }
-  if (
-    typeof data.expires_in !== "number" ||
-    !Number.isFinite(data.expires_in) ||
-    data.expires_in <= 0
-  ) {
+  if (typeof data.expires_in !== "number" || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
     throw consumedChutesRefreshResponseFailure("invalid_expires_in");
   }
 

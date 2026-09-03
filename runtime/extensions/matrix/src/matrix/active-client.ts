@@ -8,10 +8,7 @@ function resolveAccountKey(accountId?: string | null): string {
   return normalized || DEFAULT_ACCOUNT_ID;
 }
 
-export function setActiveMatrixClient(
-  client: MatrixClient | null,
-  accountId?: string | null,
-): void {
+export function setActiveMatrixClient(client: MatrixClient | null, accountId?: string | null): void {
   const key = resolveAccountKey(accountId);
   if (!client) {
     activeClients.delete(key);

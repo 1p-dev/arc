@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  recentRateLimits,
-  recordRateLimit,
-  resetRateLimitLogForTests,
-} from "./rate-limit-log.js";
+import { recentRateLimits, recordRateLimit, resetRateLimitLogForTests } from "./rate-limit-log.js";
 import { GENERIC_RATE_LIMIT_WINDOW_MS } from "./strategies/generic.js";
 
 const NOW = 1_700_000_000_000;
@@ -15,11 +11,7 @@ describe("rate-limit log", () => {
     recordRateLimit("openrouter", NOW - 1000);
     recordRateLimit("openrouter", NOW - 500);
     recordRateLimit("openrouter", NOW);
-    expect(recentRateLimits("openrouter", NOW).map((e) => e.at)).toEqual([
-      NOW - 1000,
-      NOW - 500,
-      NOW,
-    ]);
+    expect(recentRateLimits("openrouter", NOW).map((e) => e.at)).toEqual([NOW - 1000, NOW - 500, NOW]);
   });
 
   it("drops events older than the generic window", () => {

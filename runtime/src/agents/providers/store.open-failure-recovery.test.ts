@@ -59,9 +59,9 @@ describe("providers store recovery after a failed open", () => {
     // filesystem. Without this the recovery test below would prove nothing,
     // because a store that retried every call would pass it by accident.
     expect(readProviders()).toEqual([]);
-    expect(() => upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator")).toThrow(
-      /providers store unavailable/,
-    );
+    expect(() =>
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator"),
+    ).toThrow(/providers store unavailable/);
   });
 
   it("re-opens on the unified model/provider cache flush", () => {

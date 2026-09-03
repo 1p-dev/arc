@@ -30,10 +30,7 @@ type RuntimePost = (
   params: Parameters<TeamChatPostFn>[0] & { teamChatChain?: TeamChatChain },
 ) => ReturnType<TeamChatPostFn>;
 
-export function bindTeammateSend(
-  send: RuntimeSend,
-  context: TeammateRuntimeContext,
-): TeamChatSendFn {
+export function bindTeammateSend(send: RuntimeSend, context: TeammateRuntimeContext): TeamChatSendFn {
   return (params) =>
     send({
       ...params,
@@ -48,9 +45,6 @@ export function bindTeammateSend(
     });
 }
 
-export function bindTeammatePost(
-  post: RuntimePost,
-  context: TeammateRuntimeContext,
-): TeamChatPostFn {
+export function bindTeammatePost(post: RuntimePost, context: TeammateRuntimeContext): TeamChatPostFn {
   return (params) => post({ ...params, teamChatChain: context.teamChatChain });
 }

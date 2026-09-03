@@ -13,11 +13,11 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { coerceSecretRef } from "../../config/types.secrets.js";
 import {
   resolveEasyCanonicalAuthDir as getCanonicalAuthDir,
   resolveEasyStateDir as getStateDir,
 } from "../../canon/paths.js";
+import { coerceSecretRef } from "../../config/types.secrets.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { refreshProviderOAuthProfile } from "./provider-refresh.js";
 import { loadAuthProfileStore } from "./store.js";
@@ -66,9 +66,7 @@ type AuthProfileStore = {
 // Auth store I/O (read-only)
 // ---------------------------------------------------------------------------
 
-type AuthStoreReadState =
-  | { status: "ok"; store: AuthProfileStore }
-  | { status: "missing" | "unreadable" };
+type AuthStoreReadState = { status: "ok"; store: AuthProfileStore } | { status: "missing" | "unreadable" };
 
 function loadAuthStoreState(agentDir: string): AuthStoreReadState {
   const filePath = path.join(agentDir, AUTH_PROFILE_FILENAME);
@@ -112,10 +110,7 @@ function selectHealthProfileCandidates(params: {
   }
 
   const persistedProfiles = params.persistedStore?.profiles ?? {};
-  const profileIds = new Set([
-    ...Object.keys(params.store.profiles),
-    ...Object.keys(persistedProfiles),
-  ]);
+  const profileIds = new Set([...Object.keys(params.store.profiles), ...Object.keys(persistedProfiles)]);
   const candidates: HealthProfileCandidate[] = [];
   for (const profileId of profileIds) {
     // The raw canonical tombstone is explicit operator intent. A read-only CLI

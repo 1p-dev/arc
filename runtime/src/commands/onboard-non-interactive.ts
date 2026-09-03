@@ -7,15 +7,10 @@ import { runNonInteractiveLocalSetup } from "./onboard-non-interactive/local.js"
 import { runNonInteractiveRemoteSetup } from "./onboard-non-interactive/remote.js";
 import type { OnboardOptions } from "./onboard-types.js";
 
-export async function runNonInteractiveSetup(
-  opts: OnboardOptions,
-  runtime: RuntimeEnv = defaultRuntime,
-) {
+export async function runNonInteractiveSetup(opts: OnboardOptions, runtime: RuntimeEnv = defaultRuntime) {
   const snapshot = await readConfigFileSnapshot();
   if (snapshot.exists && !snapshot.valid) {
-    runtime.error(
-      "Config invalid. Fix the reported issues, then re-run setup.",
-    );
+    runtime.error("Config invalid. Fix the reported issues, then re-run setup.");
     runtime.exit(1);
     return;
   }

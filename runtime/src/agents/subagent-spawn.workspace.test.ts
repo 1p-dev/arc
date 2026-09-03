@@ -35,9 +35,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
 });
 
 vi.mock("@earendil-works/pi-ai/oauth", async () => {
-  const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>(
-    "@earendil-works/pi-ai/oauth",
-  );
+  const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>("@earendil-works/pi-ai/oauth");
   return {
     ...actual,
     getOAuthApiKey: () => "",
@@ -121,9 +119,7 @@ function setupGatewayMock() {
 }
 
 function getRegisteredRun() {
-  return hoisted.registerSubagentRunMock.mock.calls.at(0)?.[0] as
-    | Record<string, unknown>
-    | undefined;
+  return hoisted.registerSubagentRunMock.mock.calls.at(0)?.[0] as Record<string, unknown> | undefined;
 }
 
 async function expectAcceptedWorkspace(params: { agentId: string; expectedWorkspaceDir: string }) {
@@ -141,9 +137,7 @@ async function expectAcceptedWorkspace(params: { agentId: string; expectedWorksp
       workspaceDir: "/tmp/requester-workspace",
       resolveAgentProjectScope: ({ cfg }) => ({
         projectId: "default",
-        agentIds: new Set(
-          (cfg as TestConfig).agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? [],
-        ),
+        agentIds: new Set((cfg as TestConfig).agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? []),
       }),
     },
   );

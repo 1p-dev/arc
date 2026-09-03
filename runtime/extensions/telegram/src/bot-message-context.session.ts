@@ -7,26 +7,16 @@ import {
 import { normalizeCommandBody } from "easy/plugin-sdk/command-auth";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import type {
-  TelegramDirectConfig,
-  TelegramGroupConfig,
-  TelegramTopicConfig,
-} from "easy/plugin-sdk/config-runtime";
+import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "easy/plugin-sdk/config-runtime";
 import { recordInboundSession } from "easy/plugin-sdk/conversation-runtime";
-import {
-  buildPendingHistoryContextFromMap,
-  type HistoryEntry,
-} from "easy/plugin-sdk/reply-history";
+import { buildPendingHistoryContextFromMap, type HistoryEntry } from "easy/plugin-sdk/reply-history";
 import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
 import type { ResolvedAgentRoute } from "easy/plugin-sdk/routing";
 import { resolveInboundLastRouteSessionKey } from "easy/plugin-sdk/routing";
 import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
 import { resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/security-runtime";
 import { normalizeAllowFrom } from "./bot-access.js";
-import type {
-  TelegramMediaRef,
-  TelegramMessageContextOptions,
-} from "./bot-message-context.types.js";
+import type { TelegramMediaRef, TelegramMessageContextOptions } from "./bot-message-context.types.js";
 import {
   buildGroupLabel,
   buildSenderLabel,
@@ -104,9 +94,7 @@ export async function buildTelegramInboundContextPayload(params: {
   const forwardOrigin = normalizeForwardedContext(msg);
   const replyForwardAnnotation = replyTarget?.forwardedFrom
     ? `[Forwarded from ${replyTarget.forwardedFrom.from}${
-        replyTarget.forwardedFrom.date
-          ? ` at ${new Date(replyTarget.forwardedFrom.date * 1000).toISOString()}`
-          : ""
+        replyTarget.forwardedFrom.date ? ` at ${new Date(replyTarget.forwardedFrom.date * 1000).toISOString()}` : ""
       }]\n`
     : "";
   const replySuffix = replyTarget
@@ -125,9 +113,7 @@ export async function buildTelegramInboundContextPayload(params: {
     : "";
   const groupLabel = isGroup ? buildGroupLabel(msg, chatId, resolvedThreadId) : undefined;
   const senderName = buildSenderName(msg);
-  const conversationLabel = isGroup
-    ? (groupLabel ?? `group:${chatId}`)
-    : buildSenderLabel(msg, senderId || chatId);
+  const conversationLabel = isGroup ? (groupLabel ?? `group:${chatId}`) : buildSenderLabel(msg, senderId || chatId);
   const storePath = resolveStorePath(cfg.session?.store, {
     agentId: route.agentId,
   });
@@ -217,9 +203,7 @@ export async function buildTelegramInboundContextPayload(params: {
     ReplyToForwardedFromId: replyTarget?.forwardedFrom?.fromId,
     ReplyToForwardedFromUsername: replyTarget?.forwardedFrom?.fromUsername,
     ReplyToForwardedFromTitle: replyTarget?.forwardedFrom?.fromTitle,
-    ReplyToForwardedDate: replyTarget?.forwardedFrom?.date
-      ? replyTarget.forwardedFrom.date * 1000
-      : undefined,
+    ReplyToForwardedDate: replyTarget?.forwardedFrom?.date ? replyTarget.forwardedFrom.date * 1000 : undefined,
     ForwardedFrom: forwardOrigin?.from,
     ForwardedFromType: forwardOrigin?.fromType,
     ForwardedFromId: forwardOrigin?.fromId,
@@ -237,9 +221,7 @@ export async function buildTelegramInboundContextPayload(params: {
     MediaPaths: contextMedia.length > 0 ? contextMedia.map((m) => m.path) : undefined,
     MediaUrls: contextMedia.length > 0 ? contextMedia.map((m) => m.path) : undefined,
     MediaTypes:
-      contextMedia.length > 0
-        ? (contextMedia.map((m) => m.contentType).filter(Boolean) as string[])
-        : undefined,
+      contextMedia.length > 0 ? (contextMedia.map((m) => m.contentType).filter(Boolean) as string[]) : undefined,
     Sticker: allMedia[0]?.stickerMetadata,
     StickerMediaIncluded: allMedia[0]?.stickerMetadata ? !stickerCacheHit : undefined,
     ...(locationData ? toLocationContext(locationData) : undefined),
@@ -300,9 +282,7 @@ export async function buildTelegramInboundContextPayload(params: {
   }
 
   if (forwardOrigin && shouldLogVerbose()) {
-    logVerbose(
-      `telegram forward-context: forwardedFrom="${forwardOrigin.from}" type=${forwardOrigin.fromType}`,
-    );
+    logVerbose(`telegram forward-context: forwardedFrom="${forwardOrigin.from}" type=${forwardOrigin.fromType}`);
   }
 
   if (shouldLogVerbose()) {

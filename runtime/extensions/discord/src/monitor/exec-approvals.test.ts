@@ -79,9 +79,7 @@ vi.mock("../send.shared.js", async (importOriginal) => {
 
 vi.mock("easy/plugin-sdk/gateway-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/gateway-runtime")>();
-  type CreateOperatorApprovalsGatewayClientParams = Parameters<
-    typeof actual.createOperatorApprovalsGatewayClient
-  >[0];
+  type CreateOperatorApprovalsGatewayClientParams = Parameters<typeof actual.createOperatorApprovalsGatewayClient>[0];
   class MockGatewayClient {
     private params: Record<string, unknown>;
     constructor(params: Record<string, unknown>) {
@@ -102,9 +100,7 @@ vi.mock("easy/plugin-sdk/gateway-runtime", async (importOriginal) => {
   return {
     ...actual,
     GatewayClient: MockGatewayClient,
-    createOperatorApprovalsGatewayClient: async (
-      params: CreateOperatorApprovalsGatewayClientParams,
-    ) => {
+    createOperatorApprovalsGatewayClient: async (params: CreateOperatorApprovalsGatewayClientParams) => {
       mockCreateOperatorApprovalsGatewayClient(params);
       const envUrl = process.env.OPENCLAW_GATEWAY_URL?.trim();
       const gatewayUrl = params.gatewayUrl?.trim() || envUrl || "ws://127.0.0.1:18789";
@@ -155,9 +151,7 @@ let extractDiscordChannelId: typeof import("./exec-approvals.js").extractDiscord
 let parseExecApprovalData: typeof import("./exec-approvals.js").parseExecApprovalData;
 let DiscordExecApprovalHandler: typeof import("./exec-approvals.js").DiscordExecApprovalHandler;
 let ExecApprovalButton: typeof import("./exec-approvals.js").ExecApprovalButton;
-type DiscordExecApprovalHandlerInstance = InstanceType<
-  typeof import("./exec-approvals.js").DiscordExecApprovalHandler
->;
+type DiscordExecApprovalHandlerInstance = InstanceType<typeof import("./exec-approvals.js").DiscordExecApprovalHandler>;
 
 type ExecApprovalRequest = import("./exec-approvals.js").ExecApprovalRequest;
 type ExecApprovalButtonContext = import("./exec-approvals.js").ExecApprovalButtonContext;
@@ -178,26 +172,24 @@ function mockSuccessfulDmDelivery(params?: {
   expectedNoteText?: string;
   throwOnUnexpectedRoute?: boolean;
 }) {
-  mockRestPost.mockImplementation(
-    async (route: string, requestParams?: { body?: { content?: string } }) => {
-      if (params?.noteChannelId && route === Routes.channelMessages(params.noteChannelId)) {
-        if (params.expectedNoteText) {
-          expect(requestParams?.body?.content).toContain(params.expectedNoteText);
-        }
-        return { id: "note-1", channel_id: params.noteChannelId };
+  mockRestPost.mockImplementation(async (route: string, requestParams?: { body?: { content?: string } }) => {
+    if (params?.noteChannelId && route === Routes.channelMessages(params.noteChannelId)) {
+      if (params.expectedNoteText) {
+        expect(requestParams?.body?.content).toContain(params.expectedNoteText);
       }
-      if (route === Routes.userChannels()) {
-        return { id: "dm-1" };
-      }
-      if (route === Routes.channelMessages("dm-1")) {
-        return { id: "msg-1", channel_id: "dm-1" };
-      }
-      if (params?.throwOnUnexpectedRoute) {
-        throw new Error(`unexpected route: ${route}`);
-      }
-      return { id: "msg-unknown" };
-    },
-  );
+      return { id: "note-1", channel_id: params.noteChannelId };
+    }
+    if (route === Routes.userChannels()) {
+      return { id: "dm-1" };
+    }
+    if (route === Routes.channelMessages("dm-1")) {
+      return { id: "msg-1", channel_id: "dm-1" };
+    }
+    if (params?.throwOnUnexpectedRoute) {
+      throw new Error(`unexpected route: ${route}`);
+    }
+    return { id: "msg-unknown" };
+  });
 }
 
 async function expectGatewayAuthStart(params: {
@@ -230,18 +222,13 @@ async function expectGatewayAuthStart(params: {
 }
 
 type ExecApprovalHandlerInternals = {
-  pending: Map<
-    string,
-    { discordMessageId: string; discordChannelId: string; timeoutId: NodeJS.Timeout }
-  >;
+  pending: Map<string, { discordMessageId: string; discordChannelId: string; timeoutId: NodeJS.Timeout }>;
   requestCache: Map<string, ExecApprovalRequest>;
   handleApprovalRequested: (request: ExecApprovalRequest) => Promise<void>;
   handleApprovalTimeout: (approvalId: string, source?: "channel" | "dm") => Promise<void>;
 };
 
-function getHandlerInternals(
-  handler: DiscordExecApprovalHandlerInstance,
-): ExecApprovalHandlerInternals {
+function getHandlerInternals(handler: DiscordExecApprovalHandlerInstance): ExecApprovalHandlerInternals {
   return handler as unknown as ExecApprovalHandlerInternals;
 }
 
@@ -253,9 +240,7 @@ function clearPendingTimeouts(handler: DiscordExecApprovalHandlerInstance) {
   internals.pending.clear();
 }
 
-function createRequest(
-  overrides: Partial<ExecApprovalRequest["request"]> = {},
-): ExecApprovalRequest {
+function createRequest(overrides: Partial<ExecApprovalRequest["request"]> = {}): ExecApprovalRequest {
   return {
     id: "test-id",
     request: {
@@ -461,12 +446,8 @@ describe("DiscordExecApprovalHandler.shouldHandle", () => {
       approvers: ["123"],
       sessionFilter: ["discord"],
     });
-    expect(handler.shouldHandle(createRequest({ sessionKey: "agent:test:discord:123" }))).toBe(
-      true,
-    );
-    expect(handler.shouldHandle(createRequest({ sessionKey: "agent:test:telegram:123" }))).toBe(
-      false,
-    );
+    expect(handler.shouldHandle(createRequest({ sessionKey: "agent:test:discord:123" }))).toBe(true);
+    expect(handler.shouldHandle(createRequest({ sessionKey: "agent:test:telegram:123" }))).toBe(false);
     expect(handler.shouldHandle(createRequest({ sessionKey: null }))).toBe(false);
   });
 
@@ -476,12 +457,8 @@ describe("DiscordExecApprovalHandler.shouldHandle", () => {
       approvers: ["123"],
       sessionFilter: ["^agent:.*:discord:"],
     });
-    expect(handler.shouldHandle(createRequest({ sessionKey: "agent:test:discord:123" }))).toBe(
-      true,
-    );
-    expect(handler.shouldHandle(createRequest({ sessionKey: "other:test:discord:123" }))).toBe(
-      false,
-    );
+    expect(handler.shouldHandle(createRequest({ sessionKey: "agent:test:discord:123" }))).toBe(true);
+    expect(handler.shouldHandle(createRequest({ sessionKey: "other:test:discord:123" }))).toBe(false);
   });
 
   it("rejects unsafe nested-repetition regex in session filter", () => {
@@ -499,9 +476,7 @@ describe("DiscordExecApprovalHandler.shouldHandle", () => {
       approvers: ["123"],
       sessionFilter: ["discord:tail$"],
     });
-    expect(
-      handler.shouldHandle(createRequest({ sessionKey: `${"x".repeat(5000)}discord:tail` })),
-    ).toBe(true);
+    expect(handler.shouldHandle(createRequest({ sessionKey: `${"x".repeat(5000)}discord:tail` }))).toBe(true);
   });
 
   it("filters by discord account when session store includes account", () => {
@@ -964,14 +939,9 @@ describe("DiscordExecApprovalHandler delivery routing", () => {
 
     mockSuccessfulDmDelivery({ throwOnUnexpectedRoute: true });
 
-    await internals.handleApprovalRequested(
-      createRequest({ sessionKey: "agent:main:discord:dm:123" }),
-    );
+    await internals.handleApprovalRequested(createRequest({ sessionKey: "agent:main:discord:dm:123" }));
 
-    expect(mockRestPost).not.toHaveBeenCalledWith(
-      Routes.channelMessages("999888777"),
-      expect.anything(),
-    );
+    expect(mockRestPost).not.toHaveBeenCalledWith(Routes.channelMessages("999888777"), expect.anything());
 
     clearPendingTimeouts(handler);
   });

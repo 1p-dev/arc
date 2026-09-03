@@ -37,8 +37,7 @@ vi.mock("./proxy.js", () => ({
 
 vi.mock("./fetch.js", () => ({
   resolveTelegramFetch,
-  resolveTelegramApiBase: (apiRoot?: string) =>
-    apiRoot?.trim()?.replace(/\/+$/, "") || "https://api.telegram.org",
+  resolveTelegramApiBase: (apiRoot?: string) => apiRoot?.trim()?.replace(/\/+$/, "") || "https://api.telegram.org",
 }));
 
 vi.mock("grammy", () => ({
@@ -91,12 +90,8 @@ describe("telegram proxy client", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({
-      deleteMessageTelegram,
-      reactMessageTelegram,
-      resetTelegramClientOptionsCacheForTests,
-      sendMessageTelegram,
-    } = await import("./send.js"));
+    ({ deleteMessageTelegram, reactMessageTelegram, resetTelegramClientOptionsCacheForTests, sendMessageTelegram } =
+      await import("./send.js"));
     resetTelegramClientOptionsCacheForTests();
     vi.unstubAllEnvs();
     botApi.sendMessage.mockResolvedValue({ message_id: 1, chat: { id: "123" } });

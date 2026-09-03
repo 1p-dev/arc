@@ -10,8 +10,7 @@ import { clearSentMessageCache, recordSentMessage, wasSentByBot } from "./sent-m
 
 installTelegramSendTestHooks();
 
-const { botApi, botCtorSpy, loadConfig, loadWebMedia, maybePersistResolvedTelegramTarget } =
-  getTelegramSendTestMocks();
+const { botApi, botCtorSpy, loadConfig, loadWebMedia, maybePersistResolvedTelegramTarget } = getTelegramSendTestMocks();
 const {
   buildInlineKeyboard,
   createForumTopicTelegram,
@@ -27,18 +26,12 @@ const {
   unpinMessageTelegram,
 } = await importTelegramSendModule();
 
-async function expectChatNotFoundWithChatId(
-  action: Promise<unknown>,
-  expectedChatId: string,
-): Promise<void> {
+async function expectChatNotFoundWithChatId(action: Promise<unknown>, expectedChatId: string): Promise<void> {
   try {
     await action;
     throw new Error("Expected action to reject with chat-not-found context");
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message === "Expected action to reject with chat-not-found context"
-    ) {
+    if (error instanceof Error && error.message === "Expected action to reject with chat-not-found context") {
       throw error;
     }
     const message = error instanceof Error ? error.message : String(error);
@@ -421,11 +414,7 @@ describe("sendMessageTelegram", () => {
           testCase.secondCall,
         );
       } else {
-        expect(sendMessage, testCase.name).toHaveBeenNthCalledWith(
-          2,
-          testCase.chatId,
-          testCase.text,
-        );
+        expect(sendMessage, testCase.name).toHaveBeenNthCalledWith(2, testCase.chatId, testCase.text);
       }
       expect(res.chatId, testCase.name).toBe(testCase.chatId);
       expect(res.messageId, testCase.name).toBe(String(testCase.messageId));
@@ -441,9 +430,7 @@ describe("sendMessageTelegram", () => {
         name: "html send succeeds",
         text: "hi",
         sendMessage: vi.fn().mockResolvedValue({ message_id: 7, chat: { id: "123" } }),
-        expectedCalls: [
-          ["123", "hi", { parse_mode: "HTML", link_preview_options: { is_disabled: true } }],
-        ],
+        expectedCalls: [["123", "hi", { parse_mode: "HTML", link_preview_options: { is_disabled: true } }]],
       },
       {
         name: "html parse fails then plain-text fallback",
@@ -453,11 +440,7 @@ describe("sendMessageTelegram", () => {
           .mockRejectedValueOnce(parseErr)
           .mockResolvedValueOnce({ message_id: 42, chat: { id: "123" } }),
         expectedCalls: [
-          [
-            "123",
-            "<i>oops</i>",
-            { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
-          ],
+          ["123", "<i>oops</i>", { parse_mode: "HTML", link_preview_options: { is_disabled: true } }],
           ["123", "_oops_", { link_preview_options: { is_disabled: true } }],
         ],
       },
@@ -520,8 +503,7 @@ describe("sendMessageTelegram", () => {
     });
     try {
       await sendMessageTelegram("123", "hi", { token: "tok" });
-      const clientFetch = (botCtorSpy.mock.calls[0]?.[1] as { client?: { fetch?: unknown } })
-        ?.client?.fetch;
+      const clientFetch = (botCtorSpy.mock.calls[0]?.[1] as { client?: { fetch?: unknown } })?.client?.fetch;
       expect(clientFetch).toBeTypeOf("function");
       expect(clientFetch).not.toBe(fetchSpy);
     } finally {
@@ -857,10 +839,7 @@ describe("sendMessageTelegram", () => {
         mediaUrl: "https://example.com/video.mp4",
         asVideoNote: true,
       };
-      if (
-        "replyToMessageId" in testCase.options &&
-        testCase.options.replyToMessageId !== undefined
-      ) {
+      if ("replyToMessageId" in testCase.options && testCase.options.replyToMessageId !== undefined) {
         sendOptions.replyToMessageId = testCase.options.replyToMessageId;
       }
       if ("buttons" in testCase.options && testCase.options.buttons) {
@@ -868,11 +847,7 @@ describe("sendMessageTelegram", () => {
       }
       await sendMessageTelegram(chatId, testCase.text, sendOptions);
 
-      expect(sendVideoNote).toHaveBeenCalledWith(
-        chatId,
-        expect.anything(),
-        testCase.expectedVideoNote,
-      );
+      expect(sendVideoNote).toHaveBeenCalledWith(chatId, expect.anything(), testCase.expectedVideoNote);
       expect(sendMessage).toHaveBeenCalledWith(chatId, testCase.text, testCase.expectedMessage);
     }
   });
@@ -930,9 +905,7 @@ describe("sendMessageTelegram", () => {
     const chatId = "123";
     const sendMessage = vi
       .fn()
-      .mockRejectedValueOnce(
-        new Error("Network request for 'sendMessage' failed after 1 attempts."),
-      );
+      .mockRejectedValueOnce(new Error("Network request for 'sendMessage' failed after 1 attempts."));
     const api = { sendMessage } as unknown as {
       sendMessage: typeof sendMessage;
     };
@@ -1169,11 +1142,7 @@ describe("sendMessageTelegram", () => {
 
       const called = testCase.expectedMethod === "sendVoice" ? sendVoice : sendAudio;
       const notCalled = testCase.expectedMethod === "sendVoice" ? sendAudio : sendVoice;
-      expect(called, testCase.name).toHaveBeenCalledWith(
-        testCase.chatId,
-        expect.anything(),
-        testCase.expectedOptions,
-      );
+      expect(called, testCase.name).toHaveBeenCalledWith(testCase.chatId, expect.anything(), testCase.expectedOptions);
       expect(notCalled, testCase.name).not.toHaveBeenCalled();
     }
   });
@@ -1248,23 +1217,13 @@ describe("sendMessageTelegram", () => {
         messageThreadId: 271,
       });
 
-      expect(sendMessage, testCase.name).toHaveBeenNthCalledWith(
-        1,
-        testCase.chatId,
-        testCase.text,
-        {
-          parse_mode: "HTML",
-          message_thread_id: 271,
-        },
-      );
-      expect(sendMessage, testCase.name).toHaveBeenNthCalledWith(
-        2,
-        testCase.chatId,
-        testCase.text,
-        {
-          parse_mode: "HTML",
-        },
-      );
+      expect(sendMessage, testCase.name).toHaveBeenNthCalledWith(1, testCase.chatId, testCase.text, {
+        parse_mode: "HTML",
+        message_thread_id: 271,
+      });
+      expect(sendMessage, testCase.name).toHaveBeenNthCalledWith(2, testCase.chatId, testCase.text, {
+        parse_mode: "HTML",
+      });
       expect(res.messageId, testCase.name).toBe(String(testCase.messageId));
     }
   });
@@ -1291,11 +1250,7 @@ describe("sendMessageTelegram", () => {
         error: new Error("400: Bad Request: chat not found"),
         opts: { messageThreadId: 271 },
         expectedError: /chat not found/i,
-        expectedCallArgs: [
-          "123456789",
-          "hello private",
-          { parse_mode: "HTML", message_thread_id: 271 },
-        ],
+        expectedCallArgs: ["123456789", "hello private", { parse_mode: "HTML", message_thread_id: 271 }],
       },
     ];
 
@@ -1658,9 +1613,7 @@ describe("reactMessageTelegram", () => {
     });
 
     expect(getChat).toHaveBeenCalledWith("@mychannel");
-    expect(setMessageReaction).toHaveBeenCalledWith("-100123", 456, [
-      { type: "emoji", emoji: "✅" },
-    ]);
+    expect(setMessageReaction).toHaveBeenCalledWith("-100123", 456, [{ type: "emoji", emoji: "✅" }]);
     expect(maybePersistResolvedTelegramTarget).toHaveBeenCalledWith(
       expect.objectContaining({
         rawTarget: "@mychannel",
@@ -1710,9 +1663,7 @@ describe("sendStickerTelegram", () => {
 
   it("throws error when fileId is blank", async () => {
     for (const fileId of ["", "   "]) {
-      await expect(sendStickerTelegram("123", fileId, { token: "tok" })).rejects.toThrow(
-        /file_id is required/i,
-      );
+      await expect(sendStickerTelegram("123", fileId, { token: "tok" })).rejects.toThrow(/file_id is required/i);
     }
   });
 
@@ -1828,10 +1779,7 @@ describe("shared send behaviors", () => {
           const api = { sendMessage } as unknown as {
             sendMessage: typeof sendMessage;
           };
-          await expectChatNotFoundWithChatId(
-            sendMessageTelegram(chatId, "hi", { token: "tok", api }),
-            chatId,
-          );
+          await expectChatNotFoundWithChatId(sendMessageTelegram(chatId, "hi", { token: "tok", api }), chatId);
         },
       },
       {
@@ -1843,10 +1791,7 @@ describe("shared send behaviors", () => {
           const api = { sendSticker } as unknown as {
             sendSticker: typeof sendSticker;
           };
-          await expectChatNotFoundWithChatId(
-            sendStickerTelegram(chatId, "fileId123", { token: "tok", api }),
-            chatId,
-          );
+          await expectChatNotFoundWithChatId(sendStickerTelegram(chatId, "fileId123", { token: "tok", api }), chatId);
         },
       },
     ] as const;
@@ -1915,10 +1860,7 @@ describe("editMessageTelegram", () => {
     }
 
     if ("secondExpectReplyMarkup" in testCase && testCase.secondExpectReplyMarkup) {
-      const secondParams = (botApi.editMessageText.mock.calls[1] ?? [])[3] as Record<
-        string,
-        unknown
-      >;
+      const secondParams = (botApi.editMessageText.mock.calls[1] ?? [])[3] as Record<string, unknown>;
       expect(secondParams, testCase.name).toEqual(
         expect.objectContaining({ reply_markup: testCase.secondExpectReplyMarkup }),
       );
@@ -2000,15 +1942,13 @@ describe("sendPollTelegram", () => {
 
   it("retries without message_thread_id on thread-not-found", async () => {
     const api = {
-      sendPoll: vi.fn(
-        async (_chatId: string, _question: string, _options: string[], params: unknown) => {
-          const p = params as { message_thread_id?: unknown } | undefined;
-          if (p?.message_thread_id) {
-            throw new Error("400: Bad Request: message thread not found");
-          }
-          return { message_id: 1, chat: { id: 2 }, poll: { id: "p2" } };
-        },
-      ),
+      sendPoll: vi.fn(async (_chatId: string, _question: string, _options: string[], params: unknown) => {
+        const p = params as { message_thread_id?: unknown } | undefined;
+        if (p?.message_thread_id) {
+          throw new Error("400: Bad Request: message thread not found");
+        }
+        return { message_id: 1, chat: { id: 2 }, poll: { id: "p2" } };
+      }),
     };
 
     const res = await sendPollTelegram(
@@ -2021,8 +1961,7 @@ describe("sendPollTelegram", () => {
     expect(api.sendPoll).toHaveBeenCalledTimes(2);
     expect(api.sendPoll.mock.calls[0]?.[3]).toMatchObject({ message_thread_id: 99 });
     expect(
-      (api.sendPoll.mock.calls[1]?.[3] as { message_thread_id?: unknown } | undefined)
-        ?.message_thread_id,
+      (api.sendPoll.mock.calls[1]?.[3] as { message_thread_id?: unknown } | undefined)?.message_thread_id,
     ).toBeUndefined();
   });
 

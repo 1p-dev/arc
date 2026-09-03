@@ -41,11 +41,7 @@ export function readChatTraceClientId(value: unknown): string | undefined {
   return undefined;
 }
 
-export function buildChatTraceRecord(
-  stage: string,
-  fields: ChatTraceFields = {},
-  atMs = Date.now(),
-) {
+export function buildChatTraceRecord(stage: string, fields: ChatTraceFields = {}, atMs = Date.now()) {
   return {
     at: new Date(atMs).toISOString(),
     atMs,

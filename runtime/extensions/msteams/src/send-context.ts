@@ -1,14 +1,7 @@
-import {
-  resolveChannelMediaMaxBytes,
-  type EasyConfig,
-  type PluginRuntime,
-} from "../runtime-api.js";
+import { resolveChannelMediaMaxBytes, type EasyConfig, type PluginRuntime } from "../runtime-api.js";
 import type { MSTeamsAccessTokenProvider } from "./attachments/types.js";
 import { createMSTeamsConversationStoreFs } from "./conversation-store-fs.js";
-import type {
-  MSTeamsConversationStore,
-  StoredConversationReference,
-} from "./conversation-store.js";
+import type { MSTeamsConversationStore, StoredConversationReference } from "./conversation-store.js";
 import { resolveGraphChatId } from "./graph-upload.js";
 import type { MSTeamsAdapter } from "./messenger.js";
 import { getMSTeamsRuntime } from "./runtime.js";
@@ -186,13 +179,10 @@ export async function resolveMSTeamsSendContext(params: {
         });
       }
     } catch (err) {
-      log.warn?.(
-        "failed to resolve Graph chat ID; file uploads may fall back to Bot Framework ID",
-        {
-          conversationId,
-          error: String(err),
-        },
-      );
+      log.warn?.("failed to resolve Graph chat ID; file uploads may fall back to Bot Framework ID", {
+        conversationId,
+        error: String(err),
+      });
       graphChatId = null;
     }
   }

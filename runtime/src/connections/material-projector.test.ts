@@ -10,10 +10,7 @@ import {
   type EasyTestServiceEnvironment,
   type EasyTestServiceMaterialProjectionInput,
 } from "./easy-test-service-oauth.js";
-import {
-  GOOGLE_WORKSPACE_BROKER_CONSUMER,
-  serializeGoogleWorkspaceOAuthBundle,
-} from "./google-workspace-oauth.js";
+import { GOOGLE_WORKSPACE_BROKER_CONSUMER, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { projectConnectionBrokerMaterial } from "./material-projector.js";
 
 const RECEIVER_URL = "http://127.0.0.1:19800";
@@ -112,9 +109,7 @@ function httpPolicy(input: EasyTestServiceMaterialProjectionInput): VaultHttpUse
 describe("Easy test service receiver gate", () => {
   it("accepts only an explicit IPv4 loopback HTTP origin with a port", () => {
     expect(resolveEasyTestServiceReceiverUrl({})).toBeUndefined();
-    expect(resolveEasyTestServiceReceiverUrl(receiverEnvironment())?.href).toBe(
-      "http://127.0.0.1:19800/",
-    );
+    expect(resolveEasyTestServiceReceiverUrl(receiverEnvironment())?.href).toBe("http://127.0.0.1:19800/");
 
     for (const value of [
       "https://127.0.0.1:19800",
@@ -271,9 +266,7 @@ describe("Easy test service access token projection", () => {
   });
 
   it("requires the exact structured loopback API policy", async () => {
-    const invalidPolicies: Array<
-      [string, (input: EasyTestServiceMaterialProjectionInput) => void]
-    > = [
+    const invalidPolicies: Array<[string, (input: EasyTestServiceMaterialProjectionInput) => void]> = [
       ["proxy transport", (input) => (httpPolicy(input).transport = "proxy")],
       ["HTTPS", (input) => (httpPolicy(input).scheme = "https")],
       ["another host", (input) => (httpPolicy(input).host = "127.0.0.2")],
@@ -281,10 +274,7 @@ describe("Easy test service access token projection", () => {
       ["a lowercase method", (input) => (httpPolicy(input).methods = ["get"])],
       ["an unsafe method", (input) => (httpPolicy(input).methods = ["OPTIONS"])],
       ["a broad path", (input) => (httpPolicy(input).pathPrefixes = ["/"])],
-      [
-        "a header injection",
-        (input) => (httpPolicy(input).injection = { type: "header", name: "X-Key" }),
-      ],
+      ["a header injection", (input) => (httpPolicy(input).injection = { type: "header", name: "X-Key" })],
       ["an environment alias", (input) => (httpPolicy(input).envAliases = ["TOKEN"])],
       ["private-network denial", (input) => (httpPolicy(input).allowPrivateNetwork = false)],
       ["same-origin redirects", (input) => (httpPolicy(input).allowSameOriginRedirects = true)],
@@ -299,9 +289,7 @@ describe("Easy test service access token projection", () => {
     for (const [label, mutate] of invalidPolicies) {
       const input = projectionInput(material);
       mutate(input);
-      await expect(projector.project(input), label).rejects.toThrow(
-        "Easy test service vault binding is invalid",
-      );
+      await expect(projector.project(input), label).rejects.toThrow("Easy test service vault binding is invalid");
     }
     expect(fetch).not.toHaveBeenCalled();
     material.fill(0);
@@ -316,9 +304,7 @@ describe("Easy test service access token projection", () => {
     );
 
     const ordinary = Buffer.from("ordinary-secret"); // secret-scan-ok
-    await expect(projector.project(projectionInput(ordinary, "another-consumer"))).resolves.toBe(
-      ordinary,
-    );
+    await expect(projector.project(projectionInput(ordinary, "another-consumer"))).resolves.toBe(ordinary);
     ordinary.fill(0);
     material.fill(0);
   });
@@ -327,17 +313,17 @@ describe("Easy test service access token projection", () => {
 describe("connection broker material dispatch", () => {
   it("passes ordinary material through for unrelated consumers", async () => {
     const material = Buffer.from("ordinary-secret"); // secret-scan-ok
-    await expect(
-      projectConnectionBrokerMaterial(projectionInput(material, "another-consumer")),
-    ).resolves.toBe(material);
+    await expect(projectConnectionBrokerMaterial(projectionInput(material, "another-consumer"))).resolves.toBe(
+      material,
+    );
     material.fill(0);
   });
 
   it("fails closed when an OAuth bundle is paired with the wrong consumer", async () => {
     const testMaterial = oauthMaterial();
-    await expect(
-      projectConnectionBrokerMaterial(projectionInput(testMaterial, "another-consumer")),
-    ).rejects.toThrow("Easy test service OAuth material requires the easy test service consumer");
+    await expect(projectConnectionBrokerMaterial(projectionInput(testMaterial, "another-consumer"))).rejects.toThrow(
+      "Easy test service OAuth material requires the easy test service consumer",
+    );
     testMaterial.fill(0);
 
     const googleMaterial = serializeGoogleWorkspaceOAuthBundle({
@@ -346,23 +332,23 @@ describe("connection broker material dispatch", () => {
       refreshToken: "refresh-token", // secret-scan-ok
       scopes: ["https://www.googleapis.com/auth/calendar"],
     });
-    await expect(
-      projectConnectionBrokerMaterial(projectionInput(googleMaterial, "another-consumer")),
-    ).rejects.toThrow("Google Workspace OAuth material requires the Google Workspace consumer");
+    await expect(projectConnectionBrokerMaterial(projectionInput(googleMaterial, "another-consumer"))).rejects.toThrow(
+      "Google Workspace OAuth material requires the Google Workspace consumer",
+    );
     googleMaterial.fill(0);
   });
 
   it("preserves malformed marker-shaped ordinary material for unrelated consumers", async () => {
     const googleLike = Buffer.from('{"provider":"google-workspace","value":"ordinary"}');
-    await expect(
-      projectConnectionBrokerMaterial(projectionInput(googleLike, "another-consumer")),
-    ).resolves.toBe(googleLike);
+    await expect(projectConnectionBrokerMaterial(projectionInput(googleLike, "another-consumer"))).resolves.toBe(
+      googleLike,
+    );
     googleLike.fill(0);
 
     const testLike = Buffer.from('{"provider":"easy-test-service","value":"ordinary"}');
-    await expect(
-      projectConnectionBrokerMaterial(projectionInput(testLike, "another-consumer")),
-    ).resolves.toBe(testLike);
+    await expect(projectConnectionBrokerMaterial(projectionInput(testLike, "another-consumer"))).resolves.toBe(
+      testLike,
+    );
     testLike.fill(0);
   });
 
@@ -390,9 +376,7 @@ describe("connection broker material dispatch", () => {
     input.session.consumer = GOOGLE_WORKSPACE_BROKER_CONSUMER;
     input.context.consumer = GOOGLE_WORKSPACE_BROKER_CONSUMER;
 
-    await expect(projectConnectionBrokerMaterial(input)).rejects.toThrow(
-      "Google Workspace vault binding is invalid",
-    );
+    await expect(projectConnectionBrokerMaterial(input)).rejects.toThrow("Google Workspace vault binding is invalid");
     material.fill(0);
   });
 });

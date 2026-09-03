@@ -157,17 +157,12 @@ function resolveCursorSkillsRootDirs(raw: Record<string, unknown>, rootDir: stri
 
 function resolveCursorCommandRootDirs(raw: Record<string, unknown>, rootDir: string): string[] {
   const declared = normalizeBundlePathList(raw.commands);
-  const defaults = fs.existsSync(path.join(rootDir, ".cursor", "commands"))
-    ? [".cursor/commands"]
-    : [];
+  const defaults = fs.existsSync(path.join(rootDir, ".cursor", "commands")) ? [".cursor/commands"] : [];
   return mergeBundlePathLists(defaults, declared);
 }
 
 function resolveCursorSkillDirs(raw: Record<string, unknown>, rootDir: string): string[] {
-  return mergeBundlePathLists(
-    resolveCursorSkillsRootDirs(raw, rootDir),
-    resolveCursorCommandRootDirs(raw, rootDir),
-  );
+  return mergeBundlePathLists(resolveCursorSkillsRootDirs(raw, rootDir), resolveCursorCommandRootDirs(raw, rootDir));
 }
 
 function resolveCursorAgentDirs(raw: Record<string, unknown>, rootDir: string): string[] {
@@ -177,16 +172,11 @@ function resolveCursorAgentDirs(raw: Record<string, unknown>, rootDir: string): 
 }
 
 function hasCursorHookCapability(raw: Record<string, unknown>, rootDir: string): boolean {
-  return (
-    hasInlineCapabilityValue(raw.hooks) ||
-    fs.existsSync(path.join(rootDir, ".cursor", "hooks.json"))
-  );
+  return hasInlineCapabilityValue(raw.hooks) || fs.existsSync(path.join(rootDir, ".cursor", "hooks.json"));
 }
 
 function hasCursorRulesCapability(raw: Record<string, unknown>, rootDir: string): boolean {
-  return (
-    hasInlineCapabilityValue(raw.rules) || fs.existsSync(path.join(rootDir, ".cursor", "rules"))
-  );
+  return hasInlineCapabilityValue(raw.rules) || fs.existsSync(path.join(rootDir, ".cursor", "rules"));
 }
 
 function hasCursorMcpCapability(raw: Record<string, unknown>, rootDir: string): boolean {
@@ -200,9 +190,7 @@ function resolveClaudeComponentPaths(
   defaults: string[],
 ): string[] {
   const declared = normalizeBundlePathList(raw[key]);
-  const existingDefaults = defaults.filter((candidate) =>
-    fs.existsSync(path.join(rootDir, candidate)),
-  );
+  const existingDefaults = defaults.filter((candidate) => fs.existsSync(path.join(rootDir, candidate)));
   return mergeBundlePathLists(existingDefaults, declared);
 }
 
@@ -288,10 +276,7 @@ function buildClaudeCapabilities(raw: Record<string, unknown>, rootDir: string):
   if (hasInlineCapabilityValue(raw.lspServers) || resolveClaudeLspPaths(raw, rootDir).length > 0) {
     capabilities.push("lspServers");
   }
-  if (
-    hasInlineCapabilityValue(raw.outputStyles) ||
-    resolveClaudeOutputStylePaths(raw, rootDir).length > 0
-  ) {
+  if (hasInlineCapabilityValue(raw.outputStyles) || resolveClaudeOutputStylePaths(raw, rootDir).length > 0) {
     capabilities.push("outputStyles");
   }
   if (resolveClaudeSettingsFiles(raw, rootDir).length > 0) {
@@ -424,11 +409,7 @@ export function detectBundleManifestFormat(rootDir: string): PluginBundleFormat 
   if (hasPluginManifestIn(rootDir)) {
     return null;
   }
-  if (
-    DEFAULT_PLUGIN_ENTRY_CANDIDATES.some((candidate) =>
-      fs.existsSync(path.join(rootDir, candidate)),
-    )
-  ) {
+  if (DEFAULT_PLUGIN_ENTRY_CANDIDATES.some((candidate) => fs.existsSync(path.join(rootDir, candidate)))) {
     return null;
   }
   const manifestlessClaudeMarkers = [

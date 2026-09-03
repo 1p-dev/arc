@@ -1,10 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  createRebindableDirectoryAlias,
-  withRealpathSymlinkRebindRace,
-} from "../test-utils/symlink-rebind-race.js";
+import { createRebindableDirectoryAlias, withRealpathSymlinkRebindRace } from "../test-utils/symlink-rebind-race.js";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
 import {
   appendFileWithinRoot,
@@ -164,9 +161,9 @@ describe("fs-safe", () => {
     const root = await tempDirs.make("easy-fs-safe-root-");
     await fs.mkdir(path.join(root, "memory"), { recursive: true });
 
-    await expect(
-      openFileWithinRoot({ rootDir: root, relativePath: "memory" }),
-    ).rejects.toMatchObject({ code: expect.stringMatching(/invalid-path|not-file/) });
+    await expect(openFileWithinRoot({ rootDir: root, relativePath: "memory" })).rejects.toMatchObject({
+      code: expect.stringMatching(/invalid-path|not-file/),
+    });
 
     const err = await openFileWithinRoot({
       rootDir: root,
@@ -272,9 +269,7 @@ describe("fs-safe", () => {
       relativePath: "nested/copied.txt",
     });
 
-    await expect(fs.readFile(path.join(root, "nested", "copied.txt"), "utf8")).resolves.toBe(
-      "copy-ok",
-    );
+    await expect(fs.readFile(path.join(root, "nested", "copied.txt"), "utf8")).resolves.toBe("copy-ok");
   });
 
   it("enforces maxBytes when copying into root", async () => {
@@ -306,9 +301,7 @@ describe("fs-safe", () => {
       relativePath: "nested/from-source.txt",
       sourcePath,
     });
-    await expect(fs.readFile(path.join(root, "nested", "from-source.txt"), "utf8")).resolves.toBe(
-      "hello-from-source",
-    );
+    await expect(fs.readFile(path.join(root, "nested", "from-source.txt"), "utf8")).resolves.toBe("hello-from-source");
   });
   it("rejects write traversal outside root", async () => {
     const root = await tempDirs.make("easy-fs-safe-root-");

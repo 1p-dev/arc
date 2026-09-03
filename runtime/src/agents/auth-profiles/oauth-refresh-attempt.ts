@@ -1,16 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { resolveOAuthCredential } from "../../vault/oauth-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import {
-  computeOAuthRefreshInFlightState,
-  hashOAuthRefreshCredential,
-} from "./oauth-refresh-failure.js";
-import type {
-  AuthProfileStore,
-  OAuthCredential,
-  RemovedProfileTombstone,
-  ResolvedOAuthCredential,
-} from "./types.js";
+import { computeOAuthRefreshInFlightState, hashOAuthRefreshCredential } from "./oauth-refresh-failure.js";
+import type { AuthProfileStore, OAuthCredential, RemovedProfileTombstone, ResolvedOAuthCredential } from "./types.js";
 
 export type OAuthRefreshAttempt = {
   attemptId: string;
@@ -27,11 +19,7 @@ export type OAuthRefreshAttemptAuthority =
     }
   | {
       status: "superseded";
-      reason:
-        | "credential_changed"
-        | "operator_removed"
-        | "profile_changed"
-        | "refresh_attempt_replaced";
+      reason: "credential_changed" | "operator_removed" | "profile_changed" | "refresh_attempt_replaced";
     }
   | { status: "credential_unavailable"; error: unknown };
 
@@ -90,17 +78,13 @@ export async function resolveOAuthRefreshAttemptAuthority(params: {
   provider: string;
   attempt: Pick<OAuthRefreshAttempt, "attemptId" | "credentialHash" | "tombstoneAuthority">;
 }): Promise<OAuthRefreshAttemptAuthority> {
-  if (
-    tombstoneAuthority(params.store.externalCliRemoved?.[params.profileId]) !==
-    params.attempt.tombstoneAuthority
-  ) {
+  if (tombstoneAuthority(params.store.externalCliRemoved?.[params.profileId]) !== params.attempt.tombstoneAuthority) {
     return { status: "superseded", reason: "operator_removed" };
   }
   const storedCredential = params.store.profiles[params.profileId]; // secret-scan-ok
   if (
     storedCredential?.type !== "oauth" ||
-    normalizeProviderIdForAuth(storedCredential.provider) !==
-      normalizeProviderIdForAuth(params.provider)
+    normalizeProviderIdForAuth(storedCredential.provider) !== normalizeProviderIdForAuth(params.provider)
   ) {
     return { status: "superseded", reason: "profile_changed" };
   }

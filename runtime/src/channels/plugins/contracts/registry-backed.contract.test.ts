@@ -26,17 +26,15 @@ import {
 } from "./suites.js";
 
 vi.mock("../../../../extensions/matrix/src/matrix/send.js", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../../../extensions/matrix/src/matrix/send.js")
-  >("../../../../extensions/matrix/src/matrix/send.js");
+  const actual = await vi.importActual<typeof import("../../../../extensions/matrix/src/matrix/send.js")>(
+    "../../../../extensions/matrix/src/matrix/send.js",
+  );
   return {
     ...actual,
-    sendMessageMatrix: vi.fn(
-      async (_to: string, _message: string, opts?: { threadId?: string }) => ({
-        messageId: opts?.threadId ? "$reply" : "$root",
-        roomId: "!room:example",
-      }),
-    ),
+    sendMessageMatrix: vi.fn(async (_to: string, _message: string, opts?: { threadId?: string }) => ({
+      messageId: opts?.threadId ? "$reply" : "$root",
+      roomId: "!room:example",
+    })),
   };
 });
 

@@ -1,7 +1,4 @@
-import {
-  transcribeOpenAiCompatibleAudio,
-  type MediaUnderstandingProvider,
-} from "easy/plugin-sdk/media-understanding";
+import { transcribeOpenAiCompatibleAudio, type MediaUnderstandingProvider } from "easy/plugin-sdk/media-understanding";
 
 const DEFAULT_MISTRAL_AUDIO_BASE_URL = "https://api.mistral.ai/v1";
 const DEFAULT_MISTRAL_AUDIO_MODEL = "voxtral-mini-latest";

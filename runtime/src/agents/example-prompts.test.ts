@@ -9,11 +9,7 @@ import {
 describe("parseExamplePrompts", () => {
   it("splits blank-line-separated paragraphs into one prompt each", () => {
     const md = "First prompt here.\n\nSecond prompt here.\n\nThird prompt.";
-    expect(parseExamplePrompts(md)).toEqual([
-      "First prompt here.",
-      "Second prompt here.",
-      "Third prompt.",
-    ]);
+    expect(parseExamplePrompts(md)).toEqual(["First prompt here.", "Second prompt here.", "Third prompt."]);
   });
 
   it("collapses internal whitespace so a wrapped paragraph reads as one line", () => {
@@ -35,10 +31,7 @@ describe("parseExamplePrompts", () => {
       "",
       "Summarise my unread messages.",
     ].join("\n");
-    expect(parseExamplePrompts(md)).toEqual([
-      "Draft a status update for today.",
-      "Summarise my unread messages.",
-    ]);
+    expect(parseExamplePrompts(md)).toEqual(["Draft a status update for today.", "Summarise my unread messages."]);
   });
 
   it("returns an empty list for blank or comment-only input", () => {
@@ -76,8 +69,7 @@ describe("resolveExamplePrompts", () => {
     const result = resolveExamplePrompts({
       agentPromptsPath: agentPath,
       defaultPromptsPath: defaultPath,
-      readText: (p) =>
-        p === agentPath ? "Ship the coder prompt." : "Default prompt.",
+      readText: (p) => (p === agentPath ? "Ship the coder prompt." : "Default prompt."),
     });
     expect(result.source).toBe("agent");
     expect(result.prompts).toEqual(["Ship the coder prompt."]);
@@ -97,8 +89,7 @@ describe("resolveExamplePrompts", () => {
     const result = resolveExamplePrompts({
       agentPromptsPath: agentPath,
       defaultPromptsPath: defaultPath,
-      readText: (p) =>
-        p === agentPath ? "<!-- agent cleared this -->" : "A real default prompt.",
+      readText: (p) => (p === agentPath ? "<!-- agent cleared this -->" : "A real default prompt."),
     });
     expect(result.source).toBe("default");
   });

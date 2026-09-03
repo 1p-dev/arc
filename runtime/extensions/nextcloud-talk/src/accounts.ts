@@ -44,10 +44,7 @@ export function listNextcloudTalkAccountIds(cfg: CoreConfig): string[] {
   return ids;
 }
 
-function mergeNextcloudTalkAccountConfig(
-  cfg: CoreConfig,
-  accountId: string,
-): NextcloudTalkAccountConfig {
+function mergeNextcloudTalkAccountConfig(cfg: CoreConfig, accountId: string): NextcloudTalkAccountConfig {
   return resolveMergedAccountConfig<NextcloudTalkAccountConfig>({
     channelConfig: cfg.channels?.["nextcloud-talk"] as NextcloudTalkAccountConfig | undefined,
     accounts: cfg.channels?.["nextcloud-talk"]?.accounts as
@@ -71,11 +68,9 @@ function resolveNextcloudTalkSecret(
   }
 
   if (merged.botSecretFile) {
-    const fileSecret = tryReadSecretFileSync(
-      merged.botSecretFile,
-      "Nextcloud Talk bot secret file",
-      { rejectSymlink: true },
-    );
+    const fileSecret = tryReadSecretFileSync(merged.botSecretFile, "Nextcloud Talk bot secret file", {
+      rejectSymlink: true,
+    });
     if (fileSecret) {
       return { secret: fileSecret, source: "secretFile" };
     }

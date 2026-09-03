@@ -1,8 +1,5 @@
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  areAgentTimeContextsInSameMinute,
-  buildAgentRequestTimeContext,
-} from "../../current-time.js";
+import { areAgentTimeContextsInSameMinute, buildAgentRequestTimeContext } from "../../current-time.js";
 
 export const REPLY_TIME_CONTEXT_CUSTOM_TYPE = "openclaw.reply_time_context";
 
@@ -89,10 +86,7 @@ function buildReplyTimeMessage(timestamp: number, context: string): AgentMessage
  * provider call, so the current agent sees them and the transcript persists
  * them in the same order. No changing value enters the base prompt.
  */
-export function installAgentReplyTimeContext(params: {
-  agent: ReplyTimeAgent;
-  now?: () => number;
-}): () => void {
+export function installAgentReplyTimeContext(params: { agent: ReplyTimeAgent; now?: () => number }): () => void {
   const now = params.now ?? Date.now;
   const agent = params.agent as ReplyTimeAgentRuntime;
   const steeringQueue = agent.steeringQueue;

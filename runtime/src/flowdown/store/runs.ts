@@ -80,9 +80,7 @@ export function newRunCode(): string {
   const openClause = "status IN ('running','suspended','awaiting_child')";
   for (let attempt = 0; attempt < 12; attempt++) {
     const code = `FL${1000 + Math.floor(Math.random() * 9000)}`;
-    const clash = db
-      .prepare(`SELECT 1 FROM flow_runs WHERE runCode = ? AND ${openClause} LIMIT 1`)
-      .get(code);
+    const clash = db.prepare(`SELECT 1 FROM flow_runs WHERE runCode = ? AND ${openClause} LIMIT 1`).get(code);
     if (!clash) return code;
   }
   // Fallback: a wider 6-digit space, effectively collision-free at our volume.
@@ -154,9 +152,7 @@ function rowToEvent(row: Record<string, unknown>): FlowEvent {
 
 export function getRun(runId: string): FlowRun | null {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM flow_runs WHERE id = ?").get(runId) as
-    | Record<string, unknown>
-    | undefined;
+  const row = db.prepare("SELECT * FROM flow_runs WHERE id = ?").get(runId) as Record<string, unknown> | undefined;
   return row ? rowToRun(row) : null;
 }
 
@@ -186,9 +182,9 @@ export function getRunKey(runId: string): string | null {
 /** Look up a run by its short, human-quotable code (correlation, not auth). */
 export function getRunByCode(runCode: string): FlowRun | null {
   const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM flow_runs WHERE runCode = ? ORDER BY startedAt DESC LIMIT 1")
-    .get(runCode) as Record<string, unknown> | undefined;
+  const row = db.prepare("SELECT * FROM flow_runs WHERE runCode = ? ORDER BY startedAt DESC LIMIT 1").get(runCode) as
+    | Record<string, unknown>
+    | undefined;
   return row ? rowToRun(row) : null;
 }
 
@@ -356,17 +352,15 @@ export function clearRuns(params: ClearRunsParams = {}): ClearRunsResult {
   // Optional caller-requested status restriction -- terminal subset only.
   let requestedTerminal: string[] | null = null;
   if (params.status) {
-    const arr = (Array.isArray(params.status) ? params.status : [params.status]).filter(
-      Boolean,
-    ) as string[];
+    const arr = (Array.isArray(params.status) ? params.status : [params.status]).filter(Boolean) as string[];
     requestedTerminal = arr.filter((s) => !nt.includes(s));
   }
 
   // `skipped`: non-terminal runs that matched the filter (protected).
   const skipWhere = [...filter, `status IN (${ntPlaceholders})`].join(" AND ");
-  const skipRow = db
-    .prepare(`SELECT COUNT(*) AS n FROM flow_runs WHERE ${skipWhere}`)
-    .get(...fargs, ...nt) as { n: number | bigint } | undefined;
+  const skipRow = db.prepare(`SELECT COUNT(*) AS n FROM flow_runs WHERE ${skipWhere}`).get(...fargs, ...nt) as
+    | { n: number | bigint }
+    | undefined;
   const skipped = skipRow ? Number(skipRow.n) : 0;
 
   // Terminal selection to delete.
@@ -385,9 +379,7 @@ export function clearRuns(params: ClearRunsParams = {}): ClearRunsResult {
   db.exec("BEGIN IMMEDIATE");
   try {
     const ev = db.prepare(`DELETE FROM flow_events WHERE runId IN (${subSelect})`).run(...termArgs);
-    const wt = db
-      .prepare(`DELETE FROM flow_run_waits WHERE runId IN (${subSelect})`)
-      .run(...termArgs);
+    const wt = db.prepare(`DELETE FROM flow_run_waits WHERE runId IN (${subSelect})`).run(...termArgs);
     const rn = db.prepare(`DELETE FROM flow_runs ${termWhere}`).run(...termArgs);
     db.exec("COMMIT");
     return {
@@ -447,9 +439,7 @@ export function listEvents(params: ListEventsParams): FlowEvent[] {
   }
   const limit = Math.min(Math.max(params.limit ?? 1000, 1), 10_000);
   const rows = db
-    .prepare(
-      `SELECT * FROM flow_events WHERE ${clauses.join(" AND ")} ORDER BY ts ASC LIMIT ${limit}`,
-    )
+    .prepare(`SELECT * FROM flow_events WHERE ${clauses.join(" AND ")} ORDER BY ts ASC LIMIT ${limit}`)
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToEvent);
 }
@@ -487,9 +477,7 @@ export function listRecentEvents(params: ListEventsParams): FlowEvent[] {
   }
   const limit = Math.min(Math.max(params.limit ?? 100, 1), 1000);
   const rows = db
-    .prepare(
-      `SELECT * FROM flow_events WHERE ${clauses.join(" AND ")} ORDER BY ts DESC, rowid DESC LIMIT ${limit}`,
-    )
+    .prepare(`SELECT * FROM flow_events WHERE ${clauses.join(" AND ")} ORDER BY ts DESC, rowid DESC LIMIT ${limit}`)
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToEvent);
 }
@@ -507,10 +495,7 @@ export function getRunTree(rootRunId: string): { runs: FlowRun[]; events: FlowEv
     const run = getRun(id);
     if (!run) continue;
     collected.push(run);
-    const children = db.prepare("SELECT id FROM flow_runs WHERE parentRunId = ?").all(id) as Record<
-      string,
-      unknown
-    >[];
+    const children = db.prepare("SELECT id FROM flow_runs WHERE parentRunId = ?").all(id) as Record<string, unknown>[];
     for (const child of children) queue.push(child.id as string);
   }
   // Merge events from all runs in the tree, ordered by ts
@@ -742,19 +727,14 @@ async function withRunLock<T>(runId: string, fn: () => Promise<T>): Promise<T> {
  * listing the events that describe the transition, and not writing to
  * flow_runs / flow_events directly.
  */
-export async function applyTransition(
-  runId: string,
-  plan: (current: FlowRun) => PlannedTransition,
-): Promise<FlowRun> {
+export async function applyTransition(runId: string, plan: (current: FlowRun) => PlannedTransition): Promise<FlowRun> {
   return withRunLock(runId, async () => {
     const db = getDb();
 
     // Reload latest snapshot under the lock, inside the transaction
     db.exec("BEGIN IMMEDIATE");
     try {
-      const row = db.prepare("SELECT * FROM flow_runs WHERE id = ?").get(runId) as
-        | Record<string, unknown>
-        | undefined;
+      const row = db.prepare("SELECT * FROM flow_runs WHERE id = ?").get(runId) as Record<string, unknown> | undefined;
       if (!row) {
         db.exec("ROLLBACK");
         throw new Error(`flow run not found: ${runId}`);
@@ -935,11 +915,7 @@ export function appendRuntimeEvent(
  * Replace the run's latest output/result. The event log records every save,
  * while flow_runs.output stores the latest value for fast run-detail reads.
  */
-export async function saveRunResult(
-  runId: string,
-  result: unknown,
-  triggeredBy = "runtime",
-): Promise<FlowRun> {
+export async function saveRunResult(runId: string, result: unknown, triggeredBy = "runtime"): Promise<FlowRun> {
   return applyTransition(runId, (current) => ({
     runAfter: {
       ...current,

@@ -24,10 +24,7 @@
  * module through `easy/plugin-sdk/easy-forge-templates`.
  */
 
-import {
-  listTemplatesLite,
-  type ForgeTemplateLite,
-} from "../template-registry.js";
+import { listTemplatesLite, type ForgeTemplateLite } from "../template-registry.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -49,9 +46,7 @@ export type ForgeTemplateSearchOptions = {
 // Constants
 // ---------------------------------------------------------------------------
 
-const STOPWORDS = new Set([
-  "the", "a", "an", "for", "of", "to", "in", "with", "and", "or",
-]);
+const STOPWORDS = new Set(["the", "a", "an", "for", "of", "to", "in", "with", "and", "or"]);
 
 const DEFAULT_LIMIT = 8;
 
@@ -154,7 +149,9 @@ export async function searchForgeTemplates(
   });
 
   const results = scored.slice(0, Math.max(1, limit));
-  console.log(`[forge-templates] query="${query}" tokens=${JSON.stringify(tokens)} templates=${templates.length} scored=${scored.length} returned=${results.length}${options.relaxed ? " relaxed" : ""}`);
+  console.log(
+    `[forge-templates] query="${query}" tokens=${JSON.stringify(tokens)} templates=${templates.length} scored=${scored.length} returned=${results.length}${options.relaxed ? " relaxed" : ""}`,
+  );
   return results;
 }
 
@@ -183,7 +180,6 @@ export function tokenise(query: string): string[] {
     .map((t) => t.replace(/[^a-z0-9+#-]/g, ""))
     .filter((t) => t.length > 0 && !STOPWORDS.has(t));
 }
-
 
 /**
  * Score one template against the query tokens.
@@ -250,10 +246,7 @@ export function scoreTemplate(
  * ~80 lite entries, so the extra pass is microseconds and never goes stale
  * (no build artifact, user templates included automatically).
  */
-export function buildIdf(
-  templates: ForgeTemplateLite[],
-  tokens: string[],
-): (tok: string) => number {
+export function buildIdf(templates: ForgeTemplateLite[], tokens: string[]): (tok: string) => number {
   const n = templates.length;
   if (n === 0) return () => 1;
   const df = new Map<string, number>();
@@ -359,11 +352,7 @@ const contains = matchesToken;
 // pulling in the runtime tool stack.
 // ---------------------------------------------------------------------------
 
-export function scoreAgent(
-  p: AgentProfileLike,
-  tokens: string[],
-  synonyms: Record<string, string[]>,
-): number {
+export function scoreAgent(p: AgentProfileLike, tokens: string[], synonyms: Record<string, string[]>): number {
   let rawTotal = 0;
   let matched = 0;
   let hasPrimaryHit = false;
@@ -373,7 +362,10 @@ export function scoreAgent(
     if (hit === 0 && synonyms[tok]) {
       for (const syn of synonyms[tok]) {
         const synHit = agentFieldHit(p, syn);
-        if (synHit > 0) { hit = Math.max(1, synHit - 1); break; }
+        if (synHit > 0) {
+          hit = Math.max(1, synHit - 1);
+          break;
+        }
       }
     }
     if (hit > 0) {
@@ -431,7 +423,9 @@ export function renderTemplateSection(t: ForgeTemplateLite): string {
   lines.push(`### \`${t.id}\` -- ${emoji}${name}${t.title}`);
   lines.push("");
   const sourceTag = t.source === "user" ? "  |  **Source:** user template" : "";
-  lines.push(`**Domain:** ${t.domain}${t.sandbox ? "  |  **Customer-facing:** yes" : ""}${t.channel ? `  |  **Channel:** ${t.channel}` : ""}${sourceTag}`);
+  lines.push(
+    `**Domain:** ${t.domain}${t.sandbox ? "  |  **Customer-facing:** yes" : ""}${t.channel ? `  |  **Channel:** ${t.channel}` : ""}${sourceTag}`,
+  );
   lines.push("");
   if (t.description) {
     lines.push(oneLine(t.description));
@@ -476,10 +470,7 @@ export function renderTemplateSection(t: ForgeTemplateLite): string {
   return lines.join("\n").trim();
 }
 
-function renderSkillEntry(
-  slug: string,
-  meta?: { name?: string; description?: string; emoji?: string },
-): string {
+function renderSkillEntry(slug: string, meta?: { name?: string; description?: string; emoji?: string }): string {
   if (!meta) return `\`${slug}\``;
   const name = meta.name ? ` (${meta.name}${meta.description ? `: ${oneLine(meta.description)}` : ""})` : "";
   return `\`${slug}\`${name}`;

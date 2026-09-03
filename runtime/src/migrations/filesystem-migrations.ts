@@ -70,9 +70,7 @@ function readAuthStore(filePath: any) {
   try {
     parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
   } catch (error: any) {
-    throw new Error(
-      `cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw new Error(`cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
   return assertAuthStore(parsed, filePath);
 }
@@ -144,9 +142,7 @@ function setReconciledMetadata(store: any, key: any, value: any) {
 }
 
 function externalCliRemovedProfileIds(store: any) {
-  return new Set(
-    isPlainObject(store.externalCliRemoved) ? Object.keys(store.externalCliRemoved) : [],
-  );
+  return new Set(isPlainObject(store.externalCliRemoved) ? Object.keys(store.externalCliRemoved) : []);
 }
 
 function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any) {
@@ -202,11 +198,7 @@ function reconcileAuthProfileStoreMetadata(storeInput: any) {
     for (const [storedProvider, profileIds] of Object.entries(store.order)) {
       if (!Array.isArray(profileIds)) continue;
       for (const profileId of profileIds) {
-        if (
-          typeof profileId !== "string" ||
-          !hasProfile(profileId) ||
-          orderedProfiles.has(profileId)
-        ) {
+        if (typeof profileId !== "string" || !hasProfile(profileId) || orderedProfiles.has(profileId)) {
           continue;
         }
         const provider = credentialProvider(profiles[profileId]) ?? storedProvider.trim();
@@ -311,9 +303,7 @@ export function mergeAuthProfileStores(
   // superseded, and carrying it forward would delete a login the operator can
   // see in the UI (#543). Canonical's OWN tombstones still govern its rows: a
   // credential coexisting with them is corrupt state, repaired below.
-  const sourceTombstones = isPlainObject(source.externalCliRemoved)
-    ? source.externalCliRemoved
-    : undefined;
+  const sourceTombstones = isPlainObject(source.externalCliRemoved) ? source.externalCliRemoved : undefined;
   const supersededTombstones = [];
   if (sourceTombstones) {
     const carriedTombstones: Record<string, any> = {};
@@ -338,10 +328,7 @@ export function mergeAuthProfileStores(
     }
   }
   const tombstonedProfileIds = externalCliRemovedProfileIds(canonical);
-  const tombstonedReferencesRemoved = removeTombstonedProfileReferences(
-    canonical,
-    tombstonedProfileIds,
-  );
+  const tombstonedReferencesRemoved = removeTombstonedProfileReferences(canonical, tombstonedProfileIds);
   changed ||= tombstonedReferencesRemoved;
 
   for (const [profileId, sourceCredential] of Object.entries(source.profiles)) {
@@ -358,8 +345,7 @@ export function mergeAuthProfileStores(
       continue;
     }
 
-    const sourceIsNewer =
-      credentialExpires(sourceCredential) > credentialExpires(canonicalCredential);
+    const sourceIsNewer = credentialExpires(sourceCredential) > credentialExpires(canonicalCredential);
     if (sourceIsNewer) {
       const recoveredId = collisionProfileId(profileId, canonicalCredential, canonical.profiles);
       if (!canonical.profiles[recoveredId]) {
@@ -376,10 +362,7 @@ export function mergeAuthProfileStores(
         const displacedStats = canonical.usageStats[profileId];
         if (!Object.prototype.hasOwnProperty.call(canonical.usageStats, recoveredId)) {
           canonical.usageStats[recoveredId] = clone(displacedStats);
-        } else if (
-          isPlainObject(canonical.usageStats[recoveredId]) &&
-          isPlainObject(displacedStats)
-        ) {
+        } else if (isPlainObject(canonical.usageStats[recoveredId]) && isPlainObject(displacedStats)) {
           mergeObjectMissing(canonical.usageStats[recoveredId], displacedStats);
         }
         delete canonical.usageStats[profileId];
@@ -406,9 +389,7 @@ export function mergeAuthProfileStores(
     if (!isPlainObject(canonical.order)) canonical.order = {};
     for (const [provider, sourceOrder] of Object.entries(source.order)) {
       if (!Array.isArray(sourceOrder)) continue;
-      const targetOrder = Array.isArray(canonical.order[provider])
-        ? [...canonical.order[provider]]
-        : [];
+      const targetOrder = Array.isArray(canonical.order[provider]) ? [...canonical.order[provider]] : [];
       for (const sourceProfileId of sourceOrder) {
         if (typeof sourceProfileId !== "string" || tombstonedProfileIds.has(sourceProfileId)) {
           continue;
@@ -430,9 +411,7 @@ export function mergeAuthProfileStores(
         : collision.profileId.split(":", 1)[0];
     if (!provider) continue;
     if (!isPlainObject(canonical.order)) canonical.order = {};
-    const targetOrder = Array.isArray(canonical.order[provider])
-      ? [...canonical.order[provider]]
-      : [];
+    const targetOrder = Array.isArray(canonical.order[provider]) ? [...canonical.order[provider]] : [];
     appendUnique(targetOrder, collision.profileId);
     appendUnique(targetOrder, collision.recoveredId);
     canonical.order[provider] = targetOrder;
@@ -461,10 +440,7 @@ export function mergeAuthProfileStores(
       if (!canonical.usageStats[targetProfileId]) {
         canonical.usageStats[targetProfileId] = clone(sourceStats);
         changed = true;
-      } else if (
-        isPlainObject(canonical.usageStats[targetProfileId]) &&
-        isPlainObject(sourceStats)
-      ) {
+      } else if (isPlainObject(canonical.usageStats[targetProfileId]) && isPlainObject(sourceStats)) {
         const before = stableJson(canonical.usageStats[targetProfileId]);
         mergeObjectMissing(canonical.usageStats[targetProfileId], sourceStats);
         changed ||= before !== stableJson(canonical.usageStats[targetProfileId]);
@@ -480,27 +456,13 @@ export function mergeAuthProfileStores(
     for (const [sourceProfileId, sourceAccount] of Object.entries(source.accounts)) {
       if (tombstonedProfileIds.has(sourceProfileId)) continue;
       const targetProfileId = profileIdMap.get(sourceProfileId) ?? sourceProfileId;
-      const accountChanged = mergeProfileMetadataEntry(
-        canonical.accounts,
-        targetProfileId,
-        sourceAccount,
-      );
+      const accountChanged = mergeProfileMetadataEntry(canonical.accounts, targetProfileId, sourceAccount);
       changed ||= accountChanged;
     }
   }
 
   for (const [key, value] of Object.entries(source)) {
-    if (
-      [
-        "version",
-        "profiles",
-        "order",
-        "lastGood",
-        "usageStats",
-        "accounts",
-        "externalCliRemoved",
-      ].includes(key)
-    ) {
+    if (["version", "profiles", "order", "lastGood", "usageStats", "accounts", "externalCliRemoved"].includes(key)) {
       continue;
     }
     if (!(key in canonical)) {
@@ -555,9 +517,9 @@ export function writeJsonFileAtomic(filePath: string, value: unknown): void {
 }
 
 /** Ensure the canonical path is a validated regular file, never a symlink. */
-export function normaliseCanonicalAuthProfileStore(
-  canonicalPath: string,
-): { status: "created" | "materialised" | "validated" } {
+export function normaliseCanonicalAuthProfileStore(canonicalPath: string): {
+  status: "created" | "materialised" | "validated";
+} {
   const stat = lstatOrNull(canonicalPath);
   if (!stat) {
     writeJsonFileAtomic(canonicalPath, { version: 1, profiles: {} });
@@ -584,9 +546,7 @@ export function normaliseCanonicalAuthProfileStore(
 }
 
 /** Reconcile keyed metadata once every candidate auth store has been merged. */
-export function reconcileCanonicalAuthProfileStore(
-  canonicalPath: string,
-): { status: "unchanged" | "reconciled" } {
+export function reconcileCanonicalAuthProfileStore(canonicalPath: string): { status: "unchanged" | "reconciled" } {
   const canonical = readAuthStore(canonicalPath);
   const reconciled = reconcileAuthProfileStoreMetadata(canonical);
   if (!reconciled.changed) return { status: "unchanged" };
@@ -620,10 +580,7 @@ function replaceWithSymlink(linkPath: any, targetPath: any) {
   fs.mkdirSync(path.dirname(linkPath), { recursive: true, mode: 0o700 });
   const nonce = `${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   const stagedLink = path.join(path.dirname(linkPath), `.${path.basename(linkPath)}.${nonce}.link`);
-  const backupPath = path.join(
-    path.dirname(linkPath),
-    `.${path.basename(linkPath)}.${nonce}.backup`,
-  );
+  const backupPath = path.join(path.dirname(linkPath), `.${path.basename(linkPath)}.${nonce}.backup`);
   const existing = lstatOrNull(linkPath);
   let backedUp = false;
   let installed = false;
@@ -702,11 +659,7 @@ export function centraliseAuthProfileFile(
   }
   replaceWithSymlink(sourcePath, canonicalPath);
   return {
-    status: merged.changed
-      ? "merged-and-linked"
-      : sourceStat.isSymbolicLink()
-        ? "relinked"
-        : "linked",
+    status: merged.changed ? "merged-and-linked" : sourceStat.isSymbolicLink() ? "relinked" : "linked",
     collisions: merged.collisions,
     supersededTombstones: merged.supersededTombstones,
   };
@@ -726,9 +679,7 @@ function scanDirectoryMerge(sourceRoot: any, targetRoot: any, relativePath: any,
     const sourcePath = path.join(sourceRoot, relative);
     const targetPath = path.join(targetRoot, relative);
     if (entry.isSymbolicLink()) {
-      throw new Error(
-        `durable CLI migration keeps ${sourceRoot}: symlink entry ${relative} needs review`,
-      );
+      throw new Error(`durable CLI migration keeps ${sourceRoot}: symlink entry ${relative} needs review`);
     }
     if (entry.isDirectory()) {
       scanDirectoryMerge(sourceRoot, targetRoot, relative, operations);
@@ -752,20 +703,14 @@ function scanDirectoryMerge(sourceRoot: any, targetRoot: any, relativePath: any,
 }
 
 function applyDirectoryMerge(operations: any) {
-  for (const operation of operations.directories.sort(
-    (a: any, b: any) => a.target.length - b.target.length,
-  )) {
+  for (const operation of operations.directories.sort((a: any, b: any) => a.target.length - b.target.length)) {
     fs.mkdirSync(operation.target, {
       recursive: true,
       mode: fs.statSync(operation.source).mode & 0o777,
     });
   }
   for (const operation of operations.files) {
-    copyRegularFileAtomicMissingOnly(
-      operation.source,
-      operation.target,
-      fs.statSync(operation.source),
-    );
+    copyRegularFileAtomicMissingOnly(operation.source, operation.target, fs.statSync(operation.source));
     if (!filesEqualByChunks(operation.source, operation.target)) {
       throw new Error(`durable CLI copy verification failed at ${operation.target}`);
     }
@@ -801,8 +746,7 @@ export function migrateDirectoryToSymlink(
     }
     if (resolvedSource) {
       const resolvedStat = fs.statSync(resolvedSource);
-      if (!resolvedStat.isDirectory())
-        throw new Error(`${sourcePath} does not resolve to a directory`);
+      if (!resolvedStat.isDirectory()) throw new Error(`${sourcePath} does not resolve to a directory`);
       fs.mkdirSync(targetPath, { recursive: true, mode: 0o700 });
       const operations = { directories: [], files: [] };
       scanDirectoryMerge(resolvedSource, targetPath, "", operations);
@@ -852,10 +796,7 @@ function filesEqualByChunks(left: any, right: any) {
       const length = Math.min(leftBuffer.length, leftStat.size - position);
       const leftRead = fs.readSync(leftFd, leftBuffer, 0, length, position);
       const rightRead = fs.readSync(rightFd, rightBuffer, 0, length, position);
-      if (
-        leftRead !== rightRead ||
-        !leftBuffer.subarray(0, leftRead).equals(rightBuffer.subarray(0, rightRead))
-      ) {
+      if (leftRead !== rightRead || !leftBuffer.subarray(0, leftRead).equals(rightBuffer.subarray(0, rightRead))) {
         return false;
       }
       if (leftRead === 0) break;
@@ -946,10 +887,7 @@ function copyRegularFileAtomicMissingOnly(source: any, target: any, sourceStat: 
 }
 
 /** Copy one regular file with verified, durable, no-clobber publication. */
-export function copyFileAtomicMissingOnly(
-  source: string,
-  target: string,
-): "recovered" | "retained" {
+export function copyFileAtomicMissingOnly(source: string, target: string): "recovered" | "retained" {
   const sourceStat = fs.lstatSync(source);
   if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) {
     throw new Error(`${source} is not a regular file`);

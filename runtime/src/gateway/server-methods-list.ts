@@ -269,9 +269,9 @@ const UNADVERTISED_METHODS = new Set([
  */
 export function listGatewayMethods(): string[] {
   const channelMethods = listChannelPlugins().flatMap((plugin) => plugin.gatewayMethods ?? []);
-  return Array.from(
-    new Set([...BASE_METHODS, ...Object.keys(coreGatewayHandlers), ...channelMethods]),
-  ).filter((method) => !UNADVERTISED_METHODS.has(method));
+  return Array.from(new Set([...BASE_METHODS, ...Object.keys(coreGatewayHandlers), ...channelMethods])).filter(
+    (method) => !UNADVERTISED_METHODS.has(method),
+  );
 }
 
 export { UNADVERTISED_METHODS };

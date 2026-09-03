@@ -11,10 +11,7 @@ export type PortableScheduledTask = Record<string, unknown> & {
 export interface ScheduledTaskAdapter {
   list(options?: { includeDisabled?: boolean }): Promise<PortableScheduledTask[]>;
   getJob(id: string): PortableScheduledTask | undefined;
-  restorePortable(
-    job: PortableScheduledTask,
-    options: { overwrite: boolean },
-  ): Promise<PortableScheduledTask>;
+  restorePortable(job: PortableScheduledTask, options: { overwrite: boolean }): Promise<PortableScheduledTask>;
   remove(id: string): Promise<{ removed?: boolean }>;
 }
 /**

@@ -194,8 +194,7 @@ describe("commands-acp context", () => {
       AccountId: "work",
       SessionKey: "agent:main:feishu:group:oc_group_chat:topic:om_topic_root:sender:ou_topic_user",
     });
-    params.sessionKey =
-      "agent:main:feishu:group:oc_group_chat:topic:om_topic_root:sender:ou_topic_user";
+    params.sessionKey = "agent:main:feishu:group:oc_group_chat:topic:om_topic_root:sender:ou_topic_user";
 
     expect(resolveAcpCommandBindingContext(params)).toEqual({
       channel: "feishu",
@@ -204,9 +203,7 @@ describe("commands-acp context", () => {
       conversationId: "oc_group_chat:topic:om_topic_root:sender:ou_topic_user",
       parentConversationId: "oc_group_chat",
     });
-    expect(resolveAcpCommandConversationId(params)).toBe(
-      "oc_group_chat:topic:om_topic_root:sender:ou_topic_user",
-    );
+    expect(resolveAcpCommandConversationId(params)).toBe("oc_group_chat:topic:om_topic_root:sender:ou_topic_user");
   });
 
   it("preserves sender-scoped Feishu topic ids after ACP route takeover via ParentSessionKey", () => {
@@ -218,8 +215,7 @@ describe("commands-acp context", () => {
       MessageThreadId: "om_topic_root",
       SenderId: "ou_topic_user",
       AccountId: "work",
-      ParentSessionKey:
-        "agent:main:feishu:group:oc_group_chat:topic:om_topic_root:sender:ou_topic_user",
+      ParentSessionKey: "agent:main:feishu:group:oc_group_chat:topic:om_topic_root:sender:ou_topic_user",
     });
     params.sessionKey = "agent:codex:acp:binding:feishu:work:abc123";
 

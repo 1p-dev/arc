@@ -16,10 +16,9 @@
  * and the list is what said so.
  */
 import { describe, expect, it } from "vitest";
-
 import { listChannelPlugins } from "../channels/plugins/index.js";
-import { coreGatewayHandlers } from "./server-methods.js";
 import { listGatewayMethods, UNADVERTISED_METHODS } from "./server-methods-list.js";
+import { coreGatewayHandlers } from "./server-methods.js";
 
 /** Every method the runtime advertises, from BASE_METHODS and the handlers. */
 const ADVERTISED = [
@@ -525,12 +524,7 @@ describe("the gateway hello frame", () => {
   });
 
   it("withholds only the four methods argued for, and really withholds them", () => {
-    expect([...UNADVERTISED_METHODS].sort()).toEqual([
-      "connect",
-      "faults.clear",
-      "faults.list",
-      "faults.set",
-    ]);
+    expect([...UNADVERTISED_METHODS].sort()).toEqual(["connect", "faults.clear", "faults.list", "faults.set"]);
     const advertised = new Set(listGatewayMethods());
     for (const method of UNADVERTISED_METHODS) {
       // Each is a real, callable handler -- withheld, not absent.

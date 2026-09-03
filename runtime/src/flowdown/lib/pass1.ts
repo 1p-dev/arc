@@ -39,13 +39,7 @@ function ok(code: string): LintResult {
   return { rule: code, status: "pass", message: RULE_MAP[code].description };
 }
 
-function fail(
-  code: string,
-  message: string,
-  step?: string | null,
-  line?: number,
-  fix?: string,
-): LintResult {
+function fail(code: string, message: string, step?: string | null, line?: number, fix?: string): LintResult {
   return {
     rule: code,
     status: "error",
@@ -56,13 +50,7 @@ function fail(
   };
 }
 
-function warn(
-  code: string,
-  message: string,
-  step?: string | null,
-  line?: number,
-  fix?: string,
-): LintResult {
+function warn(code: string, message: string, step?: string | null, line?: number, fix?: string): LintResult {
   return {
     rule: code,
     status: "warning",
@@ -73,13 +61,7 @@ function warn(
   };
 }
 
-function error(
-  code: string,
-  message: string,
-  step?: string | null,
-  line?: number,
-  fix?: string,
-): LintResult {
+function error(code: string, message: string, step?: string | null, line?: number, fix?: string): LintResult {
   return {
     rule: code,
     status: "error",
@@ -102,15 +84,7 @@ const CHECKERS: Record<string, Checker> = {};
 CHECKERS.S1 = (flow) =>
   flow.name
     ? []
-    : [
-        fail(
-          "S1",
-          "Missing # Flow: name header",
-          undefined,
-          undefined,
-          'Add "# Flow: flow-name" as the first line',
-        ),
-      ];
+    : [fail("S1", "Missing # Flow: name header", undefined, undefined, 'Add "# Flow: flow-name" as the first line')];
 CHECKERS.S2 = (flow) =>
   flow.description
     ? []
@@ -141,8 +115,7 @@ CHECKERS.D1 = (flow) => {
     ];
   }
   // Reject placeholders that pass the empty check but say nothing.
-  const looksPlaceholder =
-    /^(tbd|todo|coming soon|fill (this )?in|description here|placeholder)$/i.test(body);
+  const looksPlaceholder = /^(tbd|todo|coming soon|fill (this )?in|description here|placeholder)$/i.test(body);
   if (looksPlaceholder) {
     return [
       fail(
@@ -208,10 +181,7 @@ CHECKERS.S6 = (flow) => {
     const key = s.name.trim().toLowerCase();
     const prior = seen.get(key);
     if (prior !== undefined) {
-      const detail =
-        prior === s.name
-          ? `"${s.name}"`
-          : `"${s.name}" (collides with "${prior}", case-insensitive)`;
+      const detail = prior === s.name ? `"${s.name}"` : `"${s.name}" (collides with "${prior}", case-insensitive)`;
       errs.push(
         fail(
           "S6",
@@ -343,13 +313,7 @@ CHECKERS.E3 = (flow) => {
     for (const r of s.keywords.RETRY) {
       if (r.maxCount == null)
         errs.push(
-          fail(
-            "E3",
-            `"${s.name}": RETRY has no max count`,
-            s.name,
-            r.line,
-            'Add a limit, e.g. "RETRY up to 3 times"',
-          ),
+          fail("E3", `"${s.name}": RETRY has no max count`, s.name, r.line, 'Add a limit, e.g. "RETRY up to 3 times"'),
         );
     }
   }
@@ -361,11 +325,7 @@ CHECKERS.E4 = (flow) => {
   for (const s of flow.steps) {
     for (const r of s.keywords.RETRY) {
       const afterRetry = (arr: { line: number }[]) => arr.some((k) => k.line > r.line);
-      if (
-        !afterRetry(s.keywords.IF) &&
-        !afterRetry(s.keywords.ASK_OPERATOR) &&
-        !afterRetry(s.keywords.STOP)
-      )
+      if (!afterRetry(s.keywords.IF) && !afterRetry(s.keywords.ASK_OPERATOR) && !afterRetry(s.keywords.STOP))
         errs.push(
           fail(
             "E4",
@@ -459,8 +419,7 @@ CHECKERS.L8 = (flow) => {
     if (!hasIterationProse(s.body)) continue;
 
     const suspensions: { label: string; line: number }[] = [];
-    for (const k of s.keywords.ASK_OPERATOR)
-      suspensions.push({ label: "ASK OPERATOR", line: k.line });
+    for (const k of s.keywords.ASK_OPERATOR) suspensions.push({ label: "ASK OPERATOR", line: k.line });
     for (const k of s.keywords.WAIT) suspensions.push({ label: "WAIT", line: k.line });
     for (const k of s.keywords.RETRY) {
       if ((k as { delayMs?: number | null }).delayMs != null) {
@@ -607,9 +566,7 @@ CHECKERS.R6 = (flow, options) => {
       // text shape: "RUN JOB: <agent>: <brief>" or "RUN JOB: <agent>"
       // strip the leading RUN JOB: + bold markers, then take prefix
       // before the first colon (if any).
-      const after = (rj.text || "")
-        .replace(/^\**\s*RUN\s+JOB:\s*\**\s*/i, "")
-        .replace(/^["']|["']$/g, "");
+      const after = (rj.text || "").replace(/^\**\s*RUN\s+JOB:\s*\**\s*/i, "").replace(/^["']|["']$/g, "");
       const agentName = (after.split(":")[0] || "").trim().toLowerCase();
       if (!agentName) continue; // free-form prose, can't validate
       // Skip anything that looks like a sentence rather than an agent id
@@ -711,9 +668,7 @@ CHECKERS.C1 = (flow) => {
     // For kinds with dedicated keywords, require strict keyword usage:
     if (req.kind === "skill") {
       // Must be referenced via RUN SKILL: <name>. Prose mentions don't count.
-      used = flow.steps.some((s) =>
-        s.keywords.RUN_SKILL.some((k) => (k.target as string)?.toLowerCase() === name),
-      );
+      used = flow.steps.some((s) => s.keywords.RUN_SKILL.some((k) => (k.target as string)?.toLowerCase() === name));
     } else if (req.kind === "channel" && req.name === "operator") {
       used = flow.steps.some((s) => s.keywords.ASK_OPERATOR.length > 0);
     } else if (req.kind === "service" && req.name === "job-runner") {
@@ -745,9 +700,7 @@ CHECKERS.C1 = (flow) => {
 
 CHECKERS.C2 = (flow) => {
   // Every RUN SKILL: X must have skill:X declared in ## Requires.
-  const declared = new Set(
-    flow.requires.filter((r) => r.kind === "skill").map((r) => r.name.toLowerCase()),
-  );
+  const declared = new Set(flow.requires.filter((r) => r.kind === "skill").map((r) => r.name.toLowerCase()));
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
     for (const rs of s.keywords.RUN_SKILL) {
@@ -773,9 +726,7 @@ CHECKERS.C3 = (flow) => {
   const usesOperator = flow.steps.some((s) => s.keywords.ASK_OPERATOR.length > 0);
   if (!usesOperator) return [];
 
-  const hasOperatorChannel = flow.requires.some(
-    (r) => r.kind === "channel" && r.name === "operator",
-  );
+  const hasOperatorChannel = flow.requires.some((r) => r.kind === "channel" && r.name === "operator");
   if (hasOperatorChannel) return [];
 
   // Point at the first ASK OPERATOR we find
@@ -807,13 +758,10 @@ CHECKERS.C3 = (flow) => {
 // fails dispatch with "Channel is required when multiple channels are
 // configured". Real failure mode caught on ai.host.example.com 2026-05-31 —
 // every hourly run of zendesk-draft-replies died on this for ~6 days.
-const NOTIFY_OPERATOR_RE =
-  /\b(?:notify|warn|ping|alert)\s+(?:the\s+)?operator\b|\boperator[\s_-]?notification\b/i;
+const NOTIFY_OPERATOR_RE = /\b(?:notify|warn|ping|alert)\s+(?:the\s+)?operator\b|\boperator[\s_-]?notification\b/i;
 
 CHECKERS.C9 = (flow) => {
-  const hasOperatorChannel = flow.requires.some(
-    (r) => r.kind === "channel" && r.name === "operator",
-  );
+  const hasOperatorChannel = flow.requires.some((r) => r.kind === "channel" && r.name === "operator");
   if (hasOperatorChannel) return [];
 
   // Look in step bodies AND On-Flow-Error prose (also issues operator notify).
@@ -1006,8 +954,7 @@ const COMPILE_NEED_CHECKS: CompileNeedCheck[] = [
   // REVIEW.md amendments and the sealed pre-flight record resolve them before a
   // production build. C7 therefore checks only business safety decisions.
   {
-    trigger:
-      /\b(?:send|sent|sending)\s+(?:a\s+)?(?:reply|replies|email|emails)\b|\breplies\s+can\s+be\s+sent\b/i,
+    trigger: /\b(?:send|sent|sending)\s+(?:a\s+)?(?:reply|replies|email|emails)\b|\breplies\s+can\s+be\s+sent\b/i,
     detail:
       /\b(?:approved\s+(?:reply|email)|operator\s+approval|approval\s+(?:is\s+)?(?:required|needed|obtained)|approve\b[^.\n]{0,80}\bbefore\s+sending|automatically\s+(?:only\s+)?(?:when|if)|(?:send|sending|replies?\s+can\s+be\s+sent)\b[^.\n]{0,80}\bonly\s+(?:when|if|after|for)|draft(?:-|\s+)only|do\s+not\s+(?:send|reply)|never\s+(?:send|reply))\b/i,
     message:
@@ -1024,9 +971,7 @@ CHECKERS.C7 = (_flow, options) => {
   for (const check of COMPILE_NEED_CHECKS) {
     if (!check.trigger.test(raw)) continue;
     if (check.detail.test(raw)) continue;
-    errs.push(
-      error("C7", check.message, null, findFirstLine(raw, check.trigger) ?? undefined, check.fix),
-    );
+    errs.push(error("C7", check.message, null, findFirstLine(raw, check.trigger) ?? undefined, check.fix));
   }
   return errs;
 };
@@ -1111,15 +1056,7 @@ CHECKERS.Y1 = (flow) => {
       for (const kw of s.keywords[type]) {
         const label = type.replace(/_/g, " ");
         if (!kw.uppercase) {
-          errs.push(
-            warn(
-              "Y1",
-              `"${s.name}": "${label}" should be UPPERCASE`,
-              s.name,
-              kw.line,
-              `Change to "${label}"`,
-            ),
-          );
+          errs.push(warn("Y1", `"${s.name}": "${label}" should be UPPERCASE`, s.name, kw.line, `Change to "${label}"`));
         }
         if (!kw.bold) {
           errs.push(
@@ -1333,8 +1270,7 @@ const TECHNICAL_SOURCE_PATTERNS: Array<{ pattern: RegExp; label: string; fix: st
     fix: "Replace capability ids with a plain-English statement of what the process needs.",
   },
   {
-    pattern:
-      /\b(?:identifier|identifiers|id|ids|payload|schema|metadata|api|endpoint|credential|token)\b/i,
+    pattern: /\b(?:identifier|identifiers|id|ids|payload|schema|metadata|api|endpoint|credential|token)\b/i,
     label: "technical integration term",
     fix: "Move integration detail into a Hint or the compiled artifact; keep the step body in business language.",
   },
@@ -1358,9 +1294,7 @@ function isDeclaredResultContractIdentifier(line: string, index: number, section
       .replace(SNAKE_CASE_TOKEN_REPLACEMENT_PATTERN, " ")
       .replace(/[,:;()[\]-]/g, " ")
       .trim();
-    if (
-      /^(?:(?:is|are|be|include|includes|use|uses|one|of|and|or|the|values?)\s*)*$/i.test(listTail)
-    ) {
+    if (/^(?:(?:is|are|be|include|includes|use|uses|one|of|and|or|the|values?)\s*)*$/i.test(listTail)) {
       return true;
     }
   }
@@ -1583,9 +1517,7 @@ CHECKERS.R7 = (flow, options) => {
   );
   const agents = new Set((options.availableAgentIds ?? []).map((id) => id.toLowerCase()));
   const flows = new Set((options.allFlows ?? []).map((f) => f.name.toLowerCase()));
-  const tools = options.availableToolIds
-    ? new Set(options.availableToolIds.map((id) => id.toLowerCase()))
-    : null;
+  const tools = options.availableToolIds ? new Set(options.availableToolIds.map((id) => id.toLowerCase())) : null;
   const channels = options.availableChannelIds
     ? new Set(options.availableChannelIds.map((id) => id.toLowerCase()))
     : null;
@@ -2007,15 +1939,7 @@ const EP_IDENT = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
 // contacts directory. Emitted as `{ type: "string", format: "contactId" }`
 // in the input schema. The contacts-aware system layer validates contact
 // existence before the flow runs.
-const EP_TYPES = new Set([
-  "string",
-  "number",
-  "integer",
-  "boolean",
-  "array",
-  "object",
-  "contactid",
-]);
+const EP_TYPES = new Set(["string", "number", "integer", "boolean", "array", "object", "contactid"]);
 const EP_ARRAY_OF = /^array\s+of\s+([a-z][a-z0-9]*)$/i;
 
 interface ParsedEpArg {
@@ -2140,9 +2064,7 @@ CHECKERS.EP1 = (flow) => {
   if (!flow.entryPoint) return [];
   const { args, errors } = parseEpBullets(flow.entryPoint.rawBullets, flow.entryPoint.line + 1);
   if (errors.length > 0) {
-    return errors.map((e) =>
-      fail("EP1", e.message, undefined, e.line, "Fix the bullet format and re-lint"),
-    );
+    return errors.map((e) => fail("EP1", e.message, undefined, e.line, "Fix the bullet format and re-lint"));
   }
   if (args.length === 0) {
     return [

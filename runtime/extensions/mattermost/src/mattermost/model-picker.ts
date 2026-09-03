@@ -133,9 +133,7 @@ function formatCurrentModelLine(currentModel?: string): string {
   return `Current: ${parsed.provider}/${parsed.model}`;
 }
 
-export function resolveMattermostModelPickerEntry(
-  commandText: string,
-): MattermostModelPickerEntry | null {
+export function resolveMattermostModelPickerEntry(commandText: string): MattermostModelPickerEntry | null {
   const normalized = commandText.trim().replace(/\s+/g, " ");
   if (/^\/model$/i.test(normalized)) {
     return { kind: "summary" };
@@ -153,9 +151,7 @@ export function resolveMattermostModelPickerEntry(
   };
 }
 
-export function parseMattermostModelPickerContext(
-  context: Record<string, unknown>,
-): MattermostModelPickerState | null {
+export function parseMattermostModelPickerContext(context: Record<string, unknown>): MattermostModelPickerState | null {
   if (!context || context[MATTERMOST_MODEL_PICKER_CONTEXT_KEY] !== true) {
     return null;
   }
@@ -301,9 +297,7 @@ export function renderMattermostModelsPickerView(params: {
 
   if (models.length === 0) {
     return {
-      text: [formatCurrentModelLine(params.currentModel), "", `Unknown provider: ${provider}`].join(
-        "\n",
-      ),
+      text: [formatCurrentModelLine(params.currentModel), "", `Unknown provider: ${provider}`].join("\n"),
       buttons: [
         [
           buildButton({

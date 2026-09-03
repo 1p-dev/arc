@@ -36,8 +36,7 @@ export function listRunsForRequesterFromRuns(
 
   const requesterRunId = options?.requesterRunId?.trim();
   const requesterRun = requesterRunId ? runs.get(requesterRunId) : undefined;
-  const requesterRunMatchesScope =
-    requesterRun && requesterRun.childSessionKey === key ? requesterRun : undefined;
+  const requesterRunMatchesScope = requesterRun && requesterRun.childSessionKey === key ? requesterRun : undefined;
   const lowerBound = requesterRunMatchesScope?.startedAt ?? requesterRunMatchesScope?.createdAt;
   const upperBound = requesterRunMatchesScope?.endedAt;
 
@@ -72,9 +71,7 @@ export function listRunsForControllerFromRuns(
  * runs snapshot by the row count; grouping once keeps per-controller order
  * identical to the per-key filter (both follow map iteration order).
  */
-export function indexRunsByControllerFromRuns(
-  runs: Map<string, SubagentRunRecord>,
-): Map<string, SubagentRunRecord[]> {
+export function indexRunsByControllerFromRuns(runs: Map<string, SubagentRunRecord>): Map<string, SubagentRunRecord[]> {
   const byController = new Map<string, SubagentRunRecord[]>();
   for (const entry of runs.values()) {
     const key = resolveControllerSessionKey(entry);

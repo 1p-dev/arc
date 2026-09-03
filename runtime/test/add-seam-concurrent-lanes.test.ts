@@ -74,11 +74,7 @@ function fixture(seams: string[]): string {
   const existing = "abcdefghijklmnopqrstuvwxyz".split("").map((letter) => `easy-${letter}${letter}`);
   put(root, "runtime/src/plugin-sdk/leaf.ts", `export const leaf = 2;\n`);
   for (const name of [...existing, ...seams]) {
-    put(
-      root,
-      `runtime/src/plugin-sdk/${name}.ts`,
-      `import { leaf } from "./leaf";\nexport const seamValue = leaf;\n`,
-    );
+    put(root, `runtime/src/plugin-sdk/${name}.ts`, `import { leaf } from "./leaf";\nexport const seamValue = leaf;\n`);
   }
   for (const entry of ["index", ...existing]) {
     put(
@@ -149,9 +145,7 @@ function mergeSecondIntoFirst(root: string, first: string, second: string) {
     git(root, ["merge", "--no-edit", second]);
     return { conflicted: [] as string[] };
   } catch {
-    const conflicted = git(root, ["diff", "--name-only", "--diff-filter=U"])
-      .split("\n")
-      .filter(Boolean);
+    const conflicted = git(root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
     return { conflicted };
   }
 }
@@ -169,16 +163,13 @@ describe("two lanes registering seams at once", () => {
 
     // And both seams survive the merge, fully registered.
     for (const name of ["easy-alpha", "easy-yankee"]) {
-      const check = execFileSync(
-        process.execPath,
-        [SCRIPT, "--check", name, "--root", root],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-      );
+      const check = execFileSync(process.execPath, [SCRIPT, "--check", name, "--root", root], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
       expect(check).toContain("all registrations consistent");
     }
-    const exports = JSON.parse(
-      fs.readFileSync(path.join(root, "runtime/package.json"), "utf8"),
-    ).exports;
+    const exports = JSON.parse(fs.readFileSync(path.join(root, "runtime/package.json"), "utf8")).exports;
     expect(Object.keys(exports)).toContain("./plugin-sdk/easy-alpha");
     expect(Object.keys(exports)).toContain("./plugin-sdk/easy-yankee");
   });

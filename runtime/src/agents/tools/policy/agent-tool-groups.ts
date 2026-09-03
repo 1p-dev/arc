@@ -64,11 +64,7 @@ export const TOOLS_WORKSPACE_CLOUD = [
   "workspace_cloud_history",
 ];
 
-export const TOOLS_SEARCH = [
-  "context_search",
-  "search_query",
-  "skills_search",
-];
+export const TOOLS_SEARCH = ["context_search", "search_query", "skills_search"];
 
 export const TOOLS_WORKER_TASK = [
   "task_add",
@@ -157,20 +153,9 @@ export const TOOLS_COORDINATOR_ONLY = [
   "job_request_input",
 ];
 
-export const TOOLS_PROJECTS = [
-  "project_list",
-  "project_get",
-  "project_current",
-  "project_skills",
-  "chat_folders",
-];
+export const TOOLS_PROJECTS = ["project_list", "project_get", "project_current", "project_skills", "chat_folders"];
 
-export const TOOLS_PROJECT_ADMIN = [
-  "project_admin",
-  "project_membership",
-  "project_sessions",
-  "project_skills_admin",
-];
+export const TOOLS_PROJECT_ADMIN = ["project_admin", "project_membership", "project_sessions", "project_skills_admin"];
 
 export const TOOLS_MANAGEMENT = [
   "search_index_status",
@@ -311,12 +296,7 @@ export const TOOLS_SESSION_RECOVERY = [
 
 /** Easy media (image generation, image/PDF analysis, headless browser).
  *  Most active agents may need at least one of these. */
-export const TOOLS_OC_MEDIA = [
-  "oc_image",
-  "oc_pdf",
-  "oc_browser",
-  "image_generate",
-];
+export const TOOLS_OC_MEDIA = ["oc_image", "oc_pdf", "oc_browser", "image_generate"];
 
 /** Easy cron management. Operator-only -- main schedules cron jobs. */
 export const TOOLS_OC_CRON = ["oc_cron"];
@@ -343,13 +323,7 @@ export const TOOLS_OC_GATEWAY_OPS = ["gateway", "oc_gateway", "oc_nodes"];
  * agent's policy -- without this category the skills dead-end with
  * "unavailable_for_agent" (live hit: main on mai, 2026-06-12).
  */
-export const TOOLS_MODELS_ROUTING = [
-  "models",
-  "whoami",
-  "providers_info",
-  "routing",
-  "oc_flush_model_caches",
-];
+export const TOOLS_MODELS_ROUTING = ["models", "whoami", "providers_info", "routing", "oc_flush_model_caches"];
 
 /**
  * Built-in host file + shell tools (the runtime "coding" built-ins from
@@ -368,14 +342,7 @@ export const TOOLS_MODELS_ROUTING = [
  * them force-loaded via the `coding` profile, so this is a harmless superset
  * there. Support (public, exclusive allowlist) and passthrough are unaffected.
  */
-export const TOOLS_CODING = [
-  "read",
-  "write",
-  "edit",
-  "apply_patch",
-  "exec",
-  "process",
-];
+export const TOOLS_CODING = ["read", "write", "edit", "apply_patch", "exec", "process"];
 
 /**
  * Minimum recovery surface for a non-sandboxed agent whose own exec command
@@ -487,9 +454,7 @@ export const TOOLS_FLOWDOWN_AUTHORING = [
 ];
 
 /** Flow admin (read-only flow inventory). */
-export const TOOLS_FLOW_ADMIN = [
-  "list_flows",
-];
+export const TOOLS_FLOW_ADMIN = ["list_flows"];
 
 /** `flow_runs_list` alone, and one tool is the intended size.
  *
@@ -515,9 +480,7 @@ export const TOOLS_FLOW_RUN_INSPECT = ["flow_runs_list"];
 
 /** Operator-facing debug + log inspection. Pairs with TOOLS_ORCHESTRATION's
  *  debug_session_* tools but for cross-session log / agent state queries. */
-export const TOOLS_DEBUG_OPS = [
-  "logs_query",
-];
+export const TOOLS_DEBUG_OPS = ["logs_query"];
 
 /** Sandbox admin -- main shares/unshares workspaces with sandboxed agents
  *  and edits their group/skills/prompt config. */
@@ -542,13 +505,7 @@ export const TOOLS_DYNAMIC_AUTHORING = [
 ];
 
 /** Channel admin (operator config + WhatsApp pairing). Main only. */
-export const TOOLS_CHANNEL_ADMIN = [
-  "operator_channel_config",
-  "whatsapp_connect",
-];
+export const TOOLS_CHANNEL_ADMIN = ["operator_channel_config", "whatsapp_connect"];
 
 /** UI panel + preview-url. Main drives the canvas / preview surfaces. */
-export const TOOLS_UI_PANEL = [
-  "panel_command",
-  "preview_url",
-];
+export const TOOLS_UI_PANEL = ["panel_command", "preview_url"];

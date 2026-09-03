@@ -22,9 +22,7 @@ const FLOWDOWN_COMPILER_CONTEXT: RoutingContext = {
 };
 
 function valuesOf(predicate: RoutingPredicate): string[] {
-  return (Array.isArray(predicate.value) ? predicate.value : [predicate.value]).map((value) =>
-    value.trim(),
-  );
+  return (Array.isArray(predicate.value) ? predicate.value : [predicate.value]).map((value) => value.trim());
 }
 
 function normalizeValue(value: string): string {
@@ -162,8 +160,7 @@ function validatePredicate(params: {
     const impossible = values.filter((value) => !valid.has(normalizeValue(value)));
     if (impossible.length > 0) {
       const codingRepair =
-        predicate.provider === "task" &&
-        impossible.some((value) => normalizeValue(value) === "coding")
+        predicate.provider === "task" && impossible.some((value) => normalizeValue(value) === "coding")
           ? " Coding is a run scope; change this condition to scope=coding."
           : "";
       return [
@@ -189,18 +186,13 @@ function intersect(current: Set<string> | undefined, next: Set<string>): Set<str
 }
 
 /** A finite set of values satisfying this rule's constraints for one provider, when provable. */
-function finiteCandidates(
-  predicates: RoutingPredicate[],
-  providerId: string,
-): Set<string> | undefined {
+function finiteCandidates(predicates: RoutingPredicate[], providerId: string): Set<string> | undefined {
   const relevant = predicates.filter((predicate) => predicate.provider === providerId);
   if (relevant.length === 0) {
     return undefined;
   }
   const provider = ROUTING_PREDICATE_PROVIDERS[providerId];
-  let candidates = provider?.finiteValues
-    ? new Set(provider.finiteValues.map(normalizeValue))
-    : undefined;
+  let candidates = provider?.finiteValues ? new Set(provider.finiteValues.map(normalizeValue)) : undefined;
   for (const predicate of relevant) {
     const op = predicate.op ?? "eq";
     if (op === "eq" || op === "in") {
@@ -253,9 +245,7 @@ function predicateEquivalent(a: RoutingPredicate, b: RoutingPredicate): boolean 
   }
   const aValues = valuesOf(a).map(normalizeValue).sort();
   const bValues = valuesOf(b).map(normalizeValue).sort();
-  return (
-    aValues.length === bValues.length && aValues.every((value, index) => value === bValues[index])
-  );
+  return aValues.length === bValues.length && aValues.every((value, index) => value === bValues[index]);
 }
 
 /** True only when every context matching `later` is provably also matched by `earlier`. */
@@ -383,9 +373,7 @@ export function diagnoseRoutingTable(table: ModelRoutingConfig): RoutingDiagnost
         ruleIndex,
       });
     }
-    diagnostics.push(
-      ...validateListRef({ table, use: rule.use, label: `Rule "${rule.id}"`, rule, ruleIndex }),
-    );
+    diagnostics.push(...validateListRef({ table, use: rule.use, label: `Rule "${rule.id}"`, rule, ruleIndex }));
     for (const [predicateIndex, predicate] of rule.when.entries()) {
       diagnostics.push(...validatePredicate({ rule, ruleIndex, predicate, predicateIndex }));
     }
@@ -417,11 +405,7 @@ export function diagnoseRoutingTable(table: ModelRoutingConfig): RoutingDiagnost
 
   for (let laterIndex = 0; laterIndex < rules.length; laterIndex += 1) {
     const later = rules[laterIndex];
-    if (
-      later.enabled === false ||
-      invalidRuleIndexes.has(laterIndex) ||
-      !hasConfiguredRoute(table, later.use)
-    ) {
+    if (later.enabled === false || invalidRuleIndexes.has(laterIndex) || !hasConfiguredRoute(table, later.use)) {
       continue;
     }
     for (let earlierIndex = 0; earlierIndex < laterIndex; earlierIndex += 1) {
@@ -528,10 +512,6 @@ export function newRoutingDiagnosticErrors(
   candidate: RoutingDiagnostic[],
   baseline: RoutingDiagnostic[],
 ): RoutingDiagnostic[] {
-  const known = new Set(
-    baseline.filter((diagnostic) => diagnostic.severity === "error").map(diagnosticKey),
-  );
-  return candidate.filter(
-    (diagnostic) => diagnostic.severity === "error" && !known.has(diagnosticKey(diagnostic)),
-  );
+  const known = new Set(baseline.filter((diagnostic) => diagnostic.severity === "error").map(diagnosticKey));
+  return candidate.filter((diagnostic) => diagnostic.severity === "error" && !known.has(diagnosticKey(diagnostic)));
 }

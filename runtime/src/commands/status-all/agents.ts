@@ -27,8 +27,7 @@ export async function getAgentLocalStatuses(cfg: EasyConfig) {
           return null;
         }
       })();
-      const bootstrapPending =
-        workspaceDir != null ? await fileExists(path.join(workspaceDir, "BOOTSTRAP.md")) : null;
+      const bootstrapPending = workspaceDir != null ? await fileExists(path.join(workspaceDir, "BOOTSTRAP.md")) : null;
       const sessionsPath = resolveStorePath(cfg.session?.store, {
         agentId: agent.id,
       });

@@ -18,16 +18,8 @@ import { createOperatorApprovalsGatewayClient } from "easy/plugin-sdk/gateway-ru
 import type { EventFrame } from "easy/plugin-sdk/gateway-runtime";
 import { resolveExecApprovalCommandDisplay } from "easy/plugin-sdk/infra-runtime";
 import { getExecApprovalApproverDmNoticeText } from "easy/plugin-sdk/infra-runtime";
-import type {
-  ExecApprovalDecision,
-  ExecApprovalRequest,
-  ExecApprovalResolved,
-} from "easy/plugin-sdk/infra-runtime";
-import {
-  normalizeAccountId,
-  normalizeMessageChannel,
-  resolveAgentIdFromSessionKey,
-} from "easy/plugin-sdk/routing";
+import type { ExecApprovalDecision, ExecApprovalRequest, ExecApprovalResolved } from "easy/plugin-sdk/infra-runtime";
+import { normalizeAccountId, normalizeMessageChannel, resolveAgentIdFromSessionKey } from "easy/plugin-sdk/routing";
 import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import { compileSafeRegex, testRegexWithBoundedInput } from "easy/plugin-sdk/security-runtime";
 import { logDebug, logError } from "easy/plugin-sdk/text-runtime";
@@ -71,13 +63,8 @@ function decodeCustomIdValue(value: string): string {
   }
 }
 
-export function buildExecApprovalCustomId(
-  approvalId: string,
-  action: ExecApprovalDecision,
-): string {
-  return [`${EXEC_APPROVAL_KEY}:id=${encodeCustomIdValue(approvalId)}`, `action=${action}`].join(
-    ";",
-  );
+export function buildExecApprovalCustomId(approvalId: string, action: ExecApprovalDecision): string {
+  return [`${EXEC_APPROVAL_KEY}:id=${encodeCustomIdValue(approvalId)}`, `action=${action}`].join(";");
 }
 
 export function parseExecApprovalData(
@@ -86,8 +73,7 @@ export function parseExecApprovalData(
   if (!data || typeof data !== "object") {
     return null;
   }
-  const coerce = (value: unknown) =>
-    typeof value === "string" || typeof value === "number" ? String(value) : "";
+  const coerce = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
   const rawId = coerce(data.id);
   const rawAction = coerce(data.action);
   if (!rawId || !rawAction) {
@@ -118,18 +104,14 @@ type ExecApprovalContainerParams = {
 
 class ExecApprovalContainer extends DiscordUiContainer {
   constructor(params: ExecApprovalContainerParams) {
-    const components: Array<TextDisplay | Separator | Row<Button>> = [
-      new TextDisplay(`## ${params.title}`),
-    ];
+    const components: Array<TextDisplay | Separator | Row<Button>> = [new TextDisplay(`## ${params.title}`)];
     if (params.description) {
       components.push(new TextDisplay(params.description));
     }
     components.push(new Separator({ divider: true, spacing: "small" }));
     components.push(new TextDisplay(`### Command\n\`\`\`\n${params.commandPreview}\n\`\`\``));
     if (params.commandSecondaryPreview) {
-      components.push(
-        new TextDisplay(`### Shell Preview\n\`\`\`\n${params.commandSecondaryPreview}\n\`\`\``),
-      );
+      components.push(new TextDisplay(`### Shell Preview\n\`\`\`\n${params.commandSecondaryPreview}\n\`\`\``));
     }
     if (params.metadataLines?.length) {
       components.push(new TextDisplay(params.metadataLines.join("\n")));
@@ -155,12 +137,7 @@ class ExecApprovalActionButton extends Button {
   label: string;
   style: ButtonStyle;
 
-  constructor(params: {
-    approvalId: string;
-    action: ExecApprovalDecision;
-    label: string;
-    style: ButtonStyle;
-  }) {
+  constructor(params: { approvalId: string; action: ExecApprovalDecision; label: string; style: ButtonStyle }) {
     super();
     this.customId = buildExecApprovalCustomId(params.approvalId, params.action);
     this.label = params.label;
@@ -193,10 +170,7 @@ class ExecApprovalActionRow extends Row<Button> {
   }
 }
 
-function resolveExecApprovalAccountId(params: {
-  cfg: EasyConfig;
-  request: ExecApprovalRequest;
-}): string | null {
+function resolveExecApprovalAccountId(params: { cfg: EasyConfig; request: ExecApprovalRequest }): string | null {
   const sessionKey = params.request.request.sessionKey?.trim();
   if (!sessionKey) {
     return null;
@@ -239,15 +213,11 @@ function buildExecApprovalPayload(container: DiscordUiContainer): MessagePayload
 }
 
 function formatCommandPreview(commandText: string, maxChars: number): string {
-  const commandRaw =
-    commandText.length > maxChars ? `${commandText.slice(0, maxChars)}...` : commandText;
+  const commandRaw = commandText.length > maxChars ? `${commandText.slice(0, maxChars)}...` : commandText;
   return commandRaw.replace(/`/g, "\u200b`");
 }
 
-function formatOptionalCommandPreview(
-  commandText: string | null | undefined,
-  maxChars: number,
-): string | null {
+function formatOptionalCommandPreview(commandText: string | null | undefined, maxChars: number): string | null {
   if (!commandText) {
     return null;
   }
@@ -259,8 +229,7 @@ function resolveExecApprovalPreviews(
   maxChars: number,
   secondaryMaxChars: number,
 ): { commandPreview: string; commandSecondaryPreview: string | null } {
-  const { commandText, commandPreview: secondaryPreview } =
-    resolveExecApprovalCommandDisplay(request);
+  const { commandText, commandPreview: secondaryPreview } = resolveExecApprovalCommandDisplay(request);
   return {
     commandPreview: formatCommandPreview(commandText, maxChars),
     commandSecondaryPreview: formatOptionalCommandPreview(secondaryPreview, secondaryMaxChars),
@@ -273,11 +242,7 @@ function createExecApprovalRequestContainer(params: {
   accountId: string;
   actionRow?: Row<Button>;
 }): ExecApprovalContainer {
-  const { commandPreview, commandSecondaryPreview } = resolveExecApprovalPreviews(
-    params.request.request,
-    1000,
-    500,
-  );
+  const { commandPreview, commandSecondaryPreview } = resolveExecApprovalPreviews(params.request.request, 1000, 500);
   const expiresAtSeconds = Math.max(0, Math.floor(params.request.expiresAtMs / 1000));
 
   return new ExecApprovalContainer({
@@ -301,11 +266,7 @@ function createResolvedContainer(params: {
   cfg: EasyConfig;
   accountId: string;
 }): ExecApprovalContainer {
-  const { commandPreview, commandSecondaryPreview } = resolveExecApprovalPreviews(
-    params.request.request,
-    500,
-    300,
-  );
+  const { commandPreview, commandSecondaryPreview } = resolveExecApprovalPreviews(params.request.request, 500, 300);
 
   const decisionLabel =
     params.decision === "allow-once"
@@ -315,11 +276,7 @@ function createResolvedContainer(params: {
         : "Denied";
 
   const accentColor =
-    params.decision === "deny"
-      ? "#ED4245"
-      : params.decision === "allow-always"
-        ? "#5865F2"
-        : "#57F287";
+    params.decision === "deny" ? "#ED4245" : params.decision === "allow-always" ? "#5865F2" : "#57F287";
 
   return new ExecApprovalContainer({
     cfg: params.cfg,
@@ -338,11 +295,7 @@ function createExpiredContainer(params: {
   cfg: EasyConfig;
   accountId: string;
 }): ExecApprovalContainer {
-  const { commandPreview, commandSecondaryPreview } = resolveExecApprovalPreviews(
-    params.request.request,
-    500,
-    300,
-  );
+  const { commandPreview, commandSecondaryPreview } = resolveExecApprovalPreviews(params.request.request, 500, 300);
 
   return new ExecApprovalContainer({
     cfg: params.cfg,
@@ -524,9 +477,7 @@ export class DiscordExecApprovalHandler {
     const sendToChannel = target === "channel" || target === "both";
     let fallbackToDm = false;
     const originatingChannelId =
-      request.request.sessionKey && target === "dm"
-        ? extractDiscordChannelId(request.request.sessionKey)
-        : null;
+      request.request.sessionKey && target === "dm" ? extractDiscordChannelId(request.request.sessionKey) : null;
 
     if (target === "dm" && originatingChannelId) {
       try {
@@ -678,10 +629,7 @@ export class DiscordExecApprovalHandler {
     }
   }
 
-  private async handleApprovalTimeout(
-    approvalId: string,
-    source?: "channel" | "dm",
-  ): Promise<void> {
+  private async handleApprovalTimeout(approvalId: string, source?: "channel" | "dm"): Promise<void> {
     const key = source ? `${approvalId}:${source}` : approvalId;
     const pending = this.pending.get(key);
     if (!pending) {
@@ -694,9 +642,7 @@ export class DiscordExecApprovalHandler {
 
     // Only clean up requestCache if no other pending entries exist for this approval
     const hasOtherPending =
-      this.pending.has(`${approvalId}:channel`) ||
-      this.pending.has(`${approvalId}:dm`) ||
-      this.pending.has(approvalId);
+      this.pending.has(`${approvalId}:channel`) || this.pending.has(`${approvalId}:dm`) || this.pending.has(approvalId);
     if (!hasOtherPending) {
       this.requestCache.delete(approvalId);
     }
@@ -715,11 +661,7 @@ export class DiscordExecApprovalHandler {
     await this.finalizeMessage(pending.discordChannelId, pending.discordMessageId, container);
   }
 
-  private async finalizeMessage(
-    channelId: string,
-    messageId: string,
-    container: DiscordUiContainer,
-  ): Promise<void> {
+  private async finalizeMessage(channelId: string, messageId: string, container: DiscordUiContainer): Promise<void> {
     if (!this.opts.config.cleanupAfterResolve) {
       await this.updateMessage(channelId, messageId, container);
       return;
@@ -741,11 +683,7 @@ export class DiscordExecApprovalHandler {
     }
   }
 
-  private async updateMessage(
-    channelId: string,
-    messageId: string,
-    container: DiscordUiContainer,
-  ): Promise<void> {
+  private async updateMessage(channelId: string, messageId: string, container: DiscordUiContainer): Promise<void> {
     try {
       const { rest, request: discordRequest } = createDiscordClient(
         { token: this.opts.token, accountId: this.opts.accountId },

@@ -34,7 +34,6 @@ function ttTag(key: string | undefined): string {
 }
 
 import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
-import { ModelRefusedError } from "../agents/model-refused-error.js";
 import {
   listAgentIds,
   resolveAgentDir,
@@ -48,17 +47,11 @@ import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budge
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
 import { lookupCachedContextTokens } from "../agents/context-cache.js";
-import {
-  buildAgentRequestTimeContext,
-  buildAgentTurnPromptWithTimeContext,
-} from "../agents/current-time.js";
+import { buildAgentRequestTimeContext, buildAgentTurnPromptWithTimeContext } from "../agents/current-time.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { formatAgentInternalEventsForPrompt } from "../agents/internal-events.js";
-import {
-  resolveAgentLaneDefaultTimeoutSeconds,
-  resolveEmbeddedAgentRunTimeoutMs,
-} from "../agents/lanes.js";
+import { resolveAgentLaneDefaultTimeoutSeconds, resolveEmbeddedAgentRunTimeoutMs } from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   createModelFallbackCompactionController,
@@ -73,6 +66,7 @@ import {
   shouldPromoteFallback,
   type ModelFallbackTransition,
 } from "../agents/model-fallback.js";
+import { ModelRefusedError } from "../agents/model-refused-error.js";
 import {
   buildAllowedModelSet,
   formatModelIgnoredRefusal,
@@ -102,17 +96,11 @@ import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
-import {
-  isSkillsSnapshotStale,
-  resolveAgentSkillsSnapshotForRun,
-} from "../agents/skills/session-snapshot-policy.js";
+import { isSkillsSnapshotStale, resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
 import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
-import {
-  buildFallbackAttemptSummaries,
-  buildFallbackReasonSummary,
-} from "../auto-reply/fallback-state.js";
+import { buildFallbackAttemptSummaries, buildFallbackReasonSummary } from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
 import {
   runMemoryReminderIfNeeded,
@@ -151,16 +139,8 @@ import { formatCliCommand } from "../cli/command-format.js";
 import { resolveCommandSecretRefsViaGateway } from "../cli/command-secret-gateway.js";
 import { getAgentRuntimeCommandSecretTargetIds } from "../cli/command-secret-targets.js";
 import { type CliDeps, createDefaultDeps } from "../cli/deps.js";
-import {
-  loadConfig,
-  readConfigFileSnapshotForWrite,
-  setRuntimeConfigSnapshot,
-} from "../config/config.js";
-import {
-  mutateSessionStoreEntry,
-  resolveAgentIdFromSessionKey,
-  type SessionEntry,
-} from "../config/sessions.js";
+import { loadConfig, readConfigFileSnapshotForWrite, setRuntimeConfigSnapshot } from "../config/config.js";
+import { mutateSessionStoreEntry, resolveAgentIdFromSessionKey, type SessionEntry } from "../config/sessions.js";
 import { mergeSessionEntryPreservingLoadState } from "../config/sessions/merge-load-state.js";
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import {
@@ -323,16 +303,11 @@ async function persistSessionEntry(params: PersistSessionEntryParams): Promise<v
     params.generationGuard.expectedSessionId = persisted.sessionId;
   }
   if (ttAt) {
-    log.info(
-      `[turn-timing] persist-session-entry session=${ttTag(params.sessionKey)} ms=${Date.now() - ttAt}`,
-    );
+    log.info(`[turn-timing] persist-session-entry session=${ttTag(params.sessionKey)} ms=${Date.now() - ttAt}`);
   }
 }
 
-function prependInternalEventContext(
-  body: string,
-  events: AgentCommandOpts["internalEvents"],
-): string {
+function prependInternalEventContext(body: string, events: AgentCommandOpts["internalEvents"]): string {
   if (body.includes("OpenClaw runtime context (internal):")) {
     return body;
   }
@@ -513,9 +488,7 @@ function runAgentAttempt(params: {
     assertEngramEmbeddedRuntime({ agentId: params.sessionAgentId, runtime: "cli" });
   }
   if (params.opts.inputSystemEntry && cliProvider) {
-    throw new Error(
-      "Live voice cannot start with a CLI-backed model. Select an API-backed model and try again.",
-    );
+    throw new Error("Live voice cannot start with a CLI-backed model. Select an API-backed model and try again.");
   }
   if (cliProvider) {
     const cliSessionId = getCliSessionId(params.sessionEntry, params.providerOverride);
@@ -544,10 +517,7 @@ function runAgentAttempt(params: {
         model: params.modelOverride,
         thinkLevel: params.resolvedThinkLevel,
         timeoutMs: params.timeoutMs,
-        abortSignal: combineModelFallbackAbortSignals(
-          params.opts.abortSignal,
-          params.candidateAbortSignal,
-        ),
+        abortSignal: combineModelFallbackAbortSignals(params.opts.abortSignal, params.candidateAbortSignal),
         runId: params.runId,
         extraSystemPrompt: params.opts.extraSystemPrompt,
         cliSessionId: nextCliSessionId,
@@ -600,20 +570,11 @@ function runAgentAttempt(params: {
         // Retry with no session ID (will create a new session)
         return runCliWithSession(undefined).then(async (result) => {
           // Update session store with new CLI session ID if available
-          if (
-            result.meta.agentMeta?.sessionId &&
-            params.sessionKey &&
-            params.sessionStore &&
-            params.storePath
-          ) {
+          if (result.meta.agentMeta?.sessionId && params.sessionKey && params.sessionStore && params.storePath) {
             const entry = params.sessionStore[params.sessionKey];
             if (entry) {
               const updatedEntry = { ...entry };
-              setCliSessionId(
-                updatedEntry,
-                params.providerOverride,
-                result.meta.agentMeta.sessionId,
-              );
+              setCliSessionId(updatedEntry, params.providerOverride, result.meta.agentMeta.sessionId);
               updatedEntry.updatedAt = Date.now();
 
               await persistSessionEntry({
@@ -725,17 +686,10 @@ function runAgentAttempt(params: {
     ...authProfile,
     thinkLevel: params.resolvedThinkLevel,
     verboseLevel: params.resolvedVerboseLevel,
-    timeoutMs: resolveEmbeddedAgentRunTimeoutMs(
-      params.opts.lane,
-      params.timeoutMs,
-      params.sessionAgentId,
-    ),
+    timeoutMs: resolveEmbeddedAgentRunTimeoutMs(params.opts.lane, params.timeoutMs, params.sessionAgentId),
     runId: params.runId,
     lane: params.opts.lane,
-    abortSignal: combineModelFallbackAbortSignals(
-      params.opts.abortSignal,
-      params.candidateAbortSignal,
-    ),
+    abortSignal: combineModelFallbackAbortSignals(params.opts.abortSignal, params.candidateAbortSignal),
     deferAttemptTimeoutLifecycle: true,
     extraSystemPrompt: params.opts.extraSystemPrompt,
     clientMessageId: params.opts.clientMessageId,
@@ -755,10 +709,7 @@ function runAgentAttempt(params: {
 // vocabulary and its presentation cannot drift apart -- an inline copy here is
 // how an operator's deliberate ignore came to read "model not found" (#496).
 
-async function prepareAgentCommandExecution(
-  opts: AgentCommandOpts & { senderIsOwner: boolean },
-  runtime: RuntimeEnv,
-) {
+async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsOwner: boolean }, runtime: RuntimeEnv) {
   const rawMessage = (opts.message ?? "").trim();
   if (!rawMessage) {
     throw new Error("Message (--message) is required");
@@ -782,9 +733,7 @@ async function prepareAgentCommandExecution(
   // the caller will short-circuit before an LLM turn instead of resending the
   // raw "/model ..." string as a user message on the freshly switched model.
   const isDirectiveOnly = modelDirective.hasDirective && !modelDirective.cleaned.trim();
-  const body = isDirectiveOnly
-    ? ""
-    : prependInternalEventContext(message || rawMessage, opts.internalEvents);
+  const body = isDirectiveOnly ? "" : prependInternalEventContext(message || rawMessage, opts.internalEvents);
   if (!opts.to && !opts.sessionId && !opts.sessionKey && !opts.agentId) {
     throw new Error("Pass --to <E.164>, --session-id, or --agent to choose a session");
   }
@@ -838,9 +787,7 @@ async function prepareAgentCommandExecution(
   if (agentIdOverride && opts.sessionKey) {
     const sessionAgentId = resolveAgentIdFromSessionKey(opts.sessionKey);
     if (sessionAgentId !== agentIdOverride) {
-      throw new Error(
-        `Agent id "${agentIdOverrideRaw}" does not match session key agent "${sessionAgentId}".`,
-      );
+      throw new Error(`Agent id "${agentIdOverrideRaw}" does not match session key agent "${sessionAgentId}".`);
     }
   }
   const agentCfg = cfg.agents?.defaults;
@@ -870,10 +817,7 @@ async function prepareAgentCommandExecution(
     opts.timeout !== undefined
       ? Number.parseInt(String(opts.timeout), 10)
       : resolveAgentLaneDefaultTimeoutSeconds(laneRaw);
-  if (
-    timeoutSecondsRaw !== undefined &&
-    (Number.isNaN(timeoutSecondsRaw) || timeoutSecondsRaw < 0)
-  ) {
+  if (timeoutSecondsRaw !== undefined && (Number.isNaN(timeoutSecondsRaw) || timeoutSecondsRaw < 0)) {
     throw new Error("--timeout must be a non-negative integer (seconds; 0 means no timeout)");
   }
   const timeoutMs = resolveAgentTimeoutMs({
@@ -903,9 +847,7 @@ async function prepareAgentCommandExecution(
     expectedSessionId,
   } = sessionResolution;
   const principalSessionKey = opts.sessionKey?.trim() || sessionKey;
-  const principalAgentId = principalSessionKey
-    ? resolveAgentIdFromSessionKey(principalSessionKey)
-    : undefined;
+  const principalAgentId = principalSessionKey ? resolveAgentIdFromSessionKey(principalSessionKey) : undefined;
   const isPreparedPassthroughRun =
     principalAgentId === "passthrough" &&
     (opts.allowPassthroughSession === true ||
@@ -934,8 +876,7 @@ async function prepareAgentCommandExecution(
     sessionKey,
   });
   // Internal callers (for example subagent spawns) may pin workspace inheritance.
-  const workspaceDirRaw =
-    normalizedSpawned.workspaceDir ?? resolveAgentWorkspaceDir(cfg, sessionAgentId);
+  const workspaceDirRaw = normalizedSpawned.workspaceDir ?? resolveAgentWorkspaceDir(cfg, sessionAgentId);
   const agentDir = resolveAgentDir(cfg, sessionAgentId);
   const workspace = await ensureAgentWorkspace({
     dir: workspaceDirRaw,
@@ -1155,9 +1096,7 @@ async function agentCommandInternalAdmitted(
           sessionEntry,
           ...(storePath ? { storePath } : {}),
           agentId: sessionAgentId,
-          beforeTranscriptWrite: passthroughGeneration
-            ? assertCurrentPassthroughGeneration
-            : undefined,
+          beforeTranscriptWrite: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
         });
         if (!appended.ok) {
           throw new Error(`Failed to persist model refusal: ${appended.error}`);
@@ -1183,8 +1122,7 @@ async function agentCommandInternalAdmitted(
       });
 
       if (sessionStore && sessionKey) {
-        const baseEntry = sessionStore[sessionKey] ??
-          sessionEntry ?? { sessionId, updatedAt: Date.now() };
+        const baseEntry = sessionStore[sessionKey] ?? sessionEntry ?? { sessionId, updatedAt: Date.now() };
         const next: SessionEntry = { ...baseEntry, sessionId, updatedAt: Date.now() };
         if (thinkOverride) {
           next.thinkingLevel = thinkOverride;
@@ -1238,16 +1176,12 @@ async function agentCommandInternalAdmitted(
     if (acpResolution?.kind === "ready" && sessionKey) {
       assertEngramEmbeddedRuntime({ agentId: sessionAgentId, runtime: "acp" });
       if (opts.inputSystemEntry) {
-        throw new Error(
-          "Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.",
-        );
+        throw new Error("Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.");
       }
       const startedAt = Date.now();
       registerAgentRunContext(runId, {
         sessionKey,
-        beforeTranscriptWrite: passthroughGeneration
-          ? assertCurrentPassthroughGeneration
-          : undefined,
+        beforeTranscriptWrite: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
       });
       emitAgentEvent({
         runId,
@@ -1265,9 +1199,7 @@ async function agentCommandInternalAdmitted(
         if (dispatchPolicyError) {
           throw dispatchPolicyError;
         }
-        const acpAgent = normalizeAgentId(
-          acpResolution.meta.agent || resolveAgentIdFromSessionKey(sessionKey),
-        );
+        const acpAgent = normalizeAgentId(acpResolution.meta.agent || resolveAgentIdFromSessionKey(sessionKey));
         const agentPolicyError = resolveAcpAgentPolicyError(cfg, acpAgent);
         if (agentPolicyError) {
           throw agentPolicyError;
@@ -1355,9 +1287,7 @@ async function agentCommandInternalAdmitted(
             idempotencyKey: runId,
           });
         } catch (persistError) {
-          log.warn(
-            `failed to persist ACP user turn before terminal event: ${String(persistError)}`,
-          );
+          log.warn(`failed to persist ACP user turn before terminal event: ${String(persistError)}`);
         }
         emitAgentEvent({
           runId,
@@ -1435,16 +1365,12 @@ async function agentCommandInternalAdmitted(
       verboseOverride ?? persistedVerbose ?? (agentCfg?.verboseDefault as VerboseLevel | undefined);
 
     if (sessionKey) {
-      const recoveryDeliveryChannel = resolveGatewayMessageChannel(
-        opts.replyChannel ?? opts.channel,
-      );
+      const recoveryDeliveryChannel = resolveGatewayMessageChannel(opts.replyChannel ?? opts.channel);
       const recoveryDeliveryTo = opts.replyTo ?? opts.to;
       const recoveryDeliveryAccountId = opts.replyAccountId ?? opts.accountId;
       registerAgentRunContext(runId, {
         sessionKey,
-        beforeTranscriptWrite: passthroughGeneration
-          ? assertCurrentPassthroughGeneration
-          : undefined,
+        beforeTranscriptWrite: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
         verboseLevel: resolvedVerboseLevel,
         ...(opts.inputSystemEntry ? { inputSystemEntry: opts.inputSystemEntry } : {}),
         delivery: {
@@ -1460,45 +1386,44 @@ async function agentCommandInternalAdmitted(
       });
     }
 
-    const { skillsSnapshot, needsPersistence: needsSkillsSnapshot } =
-      resolveAgentSkillsSnapshotForRun({
-        agentId: sessionAgentId,
-        resolveOrdinarySnapshot: () => {
-          const skillsSnapshotVersion = getSkillsSnapshotVersion(workspaceDir);
-          // A snapshot older than the skills version is stale: skill changes
-          // (catalog sweeps, write paths, watchers) bump the version, and this
-          // comparison is what lets stale snapshots self-invalidate instead of
-          // relying on the plugin's former boot-time clear-every-session sweep.
-          // The project is the other half of the key (#657): a project change
-          // moves which library the snapshot must be built from while every
-          // workspace version stays put. Same predicate as session-updates.ts.
-          const projectSkills = resolveSessionProjectSkillsContext({
-            cfg,
-            sessionKey,
-            agentId: sessionAgentId,
-          });
-          const staleSnapshot = isSkillsSnapshotStale({
-            snapshot: sessionEntry?.skillsSnapshot,
-            snapshotVersion: skillsSnapshotVersion,
-            projectId: projectSkills?.projectId,
-          });
-          const needsPersistence = isNewSession || !sessionEntry?.skillsSnapshot || staleSnapshot;
-          const skillFilter = resolveAgentSkillsFilter(cfg, sessionAgentId);
-          return {
-            skillsSnapshot: needsPersistence
-              ? buildWorkspaceSkillSnapshot(workspaceDir, {
-                  config: cfg,
-                  eligibility: { remote: getRemoteSkillEligibility() },
-                  snapshotVersion: skillsSnapshotVersion,
-                  skillFilter,
-                  projectSkillsDir: projectSkills?.skillsDir,
-                  projectId: projectSkills?.projectId,
-                })
-              : sessionEntry?.skillsSnapshot,
-            needsPersistence,
-          };
-        },
-      });
+    const { skillsSnapshot, needsPersistence: needsSkillsSnapshot } = resolveAgentSkillsSnapshotForRun({
+      agentId: sessionAgentId,
+      resolveOrdinarySnapshot: () => {
+        const skillsSnapshotVersion = getSkillsSnapshotVersion(workspaceDir);
+        // A snapshot older than the skills version is stale: skill changes
+        // (catalog sweeps, write paths, watchers) bump the version, and this
+        // comparison is what lets stale snapshots self-invalidate instead of
+        // relying on the plugin's former boot-time clear-every-session sweep.
+        // The project is the other half of the key (#657): a project change
+        // moves which library the snapshot must be built from while every
+        // workspace version stays put. Same predicate as session-updates.ts.
+        const projectSkills = resolveSessionProjectSkillsContext({
+          cfg,
+          sessionKey,
+          agentId: sessionAgentId,
+        });
+        const staleSnapshot = isSkillsSnapshotStale({
+          snapshot: sessionEntry?.skillsSnapshot,
+          snapshotVersion: skillsSnapshotVersion,
+          projectId: projectSkills?.projectId,
+        });
+        const needsPersistence = isNewSession || !sessionEntry?.skillsSnapshot || staleSnapshot;
+        const skillFilter = resolveAgentSkillsFilter(cfg, sessionAgentId);
+        return {
+          skillsSnapshot: needsPersistence
+            ? buildWorkspaceSkillSnapshot(workspaceDir, {
+                config: cfg,
+                eligibility: { remote: getRemoteSkillEligibility() },
+                snapshotVersion: skillsSnapshotVersion,
+                skillFilter,
+                projectSkillsDir: projectSkills?.skillsDir,
+                projectId: projectSkills?.projectId,
+              })
+            : sessionEntry?.skillsSnapshot,
+          needsPersistence,
+        };
+      },
+    });
 
     if (skillsSnapshot && sessionStore && sessionKey && needsSkillsSnapshot) {
       const current = sessionEntry ?? {
@@ -1523,8 +1448,7 @@ async function agentCommandInternalAdmitted(
 
     // Persist explicit /command overrides to the session store when we have a key.
     if (sessionStore && sessionKey) {
-      const entry = sessionStore[sessionKey] ??
-        sessionEntry ?? { sessionId, updatedAt: Date.now() };
+      const entry = sessionStore[sessionKey] ?? sessionEntry ?? { sessionId, updatedAt: Date.now() };
       const next: SessionEntry = { ...entry, sessionId, updatedAt: Date.now() };
       if (thinkOverride) {
         next.thinkingLevel = thinkOverride;
@@ -1563,10 +1487,7 @@ async function agentCommandInternalAdmitted(
     // session key. Live voice is runtime state and must be declared explicitly;
     // the permanent :voice: key alone does not mean a call is still active.
     const runContext = resolveAgentRunContext(opts);
-    const messageChannel = resolveMessageChannel(
-      runContext.messageChannel,
-      opts.replyChannel ?? opts.channel,
-    );
+    const messageChannel = resolveMessageChannel(runContext.messageChannel, opts.replyChannel ?? opts.channel);
     const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
     const routingContext = {
       agentId: sessionAgentId,
@@ -1589,18 +1510,12 @@ async function agentCommandInternalAdmitted(
     let model = defaultModel;
     let preDispatchFallbackTransition: ModelFallbackTransition | undefined;
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
-    const hasStoredOverride = Boolean(
-      sessionEntry?.modelOverride || sessionEntry?.providerOverride,
-    );
+    const hasStoredOverride = Boolean(sessionEntry?.modelOverride || sessionEntry?.providerOverride);
     const shouldApplyStoredOverride = hasStoredOverride && !voiceRouteOverridesSessionModel;
     const explicitProviderOverride =
-      typeof opts.provider === "string"
-        ? normalizeExplicitOverrideInput(opts.provider, "provider")
-        : undefined;
+      typeof opts.provider === "string" ? normalizeExplicitOverrideInput(opts.provider, "provider") : undefined;
     const explicitModelOverride =
-      typeof opts.model === "string"
-        ? normalizeExplicitOverrideInput(opts.model, "model")
-        : undefined;
+      typeof opts.model === "string" ? normalizeExplicitOverrideInput(opts.model, "model") : undefined;
     const hasExplicitRunOverride = Boolean(explicitProviderOverride || explicitModelOverride);
     if (hasExplicitRunOverride && opts.allowModelOverride !== true) {
       throw new Error("Model override is not authorized for this caller.");
@@ -1645,8 +1560,7 @@ async function agentCommandInternalAdmitted(
           ignoredModelKeys: operatorIgnoredModelKeys,
           allowAny: allowAnyModel,
           allowedKeys: allowedModelKeys,
-          inCatalog:
-            modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
+          inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
         });
         if (stickyRefusal) {
           // The operator's own pick is being bypassed for this run: they want
@@ -1656,8 +1570,7 @@ async function agentCommandInternalAdmitted(
           // available candidate (`defaultProvider/defaultModel` is the route's
           // resolved primary after compile drops) or stops there if the chain
           // has none.
-          const stickyIntent =
-            stickyRefusal === "provider_switched_off" || stickyRefusal === "model_ignored";
+          const stickyIntent = stickyRefusal === "provider_switched_off" || stickyRefusal === "model_ignored";
           const stickyDetail = formatDisplacementDetail({ reason: stickyRefusal, from: key });
           // The explainer: the real walk -- the pin passed over, then whatever
           // the default chain itself dropped at compile, then the one serving.
@@ -1739,8 +1652,7 @@ async function agentCommandInternalAdmitted(
         ignoredModelKeys: operatorIgnoredModelKeys,
         allowAny: allowAnyModel,
         allowedKeys: allowedModelKeys,
-        inCatalog:
-          modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
+        inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
       });
       if (!storedRefusal) {
         provider = normalizedStored.provider;
@@ -1763,9 +1675,7 @@ async function agentCommandInternalAdmitted(
         throw new Error("Invalid model override.");
       }
       const explicitKey = modelKey(explicitRef.provider, explicitRef.model);
-      const isCatalogModel = modelCatalog?.some(
-        (entry) => modelKey(entry.provider, entry.id) === explicitKey,
-      );
+      const isCatalogModel = modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === explicitKey);
       const explicitRefusal = resolveRunPrimaryRefusal({
         cfg,
         provider: explicitRef.provider,
@@ -1786,15 +1696,9 @@ async function agentCommandInternalAdmitted(
         const message =
           explicitRefusal === "provider_switched_off"
             ? // Operator intent, calm tone, and the remedy by name.
-              formatProviderSwitchedOffRefusal(
-                sanitizeForLog(explicitRef.provider),
-                sanitizeForLog(explicitRef.model),
-              )
+              formatProviderSwitchedOffRefusal(sanitizeForLog(explicitRef.provider), sanitizeForLog(explicitRef.model))
             : explicitRefusal === "model_ignored"
-              ? formatModelIgnoredRefusal(
-                  sanitizeForLog(explicitRef.provider),
-                  sanitizeForLog(explicitRef.model),
-                )
+              ? formatModelIgnoredRefusal(sanitizeForLog(explicitRef.provider), sanitizeForLog(explicitRef.model))
               : `Model override "${requestedModel}" is not allowed for agent "${sessionAgentId}".`;
         throw new ModelRefusedError({
           message,
@@ -1820,10 +1724,7 @@ async function agentCommandInternalAdmitted(
       // ignored by the operator themselves: on a default selection their own
       // ignore is not news (ruling 25: "we dont need to see ignored models in
       // general (hence ignored)"). Canon decides; nothing here re-derives it.
-      if (
-        droppedPrimary &&
-        shouldAnnounceDisplacement({ reason: droppedPrimary.reason, selection: "default" })
-      ) {
+      if (droppedPrimary && shouldAnnounceDisplacement({ reason: droppedPrimary.reason, selection: "default" })) {
         const requested = parseModelRef(droppedPrimary.ref, DEFAULT_PROVIDER) ?? {
           provider: "",
           model: droppedPrimary.ref,
@@ -1931,12 +1832,7 @@ async function agentCommandInternalAdmitted(
       }
       const previousLevel = resolvedThinkLevel;
       resolvedThinkLevel = reconciledThink.level;
-      if (
-        sessionEntry &&
-        sessionStore &&
-        sessionKey &&
-        sessionEntry.thinkingLevel === previousLevel
-      ) {
+      if (sessionEntry && sessionStore && sessionKey && sessionEntry.thinkingLevel === previousLevel) {
         const entry = sessionEntry;
         entry.thinkingLevel = reconciledThink.level;
         entry.updatedAt = Date.now();
@@ -2028,9 +1924,7 @@ async function agentCommandInternalAdmitted(
         inputProvenance: opts.inputProvenance,
         teamChat: opts.teamChat,
         idempotencyKey: runId,
-        beforeTranscriptWrite: passthroughGeneration
-          ? assertCurrentPassthroughGeneration
-          : undefined,
+        beforeTranscriptWrite: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
       });
       turnPersisted = true;
     };
@@ -2049,9 +1943,7 @@ async function agentCommandInternalAdmitted(
       // SessionManager. Error classes cannot reveal whether prompt submission
       // happened (OAuth refresh can fail before it with the same auth reason).
       const fallbackCompaction = createModelFallbackCompactionController({
-        initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(
-          sessionEntryForRun ?? sessionEntry,
-        ),
+        initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(sessionEntryForRun ?? sessionEntry),
         pendingInputTokens: estimateModelFallbackPendingInputTokens(
           requestSystemContext,
           ...(opts.inputSystemEntries?.map((entry) => entry.text) ??
@@ -2092,9 +1984,7 @@ async function agentCommandInternalAdmitted(
             lane: opts.lane,
             extraSystemPrompt: opts.extraSystemPrompt,
             abortSignal: opts.abortSignal,
-            beforeSessionAccess: passthroughGeneration
-              ? assertCurrentPassthroughGeneration
-              : undefined,
+            beforeSessionAccess: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
             allowGatewaySubagentBinding: opts.allowGatewaySubagentBinding,
           }),
       });
@@ -2133,16 +2023,13 @@ async function agentCommandInternalAdmitted(
         getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
         activeCandidate: resolveSessionActiveModelCandidate(sessionEntryForRun ?? sessionEntry),
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
-        beforeCandidateDispatch: passthroughGeneration
-          ? assertCurrentPassthroughGeneration
-          : undefined,
+        beforeCandidateDispatch: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
         run: (providerOverride, modelOverride, runOptions) => {
           // Dev-only: force a rate-limit failover for listed models so the
           // fallback chain can be tested without a live rate limit.
           maybeForceDevRateLimit(providerOverride, modelOverride);
           const isFirstDispatchedCandidate = fallbackAttemptIndex === 0;
-          const isFallbackRetry =
-            runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
+          const isFallbackRetry = runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
           fallbackAttemptIndex += 1;
           return runAgentAttempt({
             providerOverride,
@@ -2164,13 +2051,9 @@ async function agentCommandInternalAdmitted(
             onTurnPersisted: () => {
               turnPersisted = true;
             },
-            beforeSessionAccess: passthroughGeneration
-              ? assertCurrentPassthroughGeneration
-              : undefined,
+            beforeSessionAccess: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
-            preDispatchFallbackTransition: isFirstDispatchedCandidate
-              ? preDispatchFallbackTransition
-              : undefined,
+            preDispatchFallbackTransition: isFirstDispatchedCandidate ? preDispatchFallbackTransition : undefined,
             fallbackTransition: runOptions?.fallbackTransition,
             resolvedThinkLevel,
             timeoutMs,
@@ -2211,9 +2094,7 @@ async function agentCommandInternalAdmitted(
           try {
             await ensureFailedTurnPersisted();
           } catch (persistErr) {
-            log.warn(
-              `failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`,
-            );
+            log.warn(`failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`);
           }
           lifecycleEnded = terminalError.flush() || lifecycleEnded;
         } else {
@@ -2308,9 +2189,7 @@ async function agentCommandInternalAdmitted(
           await assertCurrentPassthroughGeneration();
           await ensureFailedTurnPersisted();
         } catch (persistErr) {
-          log.warn(
-            `failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`,
-          );
+          log.warn(`failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`);
         }
       }
       const emittedDeferredError = passthroughGenerationInvalidated

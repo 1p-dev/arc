@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import { describe, expect, it } from "vitest";
 import { createAnthropicPayloadLogger } from "./anthropic-payload-log.js";
 
 const ENV = {

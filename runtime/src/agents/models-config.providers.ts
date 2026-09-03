@@ -58,10 +58,7 @@ type SecretDefaults = {
   exec?: string;
 };
 
-const MOONSHOT_NATIVE_BASE_URLS = new Set([
-  "https://api.moonshot.ai/v1",
-  "https://api.moonshot.cn/v1",
-]);
+const MOONSHOT_NATIVE_BASE_URLS = new Set(["https://api.moonshot.ai/v1", "https://api.moonshot.cn/v1"]);
 const MODELSTUDIO_NATIVE_BASE_URLS = new Set([
   "https://coding-intl.dashscope.aliyuncs.com/v1",
   "https://coding.dashscope.aliyuncs.com/v1",
@@ -123,12 +120,9 @@ export function applyNativeStreamingUsageCompat(
 
   for (const [providerKey, provider] of Object.entries(providers)) {
     const normalizedBaseUrl = normalizeProviderBaseUrl(provider.baseUrl);
-    const isNativeMoonshot =
-      providerKey === "moonshot" && MOONSHOT_NATIVE_BASE_URLS.has(normalizedBaseUrl);
-    const isNativeModelStudio =
-      providerKey === "modelstudio" && MODELSTUDIO_NATIVE_BASE_URLS.has(normalizedBaseUrl);
-    const nextProvider =
-      isNativeMoonshot || isNativeModelStudio ? withStreamingUsageCompat(provider) : provider;
+    const isNativeMoonshot = providerKey === "moonshot" && MOONSHOT_NATIVE_BASE_URLS.has(normalizedBaseUrl);
+    const isNativeModelStudio = providerKey === "modelstudio" && MODELSTUDIO_NATIVE_BASE_URLS.has(normalizedBaseUrl);
+    const nextProvider = isNativeMoonshot || isNativeModelStudio ? withStreamingUsageCompat(provider) : provider;
     nextProviders[providerKey] = nextProvider;
     changed ||= nextProvider !== provider;
   }
@@ -136,10 +130,7 @@ export function applyNativeStreamingUsageCompat(
   return changed ? nextProviders : providers;
 }
 
-function resolveEnvApiKeyVarName(
-  provider: string,
-  env: NodeJS.ProcessEnv = process.env,
-): string | undefined {
+function resolveEnvApiKeyVarName(provider: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const resolved = resolveEnvApiKey(provider, env);
   if (!resolved) {
     return undefined;
@@ -281,10 +272,7 @@ export function normalizeAntigravityModelId(id: string): string {
   return id;
 }
 
-function normalizeProviderModels(
-  provider: ProviderConfig,
-  normalizeId: (id: string) => string,
-): ProviderConfig {
+function normalizeProviderModels(provider: ProviderConfig, normalizeId: (id: string) => string): ProviderConfig {
   let mutated = false;
   const models = provider.models.map((model) => {
     const nextId = normalizeId(model.id);
@@ -533,11 +521,7 @@ export function normalizeProviders(params: {
     // This prevents resolveConfigEnvVars()-resolved secrets from being persisted
     // to models.json as plaintext. (Fixes #38757)
     const currentApiKey = normalizedProvider.apiKey;
-    if (
-      typeof currentApiKey === "string" &&
-      currentApiKey.trim() &&
-      !ENV_VAR_NAME_RE.test(currentApiKey.trim())
-    ) {
+    if (typeof currentApiKey === "string" && currentApiKey.trim() && !ENV_VAR_NAME_RE.test(currentApiKey.trim())) {
       const envVarName = resolveEnvApiKeyVarName(normalizedKey, env);
       if (envVarName && env[envVarName] === currentApiKey) {
         mutated = true;
@@ -548,13 +532,11 @@ export function normalizeProviders(params: {
 
     // If a provider defines models, pi's ModelRegistry requires apiKey to be set.
     // Fill it from the environment or auth profiles when possible.
-    const hasModels =
-      Array.isArray(normalizedProvider.models) && normalizedProvider.models.length > 0;
+    const hasModels = Array.isArray(normalizedProvider.models) && normalizedProvider.models.length > 0;
     const normalizedApiKey = normalizeOptionalSecretInput(normalizedProvider.apiKey);
     const hasConfiguredApiKey = Boolean(normalizedApiKey || normalizedProvider.apiKey);
     if (hasModels && !hasConfiguredApiKey) {
-      const authMode =
-        normalizedProvider.auth ?? (normalizedKey === "amazon-bedrock" ? "aws-sdk" : undefined);
+      const authMode = normalizedProvider.auth ?? (normalizedKey === "amazon-bedrock" ? "aws-sdk" : undefined);
       if (authMode === "aws-sdk") {
         const apiKey = resolveAwsSdkApiKeyVarName(env);
         mutated = true;
@@ -689,10 +671,8 @@ async function resolvePluginImplicitProviders(
       agentDir: ctx.agentDir,
       workspaceDir: ctx.workspaceDir,
       env: ctx.env,
-      resolveProviderApiKey: (providerId) =>
-        ctx.resolveProviderApiKey(providerId?.trim() || provider.id),
-      resolveProviderAuth: (providerId, options) =>
-        ctx.resolveProviderAuth(providerId?.trim() || provider.id, options),
+      resolveProviderApiKey: (providerId) => ctx.resolveProviderApiKey(providerId?.trim() || provider.id),
+      resolveProviderAuth: (providerId, options) => ctx.resolveProviderAuth(providerId?.trim() || provider.id, options),
     });
     mergeImplicitProviderSet(
       discovered,
@@ -705,9 +685,7 @@ async function resolvePluginImplicitProviders(
   return Object.keys(discovered).length > 0 ? discovered : undefined;
 }
 
-export async function resolveImplicitProviders(
-  params: ImplicitProviderParams,
-): Promise<ModelsConfig["providers"]> {
+export async function resolveImplicitProviders(params: ImplicitProviderParams): Promise<ModelsConfig["providers"]> {
   const providers: Record<string, ProviderConfig> = {};
   const env = params.env ?? process.env;
   const authStore = ensureAuthProfileStore(params.agentDir, {
@@ -732,10 +710,7 @@ export async function resolveImplicitProviders(
     }
     return { apiKey: undefined, discoveryApiKey: undefined };
   };
-  const resolveProviderAuth: ProviderAuthResolver = (
-    provider: string,
-    options?: { oauthMarker?: string },
-  ) => {
+  const resolveProviderAuth: ProviderAuthResolver = (provider: string, options?: { oauthMarker?: string }) => {
     const ids = listProfilesForProvider(authStore, provider);
     let oauthCandidate:
       | {
@@ -819,9 +794,7 @@ export async function resolveImplicitProviders(
           ...implicitBedrock,
           ...existing,
           models:
-            Array.isArray(existing.models) && existing.models.length > 0
-              ? existing.models
-              : implicitBedrock.models,
+            Array.isArray(existing.models) && existing.models.length > 0 ? existing.models : implicitBedrock.models,
         }
       : implicitBedrock;
   }
@@ -844,9 +817,7 @@ export async function resolveImplicitProviders(
   return providers;
 }
 
-export function resolveImplicitAnthropicVertexProvider(params: {
-  env?: NodeJS.ProcessEnv;
-}): ProviderConfig | null {
+export function resolveImplicitAnthropicVertexProvider(params: { env?: NodeJS.ProcessEnv }): ProviderConfig | null {
   const env = params.env ?? process.env;
   if (!hasAnthropicVertexAvailableAuth(env)) {
     return null;

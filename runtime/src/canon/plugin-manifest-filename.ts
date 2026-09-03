@@ -42,10 +42,7 @@ export const INHERITED_PLUGIN_MANIFEST_FILENAME = "openclaw.plugin.json";
  * Both spellings in preference order. Every reader that enumerates candidate
  * manifest names reads this array, so membership and order have one owner.
  */
-export const PLUGIN_MANIFEST_FILENAMES = [
-  EASY_PLUGIN_MANIFEST_FILENAME,
-  INHERITED_PLUGIN_MANIFEST_FILENAME,
-] as const;
+export const PLUGIN_MANIFEST_FILENAMES = [EASY_PLUGIN_MANIFEST_FILENAME, INHERITED_PLUGIN_MANIFEST_FILENAME] as const;
 
 export type PluginManifestFilename = (typeof PLUGIN_MANIFEST_FILENAMES)[number];
 

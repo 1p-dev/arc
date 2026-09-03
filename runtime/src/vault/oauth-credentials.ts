@@ -2,12 +2,7 @@ import type { OAuthCredential, ResolvedOAuthCredential } from "../agents/auth-pr
 import type { SecretRef } from "../config/types.secrets.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
-import type {
-  VaultAuthorizationContext,
-  VaultItemMetadata,
-  VaultRef,
-  VaultStoredItem,
-} from "./types.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "./types.js";
 
 const OAUTH_BUNDLE_VERSION = 1;
 const OAUTH_SOURCE_TYPE = "auth-profile-oauth";
@@ -25,11 +20,7 @@ type OAuthVaultDependencies = {
 };
 
 function unique(values: Array<string | undefined>): string[] {
-  return [
-    ...new Set(
-      values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
 }
 
 function managementContext(): VaultAuthorizationContext {
@@ -94,9 +85,7 @@ function publicOAuthCredential(
   };
 }
 
-function bundleCredential(
-  credential: OAuthCredential /* secret-scan-ok */,
-): Record<string, unknown> {
+function bundleCredential(credential: OAuthCredential /* secret-scan-ok */): Record<string, unknown> {
   const {
     oauthRef: _oauthRef,
     metadata: _metadata,
@@ -211,15 +200,9 @@ function itemMetadata(params: {
   return {
     kind: "oauth-bundle",
     title: previous?.title ?? `${provider} OAuth account (${params.profileId})`,
-    description:
-      previous?.description ?? `OAuth credential bundle for provider profile ${params.profileId}.`,
+    description: previous?.description ?? `OAuth credential bundle for provider profile ${params.profileId}.`,
     tags: unique([...(previous?.tags ?? []), "oauth", "provider", provider]),
-    aliases: unique([
-      ...(previous?.aliases ?? []),
-      params.profileId,
-      `${provider} oauth`,
-      params.credential.email,
-    ]),
+    aliases: unique([...(previous?.aliases ?? []), params.profileId, `${provider} oauth`, params.credential.email]),
     provenance: {
       ...previous?.provenance,
       sourceType: OAUTH_SOURCE_TYPE,
@@ -266,9 +249,7 @@ export async function storeOAuthCredential(params: {
   if (
     !grants.some(
       (grant) =>
-        grant.principalType === "integration" &&
-        grant.principalId === integration &&
-        grant.actions.includes("use"),
+        grant.principalType === "integration" && grant.principalId === integration && grant.actions.includes("use"),
     )
   ) {
     await service.grantItem(context, {

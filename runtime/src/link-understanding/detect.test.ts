@@ -43,9 +43,7 @@ describe("extractLinksFromMessage", () => {
   it("blocks link-local and cloud metadata addresses", () => {
     expect(extractLinksFromMessage("http://169.254.169.254/latest/meta-data/")).toEqual([]);
     expect(extractLinksFromMessage("http://169.254.1.1/test")).toEqual([]);
-    expect(extractLinksFromMessage("http://metadata.google.internal/computeMetadata/v1/")).toEqual(
-      [],
-    );
+    expect(extractLinksFromMessage("http://metadata.google.internal/computeMetadata/v1/")).toEqual([]);
   });
 
   it("blocks CGNAT range used by Tailscale", () => {
@@ -60,9 +58,7 @@ describe("extractLinksFromMessage", () => {
   });
 
   it("allows legitimate public URLs", () => {
-    expect(extractLinksFromMessage("https://example.com/page")).toEqual([
-      "https://example.com/page",
-    ]);
+    expect(extractLinksFromMessage("https://example.com/page")).toEqual(["https://example.com/page"]);
     expect(extractLinksFromMessage("https://8.8.8.8/dns")).toEqual(["https://8.8.8.8/dns"]);
   });
 });

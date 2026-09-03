@@ -1,24 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
-import type {
-  EnsureSessionInputTargetParams,
-  EnsureSessionInputTargetResult,
-} from "../agents/session-input/types.js";
+import type { EnsureSessionInputTargetParams, EnsureSessionInputTargetResult } from "../agents/session-input/types.js";
 import { loadConfig } from "../config/config.js";
-import {
-  CURRENT_EASY_SESSION_VERSION,
-  mergeSessionEntry,
-  SessionStore,
-} from "../config/sessions.js";
+import { CURRENT_EASY_SESSION_VERSION, mergeSessionEntry, SessionStore } from "../config/sessions.js";
 import { ENGRAM_ADMISSION_REQUIRED_ERROR } from "../engram/admission.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { isAcpSessionKey } from "../routing/session-key.js";
-import {
-  ensureAndBindSessionGeneration,
-  resolveSessionGenerationIdentity,
-} from "./session-generation-identity.js";
+import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "./session-generation-identity.js";
 import { resolveGatewaySessionStoreTarget } from "./session-utils.js";
 
 /**
@@ -87,11 +77,7 @@ export async function ensureSessionInputTarget(
       return { sessionKey: target.canonicalKey, sessionId };
     } catch (error) {
       if (createdSessionId) {
-        await SessionStore.deleteIfSessionId(
-          target.storePath,
-          target.canonicalKey,
-          createdSessionId,
-        );
+        await SessionStore.deleteIfSessionId(target.storePath, target.canonicalKey, createdSessionId);
       }
       throw error;
     }

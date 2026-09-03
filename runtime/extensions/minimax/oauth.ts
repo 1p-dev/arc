@@ -136,8 +136,7 @@ async function pollOAuthToken(params: {
   if (!response.ok) {
     return {
       status: "error",
-      message:
-        (payload?.base_resp?.status_msg ?? text) || "MiniMax OAuth failed to parse response.",
+      message: (payload?.base_resp?.status_msg ?? text) || "MiniMax OAuth failed to parse response.",
     };
   }
 

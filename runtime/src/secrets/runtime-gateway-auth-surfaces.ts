@@ -108,11 +108,7 @@ export function evaluateGatewayAuthSurfaceStates(params: {
         ? 'gateway.auth.mode is "password".'
         : "no token source can win, so password auth can win.";
     }
-    if (
-      plan.authMode === "token" ||
-      plan.authMode === "none" ||
-      plan.authMode === "trusted-proxy"
-    ) {
+    if (plan.authMode === "token" || plan.authMode === "none" || plan.authMode === "trusted-proxy") {
       return `gateway.auth.mode is "${plan.authMode}".`;
     }
     if (plan.envToken) {
@@ -132,15 +128,9 @@ export function evaluateGatewayAuthSurfaceStates(params: {
       return "gateway.auth is not configured.";
     }
     if (plan.authMode === "token") {
-      return plan.envToken
-        ? "gateway token env var is configured."
-        : 'gateway.auth.mode is "token".';
+      return plan.envToken ? "gateway token env var is configured." : 'gateway.auth.mode is "token".';
     }
-    if (
-      plan.authMode === "password" ||
-      plan.authMode === "none" ||
-      plan.authMode === "trusted-proxy"
-    ) {
+    if (plan.authMode === "password" || plan.authMode === "none" || plan.authMode === "trusted-proxy") {
       return `gateway.auth.mode is "${plan.authMode}".`;
     }
     if (plan.envToken) {
@@ -194,11 +184,7 @@ export function evaluateGatewayAuthSurfaceStates(params: {
       return "password auth can win and no env/auth password is configured.";
     }
     if (!plan.passwordCanWin) {
-      if (
-        plan.authMode === "token" ||
-        plan.authMode === "none" ||
-        plan.authMode === "trusted-proxy"
-      ) {
+      if (plan.authMode === "token" || plan.authMode === "none" || plan.authMode === "trusted-proxy") {
         return `password auth cannot win with gateway.auth.mode="${plan.authMode}".`;
       }
       return "a token source can win, so password auth cannot win.";

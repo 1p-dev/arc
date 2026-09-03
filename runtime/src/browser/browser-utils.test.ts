@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  appendCdpPath,
-  getHeadersWithAuth,
-  normalizeCdpHttpBaseForJsonEndpoints,
-} from "./cdp.helpers.js";
+import { appendCdpPath, getHeadersWithAuth, normalizeCdpHttpBaseForJsonEndpoints } from "./cdp.helpers.js";
 import { __test } from "./client-fetch.js";
 import { resolveBrowserConfig, resolveProfile } from "./config.js";
 import { shouldRejectBrowserMutation } from "./csrf.js";
@@ -38,9 +34,7 @@ describe("browser target id resolution", () => {
   });
 
   it("resolves unique prefixes (case-insensitive)", () => {
-    const res = resolveTargetIdFromTabs("57a01309", [
-      { targetId: "57A01309E14B5DEE0FB41F908515A2FC" },
-    ]);
+    const res = resolveTargetIdFromTabs("57a01309", [{ targetId: "57A01309E14B5DEE0FB41F908515A2FC" }]);
     expect(res).toEqual({
       ok: true,
       targetId: "57A01309E14B5DEE0FB41F908515A2FC",
@@ -155,16 +149,12 @@ describe("cdp.helpers", () => {
   });
 
   it("normalizes direct WebSocket CDP URLs to an HTTP base for /json endpoints", () => {
-    const url = normalizeCdpHttpBaseForJsonEndpoints(
-      "wss://connect.example.com/devtools/browser/ABC?token=abc",
-    );
+    const url = normalizeCdpHttpBaseForJsonEndpoints("wss://connect.example.com/devtools/browser/ABC?token=abc");
     expect(url).toBe("https://connect.example.com/?token=abc");
   });
 
   it("preserves auth and query params when normalizing secure loopback WebSocket CDP URLs", () => {
-    const url = normalizeCdpHttpBaseForJsonEndpoints(
-      "wss://user:pass@127.0.0.1:9222/devtools/browser/ABC?token=abc",
-    );
+    const url = normalizeCdpHttpBaseForJsonEndpoints("wss://user:pass@127.0.0.1:9222/devtools/browser/ABC?token=abc");
     expect(url).toBe("https://user:pass@127.0.0.1:9222/?token=abc");
   });
 

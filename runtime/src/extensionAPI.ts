@@ -25,9 +25,4 @@ export { resolveThinkingDefault } from "./agents/model-selection.js";
 export { runEmbeddedPiAgent } from "./agents/pi-embedded.js";
 export { resolveAgentTimeoutMs } from "./agents/timeout.js";
 export { ensureAgentWorkspace } from "./agents/workspace.js";
-export {
-  resolveStorePath,
-  loadSessionStore,
-  saveSessionStore,
-  resolveSessionFilePath,
-} from "./config/sessions.js";
+export { resolveStorePath, loadSessionStore, saveSessionStore, resolveSessionFilePath } from "./config/sessions.js";

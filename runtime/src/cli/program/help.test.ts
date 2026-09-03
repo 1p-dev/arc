@@ -76,9 +76,7 @@ describe("configureProgramHelp", () => {
 
   function captureHelpOutput(program: Command): string {
     let output = "";
-    const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(((
-      chunk: string | Uint8Array,
-    ) => {
+    const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array) => {
       output += String(chunk);
       return true;
     }) as typeof process.stdout.write);

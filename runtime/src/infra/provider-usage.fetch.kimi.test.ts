@@ -93,13 +93,11 @@ describe("fetchKimiCodeUsage", () => {
       error: "HTTP 401",
       windows: [],
     });
-    await expect(fetchKimiCodeUsage("key", undefined, 5000, malformedFetch)).resolves.toMatchObject(
-      {
-        provider: "kimi",
-        error: "Unsupported response shape",
-        windows: [],
-      },
-    );
+    await expect(fetchKimiCodeUsage("key", undefined, 5000, malformedFetch)).resolves.toMatchObject({
+      provider: "kimi",
+      error: "Unsupported response shape",
+      windows: [],
+    });
   });
 
   it("never sends a custom-host key to the official Kimi usage endpoint", async () => {
@@ -109,8 +107,6 @@ describe("fetchKimiCodeUsage", () => {
       fetchKimiCodeUsage("proxy-key", "https://kimi-proxy.example/v1", 5000, mockFetch),
     ).resolves.toMatchObject({ provider: "kimi", windows: [] });
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(
-      resolveKimiCodeUsageEndpoint("https://api.kimi.com.evil.example/coding"),
-    ).toBeUndefined();
+    expect(resolveKimiCodeUsageEndpoint("https://api.kimi.com.evil.example/coding")).toBeUndefined();
   });
 });

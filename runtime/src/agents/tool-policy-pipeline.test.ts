@@ -130,10 +130,6 @@ describe("tool-policy-pipeline", () => {
       ],
       protectedToolNames: ["tools_load", "teammate"],
     });
-    expect(filtered.map((t) => (t as unknown as DummyTool).name)).toEqual([
-      "tools_load",
-      "teammate",
-      "web_search",
-    ]);
+    expect(filtered.map((t) => (t as unknown as DummyTool).name)).toEqual(["tools_load", "teammate", "web_search"]);
   });
 });

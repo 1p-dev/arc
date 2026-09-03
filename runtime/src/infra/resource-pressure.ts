@@ -228,8 +228,7 @@ export class PressureTracker {
       this.points.shift();
     }
 
-    const fraction =
-      input.limitBytes && input.limitBytes > 0 ? input.usedBytes / input.limitBytes : null;
+    const fraction = input.limitBytes && input.limitBytes > 0 ? input.usedBytes / input.limitBytes : null;
 
     // Starvation is decided BEFORE the no-limit early return below: it is a
     // fact about time, not bytes, so it needs no denominator and applies on a
@@ -330,8 +329,7 @@ export class PressureTracker {
   private updateStarvation(input: PressureInput): PressureUpdate["starvation"] {
     const expected = input.sampleIntervalMs;
     const observed = input.observedIntervalMs;
-    const measurable =
-      typeof expected === "number" && expected > 0 && typeof observed === "number";
+    const measurable = typeof expected === "number" && expected > 0 && typeof observed === "number";
     if (!measurable) {
       // No cadence, or the first tick of a run: the arm is inert, exactly as
       // PSI is inert when the kernel does not publish it.

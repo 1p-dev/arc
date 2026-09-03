@@ -15,21 +15,17 @@
  *     profile is.
  */
 
-import {
-  checkOnboardStatus,
-  type OnboardStatus,
-  type ProviderInfo,
-} from "../auth-profiles/onboard-status.js";
-import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
-import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
+import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
+import { checkOnboardStatus, type OnboardStatus, type ProviderInfo } from "../auth-profiles/onboard-status.js";
+import { resolveProviderDisplay } from "../providers/provider-display.js";
 import {
   automaticRoutingStatus,
   findRoutingUnavailable,
   readRoutingUnavailableModels,
 } from "./model-routing-status.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
-import { resolveProviderDisplay } from "../providers/provider-display.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -81,8 +77,7 @@ function cleanText(value: unknown): string | null {
 }
 
 export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
-  const registrationSessionKey =
-    typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
+  const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   const registrationModelProvider = cleanText(registrationCtx?.modelProvider);
   const registrationModelId = cleanText(registrationCtx?.modelId);
   return {
@@ -93,8 +88,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {
-        const sessionKey =
-          (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+        const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
         const [usage, resolvedEffort, unavailableModels] = await Promise.all([
           sessionKey ? getSessionContextUsage(sessionKey) : Promise.resolve(null),
           sessionKey ? getResolvedSessionEffort(sessionKey) : Promise.resolve(null),
@@ -106,19 +100,15 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
         // tool, so it remains authoritative during fallback. Session fields are
         // persisted only after that attempt completes.
         const runtimeModelId = cleanText(ctx?.modelId) ?? registrationModelId;
-        const runtimeModelProvider =
-          cleanText(ctx?.modelProvider) ?? registrationModelProvider;
+        const runtimeModelProvider = cleanText(ctx?.modelProvider) ?? registrationModelProvider;
         const lastRunModel = usage?.model ?? null;
         const selectedModel = usage?.modelOverride ?? lastRunModel;
         const selectedProvider =
-          (usage?.modelOverride
-            ? (usage?.providerOverride ?? usage?.modelProvider)
-            : usage?.modelProvider) ?? null;
+          (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ?? null;
         const model = runtimeModelId ?? selectedModel;
         const provider = runtimeModelProvider ?? selectedProvider;
         const routingUnavailable = findRoutingUnavailable(unavailableModels, provider, model);
-        const switchPending =
-          !runtimeModelId && !!usage?.modelOverride && usage.modelOverride !== lastRunModel;
+        const switchPending = !runtimeModelId && !!usage?.modelOverride && usage.modelOverride !== lastRunModel;
 
         // Which ACCOUNT (auth profile) under this provider is live? A provider can
         // hold several accounts (e.g. two Claude subscriptions), and the fallback
@@ -186,8 +176,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // Effective effort plus provenance. The raw session-store value is
           // retained as a compatibility fallback for older runtimes.
           thinkingLevel: resolvedEffort?.thinkingLevel ?? usage?.thinkingLevel ?? null,
-          thinkingLevelIsOverride:
-            resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),
+          thinkingLevelIsOverride: resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),
           fastMode: usage?.fastMode ?? null,
           contextWindow: usage?.contextWindow ?? null,
           contextPct: usage?.pct ?? null,
@@ -200,8 +189,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // = the provider's last successful account, "first-match" = a guess).
           accountId: match?.id ?? null,
           accountLabel:
-            match?.customName ??
-            (match?.id?.includes(":") ? match.id.slice(match.id.indexOf(":") + 1) : null),
+            match?.customName ?? (match?.id?.includes(":") ? match.id.slice(match.id.indexOf(":") + 1) : null),
           accountSource,
           providerAccountCount,
           note: notes.length > 0 ? notes.join(" ") : undefined,

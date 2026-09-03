@@ -100,8 +100,7 @@ function formatGenericProbeLines(probe: unknown): ChannelCapabilitiesDisplayLine
     return [{ text: "Probe: ok" }];
   }
   if (ok === false) {
-    const error =
-      typeof probeObj.error === "string" && probeObj.error ? ` (${probeObj.error})` : "";
+    const error = typeof probeObj.error === "string" && probeObj.error ? ` (${probeObj.error})` : "";
     return [{ text: `Probe: failed${error}`, tone: "error" }];
   }
   return [];
@@ -134,9 +133,7 @@ async function resolveChannelReports(params: {
     ? [params.accountOverride]
     : (() => {
         const ids = plugin.config.listAccountIds(cfg);
-        return ids.length > 0
-          ? ids
-          : [resolveChannelDefaultAccountId({ plugin, cfg, accountIds: ids })];
+        return ids.length > 0 ? ids : [resolveChannelDefaultAccountId({ plugin, cfg, accountIds: ids })];
       })();
   const reports: ChannelCapabilitiesReport[] = [];
 

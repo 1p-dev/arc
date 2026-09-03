@@ -12,13 +12,7 @@ import {
 import { BrowserTargetUnresponsiveError, describeUnresponsivePage } from "./errors.js";
 import { assertBrowserNavigationAllowed, withBrowserNavigationPolicy } from "./navigation-guard.js";
 
-export {
-  appendCdpPath,
-  fetchJson,
-  fetchOk,
-  getHeadersWithAuth,
-  isWebSocketUrl,
-} from "./cdp.helpers.js";
+export { appendCdpPath, fetchJson, fetchOk, getHeadersWithAuth, isWebSocketUrl } from "./cdp.helpers.js";
 
 export function normalizeCdpWsUrl(wsUrl: string, cdpUrl: string): string {
   const ws = new URL(wsUrl);
@@ -50,10 +44,7 @@ export function normalizeCdpWsUrl(wsUrl: string, cdpUrl: string): string {
   return ws.toString();
 }
 
-export async function captureScreenshotPng(opts: {
-  wsUrl: string;
-  fullPage?: boolean;
-}): Promise<Buffer> {
+export async function captureScreenshotPng(opts: { wsUrl: string; fullPage?: boolean }): Promise<Buffer> {
   return await captureScreenshot({
     wsUrl: opts.wsUrl,
     fullPage: opts.fullPage,
@@ -73,11 +64,7 @@ type PageResponsivenessOptions = {
  * has stopped answering never replies, and without this the caller sat at the
  * 65 s transport ceiling with nothing to say (#625).
  */
-async function probeRendererOrThrow(params: {
-  send: CdpSendFn;
-  pageLabel: string;
-  timeoutMs: number;
-}): Promise<void> {
+async function probeRendererOrThrow(params: { send: CdpSendFn; pageLabel: string; timeoutMs: number }): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const answered = await Promise.race([
     params.send("Runtime.evaluate", { expression: "1", returnByValue: true }).then(
@@ -156,8 +143,7 @@ export async function captureScreenshot(
     }
 
     const format = opts.format ?? "png";
-    const quality =
-      format === "jpeg" ? Math.max(0, Math.min(100, Math.round(opts.quality ?? 85))) : undefined;
+    const quality = format === "jpeg" ? Math.max(0, Math.min(100, Math.round(opts.quality ?? 85))) : undefined;
 
     const result = (await send("Page.captureScreenshot", {
       format,
@@ -371,11 +357,7 @@ export async function snapshotAria(
   });
 }
 
-export async function snapshotDom(opts: {
-  wsUrl: string;
-  limit?: number;
-  maxTextChars?: number;
-}): Promise<{
+export async function snapshotDom(opts: { wsUrl: string; limit?: number; maxTextChars?: number }): Promise<{
   nodes: DomSnapshotNode[];
 }> {
   const limit = Math.max(1, Math.min(5000, Math.floor(opts.limit ?? 800)));

@@ -37,11 +37,7 @@ function createRemoteModeConfig() {
   };
 }
 
-function createUnresolvedLocalAuthConfig(params: {
-  mode: "token" | "password";
-  id: string;
-  remoteFallback: string;
-}) {
+function createUnresolvedLocalAuthConfig(params: { mode: "token" | "password"; id: string; remoteFallback: string }) {
   return cfg({
     gateway: {
       mode: "local",

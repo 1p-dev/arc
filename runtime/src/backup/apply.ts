@@ -21,16 +21,12 @@
 // is internal by absence from the re-export list below, which is pinned name
 // by name in export-surface.test.ts.
 
-import type { EntityType } from "./manifest.js";
-import type { EntityApplier } from "./apply-types.js";
-import { projectSkillApplier, skillApplier, systemNoteApplier } from "./apply-skills.js";
 import { agentApplier, jobApplier, workspaceApplier } from "./apply-entities.js";
 import { flowApplier, flowProviderApplier } from "./apply-flows.js";
-import {
-  contactListApplier,
-  memorySystemApplier,
-  scheduledTaskApplier,
-} from "./apply-knowledge.js";
+import { contactListApplier, memorySystemApplier, scheduledTaskApplier } from "./apply-knowledge.js";
+import { projectSkillApplier, skillApplier, systemNoteApplier } from "./apply-skills.js";
+import type { EntityApplier } from "./apply-types.js";
+import type { EntityType } from "./manifest.js";
 
 export type { ApplyContext, CollisionResolution, EntityApplier } from "./apply-types.js";
 
@@ -46,11 +42,7 @@ export {
 } from "./apply-skills.js";
 export { agentApplier, jobApplier, workspaceApplier } from "./apply-entities.js";
 export { flowApplier, flowProviderApplier } from "./apply-flows.js";
-export {
-  contactListApplier,
-  memorySystemApplier,
-  scheduledTaskApplier,
-} from "./apply-knowledge.js";
+export { contactListApplier, memorySystemApplier, scheduledTaskApplier } from "./apply-knowledge.js";
 
 // ---------------------------------------------------------------------------
 // Registry

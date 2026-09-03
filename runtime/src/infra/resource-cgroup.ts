@@ -189,10 +189,7 @@ export class CgroupReader {
         return null;
       }
       const maxRaw = readText(path.join(this.v2Dir, "memory.max"));
-      const limitBytes =
-        maxRaw === null || maxRaw.trim() === "max"
-          ? null
-          : Number.parseInt(maxRaw.trim(), 10) || null;
+      const limitBytes = maxRaw === null || maxRaw.trim() === "max" ? null : Number.parseInt(maxRaw.trim(), 10) || null;
       const statRaw = readText(path.join(this.v2Dir, "memory.stat"));
       const stat = statRaw ? parseStatFile(statRaw) : null;
       const fileBytes = stat?.get("file") ?? null;
@@ -230,11 +227,10 @@ export class CgroupReader {
         peakBytes: readNumber(path.join(base, "memory.max_usage_in_bytes")),
         // v1 publishes the counter inside memory.oom_control, same key/value
         // shape; older kernels omit the key entirely, hence null not 0.
-        oomKillCount:
-          (() => {
-            const raw = readText(path.join(base, "memory.oom_control"));
-            return raw ? (parseStatFile(raw).get("oom_kill") ?? null) : null;
-          })(),
+        oomKillCount: (() => {
+          const raw = readText(path.join(base, "memory.oom_control"));
+          return raw ? (parseStatFile(raw).get("oom_kill") ?? null) : null;
+        })(),
       };
     }
     return null;

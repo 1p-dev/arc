@@ -2,10 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoverEasyPlugins, type PluginCandidate } from "./discovery.js";
-import {
-  clearPluginManifestRegistryCache,
-  loadPluginManifestRegistry,
-} from "./manifest-registry.js";
+import { clearPluginManifestRegistryCache, loadPluginManifestRegistry } from "./manifest-registry.js";
 import type { EasyPackageManifest } from "./manifest.js";
 import { cleanupTrackedTempDirs, makeTrackedTempDir } from "./test-helpers/fs-fixtures.js";
 
@@ -62,8 +59,7 @@ function loadRegistry(candidates: PluginCandidate[]) {
 
 function countDuplicateWarnings(registry: ReturnType<typeof loadPluginManifestRegistry>): number {
   return registry.diagnostics.filter(
-    (diagnostic) =>
-      diagnostic.level === "warn" && diagnostic.message?.includes("duplicate plugin id"),
+    (diagnostic) => diagnostic.level === "warn" && diagnostic.message?.includes("duplicate plugin id"),
   ).length;
 }
 
@@ -76,11 +72,7 @@ function prepareLinkedManifestFixture(params: { id: string; mode: "symlink" | "h
   const outsideManifest = path.join(outsideDir, "openclaw.plugin.json");
   const linkedManifest = path.join(rootDir, "openclaw.plugin.json");
   fs.writeFileSync(path.join(rootDir, "index.ts"), "export default function () {}", "utf-8");
-  fs.writeFileSync(
-    outsideManifest,
-    JSON.stringify({ id: params.id, configSchema: { type: "object" } }),
-    "utf-8",
-  );
+  fs.writeFileSync(outsideManifest, JSON.stringify({ id: params.id, configSchema: { type: "object" } }), "utf-8");
 
   try {
     if (params.mode === "symlink") {
@@ -118,10 +110,7 @@ function hasUnsafeManifestDiagnostic(registry: ReturnType<typeof loadPluginManif
   return registry.diagnostics.some((diag) => diag.message.includes("unsafe plugin manifest path"));
 }
 
-function expectUnsafeWorkspaceManifestRejected(params: {
-  id: string;
-  mode: "symlink" | "hardlink";
-}) {
+function expectUnsafeWorkspaceManifestRejected(params: { id: string; mode: "symlink" | "hardlink" }) {
   const fixture = prepareLinkedManifestFixture({ id: params.id, mode: params.mode });
   if (!fixture.linked) {
     return;
@@ -198,9 +187,7 @@ describe("loadPluginManifestRegistry", () => {
     });
 
     expect(
-      registry.diagnostics.some((diag) =>
-        diag.message.includes("bundled plugin will be overridden by global plugin"),
-      ),
+      registry.diagnostics.some((diag) => diag.message.includes("bundled plugin will be overridden by global plugin")),
     ).toBe(true);
   });
 
@@ -273,9 +260,7 @@ describe("loadPluginManifestRegistry", () => {
     });
 
     expect(
-      registry.diagnostics.some((diag) =>
-        diag.message.includes("global plugin will be overridden by bundled plugin"),
-      ),
+      registry.diagnostics.some((diag) => diag.message.includes("global plugin will be overridden by bundled plugin")),
     ).toBe(true);
   });
 
@@ -376,9 +361,7 @@ describe("loadPluginManifestRegistry", () => {
       }),
     ]);
 
-    expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(
-      false,
-    );
+    expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(false);
   });
 
   it("accepts plugin-style id hints without warning", () => {
@@ -393,9 +376,7 @@ describe("loadPluginManifestRegistry", () => {
       }),
     ]);
 
-    expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(
-      false,
-    );
+    expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(false);
   });
 
   it("accepts sandbox-style id hints without warning", () => {
@@ -410,9 +391,7 @@ describe("loadPluginManifestRegistry", () => {
       }),
     ]);
 
-    expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(
-      false,
-    );
+    expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(false);
   });
 
   it("accepts media-understanding-style id hints without warning", () => {
@@ -427,9 +406,7 @@ describe("loadPluginManifestRegistry", () => {
       }),
     ]);
 
-    expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(
-      false,
-    );
+    expect(registry.diagnostics.some((diag) => diag.message.includes("plugin id mismatch"))).toBe(false);
   });
 
   it("still warns for unrelated id hint mismatches", () => {
@@ -446,9 +423,7 @@ describe("loadPluginManifestRegistry", () => {
 
     expect(
       registry.diagnostics.some((diag) =>
-        diag.message.includes(
-          'plugin id mismatch (manifest uses "openai", entry hints "totally-different")',
-        ),
+        diag.message.includes('plugin id mismatch (manifest uses "openai", entry hints "totally-different")'),
       ),
     ).toBe(true);
   });
@@ -585,13 +560,7 @@ describe("loadPluginManifestRegistry", () => {
       format: "bundle",
       bundleFormat: "cursor",
       skills: ["skills", ".cursor/commands"],
-      bundleCapabilities: expect.arrayContaining([
-        "skills",
-        "commands",
-        "rules",
-        "hooks",
-        "mcpServers",
-      ]),
+      bundleCapabilities: expect.arrayContaining(["skills", "commands", "rules", "hooks", "mcpServers"]),
     });
   });
 
@@ -687,12 +656,12 @@ describe("loadPluginManifestRegistry", () => {
       },
     });
 
-    expect(
-      fs.realpathSync(first.plugins.find((plugin) => plugin.id === "matrix")?.rootDir ?? ""),
-    ).toBe(fs.realpathSync(matrixA));
-    expect(
-      fs.realpathSync(second.plugins.find((plugin) => plugin.id === "matrix")?.rootDir ?? ""),
-    ).toBe(fs.realpathSync(matrixB));
+    expect(fs.realpathSync(first.plugins.find((plugin) => plugin.id === "matrix")?.rootDir ?? "")).toBe(
+      fs.realpathSync(matrixA),
+    );
+    expect(fs.realpathSync(second.plugins.find((plugin) => plugin.id === "matrix")?.rootDir ?? "")).toBe(
+      fs.realpathSync(matrixB),
+    );
   });
 
   it("does not reuse cached load-path manifests across env home changes", () => {
@@ -744,12 +713,12 @@ describe("loadPluginManifestRegistry", () => {
       },
     });
 
-    expect(
-      fs.realpathSync(first.plugins.find((plugin) => plugin.id === "demo")?.rootDir ?? ""),
-    ).toBe(fs.realpathSync(demoA));
-    expect(
-      fs.realpathSync(second.plugins.find((plugin) => plugin.id === "demo")?.rootDir ?? ""),
-    ).toBe(fs.realpathSync(demoB));
+    expect(fs.realpathSync(first.plugins.find((plugin) => plugin.id === "demo")?.rootDir ?? "")).toBe(
+      fs.realpathSync(demoA),
+    );
+    expect(fs.realpathSync(second.plugins.find((plugin) => plugin.id === "demo")?.rootDir ?? "")).toBe(
+      fs.realpathSync(demoB),
+    );
   });
 });
 

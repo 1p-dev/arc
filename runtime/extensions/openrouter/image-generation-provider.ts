@@ -23,22 +23,9 @@ const SUPPORTED_MODELS = [
 ];
 const DEFAULT_TIMEOUT_MS = 180_000;
 const MAX_IMAGE_RESULTS = 4;
-const SUPPORTED_ASPECT_RATIOS = [
-  "1:1",
-  "2:3",
-  "3:2",
-  "3:4",
-  "4:3",
-  "4:5",
-  "5:4",
-  "9:16",
-  "16:9",
-  "21:9",
-] as const;
+const SUPPORTED_ASPECT_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] as const;
 
-function resolveOpenRouterBaseUrl(
-  cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
-): string {
+function resolveOpenRouterBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"]): string {
   const direct = cfg?.models?.providers?.openrouter?.baseUrl?.trim();
   return direct || OPENROUTER_DEFAULT_BASE_URL;
 }
@@ -193,9 +180,7 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
       const controller = new AbortController();
       const timeoutMs = req.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       const timeout =
-        Number.isFinite(timeoutMs) && timeoutMs > 0
-          ? setTimeout(() => controller.abort(), timeoutMs)
-          : undefined;
+        Number.isFinite(timeoutMs) && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
 
       const response = await fetch(`${resolveOpenRouterBaseUrl(req.cfg)}/chat/completions`, {
         method: "POST",
@@ -219,9 +204,7 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
 
       if (!response.ok) {
         const text = await response.text().catch(() => "");
-        throw new Error(
-          `OpenRouter image generation failed (${response.status}): ${text || response.statusText}`,
-        );
+        throw new Error(`OpenRouter image generation failed (${response.status}): ${text || response.statusText}`);
       }
 
       const images = extractOpenRouterImages(await response.json());

@@ -1,3 +1,5 @@
+import * as fs from "fs/promises";
+import { resolveEasyConfigPath } from "../../../canon/paths.js";
 /**
  * Plugin tools: sandbox_workspace_share + sandbox_workspace_unshare.
  *
@@ -13,18 +15,10 @@
  * sandboxed agent (`ownerAgentId`, default "main").
  */
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
-import * as fs from "fs/promises";
-import { resolveEasyConfigPath } from "../../../canon/paths.js";
-
+import { workspaceGet } from "../../../workspaces/manager.js";
+import { insertShare, deleteShare, getShare, listSharesForAgent } from "../../../workspaces/sandbox.js";
 import { assertOwnerOrThrow } from "../ownership.js";
 import { isActiveSandboxMode } from "../sandboxed-agents.js";
-import { workspaceGet } from "../../../workspaces/manager.js";
-import {
-  insertShare,
-  deleteShare,
-  getShare,
-  listSharesForAgent,
-} from "../../../workspaces/sandbox.js";
 
 type AgentEntry = {
   id: string;
@@ -65,7 +59,7 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
 /** How the granted agent actually consumes a share -- appended to responses so
  *  operators stop looking for a mount path that no longer exists. */
 const ACCESS_HINT =
-  "The agent reads it via its sandbox tools: sandbox_search_get_file({ workspace: \"<id>\" }) lists files, plus a path to read one (10KB windows).";
+  'The agent reads it via its sandbox tools: sandbox_search_get_file({ workspace: "<id>" }) lists files, plus a path to read one (10KB windows).';
 
 // ── sandbox_workspace_share ──────────────────────────────────────────
 
@@ -107,8 +101,7 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
       // agent with no sandbox key is: a share is only ever read back through
       // the jail's proxy tool, so granting one to a non-jailed agent serves
       // nothing (#649, the permissive face of the same confusion).
-      if (!isActiveSandboxMode(entry.sandbox))
-        return err("not_sandboxed", `agent '${agentId}' is not sandboxed`);
+      if (!isActiveSandboxMode(entry.sandbox)) return err("not_sandboxed", `agent '${agentId}' is not sandboxed`);
 
       const workspace = await workspaceGet(workspaceId);
       if (!workspace) return err("workspace_not_found", `workspace '${workspaceId}' not found`);

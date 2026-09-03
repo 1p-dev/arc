@@ -442,10 +442,7 @@ void pollDownloads();
 `;
 
 export function renderNoVncClipboardBridge(allowInput: boolean): string {
-  return NOVNC_CLIPBOARD_BRIDGE_SOURCE_TEMPLATE.replace(
-    "__EASY_ALLOW_INPUT__",
-    allowInput ? "true" : "false",
-  );
+  return NOVNC_CLIPBOARD_BRIDGE_SOURCE_TEMPLATE.replace("__EASY_ALLOW_INPUT__", allowInput ? "true" : "false");
 }
 
 export function injectNoVncClipboardBridge(html: string): string {

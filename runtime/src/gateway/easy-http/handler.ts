@@ -1,14 +1,6 @@
-import {
-  easyStatePath,
-  isWithin,
-  resolveEasyConfigPath,
-  resolveEasyStateDir,
-} from "../../canon/paths.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
-import {
-  VAULT_IMPORT_CAPABILITY_HEADER,
-  VAULT_IMPORT_RUNTIME_HEADER,
-} from "../../canon/wire-headers.js";
+import { easyStatePath, isWithin, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import { VAULT_IMPORT_CAPABILITY_HEADER, VAULT_IMPORT_RUNTIME_HEADER } from "../../canon/wire-headers.js";
 import { issueDeviceBootstrapToken } from "../../infra/device-bootstrap.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
 import { resolveDefaultAgentId } from "../../vault/access.js";
@@ -24,7 +16,13 @@ import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.
 import { saveAgentImportedVaultCredential, saveUserPromptVaultCredential } from "../../vault/user-prompt-vault.js";
 import { getVoiceBotPublicUrl, hasVoiceBotUrl, setAgentVoiceConfig } from "../../voice/config.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials } from "../../voice/credentials.js";
-import { endVoiceSession, getVoiceSession, primeVoiceCall, recordVoiceCallEnded, startVoiceSession } from "../../voice/sessions.js";
+import {
+  endVoiceSession,
+  getVoiceSession,
+  primeVoiceCall,
+  recordVoiceCallEnded,
+  startVoiceSession,
+} from "../../voice/sessions.js";
 import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
 import { WORKSPACE_FILE_CACHE_CONTROL, buildWorkspaceFileEtag } from "../../workspaces/file-cache.js";
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
@@ -36,22 +34,11 @@ const getStateDir = (): string => resolveEasyStateDir();
 const getConfigPath = (): string => resolveEasyConfigPath();
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const statePath = easyStatePath;
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { createReadStream, readFileSync } from "fs";
-import {
-  appendFile,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  stat,
-  truncate,
-  writeFile,
-} from "fs/promises";
+import { appendFile, lstat, mkdir, readFile, readdir, rename, rm, stat, truncate, writeFile } from "fs/promises";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
-import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
 
 const { join, resolve, sep, basename } = path;
 
@@ -67,8 +54,7 @@ const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
 const UPLOAD_TMP_DIR = resolve(resolveManagedEasyTmpDir(), "workspace-uploads");
 const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
-const UPLOAD_ID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const UPLOAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
 const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 
@@ -308,8 +294,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Authorization, Range",
-  "Access-Control-Expose-Headers":
-    "Content-Range, Accept-Ranges, Content-Length, ETag, Last-Modified",
+  "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length, ETag, Last-Modified",
   // Signed-URL requests use query-param auth -- no preflight needed.
   // Bearer header requests still trigger preflight; headers above cover both.
 };
@@ -344,12 +329,7 @@ interface UploadSessionMeta {
   completed?: WorkspaceUploadCompletionReceipt;
 }
 
-function json(
-  res: ServerResponse,
-  status: number,
-  payload: unknown,
-  headers?: Record<string, string>,
-) {
+function json(res: ServerResponse, status: number, payload: unknown, headers?: Record<string, string>) {
   res.writeHead(status, {
     ...UPLOAD_CORS_HEADERS,
     "Content-Type": "application/json",
@@ -435,10 +415,7 @@ async function removeUploadSession(uploadId: string): Promise<void> {
 
 const uploadSessionLocks = new Map<string, Promise<void>>();
 
-async function withUploadSessionLock<T>(
-  uploadId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
+async function withUploadSessionLock<T>(uploadId: string, operation: () => Promise<T>): Promise<T> {
   const previous = uploadSessionLocks.get(uploadId) ?? Promise.resolve();
   let release!: () => void;
   const current = new Promise<void>((resolveLock) => {
@@ -522,11 +499,7 @@ async function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<
   });
 }
 
-async function handleVoiceSession(
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-): Promise<void> {
+async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(204, UPLOAD_CORS_HEADERS);
     res.end();
@@ -560,11 +533,9 @@ async function handleVoiceSession(
   }
 
   const action = url.pathname.slice(`${VOICE_SESSION_BASE_PATH}/`.length);
-  const sessionKey =
-    typeof payload?.sessionKey === "string" ? payload.sessionKey : payload?.session_key;
+  const sessionKey = typeof payload?.sessionKey === "string" ? payload.sessionKey : payload?.session_key;
   const callId = typeof payload?.callId === "string" ? payload.callId : payload?.call_id;
-  const instanceId =
-    typeof payload?.instanceId === "string" ? payload.instanceId : payload?.instance_id;
+  const instanceId = typeof payload?.instanceId === "string" ? payload.instanceId : payload?.instance_id;
 
   try {
     if (action === "start") {
@@ -583,8 +554,7 @@ async function handleVoiceSession(
         sttCredentialId: payload?.sttCredentialId ?? payload?.stt_credential_id,
         ttsProvider: payload?.ttsProvider ?? payload?.tts_provider,
         ttsModel: payload?.ttsModel ?? payload?.tts_model,
-        ttsVoiceId:
-          payload?.ttsVoiceId ?? payload?.tts_voice_id ?? payload?.voiceId ?? payload?.voice_id,
+        ttsVoiceId: payload?.ttsVoiceId ?? payload?.tts_voice_id ?? payload?.voiceId ?? payload?.voice_id,
         ttsInstructions: payload?.ttsInstructions ?? payload?.tts_instructions,
         ttsSpeed:
           payload?.ttsSpeed != null
@@ -594,9 +564,7 @@ async function handleVoiceSession(
               : undefined,
         ttsCredentialId: payload?.ttsCredentialId ?? payload?.tts_credential_id,
         metadata:
-          payload?.metadata &&
-          typeof payload.metadata === "object" &&
-          !Array.isArray(payload.metadata)
+          payload?.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
             ? payload.metadata
             : undefined,
       };
@@ -711,11 +679,7 @@ async function handleVoiceSession(
   }
 }
 
-async function handleVoiceCredential(
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-): Promise<void> {
+async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(204, UPLOAD_CORS_HEADERS);
     res.end();
@@ -765,13 +729,16 @@ async function handleVoiceCredential(
         });
         return;
       }
-      const result = await linkVoiceCredentialRef({
-        provider: payload?.provider,
-        credentialRef: payload?.credentialRef ?? payload?.credential_ref,
-        projectId: payload?.projectId ?? payload?.project_id,
-      }, {
-        stateDir: getStateDir(),
-      });
+      const result = await linkVoiceCredentialRef(
+        {
+          provider: payload?.provider,
+          credentialRef: payload?.credentialRef ?? payload?.credential_ref,
+          projectId: payload?.projectId ?? payload?.project_id,
+        },
+        {
+          stateDir: getStateDir(),
+        },
+      );
       json(res, 200, { ok: true, ...result });
       return;
     }
@@ -811,10 +778,7 @@ async function handleVoiceCredential(
   }
 }
 
-async function readJsonBody(
-  req: IncomingMessage,
-  maxBytes = 64 * 1024,
-): Promise<Record<string, unknown>> {
+async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
   const body = await readRequestBody(req, maxBytes);
   if (body.length === 0) return {};
   return JSON.parse(body.toString("utf8")) as Record<string, unknown>;
@@ -958,10 +922,7 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     Vary: "Authorization",
     // Browser-native saves (PDF-viewer download, right-click save-as) use this
     // name; without it they fall back to the URL's last segment, "workspace-file".
-    "Content-Disposition": buildContentDisposition(
-      downloadName,
-      forceDownload ? "attachment" : "inline",
-    ),
+    "Content-Disposition": buildContentDisposition(downloadName, forceDownload ? "attachment" : "inline"),
   };
 
   if (!rangeHeader) {
@@ -1086,11 +1047,7 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
   createReadStream(abs).pipe(res);
 }
 
-async function handleWorkspaceUpload(
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-): Promise<void> {
+async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(204, UPLOAD_CORS_HEADERS);
     res.end();
@@ -1098,19 +1055,13 @@ async function handleWorkspaceUpload(
   }
 
   if (!checkAuth(req, url, { allowDeviceToken: true })) {
-    json(
-      res,
-      401,
-      { error: "unauthorized", message: "Unauthorized" },
-      { "WWW-Authenticate": "Bearer" },
-    );
+    json(res, 401, { error: "unauthorized", message: "Unauthorized" }, { "WWW-Authenticate": "Bearer" });
     return;
   }
 
   await cleanupStaleUploadSessions();
 
-  const action =
-    url.pathname.slice(WORKSPACE_UPLOAD_BASE_PATH.length).replace(/^\/+/, "") || "start";
+  const action = url.pathname.slice(WORKSPACE_UPLOAD_BASE_PATH.length).replace(/^\/+/, "") || "start";
 
   try {
     if (action === "start") {
@@ -1119,8 +1070,7 @@ async function handleWorkspaceUpload(
         return;
       }
       const body = await readJsonBody(req);
-      const totalBytes =
-        typeof body.totalBytes === "number" ? body.totalBytes : Number(body.totalBytes);
+      const totalBytes = typeof body.totalBytes === "number" ? body.totalBytes : Number(body.totalBytes);
       const overwrite = body.overwrite === true;
 
       if (!Number.isFinite(totalBytes) || totalBytes < 0) {
@@ -1136,9 +1086,7 @@ async function handleWorkspaceUpload(
       }
 
       // Backup-import target: upload zip parts into a staging directory.
-      const target = body.target as
-        | { type?: string; importId?: string; filename?: string }
-        | undefined;
+      const target = body.target as { type?: string; importId?: string; filename?: string } | undefined;
       if (target && target.type === "backup-import") {
         const importId = typeof target.importId === "string" ? target.importId : "";
         const filename = typeof target.filename === "string" ? target.filename : "";
@@ -1328,9 +1276,7 @@ async function handleWorkspaceUpload(
             });
             return;
           }
-          const { importStagingDir, onPartUploaded } = await import(
-            "../../backup/import.js"
-          );
+          const { importStagingDir, onPartUploaded } = await import("../../backup/import.js");
           const stagingDir = importStagingDir(meta.importId);
           // Backstop the /start allowlist: re-derive the basename and confirm the
           // resolved destination stays inside the staging dir before writing.
@@ -1369,12 +1315,7 @@ async function handleWorkspaceUpload(
         }
 
         const ref = { provider: "local" as const, uri: workspace.localPath };
-        const result = await writeWorkspaceFileFromLocalPath(
-          ref,
-          meta.path,
-          uploadDataPath(uploadId),
-          meta.overwrite,
-        );
+        const result = await writeWorkspaceFileFromLocalPath(ref, meta.path, uploadDataPath(uploadId), meta.overwrite);
         const completedAt = new Date().toISOString();
         meta.completed = { completedAt, result };
         meta.updatedAt = completedAt;
@@ -1478,9 +1419,7 @@ function captureIntentFromBody(body: Record<string, unknown>): VaultCaptureInten
       throw new Error("Vault capture metadata is required");
     }
     const expiresAt =
-      typeof body.expiresAt === "number" && Number.isSafeInteger(body.expiresAt)
-        ? body.expiresAt
-        : undefined;
+      typeof body.expiresAt === "number" && Number.isSafeInteger(body.expiresAt) ? body.expiresAt : undefined;
     if (operation === "create") {
       return {
         operation,
@@ -1555,10 +1494,7 @@ function capturePublicItem(item: VaultStoredItem): Record<string, unknown> {
   };
 }
 
-async function handleAgentVaultImport(
-  req: IncomingMessage,
-  res: ServerResponse,
-): Promise<void> {
+async function handleAgentVaultImport(req: IncomingMessage, res: ServerResponse): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "PUT" || !isDirectLoopbackVaultImport(req)) {
     json(res, 404, { error: "not_found", message: "Unknown vault action" });
@@ -1598,9 +1534,7 @@ async function handleAgentVaultImport(
     json(res, message === "body_too_large" ? 413 : 400, {
       error: message === "body_too_large" ? "import_too_large" : "import_failed",
       message:
-        message === "body_too_large"
-          ? "Vault import exceeds its size limit"
-          : "Vault import could not be stored",
+        message === "body_too_large" ? "Vault import exceeds its size limit" : "Vault import could not be stored",
     });
   } finally {
     material?.fill(0);
@@ -1624,7 +1558,8 @@ async function ensureCapturedItemProjectAccess(
         grant.actions.includes("discover") &&
         grant.actions.includes("use"),
     )
-  ) return;
+  )
+    return;
   await service.grantItem(context, {
     itemId,
     principalType: "project",
@@ -1771,10 +1706,7 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
 
   if (action === "admin" && req.method === "POST") {
     const body = await readJsonBody(req);
-    const projectId =
-      typeof body.projectId === "string" && body.projectId.trim()
-        ? body.projectId.trim()
-        : undefined;
+    const projectId = typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined;
     const toolBody = { ...body };
     delete toolBody.projectId;
     let config: VaultToolContext["config"];
@@ -1808,16 +1740,9 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
       json(res, 200, payload);
       return;
     }
-    const error =
-      payload && typeof payload === "object" ? (payload as { error?: unknown }).error : undefined;
+    const error = payload && typeof payload === "object" ? (payload as { error?: unknown }).error : undefined;
     const statusCode =
-      error === "access_denied"
-        ? 403
-        : error === "invalid_request"
-          ? 400
-          : error === "item_in_use"
-            ? 409
-            : 503;
+      error === "access_denied" ? 403 : error === "invalid_request" ? 400 : error === "item_in_use" ? 409 : 503;
     json(res, statusCode, payload);
     return;
   }
@@ -1886,8 +1811,7 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
         return;
       } catch (err: any) {
         const code = err instanceof InvalidCredentialNameError ? 400 : 500;
-        const errorCode =
-          err instanceof InvalidCredentialNameError ? "invalid_name" : "persist_failed";
+        const errorCode = err instanceof InvalidCredentialNameError ? "invalid_name" : "persist_failed";
         json(res, code, { error: errorCode, message: err?.message ?? String(err) });
         return;
       }
@@ -1935,11 +1859,7 @@ const DEVICE_BOOTSTRAP_OPERATOR_SCOPES = [
  * its device identity and receive a durable, revocable per-device token. This is
  * how we stop handing the shared master runtime token to browsers.
  */
-async function handleDeviceBootstrap(
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-): Promise<void> {
+async function handleDeviceBootstrap(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(204, UPLOAD_CORS_HEADERS);
     res.end();
@@ -1994,26 +1914,17 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
     return true;
   }
 
-  if (
-    url.pathname === WORKSPACE_UPLOAD_BASE_PATH ||
-    url.pathname.startsWith(`${WORKSPACE_UPLOAD_BASE_PATH}/`)
-  ) {
+  if (url.pathname === WORKSPACE_UPLOAD_BASE_PATH || url.pathname.startsWith(`${WORKSPACE_UPLOAD_BASE_PATH}/`)) {
     await handleWorkspaceUpload(req, res, url);
     return true;
   }
 
-  if (
-    url.pathname === VOICE_SESSION_BASE_PATH ||
-    url.pathname.startsWith(`${VOICE_SESSION_BASE_PATH}/`)
-  ) {
+  if (url.pathname === VOICE_SESSION_BASE_PATH || url.pathname.startsWith(`${VOICE_SESSION_BASE_PATH}/`)) {
     await handleVoiceSession(req, res, url);
     return true;
   }
 
-  if (
-    url.pathname === VOICE_CREDENTIAL_BASE_PATH ||
-    url.pathname.startsWith(`${VOICE_CREDENTIAL_BASE_PATH}/`)
-  ) {
+  if (url.pathname === VOICE_CREDENTIAL_BASE_PATH || url.pathname.startsWith(`${VOICE_CREDENTIAL_BASE_PATH}/`)) {
     await handleVoiceCredential(req, res, url);
     return true;
   }
@@ -2023,10 +1934,7 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
     return true;
   }
 
-  if (
-    url.pathname === DEVICE_BOOTSTRAP_BASE_PATH ||
-    url.pathname.startsWith(`${DEVICE_BOOTSTRAP_BASE_PATH}/`)
-  ) {
+  if (url.pathname === DEVICE_BOOTSTRAP_BASE_PATH || url.pathname.startsWith(`${DEVICE_BOOTSTRAP_BASE_PATH}/`)) {
     await handleDeviceBootstrap(req, res, url);
     return true;
   }

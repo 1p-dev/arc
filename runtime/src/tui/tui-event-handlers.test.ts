@@ -247,10 +247,9 @@ describe("tui-event-handlers: handleAgentEvent", () => {
   });
 
   it("renders BTW results separately without disturbing the active run", () => {
-    const { state, btw, setActivityStatus, loadHistory, tui, handleBtwEvent } =
-      createHandlersHarness({
-        state: { activeChatRunId: "run-main" },
-      });
+    const { state, btw, setActivityStatus, loadHistory, tui, handleBtwEvent } = createHandlersHarness({
+      state: { activeChatRunId: "run-main" },
+    });
 
     const evt: BtwEvent = {
       kind: "btw",
@@ -274,10 +273,9 @@ describe("tui-event-handlers: handleAgentEvent", () => {
   });
 
   it("keeps a local BTW result visible when its empty final chat event arrives", () => {
-    const { state, btw, loadHistory, noteLocalBtwRunId, handleBtwEvent, handleChatEvent } =
-      createHandlersHarness({
-        state: { activeChatRunId: null },
-      });
+    const { state, btw, loadHistory, noteLocalBtwRunId, handleBtwEvent, handleChatEvent } = createHandlersHarness({
+      state: { activeChatRunId: null },
+    });
 
     noteLocalBtwRunId("run-btw");
     handleBtwEvent({
@@ -370,10 +368,9 @@ describe("tui-event-handlers: handleAgentEvent", () => {
   });
 
   it("ignores lifecycle updates for non-active runs in the same session", () => {
-    const { state, tui, setActivityStatus, handleChatEvent, handleAgentEvent } =
-      createHandlersHarness({
-        state: { activeChatRunId: "run-active" },
-      });
+    const { state, tui, setActivityStatus, handleChatEvent, handleAgentEvent } = createHandlersHarness({
+      state: { activeChatRunId: "run-active" },
+    });
 
     handleChatEvent({
       runId: "run-other",
@@ -444,11 +441,7 @@ describe("tui-event-handlers: handleAgentEvent", () => {
     });
 
     expect(chatLog.updateToolResult).toHaveBeenCalledTimes(1);
-    expect(chatLog.updateToolResult).toHaveBeenCalledWith(
-      "tc-on",
-      { content: [] },
-      { isError: false },
-    );
+    expect(chatLog.updateToolResult).toHaveBeenCalledWith("tc-on", { content: [] }, { isError: false });
   });
 
   it("refreshes history after a non-local chat final", () => {
@@ -467,10 +460,9 @@ describe("tui-event-handlers: handleAgentEvent", () => {
   });
 
   function createConcurrentRunHarness(localContent = "partial") {
-    const { state, chatLog, setActivityStatus, loadHistory, handleChatEvent } =
-      createHandlersHarness({
-        state: { activeChatRunId: "run-active" },
-      });
+    const { state, chatLog, setActivityStatus, loadHistory, handleChatEvent } = createHandlersHarness({
+      state: { activeChatRunId: "run-active" },
+    });
 
     handleChatEvent({
       runId: "run-active",
@@ -483,8 +475,7 @@ describe("tui-event-handlers: handleAgentEvent", () => {
   }
 
   it("does not reload history or clear active run when another run final arrives mid-stream", () => {
-    const { state, chatLog, setActivityStatus, loadHistory, handleChatEvent } =
-      createConcurrentRunHarness("partial");
+    const { state, chatLog, setActivityStatus, loadHistory, handleChatEvent } = createConcurrentRunHarness("partial");
 
     loadHistory.mockClear();
     setActivityStatus.mockClear();
@@ -511,8 +502,7 @@ describe("tui-event-handlers: handleAgentEvent", () => {
   });
 
   it("suppresses non-local empty final placeholders during concurrent runs", () => {
-    const { state, chatLog, loadHistory, handleChatEvent } =
-      createConcurrentRunHarness("local stream");
+    const { state, chatLog, loadHistory, handleChatEvent } = createConcurrentRunHarness("local stream");
 
     loadHistory.mockClear();
     chatLog.finalizeAssistant.mockClear();

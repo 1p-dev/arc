@@ -4,12 +4,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
 
-const envSnapshot = captureEnv([
-  "EASY_AUTH_SINGLE_STORE",
-  "EASY_STATE_DIR",
-  "EASY_AGENT_DIR",
-  "PI_CODING_AGENT_DIR",
-]);
+const envSnapshot = captureEnv(["EASY_AUTH_SINGLE_STORE", "EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
 process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const { __testing, resolveAuthProfileStoreIdentity, resolveAuthProfileStoreIdentityForProfile } =
@@ -40,10 +35,7 @@ describe("auth profile store identity", () => {
   });
 
   async function writeStore(agentDir: string, profiles: Record<string, unknown>): Promise<void> {
-    await fs.writeFile(
-      path.join(agentDir, "auth-profiles.json"),
-      `${JSON.stringify({ version: 1, profiles })}\n`,
-    );
+    await fs.writeFile(path.join(agentDir, "auth-profiles.json"), `${JSON.stringify({ version: 1, profiles })}\n`);
   }
 
   it("binds an inherited profile to the main store", async () => {

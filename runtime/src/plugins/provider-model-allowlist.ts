@@ -14,10 +14,7 @@ export function ensureModelAllowlistEntry(params: {
 
   const models = { ...params.cfg.agents?.defaults?.models };
   const keySet = new Set<string>([rawModelRef]);
-  const canonicalKey = resolveAllowlistModelKey(
-    rawModelRef,
-    params.defaultProvider ?? DEFAULT_PROVIDER,
-  );
+  const canonicalKey = resolveAllowlistModelKey(rawModelRef, params.defaultProvider ?? DEFAULT_PROVIDER);
   if (canonicalKey) {
     keySet.add(canonicalKey);
   }

@@ -11,8 +11,7 @@ vi.mock("./send.js", async (importOriginal) => {
 
 describe("discord audit", () => {
   it("collects numeric channel ids and counts unresolved keys", async () => {
-    const { collectDiscordAuditChannelIds, auditDiscordChannelPermissions } =
-      await import("./audit.js");
+    const { collectDiscordAuditChannelIds, auditDiscordChannelPermissions } = await import("./audit.js");
     const { fetchChannelPermissionsDiscord } = await import("./send.js");
 
     const cfg = {

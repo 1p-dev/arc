@@ -1,7 +1,4 @@
-import type {
-  ProviderResolveDynamicModelContext,
-  ProviderRuntimeModel,
-} from "easy/plugin-sdk/core";
+import type { ProviderResolveDynamicModelContext, ProviderRuntimeModel } from "easy/plugin-sdk/core";
 import { normalizeModelCompat } from "easy/plugin-sdk/provider-models";
 
 export const PROVIDER_ID = "github-copilot";
@@ -29,10 +26,7 @@ export function resolveCopilotForwardCompatModel(
   // to preserve any special settings the registry has for codex models.
   if (trimmedModelId.toLowerCase() === CODEX_GPT_54_MODEL_ID) {
     for (const templateId of CODEX_TEMPLATE_MODEL_IDS) {
-      const template = ctx.modelRegistry.find(
-        PROVIDER_ID,
-        templateId,
-      ) as ProviderRuntimeModel | null;
+      const template = ctx.modelRegistry.find(PROVIDER_ID, templateId) as ProviderRuntimeModel | null;
       if (!template) {
         continue;
       }

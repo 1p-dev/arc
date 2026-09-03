@@ -201,12 +201,7 @@ export class MatrixDecryptBridge<TRawEvent extends DecryptBridgeRawEvent> {
     this.deps.emitMessage(decryptedRoomId, decryptedRaw);
   }
 
-  private emitFailedDecryptionOnce(
-    retryKey: string | null,
-    roomId: string,
-    event: TRawEvent,
-    error: Error,
-  ): void {
+  private emitFailedDecryptionOnce(retryKey: string | null, roomId: string, event: TRawEvent, error: Error): void {
     if (retryKey) {
       if (this.failedDecryptionsNotified.has(retryKey)) {
         return;
@@ -216,11 +211,7 @@ export class MatrixDecryptBridge<TRawEvent extends DecryptBridgeRawEvent> {
     this.deps.emitFailedDecryption(roomId, event, error);
   }
 
-  private scheduleDecryptRetry(params: {
-    event: MatrixEvent;
-    roomId: string;
-    eventId: string;
-  }): void {
+  private scheduleDecryptRetry(params: { event: MatrixEvent; roomId: string; eventId: string }): void {
     const retryKey = resolveDecryptRetryKey(params.roomId, params.eventId);
     if (!retryKey) {
       return;

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveTelegramGroupRequireMention,
-  resolveTelegramGroupToolPolicy,
-} from "./group-policy.js";
+import { resolveTelegramGroupRequireMention, resolveTelegramGroupToolPolicy } from "./group-policy.js";
 
 describe("telegram group policy", () => {
   it("resolves topic-level requireMention and chat-level tools for topic ids", () => {
@@ -28,13 +25,9 @@ describe("telegram group policy", () => {
       },
       // oxlint-disable-next-line typescript/no-explicit-any
     } as any;
-    expect(
-      resolveTelegramGroupRequireMention({ cfg: telegramCfg, groupId: "-1001:topic:77" }),
-    ).toBe(false);
-    expect(resolveTelegramGroupToolPolicy({ cfg: telegramCfg, groupId: "-1001:topic:77" })).toEqual(
-      {
-        allow: ["message.send"],
-      },
-    );
+    expect(resolveTelegramGroupRequireMention({ cfg: telegramCfg, groupId: "-1001:topic:77" })).toBe(false);
+    expect(resolveTelegramGroupToolPolicy({ cfg: telegramCfg, groupId: "-1001:topic:77" })).toEqual({
+      allow: ["message.send"],
+    });
   });
 });

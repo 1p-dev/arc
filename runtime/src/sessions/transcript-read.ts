@@ -99,10 +99,7 @@ export async function readTranscript(
  * typed `openclawSystem` metadata on system entries (which are stored as
  * user-role messages and would otherwise masquerade as plain user rows).
  */
-export function mapTranscriptEntryForDebug(
-  entry: TranscriptEntry,
-  index: number,
-): Record<string, unknown> {
+export function mapTranscriptEntryForDebug(entry: TranscriptEntry, index: number): Record<string, unknown> {
   const msg = entry.message;
   if (!msg) {
     // Compaction entries: show the summary -- the prompt the model resumes from.

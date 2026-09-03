@@ -75,8 +75,7 @@ describe("runInputSystemEntryTurn", () => {
       type: "message",
       message: {
         role: "user",
-        content:
-          "[system] Voice call started. Load the voice skill and consider voice mode active.",
+        content: "[system] Voice call started. Load the voice skill and consider voice mode active.",
         timestamp: 123,
         idempotencyKey: "voice:start:1",
         provenance: { kind: "internal_system" },
@@ -150,8 +149,7 @@ describe("runInputSystemEntryTurn", () => {
         .getEntries()
         .map((entry) =>
           entry.type === "message"
-            ? (entry.message as unknown as { openclawSystem?: { type?: string } }).openclawSystem
-                ?.type
+            ? (entry.message as unknown as { openclawSystem?: { type?: string } }).openclawSystem?.type
             : entry.type,
         ),
     ).toEqual(["prepared-agent-attachment", "prepared-agent-attachment", "prepared-agent-task"]);
@@ -211,10 +209,8 @@ describe("runInputSystemEntryTurn", () => {
 
     expect(retryMessages).not.toBe(messages);
     expect(entry.content).toBe("[system] Voice call started.");
-    const retryText = (retryMessages[0] as unknown as { content: Array<{ text: string }> })
-      .content[0]?.text;
-    const originalText = (modelHistoryEntry as unknown as { content: Array<{ text: string }> })
-      .content[0]?.text;
+    const retryText = (retryMessages[0] as unknown as { content: Array<{ text: string }> }).content[0]?.text;
+    const originalText = (modelHistoryEntry as unknown as { content: Array<{ text: string }> }).content[0]?.text;
     expect(retryText).toContain(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE);
     expect(originalText).not.toContain(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE);
   });

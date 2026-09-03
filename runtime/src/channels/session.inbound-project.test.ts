@@ -5,8 +5,7 @@ const hasSessionProjectAssignment = vi.fn<(sessionKey: string) => boolean>(() =>
 const getRuntimeConfigSnapshot = vi.fn<() => unknown>();
 
 vi.mock("../projects/store.js", () => ({
-  setSessionProjectId: (sessionKey: string, projectId: string) =>
-    setSessionProjectId(sessionKey, projectId),
+  setSessionProjectId: (sessionKey: string, projectId: string) => setSessionProjectId(sessionKey, projectId),
   hasSessionProjectAssignment: (sessionKey: string) => hasSessionProjectAssignment(sessionKey),
 }));
 vi.mock("../config/io.js", () => ({

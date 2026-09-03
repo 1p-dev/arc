@@ -23,9 +23,7 @@ import { updateCommand } from "./update-command.js";
 
 export async function updateWizardCommand(opts: UpdateWizardOptions = {}): Promise<void> {
   if (!process.stdin.isTTY) {
-    defaultRuntime.error(
-      "Update wizard requires a TTY. Use `openclaw update --channel <stable|beta|dev>` instead.",
-    );
+    defaultRuntime.error("Update wizard requires a TTY. Use `openclaw update --channel <stable|beta|dev>` instead.");
     defaultRuntime.exit(1);
     return;
   }
@@ -46,15 +44,11 @@ export async function updateWizardCommand(opts: UpdateWizardOptions = {}): Promi
     readConfigFileSnapshot(),
   ]);
 
-  const configChannel = configSnapshot.valid
-    ? normalizeUpdateChannel(configSnapshot.config.update?.channel)
-    : null;
+  const configChannel = configSnapshot.valid ? normalizeUpdateChannel(configSnapshot.config.update?.channel) : null;
   const channelInfo = resolveEffectiveUpdateChannel({
     configChannel,
     installKind: updateStatus.installKind,
-    git: updateStatus.git
-      ? { tag: updateStatus.git.tag, branch: updateStatus.git.branch }
-      : undefined,
+    git: updateStatus.git ? { tag: updateStatus.git.tag, branch: updateStatus.git.branch } : undefined,
   });
   const channelLabel = formatUpdateChannelLabel({
     channel: channelInfo.channel,
@@ -115,9 +109,7 @@ export async function updateWizardCommand(opts: UpdateWizardOptions = {}): Promi
       }
 
       const ok = await confirm({
-        message: stylePromptMessage(
-          `Create a git checkout at ${gitDir}? (override via EASY_GIT_DIR)`,
-        ),
+        message: stylePromptMessage(`Create a git checkout at ${gitDir}? (override via EASY_GIT_DIR)`),
         initialValue: true,
       });
       if (isCancel(ok) || !ok) {

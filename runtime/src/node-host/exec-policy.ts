@@ -61,8 +61,7 @@ export function evaluateSystemRunPolicy(params: {
   shellWrapperInvocation: boolean;
 }): SystemRunPolicyDecision {
   const shellWrapperBlocked = params.security === "allowlist" && params.shellWrapperInvocation;
-  const windowsShellWrapperBlocked =
-    shellWrapperBlocked && params.isWindows && params.cmdInvocation;
+  const windowsShellWrapperBlocked = shellWrapperBlocked && params.isWindows && params.cmdInvocation;
   const analysisOk = shellWrapperBlocked ? false : params.analysisOk;
   const allowlistSatisfied = shellWrapperBlocked ? false : params.allowlistSatisfied;
   const approvedByAsk = params.approvalDecision !== null || params.approved === true;

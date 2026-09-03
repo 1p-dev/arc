@@ -30,7 +30,6 @@
 
 import * as path from "node:path";
 import { isWithin } from "../canon/paths.js";
-
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 export interface LargeUploadItem {
@@ -51,10 +50,9 @@ interface Store {
   map: Map<string, LargeUploadItem[]>;
 }
 
-const store = resolveGlobalSingleton<Store>(
-  Symbol.for("easy.workspaces.large-upload-tracker.state"),
-  () => ({ map: new Map<string, LargeUploadItem[]>() }),
-);
+const store = resolveGlobalSingleton<Store>(Symbol.for("easy.workspaces.large-upload-tracker.state"), () => ({
+  map: new Map<string, LargeUploadItem[]>(),
+}));
 
 /** Plain files are flagged at/above this size. Override via env. */
 const DEFAULT_LARGE_BYTES = 25 * 1024 * 1024;
@@ -72,8 +70,22 @@ const TTL_MS = 30 * 60 * 1000;
 const MAX_ITEMS = 5;
 
 const ARCHIVE_EXTS = new Set([
-  "zip", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz",
-  "7z", "rar", "zst", "lz", "lzma", "cab", "iso",
+  "zip",
+  "tar",
+  "gz",
+  "tgz",
+  "bz2",
+  "tbz",
+  "tbz2",
+  "xz",
+  "txz",
+  "7z",
+  "rar",
+  "zst",
+  "lz",
+  "lzma",
+  "cab",
+  "iso",
 ]);
 
 function largeBytesThreshold(): number {

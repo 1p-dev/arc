@@ -21,18 +21,18 @@
 // `rt.notify_human` is one-way: it sends a message and returns. No
 // pending_asks row, no correlationId.
 
-import type { EasyPluginApi } from "../../../plugins/types.js";
 import { randomUUID } from "node:crypto";
-import { appendRuntimeEvent, getRun } from "../../../flowdown/store/runs.js";
-import type { AskHumanTarget } from "../../../flowdown/runtime/types.js";
-import { createAsk } from "../../../flowdown/runtime/pending-asks.js";
-import { DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
-import { resolveAskTarget } from "./targetResolver.js";
-import { isEmailSenderAllowed, injectMessageIntoSession } from "../flowRuntimeGateway.js";
-import { sendRuntimeChannelMessage } from "../../../channels/runtime-channel-send.js";
 import { claimConversationForRun } from "../../../channels/flow-conversation-locks.js";
+import { sendRuntimeChannelMessage } from "../../../channels/runtime-channel-send.js";
+import { DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
+import { createAsk } from "../../../flowdown/runtime/pending-asks.js";
+import type { AskHumanTarget } from "../../../flowdown/runtime/types.js";
+import { appendRuntimeEvent, getRun } from "../../../flowdown/store/runs.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
+import { isEmailSenderAllowed, injectMessageIntoSession } from "../flowRuntimeGateway.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import { parseSkillNames } from "./skills-injection.js";
+import { resolveAskTarget } from "./targetResolver.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -73,12 +73,9 @@ async function askHuman(
   const idleTimeoutMs = numberOrDefault(params.idleTimeoutMs, DEFAULT_IDLE_MS);
   const hardTimeoutMs = numberOrDefault(params.hardTimeoutMs, DEFAULT_HARD_MS);
   const metadata = isPlainObject(params.metadata) ? params.metadata : null;
-  const greeting = typeof params.greeting === "string" && params.greeting.trim()
-    ? params.greeting.trim()
-    : null;
-  const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
-    ? params.idempotencyKey
-    : undefined;
+  const greeting = typeof params.greeting === "string" && params.greeting.trim() ? params.greeting.trim() : null;
+  const idempotencyKey =
+    typeof params.idempotencyKey === "string" && params.idempotencyKey ? params.idempotencyKey : undefined;
   // Opt-in muzzle: when the caller passes `lock: true` (the agent shape's
   // non-email asks — telegram etc.), hold the chat for this run so the main
   // agent stays silent while we await the reply. Email needs no lock (its
@@ -123,9 +120,10 @@ async function askHuman(
   // (which completes this ask). We register the pending ask exactly like a channel
   // ask so flow_step / flow_response / the await all work unchanged.
   if (deliverMode === "inject") {
-    const sessionKey = typeof (target as { sessionKey?: unknown }).sessionKey === "string"
-      ? (target as { sessionKey: string }).sessionKey
-      : null;
+    const sessionKey =
+      typeof (target as { sessionKey?: unknown }).sessionKey === "string"
+        ? (target as { sessionKey: string }).sessionKey
+        : null;
     if (!sessionKey) {
       return { error: "no_destination", message: "deliver:'inject' requires target.kind='session' with a sessionKey." };
     }
@@ -139,7 +137,10 @@ async function askHuman(
         idempotencyKey: `ask_inject_${correlationId}`,
       });
     } catch (err) {
-      return { error: "inject_failed", message: `Failed to inject the question into session ${sessionKey}: ${(err as Error).message}` };
+      return {
+        error: "inject_failed",
+        message: `Failed to inject the question into session ${sessionKey}: ${(err as Error).message}`,
+      };
     }
     createAsk({
       correlationId,
@@ -160,7 +161,9 @@ async function askHuman(
       hardTimeoutMs,
       metadata: { ...(metadata ?? {}), urgency, delivery: "inject" },
     });
-    api.logger?.info?.(`[runtime ask_human] injected question into session ${sessionKey} correlationId=${correlationId}`);
+    api.logger?.info?.(
+      `[runtime ask_human] injected question into session ${sessionKey} correlationId=${correlationId}`,
+    );
     return { correlationId };
   }
 
@@ -257,7 +260,9 @@ async function askHuman(
         address: dest.address,
         message: warning,
       });
-    } catch { /* advisory only — never block the ask */ }
+    } catch {
+      /* advisory only — never block the ask */
+    }
   }
 
   // SEND the question on the resolved channel. We render the question as
@@ -271,7 +276,9 @@ async function askHuman(
   // box must not email anyone during a build) — just register the ask below so the
   // run suspends and the live-resume check can drive the scripted reply.
   if (smoke) {
-    api.logger?.info?.(`[runtime ask_human] smoke: send suppressed for ${dest.channel}:${dest.address} correlationId=${correlationId}`);
+    api.logger?.info?.(
+      `[runtime ask_human] smoke: send suppressed for ${dest.channel}:${dest.address} correlationId=${correlationId}`,
+    );
   } else {
     try {
       const send = await sendRuntimeChannelMessage(api, {
@@ -290,8 +297,8 @@ async function askHuman(
       }
       api.logger?.info?.(
         `[runtime ask_human] sent question on ${dest.channel}:${dest.address}` +
-        (dest.accountId ? ` (account=${dest.accountId})` : "") +
-        ` correlationId=${correlationId}`,
+          (dest.accountId ? ` (account=${dest.accountId})` : "") +
+          ` correlationId=${correlationId}`,
       );
       // Muzzle: hold this chat for the run so the main agent does not also reply
       // to the partner's inbound while we await it. Opt-in (lock:true) and
@@ -388,10 +395,7 @@ function renderQuestionMessage(params: { goal: string; schema: Record<string, un
  * caller-input refusal without an agent call and without a second delivery
  * route: `{kind:"operator"}` is a target this already resolves.
  */
-export async function notifyOperator(
-  api: EasyPluginApi,
-  message: string,
-): Promise<void> {
+export async function notifyOperator(api: EasyPluginApi, message: string): Promise<void> {
   try {
     await notifyHuman(api, { target: { kind: "operator" }, message });
   } catch {
@@ -403,19 +407,19 @@ export async function notifyOperator(
 async function notifyHuman(
   api: EasyPluginApi,
   params: Record<string, unknown>,
-): Promise<{
-  delivered: { channel: string; ok: boolean; error?: string }[];
-} | { error: string; message: string }> {
+): Promise<
+  | {
+      delivered: { channel: string; ok: boolean; error?: string }[];
+    }
+  | { error: string; message: string }
+> {
   const message = requiredString(params.message, "message");
   const target = requireTarget(params.target);
   const urgency = parseUrgency(params.urgency);
   // Email subject line (ignored by non-email channels). Flows pass this via
   // notify_human({subject}); without it the email send falls back to a
   // body-derived subject rather than an empty one.
-  const subject =
-    typeof params.subject === "string" && params.subject.trim()
-      ? params.subject.trim()
-      : undefined;
+  const subject = typeof params.subject === "string" && params.subject.trim() ? params.subject.trim() : undefined;
 
   // Single-tenant v1: use the shared contacts partition.
   // (params.workspaceId / params.runId are accepted by callers for
@@ -452,9 +456,10 @@ async function notifyHuman(
       text: message,
       accountId: dest.accountId,
       ...(subject ? { subject } : {}),
-      idempotencyKey: typeof params.idempotencyKey === "string" && params.idempotencyKey
-        ? params.idempotencyKey
-        : `notify_${randomUUID().replace(/-/g, "")}`,
+      idempotencyKey:
+        typeof params.idempotencyKey === "string" && params.idempotencyKey
+          ? params.idempotencyKey
+          : `notify_${randomUUID().replace(/-/g, "")}`,
     });
     if (!send.ok) {
       return { delivered: [{ channel: dest.channel, ok: false, error: send.error }] };
@@ -497,10 +502,12 @@ function wrap(handler: (params: Record<string, unknown>) => Promise<unknown>): G
 }
 
 function isErrorEnvelope(value: unknown): value is { error: string; message: string } {
-  return isPlainObject(value)
-    && typeof (value as { error?: unknown }).error === "string"
-    && typeof (value as { message?: unknown }).message === "string"
-    && !("correlationId" in value);
+  return (
+    isPlainObject(value) &&
+    typeof (value as { error?: unknown }).error === "string" &&
+    typeof (value as { message?: unknown }).message === "string" &&
+    !("correlationId" in value)
+  );
 }
 
 function requiredString(value: unknown, name: string): string {
@@ -531,7 +538,8 @@ function requireTarget(value: unknown): AskHumanTarget {
     const channel = (value as { channel?: unknown }).channel;
     const to = (value as { to?: unknown }).to;
     const account = (value as { account?: unknown }).account;
-    if (typeof channel !== "string" || !channel.trim()) throw new Error("target.channel is required when kind='channel'");
+    if (typeof channel !== "string" || !channel.trim())
+      throw new Error("target.channel is required when kind='channel'");
     if (typeof to !== "string" || !to.trim()) throw new Error("target.to is required when kind='channel'");
     return {
       kind: "channel",

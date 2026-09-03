@@ -391,10 +391,7 @@ export function isValidOpenAIModel(model: string, baseUrl?: string): boolean {
   return OPENAI_TTS_MODELS.includes(model as (typeof OPENAI_TTS_MODELS)[number]);
 }
 
-export function resolveOpenAITtsInstructions(
-  model: string,
-  instructions?: string,
-): string | undefined {
+export function resolveOpenAITtsInstructions(model: string, instructions?: string): string | undefined {
   const next = trimToUndefined(instructions);
   return next && model.includes("gpt-4o-mini-tts") ? next : undefined;
 }
@@ -419,10 +416,7 @@ type SummaryModelSelection = {
   source: "summaryModel" | "default";
 };
 
-function resolveSummaryModelRef(
-  cfg: EasyConfig,
-  config: ResolvedTtsConfig,
-): SummaryModelSelection {
+function resolveSummaryModelRef(cfg: EasyConfig, config: ResolvedTtsConfig): SummaryModelSelection {
   const defaultRef = resolveDefaultModelForAgent({ cfg });
   const override = config.summaryModel?.trim();
   if (!override) {
@@ -464,10 +458,7 @@ export async function summarizeText(params: {
     throw new Error(resolved.error ?? `Unknown summary model: ${ref.provider}/${ref.model}`);
   }
   const completionModel = prepareModelForSimpleCompletion({ model: resolved.model, cfg });
-  const apiKey = requireApiKey(
-    await getApiKeyForModel({ model: completionModel, cfg }),
-    ref.provider,
-  );
+  const apiKey = requireApiKey(await getApiKeyForModel({ model: completionModel, cfg }), ref.provider);
 
   try {
     const controller = new AbortController();
@@ -526,10 +517,7 @@ export async function summarizeText(params: {
   }
 }
 
-export function scheduleCleanup(
-  tempDir: string,
-  delayMs: number = TEMP_FILE_CLEANUP_DELAY_MS,
-): void {
+export function scheduleCleanup(tempDir: string, delayMs: number = TEMP_FILE_CLEANUP_DELAY_MS): void {
   const timer = setTimeout(() => {
     try {
       rmSync(tempDir, { recursive: true, force: true });
@@ -628,8 +616,7 @@ export async function openaiTTS(params: {
   responseFormat: "mp3" | "opus" | "pcm";
   timeoutMs: number;
 }): Promise<Buffer> {
-  const { text, apiKey, baseUrl, model, voice, speed, instructions, responseFormat, timeoutMs } =
-    params;
+  const { text, apiKey, baseUrl, model, voice, speed, instructions, responseFormat, timeoutMs } = params;
   const effectiveInstructions = resolveOpenAITtsInstructions(model, instructions);
 
   if (!isValidOpenAIModel(model, baseUrl)) {

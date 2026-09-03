@@ -48,9 +48,7 @@ registerCoreCommand({
       }
     }
 
-    const jobHint = ctx.args?.trim()
-      ? `\n\nStart with: debug_job_trace(jobId: "${ctx.args.trim()}")`
-      : "";
+    const jobHint = ctx.args?.trim() ? `\n\nStart with: debug_job_trace(jobId: "${ctx.args.trim()}")` : "";
 
     return {
       text: `🔍 **Debug Agent Ready**\n\nStart a chat with the **debugger** agent to inspect sessions, trace job execution, and analyse token usage.\n\nAvailable tools (on all agents):\n- \`debug_session_list\` -- find sessions by agent, label, or recency\n- \`debug_session_read\` -- read full transcripts with system prompts and token breakdown\n- \`debug_job_trace\` -- trace a complete job across all agent sessions${jobHint}`,

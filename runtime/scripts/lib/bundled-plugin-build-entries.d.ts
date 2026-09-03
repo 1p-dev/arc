@@ -12,10 +12,6 @@ export type BundledPluginBuildEntryParams = {
   env?: NodeJS.ProcessEnv;
 };
 
-export function collectBundledPluginBuildEntries(
-  params?: BundledPluginBuildEntryParams,
-): BundledPluginBuildEntry[];
-export function listBundledPluginBuildEntries(
-  params?: BundledPluginBuildEntryParams,
-): Record<string, string>;
+export function collectBundledPluginBuildEntries(params?: BundledPluginBuildEntryParams): BundledPluginBuildEntry[];
+export function listBundledPluginBuildEntries(params?: BundledPluginBuildEntryParams): Record<string, string>;
 export function listBundledPluginPackArtifacts(params?: BundledPluginBuildEntryParams): string[];

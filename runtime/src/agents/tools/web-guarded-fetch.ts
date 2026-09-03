@@ -21,10 +21,7 @@ type WebToolGuardedFetchOptions = Omit<
 };
 type WebToolEndpointFetchOptions = Omit<WebToolGuardedFetchOptions, "policy" | "useEnvProxy">;
 
-function resolveTimeoutMs(params: {
-  timeoutMs?: number;
-  timeoutSeconds?: number;
-}): number | undefined {
+function resolveTimeoutMs(params: { timeoutMs?: number; timeoutSeconds?: number }): number | undefined {
   if (typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)) {
     return params.timeoutMs;
   }
@@ -34,18 +31,14 @@ function resolveTimeoutMs(params: {
   return undefined;
 }
 
-export async function fetchWithWebToolsNetworkGuard(
-  params: WebToolGuardedFetchOptions,
-): Promise<GuardedFetchResult> {
+export async function fetchWithWebToolsNetworkGuard(params: WebToolGuardedFetchOptions): Promise<GuardedFetchResult> {
   const { timeoutSeconds, useEnvProxy, ...rest } = params;
   const resolved = {
     ...rest,
     timeoutMs: resolveTimeoutMs({ timeoutMs: rest.timeoutMs, timeoutSeconds }),
   };
   return fetchWithSsrFGuard(
-    useEnvProxy
-      ? withTrustedEnvProxyGuardedFetchMode(resolved)
-      : withStrictGuardedFetchMode(resolved),
+    useEnvProxy ? withTrustedEnvProxyGuardedFetchMode(resolved) : withStrictGuardedFetchMode(resolved),
   );
 }
 

@@ -17,16 +17,12 @@ function isRawToolCallBlock(block: unknown): block is RawToolCallBlock {
     return false;
   }
   const type = (block as { type?: unknown }).type;
-  return (
-    typeof type === "string" &&
-    (type === "toolCall" || type === "toolUse" || type === "functionCall")
-  );
+  return typeof type === "string" && (type === "toolCall" || type === "toolUse" || type === "functionCall");
 }
 
 function hasToolCallInput(block: RawToolCallBlock): boolean {
   const hasInput = "input" in block ? block.input !== undefined && block.input !== null : false;
-  const hasArguments =
-    "arguments" in block ? block.arguments !== undefined && block.arguments !== null : false;
+  const hasArguments = "arguments" in block ? block.arguments !== undefined && block.arguments !== null : false;
   return hasInput || hasArguments;
 }
 
@@ -222,10 +218,7 @@ export function repairToolCallInputs(messages: AgentMessage[]): ToolCallInputRep
     let messageChanged = false;
 
     for (const block of msg.content) {
-      if (
-        isRawToolCallBlock(block) &&
-        (!hasToolCallInput(block) || !hasToolCallId(block) || !hasToolCallName(block))
-      ) {
+      if (isRawToolCallBlock(block) && (!hasToolCallInput(block) || !hasToolCallId(block) || !hasToolCallName(block))) {
         droppedToolCalls += 1;
         droppedInMessage += 1;
         changed = true;
@@ -337,10 +330,7 @@ export function stripTrailingAssistantPrefillTurns(messages: AgentMessage[]): Ag
  * itself, so no separate bookkeeping is needed to recognise one later.
  */
 export function isFailedAssistantMessage(message: Record<string, unknown> | undefined): boolean {
-  return (
-    message?.role === "assistant" &&
-    (message.stopReason === "error" || message.stopReason === "aborted")
-  );
+  return message?.role === "assistant" && (message.stopReason === "error" || message.stopReason === "aborted");
 }
 
 /**
@@ -507,10 +497,7 @@ export function repairToolUseResultPairing(
             changed = true;
             continue;
           }
-          const normalizedToolResult = normalizeToolResultName(
-            toolResult,
-            toolCallNamesById.get(id),
-          );
+          const normalizedToolResult = normalizeToolResultName(toolResult, toolCallNamesById.get(id));
           if (normalizedToolResult !== toolResult) {
             changed = true;
           }

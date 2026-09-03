@@ -270,10 +270,7 @@ export type MemorySpaceBaselineMaintenanceResult = {
 
 export type MemorySpaceFiles = {
   /** Optional during rolling upgrades. Engram fails closed when unavailable. */
-  inspect?: (input: {
-    selector: MemorySpaceSelector;
-    path?: string;
-  }) => Awaitable<MemorySpaceTreeInspection>;
+  inspect?: (input: { selector: MemorySpaceSelector; path?: string }) => Awaitable<MemorySpaceTreeInspection>;
   list: (input: {
     selector: MemorySpaceSelector;
     path?: string;
@@ -284,10 +281,7 @@ export type MemorySpaceFiles = {
     path?: string;
     limit?: number;
   }) => Awaitable<{ path: string; query: string; hits: MemorySpaceFileSearchHit[] }>;
-  read: (input: {
-    selector: MemorySpaceSelector;
-    path: string;
-  }) => Awaitable<MemorySpaceFileReadResult>;
+  read: (input: { selector: MemorySpaceSelector; path: string }) => Awaitable<MemorySpaceFileReadResult>;
   write: (input: {
     selector: MemorySpaceSelector;
     path: string;
@@ -363,10 +357,7 @@ const MEMORY_SPACE_PROVIDER_REGISTRY_KEY: unique symbol = Symbol.for(
   "openclaw.memorySpaces.providerRegistry",
 ) as unknown as typeof MEMORY_SPACE_PROVIDER_REGISTRY_KEY;
 
-const registry = resolveGlobalSingleton<MemorySpaceProviderRegistry>(
-  MEMORY_SPACE_PROVIDER_REGISTRY_KEY,
-  () => ({}),
-);
+const registry = resolveGlobalSingleton<MemorySpaceProviderRegistry>(MEMORY_SPACE_PROVIDER_REGISTRY_KEY, () => ({}));
 
 export class MemorySpaceProviderUnavailableError extends Error {
   readonly code = "MEMORY_SPACE_PROVIDER_UNAVAILABLE";
@@ -382,10 +373,7 @@ export function registerMemorySpaceProvider(
   provider: MemorySpaceProvider,
 ): () => void {
   assertTrustedMemorySpaceProviderPluginInstance(pluginInstance);
-  if (
-    registry.registration &&
-    isTrustedMemorySpaceProviderPluginInstance(registry.registration.pluginInstance)
-  ) {
+  if (registry.registration && isTrustedMemorySpaceProviderPluginInstance(registry.registration.pluginInstance)) {
     throw new Error("memory_space_provider_already_registered");
   }
   const registration = { provider, pluginInstance };

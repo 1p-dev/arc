@@ -1,8 +1,4 @@
-import type {
-  ResourceAccessContext,
-  ResourceAccessDecision,
-  ResourceAccessGrant,
-} from "./types.js";
+import type { ResourceAccessContext, ResourceAccessDecision, ResourceAccessGrant } from "./types.js";
 
 export interface ResourceAccessEvaluationOptions<
   PrincipalType extends string,
@@ -32,10 +28,7 @@ export function evaluateResourceAccess<
   for (const grant of grants) {
     if (grant.expiresAt !== undefined && grant.expiresAt <= now) continue;
     if (!grant.actions.includes(action)) continue;
-    if (
-      grant.principal.projectId !== undefined &&
-      grant.principal.projectId !== context.projectId
-    ) {
+    if (grant.principal.projectId !== undefined && grant.principal.projectId !== context.projectId) {
       continue;
     }
     if (!options.principalMatches(grant.principal, context)) continue;
@@ -44,7 +37,5 @@ export function evaluateResourceAccess<
     }
     allowed ??= grant;
   }
-  return allowed
-    ? { allowed: true, effect: "allow", grant: allowed }
-    : { allowed: false, effect: "none" };
+  return allowed ? { allowed: true, effect: "allow", grant: allowed } : { allowed: false, effect: "none" };
 }

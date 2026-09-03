@@ -11,10 +11,7 @@ import path from "node:path";
  * relative to `rootHostPath`, capped at `max`. Each returned path is still meant to
  * be read via the bridge's readFile, which re-validates the sandbox boundary.
  */
-export async function listRegularFilesUnderHostPath(
-  rootHostPath: string,
-  max: number,
-): Promise<string[]> {
+export async function listRegularFilesUnderHostPath(rootHostPath: string, max: number): Promise<string[]> {
   const out: string[] = [];
   const limit = Math.max(0, Math.floor(max));
   const walk = async (absDir: string, relDir: string): Promise<void> => {

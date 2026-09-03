@@ -64,16 +64,11 @@ const DiffsToolSchema = Type.Object(
       }),
     ),
     mode: Type.Optional(
-      stringEnum(
-        DIFF_MODES,
-        "Output mode: view, file, image (deprecated alias for file), or both. Default: both.",
-      ),
+      stringEnum(DIFF_MODES, "Output mode: view, file, image (deprecated alias for file), or both. Default: both."),
     ),
     theme: Type.Optional(stringEnum(DIFF_THEMES, "Viewer theme. Default: dark.")),
     layout: Type.Optional(stringEnum(DIFF_LAYOUTS, "Diff layout. Default: unified.")),
-    fileQuality: Type.Optional(
-      stringEnum(DIFF_IMAGE_QUALITY_PRESETS, "File quality preset: standard, hq, or print."),
-    ),
+    fileQuality: Type.Optional(stringEnum(DIFF_IMAGE_QUALITY_PRESETS, "File quality preset: standard, hq, or print.")),
     fileFormat: Type.Optional(stringEnum(DIFF_OUTPUT_FORMATS, "Rendered file format: png or pdf.")),
     fileScale: Type.Optional(
       Type.Number({
@@ -89,9 +84,7 @@ const DiffsToolSchema = Type.Object(
         maximum: 2400,
       }),
     ),
-    imageQuality: Type.Optional(
-      stringEnum(DIFF_IMAGE_QUALITY_PRESETS, "Deprecated alias for fileQuality."),
-    ),
+    imageQuality: Type.Optional(stringEnum(DIFF_IMAGE_QUALITY_PRESETS, "Deprecated alias for fileQuality.")),
     imageFormat: Type.Optional(stringEnum(DIFF_OUTPUT_FORMATS, "Deprecated alias for fileFormat.")),
     imageScale: Type.Optional(
       Type.Number({
@@ -157,9 +150,7 @@ export function createDiffsTool(params: {
       const ttlMs = normalizeTtlMs(toolParams.ttlSeconds);
       const image = resolveDiffImageRenderOptions({
         defaults: params.defaults,
-        fileFormat: normalizeOutputFormat(
-          toolParams.fileFormat ?? toolParams.imageFormat ?? toolParams.format,
-        ),
+        fileFormat: normalizeOutputFormat(toolParams.fileFormat ?? toolParams.imageFormat ?? toolParams.format),
         fileQuality: normalizeFileQuality(toolParams.fileQuality ?? toolParams.imageQuality),
         fileScale: toolParams.fileScale ?? toolParams.imageScale,
         fileMaxWidth: toolParams.fileMaxWidth ?? toolParams.imageMaxWidth,
@@ -175,8 +166,7 @@ export function createDiffsTool(params: {
         expandUnchanged,
       });
 
-      const screenshotter =
-        params.screenshotter ?? new PlaywrightDiffScreenshotter({ config: params.api.config });
+      const screenshotter = params.screenshotter ?? new PlaywrightDiffScreenshotter({ config: params.api.config });
 
       if (isArtifactOnlyMode(mode)) {
         const artifactFile = await renderDiffArtifactFile({
@@ -306,9 +296,7 @@ export function createDiffsTool(params: {
   };
 }
 
-function normalizeFileQuality(
-  fileQuality: DiffImageQualityPreset | undefined,
-): DiffImageQualityPreset | undefined {
+function normalizeFileQuality(fileQuality: DiffImageQualityPreset | undefined): DiffImageQualityPreset | undefined {
   return fileQuality && DIFF_IMAGE_QUALITY_PRESETS.includes(fileQuality) ? fileQuality : undefined;
 }
 
@@ -343,11 +331,7 @@ function buildArtifactDetails(params: {
   };
 }
 
-function buildFileArtifactMessage(params: {
-  format: DiffOutputFormat;
-  filePath: string;
-  viewerUrl?: string;
-}): string {
+function buildFileArtifactMessage(params: { format: DiffOutputFormat; filePath: string; viewerUrl?: string }): string {
   const lines = params.viewerUrl ? [`Diff viewer: ${params.viewerUrl}`] : [];
   lines.push(`Diff ${params.format.toUpperCase()} generated at: ${params.filePath}`);
   lines.push("Use the `message` tool with `path` or `filePath` to send this file.");
@@ -391,9 +375,7 @@ async function renderDiffArtifactFile(params: {
   };
 }
 
-function buildArtifactContext(
-  context: EasyPluginToolContext | undefined,
-): DiffArtifactContext | undefined {
+function buildArtifactContext(context: EasyPluginToolContext | undefined): DiffArtifactContext | undefined {
   if (!context) {
     return undefined;
   }
@@ -405,9 +387,7 @@ function buildArtifactContext(
     agentAccountId: normalizeContextString(context.agentAccountId),
   };
 
-  return Object.values(artifactContext).some((value) => value !== undefined)
-    ? artifactContext
-    : undefined;
+  return Object.values(artifactContext).some((value) => value !== undefined) ? artifactContext : undefined;
 }
 
 function normalizeContextString(value: string | undefined): string | undefined {

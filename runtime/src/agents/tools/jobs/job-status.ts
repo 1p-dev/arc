@@ -1,14 +1,14 @@
-import { JobStatusInput } from "../registry/tool-schemas.js";
+import { MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../../../jobs/model/plan-progress.js";
+import { orderJobRuns } from "../../../jobs/model/run-order.js";
+import { deriveRunStatus } from "../../../jobs/model/safety.js";
 import { getJob } from "../../../jobs/store/jobs.js";
 import { listMessages } from "../../../jobs/store/mailbox.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
 import type { FlowdownCompileWorkflow, Job } from "../../../orchestration/types.js";
-import { getAgentProfile } from "../../registry/profiles.js";
-import { MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../../../jobs/model/plan-progress.js";
-import { orderJobRuns } from "../../../jobs/model/run-order.js";
-import { deriveRunStatus } from "../../../jobs/model/safety.js";
 import { ENGAGEMENT_WINDOW_MS, lastOperatorMessageMs } from "../../../sessions/operator-engagement.js";
+import { getAgentProfile } from "../../registry/profiles.js";
+import { JobStatusInput } from "../registry/tool-schemas.js";
 
 function buildAttentionState(job: Job) {
   const flags: Array<Record<string, unknown>> = [];
@@ -138,9 +138,7 @@ function buildAttentionState(job: Job) {
  * coordinator holding a token could do nothing with it that it cannot already
  * do without one.
  */
-function summariseFlowdownWorkflow(
-  workflow: FlowdownCompileWorkflow | undefined,
-): Record<string, unknown> | null {
+function summariseFlowdownWorkflow(workflow: FlowdownCompileWorkflow | undefined): Record<string, unknown> | null {
   if (workflow?.kind !== "flowdown-compile") return null;
   const { token: _preflightToken, ...operatorPreflight } = workflow.operatorPreflight;
   const { token: _permitToken, ...dispatchPermit } = workflow.dispatchPermit;
@@ -179,9 +177,8 @@ export function createJobStatusTool() {
             ? [rawDetail]
             : [],
       );
-      const requestedTaskId = typeof (params as { taskId?: unknown }).taskId === "string"
-        ? ((params as { taskId: string }).taskId).trim()
-        : "";
+      const requestedTaskId =
+        typeof (params as { taskId?: unknown }).taskId === "string" ? (params as { taskId: string }).taskId.trim() : "";
 
       const job = await getJob(jobId);
       if (!job) {
@@ -209,11 +206,10 @@ export function createJobStatusTool() {
         tasksByStatus[task.status] = (tasksByStatus[task.status] ?? 0) + 1;
       }
 
-      const orderedRuns = orderJobRuns(job, runs)
-        .map((run) => ({
-          ...run,
-          taskProgressStatus: deriveRunStatus(run, tasks),
-        }));
+      const orderedRuns = orderJobRuns(job, runs).map((run) => ({
+        ...run,
+        taskProgressStatus: deriveRunStatus(run, tasks),
+      }));
       const runsByStatus: Record<string, number> = {
         planned: 0,
         pending: 0,
@@ -381,9 +377,9 @@ export function createJobStatusTool() {
 
       if (!requestedTaskId && detail.size === 0) {
         payload.more =
-          "Summary only. For task descriptions, results and artifacts call job_status with detail: [\"tasks\"] " +
-          "(or taskId for one task); detail: [\"runs\"] adds run instructions, plans and summaries; " +
-          "detail: [\"messages\"] adds the last 10 job messages. The job brief is in the coordinator's own " +
+          'Summary only. For task descriptions, results and artifacts call job_status with detail: ["tasks"] ' +
+          '(or taskId for one task); detail: ["runs"] adds run instructions, plans and summaries; ' +
+          'detail: ["messages"] adds the last 10 job messages. The job brief is in the coordinator\'s own ' +
           "instruction and is not repeated here.";
       }
 

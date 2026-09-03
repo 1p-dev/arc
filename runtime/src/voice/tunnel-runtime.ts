@@ -9,11 +9,10 @@
  * handlers read the client from here rather than from a closure.
  */
 import * as fs from "node:fs";
-
 import { resolveEasyConfigPath, resolveEasyStateDir } from "../canon/paths.js";
 import { getVoiceBotUrl } from "./config.js";
-import { VoiceTunnelClient } from "./tunnel.js";
 import { voiceTunnelSlot } from "./tunnel-slot.js";
+import { VoiceTunnelClient } from "./tunnel.js";
 
 type TunnelLogger = {
   info: (msg: string, ...args: unknown[]) => void;
@@ -30,8 +29,7 @@ const tunnelState = voiceTunnelSlot();
  * plugin's HTTP handler.
  */
 export function resolveVoiceTunnelGatewayToken(): string | undefined {
-  const fromEnv =
-    process.env.EASY_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
+  const fromEnv = process.env.EASY_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
   if (fromEnv) return fromEnv;
   try {
     const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {

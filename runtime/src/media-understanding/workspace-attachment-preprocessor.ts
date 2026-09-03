@@ -110,10 +110,7 @@ export type WorkspaceAttachmentPreprocessorDependencies = {
   }) => Promise<string> | string;
   probeAudio: (params: { filePath: string; signal?: AbortSignal }) => Promise<AudioSourceProbe>;
   transcribeAudio: AudioTranscriber;
-  fingerprintAudio: (params: {
-    source: ResolvedWorkspaceAttachment;
-    signal?: AbortSignal;
-  }) => Promise<string>;
+  fingerprintAudio: (params: { source: ResolvedWorkspaceAttachment; signal?: AbortSignal }) => Promise<string>;
   createAudioSegment: (params: {
     sourcePath: string;
     outputPath: string;
@@ -221,11 +218,9 @@ export async function resolveWorkspaceAttachmentReference(params: {
     if (error instanceof WorkspaceAttachmentPreparationError) {
       throw error;
     }
-    throw new WorkspaceAttachmentPreparationError(
-      "invalid_reference",
-      "Workspace attachment could not be resolved",
-      { cause: error },
-    );
+    throw new WorkspaceAttachmentPreparationError("invalid_reference", "Workspace attachment could not be resolved", {
+      cause: error,
+    });
   }
 
   if (!isPathWithinRoot(canonicalFile, canonicalRoot)) {
@@ -237,10 +232,7 @@ export async function resolveWorkspaceAttachmentReference(params: {
 
   const stats = await fs.stat(canonicalFile);
   if (!stats.isFile()) {
-    throw new WorkspaceAttachmentPreparationError(
-      "invalid_reference",
-      "Workspace attachment is not a regular file",
-    );
+    throw new WorkspaceAttachmentPreparationError("invalid_reference", "Workspace attachment is not a regular file");
   }
   if (stats.size !== params.reference.size) {
     throw new WorkspaceAttachmentPreparationError(
@@ -261,10 +253,7 @@ export async function resolveWorkspaceAttachmentReference(params: {
 }
 
 async function assertSourceUnchanged(source: ResolvedWorkspaceAttachment): Promise<void> {
-  const [currentPath, stats] = await Promise.all([
-    fs.realpath(source.filePath),
-    fs.stat(source.filePath),
-  ]);
+  const [currentPath, stats] = await Promise.all([fs.realpath(source.filePath), fs.stat(source.filePath)]);
   if (
     currentPath !== source.filePath ||
     !stats.isFile() ||
@@ -341,11 +330,7 @@ function resolveDependencies(
   return { ...defaultDependencies(), ...overrides };
 }
 
-function registerScratch(
-  deliveryId: string,
-  directory: string,
-  remove: (directory: string) => Promise<void>,
-): void {
+function registerScratch(deliveryId: string, directory: string, remove: (directory: string) => Promise<void>): void {
   const registrations = scratchByDelivery.get(deliveryId) ?? new Set<ScratchRegistration>();
   registrations.add({ directory, remove });
   scratchByDelivery.set(deliveryId, registrations);
@@ -367,10 +352,7 @@ async function transcribeOrThrow(
   throwIfAborted(params.signal);
   const transcript = result.text?.trim();
   if (!transcript) {
-    throw new WorkspaceAttachmentPreparationError(
-      "transcription_failed",
-      "Audio transcription returned no text",
-    );
+    throw new WorkspaceAttachmentPreparationError("transcription_failed", "Audio transcription returned no text");
   }
   return transcript;
 }
@@ -383,11 +365,9 @@ async function probeAudioOrThrow(
     return await probeAudio(params);
   } catch (error) {
     if (isAbortError(error)) throw error;
-    throw new WorkspaceAttachmentPreparationError(
-      "malformed_audio",
-      "Workspace attachment is not valid audio",
-      { cause: error },
-    );
+    throw new WorkspaceAttachmentPreparationError("malformed_audio", "Workspace attachment is not valid audio", {
+      cause: error,
+    });
   }
 }
 
@@ -425,8 +405,7 @@ async function prepareLongAudio(params: {
     source: params.source,
     signal: params.signal,
   });
-  const checkpointStore =
-    params.dependencies.checkpointStore ?? getAudioTranscriptCheckpointStore();
+  const checkpointStore = params.dependencies.checkpointStore ?? getAudioTranscriptCheckpointStore();
   checkpointStore.beginAttachment({
     deliveryId: params.deliveryId,
     attachmentIndex: params.attachmentIndex,
@@ -694,10 +673,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
       .join("\n\n");
     let message = [transcriptText, params.message.trim()].filter(Boolean).join("\n\n");
     let systemEntry: PreparedWorkspaceAttachmentInput["systemEntry"];
-    if (
-      transcriptText &&
-      Buffer.byteLength(transcriptText, "utf8") > AUDIO_TRANSCRIPT_INLINE_MAX_BYTES
-    ) {
+    if (transcriptText && Buffer.byteLength(transcriptText, "utf8") > AUDIO_TRANSCRIPT_INLINE_MAX_BYTES) {
       const persisted = await persistLargeAudioTranscript({
         workspaceRoot: runWorkspace.workspaceDir,
         deliveryId: params.deliveryId,
@@ -744,9 +720,7 @@ async function finalizeWorkspaceAttachmentPreparation(params: {
     cleanupError = error;
   }
   try {
-    (params.checkpointStore ?? getAudioTranscriptCheckpointStore()).deleteDelivery(
-      params.deliveryId,
-    );
+    (params.checkpointStore ?? getAudioTranscriptCheckpointStore()).deleteDelivery(params.deliveryId);
   } catch (error) {
     cleanupError ??= error;
   }

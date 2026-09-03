@@ -22,8 +22,7 @@ export default definePluginEntry({
         isAnthropicBedrockModel(modelId)
           ? createAnthropicToolsCacheWrapper(streamFn)
           : createBedrockNoCacheWrapper(streamFn),
-      resolveDefaultThinkingLevel: ({ modelId }) =>
-        CLAUDE_46_MODEL_RE.test(modelId.trim()) ? "adaptive" : undefined,
+      resolveDefaultThinkingLevel: ({ modelId }) => (CLAUDE_46_MODEL_RE.test(modelId.trim()) ? "adaptive" : undefined),
     });
   },
 });

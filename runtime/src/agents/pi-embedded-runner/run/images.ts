@@ -4,10 +4,7 @@ import { assertNoWindowsNetworkPath, safeFileURLToPath } from "../../../infra/lo
 import { loadWebMedia } from "../../../media/web-media.js";
 import { resolveUserPath } from "../../../utils.js";
 import type { ImageSanitizationLimits } from "../../image-sanitization.js";
-import {
-  createSandboxBridgeReadFile,
-  resolveSandboxedBridgeMediaPath,
-} from "../../sandbox-media-paths.js";
+import { createSandboxBridgeReadFile, resolveSandboxedBridgeMediaPath } from "../../sandbox-media-paths.js";
 import { assertSandboxPath } from "../../sandbox-paths.js";
 import type { SandboxFsBridge } from "../../sandbox/fs-bridge.js";
 import { sanitizeImageBlocks } from "../../tool-images.js";
@@ -16,27 +13,13 @@ import { log } from "../logger.js";
 /**
  * Common image file extensions for detection.
  */
-const IMAGE_EXTENSION_NAMES = [
-  "png",
-  "jpg",
-  "jpeg",
-  "gif",
-  "webp",
-  "bmp",
-  "tiff",
-  "tif",
-  "heic",
-  "heif",
-] as const;
+const IMAGE_EXTENSION_NAMES = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "tif", "heic", "heif"] as const;
 const IMAGE_EXTENSIONS = new Set(IMAGE_EXTENSION_NAMES.map((ext) => `.${ext}`));
 const IMAGE_EXTENSION_PATTERN = IMAGE_EXTENSION_NAMES.join("|");
-const MEDIA_ATTACHED_PATH_REGEX_SOURCE =
-  "^\\s*(.+?\\.(?:" + IMAGE_EXTENSION_PATTERN + "))\\s*(?:\\(|$|\\|)";
-const MESSAGE_IMAGE_REGEX_SOURCE =
-  "\\[Image:\\s*source:\\s*([^\\]]+\\.(?:" + IMAGE_EXTENSION_PATTERN + "))\\]";
+const MEDIA_ATTACHED_PATH_REGEX_SOURCE = "^\\s*(.+?\\.(?:" + IMAGE_EXTENSION_PATTERN + "))\\s*(?:\\(|$|\\|)";
+const MESSAGE_IMAGE_REGEX_SOURCE = "\\[Image:\\s*source:\\s*([^\\]]+\\.(?:" + IMAGE_EXTENSION_PATTERN + "))\\]";
 const FILE_URL_REGEX_SOURCE = "file://[^\\s<>\"'`\\]]+\\.(?:" + IMAGE_EXTENSION_PATTERN + ")";
-const PATH_REGEX_SOURCE =
-  "(?:^|\\s|[\"'`(])((\\.\\.?/|[~/])[^\\s\"'`()\\[\\]]*\\.(?:" + IMAGE_EXTENSION_PATTERN + "))";
+const PATH_REGEX_SOURCE = "(?:^|\\s|[\"'`(])((\\.\\.?/|[~/])[^\\s\"'`()\\[\\]]*\\.(?:" + IMAGE_EXTENSION_PATTERN + "))";
 
 /**
  * Result of detecting an image reference in text.
@@ -67,11 +50,7 @@ async function sanitizeImagesWithLog(
   label: string,
   imageSanitization?: ImageSanitizationLimits,
 ): Promise<ImageContent[]> {
-  const { images: sanitized, dropped } = await sanitizeImageBlocks(
-    images,
-    label,
-    imageSanitization,
-  );
+  const { images: sanitized, dropped } = await sanitizeImageBlocks(images, label, imageSanitization);
   if (dropped > 0) {
     log.warn(`Native image: dropped ${dropped} image(s) after sanitization (${label}).`);
   }
@@ -210,10 +189,7 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
  * (`/`, `./`, `~/`, `file://`, or an attachment marker), so merely mentioning a
  * file name does not trip it.
  */
-export function turnCarriesImageInput(params: {
-  prompt: string;
-  images?: readonly unknown[];
-}): boolean {
+export function turnCarriesImageInput(params: { prompt: string; images?: readonly unknown[] }): boolean {
   if ((params.images?.length ?? 0) > 0) {
     return true;
   }
@@ -292,9 +268,7 @@ export async function loadImageFromRef(
     return { type: "image", data, mimeType };
   } catch (err) {
     // Log the actual error for debugging (size limits, network failures, etc.)
-    log.debug(
-      `Native image: failed to load ${ref.resolved}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    log.debug(`Native image: failed to load ${ref.resolved}: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
 }
@@ -382,11 +356,7 @@ export async function detectAndLoadPromptImages(params: {
   const imageSanitization: ImageSanitizationLimits = {
     maxDimensionPx: params.maxDimensionPx,
   };
-  const sanitizedPromptImages = await sanitizeImagesWithLog(
-    promptImages,
-    "prompt:images",
-    imageSanitization,
-  );
+  const sanitizedPromptImages = await sanitizeImagesWithLog(promptImages, "prompt:images", imageSanitization);
 
   return {
     images: sanitizedPromptImages,

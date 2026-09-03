@@ -36,9 +36,7 @@ type LanceDbRuntimeLoaderDeps = {
 };
 
 const MEMORY_LANCEDB_RUNTIME_MANIFEST: RuntimeManifest = (() => {
-  const packageJson = JSON.parse(
-    fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"),
-  ) as {
+  const packageJson = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
     dependencies?: Record<string, string>;
   };
   const lanceDbSpec = packageJson.dependencies?.["@lancedb/lancedb"];
@@ -74,10 +72,7 @@ function manifestsMatch(actual: RuntimeManifest | null, expected: RuntimeManifes
   return JSON.stringify(actual) === JSON.stringify(expected);
 }
 
-function defaultResolveRuntimeEntry(params: {
-  runtimeDir: string;
-  manifest: RuntimeManifest;
-}): string | null {
+function defaultResolveRuntimeEntry(params: { runtimeDir: string; manifest: RuntimeManifest }): string | null {
   const runtimePackagePath = path.join(params.runtimeDir, "package.json");
   if (!manifestsMatch(readRuntimeManifest(runtimePackagePath), params.manifest)) {
     return null;
@@ -137,11 +132,7 @@ async function defaultInstallRuntime(params: {
   }
 
   await fs.promises.mkdir(params.runtimeDir, { recursive: true });
-  await fs.promises.writeFile(
-    runtimePackagePath,
-    `${JSON.stringify(params.manifest, null, 2)}\n`,
-    "utf8",
-  );
+  await fs.promises.writeFile(runtimePackagePath, `${JSON.stringify(params.manifest, null, 2)}\n`, "utf8");
 
   const install = await collectSpawnOutput({
     command: "npm",
@@ -204,9 +195,7 @@ export function createLanceDbRuntimeLoader(overrides: Partial<LanceDbRuntimeLoad
             return await deps.importBundled();
           } catch (bundledError) {
             const runtimeDir = resolveRuntimeDir(
-              deps.resolveStateDir(deps.env, () =>
-                deps.env.HOME?.trim() ? deps.env.HOME : os.homedir(),
-              ),
+              deps.resolveStateDir(deps.env, () => (deps.env.HOME?.trim() ? deps.env.HOME : os.homedir())),
             );
             const existingRuntime = deps.resolveRuntimeEntry({
               runtimeDir,
@@ -221,10 +210,7 @@ export function createLanceDbRuntimeLoader(overrides: Partial<LanceDbRuntimeLoad
             }
             if (deps.env.OPENCLAW_NIX_MODE === "1") {
               throw new Error(
-                buildLoadFailureMessage(
-                  "failed to load LanceDB and Nix mode disables auto-install",
-                  bundledError,
-                ),
+                buildLoadFailureMessage("failed to load LanceDB and Nix mode disables auto-install", bundledError),
                 { cause: bundledError },
               );
             }
@@ -241,10 +227,7 @@ export function createLanceDbRuntimeLoader(overrides: Partial<LanceDbRuntimeLoad
               return await deps.importResolved(installedEntry);
             } catch (runtimeError) {
               throw new Error(
-                buildLoadFailureMessage(
-                  "failed to load LanceDB after installing runtime deps",
-                  runtimeError,
-                ),
+                buildLoadFailureMessage("failed to load LanceDB after installing runtime deps", runtimeError),
                 { cause: runtimeError },
               );
             }

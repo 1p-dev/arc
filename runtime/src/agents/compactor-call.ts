@@ -6,17 +6,10 @@ import type {
   ProviderHeaders,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import {
-  clampEffortLevel,
-  curatedTokenizerFamily,
-  effortSpecForModel,
-} from "../catalog/curated-models.js";
+import { clampEffortLevel, curatedTokenizerFamily, effortSpecForModel } from "../catalog/curated-models.js";
 import { retryAsync } from "../infra/retry.js";
 import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
-import {
-  DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
-  resolveCompactorInputBudget,
-} from "./compaction-policy.js";
+import { DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS, resolveCompactorInputBudget } from "./compaction-policy.js";
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
@@ -216,12 +209,9 @@ export async function runEasyCompactorCall(params: {
   // input figure is our estimate, so a margin is left unclaimed and the soft
   // target is the floor: a pessimistic estimate can never make this ask for
   // less than the old code did. The provider still decides what fits.
-  const softTargetTokens = // secret-scan-ok -- token target
-    params.checkpointOutputAllowanceTokens ?? DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS;
-  const estimatedInputTokens = // secret-scan-ok -- token estimate
-    params.request.estimatedFixedInputTokens + params.request.estimatedSourceInputTokens;
-  const windowHeadroomTokens = // secret-scan-ok -- token budget
-    params.contextWindowTokens - estimatedInputTokens - CHECKPOINT_HEADROOM_MARGIN_TOKENS;
+  const softTargetTokens = params.checkpointOutputAllowanceTokens ?? DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS; // secret-scan-ok -- token target
+  const estimatedInputTokens = params.request.estimatedFixedInputTokens + params.request.estimatedSourceInputTokens; // secret-scan-ok -- token estimate
+  const windowHeadroomTokens = params.contextWindowTokens - estimatedInputTokens - CHECKPOINT_HEADROOM_MARGIN_TOKENS; // secret-scan-ok -- token budget
   // The model's physical ceiling bounds EVERYTHING, the floor included: a
   // provider rejects max_tokens above what the model can emit outright, so a
   // 10k floor on an 8k model would fail the request the old code got right.
@@ -230,10 +220,7 @@ export async function runEasyCompactorCall(params: {
     1,
     Math.min(
       params.model.maxTokens ?? Number.MAX_SAFE_INTEGER,
-      Math.max(
-        softTargetTokens,
-        Math.min(softTargetTokens * CHECKPOINT_HARD_CAP_MULTIPLIER, windowHeadroomTokens),
-      ),
+      Math.max(softTargetTokens, Math.min(softTargetTokens * CHECKPOINT_HARD_CAP_MULTIPLIER, windowHeadroomTokens)),
     ),
   );
   let response: AssistantMessage;
@@ -246,9 +233,7 @@ export async function runEasyCompactorCall(params: {
           signal: params.signal,
           maxTokens: requestOutputLimitTokens, // secret-scan-ok -- provider output limit
           maxRetries: 0,
-          reasoning: resolveCompactorReasoningLevel(
-            params.model,
-          ) as SimpleStreamOptions["reasoning"],
+          reasoning: resolveCompactorReasoningLevel(params.model) as SimpleStreamOptions["reasoning"],
         });
         // completeSimple RESOLVES provider failures as a response with
         // stopReason "error" rather than throwing. Mapping that to a throw
@@ -273,8 +258,7 @@ export async function runEasyCompactorCall(params: {
         maxDelayMs: 5_000,
         jitter: 0.2,
         label: "compaction/one-shot",
-        shouldRetry: (error) =>
-          !isAbortError(error) && !isLikelyContextOverflowError(errorText(error)),
+        shouldRetry: (error) => !isAbortError(error) && !isLikelyContextOverflowError(errorText(error)),
       },
     );
   } catch (error) {
@@ -290,8 +274,7 @@ export async function runEasyCompactorCall(params: {
   }
   const inputTokens = Math.max(
     0,
-    response.usage?.input ??
-      params.request.estimatedFixedInputTokens + params.request.estimatedSourceInputTokens,
+    response.usage?.input ?? params.request.estimatedFixedInputTokens + params.request.estimatedSourceInputTokens,
   );
   const outputTokens = Math.max(0, response.usage?.output ?? 0);
   // One free calibration sample per compactor call: we know exactly how many

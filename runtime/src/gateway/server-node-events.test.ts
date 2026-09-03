@@ -65,13 +65,11 @@ vi.mock("../infra/device-identity.js", async (importOriginal) => ({
 vi.mock("./session-utils.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./session-utils.js")>()),
   loadSessionEntry: vi.fn((sessionKey: string) => buildSessionLookup(sessionKey)),
-  migrateAndPruneGatewaySessionStoreKey: vi.fn(
-    ({ key, store }: { key: string; store: Record<string, unknown> }) => ({
-      target: { canonicalKey: key, storeKeys: [key] },
-      primaryKey: key,
-      entry: store[key],
-    }),
-  ),
+  migrateAndPruneGatewaySessionStoreKey: vi.fn(({ key, store }: { key: string; store: Record<string, unknown> }) => ({
+    target: { canonicalKey: key, storeKeys: [key] },
+    primaryKey: key,
+    entry: store[key],
+  })),
   pruneLegacyStoreKeys: vi.fn(),
   resolveGatewaySessionStoreTarget: vi.fn(({ key }: { key: string }) => ({
     canonicalKey: key,
@@ -574,9 +572,7 @@ describe("voice transcript events", () => {
 
   it("does not resurrect a session deleted after the node event was read", async () => {
     const store: Record<string, any> = {};
-    loadSessionEntryMock.mockReturnValueOnce(
-      buildSessionLookup("voice-deleted", { sessionId: "deleted-session" }),
-    );
+    loadSessionEntryMock.mockReturnValueOnce(buildSessionLookup("voice-deleted", { sessionId: "deleted-session" }));
     updateSessionStoreMock.mockImplementationOnce(async (_storePath, update) => {
       return await update(store);
     });
@@ -863,9 +859,7 @@ describe("agent request events", () => {
       channel: undefined,
       to: undefined,
     });
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("agent delivery disabled node=node-route-miss"),
-    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("agent delivery disabled node=node-route-miss"));
   });
 
   it("reuses the current session route when delivery target is omitted", async () => {

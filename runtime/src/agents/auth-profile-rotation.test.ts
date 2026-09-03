@@ -357,14 +357,12 @@ describe("isAuthProfileRotationWorthy", () => {
     expect(verdict.reason).toBe(reason);
   });
 
-  it.each([
-    "prompt is too long: 219281 tokens > 200000 maximum",
-    "Rate limited",
-    "overloaded_error",
-    "fetch failed",
-  ])("does not rotate on %s", (message) => {
-    expect(isAuthProfileRotationWorthy(new Error(message)).rotate).toBe(false);
-  });
+  it.each(["prompt is too long: 219281 tokens > 200000 maximum", "Rate limited", "overloaded_error", "fetch failed"])(
+    "does not rotate on %s",
+    (message) => {
+      expect(isAuthProfileRotationWorthy(new Error(message)).rotate).toBe(false);
+    },
+  );
 });
 
 describe("stripCredentialHeaders", () => {

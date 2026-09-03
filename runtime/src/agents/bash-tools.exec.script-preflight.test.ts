@@ -15,12 +15,7 @@ describeNonWin("exec script preflight", () => {
 
       await fs.writeFile(
         pyPath,
-        [
-          "import json",
-          "# model accidentally wrote shell syntax:",
-          "payload = $DM_JSON",
-          "print(payload)",
-        ].join("\n"),
+        ["import json", "# model accidentally wrote shell syntax:", "payload = $DM_JSON", "print(payload)"].join("\n"),
         "utf-8",
       );
 
@@ -39,11 +34,7 @@ describeNonWin("exec script preflight", () => {
     await withTempDir("easy-exec-preflight-", async (tmp) => {
       const jsPath = path.join(tmp, "bad.js");
 
-      await fs.writeFile(
-        jsPath,
-        ['NODE "$TMPDIR/hot.json"', "console.log('hi')"].join("\n"),
-        "utf-8",
-      );
+      await fs.writeFile(jsPath, ['NODE "$TMPDIR/hot.json"', "console.log('hi')"].join("\n"), "utf-8");
 
       const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
 
@@ -52,9 +43,7 @@ describeNonWin("exec script preflight", () => {
           command: "node bad.js",
           workdir: tmp,
         }),
-      ).rejects.toThrow(
-        /exec preflight: (detected likely shell variable injection|JS file starts with shell syntax)/,
-      );
+      ).rejects.toThrow(/exec preflight: (detected likely shell variable injection|JS file starts with shell syntax)/);
     });
   });
 

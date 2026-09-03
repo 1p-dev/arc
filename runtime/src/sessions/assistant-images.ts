@@ -65,7 +65,7 @@ function extractImageUrl(block: ContentBlock): { url: string; mimeType: string }
 
   // Flat data + mimeType
   if (typeof block.data === "string" && (block.data as string).length > 0) {
-    const mime = (typeof block.mimeType === "string" ? block.mimeType : "image/png");
+    const mime = typeof block.mimeType === "string" ? block.mimeType : "image/png";
     return { url: `data:${mime};base64,${block.data}`, mimeType: mime };
   }
 
@@ -119,9 +119,7 @@ async function resolveImageBuffer(url: string): Promise<Buffer> {
  * Scan assistant message content for image blocks and return their indices
  * and extracted URLs. Does not download or save anything.
  */
-export function detectAssistantImages(
-  content: unknown,
-): Array<{ blockIndex: number; url: string; mimeType: string }> {
+export function detectAssistantImages(content: unknown): Array<{ blockIndex: number; url: string; mimeType: string }> {
   if (!Array.isArray(content)) return [];
   const results: Array<{ blockIndex: number; url: string; mimeType: string }> = [];
 
@@ -167,9 +165,7 @@ export async function saveAssistantImages(params: {
         originalUrl: img.url,
       });
     } catch (err) {
-      params.logger?.warn(
-        `assistant-images: failed to save image block ${img.blockIndex}: ${err}`,
-      );
+      params.logger?.warn(`assistant-images: failed to save image block ${img.blockIndex}: ${err}`);
     }
   }
 
@@ -181,10 +177,7 @@ export async function saveAssistantImages(params: {
  * instead of data URLs or hosted URLs. Returns a new content array
  * (does not mutate the original).
  */
-export function rewriteImageBlocks(
-  content: unknown[],
-  savedImages: SavedAssistantImage[],
-): unknown[] {
+export function rewriteImageBlocks(content: unknown[], savedImages: SavedAssistantImage[]): unknown[] {
   if (savedImages.length === 0) return content;
 
   const indexMap = new Map(savedImages.map((img) => [img.blockIndex, img]));

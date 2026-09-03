@@ -8,13 +8,7 @@ import { readResponseWithLimit } from "./read-response-with-limit.js";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
 
-type QueryValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | Array<string | number | boolean | null | undefined>;
+type QueryValue = string | number | boolean | null | undefined | Array<string | number | boolean | null | undefined>;
 
 export type QueryParams = Record<string, QueryValue> | null | undefined;
 
@@ -60,11 +54,7 @@ function toFetchUrl(resource: RequestInfo | URL): string {
   return resource.url;
 }
 
-function buildBufferedResponse(params: {
-  source: Response;
-  body: ArrayBuffer;
-  url: string;
-}): Response {
+function buildBufferedResponse(params: { source: Response; body: ArrayBuffer; url: string }): Response {
   const response = new Response(params.body, {
     status: params.source.status,
     statusText: params.source.statusText,
@@ -173,9 +163,7 @@ async function fetchWithMatrixGuardedRedirects(params: {
       if (nextUrl.protocol !== currentUrl.protocol) {
         cleanup();
         await closeDispatcher(dispatcher);
-        throw new Error(
-          `Blocked cross-protocol redirect (${currentUrl.protocol} -> ${nextUrl.protocol})`,
-        );
+        throw new Error(`Blocked cross-protocol redirect (${currentUrl.protocol} -> ${nextUrl.protocol})`);
       }
 
       const nextUrlString = nextUrl.toString();
@@ -193,9 +181,7 @@ async function fetchWithMatrixGuardedRedirects(params: {
 
       if (
         response.status === 303 ||
-        ((response.status === 301 || response.status === 302) &&
-          method !== "GET" &&
-          method !== "HEAD")
+        ((response.status === 301 || response.status === 302) && method !== "GET" && method !== "HEAD")
       ) {
         method = "GET";
         body = undefined;
@@ -256,8 +242,7 @@ export async function performMatrixRequest(params: {
   ssrfPolicy?: SsrFPolicy;
   allowAbsoluteEndpoint?: boolean;
 }): Promise<{ response: Response; text: string; buffer: Buffer }> {
-  const isAbsoluteEndpoint =
-    params.endpoint.startsWith("http://") || params.endpoint.startsWith("https://");
+  const isAbsoluteEndpoint = params.endpoint.startsWith("http://") || params.endpoint.startsWith("https://");
   if (isAbsoluteEndpoint && params.allowAbsoluteEndpoint !== true) {
     throw new Error(
       `Absolute Matrix endpoint is blocked by default: ${params.endpoint}. Set allowAbsoluteEndpoint=true to opt in.`,
@@ -277,11 +262,7 @@ export async function performMatrixRequest(params: {
 
   let body: BodyInit | undefined;
   if (params.body !== undefined) {
-    if (
-      params.body instanceof Uint8Array ||
-      params.body instanceof ArrayBuffer ||
-      typeof params.body === "string"
-    ) {
+    if (params.body instanceof Uint8Array || params.body instanceof ArrayBuffer || typeof params.body === "string") {
       body = params.body as BodyInit;
     } else {
       headers.set("Content-Type", "application/json");
@@ -306,17 +287,13 @@ export async function performMatrixRequest(params: {
       if (params.maxBytes && contentLength) {
         const length = Number(contentLength);
         if (Number.isFinite(length) && length > params.maxBytes) {
-          throw new Error(
-            `Matrix media exceeds configured size limit (${length} bytes > ${params.maxBytes} bytes)`,
-          );
+          throw new Error(`Matrix media exceeds configured size limit (${length} bytes > ${params.maxBytes} bytes)`);
         }
       }
       const bytes = params.maxBytes
         ? await readResponseWithLimit(response, params.maxBytes, {
             onOverflow: ({ maxBytes, size }) =>
-              new Error(
-                `Matrix media exceeds configured size limit (${size} bytes > ${maxBytes} bytes)`,
-              ),
+              new Error(`Matrix media exceeds configured size limit (${size} bytes > ${maxBytes} bytes)`),
             chunkTimeoutMs: params.readIdleTimeoutMs,
           })
         : Buffer.from(await response.arrayBuffer());

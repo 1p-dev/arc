@@ -137,29 +137,24 @@ describe("reconcileProviderUsageCooldowns", () => {
       until: RESET + 60_000,
       reason: "weekly-limit",
     },
-  ])(
-    "sets an account cooldown when the $label reaches 100%",
-    async ({ windows, until, reason }) => {
-      const store = makeStore({ [PROFILE_ID]: {} });
-      mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
-      const fired: CooldownEvent[] = [];
-      setCooldownEventSink((event) => fired.push(event));
+  ])("sets an account cooldown when the $label reaches 100%", async ({ windows, until, reason }) => {
+    const store = makeStore({ [PROFILE_ID]: {} });
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+    const fired: CooldownEvent[] = [];
+    setCooldownEventSink((event) => fired.push(event));
 
-      const cleared = await reconcileProviderUsageCooldowns(makeSummary({ windows }), NOW);
+    const cleared = await reconcileProviderUsageCooldowns(makeSummary({ windows }), NOW);
 
-      expect(cleared).toEqual([]);
-      expect(mocks.markProfileUsageCooldown).toHaveBeenCalledWith({
-        store,
-        profileId: PROFILE_ID,
-        until,
-        reason,
-      });
-      expect(fired).toEqual([
-        { type: "set", profileId: PROFILE_ID, provider: "openai-codex", until, reason },
-      ]);
-      expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
-    },
-  );
+    expect(cleared).toEqual([]);
+    expect(mocks.markProfileUsageCooldown).toHaveBeenCalledWith({
+      store,
+      profileId: PROFILE_ID,
+      until,
+      reason,
+    });
+    expect(fired).toEqual([{ type: "set", profileId: PROFILE_ID, provider: "openai-codex", until, reason }]);
+    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+  });
 
   it("applies the same full-window rule to Claude accounts", async () => {
     const profileId = "anthropic:default";

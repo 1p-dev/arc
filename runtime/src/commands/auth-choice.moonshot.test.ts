@@ -84,10 +84,7 @@ describe("applyAuthChoice (moonshot)", () => {
     }>(requireEasyCodingAgentDir());
   }
 
-  async function runMoonshotCnFlow(params: {
-    config: Record<string, unknown>;
-    setDefaultModel: boolean;
-  }) {
+  async function runMoonshotCnFlow(params: { config: Record<string, unknown>; setDefaultModel: boolean }) {
     const text = vi.fn().mockResolvedValue("sk-moonshot-cn-test");
     const prompter = createPrompter({ text: text as unknown as WizardPrompter["text"] });
     const runtime = createExitThrowingRuntime();
@@ -119,20 +116,14 @@ describe("applyAuthChoice (moonshot)", () => {
       setDefaultModel: false,
     });
 
-    expect(text).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Enter Kimi API key (.cn)" }),
-    );
-    expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-      "anthropic/claude-opus-4-5",
-    );
+    expect(text).toHaveBeenCalledWith(expect.objectContaining({ message: "Enter Kimi API key (.cn)" }));
+    expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe("anthropic/claude-opus-4-5");
     expect(result.config.models?.providers?.moonshot?.baseUrl).toBe("https://api.moonshot.cn/v1");
     expect(result.config.models?.providers?.moonshot?.models?.[0]?.input).toContain("image");
     expect(result.agentModelOverride).toBe("moonshot/kimi-k3");
 
     const parsed = await readAuthProfiles();
-    expect(await resolveStoredApiKey(parsed.profiles?.["moonshot:default"])).toBe(
-      "sk-moonshot-cn-test",
-    );
+    expect(await resolveStoredApiKey(parsed.profiles?.["moonshot:default"])).toBe("sk-moonshot-cn-test");
   });
 
   it("sets the default model when setDefaultModel is true", async () => {
@@ -143,16 +134,12 @@ describe("applyAuthChoice (moonshot)", () => {
       setDefaultModel: true,
     });
 
-    expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-      "moonshot/kimi-k3",
-    );
+    expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe("moonshot/kimi-k3");
     expect(result.config.models?.providers?.moonshot?.baseUrl).toBe("https://api.moonshot.cn/v1");
     expect(result.config.models?.providers?.moonshot?.models?.[0]?.input).toContain("image");
     expect(result.agentModelOverride).toBeUndefined();
 
     const parsed = await readAuthProfiles();
-    expect(await resolveStoredApiKey(parsed.profiles?.["moonshot:default"])).toBe(
-      "sk-moonshot-cn-test",
-    );
+    expect(await resolveStoredApiKey(parsed.profiles?.["moonshot:default"])).toBe("sk-moonshot-cn-test");
   });
 });

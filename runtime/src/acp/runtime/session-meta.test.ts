@@ -11,9 +11,7 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("../../config/sessions.js", async () => {
-  const actual = await vi.importActual<typeof import("../../config/sessions.js")>(
-    "../../config/sessions.js",
-  );
+  const actual = await vi.importActual<typeof import("../../config/sessions.js")>("../../config/sessions.js");
   return {
     ...actual,
     resolveAllAgentSessionStoreTargets: (cfg: EasyConfig, opts: unknown) =>
@@ -67,10 +65,7 @@ describe("listAcpSessionEntries", () => {
     const entries = await listAcpSessionEntries({ cfg });
 
     expect(hoisted.resolveAllAgentSessionStoreTargetsMock).toHaveBeenCalledWith(cfg, undefined);
-    expect(hoisted.forEachMock).toHaveBeenCalledWith(
-      "/custom/sessions/ops.json",
-      expect.any(Function),
-    );
+    expect(hoisted.forEachMock).toHaveBeenCalledWith("/custom/sessions/ops.json", expect.any(Function));
     expect(entries).toEqual([
       expect.objectContaining({
         cfg,

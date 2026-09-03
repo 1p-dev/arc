@@ -24,10 +24,7 @@ type EnvironmentSecret = {
   value: string;
 };
 
-function environmentSecrets(
-  input: ProviderCredentialDiscoveryInput,
-  name: string,
-): EnvironmentSecret[] {
+function environmentSecrets(input: ProviderCredentialDiscoveryInput, name: string): EnvironmentSecret[] {
   const configEnv = input.config?.env?.vars as Record<string, string | undefined> | undefined;
   const processEnv = input.env ?? process.env;
   return [
@@ -54,8 +51,7 @@ function authProfileCandidate(params: {
   credential: Extract<AuthProfileCredential, { type: "api_key" | "token" }>; // secret-scan-ok
   precedence: number;
 }): VaultMigrationCandidate | undefined {
-  const materialValue =
-    params.credential.type === "api_key" ? params.credential.key : params.credential.token;
+  const materialValue = params.credential.type === "api_key" ? params.credential.key : params.credential.token;
   const material = typeof materialValue === "string" ? materialValue.trim() : "";
   if (!material || nativeVaultRef(params.credential)) return undefined;
   const provider = params.credential.provider.trim().toLowerCase();
@@ -186,9 +182,7 @@ function discoverAuthProfileCandidates(input: {
   return { candidates, unknown };
 }
 
-function chutesClientSecretCandidate(
-  secret: EnvironmentSecret /* secret-scan-ok */,
-): VaultMigrationCandidate {
+function chutesClientSecretCandidate(secret: EnvironmentSecret /* secret-scan-ok */): VaultMigrationCandidate {
   const material = Buffer.from(secret.value, "utf8");
   const candidate: VaultMigrationCandidate = {
     sourceId: `${secret.sourceType}:${secret.name}`,
@@ -218,9 +212,10 @@ function chutesClientSecretCandidate(
 }
 
 /** Discovers provider ENV/config aliases and plaintext auth profiles together. */
-export function discoverProviderCredentialCandidates(
-  input: ProviderCredentialDiscoveryInput = {},
-): { candidates: VaultMigrationCandidate[]; unknown: VaultMigrationUnknownCandidate[] } {
+export function discoverProviderCredentialCandidates(input: ProviderCredentialDiscoveryInput = {}): {
+  candidates: VaultMigrationCandidate[];
+  unknown: VaultMigrationUnknownCandidate[];
+} {
   const environment = discoverProviderEnvironmentCandidates(input);
   const integrations = discoverIntegrationEnvironmentCandidates(input);
   const chutesClientSecrets = environmentSecrets(input, "CHUTES_CLIENT_SECRET"); // secret-scan-ok
@@ -232,9 +227,7 @@ export function discoverProviderCredentialCandidates(
   const hasMigratableChutesOAuth = authProfiles.candidates.some(
     (candidate) => candidate.oauthCredential && candidate.providers.includes("chutes"),
   );
-  const chutesClientCandidates = hasMigratableChutesOAuth
-    ? chutesClientSecrets.map(chutesClientSecretCandidate)
-    : [];
+  const chutesClientCandidates = hasMigratableChutesOAuth ? chutesClientSecrets.map(chutesClientSecretCandidate) : [];
   const chutesClientUnknown =
     chutesClientSecrets.length > 0 && !hasMigratableChutesOAuth
       ? chutesClientSecrets.map((secret) => ({

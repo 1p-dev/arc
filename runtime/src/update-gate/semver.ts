@@ -10,10 +10,13 @@
 export function compareSemver(a: string, b: string): number {
   const parse = (v: string): number[] => {
     const core = v.replace(/^v/, "").split(/[-+]/)[0];
-    const parts = core.split(".").slice(0, 3).map((p) => {
-      const n = parseInt(p, 10);
-      return Number.isFinite(n) ? n : 0;
-    });
+    const parts = core
+      .split(".")
+      .slice(0, 3)
+      .map((p) => {
+        const n = parseInt(p, 10);
+        return Number.isFinite(n) ? n : 0;
+      });
     while (parts.length < 3) parts.push(0);
     return parts;
   };

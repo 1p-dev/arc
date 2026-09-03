@@ -120,9 +120,7 @@ export const nostrSetupAdapter: ChannelSetupAdapter = {
       privateKey?: string;
       relayUrls?: string;
     };
-    const relayResult = typedInput.relayUrls?.trim()
-      ? parseRelayUrls(typedInput.relayUrls)
-      : { relays: [] };
+    const relayResult = typedInput.relayUrls?.trim() ? parseRelayUrls(typedInput.relayUrls) : { relays: [] };
     return patchTopLevelChannelConfigSection({
       cfg,
       channel,
@@ -224,8 +222,7 @@ export const nostrSetupWizard: ChannelSetupWizard = {
       helpLines: ["Use ws:// or wss:// relay URLs.", "Leave blank to keep the default relay set."],
       currentValue: ({ cfg, accountId }) => {
         const account = resolveNostrAccount({ cfg, accountId });
-        const relays =
-          cfg.channels?.nostr?.relays && cfg.channels.nostr.relays.length > 0 ? account.relays : [];
+        const relays = cfg.channels?.nostr?.relays && cfg.channels.nostr.relays.length > 0 ? account.relays : [];
         return relays.join(", ");
       },
       keepPrompt: (value) => `Relay URLs set (${value}). Keep them?`,

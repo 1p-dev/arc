@@ -5,10 +5,7 @@ import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { createChatChannelPlugin, type ChannelPlugin } from "easy/plugin-sdk/core";
 import { createLazyRuntimeModule } from "easy/plugin-sdk/lazy-runtime";
 import { createRuntimeOutboundDelegates } from "easy/plugin-sdk/outbound-runtime";
-import {
-  createComputedAccountStatusAdapter,
-  createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
 import { tlonChannelConfigSchema } from "./config-schema.js";
 import { resolveTlonOutboundSessionRoute } from "./session-route.js";
 import {
@@ -17,12 +14,7 @@ import {
   resolveTlonSetupConfigured,
   tlonSetupAdapter,
 } from "./setup-core.js";
-import {
-  formatTargetHint,
-  normalizeShip,
-  parseTlonTarget,
-  resolveTlonOutboundTarget,
-} from "./targets.js";
+import { formatTargetHint, normalizeShip, parseTlonTarget, resolveTlonOutboundTarget } from "./targets.js";
 import { resolveTlonAccount, listTlonAccountIds } from "./types.js";
 import { validateUrbitBaseUrl } from "./urbit/base-url.js";
 
@@ -40,10 +32,7 @@ const tlonSetupWizardProxy = createTlonSetupWizardBase({
       cfg,
       configured,
     })) ?? [],
-  finalize: async (params) =>
-    await (
-      await loadTlonChannelRuntime()
-    ).tlonSetupWizard.finalize!(params),
+  finalize: async (params) => await (await loadTlonChannelRuntime()).tlonSetupWizard.finalize!(params),
 }) satisfies NonNullable<ChannelPlugin["setupWizard"]>;
 
 const tlonConfigAdapter = createHybridChannelConfigAdapter({
@@ -54,8 +43,7 @@ const tlonConfigAdapter = createHybridChannelConfigAdapter({
   clearBaseFields: ["ship", "code", "url", "name"],
   preserveSectionOnDefaultDelete: true,
   resolveAllowFrom: (account) => account.dmAllowlist,
-  formatAllowFrom: (allowFrom) =>
-    allowFrom.map((entry) => normalizeShip(String(entry))).filter(Boolean),
+  formatAllowFrom: (allowFrom) => allowFrom.map((entry) => normalizeShip(String(entry))).filter(Boolean),
 });
 
 export const tlonPlugin = createChatChannelPlugin({
@@ -154,8 +142,7 @@ export const tlonPlugin = createChatChannelPlugin({
       }),
     }),
     gateway: {
-      startAccount: async (ctx) =>
-        await (await loadTlonChannelRuntime()).startTlonGatewayAccount(ctx),
+      startAccount: async (ctx) => await (await loadTlonChannelRuntime()).startTlonGatewayAccount(ctx),
     },
   },
   outbound: {

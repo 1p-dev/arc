@@ -149,10 +149,7 @@ export async function startVisualBrowserPageWatcher(params: {
       checkInFlight = false;
       if (checkAgain && !disposed && !inactive) {
         checkAgain = false;
-        confirmTimer = setTimeout(
-          () => void confirmLastPageClosed(),
-          LAST_PAGE_CONFIRM_DEBOUNCE_MS,
-        );
+        confirmTimer = setTimeout(() => void confirmLastPageClosed(), LAST_PAGE_CONFIRM_DEBOUNCE_MS);
         confirmTimer.unref?.();
       }
     }
@@ -208,8 +205,7 @@ export async function startVisualBrowserPageWatcher(params: {
       }
       pendingCommands.delete(message.id);
       if (message.error) {
-        const detail =
-          typeof message.error.message === "string" ? message.error.message : "CDP command failed";
+        const detail = typeof message.error.message === "string" ? message.error.message : "CDP command failed";
         pending.reject(new Error(detail));
       } else {
         pending.resolve(message.result);
@@ -224,10 +220,7 @@ export async function startVisualBrowserPageWatcher(params: {
       targetId?: unknown;
       targetInfo?: unknown;
     };
-    if (
-      message.method === "Target.targetCreated" ||
-      message.method === "Target.targetInfoChanged"
-    ) {
+    if (message.method === "Target.targetCreated" || message.method === "Target.targetInfoChanged") {
       updateTarget(eventParams.targetInfo);
       return;
     }

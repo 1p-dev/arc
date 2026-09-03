@@ -36,14 +36,22 @@
  *    engram/memory.md fallback is gone.
  */
 
+import { existsSync, lstatSync, realpathSync, statSync } from "fs";
 import { createHash } from "node:crypto";
 import * as path from "path";
 import { relativeWithin } from "../../canon/paths.js";
-import { existsSync, lstatSync, realpathSync, statSync } from "fs";
-import { clearFailures } from "./turn-failures.js";
 import {
-  isAgentSandboxed,
-} from "../sandbox/sandboxed-agents.js";
+  memorySystemScopePolicy,
+  resolveMemorySystemScopePolicies,
+} from "../../knowledge/memory-system-access-store.js";
+import { resolveMemorySystemAccess } from "../../knowledge/memory-system-access.js";
+import { writeContractRequiresEngramCleanup } from "../../knowledge/memory-system-scaffold.js";
+import {
+  getMemorySystem,
+  listMemorySystems,
+  memorySystemInboxPath,
+  type MemorySystemRow,
+} from "../../knowledge/memory-systems.js";
 import {
   appendProjectSkillNote,
   appendProjectSkillOverlayNote,
@@ -51,10 +59,10 @@ import {
   replaceProjectSkillNotes,
   replaceProjectSkillOverlayNotes,
 } from "../../projects/skills-store.js";
-import {
-  getSessionProjectId,
-} from "../../projects/store.js";
-import { resolveSkillWithContext } from "../skills/resolution.js";
+import { getSessionProjectId } from "../../projects/store.js";
+import { WorkspaceCallerContext } from "../../workspaces/access.js";
+import { workspaceFindByLocalPath } from "../../workspaces/manager.js";
+import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
 import {
   appendSkillNote,
   readSkillNoteSources,
@@ -63,28 +71,8 @@ import {
   userSkillNotesDir,
   type SkillNoteSources,
 } from "../skills/notes.js";
-import {
-  getMemorySystem,
-  listMemorySystems,
-  memorySystemInboxPath,
-  type MemorySystemRow,
-} from "../../knowledge/memory-systems.js";
-import {
-  writeContractRequiresEngramCleanup,
-} from "../../knowledge/memory-system-scaffold.js";
-import {
-  resolveMemorySystemAccess,
-} from "../../knowledge/memory-system-access.js";
-import {
-  memorySystemScopePolicy,
-  resolveMemorySystemScopePolicies,
-} from "../../knowledge/memory-system-access-store.js";
-import {
-  WorkspaceCallerContext,
-} from "../../workspaces/access.js";
-import {
-  workspaceFindByLocalPath,
-} from "../../workspaces/manager.js";
+import { resolveSkillWithContext } from "../skills/resolution.js";
+import { clearFailures } from "./turn-failures.js";
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
@@ -102,11 +90,13 @@ type SkillNotesLimitResult = {
 function isSkillNotesLimitResult(value: unknown): value is SkillNotesLimitResult {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<SkillNotesLimitResult>;
-  return candidate.written === false &&
+  return (
+    candidate.written === false &&
     candidate.reason === "skill_notes_limit_exceeded" &&
     typeof candidate.currentBytes === "number" &&
     typeof candidate.proposedBytes === "number" &&
-    typeof candidate.limitBytes === "number";
+    typeof candidate.limitBytes === "number"
+  );
 }
 
 function skillNotesResultPath(value: unknown): string | undefined {
@@ -224,9 +214,7 @@ function assertDirectoryHasNoLinkedComponents(params: {
  * are deliberately not accepted here: guarded Workspace tools require the
  * exact registered Workspace UUID, and the Memory root must remain inside it.
  */
-async function resolveMemoryWorkspaceTarget(
-  row: MemorySystemRow,
-): Promise<MemoryWorkspaceTarget> {
+async function resolveMemoryWorkspaceTarget(row: MemorySystemRow): Promise<MemoryWorkspaceTarget> {
   const workspace = await workspaceFindByLocalPath(row.workspace_path);
   if (!workspace) {
     throw new MemoryWorkspaceTargetError(
@@ -271,9 +259,7 @@ async function resolveMemoryWorkspaceTarget(
     );
   }
 
-  const basePath = relativeRoot
-    ? relativeRoot.split(path.sep).join("/")
-    : undefined;
+  const basePath = relativeRoot ? relativeRoot.split(path.sep).join("/") : undefined;
   const inboxRoot = memorySystemInboxPath(row);
   const inboxRelative = relativePathInside(memoryRoot, inboxRoot);
   if (!inboxRelative) {
@@ -330,9 +316,7 @@ async function resolveMemoryWorkspaceTarget(
   };
 }
 
-async function resolveMemoryWorkspaceTargets(
-  rows: MemorySystemRow[],
-): Promise<MemoryWorkspaceResolution[]> {
+async function resolveMemoryWorkspaceTargets(rows: MemorySystemRow[]): Promise<MemoryWorkspaceResolution[]> {
   return Promise.all(
     rows.map(async (row) => {
       try {
@@ -353,19 +337,20 @@ async function resolveMemoryWorkspaceTargets(
   );
 }
 
-const MONTHS_SHORT = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function ordinal(n: number): string {
   const v = n % 100;
   if (v >= 11 && v <= 13) return "th";
   switch (n % 10) {
-    case 1: return "st";
-    case 2: return "nd";
-    case 3: return "rd";
-    default: return "th";
+    case 1:
+      return "st";
+    case 2:
+      return "nd";
+    case 3:
+      return "rd";
+    default:
+      return "th";
   }
 }
 
@@ -387,10 +372,7 @@ function truncateReveal(text: string): string {
   return `${text.slice(0, REVEAL_MAX_CHARS)}\n… (truncated — ${text.length - REVEAL_MAX_CHARS} more chars. Do NOT bulk-edit from this view: read the full NOTES.md at its path first, or the hidden tail is deleted.)`;
 }
 
-export function createSaveMemoryTool(
-  workspaceDir?: string,
-  context: WorkspaceCallerContext = {},
-) {
+export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCallerContext = {}) {
   const { agentId, sessionKey } = context;
   return {
     name: "save_memory",
@@ -434,12 +416,11 @@ export function createSaveMemoryTool(
           type: "string",
           enum: ["shared", "agent", "project"],
           description:
-            "Skill notes only. Omit normally: project-owned skills use project scope; others use shared. Use agent only for a private note. On a chat with an active project, scope: \"project\" also works for a SHARED skill: it writes a project note overlay (the skill stays shared, the note stays the project's). Copy a skill into the project only when the project needs different behaviour, not different notes.",
+            'Skill notes only. Omit normally: project-owned skills use project scope; others use shared. Use agent only for a private note. On a chat with an active project, scope: "project" also works for a SHARED skill: it writes a project note overlay (the skill stays shared, the note stays the project\'s). Copy a skill into the project only when the project needs different behaviour, not different notes.',
         },
         refresh: {
           type: "boolean",
-          description:
-            "Memory systems only. Set true when the earlier full guide is no longer in context.",
+          description: "Memory systems only. Set true when the earlier full guide is no longer in context.",
         },
       },
     },
@@ -461,14 +442,10 @@ export function createSaveMemoryTool(
         const scopeRaw = typeof params.scope === "string" ? params.scope.trim() : "";
         const refreshGuide = params.refresh === true;
         const now = new Date();
-        const projectId = context.projectId?.trim() ||
-          (sessionKey ? getSessionProjectId(sessionKey) : undefined);
+        const projectId = context.projectId?.trim() || (sessionKey ? getSessionProjectId(sessionKey) : undefined);
         let memoryPolicies: ReturnType<typeof resolveMemorySystemScopePolicies> | undefined;
         try {
-          memoryPolicies = resolveMemorySystemScopePolicies(
-            projectId,
-            context.inheritedProjectIds,
-          );
+          memoryPolicies = resolveMemorySystemScopePolicies(projectId, context.inheritedProjectIds);
         } catch {
           // Primary ownership and legacy direct grants remain resolvable if
           // project/global policy storage is temporarily unavailable.
@@ -492,21 +469,33 @@ export function createSaveMemoryTool(
             );
           }
           if (targetSlug) {
-            return err("conflicting_targets", "Pass `target_slug` OR `skill`, not both. Memory-system writes don't use the skill route.");
+            return err(
+              "conflicting_targets",
+              "Pass `target_slug` OR `skill`, not both. Memory-system writes don't use the skill route.",
+            );
           }
           const notesEdit = typeof params.notes === "string" ? params.notes : undefined;
           if (notesEdit !== undefined && lessonRaw) {
-            return err("conflicting_params", "Pass `lesson` (append one entry) OR `notes` (replace the whole NOTES.md), not both.");
+            return err(
+              "conflicting_params",
+              "Pass `lesson` (append one entry) OR `notes` (replace the whole NOTES.md), not both.",
+            );
           }
           if (notesEdit === undefined) {
             if (!lessonRaw) {
-              return err("nothing_to_save", "Pass `lesson` (one sentence) to append to a skill's NOTES.md, or `notes` (full replacement text) to bulk-edit it.");
+              return err(
+                "nothing_to_save",
+                "Pass `lesson` (one sentence) to append to a skill's NOTES.md, or `notes` (full replacement text) to bulk-edit it.",
+              );
             }
             if (lessonRaw.length > 1200) {
               return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
             }
           } else if (notesEdit.length > 32_000 || notesEdit.includes("\0")) {
-            return err("invalid_notes", "notes replacement is above the 32000-character request ceiling or contains a NUL byte. Distil it to the 4 KiB persisted NOTES.md limit and retry.");
+            return err(
+              "invalid_notes",
+              "notes replacement is above the 32000-character request ceiling or contains a NUL byte. Distil it to the 4 KiB persisted NOTES.md limit and retry.",
+            );
           }
           if (scopeRaw && !["shared", "agent", "project"].includes(scopeRaw)) {
             return err("invalid_scope", `scope must be "shared", "agent" or "project" (got "${scopeRaw}").`);
@@ -538,13 +527,15 @@ export function createSaveMemoryTool(
             );
           }
           if (scope === "agent" && !workspaceDir) {
-            return err("no_workspace", "This agent has no workspace, so `scope: \"agent\"` has nowhere to write. Use the default scope instead.");
+            return err(
+              "no_workspace",
+              'This agent has no workspace, so `scope: "agent"` has nowhere to write. Use the default scope instead.',
+            );
           }
           // Project scope for a skill whose BODY lives outside the project:
           // the note OVERLAY. A notes-only dir is created in the project on
           // demand; the shared body never forks. Requires an active project.
-          const overlayProjectId =
-            scope === "project" && !resolved.projectId ? projectId : undefined;
+          const overlayProjectId = scope === "project" && !resolved.projectId ? projectId : undefined;
           if (scope === "project" && !resolved.projectId && !projectId) {
             return err(
               "project_skill_required",
@@ -552,11 +543,12 @@ export function createSaveMemoryTool(
             );
           }
           const workspaceSkillDir = resolved.source === "workspace" ? resolved.dir : undefined;
-          const destDir = scope === "project"
-            ? resolved.dir // unused for overlays: their writes go through the store API
-            : scope === "agent"
-              ? userSkillNotesDir(skillName, workspaceDir as string, workspaceSkillDir)
-              : sharedSkillNotesDir(skillName);
+          const destDir =
+            scope === "project"
+              ? resolved.dir // unused for overlays: their writes go through the store API
+              : scope === "agent"
+                ? userSkillNotesDir(skillName, workspaceDir as string, workspaceSkillDir)
+                : sharedSkillNotesDir(skillName);
           const scopeLabel = overlayProjectId
             ? "this project's notes for the shared skill"
             : scope === "project"
@@ -587,12 +579,8 @@ export function createSaveMemoryTool(
             if (sources.shared !== null) reveal.shared = truncateReveal(sources.shared);
             return reveal;
           };
-          const bulkEditHint =
-            `To clean up, call save_memory({ skill: "${skillName}", notes: "<full distilled text>" }) — it rewrites the ${scope} NOTES.md with exactly that text. Keep the persisted result at or below 4,096 UTF-8 bytes; an empty string clears the file.`;
-          const limitError = async (
-            result: SkillNotesLimitResult,
-            target: "skill_notes" | "skill_notes_edit",
-          ) => ({
+          const bulkEditHint = `To clean up, call save_memory({ skill: "${skillName}", notes: "<full distilled text>" }) — it rewrites the ${scope} NOTES.md with exactly that text. Keep the persisted result at or below 4,096 UTF-8 bytes; an empty string clears the file.`;
+          const limitError = async (result: SkillNotesLimitResult, target: "skill_notes" | "skill_notes_edit") => ({
             status: "error",
             error: "skill_notes_limit_exceeded",
             saved: false,
@@ -604,8 +592,7 @@ export function createSaveMemoryTool(
             proposed_bytes: result.proposedBytes,
             limit_bytes: result.limitBytes,
             current_notes: await revealNotes(),
-            message:
-              `Not saved: the proposed ${scope} NOTES.md would use ${result.proposedBytes.toLocaleString()} persisted UTF-8 bytes; the limit is ${result.limitBytes.toLocaleString()} bytes (current file: ${result.currentBytes.toLocaleString()} bytes). Existing notes are unchanged. Reaching this cap usually means the notes are carrying knowledge that should be searchable instead: demote every entry that is not needed on every load into a Memory Space via save_memory({}), and keep here only what a reader of the skill needs in front of them each time. Then replace this same file with save_memory({ skill: "${skillName}", notes: "<full distilled text>" }). Do not spill them into another scope or skill. If current_notes is marked truncated, obtain the complete NOTES.md before replacing it.`,
+            message: `Not saved: the proposed ${scope} NOTES.md would use ${result.proposedBytes.toLocaleString()} persisted UTF-8 bytes; the limit is ${result.limitBytes.toLocaleString()} bytes (current file: ${result.currentBytes.toLocaleString()} bytes). Existing notes are unchanged. Reaching this cap usually means the notes are carrying knowledge that should be searchable instead: demote every entry that is not needed on every load into a Memory Space via save_memory({}), and keep here only what a reader of the skill needs in front of them each time. Then replace this same file with save_memory({ skill: "${skillName}", notes: "<full distilled text>" }). Do not spill them into another scope or skill. If current_notes is marked truncated, obtain the complete NOTES.md before replacing it.`,
           });
 
           if (notesEdit !== undefined) {
@@ -626,11 +613,15 @@ export function createSaveMemoryTool(
                 : await replaceSkillNotes(destDir, notesEdit);
             if (sessionKey) clearFailures(sessionKey);
             if (isSkillNotesLimitResult(editResult)) {
-              console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${editResult.reason} current_bytes=${editResult.currentBytes} proposed_bytes=${editResult.proposedBytes}`);
+              console.log(
+                `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${editResult.reason} current_bytes=${editResult.currentBytes} proposed_bytes=${editResult.proposedBytes}`,
+              );
               return await limitError(editResult, "skill_notes_edit");
             }
             const editPath = skillNotesResultPath(editResult);
-            console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} notes_replaced cleared=${editResult.cleared}`);
+            console.log(
+              `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} notes_replaced cleared=${editResult.cleared}`,
+            );
             return {
               saved: true,
               target: "skill_notes_edit",
@@ -654,25 +645,25 @@ export function createSaveMemoryTool(
                 entry: skillEntry,
               })
             : scope === "project"
-            ? await appendProjectSkillNote({
-                projectId: resolved.projectId!,
-                library: resolved.projectLibrary!,
-                name: skillName,
-                entry: skillEntry,
-              })
-            : await (async () => {
-                const other = await readSkillNoteSources(skillName, {
-                  workspaceDir,
-                  workspaceSkillDir,
-                });
-                return await appendSkillNote(destDir, skillEntry, [
-                  scope === "agent" ? other.shared : other.user,
-                ]);
-              })();
+              ? await appendProjectSkillNote({
+                  projectId: resolved.projectId!,
+                  library: resolved.projectLibrary!,
+                  name: skillName,
+                  entry: skillEntry,
+                })
+              : await (async () => {
+                  const other = await readSkillNoteSources(skillName, {
+                    workspaceDir,
+                    workspaceSkillDir,
+                  });
+                  return await appendSkillNote(destDir, skillEntry, [scope === "agent" ? other.shared : other.user]);
+                })();
           if (sessionKey) clearFailures(sessionKey);
           const resultPath = skillNotesResultPath(result);
           if (!result.written) {
-            console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${result.reason}`);
+            console.log(
+              `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${result.reason}`,
+            );
             if (isSkillNotesLimitResult(result)) {
               return await limitError(result, "skill_notes");
             }
@@ -687,7 +678,9 @@ export function createSaveMemoryTool(
               message: `Skipped: a near-identical lesson is already in ${skillName}'s applicable notes (see current_notes). If you meant to record a distinct lesson, phrase it differently (dedup compares lesson tokens, not exact strings). ${bulkEditHint}`,
             };
           }
-          console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} bytes=${skillEntry.length}`);
+          console.log(
+            `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} bytes=${skillEntry.length}`,
+          );
           return {
             saved: true,
             target: "skill_notes",
@@ -724,7 +717,9 @@ export function createSaveMemoryTool(
             );
           }
           const target = await resolveMemoryWorkspaceTarget(row);
-          console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${row.slug} audience=${row.audience} write=${access.w}`);
+          console.log(
+            `[memory-systems] save_memory agent=${agentId} guide_for=${row.slug} audience=${row.audience} write=${access.w}`,
+          );
           return renderSingleSystemGuideForConversation(
             row,
             target,
@@ -747,7 +742,9 @@ export function createSaveMemoryTool(
           }
           const resolved = await resolveMemoryWorkspaceTargets(accessible);
           if (accessible.length === 1 && resolved[0].target) {
-            console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${accessible[0].slug} (sole writable)`);
+            console.log(
+              `[memory-systems] save_memory agent=${agentId} guide_for=${accessible[0].slug} (sole writable)`,
+            );
             return renderSingleSystemGuideForConversation(
               resolved[0].row,
               resolved[0].target,
@@ -774,12 +771,12 @@ export function createSaveMemoryTool(
         const refusalLines = [
           "# Bare-lesson save not supported",
           "",
-          "`save_memory({ lesson: \"...\" })` with no `target_slug` and no `skill` has no valid destination. The legacy v1 engram-core fallback (`<workspace>/engram/memory.md`) has been removed — every memory write now lands in either a registered memory system (Fold-indexed, surfaced in `context_search`) or a skill's NOTES.md (rides with the skill).",
+          '`save_memory({ lesson: "..." })` with no `target_slug` and no `skill` has no valid destination. The legacy v1 engram-core fallback (`<workspace>/engram/memory.md`) has been removed — every memory write now lands in either a registered memory system (Fold-indexed, surfaced in `context_search`) or a skill\'s NOTES.md (rides with the skill).',
           "",
           "Pick one and re-call:",
           "",
-          "- `save_memory({ target_slug: \"<slug>\" })` — fetches the system's READ.md + WRITE.md so you can file the lesson there.",
-          "- `save_memory({ skill: \"<name>\", lesson: \"...\" })` — only if this is a lesson about how to use a specific skill.",
+          '- `save_memory({ target_slug: "<slug>" })` — fetches the system\'s READ.md + WRITE.md so you can file the lesson there.',
+          '- `save_memory({ skill: "<name>", lesson: "..." })` — only if this is a lesson about how to use a specific skill.',
           "",
         ];
         if (accessibleForLesson.length > 0) {
@@ -790,7 +787,9 @@ export function createSaveMemoryTool(
         } else {
           refusalLines.push("---");
           refusalLines.push("");
-          refusalLines.push("No writable memory systems are registered for you. Ask the operator to register one (the v0.2.2 upgrade does this per workspace), or use the skill-notes route if this lesson is really about a skill.");
+          refusalLines.push(
+            "No writable memory systems are registered for you. Ask the operator to register one (the v0.2.2 upgrade does this per workspace), or use the skill-notes route if this lesson is really about a skill.",
+          );
         }
         return refusalLines.join("\n");
       } catch (error) {
@@ -807,7 +806,11 @@ export function createSaveMemoryTool(
 // Memory-system helpers
 // ---------------------------------------------------------------------------
 
-interface AccessFlags { r: boolean; w: boolean; s: boolean; }
+interface AccessFlags {
+  r: boolean;
+  w: boolean;
+  s: boolean;
+}
 
 /** Resolve the same primary/project/global/legacy rights as context_search. */
 export function accessCheck(
@@ -833,8 +836,7 @@ export function accessibleSystems(
   return listMemorySystems()
     .filter((row) => accessCheck(row, agentId, policies).w)
     .sort((left, right) => {
-      const priority = memoryWritePriority(left, agentId, policies) -
-        memoryWritePriority(right, agentId, policies);
+      const priority = memoryWritePriority(left, agentId, policies) - memoryWritePriority(right, agentId, policies);
       return priority || left.slug.localeCompare(right.slug);
     });
 }
@@ -916,9 +918,7 @@ const GUIDE_LINE =
 const PUBLIC_NOTE =
   "_**Public audience**: this system is readable by external users (customer-facing bots, support endpoints, etc.). Do not save credentials, internal hostnames, customer PII, unreleased product details, security info, or anything embarrassing if leaked. If unsure, pick an `internal` system instead._";
 
-function renderWorkspaceTarget(
-  target: MemoryWorkspaceTarget,
-): string[] {
+function renderWorkspaceTarget(target: MemoryWorkspaceTarget): string[] {
   const parameters = {
     workspaceId: target.workspaceId,
     ...(target.basePath ? { basePath: target.basePath } : {}),
@@ -948,11 +948,7 @@ function appendQuotedDescription(lines: string[], description: string): void {
   }
 }
 
-function renderSingleSystemGuide(
-  row: MemorySystemRow,
-  target: MemoryWorkspaceTarget,
-  writeScopeLabel: string,
-): string {
+function renderSingleSystemGuide(row: MemorySystemRow, target: MemoryWorkspaceTarget, writeScopeLabel: string): string {
   const lines: string[] = [];
   const description = memoryGuideDescription(row);
   const writeMd = readWriteMd(row.system_root, target.inboxPath);
@@ -973,9 +969,13 @@ function renderSingleSystemGuide(
   // modern two-zone systems only index the `memory/` subtree. Branch on the flag so
   // agents don't file into a non-indexed `memory/` subdir on legacy engrams.
   if (row.is_legacy_engram) {
-    lines.push(`- **Fold-indexed zone**: this legacy Space's registered root, \`${row.system_root}\`, is indexed for semantic search.`);
+    lines.push(
+      `- **Fold-indexed zone**: this legacy Space's registered root, \`${row.system_root}\`, is indexed for semantic search.`,
+    );
   } else {
-    lines.push(`- **Fold-indexed zone**: everything under \`${row.system_root}/memory\` is indexed for semantic search. Root contracts, \`system/\` and other root-level siblings are not indexed.`);
+    lines.push(
+      `- **Fold-indexed zone**: everything under \`${row.system_root}/memory\` is indexed for semantic search. Root contracts, \`system/\` and other root-level siblings are not indexed.`,
+    );
   }
   if (row.audience === "public") {
     lines.push("");
@@ -1002,14 +1002,24 @@ function renderSingleSystemGuide(
     ? `Create ordinary durable notes only in \`${target.inboxPath}/\`. Put intact retained source or reference files only in \`${target.libraryPath}/\`.`
     : `Create ordinary durable notes only in \`${target.inboxPath}/\`. This Space has no established library route, so admit an intact source through that inbox and let Engram file it; do not invent a library folder.`;
   if (isNewEngramSpace) {
-    lines.push("This Space has not slept yet. Use the inbox for every ordinary note and do not create folders or edit root contracts; Engram will establish the shape during sleep.");
+    lines.push(
+      "This Space has not slept yet. Use the inbox for every ordinary note and do not create folders or edit root contracts; Engram will establish the shape during sleep.",
+    );
     lines.push("");
   }
-  lines.push("1. Use READ.md to confirm that the knowledge belongs in this Space. Use WRITE.md for the permitted intake path and what the note must contain; neither file authorises another destination for new files.");
+  lines.push(
+    "1. Use READ.md to confirm that the knowledge belongs in this Space. Use WRITE.md for the permitted intake path and what the note must contain; neither file authorises another destination for new files.",
+  );
   lines.push(`2. ${destGuidance}`);
-  lines.push("3. Use guarded `workspace_write_file` to create the file. Use a dated, kebab-case filename such as `YYYY-MM-DD-short-slug.md` for an ordinary note.");
-  lines.push("4. Use `workspace_edit_file` only for a small, clear correction to an existing durable memory file. If the target is uncertain, create an inbox note instead.");
-  lines.push("5. Do not create files elsewhere, move or delete files, edit SUMMARY/RECALL/READ/WRITE/NOTES/system, or reshape the Space. Engram owns that maintenance during sleep.");
+  lines.push(
+    "3. Use guarded `workspace_write_file` to create the file. Use a dated, kebab-case filename such as `YYYY-MM-DD-short-slug.md` for an ordinary note.",
+  );
+  lines.push(
+    "4. Use `workspace_edit_file` only for a small, clear correction to an existing durable memory file. If the target is uncertain, create an inbox note instead.",
+  );
+  lines.push(
+    "5. Do not create files elsewhere, move or delete files, edit SUMMARY/RECALL/READ/WRITE/NOTES/system, or reshape the Space. Engram owns that maintenance during sleep.",
+  );
   lines.push("");
   lines.push(
     "If this isn't the right system after all, call `save_memory({})` (no args) to see every system you can write to.",
@@ -1032,10 +1042,7 @@ function renderSingleSystemGuideForConversation(
   const fingerprint = createHash("sha256").update(guide, "utf8").digest("hex");
   const previous = memoryGuideCache.entries.get(key);
 
-  if (
-    !context.refresh &&
-    previous?.fingerprint === fingerprint
-  ) {
+  if (!context.refresh && previous?.fingerprint === fingerprint) {
     return {
       status: "unchanged",
       target_slug: row.slug,
@@ -1057,14 +1064,18 @@ function renderSystemList(
   const lines: string[] = [];
   const availableCount = entries.filter((entry) => entry.target).length;
   const unavailableCount = entries.length - availableCount;
-  lines.push(`# Writable Memory Systems (${availableCount} available${unavailableCount ? `, ${unavailableCount} unavailable` : ""})`);
+  lines.push(
+    `# Writable Memory Systems (${availableCount} available${unavailableCount ? `, ${unavailableCount} unavailable` : ""})`,
+  );
   lines.push("");
   lines.push(GUIDE_LINE);
   lines.push("");
   lines.push(
-    "Pick the system that fits your content, then call `save_memory({ target_slug: \"<slug>\" })` for its guarded inbox target and library guidance.",
+    'Pick the system that fits your content, then call `save_memory({ target_slug: "<slug>" })` for its guarded inbox target and library guidance.',
   );
-  lines.push("For project-specific knowledge, prefer a **current project** Memory Space. Use **primary agent** for personal, cross-project or role-specific knowledge.");
+  lines.push(
+    "For project-specific knowledge, prefer a **current project** Memory Space. Use **primary agent** for personal, cross-project or role-specific knowledge.",
+  );
   lines.push("");
   entries.forEach(({ row, target, error }, i) => {
     const audienceTag = row.audience === "public" ? "public ⚠️" : "internal";
@@ -1079,7 +1090,9 @@ function renderSystemList(
     if (target) {
       lines.push(...renderWorkspaceTarget(target));
     } else {
-      lines.push(`- **Guarded target unavailable**: ${error?.message ?? "Ask the operator to inspect this Memory Space."}`);
+      lines.push(
+        `- **Guarded target unavailable**: ${error?.message ?? "Ask the operator to inspect this Memory Space."}`,
+      );
     }
     lines.push(`- **Audience**: ${audienceTag}`);
     lines.push("");
@@ -1090,9 +1103,11 @@ function renderSystemList(
   lines.push("");
   lines.push("1. Pick the system that fits your content.");
   lines.push(
-    "2. Call `save_memory({ target_slug: \"<slug>\" })` to fetch that system's READ.md, WRITE.md and guarded target.",
+    '2. Call `save_memory({ target_slug: "<slug>" })` to fetch that system\'s READ.md, WRITE.md and guarded target.',
   );
-  lines.push("3. Create ordinary durable notes only in the returned inbox path. Use the library only for an intact retained source/reference file, or make a small clear edit to an existing durable memory file.");
+  lines.push(
+    "3. Create ordinary durable notes only in the returned inbox path. Use the library only for an intact retained source/reference file, or make a small clear edit to an existing durable memory file.",
+  );
   lines.push("");
   const hasPublic = entries.some(({ row }) => row.audience === "public");
   if (hasPublic) {

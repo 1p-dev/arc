@@ -28,11 +28,7 @@ import { findEasyEnvAlias, readEasyEnv } from "../canon/env-names.js";
 import { resolveEasyAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { EasyConfig } from "./config.js";
-import {
-  assertConfigWriteLeaseForPath,
-  ConfigWriteConflictError,
-  type ConfigWriteLease,
-} from "./write-transaction.js";
+import { assertConfigWriteLeaseForPath, ConfigWriteConflictError, type ConfigWriteLease } from "./write-transaction.js";
 import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
 
 export type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
@@ -89,10 +85,7 @@ export function agentFilesEnabled(env: NodeJS.ProcessEnv = process.env): boolean
  * live in the per-agent files. Returns the input untouched in other modes or
  * when there is no list to strip.
  */
-export function stripAgentsListForDisk(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): EasyConfig {
+export function stripAgentsListForDisk(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): EasyConfig {
   if (agentFilesMode(env) !== "only") {
     return cfg;
   }
@@ -224,10 +217,7 @@ function readAgentFilesSourceSnapshot(
     canonicalAgentsDir = fsModule.realpathSync(agentsDir);
   } catch {
     try {
-      canonicalAgentsDir = path.join(
-        fsModule.realpathSync(path.dirname(agentsDir)),
-        path.basename(agentsDir),
-      );
+      canonicalAgentsDir = path.join(fsModule.realpathSync(path.dirname(agentsDir)), path.basename(agentsDir));
     } catch {
       canonicalAgentsDir = path.resolve(agentsDir);
     }
@@ -309,10 +299,7 @@ export function readAgentFilesSourceState(
   return readAgentFilesSourceSnapshot(env, fsModule).state;
 }
 
-export function agentFilesSourceHash(
-  env: NodeJS.ProcessEnv = process.env,
-  fsModule: typeof fs = fs,
-): string {
+export function agentFilesSourceHash(env: NodeJS.ProcessEnv = process.env, fsModule: typeof fs = fs): string {
   return readAgentFilesSourceState(env, fsModule).hash;
 }
 
@@ -328,17 +315,11 @@ export function agentFilePath(agentId: string, env: NodeJS.ProcessEnv = process.
  * deletion writes it, the mirror refuses to re-create a tombstoned file, and
  * intentional re-creation (agent_create for the same id) clears it first.
  */
-export function agentDeletionTombstonePath(
-  agentId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+export function agentDeletionTombstonePath(agentId: string, env: NodeJS.ProcessEnv = process.env): string {
   return path.join(resolveAgentsDir(env), agentId, ".deleted");
 }
 
-export function writeAgentDeletionTombstone(
-  agentId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): void {
+export function writeAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEnv = process.env): void {
   const id = normalizeAgentId(agentId);
   if (!id) {
     return;
@@ -348,10 +329,7 @@ export function writeAgentDeletionTombstone(
   fs.writeFileSync(p, `${new Date().toISOString()}\n`, "utf-8");
 }
 
-export function clearAgentDeletionTombstone(
-  agentId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): void {
+export function clearAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEnv = process.env): void {
   const id = normalizeAgentId(agentId);
   if (!id) {
     return;
@@ -363,10 +341,7 @@ export function clearAgentDeletionTombstone(
   }
 }
 
-export function hasAgentDeletionTombstone(
-  agentId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function hasAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEnv = process.env): boolean {
   try {
     fs.statSync(agentDeletionTombstonePath(agentId, env));
     return true;
@@ -436,9 +411,7 @@ export function listAgentEntryFiles(
       entry.id !== canonicalEntryId ||
       dirent.name !== canonicalEntryId
     ) {
-      result.issues.push(
-        `${filePath}: agent id "${entry.id}" does not match directory "${dirent.name}"`,
-      );
+      result.issues.push(`${filePath}: agent id "${entry.id}" does not match directory "${dirent.name}"`);
       continue;
     }
     result.entries.push(entry);
@@ -454,10 +427,7 @@ export function listAgentEntryFiles(
  * carries no config, so composing ctx.config there can never resolve a
  * file-backed agent. A bad file is the caller's non-answer, not an error.
  */
-export function readAgentEntryFile(
-  agentId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): AgentEntry | undefined {
+export function readAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = process.env): AgentEntry | undefined {
   if (!isValidAgentId(agentId) || agentId !== normalizeAgentId(agentId)) return undefined;
   try {
     const raw = fs.readFileSync(agentFilePath(agentId, env), "utf-8");
@@ -652,10 +622,7 @@ function readCapturedAgentEntry(captured: CapturedAgentFile): Record<string, unk
 }
 
 /** Keys the file carries that the candidate entry does not mention at all. */
-function unmentionedKeys(
-  existing: Record<string, unknown> | null,
-  candidate: AgentEntry,
-): string[] {
+function unmentionedKeys(existing: Record<string, unknown> | null, candidate: AgentEntry): string[] {
   if (!existing) {
     return [];
   }
@@ -677,10 +644,7 @@ function unmentionedKeys(
  * has. Starting from the stored object also preserves its key ORDER, so a
  * patch that changes nothing re-serialises byte-identically and skips the write.
  */
-function mergeAgentEntryOverFile(
-  candidate: AgentEntry,
-  existing: Record<string, unknown> | null,
-): AgentEntry {
+function mergeAgentEntryOverFile(candidate: AgentEntry, existing: Record<string, unknown> | null): AgentEntry {
   if (!existing) {
     return candidate;
   }
@@ -750,11 +714,7 @@ function agentFilesSourceStatesEqual(
   left: { mode: string; hash: string; hasConfigSources: boolean },
   right: { mode: string; hash: string; hasConfigSources: boolean },
 ): boolean {
-  return (
-    left.mode === right.mode &&
-    left.hash === right.hash &&
-    left.hasConfigSources === right.hasConfigSources
-  );
+  return left.mode === right.mode && left.hash === right.hash && left.hasConfigSources === right.hasConfigSources;
 }
 
 function applyExpectedAgentSourceMutation(
@@ -868,10 +828,7 @@ export function stageAgentEntryFileChanges(params: {
   const candidateEntries = canonicalAgentEntries(params.candidateConfig);
   const deleteAgentIds = [...new Set(params.deleteAgentIds ?? [])];
   const reviveAgentIds = [...new Set(params.reviveAgentIds ?? [])];
-  if (
-    (!candidateEntries && deleteAgentIds.length === 0 && reviveAgentIds.length === 0) ||
-    !agentFilesEnabled(env)
-  ) {
+  if ((!candidateEntries && deleteAgentIds.length === 0 && reviveAgentIds.length === 0) || !agentFilesEnabled(env)) {
     return { changed: false, records: [], commit: () => {}, rollback: () => {} };
   }
   // Roster coverage decides replace-vs-patch for every entry below. Computed
@@ -888,16 +845,12 @@ export function stageAgentEntryFileChanges(params: {
   }
   let expectedSnapshot = readAgentFilesSourceSnapshot(env, fsModule);
   if (!agentFilesSourceStatesEqual(expectedSnapshot.state, params.expectedSource)) {
-    throw new ConfigWriteConflictError(
-      "Agent config sources changed before staging; reload the config and retry.",
-    );
+    throw new ConfigWriteConflictError("Agent config sources changed before staging; reload the config and retry.");
   }
   const assertExpectedSource = () => {
     const actualSource = readAgentFilesSourceSnapshot(env, fsModule).state;
     if (!agentFilesSourceStatesEqual(actualSource, expectedSnapshot.state)) {
-      throw new ConfigWriteConflictError(
-        "Agent config sources changed during staging; reload the config and retry.",
-      );
+      throw new ConfigWriteConflictError("Agent config sources changed during staging; reload the config and retry.");
     }
   };
   assertExpectedSource();
@@ -960,11 +913,7 @@ export function stageAgentEntryFileChanges(params: {
     }
     expectedSnapshot = nextExpectedSnapshot;
   };
-  const recordMutation = (
-    filePath: string,
-    before: CapturedAgentFile,
-    expectedData: string | Buffer | null,
-  ) => {
+  const recordMutation = (filePath: string, before: CapturedAgentFile, expectedData: string | Buffer | null) => {
     const actual = captureAgentFile(filePath, fsModule);
     const expectedBytes = expectedData === null ? undefined : Buffer.from(expectedData);
     const after: CapturedAgentFile =
@@ -983,20 +932,12 @@ export function stageAgentEntryFileChanges(params: {
       mutations.get(filePath)!.after = after;
     }
     if (!capturedAgentFilesEqual(actual, after)) {
-      throw new ConfigWriteConflictError(
-        "Agent config source changed while it was being staged; reload and retry.",
-      );
+      throw new ConfigWriteConflictError("Agent config source changed while it was being staged; reload and retry.");
     }
-    const nextExpectedSnapshot = applyExpectedAgentSourceMutation(
-      expectedSnapshot,
-      filePath,
-      expectedData,
-    );
+    const nextExpectedSnapshot = applyExpectedAgentSourceMutation(expectedSnapshot, filePath, expectedData);
     const actualSnapshot = readAgentFilesSourceSnapshot(env, fsModule);
     if (!agentFilesSourceStatesEqual(actualSnapshot.state, nextExpectedSnapshot.state)) {
-      throw new ConfigWriteConflictError(
-        "Another agent config source changed while staging; reload and retry.",
-      );
+      throw new ConfigWriteConflictError("Another agent config source changed while staging; reload and retry.");
     }
     // Advance only by the exact mutation we just installed. Never bless a
     // wholesale reread: that could absorb a raw edit to a later agent and let
@@ -1048,11 +989,7 @@ export function stageAgentEntryFileChanges(params: {
       try {
         fsModule.rmdirSync(agentDir);
       } catch (error) {
-        if (
-          !(["ENOENT", "ENOTEMPTY"] as const).includes(
-            (error as NodeJS.ErrnoException).code as never,
-          )
-        ) {
+        if (!(["ENOENT", "ENOTEMPTY"] as const).includes((error as NodeJS.ErrnoException).code as never)) {
           failures.push(error);
         }
       }
@@ -1061,11 +998,7 @@ export function stageAgentEntryFileChanges(params: {
       try {
         fsModule.rmdirSync(agentsDir);
       } catch (error) {
-        if (
-          !(["ENOENT", "ENOTEMPTY"] as const).includes(
-            (error as NodeJS.ErrnoException).code as never,
-          )
-        ) {
+        if (!(["ENOENT", "ENOTEMPTY"] as const).includes((error as NodeJS.ErrnoException).code as never)) {
           failures.push(error);
         }
       }
@@ -1160,10 +1093,7 @@ export function stageAgentEntryFileChanges(params: {
     try {
       rollback();
     } catch (rollbackError) {
-      throw new AggregateError(
-        [error, rollbackError],
-        "failed to stage agent files and restore their prior state",
-      );
+      throw new AggregateError([error, rollbackError], "failed to stage agent files and restore their prior state");
     }
     throw error;
   }
@@ -1187,10 +1117,7 @@ export function stageAgentEntryFileChanges(params: {
  * Atomically write one agent's file if its content changed. Returns true when
  * a write happened. Creates the agent dir if needed.
  */
-export function writeAgentEntryFileIfChanged(
-  entry: AgentEntry,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function writeAgentEntryFileIfChanged(entry: AgentEntry, env: NodeJS.ProcessEnv = process.env): boolean {
   const id = normalizeAgentId(entry.id);
   if (!id) {
     return false;

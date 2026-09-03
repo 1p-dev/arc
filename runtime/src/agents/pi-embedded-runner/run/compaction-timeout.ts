@@ -45,9 +45,7 @@ export type SnapshotSelection = {
   source: "pre-compaction" | "current";
 };
 
-export function selectCompactionTimeoutSnapshot(
-  params: SnapshotSelectionParams,
-): SnapshotSelection {
+export function selectCompactionTimeoutSnapshot(params: SnapshotSelectionParams): SnapshotSelection {
   if (!params.timedOutDuringCompaction) {
     return {
       messagesSnapshot: params.currentSnapshot,

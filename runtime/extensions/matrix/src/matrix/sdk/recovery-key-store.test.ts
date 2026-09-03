@@ -74,11 +74,9 @@ describe("MatrixRecoveryKeyStore", () => {
       encodedPrivateKey: "encoded-generated-key", // pragma: allowlist secret
     };
     const createRecoveryKeyFromPassphrase = vi.fn(async () => generated);
-    const bootstrapSecretStorage = vi.fn(
-      async (opts?: { createSecretStorageKey?: () => Promise<unknown> }) => {
-        await opts?.createSecretStorageKey?.();
-      },
-    );
+    const bootstrapSecretStorage = vi.fn(async (opts?: { createSecretStorageKey?: () => Promise<unknown> }) => {
+      await opts?.createSecretStorageKey?.();
+    });
     const crypto = {
       on: vi.fn(),
       bootstrapCrossSigning: vi.fn(async () => {}),
@@ -147,11 +145,9 @@ describe("MatrixRecoveryKeyStore", () => {
       encodedPrivateKey: "encoded-recovered-key", // pragma: allowlist secret
     };
     const createRecoveryKeyFromPassphrase = vi.fn(async () => generated);
-    const bootstrapSecretStorage = vi.fn(
-      async (opts?: { createSecretStorageKey?: () => Promise<unknown> }) => {
-        await opts?.createSecretStorageKey?.();
-      },
-    );
+    const bootstrapSecretStorage = vi.fn(async (opts?: { createSecretStorageKey?: () => Promise<unknown> }) => {
+      await opts?.createSecretStorageKey?.();
+    });
     const crypto = {
       on: vi.fn(),
       bootstrapCrossSigning: vi.fn(async () => {}),
@@ -186,10 +182,7 @@ describe("MatrixRecoveryKeyStore", () => {
     };
     const createRecoveryKeyFromPassphrase = vi.fn(async () => generated);
     const bootstrapSecretStorage = vi.fn(
-      async (opts?: {
-        setupNewSecretStorage?: boolean;
-        createSecretStorageKey?: () => Promise<unknown>;
-      }) => {
+      async (opts?: { setupNewSecretStorage?: boolean; createSecretStorageKey?: () => Promise<unknown> }) => {
         if (opts?.setupNewSecretStorage) {
           await opts.createSecretStorageKey?.();
           return;
@@ -238,10 +231,7 @@ describe("MatrixRecoveryKeyStore", () => {
     };
     const createRecoveryKeyFromPassphrase = vi.fn(async () => generated);
     const bootstrapSecretStorage = vi.fn(
-      async (opts?: {
-        setupNewSecretStorage?: boolean;
-        createSecretStorageKey?: () => Promise<unknown>;
-      }) => {
+      async (opts?: { setupNewSecretStorage?: boolean; createSecretStorageKey?: () => Promise<unknown> }) => {
         if (opts?.setupNewSecretStorage) {
           await opts.createSecretStorageKey?.();
           return;
@@ -304,9 +294,7 @@ describe("MatrixRecoveryKeyStore", () => {
     const recoveryKeyPath = createTempRecoveryKeyPath();
     fs.rmSync(recoveryKeyPath, { force: true });
     const store = new MatrixRecoveryKeyStore(recoveryKeyPath);
-    const encoded = encodeRecoveryKey(
-      new Uint8Array(Array.from({ length: 32 }, (_, i) => (i + 11) % 255)),
-    );
+    const encoded = encodeRecoveryKey(new Uint8Array(Array.from({ length: 32 }, (_, i) => (i + 11) % 255)));
     expect(encoded).toBeTypeOf("string");
 
     store.stageEncodedRecoveryKey({
@@ -334,9 +322,7 @@ describe("MatrixRecoveryKeyStore", () => {
 
   it("does not overwrite the stored recovery key while a staged key is only being validated", async () => {
     const recoveryKeyPath = createTempRecoveryKeyPath();
-    const storedEncoded = encodeRecoveryKey(
-      new Uint8Array(Array.from({ length: 32 }, (_, i) => (i + 1) % 255)),
-    );
+    const storedEncoded = encodeRecoveryKey(new Uint8Array(Array.from({ length: 32 }, (_, i) => (i + 1) % 255)));
     fs.writeFileSync(
       recoveryKeyPath,
       JSON.stringify({
@@ -344,17 +330,15 @@ describe("MatrixRecoveryKeyStore", () => {
         createdAt: "2026-03-12T00:00:00.000Z",
         keyId: "OLD",
         encodedPrivateKey: storedEncoded,
-        privateKeyBase64: Buffer.from(
-          new Uint8Array(Array.from({ length: 32 }, (_, i) => (i + 1) % 255)),
-        ).toString("base64"),
+        privateKeyBase64: Buffer.from(new Uint8Array(Array.from({ length: 32 }, (_, i) => (i + 1) % 255))).toString(
+          "base64",
+        ),
       }),
       "utf8",
     );
 
     const store = new MatrixRecoveryKeyStore(recoveryKeyPath);
-    const stagedEncoded = encodeRecoveryKey(
-      new Uint8Array(Array.from({ length: 32 }, (_, i) => (i + 101) % 255)),
-    );
+    const stagedEncoded = encodeRecoveryKey(new Uint8Array(Array.from({ length: 32 }, (_, i) => (i + 101) % 255)));
     store.stageEncodedRecoveryKey({
       encodedPrivateKey: stagedEncoded as string,
       keyId: "NEW",

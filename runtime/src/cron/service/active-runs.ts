@@ -47,11 +47,7 @@ export function abortedRunOutcome(reason: unknown): { status: CronRunStatus; err
     : { status: "error", error: timeoutErrorMessage() };
 }
 
-export function registerActiveRun(
-  state: CronServiceState,
-  jobId: string,
-  controller: AbortController,
-): void {
+export function registerActiveRun(state: CronServiceState, jobId: string, controller: AbortController): void {
   state.activeRuns.set(jobId, controller);
 }
 
@@ -60,11 +56,7 @@ export function registerActiveRun(
  * one. Guards against a late `finally` from a superseded run evicting the
  * controller of the execution that replaced it.
  */
-export function releaseActiveRun(
-  state: CronServiceState,
-  jobId: string,
-  controller: AbortController,
-): void {
+export function releaseActiveRun(state: CronServiceState, jobId: string, controller: AbortController): void {
   if (state.activeRuns.get(jobId) === controller) {
     state.activeRuns.delete(jobId);
   }

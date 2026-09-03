@@ -10,7 +10,10 @@
  * is faked, because that is the host boundary.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../../easy-db/orchestration-store.js";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../../easy-db/orchestration-store.js";
 import { registerContactsGateway } from "./contactsGateway.js";
 
 type Handler = (ctx: {
@@ -32,7 +35,12 @@ async function call(handlers: Map<string, Handler>, method: string, params: unkn
   const handler = handlers.get(method);
   if (!handler) throw new Error(`no handler registered for ${method}`);
   let result: { ok: boolean; data: Record<string, unknown> } | undefined;
-  await handler({ params, respond: (ok, data) => { result = { ok, data }; } });
+  await handler({
+    params,
+    respond: (ok, data) => {
+      result = { ok, data };
+    },
+  });
   if (!result) throw new Error(`${method} never responded`);
   return result;
 }

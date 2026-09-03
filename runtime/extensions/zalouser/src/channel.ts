@@ -1,10 +1,7 @@
 import { createScopedDmSecurityResolver } from "easy/plugin-sdk/channel-config-helpers";
 import { createAccountStatusSink } from "easy/plugin-sdk/channel-lifecycle";
 import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
-import {
-  createEmptyChannelResult,
-  createRawChannelSendResultAdapter,
-} from "easy/plugin-sdk/channel-send-result";
+import { createEmptyChannelResult, createRawChannelSendResultAdapter } from "easy/plugin-sdk/channel-send-result";
 import { createStaticReplyToModeResolver } from "easy/plugin-sdk/conversation-runtime";
 import { createChatChannelPlugin } from "easy/plugin-sdk/core";
 import { buildPassiveProbedChannelStatusSummary } from "easy/plugin-sdk/extension-shared";
@@ -124,11 +121,7 @@ function mapUser(params: {
   };
 }
 
-function mapGroup(params: {
-  id: string;
-  name?: string | null;
-  raw?: unknown;
-}): ChannelDirectoryEntry {
+function mapGroup(params: { id: string; name?: string | null; raw?: unknown }): ChannelDirectoryEntry {
   return {
     kind: "group",
     id: params.id,
@@ -154,9 +147,7 @@ function resolveZalouserGroupPolicyEntry(params: ChannelGroupContext) {
   );
 }
 
-function resolveZalouserGroupToolPolicy(
-  params: ChannelGroupContext,
-): GroupToolPolicyConfig | undefined {
+function resolveZalouserGroupToolPolicy(params: ChannelGroupContext): GroupToolPolicyConfig | undefined {
   return resolveZalouserGroupPolicyEntry(params)?.tools;
 }
 
@@ -210,9 +201,7 @@ const zalouserMessageActions: ChannelMessageActionAdapter = {
       currentMessageId: toolContext?.currentMessageId,
     });
     if (!ids) {
-      throw new Error(
-        "Zalouser react requires messageId + cliMsgId (or a current message context id).",
-      );
+      throw new Error("Zalouser react requires messageId + cliMsgId (or a current message context id).");
     }
     const result = await sendReactionZalouser({
       profile: account.profile,
@@ -231,9 +220,7 @@ const zalouserMessageActions: ChannelMessageActionAdapter = {
         {
           type: "text" as const,
           text:
-            params.remove === true
-              ? `Removed reaction ${emoji} from ${ids.msgId}`
-              : `Reacted ${emoji} on ${ids.msgId}`,
+            params.remove === true ? `Removed reaction ${emoji} from ${ids.msgId}` : `Reacted ${emoji} on ${ids.msgId}`,
         },
       ],
       details: {
@@ -245,281 +232,274 @@ const zalouserMessageActions: ChannelMessageActionAdapter = {
   },
 };
 
-export const zalouserPlugin: ChannelPlugin<ResolvedZalouserAccount, ZalouserProbeResult> =
-  createChatChannelPlugin({
-    base: {
-      ...createZalouserPluginBase({
-        setupWizard: zalouserSetupWizard,
-        setup: zalouserSetupAdapter,
-      }),
-      groups: {
-        resolveRequireMention: resolveZalouserRequireMention,
-        resolveToolPolicy: resolveZalouserGroupToolPolicy,
-      },
-      actions: zalouserMessageActions,
-      messaging: {
-        normalizeTarget: (raw) => normalizeZalouserTarget(raw),
-        resolveOutboundSessionRoute: (params) => resolveZalouserOutboundSessionRoute(params),
-        targetResolver: {
-          looksLikeId: (raw) => {
-            const normalized = normalizeZalouserTarget(raw);
-            if (!normalized) {
-              return false;
-            }
-            if (/^group:[^\s]+$/i.test(normalized) || /^user:[^\s]+$/i.test(normalized)) {
-              return true;
-            }
-            return isNumericTargetId(normalized);
-          },
-          hint: "<user:id|group:id>",
-        },
-      },
-      directory: {
-        self: async ({ cfg, accountId }) => {
-          const account = resolveZalouserAccountSync({ cfg: cfg, accountId });
-          const parsed = await getZaloUserInfo(account.profile);
-          if (!parsed?.userId) {
-            return null;
+export const zalouserPlugin: ChannelPlugin<ResolvedZalouserAccount, ZalouserProbeResult> = createChatChannelPlugin({
+  base: {
+    ...createZalouserPluginBase({
+      setupWizard: zalouserSetupWizard,
+      setup: zalouserSetupAdapter,
+    }),
+    groups: {
+      resolveRequireMention: resolveZalouserRequireMention,
+      resolveToolPolicy: resolveZalouserGroupToolPolicy,
+    },
+    actions: zalouserMessageActions,
+    messaging: {
+      normalizeTarget: (raw) => normalizeZalouserTarget(raw),
+      resolveOutboundSessionRoute: (params) => resolveZalouserOutboundSessionRoute(params),
+      targetResolver: {
+        looksLikeId: (raw) => {
+          const normalized = normalizeZalouserTarget(raw);
+          if (!normalized) {
+            return false;
           }
-          return mapUser({
-            id: String(parsed.userId),
-            name: parsed.displayName ?? null,
-            avatarUrl: parsed.avatar ?? null,
-            raw: parsed,
-          });
+          if (/^group:[^\s]+$/i.test(normalized) || /^user:[^\s]+$/i.test(normalized)) {
+            return true;
+          }
+          return isNumericTargetId(normalized);
         },
-        listPeers: async ({ cfg, accountId, query, limit }) => {
-          const account = resolveZalouserAccountSync({ cfg: cfg, accountId });
-          const friends = await listZaloFriendsMatching(account.profile, query);
-          const rows = friends.map((friend) =>
-            mapUser({
-              id: String(friend.userId),
-              name: friend.displayName ?? null,
-              avatarUrl: friend.avatar ?? null,
-              raw: friend,
-            }),
-          );
-          return typeof limit === "number" && limit > 0 ? rows.slice(0, limit) : rows;
-        },
-        listGroups: async ({ cfg, accountId, query, limit }) => {
-          const account = resolveZalouserAccountSync({ cfg: cfg, accountId });
-          const groups = await listZaloGroupsMatching(account.profile, query);
-          const rows = groups.map((group) =>
-            mapGroup({
-              id: `group:${String(group.groupId)}`,
-              name: group.name ?? null,
-              raw: group,
-            }),
-          );
-          return typeof limit === "number" && limit > 0 ? rows.slice(0, limit) : rows;
-        },
-        listGroupMembers: async ({ cfg, accountId, groupId, limit }) => {
-          const account = resolveZalouserAccountSync({ cfg: cfg, accountId });
-          const normalizedGroupId = parseZalouserDirectoryGroupId(groupId);
-          const members = await listZaloGroupMembers(account.profile, normalizedGroupId);
-          const rows = members.map((member) =>
-            mapUser({
-              id: member.userId,
-              name: member.displayName,
-              avatarUrl: member.avatar ?? null,
-              raw: member,
-            }),
-          );
-          return typeof limit === "number" && limit > 0 ? rows.slice(0, limit) : rows;
-        },
+        hint: "<user:id|group:id>",
       },
-      resolver: {
-        resolveTargets: async ({ cfg, accountId, inputs, kind, runtime }) => {
-          const results = [];
-          for (const input of inputs) {
-            const trimmed = input.trim();
-            if (!trimmed) {
-              results.push({ input, resolved: false, note: "empty input" });
-              continue;
-            }
-            if (/^\d+$/.test(trimmed)) {
-              results.push({ input, resolved: true, id: trimmed });
-              continue;
-            }
-            try {
-              const account = resolveZalouserAccountSync({
-                cfg: cfg,
-                accountId: accountId ?? DEFAULT_ACCOUNT_ID,
-              });
-              if (kind === "user") {
-                const friends = await listZaloFriendsMatching(account.profile, trimmed);
-                const best = friends[0];
-                results.push({
-                  input,
-                  resolved: Boolean(best?.userId),
-                  id: best?.userId,
-                  name: best?.displayName,
-                  note: friends.length > 1 ? "multiple matches; chose first" : undefined,
-                });
-              } else {
-                const groups = await listZaloGroupsMatching(account.profile, trimmed);
-                const best =
-                  groups.find((group) => group.name.toLowerCase() === trimmed.toLowerCase()) ??
-                  groups[0];
-                results.push({
-                  input,
-                  resolved: Boolean(best?.groupId),
-                  id: best?.groupId,
-                  name: best?.name,
-                  note: groups.length > 1 ? "multiple matches; chose first" : undefined,
-                });
-              }
-            } catch (err) {
-              runtime.error?.(`zalouser resolve failed: ${String(err)}`);
-              results.push({ input, resolved: false, note: "lookup failed" });
-            }
-          }
-          return results;
-        },
+    },
+    directory: {
+      self: async ({ cfg, accountId }) => {
+        const account = resolveZalouserAccountSync({ cfg: cfg, accountId });
+        const parsed = await getZaloUserInfo(account.profile);
+        if (!parsed?.userId) {
+          return null;
+        }
+        return mapUser({
+          id: String(parsed.userId),
+          name: parsed.displayName ?? null,
+          avatarUrl: parsed.avatar ?? null,
+          raw: parsed,
+        });
       },
-      auth: {
-        login: async ({ cfg, accountId, runtime }) => {
-          const account = resolveZalouserAccountSync({
-            cfg: cfg,
-            accountId: accountId ?? DEFAULT_ACCOUNT_ID,
-          });
-
-          runtime.log(
-            `Generating QR login for Zalo Personal (account: ${account.accountId}, profile: ${account.profile})...`,
-          );
-
-          const started = await startZaloQrLogin({
-            profile: account.profile,
-            timeoutMs: 35_000,
-          });
-          if (!started.qrDataUrl) {
-            throw new Error(started.message || "Failed to start QR login");
-          }
-
-          const qrPath = await writeQrDataUrlToTempFile(started.qrDataUrl, account.profile);
-          if (qrPath) {
-            runtime.log(`Scan QR image: ${qrPath}`);
-          } else {
-            runtime.log("QR generated but could not be written to a temp file.");
-          }
-
-          const waited = await waitForZaloQrLogin({ profile: account.profile, timeoutMs: 180_000 });
-          if (!waited.connected) {
-            throw new Error(waited.message || "Zalouser login failed");
-          }
-
-          runtime.log(waited.message);
-        },
+      listPeers: async ({ cfg, accountId, query, limit }) => {
+        const account = resolveZalouserAccountSync({ cfg: cfg, accountId });
+        const friends = await listZaloFriendsMatching(account.profile, query);
+        const rows = friends.map((friend) =>
+          mapUser({
+            id: String(friend.userId),
+            name: friend.displayName ?? null,
+            avatarUrl: friend.avatar ?? null,
+            raw: friend,
+          }),
+        );
+        return typeof limit === "number" && limit > 0 ? rows.slice(0, limit) : rows;
       },
-      status: createAsyncComputedAccountStatusAdapter<ResolvedZalouserAccount, ZalouserProbeResult>(
-        {
-          defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID),
-          collectStatusIssues: collectZalouserStatusIssues,
-          buildChannelSummary: ({ snapshot }) => buildPassiveProbedChannelStatusSummary(snapshot),
-          probeAccount: async ({ account, timeoutMs }) => probeZalouser(account.profile, timeoutMs),
-          resolveAccountSnapshot: async ({ account, runtime }) => {
-            const configured = await checkZcaAuthenticated(account.profile);
-            const configError = "not authenticated";
-            return {
-              accountId: account.accountId,
-              name: account.name,
-              enabled: account.enabled,
-              configured,
-              extra: {
-                dmPolicy: account.config.dmPolicy ?? "pairing",
-                lastError: configured
-                  ? (runtime?.lastError ?? null)
-                  : (runtime?.lastError ?? configError),
-              },
-            };
-          },
-        },
-      ),
-      gateway: {
-        startAccount: async (ctx) => {
-          const account = ctx.account;
-          let userLabel = "";
+      listGroups: async ({ cfg, accountId, query, limit }) => {
+        const account = resolveZalouserAccountSync({ cfg: cfg, accountId });
+        const groups = await listZaloGroupsMatching(account.profile, query);
+        const rows = groups.map((group) =>
+          mapGroup({
+            id: `group:${String(group.groupId)}`,
+            name: group.name ?? null,
+            raw: group,
+          }),
+        );
+        return typeof limit === "number" && limit > 0 ? rows.slice(0, limit) : rows;
+      },
+      listGroupMembers: async ({ cfg, accountId, groupId, limit }) => {
+        const account = resolveZalouserAccountSync({ cfg: cfg, accountId });
+        const normalizedGroupId = parseZalouserDirectoryGroupId(groupId);
+        const members = await listZaloGroupMembers(account.profile, normalizedGroupId);
+        const rows = members.map((member) =>
+          mapUser({
+            id: member.userId,
+            name: member.displayName,
+            avatarUrl: member.avatar ?? null,
+            raw: member,
+          }),
+        );
+        return typeof limit === "number" && limit > 0 ? rows.slice(0, limit) : rows;
+      },
+    },
+    resolver: {
+      resolveTargets: async ({ cfg, accountId, inputs, kind, runtime }) => {
+        const results = [];
+        for (const input of inputs) {
+          const trimmed = input.trim();
+          if (!trimmed) {
+            results.push({ input, resolved: false, note: "empty input" });
+            continue;
+          }
+          if (/^\d+$/.test(trimmed)) {
+            results.push({ input, resolved: true, id: trimmed });
+            continue;
+          }
           try {
-            const userInfo = await getZcaUserInfo(account.profile);
-            if (userInfo?.displayName) {
-              userLabel = ` (${userInfo.displayName})`;
-            }
-            ctx.setStatus({
-              accountId: account.accountId,
-              profile: userInfo,
+            const account = resolveZalouserAccountSync({
+              cfg: cfg,
+              accountId: accountId ?? DEFAULT_ACCOUNT_ID,
             });
-          } catch {
-            // ignore probe errors
+            if (kind === "user") {
+              const friends = await listZaloFriendsMatching(account.profile, trimmed);
+              const best = friends[0];
+              results.push({
+                input,
+                resolved: Boolean(best?.userId),
+                id: best?.userId,
+                name: best?.displayName,
+                note: friends.length > 1 ? "multiple matches; chose first" : undefined,
+              });
+            } else {
+              const groups = await listZaloGroupsMatching(account.profile, trimmed);
+              const best = groups.find((group) => group.name.toLowerCase() === trimmed.toLowerCase()) ?? groups[0];
+              results.push({
+                input,
+                resolved: Boolean(best?.groupId),
+                id: best?.groupId,
+                name: best?.name,
+                note: groups.length > 1 ? "multiple matches; chose first" : undefined,
+              });
+            }
+          } catch (err) {
+            runtime.error?.(`zalouser resolve failed: ${String(err)}`);
+            results.push({ input, resolved: false, note: "lookup failed" });
           }
-          const statusSink = createAccountStatusSink({
-            accountId: ctx.accountId,
-            setStatus: ctx.setStatus,
-          });
-          ctx.log?.info(`[${account.accountId}] starting zalouser provider${userLabel}`);
-          const { monitorZalouserProvider } = await import("./monitor.js");
-          return monitorZalouserProvider({
-            account,
-            config: ctx.cfg,
-            runtime: ctx.runtime,
-            abortSignal: ctx.abortSignal,
-            statusSink,
-          });
-        },
-        loginWithQrStart: async (params) => {
-          const profile = resolveZalouserQrProfile(params.accountId);
-          return await startZaloQrLogin({
-            profile,
-            force: params.force,
-            timeoutMs: params.timeoutMs,
-          });
-        },
-        loginWithQrWait: async (params) => {
-          const profile = resolveZalouserQrProfile(params.accountId);
-          return await waitForZaloQrLogin({
-            profile,
-            timeoutMs: params.timeoutMs,
-          });
-        },
-        logoutAccount: async (ctx) =>
-          await logoutZaloProfile(ctx.account.profile || resolveZalouserQrProfile(ctx.accountId)),
+        }
+        return results;
       },
     },
-    security: {
-      resolveDmPolicy: resolveZalouserDmPolicy,
-    },
-    threading: {
-      resolveReplyToMode: createStaticReplyToModeResolver("off"),
-    },
-    pairing: {
-      text: {
-        idLabel: "zalouserUserId",
-        message: "Your pairing request has been approved.",
-        normalizeAllowEntry: createPairingPrefixStripper(/^(zalouser|zlu):/i),
-        notify: async ({ cfg, id, message }) => {
-          const account = resolveZalouserAccountSync({ cfg: cfg });
-          const authenticated = await checkZcaAuthenticated(account.profile);
-          if (!authenticated) {
-            throw new Error("Zalouser not authenticated");
-          }
-          await sendMessageZalouser(id, message, {
-            profile: account.profile,
-          });
-        },
+    auth: {
+      login: async ({ cfg, accountId, runtime }) => {
+        const account = resolveZalouserAccountSync({
+          cfg: cfg,
+          accountId: accountId ?? DEFAULT_ACCOUNT_ID,
+        });
+
+        runtime.log(
+          `Generating QR login for Zalo Personal (account: ${account.accountId}, profile: ${account.profile})...`,
+        );
+
+        const started = await startZaloQrLogin({
+          profile: account.profile,
+          timeoutMs: 35_000,
+        });
+        if (!started.qrDataUrl) {
+          throw new Error(started.message || "Failed to start QR login");
+        }
+
+        const qrPath = await writeQrDataUrlToTempFile(started.qrDataUrl, account.profile);
+        if (qrPath) {
+          runtime.log(`Scan QR image: ${qrPath}`);
+        } else {
+          runtime.log("QR generated but could not be written to a temp file.");
+        }
+
+        const waited = await waitForZaloQrLogin({ profile: account.profile, timeoutMs: 180_000 });
+        if (!waited.connected) {
+          throw new Error(waited.message || "Zalouser login failed");
+        }
+
+        runtime.log(waited.message);
       },
     },
-    outbound: {
-      deliveryMode: "direct",
-      chunker: (text, limit) => getZalouserRuntime().channel.text.chunkMarkdownText(text, limit),
-      chunkerMode: "markdown",
-      sendPayload: async (ctx) =>
-        await sendPayloadWithChunkedTextAndMedia({
-          ctx,
-          sendText: (nextCtx) => zalouserRawSendResultAdapter.sendText!(nextCtx),
-          sendMedia: (nextCtx) => zalouserRawSendResultAdapter.sendMedia!(nextCtx),
-          emptyResult: createEmptyChannelResult("zalouser"),
-        }),
-      ...zalouserRawSendResultAdapter,
+    status: createAsyncComputedAccountStatusAdapter<ResolvedZalouserAccount, ZalouserProbeResult>({
+      defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID),
+      collectStatusIssues: collectZalouserStatusIssues,
+      buildChannelSummary: ({ snapshot }) => buildPassiveProbedChannelStatusSummary(snapshot),
+      probeAccount: async ({ account, timeoutMs }) => probeZalouser(account.profile, timeoutMs),
+      resolveAccountSnapshot: async ({ account, runtime }) => {
+        const configured = await checkZcaAuthenticated(account.profile);
+        const configError = "not authenticated";
+        return {
+          accountId: account.accountId,
+          name: account.name,
+          enabled: account.enabled,
+          configured,
+          extra: {
+            dmPolicy: account.config.dmPolicy ?? "pairing",
+            lastError: configured ? (runtime?.lastError ?? null) : (runtime?.lastError ?? configError),
+          },
+        };
+      },
+    }),
+    gateway: {
+      startAccount: async (ctx) => {
+        const account = ctx.account;
+        let userLabel = "";
+        try {
+          const userInfo = await getZcaUserInfo(account.profile);
+          if (userInfo?.displayName) {
+            userLabel = ` (${userInfo.displayName})`;
+          }
+          ctx.setStatus({
+            accountId: account.accountId,
+            profile: userInfo,
+          });
+        } catch {
+          // ignore probe errors
+        }
+        const statusSink = createAccountStatusSink({
+          accountId: ctx.accountId,
+          setStatus: ctx.setStatus,
+        });
+        ctx.log?.info(`[${account.accountId}] starting zalouser provider${userLabel}`);
+        const { monitorZalouserProvider } = await import("./monitor.js");
+        return monitorZalouserProvider({
+          account,
+          config: ctx.cfg,
+          runtime: ctx.runtime,
+          abortSignal: ctx.abortSignal,
+          statusSink,
+        });
+      },
+      loginWithQrStart: async (params) => {
+        const profile = resolveZalouserQrProfile(params.accountId);
+        return await startZaloQrLogin({
+          profile,
+          force: params.force,
+          timeoutMs: params.timeoutMs,
+        });
+      },
+      loginWithQrWait: async (params) => {
+        const profile = resolveZalouserQrProfile(params.accountId);
+        return await waitForZaloQrLogin({
+          profile,
+          timeoutMs: params.timeoutMs,
+        });
+      },
+      logoutAccount: async (ctx) =>
+        await logoutZaloProfile(ctx.account.profile || resolveZalouserQrProfile(ctx.accountId)),
     },
-  });
+  },
+  security: {
+    resolveDmPolicy: resolveZalouserDmPolicy,
+  },
+  threading: {
+    resolveReplyToMode: createStaticReplyToModeResolver("off"),
+  },
+  pairing: {
+    text: {
+      idLabel: "zalouserUserId",
+      message: "Your pairing request has been approved.",
+      normalizeAllowEntry: createPairingPrefixStripper(/^(zalouser|zlu):/i),
+      notify: async ({ cfg, id, message }) => {
+        const account = resolveZalouserAccountSync({ cfg: cfg });
+        const authenticated = await checkZcaAuthenticated(account.profile);
+        if (!authenticated) {
+          throw new Error("Zalouser not authenticated");
+        }
+        await sendMessageZalouser(id, message, {
+          profile: account.profile,
+        });
+      },
+    },
+  },
+  outbound: {
+    deliveryMode: "direct",
+    chunker: (text, limit) => getZalouserRuntime().channel.text.chunkMarkdownText(text, limit),
+    chunkerMode: "markdown",
+    sendPayload: async (ctx) =>
+      await sendPayloadWithChunkedTextAndMedia({
+        ctx,
+        sendText: (nextCtx) => zalouserRawSendResultAdapter.sendText!(nextCtx),
+        sendMedia: (nextCtx) => zalouserRawSendResultAdapter.sendMedia!(nextCtx),
+        emptyResult: createEmptyChannelResult("zalouser"),
+      }),
+    ...zalouserRawSendResultAdapter,
+  },
+});
 
 export type { ResolvedZalouserAccount };

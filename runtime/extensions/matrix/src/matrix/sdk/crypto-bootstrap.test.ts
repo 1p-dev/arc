@@ -41,9 +41,7 @@ describe("MatrixCryptoBootstrapper", () => {
         isVerified: () => true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto);
 
@@ -52,12 +50,9 @@ describe("MatrixCryptoBootstrapper", () => {
         authUploadDeviceSigningKeys: expect.any(Function),
       }),
     );
-    expect(deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey).toHaveBeenCalledWith(
-      crypto,
-      {
-        allowSecretStorageRecreateWithoutRecoveryKey: false,
-      },
-    );
+    expect(deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey).toHaveBeenCalledWith(crypto, {
+      allowSecretStorageRecreateWithoutRecoveryKey: false,
+    });
     expect(deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey).toHaveBeenCalledTimes(2);
     expect(deps.decryptBridge.bindCryptoRetrySignals).toHaveBeenCalledWith(crypto);
   });
@@ -67,21 +62,13 @@ describe("MatrixCryptoBootstrapper", () => {
     const bootstrapCrossSigning = vi.fn(async () => {});
     const crypto = createCryptoApi({
       bootstrapCrossSigning,
-      isCrossSigningReady: vi
-        .fn<() => Promise<boolean>>()
-        .mockResolvedValueOnce(false)
-        .mockResolvedValueOnce(true),
-      userHasCrossSigningKeys: vi
-        .fn<() => Promise<boolean>>()
-        .mockResolvedValueOnce(false)
-        .mockResolvedValueOnce(true),
+      isCrossSigningReady: vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
+      userHasCrossSigningKeys: vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
       getDeviceVerificationStatus: vi.fn(async () => ({
         isVerified: () => true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto);
 
@@ -115,9 +102,7 @@ describe("MatrixCryptoBootstrapper", () => {
         signedByOwner: true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto, {
       allowAutomaticCrossSigningReset: false,
@@ -141,21 +126,16 @@ describe("MatrixCryptoBootstrapper", () => {
         signedByOwner: true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto, {
       strict: true,
       allowSecretStorageRecreateWithoutRecoveryKey: true,
     });
 
-    expect(deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey).toHaveBeenCalledWith(
-      crypto,
-      {
-        allowSecretStorageRecreateWithoutRecoveryKey: true,
-      },
-    );
+    expect(deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey).toHaveBeenCalledWith(crypto, {
+      allowSecretStorageRecreateWithoutRecoveryKey: true,
+    });
   });
 
   it("recreates secret storage and retries cross-signing when explicit bootstrap hits a stale server key", async () => {
@@ -175,9 +155,7 @@ describe("MatrixCryptoBootstrapper", () => {
         signedByOwner: true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto, {
       strict: true,
@@ -185,13 +163,10 @@ describe("MatrixCryptoBootstrapper", () => {
       allowAutomaticCrossSigningReset: false,
     });
 
-    expect(deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey).toHaveBeenCalledWith(
-      crypto,
-      {
-        allowSecretStorageRecreateWithoutRecoveryKey: true,
-        forceNewSecretStorage: true,
-      },
-    );
+    expect(deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey).toHaveBeenCalledWith(crypto, {
+      allowSecretStorageRecreateWithoutRecoveryKey: true,
+      forceNewSecretStorage: true,
+    });
     expect(bootstrapCrossSigning).toHaveBeenCalledTimes(2);
     expect(bootstrapCrossSigning).toHaveBeenNthCalledWith(
       1,
@@ -224,9 +199,7 @@ describe("MatrixCryptoBootstrapper", () => {
         signedByOwner: true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto, {
       strict: true,
@@ -234,13 +207,10 @@ describe("MatrixCryptoBootstrapper", () => {
       allowAutomaticCrossSigningReset: false,
     });
 
-    expect(deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey).toHaveBeenCalledWith(
-      crypto,
-      {
-        allowSecretStorageRecreateWithoutRecoveryKey: true,
-        forceNewSecretStorage: true,
-      },
-    );
+    expect(deps.recoveryKeyStore.bootstrapSecretStorageWithRecoveryKey).toHaveBeenCalledWith(crypto, {
+      allowSecretStorageRecreateWithoutRecoveryKey: true,
+      forceNewSecretStorage: true,
+    });
     expect(bootstrapCrossSigning).toHaveBeenCalledTimes(2);
   });
 
@@ -254,9 +224,7 @@ describe("MatrixCryptoBootstrapper", () => {
         isVerified: () => true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await expect(bootstrapper.bootstrap(crypto, { strict: true })).rejects.toThrow(
       "Cross-signing bootstrap finished but server keys are still not published",
@@ -274,9 +242,7 @@ describe("MatrixCryptoBootstrapper", () => {
         isVerified: () => true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto);
 
@@ -289,8 +255,7 @@ describe("MatrixCryptoBootstrapper", () => {
         }?,
       ]
     >;
-    const authUploadDeviceSigningKeys =
-      bootstrapCrossSigningCalls[0]?.[0]?.authUploadDeviceSigningKeys;
+    const authUploadDeviceSigningKeys = bootstrapCrossSigningCalls[0]?.[0]?.authUploadDeviceSigningKeys;
     expect(authUploadDeviceSigningKeys).toBeTypeOf("function");
 
     const seenAuthStages: Array<Record<string, unknown> | null> = [];
@@ -334,9 +299,7 @@ describe("MatrixCryptoBootstrapper", () => {
         isVerified: () => true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto);
 
@@ -365,9 +328,7 @@ describe("MatrixCryptoBootstrapper", () => {
       crossSignDevice,
       isCrossSigningReady: vi.fn(async () => true),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto);
 
@@ -406,9 +367,7 @@ describe("MatrixCryptoBootstrapper", () => {
       crossSignDevice,
       isCrossSigningReady: vi.fn(async () => true),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto);
 
@@ -428,9 +387,7 @@ describe("MatrixCryptoBootstrapper", () => {
         listeners.set(eventName, listener);
       }),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto);
 
@@ -446,9 +403,7 @@ describe("MatrixCryptoBootstrapper", () => {
     expect(listener).toBeTypeOf("function");
     await listener?.(verificationRequest);
 
-    expect(deps.verificationManager.trackVerificationRequest).toHaveBeenCalledWith(
-      verificationRequest,
-    );
+    expect(deps.verificationManager.trackVerificationRequest).toHaveBeenCalledWith(verificationRequest);
     expect(verificationRequest.accept).not.toHaveBeenCalled();
   });
 
@@ -466,9 +421,7 @@ describe("MatrixCryptoBootstrapper", () => {
         listeners.set(eventName, listener);
       }),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto);
 
@@ -494,9 +447,7 @@ describe("MatrixCryptoBootstrapper", () => {
         isVerified: () => true,
       })),
     });
-    const bootstrapper = new MatrixCryptoBootstrapper(
-      deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>,
-    );
+    const bootstrapper = new MatrixCryptoBootstrapper(deps as unknown as MatrixCryptoBootstrapperDeps<MatrixRawEvent>);
 
     await bootstrapper.bootstrap(crypto);
     await bootstrapper.bootstrap(crypto);

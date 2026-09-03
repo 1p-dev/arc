@@ -44,9 +44,7 @@ function buildAnthropicVertexCatalog(): ModelDefinitionConfig[] {
   ];
 }
 
-export function buildAnthropicVertexProvider(params?: {
-  env?: NodeJS.ProcessEnv;
-}): ModelProviderConfig {
+export function buildAnthropicVertexProvider(params?: { env?: NodeJS.ProcessEnv }): ModelProviderConfig {
   const region = resolveAnthropicVertexRegion(params?.env);
   const baseUrl =
     region.toLowerCase() === "global"

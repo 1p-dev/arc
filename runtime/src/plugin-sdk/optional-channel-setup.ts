@@ -19,9 +19,7 @@ function buildOptionalChannelSetupMessage(params: OptionalChannelSetupParams): s
   return message.join(" ");
 }
 
-export function createOptionalChannelSetupAdapter(
-  params: OptionalChannelSetupParams,
-): ChannelSetupAdapter {
+export function createOptionalChannelSetupAdapter(params: OptionalChannelSetupParams): ChannelSetupAdapter {
   const message = buildOptionalChannelSetupMessage(params);
   return {
     resolveAccountId: ({ accountId }) => accountId ?? DEFAULT_ACCOUNT_ID,
@@ -32,9 +30,7 @@ export function createOptionalChannelSetupAdapter(
   };
 }
 
-export function createOptionalChannelSetupWizard(
-  params: OptionalChannelSetupParams,
-): ChannelSetupWizard {
+export function createOptionalChannelSetupWizard(params: OptionalChannelSetupParams): ChannelSetupWizard {
   const message = buildOptionalChannelSetupMessage(params);
   return {
     channel: params.channel,

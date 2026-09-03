@@ -63,10 +63,7 @@ describe("mattermost directory", () => {
       }
       return { enabled: true, botToken: `token-${accountId}`, baseUrl: "https://chat.example.com" };
     });
-    createMattermostClientMock
-      .mockReturnValueOnce(clientA)
-      .mockReturnValueOnce(clientB)
-      .mockReturnValueOnce(clientC);
+    createMattermostClientMock.mockReturnValueOnce(clientA).mockReturnValueOnce(clientB).mockReturnValueOnce(clientC);
     fetchMattermostMeMock.mockResolvedValue({ id: "me-1" });
 
     await expect(

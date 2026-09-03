@@ -31,9 +31,7 @@ describe("test harness provider auth", () => {
     vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "1");
 
     expect(hasStaticProviderAuth({ provider: TEST_HARNESS_PROVIDER_ID })).toBe(true);
-    expect(
-      resolveModelAuthMode(TEST_HARNESS_PROVIDER_ID, undefined, { version: 1, profiles: {} }),
-    ).toBe("api-key");
+    expect(resolveModelAuthMode(TEST_HARNESS_PROVIDER_ID, undefined, { version: 1, profiles: {} })).toBe("api-key");
     await expect(
       hasAvailableAuthForProvider({
         provider: TEST_HARNESS_PROVIDER_ID,
@@ -85,11 +83,9 @@ describe("hasVaultCutoverForProvider", () => {
 
   it("disables ENV fallback for explicit secure links and vault-native installations", () => {
     expect(
-      hasVaultCutoverForProvider(
-        store({ vaultCutover: "easy-vault-v1", vaultCutoverMode: "secure" }),
-        "openai",
-        { vaultNative: false },
-      ),
+      hasVaultCutoverForProvider(store({ vaultCutover: "easy-vault-v1", vaultCutoverMode: "secure" }), "openai", {
+        vaultNative: false,
+      }),
     ).toBe(true);
     expect(
       hasVaultCutoverForProvider(store({ vaultCutover: "easy-vault-v1" }), "openai", {
@@ -176,15 +172,11 @@ describe("resolveModelAuthMode", () => {
   });
 
   it("returns aws-sdk for bedrock alias without explicit auth override", () => {
-    expect(resolveModelAuthMode("bedrock", undefined, { version: 1, profiles: {} })).toBe(
-      "aws-sdk",
-    );
+    expect(resolveModelAuthMode("bedrock", undefined, { version: 1, profiles: {} })).toBe("aws-sdk");
   });
 
   it("returns aws-sdk for aws-bedrock alias without explicit auth override", () => {
-    expect(resolveModelAuthMode("aws-bedrock", undefined, { version: 1, profiles: {} })).toBe(
-      "aws-sdk",
-    );
+    expect(resolveModelAuthMode("aws-bedrock", undefined, { version: 1, profiles: {} })).toBe("aws-sdk");
   });
 });
 
@@ -248,9 +240,7 @@ describe("resolveApiKeyForProvider unresolved refs", () => {
           },
         },
       }),
-    ).rejects.toThrow(
-      'Configured API key environment variable "MISSING_INCIDENT_PROVIDER_KEY" is missing or empty.',
-    );
+    ).rejects.toThrow('Configured API key environment variable "MISSING_INCIDENT_PROVIDER_KEY" is missing or empty.');
   });
 });
 
@@ -338,35 +328,32 @@ describe("resolveApiKeyForProvider API-key-only boundary", () => {
     ).rejects.toThrow('No API key found for provider "huggingface"');
   });
 
-  it.each(["oauth", "token"] as const)(
-    "rejects an inline credential explicitly configured as %s",
-    async (auth) => {
-      const cfg = {
-        models: {
-          providers: {
-            custom: {
-              baseUrl: "https://provider.example/v1",
-              api: "openai-completions" as const,
-              auth,
-              apiKey: "inline-bearer-credential",
-              models: [],
-            },
+  it.each(["oauth", "token"] as const)("rejects an inline credential explicitly configured as %s", async (auth) => {
+    const cfg = {
+      models: {
+        providers: {
+          custom: {
+            baseUrl: "https://provider.example/v1",
+            api: "openai-completions" as const,
+            auth,
+            apiKey: "inline-bearer-credential",
+            models: [],
           },
         },
-      };
+      },
+    };
 
-      expect(resolveModelAuthMode("custom", cfg, { version: 1, profiles: {} })).toBe(auth);
-      await expect(
-        resolveApiKeyForProvider({
-          provider: "custom",
-          cfg,
-          store: { version: 1, profiles: {} },
-          apiKeyOnly: true,
-          allowProviderPlugins: false,
-        }),
-      ).rejects.toThrow('Provider "custom" does not use an API-key credential.');
-    },
-  );
+    expect(resolveModelAuthMode("custom", cfg, { version: 1, profiles: {} })).toBe(auth);
+    await expect(
+      resolveApiKeyForProvider({
+        provider: "custom",
+        cfg,
+        store: { version: 1, profiles: {} },
+        apiKeyOnly: true,
+        allowProviderPlugins: false,
+      }),
+    ).rejects.toThrow('Provider "custom" does not use an API-key credential.');
+  });
 });
 
 describe("resolveUsableCustomProviderApiKey", () => {

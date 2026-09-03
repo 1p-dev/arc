@@ -29,10 +29,7 @@ async function collectRuntimeExports(filePath: string, seen = new Set<string>())
     if (!specifier.startsWith(".")) {
       continue;
     }
-    const nestedPath = path.resolve(
-      path.dirname(normalizedPath),
-      specifier.replace(/\.js$/, ".ts"),
-    );
+    const nestedPath = path.resolve(path.dirname(normalizedPath), specifier.replace(/\.js$/, ".ts"));
     const nestedExports = await collectRuntimeExports(nestedPath, seen);
     for (const name of nestedExports) {
       exportNames.add(name);

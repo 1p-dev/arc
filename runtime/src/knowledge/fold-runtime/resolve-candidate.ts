@@ -1,7 +1,4 @@
-import {
-  FoldClient,
-  FoldProject,
-} from "../fold-client.js";
+import { FoldClient, FoldProject } from "../fold-client.js";
 
 /**
  * Why a Fold index row is in the state it is.
@@ -98,4 +95,3 @@ export async function resolveCandidateProject(params: {
     }
   }
 }
-

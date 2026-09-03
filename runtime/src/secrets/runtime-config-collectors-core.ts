@@ -1,11 +1,7 @@
 import type { EasyConfig } from "../config/config.js";
 import { collectTtsApiKeyAssignments } from "./runtime-config-collectors-tts.js";
 import { evaluateGatewayAuthSurfaceStates } from "./runtime-gateway-auth-surfaces.js";
-import {
-  collectSecretInputAssignment,
-  type ResolverContext,
-  type SecretDefaults,
-} from "./runtime-shared.js";
+import { collectSecretInputAssignment, type ResolverContext, type SecretDefaults } from "./runtime-shared.js";
 import { isRecord } from "./shared.js";
 
 type ProviderLike = {
@@ -108,9 +104,7 @@ function collectAgentMemorySearchAssignments(params: {
     return;
   }
   const defaultsConfig = isRecord(agents.defaults) ? agents.defaults : undefined;
-  const defaultsMemorySearch = isRecord(defaultsConfig?.memorySearch)
-    ? defaultsConfig.memorySearch
-    : undefined;
+  const defaultsMemorySearch = isRecord(defaultsConfig?.memorySearch) ? defaultsConfig.memorySearch : undefined;
   const defaultsEnabled = defaultsMemorySearch?.enabled !== false;
 
   const list = Array.isArray(agents.list) ? agents.list : [];
@@ -369,11 +363,8 @@ function collectSandboxSshAssignments(params: {
   }
   const defaultsAgent = isRecord(agents.defaults) ? agents.defaults : undefined;
   const defaultsSandbox = isRecord(defaultsAgent?.sandbox) ? defaultsAgent.sandbox : undefined;
-  const defaultsSsh = isRecord(defaultsSandbox?.ssh)
-    ? (defaultsSandbox.ssh as Record<string, unknown>)
-    : undefined;
-  const defaultsBackend =
-    typeof defaultsSandbox?.backend === "string" ? defaultsSandbox.backend : undefined;
+  const defaultsSsh = isRecord(defaultsSandbox?.ssh) ? (defaultsSandbox.ssh as Record<string, unknown>) : undefined;
+  const defaultsBackend = typeof defaultsSandbox?.backend === "string" ? defaultsSandbox.backend : undefined;
   const defaultsMode = typeof defaultsSandbox?.mode === "string" ? defaultsSandbox.mode : undefined;
 
   const inheritedDefaultsUsage = {
@@ -391,11 +382,8 @@ function collectSandboxSshAssignments(params: {
     const sandbox = isRecord(agentRecord.sandbox) ? agentRecord.sandbox : undefined;
     const ssh = isRecord(sandbox?.ssh) ? sandbox.ssh : undefined;
     const effectiveBackend =
-      (typeof sandbox?.backend === "string" ? sandbox.backend : undefined) ??
-      defaultsBackend ??
-      "docker";
-    const effectiveMode =
-      (typeof sandbox?.mode === "string" ? sandbox.mode : undefined) ?? defaultsMode ?? "off";
+      (typeof sandbox?.backend === "string" ? sandbox.backend : undefined) ?? defaultsBackend ?? "docker";
+    const effectiveMode = (typeof sandbox?.mode === "string" ? sandbox.mode : undefined) ?? defaultsMode ?? "off";
     const active = effectiveBackend.trim().toLowerCase() === "ssh" && effectiveMode !== "off";
     for (const key of ["identityData", "certificateData", "knownHostsData"] as const) {
       if (ssh && Object.prototype.hasOwnProperty.call(ssh, key)) {
@@ -470,15 +458,11 @@ function collectVoiceCallPluginAssignments(params: {
     },
     {
       parts: ["tts", "openai", "apiKey"],
-      active:
-        isRecord(config.tts) && config.tts.enabled !== false && config.tts.provider === "openai",
+      active: isRecord(config.tts) && config.tts.enabled !== false && config.tts.provider === "openai",
     },
     {
       parts: ["tts", "elevenlabs", "apiKey"],
-      active:
-        isRecord(config.tts) &&
-        config.tts.enabled !== false &&
-        config.tts.provider === "elevenlabs",
+      active: isRecord(config.tts) && config.tts.enabled !== false && config.tts.provider === "elevenlabs",
     },
   ];
   for (const spec of specs) {

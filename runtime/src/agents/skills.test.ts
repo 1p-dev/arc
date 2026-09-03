@@ -1,11 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import {
-  clearRuntimeConfigSnapshot,
-  setRuntimeConfigSnapshot,
-  type EasyConfig,
-} from "../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
 import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
 import { createFixtureSuite } from "../test-utils/fixture-suite.js";
 import { createTempHomeEnv, type TempHomeEnv } from "../test-utils/temp-home.js";
@@ -31,10 +27,7 @@ const resolveTestSkillDirs = (workspaceDir: string) => ({
 const makeWorkspace = async () => await fixtureSuite.createCaseDir("workspace");
 const apiKeyField = ["api", "Key"].join("");
 
-const withClearedEnv = <T>(
-  keys: string[],
-  run: (original: Record<string, string | undefined>) => T,
-): T => {
+const withClearedEnv = <T>(keys: string[], run: (original: Record<string, string | undefined>) => T): T => {
   const original: Record<string, string | undefined> = {};
   for (const key of keys) {
     original[key] = process.env[key];
@@ -135,10 +128,7 @@ describe("buildWorkspaceSkillCommandSpecs", () => {
       description: "Short description",
     });
 
-    const commands = buildWorkspaceSkillCommandSpecs(
-      workspaceDir,
-      resolveTestSkillDirs(workspaceDir),
-    );
+    const commands = buildWorkspaceSkillCommandSpecs(workspaceDir, resolveTestSkillDirs(workspaceDir));
 
     const longCmd = commands.find((entry) => entry.skillName === "long-desc");
     const shortCmd = commands.find((entry) => entry.skillName === "short-desc");
@@ -157,10 +147,7 @@ describe("buildWorkspaceSkillCommandSpecs", () => {
       frontmatterExtra: "command-dispatch: tool\ncommand-tool: sessions_send",
     });
 
-    const commands = buildWorkspaceSkillCommandSpecs(
-      workspaceDir,
-      resolveTestSkillDirs(workspaceDir),
-    );
+    const commands = buildWorkspaceSkillCommandSpecs(workspaceDir, resolveTestSkillDirs(workspaceDir));
     const cmd = commands.find((entry) => entry.skillName === "tool-dispatch");
     expect(cmd?.dispatch).toEqual({ kind: "tool", toolName: "sessions_send", argMode: "raw" });
   });
@@ -215,9 +202,9 @@ describe("buildWorkspaceSkillCommandSpecs", () => {
         }),
       ]),
     );
-    expect(
-      commands.find((entry) => entry.skillName === "workflows:review")?.sourceFilePath,
-    ).toContain("/.openclaw/extensions/compound-bundle/commands/workflows-review.md");
+    expect(commands.find((entry) => entry.skillName === "workflows:review")?.sourceFilePath).toContain(
+      "/.openclaw/extensions/compound-bundle/commands/workflows-review.md",
+    );
   });
 });
 
@@ -437,8 +424,7 @@ describe("applySkillEnvOverrides", () => {
       dir: skillDir,
       name: "unsafe-env-skill",
       description: "Needs env",
-      metadata:
-        '{"openclaw":{"requires":{"env":["OPENAI_API_KEY","NODE_OPTIONS"]},"primaryEnv":"OPENAI_API_KEY"}}',
+      metadata: '{"openclaw":{"requires":{"env":["OPENAI_API_KEY","NODE_OPTIONS"]},"primaryEnv":"OPENAI_API_KEY"}}',
     });
 
     const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));

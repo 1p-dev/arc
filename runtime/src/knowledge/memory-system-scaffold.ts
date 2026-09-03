@@ -1,11 +1,9 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-
 import type { MemoryZone } from "./memory-systems.js";
 
 export const NEW_ENGRAM_SPACE_WRITE_MARKER = "new engram space, not slept yet";
-export const MEMORY_SPACE_RECALL_READ_GUIDANCE =
-  "For a quick curated overview, read [RECALL.md](RECALL.md).";
+export const MEMORY_SPACE_RECALL_READ_GUIDANCE = "For a quick curated overview, read [RECALL.md](RECALL.md).";
 
 /** Keep creation/save detection identical to the runtime cleanup trigger. */
 export function writeContractRequiresEngramCleanup(writeContract: string): boolean {
@@ -74,10 +72,7 @@ export function newMemorySpaceWriteContract(): string {
   );
 }
 
-export function repairedMemorySpaceWriteContract(params: {
-  inboxPath: string;
-  libraryPath?: string;
-}): string {
+export function repairedMemorySpaceWriteContract(params: { inboxPath: string; libraryPath?: string }): string {
   const libraryGuidance = params.libraryPath
     ? `Put source or reference files that should remain intact in \`${params.libraryPath}/\`.\n\n`
     : "This Space has no established library route. Admit an intact source through the inbox and do not create a new folder for it.\n\n";

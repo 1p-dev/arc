@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { setAccountEnabledInConfigSection } from "../channels/plugins/config-helpers.js";
-import { applyAgentConfig, pruneAgentConfig } from "../commands/agents.config.js";
-import { applyAgentBindings, removeAgentBindings } from "../commands/agents.bindings.js";
-import { applyWizardMetadata } from "../commands/onboard-helpers.js";
 import { enableInternalHookEntries } from "../cli/plugins-command-helpers.js";
+import { applyAgentBindings, removeAgentBindings } from "../commands/agents.bindings.js";
+import { applyAgentConfig, pruneAgentConfig } from "../commands/agents.config.js";
+import { applyWizardMetadata } from "../commands/onboard-helpers.js";
 import { enablePluginInConfig } from "../plugins/enable.js";
 import { setPluginEnabledInConfig } from "../plugins/toggle-config.js";
 import type { EasyConfig } from "./types.js";
@@ -81,15 +81,11 @@ function keepsProvenance(next: unknown): boolean {
 const HELPERS: Array<{ name: string; apply: (cfg: EasyConfig) => unknown }> = [
   {
     name: "applyAgentBindings",
-    apply: (cfg) =>
-      applyAgentBindings(cfg, [{ agentId: "main", match: { channel: "telegram" } }] as never)
-        .config,
+    apply: (cfg) => applyAgentBindings(cfg, [{ agentId: "main", match: { channel: "telegram" } }] as never).config,
   },
   {
     name: "removeAgentBindings",
-    apply: (cfg) =>
-      removeAgentBindings(cfg, [{ agentId: "main", match: { channel: "telegram" } }] as never)
-        .config,
+    apply: (cfg) => removeAgentBindings(cfg, [{ agentId: "main", match: { channel: "telegram" } }] as never).config,
   },
   { name: "applyAgentConfig", apply: (cfg) => applyAgentConfig(cfg, { agentId: "probe" }) },
   { name: "pruneAgentConfig", apply: (cfg) => pruneAgentConfig(cfg, "main").config },

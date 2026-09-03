@@ -5,10 +5,7 @@ import type { ChannelPluginCatalogEntry } from "../../channels/plugins/catalog.j
 import { resolveBundledInstallPlanForCatalogEntry } from "../../cli/plugin-install-plan.js";
 import type { EasyConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import {
-  findBundledPluginSourceInMap,
-  resolveBundledPluginSources,
-} from "../../plugins/bundled-sources.js";
+import { findBundledPluginSourceInMap, resolveBundledPluginSources } from "../../plugins/bundled-sources.js";
 import { clearPluginDiscoveryCache } from "../../plugins/discovery.js";
 import { enablePluginInConfig } from "../../plugins/enable.js";
 import { installPluginFromNpmSpec } from "../../plugins/install.js";
@@ -103,8 +100,7 @@ async function promptInstallChoice(params: {
     ...localOptions,
     { value: "skip", label: "Skip for now" },
   ];
-  const initialValue: InstallChoice =
-    defaultChoice === "local" && !localPath ? "npm" : defaultChoice;
+  const initialValue: InstallChoice = defaultChoice === "local" && !localPath ? "npm" : defaultChoice;
   return await prompter.select<InstallChoice>({
     message: `Install ${entry.meta.label} plugin?`,
     options,
@@ -154,8 +150,7 @@ export async function ensureChannelSetupPluginInstalled(params: {
     resolveBundledInstallPlanForCatalogEntry({
       pluginId: entry.id,
       npmSpec: entry.install.npmSpec,
-      findBundledSource: (lookup) =>
-        findBundledPluginSourceInMap({ bundled: bundledSources, lookup }),
+      findBundledSource: (lookup) => findBundledPluginSourceInMap({ bundled: bundledSources, lookup }),
     })?.bundledSource.localPath ?? null;
   const localPath = bundledLocalPath ?? resolveLocalPath(entry, workspaceDir, allowLocal);
   const defaultChoice = resolveInstallDefaultChoice({
@@ -203,10 +198,7 @@ export async function ensureChannelSetupPluginInstalled(params: {
     return { cfg: next, installed: true, pluginId: result.pluginId };
   }
 
-  await prompter.note(
-    `Failed to install ${entry.install.npmSpec}: ${result.error}`,
-    "Plugin install",
-  );
+  await prompter.note(`Failed to install ${entry.install.npmSpec}: ${result.error}`, "Plugin install");
 
   if (localPath) {
     const fallback = await prompter.confirm({
@@ -241,8 +233,7 @@ function loadChannelSetupPluginRegistry(params: {
   activate?: boolean;
 }): PluginRegistry {
   clearPluginDiscoveryCache();
-  const workspaceDir =
-    params.workspaceDir ?? resolveAgentWorkspaceDir(params.cfg, resolveDefaultAgentId(params.cfg));
+  const workspaceDir = params.workspaceDir ?? resolveAgentWorkspaceDir(params.cfg, resolveDefaultAgentId(params.cfg));
   const log = createSubsystemLogger("plugins");
   return loadEasyPlugins({
     config: params.cfg,
@@ -265,9 +256,7 @@ export function reloadChannelSetupPluginRegistryForChannel(params: {
   const activeRegistry = getActivePluginRegistry();
   // On low-memory hosts, the empty-registry fallback should only recover the selected
   // plugin instead of importing every bundled extension during setup.
-  const onlyPluginIds = activeRegistry?.plugins.length
-    ? undefined
-    : [params.pluginId ?? params.channel];
+  const onlyPluginIds = activeRegistry?.plugins.length ? undefined : [params.pluginId ?? params.channel];
   loadChannelSetupPluginRegistry({
     ...params,
     onlyPluginIds,

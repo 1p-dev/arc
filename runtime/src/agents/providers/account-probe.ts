@@ -1,8 +1,5 @@
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
-import {
-  attemptProviderDispatch,
-  type ProviderResultAssessment,
-} from "../../canon/provider-result.js";
+import { attemptProviderDispatch, type ProviderResultAssessment } from "../../canon/provider-result.js";
 import type { EasyConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
@@ -12,22 +9,15 @@ import { getApiKeyForModel } from "../model-auth.js";
 import { completeSimple } from "../pi-api-registry.js";
 import type { FailoverReason } from "../pi-embedded-helpers/types.js";
 import { resolveModelWithRegistry } from "../pi-embedded-runner/model.js";
-import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
+import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
 
 /** Lowest portable output allowance for provider diagnostic requests. */
 export const MIN_PROVIDER_PROBE_OUTPUT_TOKENS = 16;
 
-export type ProviderProbeStatus =
-  | "ok"
-  | "auth"
-  | "rate_limit"
-  | "billing"
-  | "timeout"
-  | "format"
-  | "unknown";
+export type ProviderProbeStatus = "ok" | "auth" | "rate_limit" | "billing" | "timeout" | "format" | "unknown";
 
 export type ProviderAccountProbeResult = {
   provider: string;
@@ -40,9 +30,7 @@ export type ProviderAccountProbeResult = {
 };
 
 /** Backward-compatible CLI status bucket, alongside the exact router reason. */
-export function mapFailoverReasonToProbeStatus(
-  reason?: FailoverReason | null,
-): ProviderProbeStatus {
+export function mapFailoverReasonToProbeStatus(reason?: FailoverReason | null): ProviderProbeStatus {
   if (!reason) {
     return "unknown";
   }
@@ -126,10 +114,7 @@ export async function probeProviderAccount(params: {
     ...(error ? { error } : {}),
     latencyMs: Date.now() - startedAt,
   });
-  const buildFailure = (
-    error: unknown,
-    forcedReason?: FailoverReason,
-  ): ProviderAccountProbeResult => {
+  const buildFailure = (error: unknown, forcedReason?: FailoverReason): ProviderAccountProbeResult => {
     const described = describeFailoverError(error);
     const reason = forcedReason ?? described.reason ?? "unknown";
     return buildResult(
@@ -161,11 +146,7 @@ export async function probeProviderAccount(params: {
       agentDir,
     });
     if (!model) {
-      return buildResult(
-        "unknown",
-        "model_not_found",
-        `Unknown model: ${params.provider}/${params.model}`,
-      );
+      return buildResult("unknown", "model_not_found", `Unknown model: ${params.provider}/${params.model}`);
     }
 
     const resolved = await accountProbeDeps.getApiKeyForModel({
@@ -195,9 +176,7 @@ export async function probeProviderAccount(params: {
           },
         })
       : undefined;
-    const boundModel: Model<Api> = prepared?.baseUrl
-      ? { ...model, baseUrl: prepared.baseUrl }
-      : model;
+    const boundModel: Model<Api> = prepared?.baseUrl ? { ...model, baseUrl: prepared.baseUrl } : model;
     // Non-mainstream transports (ollama, anthropic-vertex) register their API
     // implementation lazily; every direct completeSimple caller must prepare
     // the model first or dispatch dies with "No API provider registered"
@@ -241,8 +220,7 @@ export async function probeProviderAccount(params: {
     }
     // The seam already classified this attempt exactly once; reuse its verdict
     // rather than re-deriving one from the message text.
-    const seamReason =
-      assessment && assessment.verdict !== "ok" ? assessment.verdict : undefined;
+    const seamReason = assessment && assessment.verdict !== "ok" ? assessment.verdict : undefined;
     return buildFailure(error, seamReason);
   }
 }

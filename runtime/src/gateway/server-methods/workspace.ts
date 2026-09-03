@@ -26,21 +26,15 @@
  */
 
 import * as fs from "fs/promises";
-import {
-  getGatewayConnectionsRuntime,
-  getGatewaySessionInputRuntime,
-} from "../../plugins/runtime/index.js";
-import { configureGoogleWorkspaceDriveRuntime } from "../../workspaces/google-workspace-drive.js";
-import { connectGoogleDriveForWorkspace } from "../../workspaces/google-workspace-drive-connect.js";
-import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import * as nodePath from "path";
-
 import { ENGRAM_AGENT_ID } from "../../agents/policy/system-agents.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
 import { workspaceErrorMessage } from "../../jobs/model/coordination-context.js";
 import { isOAuthProvider } from "../../orchestration/types.js";
 import type { FormProvider, OAuthProvider, SyncDirection } from "../../orchestration/types.js";
+import { getGatewayConnectionsRuntime, getGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import { listGlobalLinks } from "../../projects/store.js";
+import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import {
   copyWorkspacePath,
   crossMoveWorkspacePath,
@@ -56,6 +50,8 @@ import {
   writeWorkspaceFileFromBase64,
 } from "../../workspaces/files.js";
 import { workspaceFormProvidersList, workspaceRemoteConnectForm } from "../../workspaces/form-providers.js";
+import { connectGoogleDriveForWorkspace } from "../../workspaces/google-workspace-drive-connect.js";
+import { configureGoogleWorkspaceDriveRuntime } from "../../workspaces/google-workspace-drive.js";
 import { base64ByteLength, maybeRecordUpload } from "../../workspaces/large-upload-tracker.js";
 import { selectWorkspacesForList } from "../../workspaces/list-query.js";
 import {
@@ -98,10 +94,7 @@ import type { GatewayRequestHandlers, RespondFn } from "./types.js";
  * `workspace.files.crossMove` checks both ends so its files cannot be moved out
  * either. The refusal travels in the payload, like most of this module's.
  */
-function refuseEngramWorkspaceMutation(
-  workspace: { agentId?: string | null },
-  respond: RespondFn,
-): boolean {
+function refuseEngramWorkspaceMutation(workspace: { agentId?: string | null }, respond: RespondFn): boolean {
   if (workspace.agentId !== ENGRAM_AGENT_ID) return false;
   respond(false, {
     error: "protected_system_agent",
@@ -249,9 +242,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   "workspace.list": async ({ params, respond }) => {
     try {
       const selection = selectWorkspacesForList(await workspaceList(), params);
-      const globalAccessById = new Map(
-        listGlobalLinks("workspace").map((link) => [link.entityId, link.access]),
-      );
+      const globalAccessById = new Map(listGlobalLinks("workspace").map((link) => [link.entityId, link.access]));
       const enriched = selection.workspaces.map((ws) => ({
         ...ws,
         globalAccess: globalAccessById.get(ws.id) ?? null,
@@ -271,7 +262,12 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       }
       const mounts = await workspaceMountList(id);
       const protection = getWorkspaceProtection(result);
-      respond(true, { workspace: result, mounts, protectedPaths: protection.protectedPaths, protectedExact: protection.protectedExact });
+      respond(true, {
+        workspace: result,
+        mounts,
+        protectedPaths: protection.protectedPaths,
+        protectedExact: protection.protectedExact,
+      });
     } catch (error) {
       respond(false, { error: "workspace_get_failed", message: (error as Error).message });
     }
@@ -350,16 +346,17 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     }
   },
   "workspace.mount.add": async ({ params, respond }) => {
-    const { workspaceId, remoteId, remotePath, localSubPath, direction, label, projectId, capacityConfirmed } = params as {
-      workspaceId: string;
-      remoteId: string;
-      remotePath: string;
-      localSubPath?: string;
-      direction?: SyncDirection;
-      label?: string;
-      projectId?: string;
-      capacityConfirmed?: boolean;
-    };
+    const { workspaceId, remoteId, remotePath, localSubPath, direction, label, projectId, capacityConfirmed } =
+      params as {
+        workspaceId: string;
+        remoteId: string;
+        remotePath: string;
+        localSubPath?: string;
+        direction?: SyncDirection;
+        label?: string;
+        projectId?: string;
+        capacityConfirmed?: boolean;
+      };
     try {
       const result = await workspaceMountAdd({
         workspaceId,
@@ -422,7 +419,10 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       includeHidden?: boolean;
     };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
       const result = await listWorkspaceDirectory(ref, path, includeHidden === true);
@@ -439,7 +439,10 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       limit?: number;
     };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
       const result = await searchWorkspace(ref, query, path, limit ?? 100);
@@ -451,7 +454,10 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   "workspace.files.download": async ({ params, respond }) => {
     const { workspaceId, path } = params as { workspaceId: string; path: string };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
       const result = await readWorkspaceFileForDownload(ref, path);
@@ -463,21 +469,30 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   "workspace.files.downloadDir": async ({ params, respond }) => {
     const { workspaceId, path: dirPath } = params as { workspaceId: string; path?: string };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     try {
       const root = nodePath.resolve(ws.localPath);
       const target = dirPath ? nodePath.resolve(root, dirPath) : root;
       const rootPrefix = `${root}${nodePath.sep}`;
       if (target !== root && !target.startsWith(rootPrefix)) {
-        respond(false, { error: "invalid_path", message: "Path is outside workspace root." }); return;
+        respond(false, { error: "invalid_path", message: "Path is outside workspace root." });
+        return;
       }
       const stat = await fs.stat(target);
       if (!stat.isDirectory()) {
-        respond(false, { error: "not_a_directory", message: "Path is not a directory." }); return;
+        respond(false, { error: "not_a_directory", message: "Path is not a directory." });
+        return;
       }
       const zipBuffer = await buildZipFromDir(target, root);
       const folderName = dirPath ? nodePath.basename(target) : nodePath.basename(root);
-      respond(true, { fileName: `${folderName}.zip`, mimeType: "application/zip", contentBase64: zipBuffer.toString("base64") });
+      respond(true, {
+        fileName: `${folderName}.zip`,
+        mimeType: "application/zip",
+        contentBase64: zipBuffer.toString("base64"),
+      });
     } catch (error) {
       // These two resolve a path and stat it themselves, and both refuse a bad
       // one WITHOUT echoing it ("Path is outside workspace root.", "Path is not
@@ -491,7 +506,10 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   "workspace.files.dirSummary": async ({ params, respond }) => {
     const { workspaceId, path: dirPath } = params as { workspaceId: string; path?: string };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     try {
       const root = nodePath.resolve(ws.localPath);
       const target = dirPath ? nodePath.resolve(root, dirPath) : root;
@@ -525,7 +543,10 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       overwrite?: boolean;
     };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     if (refuseEngramWorkspaceMutation(ws, respond)) return;
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
@@ -534,8 +555,15 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       // Flag oversized / archive uploads so the prompt builder can warn the
       // agent and force-load the attachment skill on its next turn.
       try {
-        maybeRecordUpload({ workspaceId, workspaceRoot: ws.localPath, path, sizeBytes: base64ByteLength(contentBase64) });
-      } catch { /* best-effort -- never break the upload */ }
+        maybeRecordUpload({
+          workspaceId,
+          workspaceRoot: ws.localPath,
+          path,
+          sizeBytes: base64ByteLength(contentBase64),
+        });
+      } catch {
+        /* best-effort -- never break the upload */
+      }
       respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -544,7 +572,10 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   "workspace.files.mkdir": async ({ params, respond }) => {
     const { workspaceId, path } = params as { workspaceId: string; path: string };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     if (refuseEngramWorkspaceMutation(ws, respond)) return;
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
@@ -558,11 +589,15 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   "workspace.files.delete": async ({ params, respond }) => {
     const { workspaceId, path } = params as { workspaceId: string; path: string };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     if (refuseEngramWorkspaceMutation(ws, respond)) return;
     const protection = getWorkspaceProtection(ws);
     if (isProtectedPath(protection, path)) {
-      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be deleted.` }); return;
+      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be deleted.` });
+      return;
     }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
@@ -576,11 +611,15 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   "workspace.files.rename": async ({ params, respond }) => {
     const { workspaceId, path, newName } = params as { workspaceId: string; path: string; newName: string };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     if (refuseEngramWorkspaceMutation(ws, respond)) return;
     const protection = getWorkspaceProtection(ws);
     if (isProtectedPath(protection, path)) {
-      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be renamed.` }); return;
+      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be renamed.` });
+      return;
     }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
@@ -594,11 +633,15 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   "workspace.files.move": async ({ params, respond }) => {
     const { workspaceId, path, destPath } = params as { workspaceId: string; path: string; destPath: string };
     const ws = await workspaceGet(workspaceId);
-    if (!ws) { respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` }); return; }
+    if (!ws) {
+      respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
+      return;
+    }
     if (refuseEngramWorkspaceMutation(ws, respond)) return;
     const protection = getWorkspaceProtection(ws);
     if (isProtectedPath(protection, path)) {
-      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be moved.` }); return;
+      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be moved.` });
+      return;
     }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
@@ -611,12 +654,21 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   },
   "workspace.files.copy": async ({ params, respond }) => {
     const { sourceWorkspaceId, sourcePath, destWorkspaceId, destPath } = params as {
-      sourceWorkspaceId: string; sourcePath: string; destWorkspaceId: string; destPath: string;
+      sourceWorkspaceId: string;
+      sourcePath: string;
+      destWorkspaceId: string;
+      destPath: string;
     };
     const srcWs = await workspaceGet(sourceWorkspaceId);
-    if (!srcWs) { respond(false, { error: "not_found", message: `Source workspace ${sourceWorkspaceId} not found.` }); return; }
+    if (!srcWs) {
+      respond(false, { error: "not_found", message: `Source workspace ${sourceWorkspaceId} not found.` });
+      return;
+    }
     const destWs = await workspaceGet(destWorkspaceId);
-    if (!destWs) { respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` }); return; }
+    if (!destWs) {
+      respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` });
+      return;
+    }
     if (refuseEngramWorkspaceMutation(destWs, respond)) return;
     try {
       const srcRef = { provider: "local" as const, uri: srcWs.localPath };
@@ -630,16 +682,29 @@ export const workspaceHandlers: GatewayRequestHandlers = {
   },
   "workspace.files.crossMove": async ({ params, respond }) => {
     const { sourceWorkspaceId, sourcePath, destWorkspaceId, destPath } = params as {
-      sourceWorkspaceId: string; sourcePath: string; destWorkspaceId: string; destPath: string;
+      sourceWorkspaceId: string;
+      sourcePath: string;
+      destWorkspaceId: string;
+      destPath: string;
     };
     const srcWs = await workspaceGet(sourceWorkspaceId);
-    if (!srcWs) { respond(false, { error: "not_found", message: `Source workspace ${sourceWorkspaceId} not found.` }); return; }
+    if (!srcWs) {
+      respond(false, { error: "not_found", message: `Source workspace ${sourceWorkspaceId} not found.` });
+      return;
+    }
     const destWs = await workspaceGet(destWorkspaceId);
-    if (!destWs) { respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` }); return; }
+    if (!destWs) {
+      respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` });
+      return;
+    }
     if (refuseEngramWorkspaceMutation(srcWs, respond) || refuseEngramWorkspaceMutation(destWs, respond)) return;
     const protection = getWorkspaceProtection(srcWs);
     if (isProtectedPath(protection, sourcePath)) {
-      respond(false, undefined, { code: "protected_path", message: `"${sourcePath}" is protected and cannot be moved.` }); return;
+      respond(false, undefined, {
+        code: "protected_path",
+        message: `"${sourcePath}" is protected and cannot be moved.`,
+      });
+      return;
     }
     try {
       const srcRef = { provider: "local" as const, uri: srcWs.localPath };
@@ -657,11 +722,17 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     try {
       const remotes = await workspaceRemotesList({ jobId: undefined, projectId });
       const remote = remotes.find((r: any) => r.id === remoteId);
-      if (!remote) { respond(false, { error: "not_found", message: `Remote ${remoteId} not found.` }); return; }
+      if (!remote) {
+        respond(false, { error: "not_found", message: `Remote ${remoteId} not found.` });
+        return;
+      }
       const entries = await workspaceRemoteListDir({ remoteId: remote.id, path, projectId });
       respond(true, { entries });
     } catch (error) {
-      respond(false, { error: "remote_list_failed", message: error instanceof Error ? error.message : "Failed to list remote directory." });
+      respond(false, {
+        error: "remote_list_failed",
+        message: error instanceof Error ? error.message : "Failed to list remote directory.",
+      });
     }
   },
   "workspace.remote.mkdir": async ({ params, respond }) => {
@@ -669,11 +740,17 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     try {
       const remotes = await workspaceRemotesList({ jobId: undefined, projectId });
       const remote = remotes.find((r: any) => r.id === remoteId);
-      if (!remote) { respond(false, { error: "not_found", message: `Remote ${remoteId} not found.` }); return; }
+      if (!remote) {
+        respond(false, { error: "not_found", message: `Remote ${remoteId} not found.` });
+        return;
+      }
       await workspaceRemoteMkdir({ remoteId: remote.id, path, projectId });
       respond(true, { created: true });
     } catch (error) {
-      respond(false, { error: "remote_mkdir_failed", message: error instanceof Error ? error.message : "Failed to create remote folder." });
+      respond(false, {
+        error: "remote_mkdir_failed",
+        message: error instanceof Error ? error.message : "Failed to create remote folder.",
+      });
     }
   },
   "workspace.googleDrive.connect": async ({ params, respond }) => {
@@ -714,5 +791,4 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       });
     }
   },
-
 };

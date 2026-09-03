@@ -4,19 +4,11 @@ import type { MsgContext } from "../auto-reply/templating.js";
 import type { EasyConfig } from "../config/config.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { renderFileContextBlock } from "../media/file-context.js";
-import {
-  extractFileContentFromSource,
-  normalizeMimeType,
-  resolveInputFileLimits,
-} from "../media/input-files.js";
+import { extractFileContentFromSource, normalizeMimeType, resolveInputFileLimits } from "../media/input-files.js";
 import { resolveAttachmentKind } from "./attachments.js";
 import { runWithConcurrency } from "./concurrency.js";
 import { DEFAULT_ECHO_TRANSCRIPT_FORMAT, sendTranscriptEcho } from "./echo-transcript.js";
-import {
-  extractMediaUserText,
-  formatAudioTranscripts,
-  formatMediaUnderstandingBody,
-} from "./format.js";
+import { extractMediaUserText, formatAudioTranscripts, formatMediaUnderstandingBody } from "./format.js";
 import { resolveConcurrency } from "./resolve.js";
 import {
   type ActiveMediaModel,
@@ -368,17 +360,13 @@ async function extractFileBlocks(params: {
     // Do not coerce real PDFs into text/plain via printable-byte heuristics.
     // PDFs have a dedicated extraction path in extractFileContentFromSource.
     const allowTextHeuristic = normalizedRawMime !== "application/pdf";
-    const textLike =
-      allowTextHeuristic && (Boolean(utf16Charset) || looksLikeUtf8Text(bufferResult?.buffer));
+    const textLike = allowTextHeuristic && (Boolean(utf16Charset) || looksLikeUtf8Text(bufferResult?.buffer));
     const guessedDelimited = textLike ? guessDelimitedMime(textSample) : undefined;
-    const textHint =
-      forcedTextMimeResolved ?? guessedDelimited ?? (textLike ? "text/plain" : undefined);
+    const textHint = forcedTextMimeResolved ?? guessedDelimited ?? (textLike ? "text/plain" : undefined);
     const mimeType = sanitizeMimeType(textHint ?? normalizeMimeType(rawMime));
     // Log when MIME type is overridden from non-text to text for auditability
     if (textHint && rawMime && !rawMime.startsWith("text/")) {
-      logVerbose(
-        `media: MIME override from "${rawMime}" to "${textHint}" for index=${attachment.index}`,
-      );
+      logVerbose(`media: MIME override from "${rawMime}" to "${textHint}" for index=${attachment.index}`);
     }
     if (!mimeType) {
       if (shouldLogVerbose()) {
@@ -397,9 +385,7 @@ async function extractFileBlocks(params: {
     }
     if (!allowedMimes.has(mimeType)) {
       if (shouldLogVerbose()) {
-        logVerbose(
-          `media: file attachment skipped (unsupported mime ${mimeType}) index=${attachment.index}`,
-        );
+        logVerbose(`media: file attachment skipped (unsupported mime ${mimeType}) index=${attachment.index}`);
       }
       continue;
     }
@@ -456,9 +442,7 @@ export async function applyMediaUnderstanding(params: {
   const { ctx, cfg } = params;
   const commandCandidates = [ctx.CommandBody, ctx.RawBody, ctx.Body];
   const originalUserText =
-    commandCandidates
-      .map((value) => extractMediaUserText(value))
-      .find((value) => value && value.trim()) ?? undefined;
+    commandCandidates.map((value) => extractMediaUserText(value)).find((value) => value && value.trim()) ?? undefined;
 
   const attachments = normalizeMediaAttachments(ctx);
   const providerRegistry = buildProviderRegistry(params.providers);
@@ -529,9 +513,7 @@ export async function applyMediaUnderstanding(params: {
       ctx.MediaUnderstanding = [...(ctx.MediaUnderstanding ?? []), ...outputs];
     }
     const audioAttachmentIndexes = new Set(
-      outputs
-        .filter((output) => output.kind === "audio.transcription")
-        .map((output) => output.attachmentIndex),
+      outputs.filter((output) => output.kind === "audio.transcription").map((output) => output.attachmentIndex),
     );
     const fileBlocks = await extractFileBlocks({
       attachments,

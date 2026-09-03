@@ -9,9 +9,7 @@ export type SessionKeyChatType = "direct" | "group" | "channel" | "unknown";
  * Parse agent-scoped session keys in a canonical, case-insensitive way.
  * Returned values are normalized to lowercase for stable comparisons/routing.
  */
-export function parseAgentSessionKey(
-  sessionKey: string | undefined | null,
-): ParsedAgentSessionKey | null {
+export function parseAgentSessionKey(sessionKey: string | undefined | null): ParsedAgentSessionKey | null {
   const raw = (sessionKey ?? "").trim().toLowerCase();
   if (!raw) {
     return null;
@@ -83,9 +81,7 @@ export function isCronSessionKey(sessionKey: string | undefined | null): boolean
  * parseAgentSessionKey) so the job id keeps its original case. Used by the cron
  * self-reference actions and by the exec env injection (gap G1).
  */
-export function extractCronJobIdFromSessionKey(
-  sessionKey: string | undefined | null,
-): string | undefined {
+export function extractCronJobIdFromSessionKey(sessionKey: string | undefined | null): string | undefined {
   const raw = (sessionKey ?? "").trim();
   if (!raw) {
     return undefined;
@@ -130,9 +126,7 @@ export function isAcpSessionKey(sessionKey: string | undefined | null): boolean 
 
 const THREAD_SESSION_MARKERS = [":thread:", ":topic:"];
 
-export function resolveThreadParentSessionKey(
-  sessionKey: string | undefined | null,
-): string | null {
+export function resolveThreadParentSessionKey(sessionKey: string | undefined | null): string | null {
   const raw = (sessionKey ?? "").trim();
   if (!raw) {
     return null;

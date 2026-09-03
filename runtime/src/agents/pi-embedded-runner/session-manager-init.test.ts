@@ -5,14 +5,8 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { describe, expect, it } from "vitest";
 import { createEasySessionTranscriptHeader } from "../../config/sessions/transcript-header.js";
 import { CURRENT_EASY_SESSION_VERSION } from "../../config/sessions/types.js";
-import {
-  getSessionTranscriptSeqForEntry,
-  installSessionTranscriptSeqTracker,
-} from "../../sessions/transcript-seq.js";
-import {
-  flushSessionManagerWithoutAssistant,
-  prepareSessionManagerForRun,
-} from "./session-manager-init.js";
+import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
+import { flushSessionManagerWithoutAssistant, prepareSessionManagerForRun } from "./session-manager-init.js";
 
 describe("prepareSessionManagerForRun session metadata", () => {
   it("stamps the Easy session version on a newly created transcript header", async () => {

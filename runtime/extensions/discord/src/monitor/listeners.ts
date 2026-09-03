@@ -14,10 +14,7 @@ import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
 import { resolveAgentRoute } from "easy/plugin-sdk/routing";
 import { danger, logVerbose } from "easy/plugin-sdk/runtime-env";
 import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import {
-  readStoreAllowFromForDmPolicy,
-  resolveDmGroupAccessWithLists,
-} from "easy/plugin-sdk/security-runtime";
+import { readStoreAllowFromForDmPolicy, resolveDmGroupAccessWithLists } from "easy/plugin-sdk/security-runtime";
 import {
   isDiscordGroupAllowedByPolicy,
   normalizeDiscordAllowList,
@@ -156,15 +153,11 @@ async function runDiscordListenerWithSlowLog(params: {
         );
       },
       onAbortAfterTimeout: () => {
-        logger.warn(
-          `discord handler canceled after timeout${formatListenerContextSuffix(params.context)}`,
-        );
+        logger.warn(`discord handler canceled after timeout${formatListenerContextSuffix(params.context)}`);
       },
       onErrorAfterTimeout: (err) => {
         logger.error(
-          danger(
-            `discord handler failed after timeout: ${String(err)}${formatListenerContextSuffix(params.context)}`,
-          ),
+          danger(`discord handler failed after timeout: ${String(err)}${formatListenerContextSuffix(params.context)}`),
         );
       },
     });
@@ -494,9 +487,7 @@ async function handleDiscordReactionEvent(
       const actorLabel = formatDiscordUserTag(user);
       const guildSlug =
         guildInfo?.slug ||
-        (data.guild?.name
-          ? normalizeDiscordSlug(data.guild.name)
-          : (data.guild_id ?? (isGroupDm ? "group-dm" : "dm")));
+        (data.guild?.name ? normalizeDiscordSlug(data.guild.name) : (data.guild_id ?? (isGroupDm ? "group-dm" : "dm")));
       const channelLabel = channelSlug
         ? `#${channelSlug}`
         : channelName
@@ -713,11 +704,7 @@ export class DiscordPresenceListener extends PresenceUpdateListener {
       if (!userId) {
         return;
       }
-      setPresence(
-        this.accountId,
-        userId,
-        data as import("discord-api-types/v10").GatewayPresenceUpdate,
-      );
+      setPresence(this.accountId, userId, data as import("discord-api-types/v10").GatewayPresenceUpdate);
     } catch (err) {
       const logger = this.logger ?? discordEventQueueLog;
       logger.error(danger(`discord presence handler failed: ${String(err)}`));

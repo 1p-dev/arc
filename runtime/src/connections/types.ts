@@ -6,13 +6,7 @@ import type {
 import type { VaultRef } from "../vault/types.js";
 import type { VaultItemProvenance, VaultUseLimits, VaultUsePolicy } from "../vault/types.js";
 
-export type ConnectionAuthKind =
-  | "oauth1"
-  | "oauth2"
-  | "api-key"
-  | "basic"
-  | "service-account"
-  | "custom";
+export type ConnectionAuthKind = "oauth1" | "oauth2" | "api-key" | "basic" | "service-account" | "custom";
 export type ConnectionAccess = string;
 
 export type ConnectionFormOption = {
@@ -132,12 +126,7 @@ export type ConnectionPrepareUseResult = {
   purpose: string;
 };
 
-export type ConnectionOAuthIntentStatus =
-  | "pending"
-  | "processing"
-  | "complete"
-  | "failed"
-  | "expired";
+export type ConnectionOAuthIntentStatus = "pending" | "processing" | "complete" | "failed" | "expired";
 
 export type ConnectionCallerContext = {
   sessionKey: string;
@@ -201,7 +190,8 @@ export type GoogleWorkspaceDriveReadiness = {
 };
 
 /** Trusted projection for a configless rclone child. This value must never be persisted or returned to a UI. */
-export type GoogleWorkspaceDriveCredentials = GoogleWorkspaceDriveAccount & { // secret-scan-ok: type only
+export type GoogleWorkspaceDriveCredentials = GoogleWorkspaceDriveAccount & {
+  // secret-scan-ok: type only
   clientId: string; // secret-scan-ok: trusted configless-rclone projection
   clientSecret: string; // secret-scan-ok: trusted configless-rclone projection
   refreshToken: string; // secret-scan-ok: trusted configless-rclone projection
@@ -211,10 +201,7 @@ export type GoogleWorkspaceDriveCredentials = GoogleWorkspaceDriveAccount & { //
 
 export type ConnectionRuntime = {
   catalogue(params?: { adapter?: string }): Promise<ConnectionManifest[]>;
-  requirements(params: {
-    adapter: string;
-    options: Record<string, unknown>;
-  }): Promise<Record<string, unknown>>;
+  requirements(params: { adapter: string; options: Record<string, unknown> }): Promise<Record<string, unknown>>;
   start(params: {
     adapter: string;
     credentialRef: VaultRef;
@@ -263,16 +250,9 @@ export type ConnectionAdapter = {
     credentialRef?: VaultRef;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
-  disconnect(input: {
-    credentialRef: VaultRef;
-    caller: ConnectionCallerContext;
-  }): Promise<Record<string, unknown>>;
+  disconnect(input: { credentialRef: VaultRef; caller: ConnectionCallerContext }): Promise<Record<string, unknown>>;
   acceptsConnectionItem(item: ConnectionItemView): boolean;
-  use(input: {
-    capability: string;
-    access?: ConnectionAccess;
-    transport?: "structured" | "proxy";
-  }): ConnectionUseSpec;
+  use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
   authorizeUse?(input: {
     item: ConnectionItemView;
     capability: string;
@@ -282,6 +262,4 @@ export type ConnectionAdapter = {
   oauthCallback(input: ConnectionOAuthCallbackInput): Promise<ConnectionOAuthCallbackResult>;
 };
 
-export type ConnectionDelivery = (
-  params: DeliverSessionInputParams,
-) => Promise<DeliverSessionInputResult>;
+export type ConnectionDelivery = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;

@@ -38,10 +38,7 @@ function loadConfigIoModule() {
   return configIoModulePromise;
 }
 
-function parseStatusModelRef(
-  raw: string,
-  defaultProvider: string,
-): { provider: string; model: string } | null {
+function parseStatusModelRef(raw: string, defaultProvider: string): { provider: string; model: string } | null {
   const trimmed = raw.trim();
   if (!trimmed) {
     return null;
@@ -58,11 +55,10 @@ function parseStatusModelRef(
   return { provider, model };
 }
 
-function resolveConfiguredStatusModelRef(params: {
-  cfg: EasyConfig;
-  defaultProvider: string;
-  defaultModel: string;
-}): { provider: string; model: string } {
+function resolveConfiguredStatusModelRef(params: { cfg: EasyConfig; defaultProvider: string; defaultModel: string }): {
+  provider: string;
+  model: string;
+} {
   const rawModel = resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.model) ?? "";
   if (rawModel) {
     const trimmed = rawModel.trim();
@@ -180,9 +176,7 @@ export async function getStatusSummary(
   const cfg = options.config ?? (await loadConfigIoModule()).loadConfig();
   const needsChannelPlugins = hasPotentialConfiguredChannels(cfg);
   const linkContext = needsChannelPlugins
-    ? await loadLinkChannelModule().then(({ resolveLinkChannelContext }) =>
-        resolveLinkChannelContext(cfg),
-      )
+    ? await loadLinkChannelModule().then(({ resolveLinkChannelContext }) => resolveLinkChannelContext(cfg))
     : null;
   const agentList = listGatewayAgentsBasic(cfg);
   const heartbeatAgents: HeartbeatStatus[] = agentList.agents.map((agent) => {
@@ -235,10 +229,7 @@ export async function getStatusSummary(
     storeCache.set(storePath, store);
     return store;
   };
-  const buildSessionRows = (
-    store: Record<string, SessionEntry | undefined>,
-    opts: { agentIdOverride?: string } = {},
-  ) =>
+  const buildSessionRows = (store: Record<string, SessionEntry | undefined>, opts: { agentIdOverride?: string } = {}) =>
     Object.entries(store)
       .filter(([key]) => key !== "global" && key !== "unknown")
       .map(([key, entry]) => {
@@ -256,10 +247,8 @@ export async function getStatusSummary(
             allowAsyncLoad: false,
           }) ?? null;
         const total = resolveFreshSessionTotalTokens(entry);
-        const totalTokensFresh =
-          typeof entry?.totalTokens === "number" ? entry?.totalTokensFresh !== false : false;
-        const remaining =
-          contextTokens != null && total !== undefined ? Math.max(0, contextTokens - total) : null;
+        const totalTokensFresh = typeof entry?.totalTokens === "number" ? entry?.totalTokensFresh !== false : false;
+        const remaining = contextTokens != null && total !== undefined ? Math.max(0, contextTokens - total) : null;
         const pct =
           contextTokens && contextTokens > 0 && total !== undefined
             ? Math.min(999, Math.round((total / contextTokens) * 100))

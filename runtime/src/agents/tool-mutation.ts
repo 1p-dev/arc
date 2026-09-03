@@ -143,11 +143,7 @@ export function isMutatingToolCall(toolName: string, args: unknown): boolean {
   }
 }
 
-export function buildToolActionFingerprint(
-  toolName: string,
-  args: unknown,
-  meta?: string,
-): string | undefined {
+export function buildToolActionFingerprint(toolName: string, args: unknown, meta?: string): string | undefined {
   if (!isMutatingToolCall(toolName, args)) {
     return undefined;
   }
@@ -188,11 +184,7 @@ export function buildToolActionFingerprint(
   return parts.join("|");
 }
 
-export function buildToolMutationState(
-  toolName: string,
-  args: unknown,
-  meta?: string,
-): ToolMutationState {
+export function buildToolMutationState(toolName: string, args: unknown, meta?: string): ToolMutationState {
   const actionFingerprint = buildToolActionFingerprint(toolName, args, meta);
   return {
     mutatingAction: actionFingerprint != null,

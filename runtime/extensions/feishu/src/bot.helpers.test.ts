@@ -77,18 +77,12 @@ describe("buildBroadcastSessionKey", () => {
   });
 
   it("handles compound peer IDs", () => {
-    expect(
-      buildBroadcastSessionKey(
-        "agent:main:feishu:group:oc_group123:sender:ou_user1",
-        "main",
-        "susan",
-      ),
-    ).toBe("agent:susan:feishu:group:oc_group123:sender:ou_user1");
+    expect(buildBroadcastSessionKey("agent:main:feishu:group:oc_group123:sender:ou_user1", "main", "susan")).toBe(
+      "agent:susan:feishu:group:oc_group123:sender:ou_user1",
+    );
   });
 
   it("returns base key unchanged when prefix does not match", () => {
-    expect(buildBroadcastSessionKey("custom:key:format", "main", "susan")).toBe(
-      "custom:key:format",
-    );
+    expect(buildBroadcastSessionKey("custom:key:format", "main", "susan")).toBe("custom:key:format");
   });
 });

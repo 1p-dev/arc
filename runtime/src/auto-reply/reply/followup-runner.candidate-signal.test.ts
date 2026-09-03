@@ -6,12 +6,8 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("../../agents/model-fallback.js", () => ({
-  resolveSessionActiveModelCandidate: (
-    entry: { modelProvider?: string; model?: string } | null | undefined,
-  ) =>
-    entry?.modelProvider && entry.model
-      ? { provider: entry.modelProvider, model: entry.model }
-      : undefined,
+  resolveSessionActiveModelCandidate: (entry: { modelProvider?: string; model?: string } | null | undefined) =>
+    entry?.modelProvider && entry.model ? { provider: entry.modelProvider, model: entry.model } : undefined,
   combineModelFallbackAbortSignals: (
     callerSignal: AbortSignal | undefined,
     candidateSignal: AbortSignal | undefined,
@@ -56,18 +52,18 @@ describe("follow-up fallback candidate signals", () => {
   });
 
   it("combines the client abort with the fallback candidate timeout signal", async () => {
-    const [{ createFollowupRunner }, { createMockFollowupRun, createMockTypingController }] =
-      await Promise.all([import("./followup-runner.js"), import("./test-helpers.js")]);
+    const [{ createFollowupRunner }, { createMockFollowupRun, createMockTypingController }] = await Promise.all([
+      import("./followup-runner.js"),
+      import("./test-helpers.js"),
+    ]);
     const caller = new AbortController();
     const candidate = new AbortController();
     let embeddedSignal: AbortSignal | undefined;
     state.candidateSignal = candidate.signal;
-    state.runEmbeddedPiAgentMock.mockImplementationOnce(
-      async (params: { abortSignal?: AbortSignal }) => {
-        embeddedSignal = params.abortSignal;
-        return { payloads: [{ text: "handled" }], meta: { agentMeta: {} } };
-      },
-    );
+    state.runEmbeddedPiAgentMock.mockImplementationOnce(async (params: { abortSignal?: AbortSignal }) => {
+      embeddedSignal = params.abortSignal;
+      return { payloads: [{ text: "handled" }], meta: { agentMeta: {} } };
+    });
     const runner = createFollowupRunner({
       opts: { onBlockReply: vi.fn(async () => {}) },
       typing: createMockTypingController(),

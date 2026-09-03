@@ -1,10 +1,7 @@
 import { PermissionFlagsBits } from "discord-api-types/v10";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiscordActionConfig } from "../../../../src/config/types.discord.js";
-import {
-  discordModerationActionRuntime,
-  handleDiscordModerationAction,
-} from "./runtime.moderation.js";
+import { discordModerationActionRuntime, handleDiscordModerationAction } from "./runtime.moderation.js";
 
 const originalDiscordModerationActionRuntime = { ...discordModerationActionRuntime };
 const banMemberDiscord = vi.fn(async () => ({ ok: true }));

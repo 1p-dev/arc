@@ -7,14 +7,8 @@ import {
   takeChromeMcpScreenshot,
   takeChromeMcpSnapshot,
 } from "../chrome-mcp.js";
-import {
-  buildAiSnapshotFromChromeMcpSnapshot,
-  flattenChromeMcpSnapshotToAriaNodes,
-} from "../chrome-mcp.snapshot.js";
-import {
-  assertBrowserNavigationAllowed,
-  assertBrowserNavigationResultAllowed,
-} from "../navigation-guard.js";
+import { buildAiSnapshotFromChromeMcpSnapshot, flattenChromeMcpSnapshotToAriaNodes } from "../chrome-mcp.snapshot.js";
+import { assertBrowserNavigationAllowed, assertBrowserNavigationResultAllowed } from "../navigation-guard.js";
 import { withBrowserNavigationPolicy } from "../navigation-guard.js";
 import { getBrowserProfileCapabilities } from "../profile-capabilities.js";
 import {
@@ -114,15 +108,11 @@ async function renderChromeMcpLabels(params: {
     }`,
   });
   const labels =
-    result &&
-    typeof result === "object" &&
-    typeof (result as { labels?: unknown }).labels === "number"
+    result && typeof result === "object" && typeof (result as { labels?: unknown }).labels === "number"
       ? (result as { labels: number }).labels
       : 0;
   const skipped =
-    result &&
-    typeof result === "object" &&
-    typeof (result as { skipped?: unknown }).skipped === "number"
+    result && typeof result === "object" && typeof (result as { skipped?: unknown }).skipped === "number"
       ? (result as { skipped: number }).skipped
       : 0;
   return { labels, skipped };
@@ -158,12 +148,7 @@ async function saveBrowserMediaResponse(params: {
   url: string;
 }) {
   await ensureMediaDir();
-  const saved = await saveMediaBuffer(
-    params.buffer,
-    params.contentType,
-    "browser",
-    params.maxBytes,
-  );
+  const saved = await saveMediaBuffer(params.buffer, params.contentType, "browser", params.maxBytes);
   params.res.json({
     ok: true,
     path: path.resolve(saved.path),
@@ -214,10 +199,7 @@ export async function resolveTargetIdAfterNavigate(opts: {
   return currentTargetId;
 }
 
-export function registerBrowserAgentSnapshotRoutes(
-  app: BrowserRouteRegistrar,
-  ctx: BrowserRouteContext,
-) {
+export function registerBrowserAgentSnapshotRoutes(app: BrowserRouteRegistrar, ctx: BrowserRouteContext) {
   app.post("/navigate", async (req, res) => {
     const body = readBody(req);
     const url = toStringOrEmpty(body.url);
@@ -519,9 +501,7 @@ export function registerBrowserAgentSnapshotRoutes(
               .snapshotAiViaPlaywright({
                 cdpUrl: profileCtx.profile.cdpUrl,
                 targetId: tab.targetId,
-                ...(typeof plan.resolvedMaxChars === "number"
-                  ? { maxChars: plan.resolvedMaxChars }
-                  : {}),
+                ...(typeof plan.resolvedMaxChars === "number" ? { maxChars: plan.resolvedMaxChars } : {}),
               })
               .catch(async (err) => {
                 // Public-API fallback when Playwright's private _snapshotForAI is missing.

@@ -47,11 +47,7 @@ vi.mock("./onboard-helpers.js", async (importOriginal) => ({
   ensureWorkspaceAndSessions: vi.fn(async () => {}),
 }));
 
-import {
-  agentDeletionTombstonePath,
-  agentFilePath,
-  writeAgentDeletionTombstone,
-} from "../config/agent-files.js";
+import { agentDeletionTombstonePath, agentFilePath, writeAgentDeletionTombstone } from "../config/agent-files.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot, loadConfig } from "../config/config.js";
 import { clearConfigSnapshotCache } from "../config/io.js";
 import { agentsAddCommand } from "./agents.commands.add.js";
@@ -154,9 +150,7 @@ describe("agents add transaction", () => {
       wizardMocks.createClackPrompter.mockReturnValue(prompter);
       const runtime = createTestRuntime();
 
-      const createResult = agentsAddCommand({ name: "Work" }, runtime).catch(
-        (error: unknown) => error,
-      );
+      const createResult = agentsAddCommand({ name: "Work" }, runtime).catch((error: unknown) => error);
       await captured.promise;
       const winningRoot = '{"logging":{"level":"debug"}}\n';
       await fs.writeFile(configPath, winningRoot, "utf8");

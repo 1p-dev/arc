@@ -57,10 +57,7 @@ export async function generateTopicLabel(params: {
   }
   const completionModel = prepareModelForSimpleCompletion({ model: resolved.model, cfg });
 
-  const apiKey = requireApiKey(
-    await getApiKeyForModel({ model: completionModel, cfg, agentDir }),
-    modelRef.provider,
-  );
+  const apiKey = requireApiKey(await getApiKeyForModel({ model: completionModel, cfg, agentDir }), modelRef.provider);
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);

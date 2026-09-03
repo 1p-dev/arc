@@ -20,9 +20,7 @@ function normalizePossibleLocalImagePath(text: string | undefined): string | nul
   if (/^(https?:\/\/|data:|file:\/\/)/i.test(raw)) return null;
 
   const ext = path.extname(raw).toLowerCase();
-  const isImageExt = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico", ".tiff"].includes(
-    ext,
-  );
+  const isImageExt = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico", ".tiff"].includes(ext);
   if (!isImageExt) return null;
 
   if (!path.isAbsolute(raw)) return null;
@@ -84,16 +82,7 @@ export const feishuOutbound: ChannelOutboundAdapter = {
   textChunkLimit: 4000,
   ...createAttachedChannelResultAdapter({
     channel: "feishu",
-    sendText: async ({
-      cfg,
-      to,
-      text,
-      accountId,
-      replyToId,
-      threadId,
-      mediaLocalRoots,
-      identity,
-    }) => {
+    sendText: async ({ cfg, to, text, accountId, replyToId, threadId, mediaLocalRoots, identity }) => {
       const replyToMessageId = resolveReplyToMessageId({ replyToId, threadId });
       // Scheme A compatibility shim:
       // when upstream accidentally returns a local image path as plain text,
@@ -121,9 +110,7 @@ export const feishuOutbound: ChannelOutboundAdapter = {
       if (useCard) {
         const header = identity
           ? {
-              title: identity.emoji
-                ? `${identity.emoji} ${identity.name ?? ""}`.trim()
-                : (identity.name ?? ""),
+              title: identity.emoji ? `${identity.emoji} ${identity.name ?? ""}`.trim() : (identity.name ?? ""),
               template: "blue" as const,
             }
           : undefined;
@@ -145,16 +132,7 @@ export const feishuOutbound: ChannelOutboundAdapter = {
         replyToMessageId,
       });
     },
-    sendMedia: async ({
-      cfg,
-      to,
-      text,
-      mediaUrl,
-      accountId,
-      mediaLocalRoots,
-      replyToId,
-      threadId,
-    }) => {
+    sendMedia: async ({ cfg, to, text, mediaUrl, accountId, mediaLocalRoots, replyToId, threadId }) => {
       const replyToMessageId = resolveReplyToMessageId({ replyToId, threadId });
       // Send text first if provided
       if (text?.trim()) {

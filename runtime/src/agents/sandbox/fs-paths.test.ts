@@ -1,10 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  buildSandboxFsMounts,
-  parseSandboxBindMount,
-  resolveSandboxFsPathWithMounts,
-} from "./fs-paths.js";
+import { buildSandboxFsMounts, parseSandboxBindMount, resolveSandboxFsPathWithMounts } from "./fs-paths.js";
 import { createSandboxTestContext } from "./test-fixtures.js";
 import type { SandboxContext } from "./types.js";
 
@@ -65,9 +61,7 @@ describe("resolveSandboxFsPathWithMounts", () => {
       mounts,
     });
 
-    expect(resolved.hostPath).toBe(
-      path.join(path.resolve("/tmp/workspace-two"), "docs", "AGENTS.md"),
-    );
+    expect(resolved.hostPath).toBe(path.join(path.resolve("/tmp/workspace-two"), "docs", "AGENTS.md"));
     expect(resolved.containerPath).toBe("/workspace-two/docs/AGENTS.md");
     expect(resolved.relativePath).toBe("/workspace-two/docs/AGENTS.md");
     expect(resolved.writable).toBe(false);

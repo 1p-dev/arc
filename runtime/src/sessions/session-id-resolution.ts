@@ -25,9 +25,7 @@ export function resolvePreferredSessionKeyForSessionIdMatches(
     return structuralMatches[0][0];
   }
 
-  const sortedMatches = [...matches].toSorted(
-    (a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0),
-  );
+  const sortedMatches = [...matches].toSorted((a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0));
   const [freshest, secondFreshest] = sortedMatches;
   if ((freshest?.[1]?.updatedAt ?? 0) > (secondFreshest?.[1]?.updatedAt ?? 0)) {
     return freshest?.[0];

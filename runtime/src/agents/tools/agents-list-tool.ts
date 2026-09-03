@@ -1,16 +1,9 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
-import {
-  DEFAULT_AGENT_ID,
-  normalizeAgentId,
-  parseAgentSessionKey,
-} from "../../routing/session-key.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
+import { DEFAULT_AGENT_ID, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
+import { resolveAgentProjectScope, type AgentProjectScopeDependencies } from "../agent-project-scope.js";
 import { loadAgentRegistry, type AgentRegistryRecord } from "../agent-registry.js";
-import {
-  resolveAgentProjectScope,
-  type AgentProjectScopeDependencies,
-} from "../agent-project-scope.js";
 import { listAgentIds, resolveAgentConfig } from "../agent-scope.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult } from "./common.js";
@@ -136,9 +129,7 @@ export function createAgentsListTool(
           : alias;
       const overrideAgentId = opts?.requesterAgentIdOverride;
       const parsedAgentId = parseAgentSessionKey(requesterInternalKey)?.agentId;
-      const requesterAgentId = normalizeAgentId(
-        overrideAgentId ?? parsedAgentId ?? DEFAULT_AGENT_ID,
-      );
+      const requesterAgentId = normalizeAgentId(overrideAgentId ?? parsedAgentId ?? DEFAULT_AGENT_ID);
       // Whether anything actually NAMED the principal. An absent or
       // unparseable session key falls back to DEFAULT_AGENT_ID for ordinary
       // scoping, which is fine for a dispatch roster but must never satisfy a
@@ -159,9 +150,7 @@ export function createAgentsListTool(
       const wantDetail = params.detail === true;
       const wantTools = params.tools === true;
       const onlyAgentId =
-        typeof params.agentId === "string" && params.agentId.trim()
-          ? normalizeAgentId(params.agentId)
-          : null;
+        typeof params.agentId === "string" && params.agentId.trim() ? normalizeAgentId(params.agentId) : null;
 
       // The instance-wide view is the operator's, not a dispatch surface: it
       // deliberately ignores Project membership and agent-to-agent policy, so
@@ -192,9 +181,7 @@ export function createAgentsListTool(
         [];
       const allowAny = allowAgents.some((value) => value.trim() === "*");
       const allowSet = new Set(
-        allowAgents
-          .filter((value) => value.trim() && value.trim() !== "*")
-          .map((value) => normalizeAgentId(value)),
+        allowAgents.filter((value) => value.trim() && value.trim() !== "*").map((value) => normalizeAgentId(value)),
       );
 
       const configuredIds = listAgentIds(cfg);
@@ -222,12 +209,8 @@ export function createAgentsListTool(
         }
       }
 
-      const all = wantAll
-        ? Array.from(allowed)
-        : Array.from(allowed).filter((id) => projectAgentIds.has(id));
-      const rest = all
-        .filter((id) => id !== requesterAgentId)
-        .toSorted((a, b) => a.localeCompare(b));
+      const all = wantAll ? Array.from(allowed) : Array.from(allowed).filter((id) => projectAgentIds.has(id));
+      const rest = all.filter((id) => id !== requesterAgentId).toSorted((a, b) => a.localeCompare(b));
       const ordered = all.includes(requesterAgentId) ? [requesterAgentId, ...rest] : rest;
       const selected = onlyAgentId ? ordered.filter((id) => id === onlyAgentId) : ordered;
 

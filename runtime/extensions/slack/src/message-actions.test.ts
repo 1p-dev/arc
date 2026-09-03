@@ -15,8 +15,6 @@ describe("listSlackMessageActions", () => {
       },
     } as EasyConfig;
 
-    expect(listSlackMessageActions(cfg)).toEqual(
-      expect.arrayContaining(["read", "edit", "delete", "download-file"]),
-    );
+    expect(listSlackMessageActions(cfg)).toEqual(expect.arrayContaining(["read", "edit", "delete", "download-file"]));
   });
 });

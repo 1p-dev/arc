@@ -71,9 +71,7 @@ describe("task read shapes", () => {
         planApprovedBy: "coord",
         sessionKey: "agent:w:1",
         workspaceIndexes: [0, 2],
-        artifacts: [
-          { id: "a1", kind: "text", title: "t", content: "c", createdAt: T0, createdBy: "w" },
-        ],
+        artifacts: [{ id: "a1", kind: "text", title: "t", content: "c", createdAt: T0, createdBy: "w" }],
         recoveryAttempts: 2,
       }),
     );
@@ -116,9 +114,7 @@ describe("task read shapes", () => {
     // The column is NOT NULL, but SQLite's affinity leaves a non-numeric
     // string as TEXT, which is exactly what a bad writer would leave behind.
     await insertTask(JOB, mkTask("t1", JOB));
-    getOrchestrationDb()
-      .prepare("UPDATE tasks SET recoveryAttempts = 'many' WHERE id = 't1'")
-      .run();
+    getOrchestrationDb().prepare("UPDATE tasks SET recoveryAttempts = 'many' WHERE id = 't1'").run();
     expect((await getTask("t1", JOB))!.recoveryAttempts).toBe(0);
   });
 });
@@ -130,10 +126,7 @@ describe("listTasksByAgent", () => {
       ["t2", "02"],
       ["t3", "03"],
     ] as const) {
-      await insertTask(
-        JOB,
-        mkTask(id, JOB, { assignedTo: "worker-a", createdAt: `2026-08-${day}T00:00:00.000Z` }),
-      );
+      await insertTask(JOB, mkTask(id, JOB, { assignedTo: "worker-a", createdAt: `2026-08-${day}T00:00:00.000Z` }));
     }
     await insertTask(JOB, mkTask("t4", JOB, { assignedTo: "worker-b" }));
   });
@@ -360,9 +353,7 @@ describe("claimTaskConditional -- the negatives", () => {
 
   it("accepts a claim with no session key, storing it as absent", async () => {
     await insertTask(JOB, mkTask("t1", JOB));
-    expect(await claimTaskConditional(JOB, "t1", { assignedTo: "worker", claimedAt: T0 })).toBe(
-      true,
-    );
+    expect(await claimTaskConditional(JOB, "t1", { assignedTo: "worker", claimedAt: T0 })).toBe(true);
     expect((await getTask("t1", JOB))!.sessionKey).toBeUndefined();
   });
 });

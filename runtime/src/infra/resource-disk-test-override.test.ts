@@ -46,9 +46,9 @@ describe("development disk test override", () => {
     });
 
     await clearDiskTestOverride({ stateDir });
-    await expect(
-      fs.stat(path.join(stateDir, "resource-monitor", DISK_TEST_OVERRIDE_FILENAME)),
-    ).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.stat(path.join(stateDir, "resource-monitor", DISK_TEST_OVERRIDE_FILENAME))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
     expect(getDiskTestOverrideMount()).toBeNull();
   });
 

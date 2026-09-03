@@ -69,23 +69,16 @@ function resolveGlobalMatrixEnvConfig(env: NodeJS.ProcessEnv): {
   };
 }
 
-function resolveMatrixAccountConfigEntry(
-  cfg: EasyConfig,
-  accountId: string,
-): Record<string, unknown> | null {
+function resolveMatrixAccountConfigEntry(cfg: EasyConfig, accountId: string): Record<string, unknown> | null {
   return findMatrixAccountEntry(cfg, accountId);
 }
 
-function resolveMatrixFlatStoreSelectionNote(
-  cfg: EasyConfig,
-  accountId: string,
-): string | undefined {
+function resolveMatrixFlatStoreSelectionNote(cfg: EasyConfig, accountId: string): string | undefined {
   if (resolveConfiguredMatrixAccountIds(cfg).length <= 1) {
     return undefined;
   }
   return (
-    `Legacy Matrix flat store uses one shared on-disk state, so it will be migrated into ` +
-    `account "${accountId}".`
+    `Legacy Matrix flat store uses one shared on-disk state, so it will be migrated into ` + `account "${accountId}".`
   );
 }
 
@@ -126,10 +119,7 @@ export function resolveMatrixMigrationConfigFields(params: {
   };
 }
 
-export function loadStoredMatrixCredentials(
-  env: NodeJS.ProcessEnv,
-  accountId: string,
-): MatrixStoredCredentials | null {
+export function loadStoredMatrixCredentials(env: NodeJS.ProcessEnv, accountId: string): MatrixStoredCredentials | null {
   const stateDir = resolveStateDir(env, os.homedir);
   const credentialsPath = resolveMatrixCredentialsPath({
     stateDir,
@@ -139,9 +129,7 @@ export function loadStoredMatrixCredentials(
     if (!fs.existsSync(credentialsPath)) {
       return null;
     }
-    const parsed = JSON.parse(
-      fs.readFileSync(credentialsPath, "utf8"),
-    ) as Partial<MatrixStoredCredentials>;
+    const parsed = JSON.parse(fs.readFileSync(credentialsPath, "utf8")) as Partial<MatrixStoredCredentials>;
     if (
       typeof parsed.homeserver !== "string" ||
       typeof parsed.userId !== "string" ||
@@ -231,7 +219,7 @@ export function resolveLegacyMatrixFlatStoreTarget(params: {
     return {
       warning:
         `Legacy Matrix ${params.detectedKind} detected at ${params.detectedPath}, but channels.matrix is not configured yet. ` +
-        'Configure Matrix, then restart the gateway.',
+        "Configure Matrix, then restart the gateway.",
     };
   }
   if (requiresExplicitMatrixDefaultAccount(params.cfg)) {
@@ -250,14 +238,12 @@ export function resolveLegacyMatrixFlatStoreTarget(params: {
   });
   if (!target) {
     const targetDescription =
-      params.detectedKind === "state"
-        ? "the new account-scoped target"
-        : "the account-scoped target";
+      params.detectedKind === "state" ? "the new account-scoped target" : "the account-scoped target";
     return {
       warning:
         `Legacy Matrix ${params.detectedKind} detected at ${params.detectedPath}, but ${targetDescription} could not be resolved yet ` +
         `(need homeserver, userId, and access token for channels.matrix${accountId === DEFAULT_ACCOUNT_ID ? "" : `.accounts.${accountId}`}). ` +
-        'Start the gateway once with a working Matrix login, once cached credentials are available.',
+        "Start the gateway once with a working Matrix login, once cached credentials are available.",
     };
   }
 

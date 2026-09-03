@@ -30,21 +30,14 @@ export type ResolvedMattermostAccount = {
   blockStreamingCoalesce?: MattermostAccountConfig["blockStreamingCoalesce"];
 };
 
-const {
-  listAccountIds: listMattermostAccountIds,
-  resolveDefaultAccountId: resolveDefaultMattermostAccountId,
-} = createAccountListHelpers("mattermost");
+const { listAccountIds: listMattermostAccountIds, resolveDefaultAccountId: resolveDefaultMattermostAccountId } =
+  createAccountListHelpers("mattermost");
 export { listMattermostAccountIds, resolveDefaultMattermostAccountId };
 
-function mergeMattermostAccountConfig(
-  cfg: EasyConfig,
-  accountId: string,
-): MattermostAccountConfig {
+function mergeMattermostAccountConfig(cfg: EasyConfig, accountId: string): MattermostAccountConfig {
   return resolveMergedAccountConfig<MattermostAccountConfig>({
     channelConfig: cfg.channels?.mattermost as MattermostAccountConfig | undefined,
-    accounts: cfg.channels?.mattermost?.accounts as
-      | Record<string, Partial<MattermostAccountConfig>>
-      | undefined,
+    accounts: cfg.channels?.mattermost?.accounts as Record<string, Partial<MattermostAccountConfig>> | undefined,
     accountId,
     omitKeys: ["defaultAccount"],
     nestedObjectKeys: ["commands"],

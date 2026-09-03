@@ -181,12 +181,7 @@ describe("extractToolResultMediaPaths", () => {
   });
 
   it("does not match other media placeholder variants", () => {
-    for (const tag of [
-      "<media:video>",
-      "<media:document>",
-      "<media:sticker>",
-      "<media:attachment>",
-    ]) {
+    for (const tag of ["<media:video>", "<media:document>", "<media:sticker>", "<media:attachment>"]) {
       const result = {
         content: [{ type: "text", text: `${tag} some context` }],
       };

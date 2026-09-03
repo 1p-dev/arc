@@ -22,12 +22,8 @@ let openBoundaryFileSync: typeof import("./boundary-file-read.js").openBoundaryF
 describe("boundary-file-read", () => {
   beforeEach(async () => {
     vi.resetModules();
-    ({
-      canUseBoundaryFileOpen,
-      matchBoundaryFileOpenFailure,
-      openBoundaryFile,
-      openBoundaryFileSync,
-    } = await import("./boundary-file-read.js"));
+    ({ canUseBoundaryFileOpen, matchBoundaryFileOpenFailure, openBoundaryFile, openBoundaryFileSync } =
+      await import("./boundary-file-read.js"));
     resolveBoundaryPathSyncMock.mockReset();
     resolveBoundaryPathMock.mockReset();
     openVerifiedFileSyncMock.mockReset();

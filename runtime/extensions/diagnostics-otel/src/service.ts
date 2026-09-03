@@ -85,8 +85,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
 
       const endpoint = normalizeEndpoint(otel.endpoint ?? process.env.OTEL_EXPORTER_OTLP_ENDPOINT);
       const headers = otel.headers ?? undefined;
-      const serviceName =
-        otel.serviceName?.trim() || process.env.OTEL_SERVICE_NAME || DEFAULT_SERVICE_NAME;
+      const serviceName = otel.serviceName?.trim() || process.env.OTEL_SERVICE_NAME || DEFAULT_SERVICE_NAME;
       const sampleRate = resolveSampleRate(otel.sampleRate);
 
       const tracesEnabled = otel.traces !== false;
@@ -317,11 +316,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
             }
             if (bindings) {
               for (const [key, value] of Object.entries(bindings)) {
-                if (
-                  typeof value === "string" ||
-                  typeof value === "number" ||
-                  typeof value === "boolean"
-                ) {
+                if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
                   attributes[`openclaw.${key}`] = value;
                 } else if (value != null) {
                   attributes[`openclaw.${key}`] = safeStringify(value);
@@ -358,13 +353,8 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         });
       }
 
-      const spanWithDuration = (
-        name: string,
-        attributes: Record<string, string | number>,
-        durationMs?: number,
-      ) => {
-        const startTime =
-          typeof durationMs === "number" ? Date.now() - Math.max(0, durationMs) : undefined;
+      const spanWithDuration = (name: string, attributes: Record<string, string | number>, durationMs?: number) => {
+        const startTime = typeof durationMs === "number" ? Date.now() - Math.max(0, durationMs) : undefined;
         const span = tracer.startSpan(name, {
           attributes,
           ...(startTime ? { startTime } : {}),
@@ -436,9 +426,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         span.end();
       };
 
-      const recordWebhookReceived = (
-        evt: Extract<DiagnosticEventPayload, { type: "webhook.received" }>,
-      ) => {
+      const recordWebhookReceived = (evt: Extract<DiagnosticEventPayload, { type: "webhook.received" }>) => {
         const attrs = {
           "openclaw.channel": evt.channel ?? "unknown",
           "openclaw.webhook": evt.updateType ?? "unknown",
@@ -446,9 +434,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         webhookReceivedCounter.add(1, attrs);
       };
 
-      const recordWebhookProcessed = (
-        evt: Extract<DiagnosticEventPayload, { type: "webhook.processed" }>,
-      ) => {
+      const recordWebhookProcessed = (evt: Extract<DiagnosticEventPayload, { type: "webhook.processed" }>) => {
         const attrs = {
           "openclaw.channel": evt.channel ?? "unknown",
           "openclaw.webhook": evt.updateType ?? "unknown",
@@ -467,9 +453,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         span.end();
       };
 
-      const recordWebhookError = (
-        evt: Extract<DiagnosticEventPayload, { type: "webhook.error" }>,
-      ) => {
+      const recordWebhookError = (evt: Extract<DiagnosticEventPayload, { type: "webhook.error" }>) => {
         const attrs = {
           "openclaw.channel": evt.channel ?? "unknown",
           "openclaw.webhook": evt.updateType ?? "unknown",
@@ -493,9 +477,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         span.end();
       };
 
-      const recordMessageQueued = (
-        evt: Extract<DiagnosticEventPayload, { type: "message.queued" }>,
-      ) => {
+      const recordMessageQueued = (evt: Extract<DiagnosticEventPayload, { type: "message.queued" }>) => {
         const attrs = {
           "openclaw.channel": evt.channel ?? "unknown",
           "openclaw.source": evt.source ?? "unknown",
@@ -518,9 +500,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         }
       };
 
-      const recordMessageProcessed = (
-        evt: Extract<DiagnosticEventPayload, { type: "message.processed" }>,
-      ) => {
+      const recordMessageProcessed = (evt: Extract<DiagnosticEventPayload, { type: "message.processed" }>) => {
         const attrs = {
           "openclaw.channel": evt.channel ?? "unknown",
           "openclaw.outcome": evt.outcome ?? "unknown",
@@ -550,17 +530,13 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         span.end();
       };
 
-      const recordLaneEnqueue = (
-        evt: Extract<DiagnosticEventPayload, { type: "queue.lane.enqueue" }>,
-      ) => {
+      const recordLaneEnqueue = (evt: Extract<DiagnosticEventPayload, { type: "queue.lane.enqueue" }>) => {
         const attrs = { "openclaw.lane": evt.lane };
         laneEnqueueCounter.add(1, attrs);
         queueDepthHistogram.record(evt.queueSize, attrs);
       };
 
-      const recordLaneDequeue = (
-        evt: Extract<DiagnosticEventPayload, { type: "queue.lane.dequeue" }>,
-      ) => {
+      const recordLaneDequeue = (evt: Extract<DiagnosticEventPayload, { type: "queue.lane.dequeue" }>) => {
         const attrs = { "openclaw.lane": evt.lane };
         laneDequeueCounter.add(1, attrs);
         queueDepthHistogram.record(evt.queueSize, attrs);
@@ -569,9 +545,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         }
       };
 
-      const recordSessionState = (
-        evt: Extract<DiagnosticEventPayload, { type: "session.state" }>,
-      ) => {
+      const recordSessionState = (evt: Extract<DiagnosticEventPayload, { type: "session.state" }>) => {
         const attrs: Record<string, string> = { "openclaw.state": evt.state };
         if (evt.reason) {
           attrs["openclaw.reason"] = redactSensitiveText(evt.reason);
@@ -579,9 +553,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         sessionStateCounter.add(1, attrs);
       };
 
-      const recordSessionStuck = (
-        evt: Extract<DiagnosticEventPayload, { type: "session.stuck" }>,
-      ) => {
+      const recordSessionStuck = (evt: Extract<DiagnosticEventPayload, { type: "session.stuck" }>) => {
         const attrs: Record<string, string> = { "openclaw.state": evt.state };
         sessionStuckCounter.add(1, attrs);
         if (typeof evt.ageMs === "number") {
@@ -603,9 +575,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
         runAttemptCounter.add(1, { "openclaw.attempt": evt.attempt });
       };
 
-      const recordHeartbeat = (
-        evt: Extract<DiagnosticEventPayload, { type: "diagnostic.heartbeat" }>,
-      ) => {
+      const recordHeartbeat = (evt: Extract<DiagnosticEventPayload, { type: "diagnostic.heartbeat" }>) => {
         queueDepthHistogram.record(evt.queued, { "openclaw.channel": "heartbeat" });
       };
 
@@ -650,9 +620,7 @@ export function createDiagnosticsOtelService(): EasyPluginService {
               return;
           }
         } catch (err) {
-          ctx.logger.error(
-            `diagnostics-otel: event handler failed (${evt.type}): ${formatError(err)}`,
-          );
+          ctx.logger.error(`diagnostics-otel: event handler failed (${evt.type}): ${formatError(err)}`);
         }
       });
 

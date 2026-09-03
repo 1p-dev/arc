@@ -23,11 +23,7 @@ export async function traceStartViaPlaywright(opts: {
   ctxState.traceActive = true;
 }
 
-export async function traceStopViaPlaywright(opts: {
-  cdpUrl: string;
-  targetId?: string;
-  path: string;
-}): Promise<void> {
+export async function traceStopViaPlaywright(opts: { cdpUrl: string; targetId?: string; path: string }): Promise<void> {
   const page = await getPageForTargetId(opts);
   const context = page.context();
   const ctxState = ensureContextState(context);

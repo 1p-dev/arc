@@ -23,10 +23,7 @@ const DDG_SAFE_SEARCH_PARAM: Record<DdgSafeSearch, string> = {
   off: "-2",
 };
 
-const DDG_SEARCH_CACHE = new Map<
-  string,
-  { value: Record<string, unknown>; insertedAt: number; expiresAt: number }
->();
+const DDG_SEARCH_CACHE = new Map<string, { value: Record<string, unknown>; insertedAt: number; expiresAt: number }>();
 
 type DuckDuckGoResult = {
   title: string;
@@ -97,8 +94,7 @@ function parseDuckDuckGoHtml(html: string): DuckDuckGoResult[] {
     const matchEnd = (match.index ?? 0) + match[0].length;
     const trailingHtml = html.slice(matchEnd);
     const nextResultIndex = trailingHtml.search(nextResultRegex);
-    const scopedTrailingHtml =
-      nextResultIndex >= 0 ? trailingHtml.slice(0, nextResultIndex) : trailingHtml;
+    const scopedTrailingHtml = nextResultIndex >= 0 ? trailingHtml.slice(0, nextResultIndex) : trailingHtml;
     const rawSnippet = snippetRegex.exec(scopedTrailingHtml)?.[1] ?? "";
     const title = decodeHtmlEntities(stripHtml(rawTitle));
     const url = decodeDuckDuckGoUrl(decodeHtmlEntities(rawUrl));
@@ -124,9 +120,7 @@ export async function runDuckDuckGoSearch(params: {
   const count = resolveSearchCount(params.count, DEFAULT_SEARCH_COUNT);
   const region = params.region ?? resolveDdgRegion(params.config);
   const safeSearch =
-    params.safeSearch === "strict" ||
-    params.safeSearch === "moderate" ||
-    params.safeSearch === "off"
+    params.safeSearch === "strict" || params.safeSearch === "moderate" || params.safeSearch === "off"
       ? params.safeSearch
       : resolveDdgSafeSearch(params.config);
   const timeoutSeconds = resolveTimeoutSeconds(params.timeoutSeconds, DEFAULT_TIMEOUT_SECONDS);
@@ -168,9 +162,7 @@ export async function runDuckDuckGoSearch(params: {
     async (response) => {
       if (!response.ok) {
         const detail = (await readResponseText(response, { maxBytes: 64_000 })).text;
-        throw new Error(
-          `DuckDuckGo search error (${response.status}): ${detail || response.statusText}`,
-        );
+        throw new Error(`DuckDuckGo search error (${response.status}): ${detail || response.statusText}`);
       }
 
       const html = await response.text();

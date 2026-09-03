@@ -42,8 +42,7 @@ export function createAgentChatTool(options?: AgentChatRuntimeOptions): AnyAgent
   return {
     label: "Agent Chat",
     name: "agent_chat",
-    description:
-      `${DEPRECATION_WARNING} This compatibility wrapper remains temporarily callable.`,
+    description: `${DEPRECATION_WARNING} This compatibility wrapper remains temporarily callable.`,
     parameters: AgentChatToolSchema,
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const result = await executeAction(
@@ -54,9 +53,7 @@ export function createAgentChatTool(options?: AgentChatRuntimeOptions): AnyAgent
         onUpdate,
       );
       const details =
-        result.details && typeof result.details === "object"
-          ? (result.details as Record<string, unknown>)
-          : {};
+        result.details && typeof result.details === "object" ? (result.details as Record<string, unknown>) : {};
       return textResult(`${DEPRECATION_WARNING}\n\n${JSON.stringify(details, null, 2)}`, {
         ...details,
         deprecationWarning: DEPRECATION_WARNING,

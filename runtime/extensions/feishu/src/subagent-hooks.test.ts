@@ -5,10 +5,7 @@ import {
 } from "../../../test/helpers/extensions/subagent-hooks.js";
 import type { EasyPluginApi } from "../runtime-api.js";
 import { registerFeishuSubagentHooks } from "./subagent-hooks.js";
-import {
-  __testing as threadBindingTesting,
-  createFeishuThreadBindingManager,
-} from "./thread-bindings.js";
+import { __testing as threadBindingTesting, createFeishuThreadBindingManager } from "./thread-bindings.js";
 
 const baseConfig = {
   session: { mainKey: "main", scope: "per-sender" },

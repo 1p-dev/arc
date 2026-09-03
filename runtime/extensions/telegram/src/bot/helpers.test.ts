@@ -59,15 +59,11 @@ describe("buildTypingThreadParams", () => {
 
 describe("resolveTelegramDirectPeerId", () => {
   it("prefers sender id when available", () => {
-    expect(resolveTelegramDirectPeerId({ chatId: 777777777, senderId: 123456789 })).toBe(
-      "123456789",
-    );
+    expect(resolveTelegramDirectPeerId({ chatId: 777777777, senderId: 123456789 })).toBe("123456789");
   });
 
   it("falls back to chat id when sender id is missing", () => {
-    expect(resolveTelegramDirectPeerId({ chatId: 777777777, senderId: undefined })).toBe(
-      "777777777",
-    );
+    expect(resolveTelegramDirectPeerId({ chatId: 777777777, senderId: undefined })).toBe("777777777");
   });
 });
 
@@ -514,9 +510,7 @@ describe("expandTextLinks", () => {
   it("expands a single text_link entity", () => {
     const text = "Check this link for details";
     const entities = [{ type: "text_link", offset: 11, length: 4, url: "https://example.com" }];
-    expect(expandTextLinks(text, entities)).toBe(
-      "Check this [link](https://example.com) for details",
-    );
+    expect(expandTextLinks(text, entities)).toBe("Check this [link](https://example.com) for details");
   });
 
   it("expands multiple text_link entities", () => {

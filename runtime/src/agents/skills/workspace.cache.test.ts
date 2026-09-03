@@ -23,11 +23,7 @@ function writeSkill(root: string, name: string, description: string): string {
   const dir = path.join(root, name);
   fs.mkdirSync(dir, { recursive: true });
   const filePath = path.join(dir, "SKILL.md");
-  fs.writeFileSync(
-    filePath,
-    `---\nname: ${name}\ndescription: ${description}\n---\n\nBody of ${name}.\n`,
-    "utf-8",
-  );
+  fs.writeFileSync(filePath, `---\nname: ${name}\ndescription: ${description}\n---\n\nBody of ${name}.\n`, "utf-8");
   return filePath;
 }
 
@@ -105,9 +101,7 @@ describe("shared skill-source caches", () => {
     const filePath = writeSkill(bundled, "gamma", "before edit");
 
     const first = loadFor(workspace, { bundled, managed });
-    expect(
-      first.find((entry) => entry.skill.name === "gamma")?.frontmatter.description,
-    ).toBe("before edit");
+    expect(first.find((entry) => entry.skill.name === "gamma")?.frontmatter.description).toBe("before edit");
 
     // Different content length defeats the mtime+size validation on purpose.
     fs.writeFileSync(
@@ -117,8 +111,6 @@ describe("shared skill-source caches", () => {
     );
 
     const second = loadFor(workspace, { bundled, managed });
-    expect(
-      second.find((entry) => entry.skill.name === "gamma")?.frontmatter.description,
-    ).toBe("after the edit landed");
+    expect(second.find((entry) => entry.skill.name === "gamma")?.frontmatter.description).toBe("after the edit landed");
   });
 });

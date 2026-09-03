@@ -31,10 +31,7 @@ import { isCliProvider, resolveThinkingDefault } from "../../agents/model-select
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
-import {
-  countActiveDescendantRunsSince,
-  listDescendantRunsForRequester,
-} from "../../agents/subagent-registry.js";
+import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import {
   deriveLastCallOutputTokens,
@@ -43,11 +40,7 @@ import {
   hasNonzeroUsage,
 } from "../../agents/usage.js";
 import { ensureAgentWorkspace } from "../../agents/workspace.js";
-import {
-  normalizeThinkLevel,
-  normalizeVerboseLevel,
-  supportsXHighThinking,
-} from "../../auto-reply/thinking.js";
+import { normalizeThinkLevel, normalizeVerboseLevel, supportsXHighThinking } from "../../auto-reply/thinking.js";
 import type { CliDeps } from "../../cli/outbound-send-deps.js";
 import type { EasyConfig } from "../../config/config.js";
 import {
@@ -186,9 +179,7 @@ async function resolveCronDeliveryContext(params: {
     // A task that named neither a channel nor a recipient may deliver only
     // where it is bound. Borrowing the agent's most recent conversation puts
     // a private answer in front of whoever happens to be in it (#532).
-    implicitTargetScope: cronDeliveryNamesATarget(deliveryPlan)
-      ? "any-recent-conversation"
-      : "bound-session",
+    implicitTargetScope: cronDeliveryNamesATarget(deliveryPlan) ? "any-recent-conversation" : "bound-session",
   });
   return {
     deliveryPlan,
@@ -202,10 +193,7 @@ async function resolveCronDeliveryContext(params: {
   };
 }
 
-function appendCronDeliveryInstruction(params: {
-  commandBody: string;
-  deliveryRequested: boolean;
-}) {
+function appendCronDeliveryInstruction(params: { commandBody: string; deliveryRequested: boolean }) {
   if (!params.deliveryRequested) {
     return params.commandBody;
   }
@@ -228,9 +216,7 @@ export async function runCronIsolatedAgentTurn(params: {
   const isAborted = () => abortSignal?.aborted === true;
   const abortReason = () => {
     const reason = abortSignal?.reason;
-    return typeof reason === "string" && reason.trim()
-      ? reason.trim()
-      : "cron: job execution timed out";
+    return typeof reason === "string" && reason.trim() ? reason.trim() : "cron: job execution timed out";
   };
   const isFastTestEnv = process.env.EASY_TEST_FAST === "1";
   const deliveryContract = params.deliveryContract ?? "cron-owned";
@@ -245,9 +231,7 @@ export async function runCronIsolatedAgentTurn(params: {
     return { status: "error", error: `cron isolated run invalid agent id "${requestedAgentId}"` };
   }
   const normalizedRequested = requestedAgentId ? normalizeAgentId(requestedAgentId) : undefined;
-  const agentConfigOverride = normalizedRequested
-    ? resolveAgentConfig(params.cfg, normalizedRequested)
-    : undefined;
+  const agentConfigOverride = normalizedRequested ? resolveAgentConfig(params.cfg, normalizedRequested) : undefined;
   // Use the requested agentId even when there is no explicit agent config entry.
   // This ensures auth-profiles, workspace, and agentDir all resolve to the
   // correct per-agent paths (e.g. ~/.openclaw/agents/<agentId>/agent/).
@@ -302,9 +286,7 @@ export async function runCronIsolatedAgentTurn(params: {
     forceNew: params.job.sessionTarget === "isolated",
   });
   const runSessionId = cronSession.sessionEntry.sessionId;
-  const runSessionKey = baseSessionKey.startsWith("cron:")
-    ? `${agentSessionKey}:run:${runSessionId}`
-    : agentSessionKey;
+  const runSessionKey = baseSessionKey.startsWith("cron:") ? `${agentSessionKey}:run:${runSessionId}` : agentSessionKey;
   const persistSessionEntry = async () => {
     if (isFastTestEnv) {
       return;
@@ -345,9 +327,7 @@ export async function runCronIsolatedAgentTurn(params: {
   });
   if (!cronSession.sessionEntry.label?.trim() && baseSessionKey.startsWith("cron:")) {
     const labelSuffix =
-      typeof params.job.name === "string" && params.job.name.trim()
-        ? params.job.name.trim()
-        : params.job.id;
+      typeof params.job.name === "string" && params.job.name.trim() ? params.job.name.trim() : params.job.id;
     cronSession.sessionEntry.label = `Cron: ${labelSuffix}`;
   }
 
@@ -369,12 +349,9 @@ export async function runCronIsolatedAgentTurn(params: {
   }
 
   // Resolve thinking level - job thinking > hooks.gmail.thinking > model/global defaults
-  const hooksGmailThinking = isGmailHook
-    ? normalizeThinkLevel(params.cfg.hooks?.gmail?.thinking)
-    : undefined;
+  const hooksGmailThinking = isGmailHook ? normalizeThinkLevel(params.cfg.hooks?.gmail?.thinking) : undefined;
   const jobThink = normalizeThinkLevel(
-    (params.job.payload.kind === "agentTurn" ? params.job.payload.thinking : undefined) ??
-      undefined,
+    (params.job.payload.kind === "agentTurn" ? params.job.payload.thinking : undefined) ?? undefined,
   );
   let thinkLevel = jobThink ?? hooksGmailThinking;
   if (!thinkLevel) {
@@ -394,8 +371,7 @@ export async function runCronIsolatedAgentTurn(params: {
 
   const timeoutMs = resolveAgentTimeoutMs({
     cfg: cfgWithAgentDefaults,
-    overrideSeconds:
-      params.job.payload.kind === "agentTurn" ? params.job.payload.timeoutSeconds : undefined,
+    overrideSeconds: params.job.payload.kind === "agentTurn" ? params.job.payload.timeoutSeconds : undefined,
   });
 
   const agentPayload = params.job.payload.kind === "agentTurn" ? params.job.payload : null;
@@ -415,8 +391,7 @@ export async function runCronIsolatedAgentTurn(params: {
 
   // SECURITY: Wrap external hook content with security boundaries to prevent prompt injection
   // unless explicitly allowed via a dangerous config override.
-  const isExternalHook =
-    hookExternalContentSource !== undefined || isExternalHookSession(baseSessionKey);
+  const isExternalHook = hookExternalContentSource !== undefined || isExternalHookSession(baseSessionKey);
   const allowUnsafeExternalContent =
     agentPayload?.allowUnsafeExternalContent === true ||
     (isGmailHook && params.cfg.hooks?.gmail?.allowUnsafeExternalContent === true);
@@ -474,9 +449,7 @@ export async function runCronIsolatedAgentTurn(params: {
     await persistSessionEntry();
   }
 
-  let activeCandidateForFallbackAdmission = resolveSessionActiveModelCandidate(
-    cronSession.sessionEntry,
-  );
+  let activeCandidateForFallbackAdmission = resolveSessionActiveModelCandidate(cronSession.sessionEntry);
 
   // Persist the intended model and systemSent before the run so that
   // sessions_list reflects the cron override even if the run fails or is
@@ -593,9 +566,7 @@ export async function runCronIsolatedAgentTurn(params: {
     });
 
     const runPrompt = async (promptText: string) => {
-      fallbackCompaction.includePendingInputTokens(
-        estimateModelFallbackPendingInputTokens(promptText),
-      );
+      fallbackCompaction.includePendingInputTokens(estimateModelFallbackPendingInputTokens(promptText));
       let fallbackAttemptIndex = 0;
       let turnPersisted = false;
       const fallbackResult = await runWithModelFallback({
@@ -604,8 +575,7 @@ export async function runCronIsolatedAgentTurn(params: {
         model,
         runId: cronSession.sessionEntry.sessionId,
         agentDir,
-        fallbacksOverride:
-          payloadFallbacks ?? resolveAgentModelFallbacksOverride(params.cfg, agentId),
+        fallbacksOverride: payloadFallbacks ?? resolveAgentModelFallbacksOverride(params.cfg, agentId),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
         getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
@@ -613,8 +583,7 @@ export async function runCronIsolatedAgentTurn(params: {
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         includeFallbackTransition: true,
         run: async (providerOverride, modelOverride, runOptions) => {
-          const isFallbackRetry =
-            runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
+          const isFallbackRetry = runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
           fallbackAttemptIndex += 1;
           if (abortSignal?.aborted) {
             throw new Error(abortReason());
@@ -725,9 +694,7 @@ export async function runCronIsolatedAgentTurn(params: {
               }
             },
           });
-          bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
-            result.meta?.systemPromptReport,
-          );
+          bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(result.meta?.systemPromptReport);
           return result;
         },
       });
@@ -739,8 +706,7 @@ export async function runCronIsolatedAgentTurn(params: {
           usage: completedLastCallUsage,
           promptTokens: runResult.meta?.agentMeta?.promptTokens,
         }),
-        outputTokens:
-          deriveLastCallOutputTokens(completedLastCallUsage) ?? completedAccumulatedUsage?.output,
+        outputTokens: deriveLastCallOutputTokens(completedLastCallUsage) ?? completedAccumulatedUsage?.output,
       });
       fallbackProvider = fallbackResult.provider;
       fallbackModel = fallbackResult.model;
@@ -764,21 +730,16 @@ export async function runCronIsolatedAgentTurn(params: {
     if (!isAborted()) {
       const interimRunResult = runResult;
       const interimPayloads = interimRunResult.payloads ?? [];
-      const {
-        deliveryPayloadHasStructuredContent: interimPayloadHasStructuredContent,
-        outputText: interimOutputText,
-      } = resolveCronPayloadOutcome({
-        payloads: interimPayloads,
-        runLevelError: interimRunResult.meta?.error,
-      });
+      const { deliveryPayloadHasStructuredContent: interimPayloadHasStructuredContent, outputText: interimOutputText } =
+        resolveCronPayloadOutcome({
+          payloads: interimPayloads,
+          runLevelError: interimRunResult.meta?.error,
+        });
       const interimText = interimOutputText?.trim() ?? "";
-      const hasDescendantsSinceRunStart = listDescendantRunsForRequester(agentSessionKey).some(
-        (entry) => {
-          const descendantStartedAt =
-            typeof entry.startedAt === "number" ? entry.startedAt : entry.createdAt;
-          return typeof descendantStartedAt === "number" && descendantStartedAt >= runStartedAt;
-        },
-      );
+      const hasDescendantsSinceRunStart = listDescendantRunsForRequester(agentSessionKey).some((entry) => {
+        const descendantStartedAt = typeof entry.startedAt === "number" ? entry.startedAt : entry.createdAt;
+        return typeof descendantStartedAt === "number" && descendantStartedAt >= runStartedAt;
+      });
       const shouldRetryInterimAck =
         !interimRunResult.meta?.error &&
         !interimRunResult.didSendViaMessagingTool &&
@@ -847,9 +808,7 @@ export async function runCronIsolatedAgentTurn(params: {
     const modelUsed = finalRunResult.meta?.agentMeta?.model ?? fallbackModel ?? model;
     const providerUsed = finalRunResult.meta?.agentMeta?.provider ?? fallbackProvider ?? provider;
     const contextTokens =
-      agentCfg?.contextTokens ??
-      lookupContextTokens(modelUsed, { allowAsyncLoad: false }) ??
-      DEFAULT_CONTEXT_TOKENS;
+      agentCfg?.contextTokens ?? lookupContextTokens(modelUsed, { allowAsyncLoad: false }) ?? DEFAULT_CONTEXT_TOKENS;
 
     setSessionRuntimeModel(cronSession.sessionEntry, {
       provider: providerUsed,
@@ -894,8 +853,7 @@ export async function runCronIsolatedAgentTurn(params: {
       }
       if (runEstimatedCostUsd !== undefined) {
         cronSession.sessionEntry.estimatedCostUsd =
-          (resolveNonNegativeNumber(cronSession.sessionEntry.estimatedCostUsd) ?? 0) +
-          runEstimatedCostUsd;
+          (resolveNonNegativeNumber(cronSession.sessionEntry.estimatedCostUsd) ?? 0) + runEstimatedCostUsd;
       }
 
       telemetry = {
@@ -931,17 +889,13 @@ export async function runCronIsolatedAgentTurn(params: {
   });
   const deliveryBestEffort = resolveCronDeliveryBestEffort(params.job);
   const resolveRunOutcome = (params?: { delivered?: boolean; deliveryAttempted?: boolean }) => {
-    const finalDeclaredTaskFailure =
-      resolveDeclaredCronTaskFailure(outputText) ?? declaredTaskFailure;
+    const finalDeclaredTaskFailure = resolveDeclaredCronTaskFailure(outputText) ?? declaredTaskFailure;
     const runFailed = hasFatalErrorPayload || finalDeclaredTaskFailure !== undefined;
     return withRunSession({
       status: runFailed ? "error" : "ok",
       ...(runFailed
         ? {
-            error:
-              finalDeclaredTaskFailure ??
-              embeddedRunError ??
-              "cron isolated run returned an error payload",
+            error: finalDeclaredTaskFailure ?? embeddedRunError ?? "cron isolated run returned an error payload",
           }
         : {}),
       summary,
@@ -961,9 +915,7 @@ export async function runCronIsolatedAgentTurn(params: {
   const quietRun = deliveryRequested && isSentryOnlyResponse(payloads, ackMaxChars);
   const runFailedBeforeDelivery = hasFatalErrorPayload || declaredTaskFailure !== undefined;
   const deliverQuietRun =
-    quietRun &&
-    !runFailedBeforeDelivery &&
-    resolveCronDeliverWhenQuiet(params.job, deliveryContract);
+    quietRun && !runFailedBeforeDelivery && resolveCronDeliverWhenQuiet(params.job, deliveryContract);
   const skipHeartbeatDelivery = quietRun && !deliverQuietRun;
   if (deliverQuietRun) {
     synthesizedText = buildQuietCronDeliveryText(payloads, buildCronJobLabel(params.job));
@@ -1010,13 +962,11 @@ export async function runCronIsolatedAgentTurn(params: {
   if (deliveryResult.result) {
     const resultWithDeliveryMeta: RunCronAgentTurnResult = {
       ...deliveryResult.result,
-      deliveryAttempted:
-        deliveryResult.result.deliveryAttempted ?? deliveryResult.deliveryAttempted,
+      deliveryAttempted: deliveryResult.result.deliveryAttempted ?? deliveryResult.deliveryAttempted,
     };
     summary = resultWithDeliveryMeta.summary ?? summary;
     outputText = resultWithDeliveryMeta.outputText ?? outputText;
-    const finalDeclaredTaskFailure =
-      resolveDeclaredCronTaskFailure(outputText) ?? declaredTaskFailure;
+    const finalDeclaredTaskFailure = resolveDeclaredCronTaskFailure(outputText) ?? declaredTaskFailure;
     const runFailed = hasFatalErrorPayload || finalDeclaredTaskFailure !== undefined;
     if (!runFailed || deliveryResult.result.status !== "ok") {
       return resultWithDeliveryMeta;

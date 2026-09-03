@@ -24,9 +24,7 @@ const channelCoreProtectedSources = [
   path.join(repoRoot, "src", "channels", "thread-bindings-policy.ts"),
   path.join(repoRoot, "src", "channels", "thread-bindings-messages.ts"),
 ];
-const acpUserFacingTextSources = [
-  path.join(repoRoot, "src", "auto-reply", "reply", "commands-acp"),
-];
+const acpUserFacingTextSources = [path.join(repoRoot, "src", "auto-reply", "reply", "commands-acp")];
 const systemMarkLiteralGuardSources = [
   path.join(repoRoot, "src", "auto-reply", "reply", "commands-acp"),
   path.join(repoRoot, "src", "auto-reply", "reply", "dispatch-acp.ts"),
@@ -108,11 +106,7 @@ function isModuleSpecifierStringNode(node) {
   );
 }
 
-export function findChannelAgnosticBoundaryViolations(
-  content,
-  fileName = "source.ts",
-  options = {},
-) {
+export function findChannelAgnosticBoundaryViolations(content, fileName = "source.ts", options = {}) {
   const checkModuleSpecifiers = options.checkModuleSpecifiers ?? true;
   const checkConfigPaths = options.checkConfigPaths ?? true;
   const checkChannelComparisons = options.checkChannelComparisons ?? true;
@@ -123,11 +117,7 @@ export function findChannelAgnosticBoundaryViolations(
   const violations = [];
 
   const visit = (node) => {
-    if (
-      checkModuleSpecifiers &&
-      ts.isImportDeclaration(node) &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
+    if (checkModuleSpecifiers && ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const specifier = node.moduleSpecifier.text;
       if (moduleSpecifierMatcher(specifier)) {
         violations.push({
@@ -168,11 +158,7 @@ export function findChannelAgnosticBoundaryViolations(
       }
     }
 
-    if (
-      checkConfigPaths &&
-      ts.isPropertyAccessExpression(node) &&
-      channelIdSet.has(node.name.text)
-    ) {
+    if (checkConfigPaths && ts.isPropertyAccessExpression(node) && channelIdSet.has(node.name.text)) {
       if (isChannelsPropertyAccess(node.expression)) {
         violations.push({
           line: toLine(sourceFile, node.name),
@@ -195,11 +181,7 @@ export function findChannelAgnosticBoundaryViolations(
       }
     }
 
-    if (
-      checkChannelComparisons &&
-      ts.isBinaryExpression(node) &&
-      comparisonOperators.has(node.operatorToken.kind)
-    ) {
+    if (checkChannelComparisons && ts.isBinaryExpression(node) && comparisonOperators.has(node.operatorToken.kind)) {
       if (isChannelLiteralNode(node.left) || isChannelLiteralNode(node.right)) {
         const leftText = node.left.getText(sourceFile);
         const rightText = node.right.getText(sourceFile);
@@ -313,10 +295,7 @@ export async function main() {
     ).flat();
     for (const filePath of files) {
       const relativeFile = path.relative(repoRoot, filePath);
-      if (
-        allowedViolations.has(`${ruleSet.id}:${relativeFile}`) ||
-        allowedViolations.has(relativeFile)
-      ) {
+      if (allowedViolations.has(`${ruleSet.id}:${relativeFile}`) || allowedViolations.has(relativeFile)) {
         continue;
       }
       const content = await fs.readFile(filePath, "utf8");
@@ -334,9 +313,7 @@ export async function main() {
   for (const violation of violations) {
     console.error(`- ${violation}`);
   }
-  console.error(
-    "Move channel-specific logic to channel adapters or add a justified allowlist entry.",
-  );
+  console.error("Move channel-specific logic to channel adapters or add a justified allowlist entry.");
   process.exit(1);
 }
 

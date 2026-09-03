@@ -115,10 +115,7 @@ describe("installWorkerLedgerHooks", () => {
     const { api, handlers } = fakeApi();
     installWorkerLedgerHooks(api);
 
-    handlers.get("subagent_ended")!(
-      { targetSessionKey: "agent:worker:1", outcome: "error", error: "boom" },
-      {},
-    );
+    handlers.get("subagent_ended")!({ targetSessionKey: "agent:worker:1", outcome: "error", error: "boom" }, {});
     await settle();
 
     // The release READS the row that write just made.
@@ -189,9 +186,7 @@ describe("the startup sweep", () => {
     expect(mocks.pruneOldTerminalWorkerRuns).toHaveBeenCalledWith(90);
     expect(mocks.reapStaleWorkerRuns).toHaveBeenCalledTimes(1);
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("pruned 3 terminal rows"));
-    expect(logger.info).toHaveBeenCalledWith(
-      expect.stringContaining("reaped 2 phantom-active row(s)"),
-    );
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("reaped 2 phantom-active row(s)"));
   });
 
   it("says nothing when there was nothing to prune or reap", () => {

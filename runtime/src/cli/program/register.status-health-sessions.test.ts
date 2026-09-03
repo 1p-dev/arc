@@ -58,16 +58,7 @@ describe("registerStatusHealthSessionsCommands", () => {
   });
 
   it("runs status command with timeout and debug-derived verbose", async () => {
-    await runCli([
-      "status",
-      "--json",
-      "--all",
-      "--deep",
-      "--usage",
-      "--debug",
-      "--timeout",
-      "5000",
-    ]);
+    await runCli(["status", "--json", "--all", "--deep", "--usage", "--debug", "--timeout", "5000"]);
 
     expect(setVerbose).toHaveBeenCalledWith(true);
     expect(statusCommand).toHaveBeenCalledWith(
@@ -86,9 +77,7 @@ describe("registerStatusHealthSessionsCommands", () => {
   it("rejects invalid status timeout without calling status command", async () => {
     await runCli(["status", "--timeout", "nope"]);
 
-    expect(runtime.error).toHaveBeenCalledWith(
-      "--timeout must be a positive integer (milliseconds)",
-    );
+    expect(runtime.error).toHaveBeenCalledWith("--timeout must be a positive integer (milliseconds)");
     expect(runtime.exit).toHaveBeenCalledWith(1);
     expect(statusCommand).not.toHaveBeenCalled();
   });
@@ -110,23 +99,13 @@ describe("registerStatusHealthSessionsCommands", () => {
   it("rejects invalid health timeout without calling health command", async () => {
     await runCli(["health", "--timeout", "0"]);
 
-    expect(runtime.error).toHaveBeenCalledWith(
-      "--timeout must be a positive integer (milliseconds)",
-    );
+    expect(runtime.error).toHaveBeenCalledWith("--timeout must be a positive integer (milliseconds)");
     expect(runtime.exit).toHaveBeenCalledWith(1);
     expect(healthCommand).not.toHaveBeenCalled();
   });
 
   it("runs sessions command with forwarded options", async () => {
-    await runCli([
-      "sessions",
-      "--json",
-      "--verbose",
-      "--store",
-      "/tmp/sessions.json",
-      "--active",
-      "120",
-    ]);
+    await runCli(["sessions", "--json", "--verbose", "--store", "/tmp/sessions.json", "--active", "120"]);
 
     expect(setVerbose).toHaveBeenCalledWith(true);
     expect(sessionsCommand).toHaveBeenCalledWith(

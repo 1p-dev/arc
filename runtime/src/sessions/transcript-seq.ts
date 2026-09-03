@@ -90,9 +90,7 @@ function readFileEntries(sessionManager: SessionManager): unknown[] | undefined 
 
 function resolveSessionFile(sessionManager: SessionManager): string | undefined {
   const sessionFile = sessionManager.getSessionFile();
-  return typeof sessionFile === "string" && sessionFile.trim()
-    ? path.resolve(sessionFile)
-    : undefined;
+  return typeof sessionFile === "string" && sessionFile.trim() ? path.resolve(sessionFile) : undefined;
 }
 
 function toTranscriptFileSnapshot(stat: BigIntStatLike): TranscriptFileSnapshot | undefined {
@@ -159,21 +157,14 @@ function cachePersistedSeed(transcriptPath: string, seed: PersistedSeqSeed): voi
   PERSISTED_SEED_CACHE.set(transcriptPath, seed);
 }
 
-function readCachedTranscriptSeed(
-  transcriptPath: string,
-  lastEntryId?: string,
-): PersistedSeqSeed | undefined {
+function readCachedTranscriptSeed(transcriptPath: string, lastEntryId?: string): PersistedSeqSeed | undefined {
   const cached = PERSISTED_SEED_CACHE.get(transcriptPath);
   if (!cached || (lastEntryId && cached.lastEntryId !== lastEntryId)) {
     return undefined;
   }
   const snapshot = snapshotTranscriptPath(transcriptPath);
   const cursor = getSessionTranscriptMutationCursor(transcriptPath);
-  if (
-    !snapshot ||
-    !snapshotsEqual(snapshot, cached.snapshot) ||
-    !mutationCursorsEqual(cached, cursor)
-  ) {
+  if (!snapshot || !snapshotsEqual(snapshot, cached.snapshot) || !mutationCursorsEqual(cached, cursor)) {
     PERSISTED_SEED_CACHE.delete(transcriptPath);
     return undefined;
   }
@@ -237,18 +228,13 @@ function verifyAppendedBytes(params: {
   }
 }
 
-function invalidateMutationPaths(
-  paths: Array<string | undefined>,
-  reason: SessionTranscriptInvalidationReason,
-): void {
+function invalidateMutationPaths(paths: Array<string | undefined>, reason: SessionTranscriptInvalidationReason): void {
   for (const transcriptPath of new Set(paths.filter((value): value is string => Boolean(value)))) {
     invalidateSessionTranscriptMutation({ path: transcriptPath, reason });
   }
 }
 
-function captureMutationBeforeAppend(
-  sessionManager: SessionManager,
-): MutationBeforeAppend | undefined {
+function captureMutationBeforeAppend(sessionManager: SessionManager): MutationBeforeAppend | undefined {
   const transcriptPath = resolveSessionFile(sessionManager);
   if (!transcriptPath) {
     return undefined;
@@ -291,10 +277,7 @@ function recordTranscriptMutation(
     return { ok: false };
   }
   if (after.size <= before.snapshot.size) {
-    invalidateMutationPaths(
-      [currentPath],
-      after.size < before.snapshot.size ? "truncate" : "non_append",
-    );
+    invalidateMutationPaths([currentPath], after.size < before.snapshot.size ? "truncate" : "non_append");
     return { ok: false };
   }
 
@@ -356,12 +339,7 @@ function readStableTranscriptSeed(
     const raw = readFileSync(fd, UTF8);
     const afterFd = snapshotTranscriptFd(fd);
     const afterPath = snapshotTranscriptPath(transcriptPath);
-    if (
-      !afterFd ||
-      !afterPath ||
-      !snapshotsEqual(before, afterFd) ||
-      !snapshotsEqual(afterFd, afterPath)
-    ) {
+    if (!afterFd || !afterPath || !snapshotsEqual(before, afterFd) || !snapshotsEqual(afterFd, afterPath)) {
       return undefined;
     }
 
@@ -398,10 +376,7 @@ function readStableTranscriptSeed(
   }
 }
 
-function seedPersistedTranscript(
-  transcriptPath: string,
-  lastEntryId?: string,
-): PersistedSeqSeed | undefined {
+function seedPersistedTranscript(transcriptPath: string, lastEntryId?: string): PersistedSeqSeed | undefined {
   const cached = readCachedTranscriptSeed(transcriptPath, lastEntryId);
   if (cached) {
     return cached;
@@ -421,10 +396,7 @@ function seedPersistedTranscript(
   return persistedSeed;
 }
 
-function rebuildTranscriptSeqState(
-  sessionManager: SessionManager,
-  lastEntryId?: string,
-): TranscriptSeqState {
+function rebuildTranscriptSeqState(sessionManager: SessionManager, lastEntryId?: string): TranscriptSeqState {
   const sessionFile = resolveSessionFile(sessionManager);
   const persistedSeed = sessionFile ? seedPersistedTranscript(sessionFile, lastEntryId) : undefined;
   let rawSeq = persistedSeed?.rawSeq ?? 0;
@@ -488,8 +460,7 @@ function recordAppendedEntry(
   const fileEntries = readFileEntries(sessionManager);
   const appendWasContiguous =
     fileEntries === stateBeforeAppend.fileEntries &&
-    (fileEntries === undefined ||
-      fileEntries.length === (stateBeforeAppend.fileEntryCount ?? 0) + 1);
+    (fileEntries === undefined || fileEntries.length === (stateBeforeAppend.fileEntryCount ?? 0) + 1);
 
   if (!appendWasContiguous) {
     rebuildTranscriptSeqState(sessionManager, entry.id);
@@ -519,9 +490,7 @@ function recordAppendedEntry(
     cachePersistedSeed(stateBeforeAppend.sessionFile, {
       rawSeq: stateBeforeAppend.rawSeq,
       lastEntryId: entry.id,
-      ...(stateBeforeAppend.lastEntrySeq === undefined
-        ? {}
-        : { lastEntrySeq: stateBeforeAppend.lastEntrySeq }),
+      ...(stateBeforeAppend.lastEntrySeq === undefined ? {} : { lastEntrySeq: stateBeforeAppend.lastEntrySeq }),
       snapshot: proof.snapshot,
       generation: proof.generation,
       lineage: proof.lineage,
@@ -529,10 +498,7 @@ function recordAppendedEntry(
   }
 }
 
-function isStateAlignedBeforeAppend(
-  state: TranscriptSeqState,
-  before: MutationBeforeAppend | undefined,
-): boolean {
+function isStateAlignedBeforeAppend(state: TranscriptSeqState, before: MutationBeforeAppend | undefined): boolean {
   if (!state.reliable) {
     return false;
   }
@@ -568,18 +534,12 @@ export function installSessionTranscriptSeqTracker(sessionManager: SessionManage
   internals[APPEND_ENTRY_METHOD] = (entry) => {
     const stateBeforeAppend = ensureTranscriptSeqState(sessionManager);
     const mutationBeforeAppend = captureMutationBeforeAppend(sessionManager);
-    const stateAlignedBeforeAppend = isStateAlignedBeforeAppend(
-      stateBeforeAppend,
-      mutationBeforeAppend,
-    );
+    const stateAlignedBeforeAppend = isStateAlignedBeforeAppend(stateBeforeAppend, mutationBeforeAppend);
     try {
       originalAppendEntry(entry);
     } catch (error) {
       stateBeforeAppend.reliable = false;
-      invalidateMutationPaths(
-        [mutationBeforeAppend?.path, resolveSessionFile(sessionManager)],
-        "writer_gap",
-      );
+      invalidateMutationPaths([mutationBeforeAppend?.path, resolveSessionFile(sessionManager)], "writer_gap");
       throw error;
     }
     let proof: MutationProof = { ok: false };
@@ -588,10 +548,7 @@ export function installSessionTranscriptSeqTracker(sessionManager: SessionManage
     } catch {
       stateBeforeAppend.reliable = false;
       // Sequence metadata is an accelerator. A later pager read remains authoritative.
-      invalidateMutationPaths(
-        [mutationBeforeAppend?.path, resolveSessionFile(sessionManager)],
-        "writer_gap",
-      );
+      invalidateMutationPaths([mutationBeforeAppend?.path, resolveSessionFile(sessionManager)], "writer_gap");
     }
     try {
       const isInMemoryAppend = !stateBeforeAppend.sessionFile && !mutationBeforeAppend;
@@ -616,10 +573,7 @@ export function markSessionTranscriptSeqFullRewrite(sessionManager: SessionManag
 }
 
 /** Return an exact sequence only for the most recently tracked append. */
-export function getSessionTranscriptSeqForEntry(
-  sessionManager: SessionManager,
-  entryId: string,
-): number | undefined {
+export function getSessionTranscriptSeqForEntry(sessionManager: SessionManager, entryId: string): number | undefined {
   let state = ensureTranscriptSeqState(sessionManager);
   // A new disk-backed Pi session, or a preserved user-only branch, is rewritten
   // in full when its first assistant arrives. That cannot satisfy the normal

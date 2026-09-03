@@ -67,9 +67,7 @@ describe("applyMergePatch", () => {
     const merged = applyMergePatch(base, patch) as {
       agents?: { list?: Array<{ id?: string; workspace?: string }> };
     };
-    expect(merged.agents?.list).toEqual([
-      { id: "primary", memorySearch: { extraPaths: ["/tmp/memory.md"] } },
-    ]);
+    expect(merged.agents?.list).toEqual([{ id: "primary", memorySearch: { extraPaths: ["/tmp/memory.md"] } }]);
   });
 
   it("merges object arrays by id when enabled", () => {
@@ -154,12 +152,8 @@ describe("applyMergePatch", () => {
     expect(main?.default).toBe(true);
     expect(main?.workspace).toBe("/home/main");
     expect(merged.agents?.list?.find((entry) => entry.id === "ota")?.workspace).toBe("/home/ota");
-    expect(merged.agents?.list?.find((entry) => entry.id === "trading")?.workspace).toBe(
-      "/home/trading",
-    );
-    expect(merged.agents?.list?.find((entry) => entry.id === "codex")?.workspace).toBe(
-      "/home/codex",
-    );
+    expect(merged.agents?.list?.find((entry) => entry.id === "trading")?.workspace).toBe("/home/trading");
+    expect(merged.agents?.list?.find((entry) => entry.id === "codex")?.workspace).toBe("/home/codex");
   });
 
   it("keeps existing id entries when patch mixes id and primitive entries", () => {

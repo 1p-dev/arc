@@ -15,9 +15,7 @@ import { uniqueSortedStrings } from "./testkit.js";
 function resolveBundledManifestProviderPluginIds() {
   return uniqueSortedStrings(
     loadPluginManifestRegistry({})
-      .plugins.filter(
-        (plugin) => plugin.origin === "bundled" && ownsConnectableProviderType(plugin.providers),
-      )
+      .plugins.filter((plugin) => plugin.origin === "bundled" && ownsConnectableProviderType(plugin.providers))
       .map((plugin) => plugin.id),
   );
 }
@@ -68,9 +66,7 @@ describe("plugin loader contract", () => {
       pluginIds: providerPluginIds,
       env: { VITEST: "1" } as NodeJS.ProcessEnv,
     });
-    webSearchPluginIds = uniqueSortedStrings(
-      webSearchProviderContractRegistry.map((entry) => entry.pluginId),
-    );
+    webSearchPluginIds = uniqueSortedStrings(webSearchProviderContractRegistry.map((entry) => entry.pluginId));
     bundledWebSearchPluginIds = uniqueSortedStrings(resolveBundledWebSearchPluginIds({}));
     webSearchAllowlistCompatConfig = withBundledPluginAllowlistCompat({
       config: {
@@ -108,8 +104,6 @@ describe("plugin loader contract", () => {
   });
 
   it("keeps bundled web search allowlist compatibility wired to the web search registry", () => {
-    expect(webSearchAllowlistCompatConfig?.plugins?.allow).toEqual(
-      expect.arrayContaining(webSearchPluginIds),
-    );
+    expect(webSearchAllowlistCompatConfig?.plugins?.allow).toEqual(expect.arrayContaining(webSearchPluginIds));
   });
 });

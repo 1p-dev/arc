@@ -1,11 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import {
-  estimateMessagesTokens,
-  pruneHistoryForContextShare,
-  splitMessagesByTokenShare,
-} from "./compaction.js";
+import { estimateMessagesTokens, pruneHistoryForContextShare, splitMessagesByTokenShare } from "./compaction.js";
 import { makeAgentAssistantMessage } from "./test-helpers/agent-message-fixtures.js";
 
 function makeMessage(id: number, size: number): AgentMessage {
@@ -20,11 +16,7 @@ function makeMessages(count: number, size: number): AgentMessage[] {
   return Array.from({ length: count }, (_, index) => makeMessage(index + 1, size));
 }
 
-function makeAssistantToolCall(
-  timestamp: number,
-  toolCallId: string,
-  text = "x".repeat(4000),
-): AssistantMessage {
+function makeAssistantToolCall(timestamp: number, toolCallId: string, text = "x".repeat(4000)): AssistantMessage {
   return makeAgentAssistantMessage({
     content: [
       { type: "text", text },

@@ -15,10 +15,7 @@ function createRoomClient() {
         throw new Error(`unexpected state event ${eventType}`);
     }
   });
-  const getJoinedRoomMembers = vi.fn(async () => [
-    { user_id: "@alice:example.org" },
-    { user_id: "@bot:example.org" },
-  ]);
+  const getJoinedRoomMembers = vi.fn(async () => [{ user_id: "@alice:example.org" }, { user_id: "@bot:example.org" }]);
   const getUserProfile = vi.fn(async () => ({
     displayname: "Alice",
     avatar_url: "mxc://example.org/alice",

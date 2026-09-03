@@ -156,15 +156,7 @@ export function registerFeishuChatTools(api: EasyPluginApi) {
               if (!p.chat_id) {
                 return json({ error: "chat_id is required for action members" });
               }
-              return json(
-                await getChatMembers(
-                  client,
-                  p.chat_id,
-                  p.page_size,
-                  p.page_token,
-                  p.member_id_type,
-                ),
-              );
+              return json(await getChatMembers(client, p.chat_id, p.page_size, p.page_token, p.member_id_type));
             case "info":
               if (!p.chat_id) {
                 return json({ error: "chat_id is required for action info" });
@@ -174,9 +166,7 @@ export function registerFeishuChatTools(api: EasyPluginApi) {
               if (!p.member_id) {
                 return json({ error: "member_id is required for action member_info" });
               }
-              return json(
-                await getFeishuMemberInfo(client, p.member_id, p.member_id_type ?? "open_id"),
-              );
+              return json(await getFeishuMemberInfo(client, p.member_id, p.member_id_type ?? "open_id"));
             default:
               return json({ error: `Unknown action: ${String(p.action)}` });
           }

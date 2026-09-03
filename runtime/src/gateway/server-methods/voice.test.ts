@@ -6,17 +6,11 @@
  * and still resolving to the scope it resolved to as a plugin method.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  isWriteMethod,
-  resolveRequiredOperatorScopeForMethod,
-  WRITE_SCOPE,
-} from "../method-scopes.js";
+import { isWriteMethod, resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../method-scopes.js";
 import { listGatewayMethods } from "../server-methods-list.js";
 
 const { getSpeakBackMode, setSpeakBackMode } = vi.hoisted(() => ({
-  getSpeakBackMode: vi.fn(
-    (): { enabled: boolean; activationId?: string } => ({ enabled: false }),
-  ),
+  getSpeakBackMode: vi.fn((): { enabled: boolean; activationId?: string } => ({ enabled: false })),
   setSpeakBackMode: vi.fn(async () => ({ enabled: true, changed: true, activationId: "a1" })),
 }));
 
@@ -43,9 +37,7 @@ async function invoke(params: Record<string, unknown>): Promise<Responded> {
 describe("chat.mode as a core gateway method", () => {
   beforeEach(() => {
     getSpeakBackMode.mockClear().mockReturnValue({ enabled: false });
-    setSpeakBackMode
-      .mockClear()
-      .mockResolvedValue({ enabled: true, changed: true, activationId: "a1" });
+    setSpeakBackMode.mockClear().mockResolvedValue({ enabled: true, changed: true, activationId: "a1" });
   });
 
   it("is in the core handler table and still announced to clients", () => {
@@ -83,9 +75,7 @@ describe("chat.mode as a core gateway method", () => {
       "voice.tunnel.status",
       "voice.tunnel.ping",
     ] as const;
-    expect(Object.keys(voiceHandlers).toSorted()).toEqual(
-      ["chat.mode", ...VOICE_METHODS].toSorted(),
-    );
+    expect(Object.keys(voiceHandlers).toSorted()).toEqual(["chat.mode", ...VOICE_METHODS].toSorted());
     const announced = listGatewayMethods();
     for (const method of VOICE_METHODS) {
       expect(coreGatewayHandlers[method], method).toBe(voiceHandlers[method]);
@@ -137,11 +127,7 @@ describe("chat.mode as a core gateway method", () => {
       code: "chat_mode_action_invalid",
       message: "Use action get, or action set with enabled true or false.",
     };
-    for (const params of [
-      { action: "toggle" },
-      { action: "set" },
-      { action: "set", enabled: "yes" },
-    ]) {
+    for (const params of [{ action: "toggle" }, { action: "set" }, { action: "set", enabled: "yes" }]) {
       const result = await invoke({
         sessionKey: "agent:main:chat",
         agentId: "main",
@@ -185,9 +171,7 @@ describe("chat.mode as a core gateway method", () => {
       enabled: false,
       activationId: 7,
     });
-    expect(setSpeakBackMode).toHaveBeenCalledWith(
-      expect.objectContaining({ activationId: undefined, enabled: false }),
-    );
+    expect(setSpeakBackMode).toHaveBeenCalledWith(expect.objectContaining({ activationId: undefined, enabled: false }));
   });
 
   it("reports a store failure as chat_mode_error rather than throwing", async () => {

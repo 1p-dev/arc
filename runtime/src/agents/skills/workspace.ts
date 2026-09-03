@@ -1,11 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  formatSkillsForPrompt,
-  loadSkillsFromDir,
-  type Skill,
-} from "@earendil-works/pi-coding-agent/core/skills";
+import { formatSkillsForPrompt, loadSkillsFromDir, type Skill } from "@earendil-works/pi-coding-agent/core/skills";
+import { formatCliCommand } from "../../cli/command-format.js";
 import type { EasyConfig } from "../../config/config.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -15,11 +12,7 @@ import { resolveSandboxPath } from "../sandbox-paths.js";
 import { resolveBundledSkillsDir } from "./bundled-dir.js";
 import { shouldIncludeSkill } from "./config.js";
 import { normalizeSkillFilter } from "./filter.js";
-import {
-  parseFrontmatter,
-  resolveEasyMetadata,
-  resolveSkillInvocationPolicy,
-} from "./frontmatter.js";
+import { parseFrontmatter, resolveEasyMetadata, resolveSkillInvocationPolicy } from "./frontmatter.js";
 import { getSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { resolvePluginSkillDirs } from "./plugin-skills.js";
 import { serializeByKey } from "./serialize.js";
@@ -30,7 +23,6 @@ import type {
   SkillEntry,
   SkillSnapshot,
 } from "./types.js";
-import { formatCliCommand } from "../../cli/command-format.js";
 
 const fsp = fs.promises;
 const skillsLogger = createSubsystemLogger("skills");
@@ -128,11 +120,7 @@ function compactSkillPaths(skills: Skill[]): Skill[] {
   }));
 }
 
-function debugSkillCommandOnce(
-  messageKey: string,
-  message: string,
-  meta?: Record<string, unknown>,
-) {
+function debugSkillCommandOnce(messageKey: string, message: string, meta?: Record<string, unknown>) {
   if (skillCommandDebugOnce.has(messageKey)) {
     return;
   }
@@ -152,13 +140,8 @@ function filterSkillEntries(
     const normalized = normalizeSkillFilter(skillFilter) ?? [];
     const label = normalized.length > 0 ? normalized.join(", ") : "(none)";
     skillsLogger.debug(`Applying skill filter: ${label}`);
-    filtered =
-      normalized.length > 0
-        ? filtered.filter((entry) => normalized.includes(entry.skill.name))
-        : [];
-    skillsLogger.debug(
-      `After skill filter: ${filtered.map((entry) => entry.skill.name).join(", ") || "(none)"}`,
-    );
+    filtered = normalized.length > 0 ? filtered.filter((entry) => normalized.includes(entry.skill.name)) : [];
+    skillsLogger.debug(`After skill filter: ${filtered.map((entry) => entry.skill.name).join(", ") || "(none)"}`);
   }
   return filtered;
 }
@@ -215,8 +198,7 @@ function resolveSkillsLimits(config?: EasyConfig): ResolvedSkillsLimits {
   const limits = config?.skills?.limits;
   return {
     maxCandidatesPerRoot: limits?.maxCandidatesPerRoot ?? DEFAULT_MAX_CANDIDATES_PER_ROOT,
-    maxSkillsLoadedPerSource:
-      limits?.maxSkillsLoadedPerSource ?? DEFAULT_MAX_SKILLS_LOADED_PER_SOURCE,
+    maxSkillsLoadedPerSource: limits?.maxSkillsLoadedPerSource ?? DEFAULT_MAX_SKILLS_LOADED_PER_SOURCE,
     maxSkillsInPrompt: limits?.maxSkillsInPrompt ?? DEFAULT_MAX_SKILLS_IN_PROMPT,
     maxSkillsPromptChars: limits?.maxSkillsPromptChars ?? DEFAULT_MAX_SKILLS_PROMPT_CHARS,
     maxSkillFileBytes: limits?.maxSkillFileBytes ?? DEFAULT_MAX_SKILL_FILE_BYTES,
@@ -548,9 +530,7 @@ function loadSkillEntries(
   const workspaceSkillsDir = path.resolve(workspaceDir, "skills");
   const bundledSkillsDir = opts?.bundledSkillsDir ?? resolveBundledSkillsDir();
   const extraDirsRaw = opts?.config?.skills?.load?.extraDirs ?? [];
-  const extraDirs = extraDirsRaw
-    .map((d) => (typeof d === "string" ? d.trim() : ""))
-    .filter(Boolean);
+  const extraDirs = extraDirsRaw.map((d) => (typeof d === "string" ? d.trim() : "")).filter(Boolean);
   const pluginSkillDirs = resolvePluginSkillDirs({
     workspaceDir,
     config: opts?.config,
@@ -700,13 +680,11 @@ function applySkillsPromptLimits(params: { skills: Skill[]; config?: EasyConfig 
   let truncated = total > byCount.length;
   let compact = false;
 
-  const fitsFull = (skills: Skill[]): boolean =>
-    formatSkillsForPrompt(skills).length <= limits.maxSkillsPromptChars;
+  const fitsFull = (skills: Skill[]): boolean => formatSkillsForPrompt(skills).length <= limits.maxSkillsPromptChars;
 
   // Reserve space for the warning line the caller prepends in compact mode.
   const compactBudget = limits.maxSkillsPromptChars - COMPACT_WARNING_OVERHEAD;
-  const fitsCompact = (skills: Skill[]): boolean =>
-    formatSkillsCompact(skills).length <= compactBudget;
+  const fitsCompact = (skills: Skill[]): boolean => formatSkillsCompact(skills).length <= compactBudget;
 
   if (!fitsFull(skillsForPrompt)) {
     // Full format exceeds budget. Try compact (name + location, no description)
@@ -758,10 +736,7 @@ export function buildWorkspaceSkillSnapshot(
   };
 }
 
-export function buildWorkspaceSkillsPrompt(
-  workspaceDir: string,
-  opts?: WorkspaceSkillBuildOptions,
-): string {
+export function buildWorkspaceSkillsPrompt(workspaceDir: string, opts?: WorkspaceSkillBuildOptions): string {
   return resolveWorkspaceSkillPromptState(workspaceDir, opts).prompt;
 }
 
@@ -793,15 +768,8 @@ function resolveWorkspaceSkillPromptState(
   resolvedSkills: Skill[];
 } {
   const skillEntries = opts?.entries ?? loadSkillEntries(workspaceDir, opts);
-  const eligible = filterSkillEntries(
-    skillEntries,
-    opts?.config,
-    opts?.skillFilter,
-    opts?.eligibility,
-  );
-  const promptEntries = eligible.filter(
-    (entry) => entry.invocation?.disableModelInvocation !== true,
-  );
+  const eligible = filterSkillEntries(skillEntries, opts?.config, opts?.skillFilter, opts?.eligibility);
+  const promptEntries = eligible.filter((entry) => entry.invocation?.disableModelInvocation !== true);
   const remoteNote = opts?.eligibility?.remote?.note?.trim();
   const resolvedSkills = promptEntries.map((entry) => entry.skill);
   // Derive prompt-facing skills with compacted paths (e.g. ~/...) once.
@@ -946,9 +914,7 @@ export async function syncSkillsToWorkspace(params: {
         continue;
       }
       if (!dest) {
-        skillsLogger.warn(
-          `Failed to resolve safe destination for ${entry.skill.name}: invalid source directory name`,
-        );
+        skillsLogger.warn(`Failed to resolve safe destination for ${entry.skill.name}: invalid source directory name`);
         continue;
       }
       try {
@@ -964,10 +930,7 @@ export async function syncSkillsToWorkspace(params: {
   });
 }
 
-export function filterWorkspaceSkillEntries(
-  entries: SkillEntry[],
-  config?: EasyConfig,
-): SkillEntry[] {
+export function filterWorkspaceSkillEntries(entries: SkillEntry[], config?: EasyConfig): SkillEntry[] {
   return filterSkillEntries(entries, config);
 }
 
@@ -985,12 +948,7 @@ export function buildWorkspaceSkillCommandSpecs(
   },
 ): SkillCommandSpec[] {
   const skillEntries = opts?.entries ?? loadSkillEntries(workspaceDir, opts);
-  const eligible = filterSkillEntries(
-    skillEntries,
-    opts?.config,
-    opts?.skillFilter,
-    opts?.eligibility,
-  );
+  const eligible = filterSkillEntries(skillEntries, opts?.config, opts?.skillFilter, opts?.eligibility);
   const userInvocable = eligible.filter((entry) => entry.invocation?.userInvocable !== false);
   const used = new Set<string>();
   for (const reserved of opts?.reservedNames ?? []) {
@@ -1002,11 +960,10 @@ export function buildWorkspaceSkillCommandSpecs(
     const rawName = entry.skill.name;
     const base = sanitizeSkillCommandName(rawName);
     if (base !== rawName) {
-      debugSkillCommandOnce(
-        `sanitize:${rawName}:${base}`,
-        `Sanitized skill command name "${rawName}" to "/${base}".`,
-        { rawName, sanitized: `/${base}` },
-      );
+      debugSkillCommandOnce(`sanitize:${rawName}:${base}`, `Sanitized skill command name "${rawName}" to "/${base}".`, {
+        rawName,
+        sanitized: `/${base}`,
+      });
     }
     const unique = resolveUniqueSkillCommandName(base, used);
     if (unique !== base) {
@@ -1023,11 +980,7 @@ export function buildWorkspaceSkillCommandSpecs(
         ? rawDescription.slice(0, SKILL_COMMAND_DESCRIPTION_MAX_LENGTH - 1) + "…"
         : rawDescription;
     const dispatch = (() => {
-      const kindRaw = (
-        entry.frontmatter?.["command-dispatch"] ??
-        entry.frontmatter?.["command_dispatch"] ??
-        ""
-      )
+      const kindRaw = (entry.frontmatter?.["command-dispatch"] ?? entry.frontmatter?.["command_dispatch"] ?? "")
         .trim()
         .toLowerCase();
       if (!kindRaw) {
@@ -1037,11 +990,7 @@ export function buildWorkspaceSkillCommandSpecs(
         return undefined;
       }
 
-      const toolName = (
-        entry.frontmatter?.["command-tool"] ??
-        entry.frontmatter?.["command_tool"] ??
-        ""
-      ).trim();
+      const toolName = (entry.frontmatter?.["command-tool"] ?? entry.frontmatter?.["command_tool"] ?? "").trim();
       if (!toolName) {
         debugSkillCommandOnce(
           `dispatch:missingTool:${rawName}`,
@@ -1051,11 +1000,7 @@ export function buildWorkspaceSkillCommandSpecs(
         return undefined;
       }
 
-      const argModeRaw = (
-        entry.frontmatter?.["command-arg-mode"] ??
-        entry.frontmatter?.["command_arg_mode"] ??
-        ""
-      )
+      const argModeRaw = (entry.frontmatter?.["command-arg-mode"] ?? entry.frontmatter?.["command_arg_mode"] ?? "")
         .trim()
         .toLowerCase();
       const argMode = !argModeRaw || argModeRaw === "raw" ? "raw" : null;

@@ -14,12 +14,7 @@ export * from "../media/mime.js";
 // Named, not `export *`: web-media re-exports getDefaultLocalRoots,
 // LocalMediaAccessError and optimizeImageToPng, all of which already reach this
 // surface through local-media-access.js and image-ops.js above.
-export {
-  loadWebMedia,
-  loadWebMediaRaw,
-  optimizeImageToJpeg,
-  type WebMediaResult,
-} from "../media/web-media.js";
+export { loadWebMedia, loadWebMediaRaw, optimizeImageToJpeg, type WebMediaResult } from "../media/web-media.js";
 export * from "../media/outbound-attachment.js";
 export * from "../media/png-encode.ts";
 export * from "../media/store.js";

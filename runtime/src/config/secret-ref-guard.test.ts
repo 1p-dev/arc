@@ -56,10 +56,7 @@ describe("restoreRedactedSecretRefs", () => {
     // A brand-new secret that only ever existed in the redacted view. There is
     // nothing to fall back to, so the write must fail loudly instead of
     // persisting a pointer to nowhere.
-    const result = restoreRedactedSecretRefs(
-      { channels: { slack: { botToken: redactedRef() } } },
-      { channels: {} },
-    );
+    const result = restoreRedactedSecretRefs({ channels: { slack: { botToken: redactedRef() } } }, { channels: {} });
     expect(result.restored).toEqual([]);
     expect(result.unrecoverable).toEqual(["channels.slack.botToken"]);
   });

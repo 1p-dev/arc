@@ -9,15 +9,10 @@ import { inboundCtxCapture } from "./inbound-testkit.js";
 import { expectChannelInboundContextContract } from "./suites.js";
 
 const dispatchInboundMessageMock = vi.hoisted(() =>
-  vi.fn(
-    async (params: {
-      ctx: MsgContext;
-      replyOptions?: { onReplyStart?: () => void | Promise<void> };
-    }) => {
-      await Promise.resolve(params.replyOptions?.onReplyStart?.());
-      return { queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } };
-    },
-  ),
+  vi.fn(async (params: { ctx: MsgContext; replyOptions?: { onReplyStart?: () => void | Promise<void> } }) => {
+    await Promise.resolve(params.replyOptions?.onReplyStart?.());
+    return { queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } };
+  }),
 );
 
 vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
@@ -75,8 +70,7 @@ vi.mock("../../../../extensions/whatsapp/src/auto-reply/deliver-reply.js", () =>
 }));
 
 const { finalizeInboundContext } = await import("../../../auto-reply/reply/inbound-context.js");
-const { prepareSlackMessage } =
-  await import("../../../../extensions/slack/src/monitor/message-handler/prepare.js");
+const { prepareSlackMessage } = await import("../../../../extensions/slack/src/monitor/message-handler/prepare.js");
 const { createInboundSlackTestContext } =
   await import("../../../../extensions/slack/src/monitor/message-handler/prepare.test-helpers.js");
 const { buildTelegramMessageContextForTest } =
@@ -114,13 +108,12 @@ describe("channel inbound contract", () => {
   });
 
   it("keeps Discord inbound context finalized", () => {
-    const { groupSystemPrompt, ownerAllowFrom, untrustedContext } =
-      buildDiscordInboundAccessContext({
-        channelConfig: null,
-        guildInfo: null,
-        sender: { id: "U1", name: "Alice", tag: "alice" },
-        isGuild: false,
-      });
+    const { groupSystemPrompt, ownerAllowFrom, untrustedContext } = buildDiscordInboundAccessContext({
+      channelConfig: null,
+      guildInfo: null,
+      sender: { id: "U1", name: "Alice", tag: "alice" },
+      isGuild: false,
+    });
 
     const ctx = finalizeInboundContext({
       Body: "hi",

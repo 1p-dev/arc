@@ -1,10 +1,6 @@
 import { readOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
-import {
-  modelKey,
-  readOperatorDisabledProviderIds,
-  normalizeProviderIdForAuth,
-} from "../../agents/model-selection.js";
+import { modelKey, readOperatorDisabledProviderIds, normalizeProviderIdForAuth } from "../../agents/model-selection.js";
 import { readUnavailableModels } from "../../agents/routing/store.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import {
@@ -90,9 +86,7 @@ export const __testing = {
  * say so answered "unknown" instead. That is the arranged-but-unreached
  * failure the three-state design was built to catch, and it went uncaught.
  */
-function maskProbe(
-  entity: FaultEntity,
-): { disabled: true; by: string; detail?: string } | { disabled: false } | null {
+function maskProbe(entity: FaultEntity): { disabled: true; by: string; detail?: string } | { disabled: false } | null {
   try {
     switch (entity.kind) {
       case "account": {
@@ -123,9 +117,7 @@ function maskProbe(
         // the model out of the compiled chain just as firmly, and outlives the
         // drill that wrote it.
         const reason = findRoutingFlagReason(entity);
-        return reason
-          ? { disabled: true, by: "model_unavailable", detail: reason }
-          : { disabled: false };
+        return reason ? { disabled: true, by: "model_unavailable", detail: reason } : { disabled: false };
       }
     }
   } catch {
@@ -162,12 +154,7 @@ function entityLabel(entity: FaultEntity): string {
 }
 
 function requesterOf(client: GatewayClient | null): string {
-  return (
-    client?.connect?.device?.id ??
-    client?.connect?.client?.id ??
-    client?.connId ??
-    "unknown-client"
-  );
+  return client?.connect?.device?.id ?? client?.connect?.client?.id ?? client?.connId ?? "unknown-client";
 }
 
 function parseEntity(raw: unknown): FaultEntity | null {

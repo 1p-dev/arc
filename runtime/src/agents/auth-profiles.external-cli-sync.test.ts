@@ -196,9 +196,7 @@ describe("syncExternalCliCredentials", () => {
       },
     };
 
-    expect(
-      sync(store, codexCliCredential({ access: "cli-access-token", accountId: "acct_cli" })),
-    ).toBe(false);
+    expect(sync(store, codexCliCredential({ access: "cli-access-token", accountId: "acct_cli" }))).toBe(false);
     expect(store.profiles[OPENAI_CODEX_DEFAULT_PROFILE_ID]).toMatchObject({
       access: "ui-access-token",
       accountId: "acct_ui",

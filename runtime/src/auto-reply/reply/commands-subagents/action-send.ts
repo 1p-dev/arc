@@ -1,7 +1,4 @@
-import {
-  sendControlledSubagentMessage,
-  steerControlledSubagentRun,
-} from "../../../agents/subagent-control.js";
+import { sendControlledSubagentMessage, steerControlledSubagentRun } from "../../../agents/subagent-control.js";
 import type { CommandHandlerResult } from "../commands-types.js";
 import { formatRunLabel } from "../subagents-utils.js";
 import {
@@ -47,9 +44,7 @@ export async function handleSubagentsSendAction(
       message,
     });
     if (result.status === "accepted") {
-      return stopWithText(
-        `steered ${formatRunLabel(targetResolution.entry)} (run ${result.runId.slice(0, 8)}).`,
-      );
+      return stopWithText(`steered ${formatRunLabel(targetResolution.entry)} (run ${result.runId.slice(0, 8)}).`);
     }
     if (result.status === "done" && result.text) {
       return stopWithText(result.text);
@@ -76,7 +71,6 @@ export async function handleSubagentsSendAction(
     return stopWithText(`⚠️ ${result.error ?? "send failed"}`);
   }
   return stopWithText(
-    result.replyText ??
-      `✅ Sent to ${formatRunLabel(targetResolution.entry)} (run ${result.runId.slice(0, 8)}).`,
+    result.replyText ?? `✅ Sent to ${formatRunLabel(targetResolution.entry)} (run ${result.runId.slice(0, 8)}).`,
   );
 }

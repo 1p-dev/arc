@@ -4,17 +4,9 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
 import { StaticVaultKeyProvider } from "../key-provider.js";
-import {
-  closeVaultRuntimeForTests,
-  getVaultService,
-  setVaultRuntimeOptionsForTests,
-} from "../runtime.js";
+import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../runtime.js";
 import type { VaultAuthorizationContext } from "../types.js";
-import {
-  cutoverEasyConfigMigration,
-  importEasyConfigMigration,
-  scanEasyConfigMigration,
-} from "./config.js";
+import { cutoverEasyConfigMigration, importEasyConfigMigration, scanEasyConfigMigration } from "./config.js";
 
 process.env.EASY_AUTH_SINGLE_STORE = "0";
 
@@ -65,9 +57,7 @@ describe("Easy config vault migration", () => {
     const service = await getVaultService();
 
     const scan = await scanEasyConfigMigration({ service, context: operator, config });
-    expect(scan.candidates).toEqual([
-      expect.objectContaining({ sourceName: "talk.apiKey", status: "ready" }),
-    ]);
+    expect(scan.candidates).toEqual([expect.objectContaining({ sourceName: "talk.apiKey", status: "ready" })]);
     expect(JSON.stringify(scan)).not.toContain(secret);
 
     const imported = await importEasyConfigMigration({ service, context: operator, config });
@@ -75,9 +65,7 @@ describe("Easy config vault migration", () => {
     const itemId = imported.records[0].ref?.id;
     expect(itemId).toBeTruthy();
     expect(await service.listItemGrants(operator, itemId!)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ principalType: "integration", principalId: "voice:default" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ principalType: "integration", principalId: "voice:default" })]),
     );
 
     const cutover = await cutoverEasyConfigMigration({
@@ -156,9 +144,7 @@ describe("Easy config vault migration", () => {
     const itemId = cutover.imported.records[0]?.ref?.id;
     expect(itemId).toBeTruthy();
     expect(await service.listItemGrants(operator, itemId!)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ principalType: "integration", principalId: "skill:notion" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ principalType: "integration", principalId: "skill:notion" })]),
     );
     const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as EasyConfig;
     expect(written.skills?.entries?.notion?.env?.NOTION_API_KEY).toEqual({

@@ -18,20 +18,10 @@ import {
   syncSources,
   type ContextSourceResourceSnapshot,
 } from "../context-sources/service.js";
-import {
-  getFoldSource,
-  listFoldSourceProjectLinks,
-} from "../context-sources/store.js";
-import {
-  type EffectiveContextSources,
-} from "../knowledge/context-source-resolver.js";
-import {
-  getProject,
-  listProjectsForEntity,
-} from "../projects/store.js";
-import {
-  formatError,
-} from "./context-search-format.js";
+import { getFoldSource, listFoldSourceProjectLinks } from "../context-sources/store.js";
+import { type EffectiveContextSources } from "../knowledge/context-source-resolver.js";
+import { getProject, listProjectsForEntity } from "../projects/store.js";
+import { formatError } from "./context-search-format.js";
 import {
   MAX_SEARCH_SOURCES,
   buildProjectContextSearchScope,
@@ -56,9 +46,7 @@ export const MEMORY_SYSTEMS_HINT =
 export function buildProjectSourceManagementSnapshot(agentId: string, projectId: string) {
   const sources = listSources();
   const resourceSourceIds = getContextSourceResourceSourceIds(sources);
-  const customSources = sources.filter(
-    (source) => source.isManual === true && !resourceSourceIds.has(source.id),
-  );
+  const customSources = sources.filter((source) => source.isManual === true && !resourceSourceIds.has(source.id));
   const customSourceIds = new Set(customSources.map((source) => source.id));
   const projectScope = buildProjectContextSearchScope(projectId, agentId);
   const visible = resolveContextSearchSources(agentId, customSources, projectScope, {
@@ -79,8 +67,7 @@ export function buildProjectSourceManagementSnapshot(agentId: string, projectId:
 export async function handleSources(agentId: string, projectId?: string): Promise<string> {
   if (!projectId) return formatError("current project is required for source management");
   await ensureSourcesSynced();
-  const { sources, visible, visibleIds, selectedSourceIds } =
-    buildProjectSourceManagementSnapshot(agentId, projectId);
+  const { sources, visible, visibleIds, selectedSourceIds } = buildProjectSourceManagementSnapshot(agentId, projectId);
   const selected = new Set(selectedSourceIds);
   const ownership = buildSourceAgentIndex();
   const ownSourceId = getAgentOwnFoldSourceId(agentId);
@@ -97,21 +84,11 @@ export async function handleSources(agentId: string, projectId?: string): Promis
   lines.push(
     "              Types: job, task, session, session_message, compaction_report, workspace_file, agent, skill",
   );
-  lines.push(
-    "  skills    | Stemmed skill matching by capability description",
-  );
-  lines.push(
-    "  flows     | Stemmed Flowdown flow matching (workspace-local FLOW.md source files)",
-  );
-  lines.push(
-    "  triggers  | Stemmed Flowdown runtime matching: registered event providers + trigger subscriptions",
-  );
-  lines.push(
-    "  forge_templates | Token-match over the Forge gallery catalogue (bundled agent packs)",
-  );
-  lines.push(
-    "  agents    | Live agent profile matching (existing team agents)",
-  );
+  lines.push("  skills    | Stemmed skill matching by capability description");
+  lines.push("  flows     | Stemmed Flowdown flow matching (workspace-local FLOW.md source files)");
+  lines.push("  triggers  | Stemmed Flowdown runtime matching: registered event providers + trigger subscriptions");
+  lines.push("  forge_templates | Token-match over the Forge gallery catalogue (bundled agent packs)");
+  lines.push("  agents    | Live agent profile matching (existing team agents)");
   lines.push("");
   lines.push("Custom standalone Fold sources (semantic/vector):");
 
@@ -194,9 +171,7 @@ export async function handleAddDefaults(
   const validation = await validateProjectSourceIds(agentId, projectId, sourceIds);
   if (validation) return validation;
 
-  const before = new Set(
-    buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds,
-  );
+  const before = new Set(buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds);
   const union = new Set([...before, ...sourceIds]);
   if (union.size > MAX_SEARCH_SOURCES) {
     return formatError(
@@ -233,9 +208,7 @@ export async function handleRemoveDefaults(
   const validation = await validateProjectSourceIds(agentId, projectId, sourceIds);
   if (validation) return validation;
 
-  const before = new Set(
-    buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds,
-  );
+  const before = new Set(buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds);
   const removed = sourceIds.filter((id) => before.has(id));
   const after = [...before].filter((id) => !sourceIds.includes(id));
   setProjectSources(projectId, after);
@@ -259,18 +232,14 @@ export async function validateProjectSourceIds(
     const source = sourceById.get(sourceId);
     if (!source) return [`${sourceId} (unknown source)`];
     if (snapshot.resourceSourceIds.has(sourceId)) {
-      return [
-        `${sourceId} (resource-derived sources are managed through project Memory Space/Workspace links)`,
-      ];
+      return [`${sourceId} (resource-derived sources are managed through project Memory Space/Workspace links)`];
     }
     if (!snapshot.customSourceIds.has(sourceId)) {
       return [`${sourceId} (not an explicitly added custom standalone Fold source)`];
     }
     return [];
   });
-  return rejected.length > 0
-    ? formatError(`sources are unavailable for this project: ${rejected.join(", ")}`)
-    : null;
+  return rejected.length > 0 ? formatError(`sources are unavailable for this project: ${rejected.join(", ")}`) : null;
 }
 
 /**
@@ -297,12 +266,11 @@ export function describeOutOfProjectRejection(
     const kind = memory ? "Memory Space" : "Workspace";
     const owners = listProjectsForEntity(memory ? "memory" : "workspace", entityId);
     const currentProject = context.projectId ? getProject(context.projectId) : null;
-    const here = currentProject
-      ? `this chat is in project "${currentProject.name}"`
-      : "this chat has no project";
-    const owns = owners.length === 0
-      ? `backing ${kind} '${entityId}' is linked to no project`
-      : `backing ${kind} '${entityId}' belongs to project ${owners.map((project) => `"${project.name}"`).join(", ")}`;
+    const here = currentProject ? `this chat is in project "${currentProject.name}"` : "this chat has no project";
+    const owns =
+      owners.length === 0
+        ? `backing ${kind} '${entityId}' is linked to no project`
+        : `backing ${kind} '${entityId}' belongs to project ${owners.map((project) => `"${project.name}"`).join(", ")}`;
     return `${owns}; ${here}. Switch with project_current, or search from a chat in that project.`;
   } catch {
     return null;
@@ -332,19 +300,21 @@ export function describeUnconnectedSourceRejection(
     const source = getFoldSource(entry.sourceId);
     if (!source) return null;
     const currentProject = context.projectId ? getProject(context.projectId) : null;
-    const here = currentProject
-      ? `this chat is in project "${currentProject.name}"`
-      : "this chat has no project";
+    const here = currentProject ? `this chat is in project "${currentProject.name}"` : "this chat has no project";
     const owners = listFoldSourceProjectLinks(entry.sourceId)
       .map((link) => getProject(link.projectId)?.name)
       .filter((name): name is string => Boolean(name));
     if (owners.length === 0) {
-      return `source "${source.name}" is registered but connected to no project; ${here}. `
-        + "Connect it to this project to search it here";
+      return (
+        `source "${source.name}" is registered but connected to no project; ${here}. ` +
+        "Connect it to this project to search it here"
+      );
     }
     const ownerText = owners.map((name) => `"${name}"`).join(", ");
-    return `source "${source.name}" is connected to project ${ownerText}; ${here}. `
-      + "Switch with project_current, or connect the source to this project";
+    return (
+      `source "${source.name}" is connected to project ${ownerText}; ${here}. ` +
+      "Switch with project_current, or connect the source to this project"
+    );
   } catch {
     return null;
   }
@@ -367,13 +337,13 @@ export function formatSourceRejections(
   };
   const details = resolution.rejected
     .map((entry) => {
-      const crossProject =
-        entry.reason === "memory_not_in_project" || entry.reason === "workspace_not_in_project";
-      const described = crossProject && context
-        ? describeOutOfProjectRejection(entry, context)
-        : entry.reason === "source_not_connected_to_project" && context
-          ? describeUnconnectedSourceRejection(entry, context)
-          : null;
+      const crossProject = entry.reason === "memory_not_in_project" || entry.reason === "workspace_not_in_project";
+      const described =
+        crossProject && context
+          ? describeOutOfProjectRejection(entry, context)
+          : entry.reason === "source_not_connected_to_project" && context
+            ? describeUnconnectedSourceRejection(entry, context)
+            : null;
       const text = described ?? reasonText[entry.reason];
       return `${entry.sourceId} (${text})`;
     })

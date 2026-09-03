@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  ChannelMessageActionAdapter,
-  ChannelOutboundAdapter,
-  ChannelPlugin,
-} from "../channels/plugins/types.js";
+import type { ChannelMessageActionAdapter, ChannelOutboundAdapter, ChannelPlugin } from "../channels/plugins/types.js";
 import type { CliDeps } from "../cli/deps.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -42,30 +38,22 @@ vi.mock("../../extensions/whatsapp/src/session.js", () => ({
   webAuthExists,
 }));
 
-const handleDiscordAction = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({ details: { ok: true } })),
-);
+const handleDiscordAction = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ details: { ok: true } })));
 vi.mock("../../extensions/discord/src/actions/runtime.js", () => ({
   handleDiscordAction,
 }));
 
-const handleSlackAction = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({ details: { ok: true } })),
-);
+const handleSlackAction = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ details: { ok: true } })));
 vi.mock("../../extensions/slack/runtime-api.js", () => ({
   handleSlackAction,
 }));
 
-const handleTelegramAction = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({ details: { ok: true } })),
-);
+const handleTelegramAction = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ details: { ok: true } })));
 vi.mock("../../extensions/telegram/src/action-runtime.js", () => ({
   handleTelegramAction,
 }));
 
-const handleWhatsAppAction = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({ details: { ok: true } })),
-);
+const handleWhatsAppAction = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ details: { ok: true } })));
 vi.mock("../../extensions/whatsapp/runtime-api.js", () => ({
   handleWhatsAppAction,
 }));
@@ -136,9 +124,7 @@ const createStubPlugin = (params: {
   outbound: params.outbound,
 });
 
-type ChannelActionParams = Parameters<
-  NonNullable<NonNullable<ChannelPlugin["actions"]>["handleAction"]>
->[0];
+type ChannelActionParams = Parameters<NonNullable<NonNullable<ChannelPlugin["actions"]>["handleAction"]>>[0];
 
 const createDiscordPollPluginRegistration = () => ({
   pluginId: "discord",
@@ -149,10 +135,7 @@ const createDiscordPollPluginRegistration = () => ({
     actions: {
       describeMessageTool: () => ({ actions: ["poll"] }),
       handleAction: (async ({ action, params, cfg, accountId }: ChannelActionParams) => {
-        return await handleDiscordAction(
-          { action, to: params.to, accountId: accountId ?? undefined },
-          cfg,
-        );
+        return await handleDiscordAction({ action, to: params.to, accountId: accountId ?? undefined }, cfg);
       }) as unknown as NonNullable<ChannelPlugin["actions"]>["handleAction"],
     },
   }),
@@ -167,10 +150,7 @@ const createTelegramSendPluginRegistration = () => ({
     actions: {
       describeMessageTool: () => ({ actions: ["send"] }),
       handleAction: (async ({ action, params, cfg, accountId }: ChannelActionParams) => {
-        return await handleTelegramAction(
-          { action, to: params.to, accountId: accountId ?? undefined },
-          cfg,
-        );
+        return await handleTelegramAction({ action, to: params.to, accountId: accountId ?? undefined }, cfg);
       }) as unknown as NonNullable<ChannelPlugin["actions"]>["handleAction"],
     },
   }),
@@ -185,10 +165,7 @@ const createTelegramPollPluginRegistration = () => ({
     actions: {
       describeMessageTool: () => ({ actions: ["poll"] }),
       handleAction: (async ({ action, params, cfg, accountId }: ChannelActionParams) => {
-        return await handleTelegramAction(
-          { action, to: params.to, accountId: accountId ?? undefined },
-          cfg,
-        );
+        return await handleTelegramAction({ action, to: params.to, accountId: accountId ?? undefined }, cfg);
       }) as unknown as NonNullable<ChannelPlugin["actions"]>["handleAction"],
     },
   }),
@@ -313,9 +290,7 @@ describe("messageCommand", () => {
       targetIds?: Set<string>;
     };
     expect(secretResolveCall.targetIds).toBeInstanceOf(Set);
-    expect(
-      [...(secretResolveCall.targetIds ?? [])].every((id) => id.startsWith("channels.telegram.")),
-    ).toBe(true);
+    expect([...(secretResolveCall.targetIds ?? [])].every((id) => id.startsWith("channels.telegram."))).toBe(true);
     expect(handleTelegramAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: "send", to: "123456", accountId: undefined }),
       resolvedConfig,
@@ -367,9 +342,7 @@ describe("messageCommand", () => {
       }),
     );
     expect(sendText.mock.calls[0]?.[0]?.cfg).not.toBe(rawConfig);
-    expect(runtime.log).toHaveBeenCalledWith(
-      expect.stringContaining("[secrets] gateway secrets.resolve unavailable"),
-    );
+    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("[secrets] gateway secrets.resolve unavailable"));
   });
 
   it("defaults channel when only one configured", async () => {

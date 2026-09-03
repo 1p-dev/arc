@@ -61,10 +61,9 @@ describe("checkChannelIngress", () => {
 
     expect(result.decision).toBe("allow");
     expect(result.checks[0]?.code).toBe("test_admission");
-    expect(plugin.security?.assessInbound).toHaveBeenCalledWith(
-      expect.objectContaining({ accountId: "primary" }),
-      { senderIds: ["sender-1"] },
-    );
+    expect(plugin.security?.assessInbound).toHaveBeenCalledWith(expect.objectContaining({ accountId: "primary" }), {
+      senderIds: ["sender-1"],
+    });
   });
 
   it("blocks a missing, disabled or unconfigured account before admission", async () => {
@@ -90,11 +89,7 @@ describe("checkChannelIngress", () => {
     expect(missing.checks[0]?.code).toBe("channel_account_missing");
     expect(disabled.checks[0]?.code).toBe("channel_account_disabled");
     expect(unconfigured.checks[0]?.code).toBe("channel_account_unconfigured");
-    expect([missing.decision, disabled.decision, unconfigured.decision]).toEqual([
-      "deny",
-      "deny",
-      "deny",
-    ]);
+    expect([missing.decision, disabled.decision, unconfigured.decision]).toEqual(["deny", "deny", "deny"]);
   });
 
   it("returns unknown when the adapter has no admission contract", async () => {

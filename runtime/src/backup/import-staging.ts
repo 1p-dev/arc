@@ -4,11 +4,12 @@
 // idempotent per filename and promotes the import to `staged` once every
 // part the master manifest names has arrived.
 
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
+import { extractEntryToBuffer, readMasterManifest } from "./import-archive.js";
 import { isMasterManifest, type MasterManifest } from "./manifest.js";
 import {
   createImport,
@@ -17,7 +18,6 @@ import {
   updateImportStatus,
   type ImportRecord,
 } from "./registry.js";
-import { extractEntryToBuffer, readMasterManifest } from "./import-archive.js";
 
 export function importStagingDir(importId: string): string {
   const dir = join(dataDir(), "backups", "imports", importId);
@@ -37,9 +37,7 @@ export function createImportRecord(actor: string): ImportRecord {
 /** Count the distinct zip parts physically present in a staging dir. */
 export function countStagedParts(stagingDir: string): number {
   try {
-    return readdirSync(stagingDir).filter(
-      (f) => f.startsWith("export-") && f.endsWith(".zip"),
-    ).length;
+    return readdirSync(stagingDir).filter((f) => f.startsWith("export-") && f.endsWith(".zip")).length;
   } catch {
     return 0;
   }
@@ -56,11 +54,7 @@ export function countStagedParts(stagingDir: string): number {
  * a particular upload carrying it; the recompute-every-time approach makes the
  * transition independent of part arrival order.
  */
-export async function onPartUploaded(
-  importId: string,
-  _partPath: string,
-  partFilename: string,
-): Promise<void> {
+export async function onPartUploaded(importId: string, _partPath: string, partFilename: string): Promise<void> {
   const rec = getImport(importId);
   if (!rec) throw new Error(`import not found: ${importId}`);
 
@@ -70,10 +64,7 @@ export async function onPartUploaded(
   let partCount = rec.partCount;
   let exportId = rec.exportId;
   if (partCount == null) {
-    const buf = await extractEntryToBuffer(
-      join(stagingDir, partFilename),
-      "manifest.json",
-    );
+    const buf = await extractEntryToBuffer(join(stagingDir, partFilename), "manifest.json");
     if (buf) {
       let parsed: unknown = null;
       try {
@@ -89,8 +80,7 @@ export async function onPartUploaded(
     }
   }
 
-  const complete =
-    rec.status === "uploading" && partCount != null && partsReceived >= partCount;
+  const complete = rec.status === "uploading" && partCount != null && partsReceived >= partCount;
   updateImportStatus(importId, complete ? "staged" : rec.status, {
     partsReceived,
     partCount: partCount ?? undefined,
@@ -100,4 +90,3 @@ export async function onPartUploaded(
     writeAudit(rec.createdBy, "import.staged", importId, { exportId, partCount });
   }
 }
-

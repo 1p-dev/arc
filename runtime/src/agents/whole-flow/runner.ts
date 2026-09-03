@@ -25,23 +25,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { consultDispatchFault } from "../../canon/provider-result.js";
-import { FailoverError } from "../failover-error.js";
-import { clearAllFaults, installDispatchFaultHook, setFault } from "../../faults/injection-store.js";
 import type { EasyConfig } from "../../config/config.js";
-import {
-  loadAuthProfileStoreForRuntime,
-  saveAuthProfileStore,
-  type AuthProfileStore,
-} from "../auth-profiles.js";
-import { resolveAuthStorePath } from "../auth-profiles/paths.js";
+import { clearAllFaults, installDispatchFaultHook, setFault } from "../../faults/injection-store.js";
+import { loadAuthProfileStoreForRuntime, saveAuthProfileStore, type AuthProfileStore } from "../auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
+import { resolveAuthStorePath } from "../auth-profiles/paths.js";
+import { FailoverError } from "../failover-error.js";
 import { runWithModelFallback } from "../model-fallback.js";
+import type { TestHarnessStep } from "../test-harness/scenario.js";
 import {
   makeModelFallbackCfg,
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../test-helpers/model-fallback-config-fixture.js";
-import type { TestHarnessStep } from "../test-harness/scenario.js";
 import { captureDecisions, type CapturedDecision } from "./decisions.js";
 import type { WholeFlowScenario } from "./scenario.js";
 
@@ -246,7 +242,8 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   // declared, taking effect invisibly.
   const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "whole-flow-agent-"));
 
-  const store = buildAuthStore(scenario) ?? ({ version: AUTH_STORE_VERSION, profiles: {} } as unknown as AuthProfileStore);
+  const store =
+    buildAuthStore(scenario) ?? ({ version: AUTH_STORE_VERSION, profiles: {} } as unknown as AuthProfileStore);
   saveAuthProfileStore(store, agentDir);
 
   // For scenarios asserting the shadow-write rail: the on-disk store as
@@ -297,9 +294,7 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
             // A fault whose assessment says "ok" is a contradiction the type
             // permits and the store forbids (outcome faults carry a non-null
             // reasonVerdict). If it ever happens, something upstream broke.
-            throw new Error(
-              `whole-flow: dispatch fault for ${provider}/${model} carried verdict "ok"`,
-            );
+            throw new Error(`whole-flow: dispatch fault for ${provider}/${model} carried verdict "ok"`);
           }
           throw new FailoverError(message, {
             reason: fault.assessment.verdict,
@@ -335,9 +330,7 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   // `faults.set` over an already-disabled account reports MASKED, and a scenario
   // that exercised a masked fault must fail rather than pass vacuously. When W5
   // lands, masked injections join this guard rather than getting their own.
-  const arrangedButUnreached = Object.keys(scenario.wire ?? {}).filter(
-    (candidate) => !attempted.includes(candidate),
-  );
+  const arrangedButUnreached = Object.keys(scenario.wire ?? {}).filter((candidate) => !attempted.includes(candidate));
   if (arrangedButUnreached.length > 0) {
     throw new Error(
       `whole-flow: scenario "${scenario.name}" arranged wire behaviour for ` +

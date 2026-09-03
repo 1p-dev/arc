@@ -10,7 +10,6 @@
  * orchestration store -- so this module is the one place that joins them.
  */
 import path from "node:path";
-
 import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
 
 export type ProjectWorkspaceOwnership = {
@@ -30,17 +29,16 @@ function comparablePath(value: string): string {
  */
 export function projectWorkspaceOwnershipById(): Map<string, ProjectWorkspaceOwnership> {
   const db = getOrchestrationDb();
-  const workspaces = db.prepare(
-    "SELECT id, localPath, kind, agentId FROM workspaces",
-  ).all() as Array<{
+  const workspaces = db.prepare("SELECT id, localPath, kind, agentId FROM workspaces").all() as Array<{
     id: string;
     localPath: string;
     kind: string | null;
     agentId: string | null;
   }>;
-  const memories = db.prepare(
-    "SELECT slug, workspace_path FROM memory_systems",
-  ).all() as Array<{ slug: string; workspace_path: string }>;
+  const memories = db.prepare("SELECT slug, workspace_path FROM memory_systems").all() as Array<{
+    slug: string;
+    workspace_path: string;
+  }>;
   const memoryIdsByPath = new Map<string, string[]>();
   for (const memory of memories) {
     const key = comparablePath(memory.workspace_path);
@@ -50,16 +48,15 @@ export function projectWorkspaceOwnershipById(): Map<string, ProjectWorkspaceOwn
   }
   return new Map(
     workspaces.map((workspace) => {
-      const memorySpaceIds = memoryIdsByPath.get(
-        comparablePath(workspace.localPath),
-      ) ?? [];
-      return [workspace.id, {
-        standalone:
-          (workspace.kind ?? "workspace") === "workspace" &&
-          !workspace.agentId &&
-          memorySpaceIds.length === 0,
-        memorySpaceIds,
-      }];
+      const memorySpaceIds = memoryIdsByPath.get(comparablePath(workspace.localPath)) ?? [];
+      return [
+        workspace.id,
+        {
+          standalone:
+            (workspace.kind ?? "workspace") === "workspace" && !workspace.agentId && memorySpaceIds.length === 0,
+          memorySpaceIds,
+        },
+      ];
     }),
   );
 }
@@ -70,20 +67,17 @@ export function isStandaloneProjectWorkspaceId(workspaceId: string): boolean {
 
 /** Only shared Memory Spaces may carry their own generic Project link. */
 export function isSharedProjectMemoryId(memoryId: string): boolean {
-  const row = getOrchestrationDb().prepare(
-    "SELECT space_kind, owner_agent_id FROM memory_systems WHERE slug = ?",
-  ).get(memoryId) as {
-    space_kind: string | null;
-    owner_agent_id: string | null;
-  } | undefined;
+  const row = getOrchestrationDb()
+    .prepare("SELECT space_kind, owner_agent_id FROM memory_systems WHERE slug = ?")
+    .get(memoryId) as
+    | {
+        space_kind: string | null;
+        owner_agent_id: string | null;
+      }
+    | undefined;
   return row?.space_kind === "shared" && !row.owner_agent_id;
 }
 
-export function isDirectProjectResourceLinkable(
-  entityType: "memory" | "workspace",
-  entityId: string,
-): boolean {
-  return entityType === "memory"
-    ? isSharedProjectMemoryId(entityId)
-    : isStandaloneProjectWorkspaceId(entityId);
+export function isDirectProjectResourceLinkable(entityType: "memory" | "workspace", entityId: string): boolean {
+  return entityType === "memory" ? isSharedProjectMemoryId(entityId) : isStandaloneProjectWorkspaceId(entityId);
 }

@@ -49,9 +49,7 @@ export class GatewayDrainingError extends Error {
 export function isGatewayDrainingError(error: unknown): boolean {
   return (
     error instanceof GatewayDrainingError ||
-    (typeof error === "object" &&
-      error !== null &&
-      (error as { name?: unknown }).name === "GatewayDrainingError")
+    (typeof error === "object" && error !== null && (error as { name?: unknown }).name === "GatewayDrainingError")
   );
 }
 
@@ -137,11 +135,7 @@ const COMMAND_QUEUE_STATE_KEY = Symbol.for("openclaw.commandQueueState");
  * low-level leaf shared by every entrypoint). `stats` lets the governor count
  * only narrowings that actually withhold queued work.
  */
-type LaneWidthGovernor = (
-  lane: string,
-  configured: number,
-  stats?: { queued: number; active: number },
-) => number;
+type LaneWidthGovernor = (lane: string, configured: number, stats?: { queued: number; active: number }) => number;
 
 const queueState = resolveGlobalSingleton(COMMAND_QUEUE_STATE_KEY, () => ({
   gatewayDraining: false,
@@ -237,9 +231,7 @@ function drainLane(lane: string) {
   const state = getLaneState(lane);
   if (state.draining) {
     if (state.activeTaskIds.size === 0 && state.queue.length > 0) {
-      diag.warn(
-        `drainLane blocked: lane=${lane} draining=true active=0 queue=${state.queue.length}`,
-      );
+      diag.warn(`drainLane blocked: lane=${lane} draining=true active=0 queue=${state.queue.length}`);
     }
     return;
   }
@@ -247,10 +239,7 @@ function drainLane(lane: string) {
 
   const pump = () => {
     try {
-      while (
-        state.activeTaskIds.size < resolveEffectiveMaxConcurrent(state) &&
-        state.queue.length > 0
-      ) {
+      while (state.activeTaskIds.size < resolveEffectiveMaxConcurrent(state) && state.queue.length > 0) {
         const entry = state.queue.shift() as QueueEntry;
         entry.detachAbort?.(); // started: withdrawal is no longer possible
         const waitedMs = Date.now() - entry.enqueuedAt;
@@ -260,9 +249,7 @@ function drainLane(lane: string) {
           } catch (err) {
             diag.error(`lane onWait callback failed: lane=${lane} error="${String(err)}"`);
           }
-          diag.warn(
-            `lane wait exceeded: lane=${lane} waitedMs=${waitedMs} queueAhead=${state.queue.length}`,
-          );
+          diag.warn(`lane wait exceeded: lane=${lane} waitedMs=${waitedMs} queueAhead=${state.queue.length}`);
         }
         logLaneDequeue(lane, waitedMs, state.queue.length);
         const taskId = queueState.nextTaskId++;
@@ -284,9 +271,7 @@ function drainLane(lane: string) {
             const completedCurrentGeneration = completeTask(state, taskId, taskGeneration);
             const isProbeLane = lane.startsWith("auth-probe:") || lane.startsWith("session:probe-");
             if (!isProbeLane) {
-              diag.error(
-                `lane task error: lane=${lane} durationMs=${Date.now() - startTime} error="${String(err)}"`,
-              );
+              diag.error(`lane task error: lane=${lane} durationMs=${Date.now() - startTime} error="${String(err)}"`);
             }
             if (completedCurrentGeneration) {
               pump();
@@ -397,10 +382,7 @@ export function enqueueCommandInLane<T>(
   });
 }
 
-export function enqueueCommand<T>(
-  task: () => Promise<T>,
-  opts?: EnqueueCommandOptions,
-): Promise<T> {
+export function enqueueCommand<T>(task: () => Promise<T>, opts?: EnqueueCommandOptions): Promise<T> {
   return enqueueCommandInLane(CommandLane.Main, task, opts);
 }
 

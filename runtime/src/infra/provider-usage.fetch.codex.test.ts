@@ -4,9 +4,7 @@ import { fetchCodexUsage } from "./provider-usage.fetch.codex.js";
 
 describe("fetchCodexUsage", () => {
   it("returns token expired for auth failures", async () => {
-    const mockFetch = createProviderUsageFetch(async () =>
-      makeResponse(401, { error: "unauthorized" }),
-    );
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(401, { error: "unauthorized" }));
 
     const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
     expect(result.error).toBe("Token expired");
@@ -14,9 +12,7 @@ describe("fetchCodexUsage", () => {
   });
 
   it("returns HTTP status errors for non-auth failures", async () => {
-    const mockFetch = createProviderUsageFetch(async () =>
-      makeResponse(429, { error: "throttled" }),
-    );
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(429, { error: "throttled" }));
 
     const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
     expect(result.error).toBe("HTTP 429");

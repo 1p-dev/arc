@@ -190,10 +190,7 @@ describe("device bootstrap tokens", () => {
     });
 
     const raw = await fs.readFile(resolveBootstrapPath(baseDir), "utf8");
-    const parsed = JSON.parse(raw) as Record<
-      string,
-      { profile: { roles: string[]; scopes: string[] } }
-    >;
+    const parsed = JSON.parse(raw) as Record<string, { profile: { roles: string[]; scopes: string[] } }>;
     expect(parsed[issued.token]?.profile).toEqual({
       roles: ["operator"],
       scopes: ["operator.read"],

@@ -51,10 +51,7 @@ describe("onboard auth provider config merges", () => {
       defaultModelId: "model-b",
     });
 
-    expect(next.models?.providers?.custom?.models?.map((m) => m.id)).toEqual([
-      "model-a",
-      "model-b",
-    ]);
+    expect(next.models?.providers?.custom?.models?.map((m) => m.id)).toEqual(["model-a", "model-b"]);
     expect(next.models?.providers?.custom?.apiKey).toBe("test-key");
     expect(next.agents?.defaults?.models).toEqual(agentModels);
   });
@@ -80,10 +77,7 @@ describe("onboard auth provider config merges", () => {
       catalogModels: [makeModel("model-a"), makeModel("model-c")],
     });
 
-    expect(next.models?.providers?.custom?.models?.map((m) => m.id)).toEqual([
-      "model-a",
-      "model-c",
-    ]);
+    expect(next.models?.providers?.custom?.models?.map((m) => m.id)).toEqual(["model-a", "model-c"]);
   });
 
   it("supports single default model convenience wrapper", () => {
@@ -163,10 +157,7 @@ describe("onboard auth provider config merges", () => {
       },
     );
 
-    expect(next.models?.providers?.custom?.models?.map((model) => model.id)).toEqual([
-      "model-a",
-      "model-b",
-    ]);
+    expect(next.models?.providers?.custom?.models?.map((model) => model.id)).toEqual(["model-a", "model-b"]);
     expect(next.agents?.defaults?.models?.["custom/model-b"]).toEqual({
       alias: "Catalog Alias",
     });

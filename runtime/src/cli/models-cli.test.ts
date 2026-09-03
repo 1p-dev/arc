@@ -89,10 +89,7 @@ describe("models cli", () => {
     { label: "parent flag", args: ["models", "--agent", "poe", "status"] },
   ])("passes --agent to models status ($label)", async ({ args }) => {
     await runModelsCommand(args);
-    expect(modelsStatusCommand).toHaveBeenCalledWith(
-      expect.objectContaining({ agent: "poe" }),
-      expect.any(Object),
-    );
+    expect(modelsStatusCommand).toHaveBeenCalledWith(expect.objectContaining({ agent: "poe" }), expect.any(Object));
   });
 
   it("shows help for models auth without error exit", async () => {

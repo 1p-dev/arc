@@ -71,26 +71,23 @@ export const mockedContextEngineCompact = mockedContextEngine.compact;
 export const mockedCompactDirect = mockedContextEngine.compact;
 export const mockedEnsureRuntimePluginsLoaded = vi.fn<(params?: unknown) => void>();
 export const mockedPrepareProviderRuntimeAuth = vi.fn(async () => undefined);
-export const mockedRunEmbeddedAttempt =
-  vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
+export const mockedRunEmbeddedAttempt = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 export const mockedEnqueueCommandInLane = vi.fn((_lane: string, task: () => unknown) => task());
 export const mockedRunContextEngineMaintenance = vi.fn(async () => undefined);
-export const mockedResolveRunWorkspaceDir = vi.fn(
-  (params: { workspaceDir: string; agentId?: string }) => ({
-    workspaceDir: params.workspaceDir,
-    usedFallback: false,
-    fallbackReason: undefined,
-    agentId: params.agentId ?? "main",
+export const mockedResolveRunWorkspaceDir = vi.fn((params: { workspaceDir: string; agentId?: string }) => ({
+  workspaceDir: params.workspaceDir,
+  usedFallback: false,
+  fallbackReason: undefined,
+  agentId: params.agentId ?? "main",
+}));
+export const mockedSessionLikelyHasOversizedToolResults = vi.fn(() => false);
+export const mockedTruncateOversizedToolResultsInSession = vi.fn<() => Promise<MockTruncateOversizedToolResultsResult>>(
+  async () => ({
+    truncated: false,
+    truncatedCount: 0,
+    reason: "no oversized tool results",
   }),
 );
-export const mockedSessionLikelyHasOversizedToolResults = vi.fn(() => false);
-export const mockedTruncateOversizedToolResultsInSession = vi.fn<
-  () => Promise<MockTruncateOversizedToolResultsResult>
->(async () => ({
-  truncated: false,
-  truncatedCount: 0,
-  reason: "no oversized tool results",
-}));
 
 type MockFailoverErrorDescription = {
   message: string;
@@ -150,9 +147,7 @@ export const mockedIsLikelyContextOverflowError = vi.fn((msg?: string) => {
     lower.includes("prompt is too long")
   );
 });
-export const mockedPickFallbackThinkingLevel = vi.fn<(params?: unknown) => ThinkLevel | null>(
-  () => null,
-);
+export const mockedPickFallbackThinkingLevel = vi.fn<(params?: unknown) => ThinkLevel | null>(() => null);
 
 export const overflowBaseRunParams = {
   sessionId: "test-session",
@@ -197,14 +192,12 @@ export function resetRunOverflowCompactionHarnessMocks(): void {
   mockedRunContextEngineMaintenance.mockReset();
   mockedRunContextEngineMaintenance.mockResolvedValue(undefined);
   mockedResolveRunWorkspaceDir.mockReset();
-  mockedResolveRunWorkspaceDir.mockImplementation(
-    (params: { workspaceDir: string; agentId?: string }) => ({
-      workspaceDir: params.workspaceDir,
-      usedFallback: false,
-      fallbackReason: undefined,
-      agentId: params.agentId ?? "main",
-    }),
-  );
+  mockedResolveRunWorkspaceDir.mockImplementation((params: { workspaceDir: string; agentId?: string }) => ({
+    workspaceDir: params.workspaceDir,
+    usedFallback: false,
+    fallbackReason: undefined,
+    agentId: params.agentId ?? "main",
+  }));
   mockedSessionLikelyHasOversizedToolResults.mockReset();
   mockedSessionLikelyHasOversizedToolResults.mockReturnValue(false);
   mockedTruncateOversizedToolResultsInSession.mockReset();
@@ -307,17 +300,14 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
   }));
 
   vi.doMock("../usage.js", () => ({
-    normalizeUsage: vi.fn((usage?: unknown) =>
-      usage && typeof usage === "object" ? usage : undefined,
-    ),
-    derivePromptTokens: vi.fn(
-      (usage?: { input?: number; cacheRead?: number; cacheWrite?: number }) =>
-        usage
-          ? (() => {
-              const sum = (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
-              return sum > 0 ? sum : undefined;
-            })()
-          : undefined,
+    normalizeUsage: vi.fn((usage?: unknown) => (usage && typeof usage === "object" ? usage : undefined)),
+    derivePromptTokens: vi.fn((usage?: { input?: number; cacheRead?: number; cacheWrite?: number }) =>
+      usage
+        ? (() => {
+            const sum = (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+            return sum > 0 ? sum : undefined;
+          })()
+        : undefined,
     ),
   }));
 

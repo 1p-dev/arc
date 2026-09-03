@@ -43,11 +43,7 @@ async function emitMessageToolLifecycle(params: {
   });
 }
 
-function emitAssistantMessageEnd(
-  emit: (evt: unknown) => void,
-  text: string,
-  overrides?: Partial<AssistantMessage>,
-) {
+function emitAssistantMessageEnd(emit: (evt: unknown) => void, text: string, overrides?: Partial<AssistantMessage>) {
   const assistantMessage = {
     role: "assistant",
     content: [{ type: "text", text }],

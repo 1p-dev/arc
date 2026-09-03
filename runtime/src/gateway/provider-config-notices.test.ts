@@ -48,15 +48,7 @@ describe("findProviderConfigIssues", () => {
 
   it("survives a config that is not an object, or is half-written", () => {
     // The raw parse can be anything on disk. Total, not lenient-by-accident.
-    for (const parsed of [
-      undefined,
-      null,
-      "{}",
-      7,
-      [],
-      { models: 3 },
-      { models: { providers: 3 } },
-    ]) {
+    for (const parsed of [undefined, null, "{}", 7, [], { models: 3 }, { models: { providers: 3 } }]) {
       expect(findProviderConfigIssues(parsed)).toEqual({
         cloudOllamaConfigKey: false,
         injectedCuratedRows: [],
@@ -96,10 +88,7 @@ describe("findProviderConfigIssues", () => {
         },
       },
     });
-    expect(found.injectedCuratedRows).toEqual([
-      "anthropic/claude-opus-4-8",
-      "openai-codex/gpt-5.5-codex",
-    ]);
+    expect(found.injectedCuratedRows).toEqual(["anthropic/claude-opus-4-8", "openai-codex/gpt-5.5-codex"]);
   });
 
   it("leaves an operator's own rows alone: no dispatch api, or not a curated provider", () => {

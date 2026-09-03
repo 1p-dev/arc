@@ -1,9 +1,6 @@
-import {
-  evaluateStoredCredentialEligibility,
-  type AuthProfileCredential,
-} from "easy/plugin-sdk/provider-auth";
-import { resolveAuthStorePathForDisplay } from "easy/plugin-sdk/agent-runtime";
 import * as fs from "node:fs";
+import { resolveAuthStorePathForDisplay } from "easy/plugin-sdk/agent-runtime";
+import { evaluateStoredCredentialEligibility, type AuthProfileCredential } from "easy/plugin-sdk/provider-auth";
 
 export type AuthState = "present" | "absent" | "unknown";
 
@@ -26,10 +23,7 @@ function readAuthProfiles(): Record<string, AuthProfileCredential> | null {
  * migration. An unreadable store remains unknown so catalogue pruning fails
  * open rather than blanking a picker during a transient file error.
  */
-export function providerAuthState(
-  providerIds: readonly string[],
-  envVars: readonly string[] = [],
-): AuthState {
+export function providerAuthState(providerIds: readonly string[], envVars: readonly string[] = []): AuthState {
   for (const envVar of envVars) {
     if ((process.env[envVar] ?? "").trim().length > 0) return "present";
   }
@@ -45,11 +39,7 @@ export function providerAuthState(
         ? credential.provider.trim().toLowerCase()
         : profileId.split(":", 1)[0]?.trim().toLowerCase();
     if (!provider || !acceptedProviders.has(provider)) continue;
-    if (
-      credential.type !== "api_key" &&
-      credential.type !== "token" &&
-      credential.type !== "oauth"
-    ) {
+    if (credential.type !== "api_key" && credential.type !== "token" && credential.type !== "oauth") {
       continue;
     }
     if (evaluateStoredCredentialEligibility({ credential }).eligible) {

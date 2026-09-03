@@ -15,9 +15,7 @@ beforeEach(async () => {
     return {
       ...actual,
       loadSessionStore: vi.fn((storePath: string) => mockStore[storePath] ?? {}),
-      resolveAgentMainSessionKey: vi.fn(
-        ({ agentId }: { agentId: string }) => `agent:${agentId}:main`,
-      ),
+      resolveAgentMainSessionKey: vi.fn(({ agentId }: { agentId: string }) => `agent:${agentId}:main`),
       resolveStorePath: vi.fn((_store: unknown, _opts: unknown) => "/mock/store.json"),
       // Production reads via point queries (SessionStore.get) post the SQLite
       // migration; drive it from the same mockStore the seeds populate.

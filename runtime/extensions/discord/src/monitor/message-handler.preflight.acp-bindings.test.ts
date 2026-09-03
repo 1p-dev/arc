@@ -8,10 +8,8 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
-    ensureConfiguredBindingRouteReady: (...args: unknown[]) =>
-      ensureConfiguredBindingRouteReadyMock(...args),
-    resolveConfiguredBindingRoute: (...args: unknown[]) =>
-      resolveConfiguredBindingRouteMock(...args),
+    ensureConfiguredBindingRouteReady: (...args: unknown[]) => ensureConfiguredBindingRouteReadyMock(...args),
+    resolveConfiguredBindingRoute: (...args: unknown[]) => resolveConfiguredBindingRouteMock(...args),
   };
 });
 
@@ -147,9 +145,7 @@ function createBasePreflightParams(overrides?: Record<string, unknown>) {
       cfg: DEFAULT_PREFLIGHT_CFG,
       discordConfig: {
         allowBots: true,
-      } as NonNullable<
-        import("../../../../src/config/config.js").EasyConfig["channels"]
-      >["discord"],
+      } as NonNullable<import("../../../../src/config/config.js").EasyConfig["channels"]>["discord"],
       data: createGuildEvent({
         channelId: CHANNEL_ID,
         guildId: GUILD_ID,
@@ -161,9 +157,7 @@ function createBasePreflightParams(overrides?: Record<string, unknown>) {
     }),
     discordConfig: {
       allowBots: true,
-    } as NonNullable<
-      import("../../../../src/config/config.js").EasyConfig["channels"]
-    >["discord"],
+    } as NonNullable<import("../../../../src/config/config.js").EasyConfig["channels"]>["discord"],
     ...overrides,
   } satisfies Parameters<typeof preflightDiscordMessage>[0];
 }
@@ -184,9 +178,7 @@ function createDirectPreflightParams(params: { authorId: string; messageId: stri
     discordConfig: {
       allowBots: true,
       dmPolicy: "open",
-    } as NonNullable<
-      import("../../../../src/config/config.js").EasyConfig["channels"]
-    >["discord"],
+    } as NonNullable<import("../../../../src/config/config.js").EasyConfig["channels"]>["discord"],
     data: {
       channel_id: DM_CHANNEL_ID,
       author: message.author,
@@ -284,12 +276,8 @@ describe("preflightDiscordMessage configured ACP bindings", () => {
       createDirectPreflightParams({ authorId: "user-2", messageId: "m-dm-2" }),
     );
 
-    expect(first?.threadBinding?.targetSessionKey).toBe(
-      "agent:codex:acp:binding:discord:default:abc123",
-    );
-    expect(second?.threadBinding?.targetSessionKey).toBe(
-      "agent:codex:acp:binding:discord:default:abc123",
-    );
+    expect(first?.threadBinding?.targetSessionKey).toBe("agent:codex:acp:binding:discord:default:abc123");
+    expect(second?.threadBinding?.targetSessionKey).toBe("agent:codex:acp:binding:discord:default:abc123");
     expect(first?.boundSessionKey).toBe("agent:codex:discord:default:direct:user-1");
     expect(second?.boundSessionKey).toBe("agent:codex:discord:default:direct:user-2");
     expect(first?.route.sessionKey).not.toBe(second?.route.sessionKey);

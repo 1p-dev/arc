@@ -23,16 +23,9 @@ export const MINIMAX_TEXT_MODEL_CATALOG = {
   "MiniMax-M2.5-highspeed": { name: "MiniMax M2.5 Highspeed", reasoning: true },
 } as const;
 
-export const MINIMAX_TEXT_MODEL_REFS = MINIMAX_TEXT_MODEL_ORDER.map(
-  (modelId) => `minimax/${modelId}`,
-);
+export const MINIMAX_TEXT_MODEL_REFS = MINIMAX_TEXT_MODEL_ORDER.map((modelId) => `minimax/${modelId}`);
 
-export const MINIMAX_MODERN_MODEL_MATCHERS = [
-  "minimax-m2",
-  "minimax-m2.1",
-  "minimax-m2.5",
-  "minimax-m2.7",
-] as const;
+export const MINIMAX_MODERN_MODEL_MATCHERS = ["minimax-m2", "minimax-m2.1", "minimax-m2.5", "minimax-m2.7"] as const;
 
 export function isMiniMaxModernModelId(modelId: string): boolean {
   return matchesExactOrPrefix(modelId, MINIMAX_MODERN_MODEL_MATCHERS);

@@ -44,8 +44,7 @@ export const LEGACY_GATEWAY_CLIENT_IDS = {
   CONTROL_UI: "openclaw-control-ui",
 } as const satisfies Partial<Record<keyof typeof GATEWAY_CLIENT_IDS, string>>;
 
-export type LegacyGatewayClientId =
-  (typeof LEGACY_GATEWAY_CLIENT_IDS)[keyof typeof LEGACY_GATEWAY_CLIENT_IDS];
+export type LegacyGatewayClientId = (typeof LEGACY_GATEWAY_CLIENT_IDS)[keyof typeof LEGACY_GATEWAY_CLIENT_IDS];
 
 /** Every id the connect schema admits: the canon plus the accepted aliases. */
 export type AcceptedGatewayClientId = GatewayClientId | LegacyGatewayClientId;
@@ -114,9 +113,7 @@ export function normalizeGatewayClientId(raw?: string | null): GatewayClientId |
   if (canonical) {
     return canonical;
   }
-  return GATEWAY_CLIENT_ID_SET.has(normalized as GatewayClientId)
-    ? (normalized as GatewayClientId)
-    : undefined;
+  return GATEWAY_CLIENT_ID_SET.has(normalized as GatewayClientId) ? (normalized as GatewayClientId) : undefined;
 }
 
 /**
@@ -137,15 +134,10 @@ export function normalizeGatewayClientMode(raw?: string | null): GatewayClientMo
   if (!normalized) {
     return undefined;
   }
-  return GATEWAY_CLIENT_MODE_SET.has(normalized as GatewayClientMode)
-    ? (normalized as GatewayClientMode)
-    : undefined;
+  return GATEWAY_CLIENT_MODE_SET.has(normalized as GatewayClientMode) ? (normalized as GatewayClientMode) : undefined;
 }
 
-export function hasGatewayClientCap(
-  caps: string[] | null | undefined,
-  cap: GatewayClientCap,
-): boolean {
+export function hasGatewayClientCap(caps: string[] | null | undefined, cap: GatewayClientCap): boolean {
   if (!Array.isArray(caps)) {
     return false;
   }

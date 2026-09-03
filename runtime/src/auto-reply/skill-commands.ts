@@ -1,19 +1,12 @@
 import fs from "node:fs";
-import {
-  listAgentIds,
-  resolveAgentSkillsFilter,
-  resolveAgentWorkspaceDir,
-} from "../agents/agent-scope.js";
+import { listAgentIds, resolveAgentSkillsFilter, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { buildWorkspaceSkillCommandSpecs, type SkillCommandSpec } from "../agents/skills.js";
 import type { EasyConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
-import { listReservedChatSlashCommandNames } from "./skill-commands-base.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
-export {
-  listReservedChatSlashCommandNames,
-  resolveSkillCommandInvocation,
-} from "./skill-commands-base.js";
+import { listReservedChatSlashCommandNames } from "./skill-commands-base.js";
+export { listReservedChatSlashCommandNames, resolveSkillCommandInvocation } from "./skill-commands-base.js";
 
 export function listSkillCommandsForWorkspace(params: {
   workspaceDir: string;
@@ -52,10 +45,7 @@ function dedupeBySkillName(commands: SkillCommandSpec[]): SkillCommandSpec[] {
   return out;
 }
 
-export function listSkillCommandsForAgents(params: {
-  cfg: EasyConfig;
-  agentIds?: string[];
-}): SkillCommandSpec[] {
+export function listSkillCommandsForAgents(params: { cfg: EasyConfig; agentIds?: string[] }): SkillCommandSpec[] {
   const mergeSkillFilters = (existing?: string[], incoming?: string[]): string[] | undefined => {
     // undefined = no allowlist (unrestricted); [] = explicit empty allowlist (no skills).
     // If any agent is unrestricted for this workspace, keep command discovery unrestricted.

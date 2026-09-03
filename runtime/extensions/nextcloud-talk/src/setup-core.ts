@@ -56,11 +56,7 @@ export function setNextcloudTalkAccountConfig(
   }) as CoreConfig;
 }
 
-export function clearNextcloudTalkAccountFields(
-  cfg: CoreConfig,
-  accountId: string,
-  fields: string[],
-): CoreConfig {
+export function clearNextcloudTalkAccountFields(cfg: CoreConfig, accountId: string, fields: string[]): CoreConfig {
   const section = cfg.channels?.["nextcloud-talk"];
   if (!section) {
     return cfg;
@@ -200,10 +196,7 @@ export const nextcloudTalkSetupAdapter: ChannelSetupAdapter = {
       name: setupInput.name,
     });
     const next = setupInput.useEnv
-      ? clearNextcloudTalkAccountFields(namedConfig as CoreConfig, accountId, [
-          "botSecret",
-          "botSecretFile",
-        ])
+      ? clearNextcloudTalkAccountFields(namedConfig as CoreConfig, accountId, ["botSecret", "botSecretFile"])
       : namedConfig;
     const patch = {
       baseUrl: normalizeNextcloudTalkBaseUrl(setupInput.baseUrl),

@@ -58,12 +58,7 @@ describe("probeGateway", () => {
 
     expect(gatewayClientState.options?.scopes).toEqual(["operator.read"]);
     expect(gatewayClientState.options?.deviceIdentity).toBeUndefined();
-    expect(gatewayClientState.requests).toEqual([
-      "health",
-      "status",
-      "system-presence",
-      "config.get",
-    ]);
+    expect(gatewayClientState.requests).toEqual(["health", "status", "system-presence", "config.get"]);
     expect(result.ok).toBe(true);
   });
 

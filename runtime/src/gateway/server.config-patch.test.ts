@@ -104,14 +104,10 @@ describe("gateway config methods", () => {
         channels: { slack: { enabled: false, botToken: ref } },
       } as never);
 
-      const current = await rpcReq<{ hash?: string; config?: Record<string, unknown> }>(
-        requireWs(),
-        "config.get",
-        {},
-      );
+      const current = await rpcReq<{ hash?: string; config?: Record<string, unknown> }>(requireWs(), "config.get", {});
       expect(current.ok).toBe(true);
-      const redactedRef = (current.payload?.config as { channels: { slack: { botToken: { id: string } } } })
-        .channels.slack.botToken;
+      const redactedRef = (current.payload?.config as { channels: { slack: { botToken: { id: string } } } }).channels
+        .slack.botToken;
       // Precondition: the snapshot really is redacted at the id.
       expect(redactedRef.id).not.toBe(ref.id);
 
@@ -232,14 +228,10 @@ describe("gateway config methods", () => {
 
   // [g1-patch] gate: config writes require the safety acknowledgement flag.
   it("refuses config.patch without acknowledged_skills_loaded", async () => {
-    const res = await rpcReq<{ ok?: boolean; error?: { message?: string } }>(
-      requireWs(),
-      "config.patch",
-      {
-        raw: JSON.stringify({}),
-        baseHash: await getConfigHash(),
-      },
-    );
+    const res = await rpcReq<{ ok?: boolean; error?: { message?: string } }>(requireWs(), "config.patch", {
+      raw: JSON.stringify({}),
+      baseHash: await getConfigHash(),
+    });
     expect(res.ok).toBe(false);
     expect(res.error?.message ?? "").toContain("acknowledged_skills_loaded");
     expect(res.error?.message ?? "").toContain("nano-config-safety");
@@ -252,14 +244,10 @@ describe("gateway config methods", () => {
       "config.get",
       {},
     );
-    const res = await rpcReq<{ ok?: boolean; error?: { message?: string } }>(
-      requireWs(),
-      "config.set",
-      {
-        raw: JSON.stringify(current.payload?.config ?? {}, null, 2),
-        baseHash: current.payload?.hash,
-      },
-    );
+    const res = await rpcReq<{ ok?: boolean; error?: { message?: string } }>(requireWs(), "config.set", {
+      raw: JSON.stringify(current.payload?.config ?? {}, null, 2),
+      baseHash: current.payload?.hash,
+    });
     expect(res.ok).toBe(false);
     expect(res.error?.message ?? "").toContain("acknowledged_skills_loaded");
     // The config file on disk must not have been written.
@@ -361,10 +349,7 @@ describe("gateway server sessions", () => {
     expect(patched.ok).toBe(true);
     expect(patched.payload?.key).toBe("agent:ops:work");
 
-    const stored = loadSessionStore(storePath) as Record<
-      string,
-      { thinkingLevel?: string }
-    >;
+    const stored = loadSessionStore(storePath) as Record<string, { thinkingLevel?: string }>;
     expect(stored["agent:ops:work"]?.thinkingLevel).toBe("medium");
     expect(stored.main).toBeUndefined();
   });

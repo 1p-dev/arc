@@ -1,15 +1,9 @@
 import { normalizeAccountId } from "easy/plugin-sdk/account-resolution";
-import {
-  listResolvedDirectoryEntriesFromSources,
-  type DirectoryConfigParams,
-} from "easy/plugin-sdk/directory-runtime";
+import { listResolvedDirectoryEntriesFromSources, type DirectoryConfigParams } from "easy/plugin-sdk/directory-runtime";
 import { mergeSlackAccountConfig, resolveDefaultSlackAccountId } from "./accounts.js";
 import { parseSlackTarget } from "./targets.js";
 
-function resolveSlackDirectoryConfigAccount(
-  cfg: DirectoryConfigParams["cfg"],
-  accountId?: string | null,
-) {
+function resolveSlackDirectoryConfigAccount(cfg: DirectoryConfigParams["cfg"], accountId?: string | null) {
   const resolvedAccountId = normalizeAccountId(accountId ?? resolveDefaultSlackAccountId(cfg));
   const config = mergeSlackAccountConfig(cfg, resolvedAccountId);
   return {
@@ -26,9 +20,7 @@ export async function listSlackDirectoryPeersFromConfig(params: DirectoryConfigP
     resolveAccount: (cfg, accountId) => resolveSlackDirectoryConfigAccount(cfg, accountId),
     resolveSources: (account) => {
       const allowFrom = account.config.allowFrom ?? account.dm?.allowFrom ?? [];
-      const channelUsers = Object.values(account.config.channels ?? {}).flatMap(
-        (channel) => channel.users ?? [],
-      );
+      const channelUsers = Object.values(account.config.channels ?? {}).flatMap((channel) => channel.users ?? []);
       return [allowFrom, Object.keys(account.config.dms ?? {}), channelUsers];
     },
     normalizeId: (raw) => {

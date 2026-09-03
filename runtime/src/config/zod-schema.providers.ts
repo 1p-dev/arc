@@ -18,9 +18,7 @@ export * from "./zod-schema.providers-core.js";
 export * from "./zod-schema.providers-whatsapp.js";
 export { ChannelSentryVisibilitySchema } from "./zod-schema.channels.js";
 
-const ChannelModelByChannelSchema = z
-  .record(z.string(), z.record(z.string(), z.string()))
-  .optional();
+const ChannelModelByChannelSchema = z.record(z.string(), z.record(z.string(), z.string())).optional();
 
 export const ChannelsSchema = z
   .object({

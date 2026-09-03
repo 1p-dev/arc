@@ -16,19 +16,8 @@ import { removeChannelConfigWizard } from "./configure.channels.js";
 import { maybeInstallDaemon } from "./configure.daemon.js";
 import { promptAuthConfig } from "./configure.gateway-auth.js";
 import { promptGatewayConfig } from "./configure.gateway.js";
-import type {
-  ChannelsWizardMode,
-  ConfigureWizardParams,
-  WizardSection,
-} from "./configure.shared.js";
-import {
-  CONFIGURE_SECTION_OPTIONS,
-  confirm,
-  intro,
-  outro,
-  select,
-  text,
-} from "./configure.shared.js";
+import type { ChannelsWizardMode, ConfigureWizardParams, WizardSection } from "./configure.shared.js";
+import { CONFIGURE_SECTION_OPTIONS, confirm, intro, outro, select, text } from "./configure.shared.js";
 import { formatHealthCheckFailure } from "./health-format.js";
 import { healthCommand } from "./health.js";
 import { noteChannelStatus, setupChannels } from "./onboard-channels.js";
@@ -64,11 +53,7 @@ async function resolveGatewaySecretInputForWizard(params: {
   }
 }
 
-async function runGatewayHealthCheck(params: {
-  cfg: EasyConfig;
-  runtime: RuntimeEnv;
-  port: number;
-}): Promise<void> {
+async function runGatewayHealthCheck(params: { cfg: EasyConfig; runtime: RuntimeEnv; port: number }): Promise<void> {
   const localLinks = resolveControlUiLinks({
     bind: params.cfg.gateway?.bind ?? "loopback",
     port: params.port,
@@ -102,20 +87,15 @@ async function runGatewayHealthCheck(params: {
   } catch (err) {
     params.runtime.error(formatHealthCheckFailure(err));
     note(
-      [
-        "Docs:",
-        "https://docs.openclaw.ai/gateway/health",
-        "https://docs.openclaw.ai/gateway/troubleshooting",
-      ].join("\n"),
+      ["Docs:", "https://docs.openclaw.ai/gateway/health", "https://docs.openclaw.ai/gateway/troubleshooting"].join(
+        "\n",
+      ),
       "Health check help",
     );
   }
 }
 
-async function promptConfigureSection(
-  runtime: RuntimeEnv,
-  hasSelection: boolean,
-): Promise<ConfigureSectionChoice> {
+async function promptConfigureSection(runtime: RuntimeEnv, hasSelection: boolean): Promise<ConfigureSectionChoice> {
   return guardCancel(
     await select<ConfigureSectionChoice>({
       message: "Select sections to configure",
@@ -155,10 +135,7 @@ async function promptChannelMode(runtime: RuntimeEnv): Promise<ChannelsWizardMod
   ) as ChannelsWizardMode;
 }
 
-async function promptWebToolsConfig(
-  nextConfig: EasyConfig,
-  runtime: RuntimeEnv,
-): Promise<EasyConfig> {
+async function promptWebToolsConfig(nextConfig: EasyConfig, runtime: RuntimeEnv): Promise<EasyConfig> {
   const existingSearch = nextConfig.tools?.web?.search;
   const existingFetch = nextConfig.tools?.web?.fetch;
   const {
@@ -203,8 +180,7 @@ async function promptWebToolsConfig(
   const enableSearch = guardCancel(
     await confirm({
       message: "Enable web_search?",
-      initialValue:
-        existingSearch?.enabled ?? searchProviderOptions.some((e) => hasKeyForProvider(e.id)),
+      initialValue: existingSearch?.enabled ?? searchProviderOptions.some((e) => hasKeyForProvider(e.id)),
     }),
     runtime,
   );
@@ -338,10 +314,7 @@ async function promptWebToolsConfig(
   };
 }
 
-export async function runConfigureWizard(
-  opts: ConfigureWizardParams,
-  runtime: RuntimeEnv = defaultRuntime,
-) {
+export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: RuntimeEnv = defaultRuntime) {
   try {
     intro(opts.command === "update" ? "Easy update wizard" : "Easy configure");
     const prompter = createClackPrompter();
@@ -363,9 +336,7 @@ export async function runConfigureWizard(
         );
       }
       if (!snapshot.valid) {
-        outro(
-          "Config invalid. Fix the reported issues, then re-run configure.",
-        );
+        outro("Config invalid. Fix the reported issues, then re-run configure.");
         runtime.exit(1);
         return;
       }
@@ -407,9 +378,7 @@ export async function runConfigureWizard(
           {
             value: "local",
             label: "Local (this machine)",
-            hint: localProbe.ok
-              ? `Gateway reachable (${localUrl})`
-              : `No gateway detected (${localUrl})`,
+            hint: localProbe.ok ? `Gateway reachable (${localUrl})` : `No gateway detected (${localUrl})`,
           },
           {
             value: "remote",
@@ -450,9 +419,7 @@ export async function runConfigureWizard(
       didSetGatewayMode = true;
     }
     let workspaceDir =
-      nextConfig.agents?.defaults?.workspace ??
-      baseConfig.agents?.defaults?.workspace ??
-      DEFAULT_WORKSPACE;
+      nextConfig.agents?.defaults?.workspace ?? baseConfig.agents?.defaults?.workspace ?? DEFAULT_WORKSPACE;
     let gatewayPort = resolveGatewayPort(baseConfig);
 
     const persistConfig = async () => {
@@ -474,9 +441,7 @@ export async function runConfigureWizard(
       );
       workspaceDir = resolveUserPath(String(workspaceInput ?? "").trim() || DEFAULT_WORKSPACE);
       if (!snapshot.exists) {
-        const indicators = ["MEMORY.md", "memory", ".git"].map((name) =>
-          nodePath.join(workspaceDir, name),
-        );
+        const indicators = ["MEMORY.md", "memory", ".git"].map((name) => nodePath.join(workspaceDir, name));
         const hasExistingContent = (
           await Promise.all(
             indicators.map(async (candidate) => {

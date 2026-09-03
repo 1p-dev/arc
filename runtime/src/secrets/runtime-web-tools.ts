@@ -2,10 +2,7 @@ import type { EasyConfig } from "../config/config.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { listBundledWebSearchPluginIds } from "../plugins/bundled-web-search-ids.js";
 import { resolveBundledWebSearchPluginId } from "../plugins/bundled-web-search-provider-ids.js";
-import type {
-  PluginWebSearchProviderEntry,
-  WebSearchCredentialResolutionSource,
-} from "../plugins/types.js";
+import type { PluginWebSearchProviderEntry, WebSearchCredentialResolutionSource } from "../plugins/types.js";
 import { resolveBundledPluginWebSearchProviders } from "../plugins/web-search-providers.js";
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
 import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
@@ -98,10 +95,7 @@ function hasCustomWebSearchPluginRisk(config: EasyConfig): boolean {
   return false;
 }
 
-function readNonEmptyEnvValue(
-  env: NodeJS.ProcessEnv,
-  names: string[],
-): { value?: string; envVar?: string } {
+function readNonEmptyEnvValue(env: NodeJS.ProcessEnv, names: string[]): { value?: string; envVar?: string } {
   for (const envVar of names) {
     const value = normalizeSecretInput(env[envVar]);
     if (value) {
@@ -215,8 +209,7 @@ async function resolveSecretInputWithEnvFallback(params: {
     };
   }
 
-  const fallback =
-    ref.source === "vault" ? {} : readNonEmptyEnvValue(params.context.env, params.envVars);
+  const fallback = ref.source === "vault" ? {} : readNonEmptyEnvValue(params.context.env, params.envVars);
   if (fallback.value) {
     return {
       value: fallback.value,
@@ -262,10 +255,7 @@ function setResolvedWebSearchApiKey(params: {
   params.provider.setCredentialValue(search, params.value);
 }
 
-function setResolvedFirecrawlApiKey(params: {
-  resolvedConfig: EasyConfig;
-  value: unknown;
-}): void {
+function setResolvedFirecrawlApiKey(params: { resolvedConfig: EasyConfig; value: unknown }): void {
   const tools = ensureObject(params.resolvedConfig as Record<string, unknown>, "tools");
   const web = ensureObject(tools, "web");
   const fetch = ensureObject(web, "fetch");
@@ -281,9 +271,7 @@ function inactivePathsForProvider(provider: PluginWebSearchProviderEntry): strin
   if (provider.requiresCredential === false) {
     return [];
   }
-  return provider.inactiveSecretPaths?.length
-    ? provider.inactiveSecretPaths
-    : [provider.credentialPath];
+  return provider.inactiveSecretPaths?.length ? provider.inactiveSecretPaths : [provider.credentialPath];
 }
 
 function hasConfiguredSecretRef(value: unknown, defaults: SecretDefaults | undefined): boolean {
@@ -295,10 +283,7 @@ function hasConfiguredSecretRef(value: unknown, defaults: SecretDefaults | undef
   );
 }
 
-function hasConfiguredPluginWebSearchSecretRef(
-  config: EasyConfig,
-  defaults: SecretDefaults | undefined,
-): boolean {
+function hasConfiguredPluginWebSearchSecretRef(config: EasyConfig, defaults: SecretDefaults | undefined): boolean {
   const entries = config.plugins?.entries;
   if (!isRecord(entries)) {
     return false;
@@ -324,11 +309,9 @@ export async function resolveRuntimeWebTools(params: {
   const tools = isRecord(params.sourceConfig.tools) ? params.sourceConfig.tools : undefined;
   const web = isRecord(tools?.web) ? tools.web : undefined;
   const search = isRecord(web?.search) ? web.search : undefined;
-  const shouldResolveSearch =
-    Boolean(search) || hasConfiguredPluginWebSearchSecretRef(params.sourceConfig, defaults);
+  const shouldResolveSearch = Boolean(search) || hasConfiguredPluginWebSearchSecretRef(params.sourceConfig, defaults);
   const searchConfig = search ?? {};
-  const rawProvider =
-    typeof searchConfig.provider === "string" ? searchConfig.provider.trim().toLowerCase() : "";
+  const rawProvider = typeof searchConfig.provider === "string" ? searchConfig.provider.trim().toLowerCase() : "";
   const configuredBundledPluginId = resolveBundledWebSearchPluginId(rawProvider);
   const providers = sortWebSearchProvidersForAutoDetect(
     shouldResolveSearch
@@ -409,8 +392,7 @@ export async function resolveRuntimeWebTools(params: {
       }
       const path = keyPathForProvider(provider);
       const value =
-        provider.getConfiguredCredentialValue?.(params.sourceConfig) ??
-        provider.getCredentialValue(searchConfig);
+        provider.getConfiguredCredentialValue?.(params.sourceConfig) ?? provider.getCredentialValue(searchConfig);
       const resolution = await resolveSecretInputWithEnvFallback({
         sourceConfig: params.sourceConfig,
         context: params.context,
@@ -556,19 +538,13 @@ export async function resolveRuntimeWebTools(params: {
     }
   }
 
-  if (
-    searchEnabled &&
-    shouldResolveSearch &&
-    !configuredProvider &&
-    searchMetadata.selectedProvider
-  ) {
+  if (searchEnabled && shouldResolveSearch && !configuredProvider && searchMetadata.selectedProvider) {
     for (const provider of providers) {
       if (provider.id === searchMetadata.selectedProvider) {
         continue;
       }
       const value =
-        provider.getConfiguredCredentialValue?.(params.sourceConfig) ??
-        provider.getCredentialValue(searchConfig);
+        provider.getConfiguredCredentialValue?.(params.sourceConfig) ?? provider.getCredentialValue(searchConfig);
       if (!hasConfiguredSecretRef(value, defaults)) {
         continue;
       }
@@ -582,9 +558,7 @@ export async function resolveRuntimeWebTools(params: {
     }
   } else if (search && !searchEnabled) {
     for (const provider of providers) {
-      const value =
-        provider.getConfiguredCredentialValue?.(params.sourceConfig) ??
-        provider.getCredentialValue(search);
+      const value = provider.getConfiguredCredentialValue?.(params.sourceConfig) ?? provider.getCredentialValue(search);
       if (!hasConfiguredSecretRef(value, defaults)) {
         continue;
       }
@@ -604,8 +578,7 @@ export async function resolveRuntimeWebTools(params: {
         continue;
       }
       const value =
-        provider.getConfiguredCredentialValue?.(params.sourceConfig) ??
-        provider.getCredentialValue(searchConfig);
+        provider.getConfiguredCredentialValue?.(params.sourceConfig) ?? provider.getCredentialValue(searchConfig);
       if (!hasConfiguredSecretRef(value, defaults)) {
         continue;
       }
@@ -693,9 +666,7 @@ export async function resolveRuntimeWebTools(params: {
       pushInactiveSurfaceWarning({
         context: params.context,
         path: firecrawlPath,
-        details: !fetchEnabled
-          ? "tools.web.fetch is disabled."
-          : "tools.web.fetch.firecrawl.enabled is false.",
+        details: !fetchEnabled ? "tools.web.fetch is disabled." : "tools.web.fetch.firecrawl.enabled is false.",
       });
       firecrawlResolution = {
         source: "secretRef",

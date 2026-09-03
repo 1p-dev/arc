@@ -20,16 +20,13 @@ describe("provider environment migration discovery", () => {
     });
 
     expect(discovered.candidates).toHaveLength(4);
-    expect(
-      discovered.candidates.filter((candidate) => candidate.sourceName === "OPENAI_API_KEY"),
-    ).toEqual([
+    expect(discovered.candidates.filter((candidate) => candidate.sourceName === "OPENAI_API_KEY")).toEqual([
       expect.objectContaining({ conflictGroupId: expect.stringMatching(/^provider-conflict:/) }),
       expect.objectContaining({ conflictGroupId: expect.stringMatching(/^provider-conflict:/) }),
     ]);
-    expect(
-      discovered.candidates.find((candidate) => candidate.sourceName === "OPENROUTER_API_KEY")
-        ?.providers,
-    ).toEqual(expect.arrayContaining(["openrouter", "perplexity"]));
+    expect(discovered.candidates.find((candidate) => candidate.sourceName === "OPENROUTER_API_KEY")?.providers).toEqual(
+      expect.arrayContaining(["openrouter", "perplexity"]),
+    );
     expect(discovered.candidates).toContainEqual(
       expect.objectContaining({
         sourceName: "UNKNOWN_SERVICE_TOKEN",

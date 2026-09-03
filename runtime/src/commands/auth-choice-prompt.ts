@@ -39,10 +39,7 @@ export async function promptAuthChoiceGrouped(params: {
     const group = availableGroups.find((candidate) => candidate.value === providerSelection);
 
     if (!group || group.options.length === 0) {
-      await params.prompter.note(
-        "No auth methods available for that provider.",
-        "Model/auth choice",
-      );
+      await params.prompter.note("No auth methods available for that provider.", "Model/auth choice");
       continue;
     }
 

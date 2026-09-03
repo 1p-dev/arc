@@ -63,10 +63,7 @@ function isOfficialKimiCodeBaseUrl(baseUrl?: string): boolean {
   try {
     const url = new URL(baseUrl);
     const path = url.pathname.replace(/\/+$/, "");
-    return (
-      url.origin.toLowerCase() === "https://api.kimi.com" &&
-      (path === "/coding" || path === "/coding/v1")
-    );
+    return url.origin.toLowerCase() === "https://api.kimi.com" && (path === "/coding" || path === "/coding/v1");
   } catch {
     return false;
   }
@@ -95,8 +92,7 @@ export async function validateKimiProviderCredential(params: {
 }): Promise<void> {
   const fetchFn = params.fetchFn ?? fetch;
   const timeoutMs = params.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const moonshotEndpoint =
-    params.provider === "moonshot" ? resolveMoonshotBalanceEndpoint(params.baseUrl) : undefined;
+  const moonshotEndpoint = params.provider === "moonshot" ? resolveMoonshotBalanceEndpoint(params.baseUrl) : undefined;
   const primaryUrl =
     params.provider === "kimi"
       ? isOfficialKimiCodeBaseUrl(params.baseUrl)
@@ -126,9 +122,7 @@ export async function validateKimiProviderCredential(params: {
   }
 
   const oppositeUrls =
-    params.provider === "kimi"
-      ? [KIMI_API_AI_BALANCE_URL, KIMI_API_CN_BALANCE_URL]
-      : [KIMI_CODE_MODELS_URL];
+    params.provider === "kimi" ? [KIMI_API_AI_BALANCE_URL, KIMI_API_CN_BALANCE_URL] : [KIMI_CODE_MODELS_URL];
   for (const url of oppositeUrls) {
     const opposite = await probeCredential({
       url,
@@ -144,9 +138,7 @@ export async function validateKimiProviderCredential(params: {
       );
     }
   }
-  throw new KimiCredentialValidationError(
-    invalidCredentialMessage(params.provider, primary.status),
-  );
+  throw new KimiCredentialValidationError(invalidCredentialMessage(params.provider, primary.status));
 }
 
 export const __testing = {

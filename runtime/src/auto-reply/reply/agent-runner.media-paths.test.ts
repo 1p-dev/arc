@@ -16,12 +16,8 @@ vi.mock("../../agents/model-fallback.js", () => ({
     if (!callerSignal) return candidateSignal;
     return AbortSignal.any([callerSignal, candidateSignal]);
   },
-  resolveSessionActiveModelCandidate: (
-    entry: { modelProvider?: string; model?: string } | null | undefined,
-  ) =>
-    entry?.modelProvider && entry.model
-      ? { provider: entry.modelProvider, model: entry.model }
-      : undefined,
+  resolveSessionActiveModelCandidate: (entry: { modelProvider?: string; model?: string } | null | undefined) =>
+    entry?.modelProvider && entry.model ? { provider: entry.modelProvider, model: entry.model } : undefined,
   runWithModelFallback: (params: {
     provider: string;
     model: string;
@@ -30,9 +26,7 @@ vi.mock("../../agents/model-fallback.js", () => ({
 }));
 
 vi.mock("../../agents/pi-embedded.js", async () => {
-  const actual = await vi.importActual<typeof import("../../agents/pi-embedded.js")>(
-    "../../agents/pi-embedded.js",
-  );
+  const actual = await vi.importActual<typeof import("../../agents/pi-embedded.js")>("../../agents/pi-embedded.js");
   return {
     ...actual,
     queueEmbeddedPiMessage: vi.fn().mockReturnValue(false),

@@ -63,12 +63,12 @@ describe("gateway local runtime capability authentication", () => {
       expect(connected.payload?.type).toBe("hello-ok");
       expect(connected.payload?.features).toEqual({ methods: ["health"], events: [] });
       expect(connected.payload?.snapshot).toMatchObject({ presence: [], health: {} });
-      expect(
-        connected.payload?.snapshot as { configPath?: unknown; sessionDefaults?: unknown },
-      ).not.toHaveProperty("configPath");
-      expect(
-        connected.payload?.snapshot as { configPath?: unknown; sessionDefaults?: unknown },
-      ).not.toHaveProperty("sessionDefaults");
+      expect(connected.payload?.snapshot as { configPath?: unknown; sessionDefaults?: unknown }).not.toHaveProperty(
+        "configPath",
+      );
+      expect(connected.payload?.snapshot as { configPath?: unknown; sessionDefaults?: unknown }).not.toHaveProperty(
+        "sessionDefaults",
+      );
       expect(JSON.stringify(connected)).not.toContain(issued.token);
 
       const allowed = await rpcReq(capabilityWs, "health");
@@ -79,9 +79,7 @@ describe("gateway local runtime capability authentication", () => {
       expect(denied.error?.message).toBe("method not permitted by local runtime capability");
       expect(JSON.stringify(denied)).not.toContain(issued.token);
 
-      expect(
-        getLocalRuntimeGatewayCapabilityMetadata(issued.capability.capabilityId),
-      ).toMatchObject({
+      expect(getLocalRuntimeGatewayCapabilityMetadata(issued.capability.capabilityId)).toMatchObject({
         agentId: "agent-1",
         projectId: "project-1",
         sessionKey: "agent:agent-1:session-1",

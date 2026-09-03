@@ -52,14 +52,9 @@ describe("handleCommands /plugins", () => {
       expect(listResult.reply?.text).toContain("superpowers");
       expect(listResult.reply?.text).toContain("[disabled]");
 
-      const showParams = buildCommandTestParams(
-        "/plugins inspect superpowers",
-        buildCfg(),
-        undefined,
-        {
-          workspaceDir,
-        },
-      );
+      const showParams = buildCommandTestParams("/plugins inspect superpowers", buildCfg(), undefined, {
+        workspaceDir,
+      });
       showParams.command.senderIsOwner = true;
       const showResult = await handleCommands(showParams);
       expect(showResult.reply?.text).toContain('"id": "superpowers"');
@@ -67,14 +62,9 @@ describe("handleCommands /plugins", () => {
       expect(showResult.reply?.text).toContain('"shape":');
       expect(showResult.reply?.text).toContain('"compatibilityWarnings": []');
 
-      const inspectAllParams = buildCommandTestParams(
-        "/plugins inspect all",
-        buildCfg(),
-        undefined,
-        {
-          workspaceDir,
-        },
-      );
+      const inspectAllParams = buildCommandTestParams("/plugins inspect all", buildCfg(), undefined, {
+        workspaceDir,
+      });
       inspectAllParams.command.senderIsOwner = true;
       const inspectAllResult = await handleCommands(inspectAllParams);
       expect(inspectAllResult.reply?.text).toContain("```json");

@@ -132,9 +132,7 @@ describe("subagent registry archive behavior", () => {
     });
 
     expect(replaced).toBe(true);
-    const run = mod
-      .listSubagentRunsForRequester("agent:main:main")
-      .find((entry) => entry.runId === "run-new");
+    const run = mod.listSubagentRunsForRequester("agent:main:main").find((entry) => entry.runId === "run-new");
     expect(run?.spawnMode).toBe("run");
     expect(run?.archiveAtMs).toBeUndefined();
   });
@@ -161,9 +159,7 @@ describe("subagent registry archive behavior", () => {
     });
 
     expect(replaced).toBe(true);
-    const run = mod
-      .listSubagentRunsForRequester("agent:main:main")
-      .find((entry) => entry.runId === "run-delete-new");
+    const run = mod.listSubagentRunsForRequester("agent:main:main").find((entry) => entry.runId === "run-delete-new");
     expect(run?.archiveAtMs).toBe(Date.now() + 60_000);
   });
 

@@ -44,10 +44,7 @@ export async function encryptVaultRecord(params: {
     cipher.setAAD(Buffer.from(contextString(params.context, "payload"), "utf8"));
     const ciphertext = Buffer.concat([cipher.update(params.plaintext), cipher.final()]);
     const authenticationTag = cipher.getAuthTag();
-    const wrappedKey = await params.keyProvider.wrapKey(
-      dataKey,
-      contextString(params.context, "data-key"),
-    );
+    const wrappedKey = await params.keyProvider.wrapKey(dataKey, contextString(params.context, "data-key"));
     return { algorithm: PAYLOAD_ALGORITHM, nonce, authenticationTag, ciphertext, wrappedKey };
   } finally {
     dataKey.fill(0);
@@ -84,10 +81,7 @@ export async function rewrapVaultRecordKey(params: {
   wrappedKey: VaultWrappedKey;
   keyProvider: VaultKeyProvider;
 }): Promise<VaultWrappedKey> {
-  const dataKey = await params.keyProvider.unwrapKey(
-    params.wrappedKey,
-    contextString(params.context, "data-key"),
-  );
+  const dataKey = await params.keyProvider.unwrapKey(params.wrappedKey, contextString(params.context, "data-key"));
   try {
     if (dataKey.length !== DATA_KEY_BYTES) {
       throw new Error("Vault data key has an invalid length");

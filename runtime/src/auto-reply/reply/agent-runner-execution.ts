@@ -42,31 +42,16 @@ import {
   type SessionEntry,
 } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
-import {
-  deferAgentTerminalError,
-  emitAgentEvent,
-  registerAgentRunContext,
-} from "../../infra/agent-events.js";
+import { deferAgentTerminalError, emitAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
 import { defaultRuntime } from "../../runtime.js";
-import {
-  isMarkdownCapableMessageChannel,
-  resolveMessageChannel,
-} from "../../utils/message-channel.js";
+import { isMarkdownCapableMessageChannel, resolveMessageChannel } from "../../utils/message-channel.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
 import type { TemplateContext } from "../templating.js";
 import type { VerboseLevel } from "../thinking.js";
-import {
-  SENTRY_TOKEN,
-  isSilentReplyPrefixText,
-  isSilentReplyText,
-  SILENT_REPLY_TOKEN,
-} from "../tokens.js";
+import { SENTRY_TOKEN, isSilentReplyPrefixText, isSilentReplyText, SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
-import {
-  buildEmbeddedRunExecutionParams,
-  resolveModelFallbackOptions,
-} from "./agent-runner-utils.js";
+import { buildEmbeddedRunExecutionParams, resolveModelFallbackOptions } from "./agent-runner-utils.js";
 import { type BlockReplyPipeline } from "./block-reply-pipeline.js";
 import type { FollowupRun } from "./queue.js";
 import { createBlockReplyDeliveryHandler } from "./reply-delivery.js";
@@ -157,9 +142,7 @@ async function runAgentTurnWithFallbackUnchecked(
     params.opts?.onAgentRunStart?.(runId);
   };
   const shouldSurfaceToControlUi = isInternalMessageChannel(
-    params.followupRun.run.messageProvider ??
-      params.sessionCtx.Surface ??
-      params.sessionCtx.Provider,
+    params.followupRun.run.messageProvider ?? params.sessionCtx.Surface ?? params.sessionCtx.Provider,
   );
   if (params.sessionKey) {
     registerAgentRunContext(runId, {
@@ -202,8 +185,7 @@ async function runAgentTurnWithFallbackUnchecked(
         ...senderContext,
         ...runBaseParams,
         groupId: resolveGroupSessionKey(params.sessionCtx)?.id,
-        groupChannel:
-          params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
+        groupChannel: params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
         groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
         sessionFile: params.followupRun.run.sessionFile,
         currentTokenCount: candidate.persistedInputTokens,
@@ -270,10 +252,7 @@ async function runAgentTurnWithFallbackUnchecked(
         if (isSilentReplyText(text, SILENT_REPLY_TOKEN)) {
           return { skip: true };
         }
-        if (
-          isSilentReplyPrefixText(text, SILENT_REPLY_TOKEN) ||
-          isSilentReplyPrefixText(text, SENTRY_TOKEN)
-        ) {
+        if (isSilentReplyPrefixText(text, SILENT_REPLY_TOKEN) || isSilentReplyPrefixText(text, SENTRY_TOKEN)) {
           return { skip: true };
         }
         if (!text) {
@@ -340,12 +319,9 @@ async function runAgentTurnWithFallbackUnchecked(
         activeCandidate: resolveSessionActiveModelCandidate(activeSessionEntryAtStart),
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         run: (provider, model, runOptions) => {
-          const resumesPersistedWholeCycle =
-            didRetryTransientHttpError && fallbackAttemptIndex === 0 && turnPersisted;
+          const resumesPersistedWholeCycle = didRetryTransientHttpError && fallbackAttemptIndex === 0 && turnPersisted;
           const isFallbackRetry =
-            runOptions?.fallbackTransition !== undefined ||
-            fallbackAttemptIndex > 0 ||
-            resumesPersistedWholeCycle;
+            runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0 || resumesPersistedWholeCycle;
           fallbackAttemptIndex += 1;
           const resumeFailedTurn = isFallbackRetry && turnPersisted;
           const attemptPrompt = params.commandBody;
@@ -397,19 +373,14 @@ async function runAgentTurnWithFallbackUnchecked(
                   model,
                   thinkLevel: params.followupRun.run.thinkLevel,
                   timeoutMs: params.followupRun.run.timeoutMs,
-                  abortSignal: combineModelFallbackAbortSignals(
-                    params.opts?.abortSignal,
-                    runOptions?.signal,
-                  ),
+                  abortSignal: combineModelFallbackAbortSignals(params.opts?.abortSignal, runOptions?.signal),
                   runId,
                   extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                   ownerNumbers: params.followupRun.run.ownerNumbers,
                   cliSessionId,
                   bootstrapPromptWarningSignaturesSeen,
                   bootstrapPromptWarningSignature:
-                    bootstrapPromptWarningSignaturesSeen[
-                      bootstrapPromptWarningSignaturesSeen.length - 1
-                    ],
+                    bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
                   images: attemptImages,
                 });
                 bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
@@ -455,17 +426,15 @@ async function runAgentTurnWithFallbackUnchecked(
               }
             })();
           }
-          const { embeddedContext, senderContext, runBaseParams } = buildEmbeddedRunExecutionParams(
-            {
-              run: params.followupRun.run,
-              sessionCtx: params.sessionCtx,
-              hasRepliedRef: params.opts?.hasRepliedRef,
-              provider,
-              runId,
-              allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
-              model,
-            },
-          );
+          const { embeddedContext, senderContext, runBaseParams } = buildEmbeddedRunExecutionParams({
+            run: params.followupRun.run,
+            sessionCtx: params.sessionCtx,
+            hasRepliedRef: params.opts?.hasRepliedRef,
+            provider,
+            runId,
+            allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            model,
+          });
           return (async () => {
             let attemptCompactionCount = 0;
             try {
@@ -481,8 +450,7 @@ async function runAgentTurnWithFallbackUnchecked(
                 allowGatewaySubagentBinding: true,
                 trigger: params.isSentry ? "heartbeat" : "user",
                 groupId: resolveGroupSessionKey(params.sessionCtx)?.id,
-                groupChannel:
-                  params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
+                groupChannel: params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
                 groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
                 ...senderContext,
                 ...runBaseParams,
@@ -492,10 +460,7 @@ async function runAgentTurnWithFallbackUnchecked(
                 inboundSystemContext: params.followupRun.inboundSystemContext,
                 extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                 toolResultFormat: (() => {
-                  const channel = resolveMessageChannel(
-                    params.sessionCtx.Surface,
-                    params.sessionCtx.Provider,
-                  );
+                  const channel = resolveMessageChannel(params.sessionCtx.Surface, params.sessionCtx.Provider);
                   if (!channel) {
                     return "markdown";
                   }
@@ -505,10 +470,7 @@ async function runAgentTurnWithFallbackUnchecked(
                 bootstrapContextMode: params.opts?.bootstrapContextMode,
                 bootstrapContextRunKind: params.opts?.isSentry ? "heartbeat" : "default",
                 images: attemptImages,
-                abortSignal: combineModelFallbackAbortSignals(
-                  params.opts?.abortSignal,
-                  runOptions?.signal,
-                ),
+                abortSignal: combineModelFallbackAbortSignals(params.opts?.abortSignal, runOptions?.signal),
                 blockReplyBreak: params.resolvedBlockStreamingBreak,
                 blockReplyChunking: params.blockReplyChunking,
                 onPartialReply: async (payload) => {
@@ -537,15 +499,11 @@ async function runAgentTurnWithFallbackUnchecked(
                     : undefined,
                 onReasoningEnd: params.opts?.onReasoningEnd,
                 onAgentEvent: async (evt) => {
-                  if (
-                    evt.stream === "lifecycle" &&
-                    (evt.data.phase === "end" || evt.data.phase === "error")
-                  ) {
+                  if (evt.stream === "lifecycle" && (evt.data.phase === "end" || evt.data.phase === "error")) {
                     lifecycleEnded = true;
                   }
                   // Signal run start only after the embedded agent emits real activity.
-                  const hasLifecyclePhase =
-                    evt.stream === "lifecycle" && typeof evt.data.phase === "string";
+                  const hasLifecyclePhase = evt.stream === "lifecycle" && typeof evt.data.phase === "string";
                   if (evt.stream !== "lifecycle" || hasLifecyclePhase) {
                     notifyAgentRunStart();
                   }
@@ -569,8 +527,7 @@ async function runAgentTurnWithFallbackUnchecked(
                         // Send directly via opts.onBlockReply (bypassing the
                         // pipeline) so the notice does not cause final payloads
                         // to be discarded on non-streaming model paths.
-                        const currentMessageId =
-                          params.sessionCtx.MessageSidFull ?? params.sessionCtx.MessageSid;
+                        const currentMessageId = params.sessionCtx.MessageSidFull ?? params.sessionCtx.MessageSid;
                         const noticePayload = params.applyReplyToMode({
                           text: "🧹 Compacting context...",
                           replyToId: currentMessageId,
@@ -582,9 +539,7 @@ async function runAgentTurnWithFallbackUnchecked(
                         } catch (err) {
                           // Non-critical notice delivery failure should not
                           // bubble out of the fire-and-forget event handler.
-                          logVerbose(
-                            `compaction start notice delivery failed (non-fatal): ${String(err)}`,
-                          );
+                          logVerbose(`compaction start notice delivery failed (non-fatal): ${String(err)}`);
                         }
                       }
                     }
@@ -609,9 +564,7 @@ async function runAgentTurnWithFallbackUnchecked(
                 shouldEmitToolOutput: params.shouldEmitToolOutput,
                 bootstrapPromptWarningSignaturesSeen,
                 bootstrapPromptWarningSignature:
-                  bootstrapPromptWarningSignaturesSeen[
-                    bootstrapPromptWarningSignaturesSeen.length - 1
-                  ],
+                  bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
                 onToolResult: onToolResult
                   ? (() => {
                       // Serialize tool result delivery to preserve message ordering.
@@ -647,10 +600,7 @@ async function runAgentTurnWithFallbackUnchecked(
               bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
                 result.meta?.systemPromptReport,
               );
-              const resultCompactionCount = Math.max(
-                0,
-                result.meta?.agentMeta?.compactionCount ?? 0,
-              );
+              const resultCompactionCount = Math.max(0, result.meta?.agentMeta?.compactionCount ?? 0);
               attemptCompactionCount = Math.max(attemptCompactionCount, resultCompactionCount);
               return result;
             } finally {
@@ -731,12 +681,7 @@ async function runAgentTurnWithFallbackUnchecked(
       }
 
       // Auto-recover from Gemini session corruption by resetting the session
-      if (
-        isSessionCorruption &&
-        params.sessionKey &&
-        params.activeSessionStore &&
-        params.storePath
-      ) {
+      if (isSessionCorruption && params.sessionKey && params.activeSessionStore && params.storePath) {
         const sessionKey = params.sessionKey;
         const corruptedSessionId = params.getActiveSessionEntry()?.sessionId;
         defaultRuntime.error(
@@ -763,9 +708,7 @@ async function runAgentTurnWithFallbackUnchecked(
             sessionKeys: [sessionKey],
           });
         } catch (cleanupErr) {
-          defaultRuntime.error(
-            `Failed to reset corrupted session ${params.sessionKey}: ${String(cleanupErr)}`,
-          );
+          defaultRuntime.error(`Failed to reset corrupted session ${params.sessionKey}: ${String(cleanupErr)}`);
         }
 
         releaseTerminalFailure(err);
@@ -799,9 +742,7 @@ async function runAgentTurnWithFallbackUnchecked(
       }
 
       defaultRuntime.error(`Embedded agent failed before reply: ${message}`);
-      const safeMessage = isTransientHttp
-        ? sanitizeUserFacingText(message, { errorContext: true })
-        : message;
+      const safeMessage = isTransientHttp ? sanitizeUserFacingText(message, { errorContext: true }) : message;
       const trimmedMessage = safeMessage.replace(/\.\s*$/, "");
       const fallbackText = isModelFallbackFailureError(err)
         ? formatTerminalModelFailureForUser(err)

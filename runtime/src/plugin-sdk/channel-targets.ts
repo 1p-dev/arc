@@ -23,7 +23,4 @@ export {
   type MessagingTargetKind,
   type MessagingTargetParseOptions,
 } from "../channels/targets.js";
-export {
-  buildUnresolvedTargetResults,
-  resolveTargetsWithOptionalToken,
-} from "../channels/plugins/target-resolvers.js";
+export { buildUnresolvedTargetResults, resolveTargetsWithOptionalToken } from "../channels/plugins/target-resolvers.js";

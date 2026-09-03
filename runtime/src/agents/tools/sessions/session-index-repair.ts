@@ -42,17 +42,16 @@
  * temp WS tools can be retired.
  */
 
-import * as path from "path";
 import * as fs from "fs";
-
+import * as path from "path";
 import { resolveEasyStateDir } from "../../../canon/paths.js";
-import { loadSessionStore, parseAgentIdFromKey } from "../../../sessions/session-files.js";
 import {
   sessionIndexList,
   sessionIndexRepairSessionIds,
   type SessionIndexSessionIdRepairEntry,
 } from "../../../chat-catalog/session-index.js";
 import { emitSessionIndexUpdated } from "../../../infra/domain-events/publishers.js";
+import { loadSessionStore, parseAgentIdFromKey } from "../../../sessions/session-files.js";
 
 const DEFAULT_MAX_FIXES = 200;
 const HARD_CEILING_MAX_FIXES = 5000;
@@ -88,10 +87,10 @@ interface TranscriptProbeError {
   message: string;
 }
 
-function probeTranscript(pathname: string, expectedSessionId: string):
-  | { state: "present" }
-  | { state: "absent" }
-  | { state: "error"; code: string | null; message: string } {
+function probeTranscript(
+  pathname: string,
+  expectedSessionId: string,
+): { state: "present" } | { state: "absent" } | { state: "error"; code: string | null; message: string } {
   try {
     const stat = fs.statSync(pathname);
     if (!stat.isFile()) {
@@ -102,7 +101,7 @@ function probeTranscript(pathname: string, expectedSessionId: string):
       const buffer = Buffer.alloc(4096);
       const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
       const firstLine = buffer.subarray(0, bytesRead).toString("utf8").split("\n", 1)[0]?.trim();
-      const header = firstLine ? JSON.parse(firstLine) as { type?: unknown; id?: unknown } : null;
+      const header = firstLine ? (JSON.parse(firstLine) as { type?: unknown; id?: unknown }) : null;
       if (header?.type !== "session" || header.id !== expectedSessionId) {
         return {
           state: "error",
@@ -208,10 +207,14 @@ export function createSessionIndexRepairTool() {
             `Could not enumerate easy.db catalogue agents: ${e instanceof Error ? e.message : String(e)}`,
           );
         }
-        sweepAgents = Array.from(new Set([
-          ...Object.keys(store).map((key) => parseAgentIdFromKey(key)),
-          ...catalogueRows.map((row) => row.agentId || parseAgentIdFromKey(row.sessionKey)),
-        ].filter((candidate): candidate is string => Boolean(candidate))));
+        sweepAgents = Array.from(
+          new Set(
+            [
+              ...Object.keys(store).map((key) => parseAgentIdFromKey(key)),
+              ...catalogueRows.map((row) => row.agentId || parseAgentIdFromKey(row.sessionKey)),
+            ].filter((candidate): candidate is string => Boolean(candidate)),
+          ),
+        );
       } else {
         sweepAgents = [agentId];
       }
@@ -304,13 +307,7 @@ export function createSessionIndexRepairTool() {
               : undefined) ||
             parseAgentIdFromKey(row.sessionKey) ||
             a;
-          const jsonlPath = path.join(
-            stateDir,
-            "agents",
-            agentDirFromEntry,
-            "sessions",
-            `${targetSessionId}.jsonl`,
-          );
+          const jsonlPath = path.join(stateDir, "agents", agentDirFromEntry, "sessions", `${targetSessionId}.jsonl`);
           const transcriptProbe = probeTranscript(jsonlPath, targetSessionId);
           if (transcriptProbe.state === "absent") {
             skipped.push({

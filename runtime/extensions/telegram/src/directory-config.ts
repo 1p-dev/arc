@@ -9,12 +9,8 @@ export async function listTelegramDirectoryPeersFromConfig(params: DirectoryConf
   return listInspectedDirectoryEntriesFromSources({
     ...params,
     kind: "user",
-    inspectAccount: (cfg, accountId) =>
-      inspectTelegramAccount({ cfg, accountId }) as InspectedTelegramAccount | null,
-    resolveSources: (account) => [
-      mapAllowFromEntries(account.config.allowFrom),
-      Object.keys(account.config.dms ?? {}),
-    ],
+    inspectAccount: (cfg, accountId) => inspectTelegramAccount({ cfg, accountId }) as InspectedTelegramAccount | null,
+    resolveSources: (account) => [mapAllowFromEntries(account.config.allowFrom), Object.keys(account.config.dms ?? {})],
     normalizeId: (entry) => {
       const trimmed = entry.replace(/^(telegram|tg):/i, "").trim();
       if (!trimmed) {
@@ -32,8 +28,7 @@ export async function listTelegramDirectoryGroupsFromConfig(params: DirectoryCon
   return listInspectedDirectoryEntriesFromSources({
     ...params,
     kind: "group",
-    inspectAccount: (cfg, accountId) =>
-      inspectTelegramAccount({ cfg, accountId }) as InspectedTelegramAccount | null,
+    inspectAccount: (cfg, accountId) => inspectTelegramAccount({ cfg, accountId }) as InspectedTelegramAccount | null,
     resolveSources: (account) => [Object.keys(account.config.groups ?? {})],
     normalizeId: (entry) => entry.trim() || null,
   });

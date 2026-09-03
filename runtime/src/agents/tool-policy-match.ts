@@ -36,9 +36,6 @@ export function isToolAllowedByPolicyName(name: string, policy?: SandboxToolPoli
   return makeToolPolicyMatcher(policy)(name);
 }
 
-export function isToolAllowedByPolicies(
-  name: string,
-  policies: Array<SandboxToolPolicy | undefined>,
-) {
+export function isToolAllowedByPolicies(name: string, policies: Array<SandboxToolPolicy | undefined>) {
   return policies.every((policy) => isToolAllowedByPolicyName(name, policy));
 }

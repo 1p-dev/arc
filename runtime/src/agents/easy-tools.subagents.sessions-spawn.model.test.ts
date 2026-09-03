@@ -106,11 +106,7 @@ async function expectSpawnUsesConfiguredModel(params: {
  * one is actually configured, so an empty result here is an observation
  * rather than an inert mock.
  */
-async function expectSpawnPinsNoModel(params: {
-  config?: SessionsSpawnConfigOverride;
-  runId: string;
-  callId: string;
-}) {
+async function expectSpawnPinsNoModel(params: { config?: SessionsSpawnConfigOverride; runId: string; callId: string }) {
   if (params.config) {
     setSessionsSpawnConfigOverride(params.config);
   } else {
@@ -196,8 +192,7 @@ describe("easy-tools: subagents (sessions_spawn model + thinking)", () => {
     expect(
       calls.find(
         (call) =>
-          call.method === "sessions.patch" &&
-          (call.params as { subagentRoutingScope?: string })?.subagentRoutingScope,
+          call.method === "sessions.patch" && (call.params as { subagentRoutingScope?: string })?.subagentRoutingScope,
       )?.params,
     ).toMatchObject({ subagentRoutingScope: "reasoning" });
     expect(calls.find((call) => call.method === "agent")?.params).toMatchObject({

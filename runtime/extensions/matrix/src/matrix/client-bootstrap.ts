@@ -14,10 +14,7 @@ type ResolvedRuntimeMatrixClient = {
 type MatrixRuntimeClientReadiness = "none" | "prepared" | "started";
 type ResolvedRuntimeMatrixClientStopMode = "stop" | "persist";
 
-type MatrixResolvedClientHook = (
-  client: MatrixClient,
-  context: { preparedByDefault: boolean },
-) => Promise<void> | void;
+type MatrixResolvedClientHook = (client: MatrixClient, context: { preparedByDefault: boolean }) => Promise<void> | void;
 
 async function ensureResolvedClientReadiness(params: {
   client: MatrixClient;

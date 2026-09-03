@@ -76,11 +76,7 @@ describe("session cost usage", () => {
       },
     ];
 
-    await fs.writeFile(
-      sessionFile,
-      entries.map((entry) => JSON.stringify(entry)).join("\n"),
-      "utf-8",
-    );
+    await fs.writeFile(sessionFile, entries.map((entry) => JSON.stringify(entry)).join("\n"), "utf-8");
 
     const config = {
       models: {
@@ -181,11 +177,7 @@ describe("session cost usage", () => {
       },
     ];
 
-    await fs.writeFile(
-      sessionFile,
-      entries.map((entry) => JSON.stringify(entry)).join("\n"),
-      "utf-8",
-    );
+    await fs.writeFile(sessionFile, entries.map((entry) => JSON.stringify(entry)).join("\n"), "utf-8");
 
     const summary = await loadSessionCostSummary({ sessionFile });
     expect(summary?.messageCounts).toEqual({
@@ -324,9 +316,7 @@ describe("session cost usage", () => {
       const sessions = await discoverAllSessions();
       expect(sessions.map((session) => session.sessionId)).toEqual(["sess-deleted", "sess-reset"]);
       expect(
-        sessions
-          .map((session) => session.firstUserMessage)
-          .toSorted((a, b) => String(a).localeCompare(String(b))),
+        sessions.map((session) => session.firstUserMessage).toSorted((a, b) => String(a).localeCompare(String(b))),
       ).toEqual(["deleted transcript", "reset transcript"]);
     });
   });
@@ -337,10 +327,7 @@ describe("session cost usage", () => {
     await fs.mkdir(sessionsDir, { recursive: true });
 
     const resetPath = path.join(sessionsDir, "sess-shared.jsonl.reset.2026-02-12T11-00-00.000Z");
-    const deletedPath = path.join(
-      sessionsDir,
-      "sess-shared.jsonl.deleted.2026-02-12T12-00-00.000Z",
-    );
+    const deletedPath = path.join(sessionsDir, "sess-shared.jsonl.deleted.2026-02-12T12-00-00.000Z");
 
     await fs.writeFile(
       resetPath,
@@ -454,10 +441,7 @@ describe("session cost usage", () => {
     await fs.mkdir(customSessionsDir, { recursive: true });
 
     const activePath = path.join(customSessionsDir, "sess-custom.jsonl");
-    const archivePath = path.join(
-      customSessionsDir,
-      "sess-custom.jsonl.deleted.2026-02-12T12-00-00.000Z",
-    );
+    const archivePath = path.join(customSessionsDir, "sess-custom.jsonl.deleted.2026-02-12T12-00-00.000Z");
 
     await fs.writeFile(
       archivePath,
@@ -715,11 +699,7 @@ example
       };
     });
 
-    await fs.writeFile(
-      sessionFile,
-      entries.map((entry) => JSON.stringify(entry)).join("\n"),
-      "utf-8",
-    );
+    await fs.writeFile(sessionFile, entries.map((entry) => JSON.stringify(entry)).join("\n"), "utf-8");
 
     const timeseries = await loadSessionUsageTimeSeries({
       sessionFile,

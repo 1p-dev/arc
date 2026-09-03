@@ -30,10 +30,7 @@ function readStatus(procRoot: string, pid: number): ProcStatus | null {
 
 /** Measure the aggregate RSS of a process and every descendant. Linux only;
  * failures return null so command execution remains fail-open. */
-export function measureProcessTreeMemory(
-  rootPid: number,
-  procRoot = "/proc",
-): ProcessTreeMemory | null {
+export function measureProcessTreeMemory(rootPid: number, procRoot = "/proc"): ProcessTreeMemory | null {
   if (process.platform !== "linux" && procRoot === "/proc") {
     return null;
   }

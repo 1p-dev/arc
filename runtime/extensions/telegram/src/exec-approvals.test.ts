@@ -44,9 +44,7 @@ describe("telegram exec approvals", () => {
   });
 
   it("defaults target to dm", () => {
-    expect(
-      resolveTelegramExecApprovalTarget({ cfg: buildConfig({ enabled: true, approvers: ["1"] }) }),
-    ).toBe("dm");
+    expect(resolveTelegramExecApprovalTarget({ cfg: buildConfig({ enabled: true, approvers: ["1"] }) })).toBe("dm");
   });
 
   it("only injects approval buttons on eligible telegram targets", () => {

@@ -8,11 +8,7 @@ import { ensureAuthProfileStore } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
 describe("resolveApiKeyForProfile fallback to main agent", () => {
-  const envSnapshot = captureEnv([
-    "EASY_STATE_DIR",
-    "EASY_AGENT_DIR",
-    "PI_CODING_AGENT_DIR",
-  ]);
+  const envSnapshot = captureEnv(["EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
   let tmpDir: string;
   let mainAgentDir: string;
   let secondaryAgentDir: string;
@@ -281,54 +277,48 @@ describe("resolveApiKeyForProfile fallback to main agent", () => {
   // Generous timeout on the two guard tests: the first OAuth-refresh attempt
   // in a fresh process can stall for minutes on some dev boxes (environmental;
   // identical at HEAD).
-  it(
-    "does not alias a dead legacy default onto a DIFFERENT connected account",
-    { timeout: 600_000 },
-    async () => {
-      // Two genuinely different accounts of one provider: the legacy default's
-      // refresh is dead, the second account is healthy. The legacy-default
-      // fallback must NOT resolve the second account's token -- that would
-      // silently route the broken profile's inference/usage onto the other
-      // account. Expect the refresh failure to surface instead.
-      const now = Date.now();
-      const store: AuthProfileStore = {
-        version: 1,
-        profiles: {
-          "anthropic:default": {
-            type: "oauth",
-            provider: "anthropic",
-            access: "dead-access-token",
-            refresh: "dead-refresh-token",
-            expires: now - 60 * 60 * 1000,
-          },
-          "anthropic:second": {
-            type: "oauth",
-            provider: "anthropic",
-            access: "second-access-token",
-            refresh: "second-refresh-token",
-            expires: now + 60 * 60 * 1000,
-          },
+  it("does not alias a dead legacy default onto a DIFFERENT connected account", { timeout: 600_000 }, async () => {
+    // Two genuinely different accounts of one provider: the legacy default's
+    // refresh is dead, the second account is healthy. The legacy-default
+    // fallback must NOT resolve the second account's token -- that would
+    // silently route the broken profile's inference/usage onto the other
+    // account. Expect the refresh failure to surface instead.
+    const now = Date.now();
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:default": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "dead-access-token",
+          refresh: "dead-refresh-token",
+          expires: now - 60 * 60 * 1000,
         },
-      };
-      (
-        store as unknown as { accounts: Record<string, { email: string; accountId: string }> }
-      ).accounts = {
-        "anthropic:default": { email: "hello@example.com", accountId: "acct-1" },
-        "anthropic:second": { email: "d1@example.com", accountId: "acct-2" },
-      };
-      await writeAuthProfilesStore(mainAgentDir, store);
+        "anthropic:second": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "second-access-token",
+          refresh: "second-refresh-token",
+          expires: now + 60 * 60 * 1000,
+        },
+      },
+    };
+    (store as unknown as { accounts: Record<string, { email: string; accountId: string }> }).accounts = {
+      "anthropic:default": { email: "hello@example.com", accountId: "acct-1" },
+      "anthropic:second": { email: "d1@example.com", accountId: "acct-2" },
+    };
+    await writeAuthProfilesStore(mainAgentDir, store);
 
-      stubOAuthRefreshFailure();
+    stubOAuthRefreshFailure();
 
-      const loadedStore = ensureAuthProfileStore(undefined);
-      await expect(
-        resolveApiKeyForProfile({ store: loadedStore, profileId: "anthropic:default" }),
-      ).rejects.toMatchObject({
+    const loadedStore = ensureAuthProfileStore(undefined);
+    await expect(resolveApiKeyForProfile({ store: loadedStore, profileId: "anthropic:default" })).rejects.toMatchObject(
+      {
         reason: "auth_permanent",
         code: "oauth_refresh_reconnect_required",
-      });
-    },
-  );
+      },
+    );
+  });
 
   it(
     "still falls back to the renamed profile when no account identities are recorded",

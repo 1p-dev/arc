@@ -105,10 +105,7 @@ describe("speak-back mode contract", () => {
     const sessionKey = uniqueKey("path");
     entries.set(sessionKey, { sessionId: "s" });
     isSpeakBackModeActive("support", sessionKey);
-    expect(SessionStore.get).toHaveBeenCalledWith(
-      `${STATE_DIR}/agents/support/sessions/sessions.json`,
-      sessionKey,
-    );
+    expect(SessionStore.get).toHaveBeenCalledWith(`${STATE_DIR}/agents/support/sessions/sessions.json`, sessionKey);
   });
 
   it("survives a store that throws instead of reporting the mode on", () => {
@@ -248,12 +245,12 @@ describe("speak-back mode contract", () => {
   });
 
   it("rejects a call without both locators", async () => {
-    await expect(
-      setSpeakBackMode({ agentId: "", sessionKey: uniqueKey("nolocator"), enabled: true }),
-    ).rejects.toThrow("Provide agentId and sessionKey.");
-    await expect(
-      setSpeakBackMode({ agentId: "main", sessionKey: "  ", enabled: true }),
-    ).rejects.toThrow("Provide agentId and sessionKey.");
+    await expect(setSpeakBackMode({ agentId: "", sessionKey: uniqueKey("nolocator"), enabled: true })).rejects.toThrow(
+      "Provide agentId and sessionKey.",
+    );
+    await expect(setSpeakBackMode({ agentId: "main", sessionKey: "  ", enabled: true })).rejects.toThrow(
+      "Provide agentId and sessionKey.",
+    );
   });
 
   it("keeps the mode enabled but unused while a live call owns the chat", () => {

@@ -197,10 +197,7 @@ export async function runBeforeToolCallHook(args: {
   return { blocked: false, params };
 }
 
-export function wrapToolWithBeforeToolCallHook(
-  tool: AnyAgentTool,
-  ctx?: HookContext,
-): AnyAgentTool {
+export function wrapToolWithBeforeToolCallHook(tool: AnyAgentTool, ctx?: HookContext): AnyAgentTool {
   const execute = tool.execute;
   if (!execute) {
     return tool;

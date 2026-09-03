@@ -124,10 +124,9 @@ const FAILURE_STAGES = new Set(["exchange", "persist"]);
 export const __failureCodeAllowlist = FAILURE_CODES as ReadonlySet<string>;
 
 const log = createSubsystemLogger("oauth-diagnostics");
-const runtimeState = resolveGlobalSingleton(
-  Symbol.for("openclaw.oauth-diagnostic-log-state.v1"),
-  () => ({ lastWriteWarningAt: Number.NEGATIVE_INFINITY }),
-);
+const runtimeState = resolveGlobalSingleton(Symbol.for("openclaw.oauth-diagnostic-log-state.v1"), () => ({
+  lastWriteWarningAt: Number.NEGATIVE_INFINITY,
+}));
 
 function resolveLogPaths(): { active: string; backup: string } {
   const active = path.join(resolveStateDir(), "oauth-debug.log");
@@ -142,10 +141,7 @@ function sanitizeIdentifier(value: unknown, maxLength: number): string | undefin
 }
 
 function sanitizeTimestamp(value: unknown): string | undefined {
-  if (
-    (typeof value !== "string" && typeof value !== "number") ||
-    (typeof value === "string" && value.length > 64)
-  ) {
+  if ((typeof value !== "string" && typeof value !== "number") || (typeof value === "string" && value.length > 64)) {
     return undefined;
   }
   const parsed = typeof value === "number" ? value : Date.parse(value);
@@ -161,22 +157,15 @@ function sanitizeFingerprint(value: unknown): string | undefined {
 }
 
 function sanitizeHttpStatus(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value >= 100 && value <= 599
-    ? value
-    : undefined;
+  return typeof value === "number" && Number.isInteger(value) && value >= 100 && value <= 599 ? value : undefined;
 }
 
 function sanitizeStatus(value: unknown): number | string | undefined {
-  return (
-    sanitizeHttpStatus(value) ??
-    (typeof value === "string" && STATUS_CODES.has(value) ? value : undefined)
-  );
+  return sanitizeHttpStatus(value) ?? (typeof value === "string" && STATUS_CODES.has(value) ? value : undefined);
 }
 
 function sanitizePositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10_000_000
-    ? value
-    : undefined;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10_000_000 ? value : undefined;
 }
 
 function sanitizeEpochMilliseconds(value: unknown): number | undefined {
@@ -202,11 +191,7 @@ function sanitizeDiagnosticFields(data: OAuthDiagnosticFields): Record<string, u
     fields.expiresInMinutes = Math.round(data.expiresInMinutes);
   }
 
-  for (const key of [
-    "refreshFingerprint",
-    "oldRefreshFingerprint",
-    "newRefreshFingerprint",
-  ] as const) {
+  for (const key of ["refreshFingerprint", "oldRefreshFingerprint", "newRefreshFingerprint"] as const) {
     const fingerprint = sanitizeFingerprint(data[key]);
     if (fingerprint) fields[key] = fingerprint;
   }
@@ -265,13 +250,7 @@ function copyBoundedTail(source: string, sourceSize: number, destination: string
   const fd = fs.openSync(source, "r");
   let bytesRead = 0;
   try {
-    bytesRead = fs.readSync(
-      fd,
-      buffer,
-      0,
-      OAUTH_DIAGNOSTIC_LOG_MAX_BYTES,
-      sourceSize - OAUTH_DIAGNOSTIC_LOG_MAX_BYTES,
-    );
+    bytesRead = fs.readSync(fd, buffer, 0, OAUTH_DIAGNOSTIC_LOG_MAX_BYTES, sourceSize - OAUTH_DIAGNOSTIC_LOG_MAX_BYTES);
   } finally {
     fs.closeSync(fd);
   }
@@ -346,10 +325,7 @@ function warnWriteFailure(): void {
 }
 
 /** Write one bounded, redacted OAuth diagnostic event to durable NDJSON. */
-export function writeOAuthDiagnosticEvent(
-  event: OAuthDiagnosticEventName,
-  data: OAuthDiagnosticFields,
-): void {
+export function writeOAuthDiagnosticEvent(event: OAuthDiagnosticEventName, data: OAuthDiagnosticFields): void {
   try {
     if (!EVENT_NAMES.has(event)) {
       return;

@@ -8,16 +8,9 @@
  * sibling, and every other piece imports it. Bodies verbatim.
  */
 
-import {
-  type FlowRuntimeHit,
-} from "../flowdown/runtime-search.js";
-import {
-  gateWidthFromEnv,
-} from "../infra/request-gate.js";
-import {
-  projectScopeIncludesFlow,
-  type ProjectContextSearchScope,
-} from "./context-search-scope.js";
+import { type FlowRuntimeHit } from "../flowdown/runtime-search.js";
+import { gateWidthFromEnv } from "../infra/request-gate.js";
+import { projectScopeIncludesFlow, type ProjectContextSearchScope } from "./context-search-scope.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -61,7 +54,7 @@ export const FOLD_HARD_CEILING = 10;
 /** Weak semantic-only rows are fallback recall, not an unlimited result class. */
 export const FOLD_RESULT_TARGET = 10;
 export const FOLD_WEAK_RESULT_LIMIT = 5;
-export const FOLD_STRONG_SCORE = 0.70;
+export const FOLD_STRONG_SCORE = 0.7;
 export const FOLD_SNIPPET_LENGTH = 440;
 /**
  * How many grouped same-file sections to list under a hit. Each is just a
@@ -93,7 +86,6 @@ export const ALL_FTS5_TYPES = [
   "agent",
   "skill",
 ];
-
 
 // ---------------------------------------------------------------------------
 // Types
@@ -176,21 +168,10 @@ export type SessionSearchLocator = {
   turnNo?: number;
 };
 
-
-
-
-
-
-
-export function projectScopeIncludesRuntimeHit(
-  scope: ProjectContextSearchScope,
-  hit: FlowRuntimeHit,
-): boolean {
+export function projectScopeIncludesRuntimeHit(scope: ProjectContextSearchScope, hit: FlowRuntimeHit): boolean {
   if (hit.kind === "provider") return scope.workspaces.has(hit.workspaceId);
   return projectScopeIncludesFlow(scope, hit.workspaceId, hit.flowName);
 }
-
-
 
 // ---------------------------------------------------------------------------
 // Timeout helper

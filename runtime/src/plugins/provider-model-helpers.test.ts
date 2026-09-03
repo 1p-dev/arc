@@ -9,9 +9,7 @@ function createContext(models: ProviderRuntimeModel[]): ProviderResolveDynamicMo
     modelId: "next-model",
     modelRegistry: {
       find(providerId: string, modelId: string) {
-        return (
-          models.find((model) => model.provider === providerId && model.id === modelId) ?? null
-        );
+        return models.find((model) => model.provider === providerId && model.id === modelId) ?? null;
       },
     } as ModelRegistry,
   };

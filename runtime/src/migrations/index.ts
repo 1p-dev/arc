@@ -58,9 +58,7 @@ export function easyMigrationRetireAfter(introducedIn: string): string | null {
 }
 
 function readMarker(db: DatabaseSync, key: string): string | undefined {
-  const row = db.prepare("SELECT value FROM easy_meta WHERE key = ?").get(key) as
-    | { value?: unknown }
-    | undefined;
+  const row = db.prepare("SELECT value FROM easy_meta WHERE key = ?").get(key) as { value?: unknown } | undefined;
   return typeof row?.value === "string" ? row.value : undefined;
 }
 
@@ -79,26 +77,16 @@ function rollbackQuietly(db: DatabaseSync): void {
   }
 }
 
-function safeVerify(
-  migration: EasyMigration,
-  context: EasyMigrationContext,
-  when: "before" | "after",
-): boolean | null {
+function safeVerify(migration: EasyMigration, context: EasyMigrationContext, when: "before" | "after"): boolean | null {
   try {
     return migration.verify(context) === true;
   } catch (error) {
-    context.log.warn(
-      `${migration.id}: verify threw ${when} the run and was treated as unanswered: ${String(error)}`,
-    );
+    context.log.warn(`${migration.id}: verify threw ${when} the run and was treated as unanswered: ${String(error)}`);
     return null;
   }
 }
 
-function runOne(
-  migration: EasyMigration,
-  db: DatabaseSync,
-  logger: EasyMigrationLogger,
-): EasyMigrationResult {
+function runOne(migration: EasyMigration, db: DatabaseSync, logger: EasyMigrationLogger): EasyMigrationResult {
   const base = {
     id: migration.id,
     introducedIn: migration.introducedIn,
@@ -217,9 +205,7 @@ export function runEasyMigrations(
   try {
     db = getEasyDb();
   } catch (error) {
-    logger.warn(
-      `skipped: easy.db could not be opened, so no migration ran and none is marked: ${String(error)}`,
-    );
+    logger.warn(`skipped: easy.db could not be opened, so no migration ran and none is marked: ${String(error)}`);
     return {
       skippedReason: null,
       results: migrations.map((migration) => ({

@@ -596,7 +596,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "debug.heapsnapshot",
     "debug.profile.start",
     "debug.profile.stop",
-  
+
     // THE FLIP (plugin-migration chunk 23): the whole team-orchestration
     // registration surface, run by the runtime itself
     // (gateway/easy-registrations/install.ts). Every one of these was a

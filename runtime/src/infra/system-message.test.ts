@@ -21,9 +21,7 @@ describe("system-message", () => {
   });
 
   it("does not double-prefix messages that already have the mark", () => {
-    expect(prefixSystemMessage(`${SYSTEM_MARK} already prefixed`)).toBe(
-      `${SYSTEM_MARK} already prefixed`,
-    );
+    expect(prefixSystemMessage(`${SYSTEM_MARK} already prefixed`)).toBe(`${SYSTEM_MARK} already prefixed`);
   });
 
   it("preserves mark-only messages after trimming", () => {

@@ -19,9 +19,7 @@ type RegisteredInteractiveMetadata = {
   pluginRoot?: string;
 };
 
-type PluginBindingConversation = Parameters<
-  typeof requestPluginConversationBinding
->[0]["conversation"];
+type PluginBindingConversation = Parameters<typeof requestPluginConversationBinding>[0]["conversation"];
 
 export type TelegramInteractiveDispatchContext = Omit<
   PluginInteractiveTelegramHandlerContext,
@@ -48,10 +46,7 @@ export type DiscordInteractiveDispatchContext = Omit<
   | "detachConversationBinding"
   | "getCurrentConversationBinding"
 > & {
-  interaction: Omit<
-    PluginInteractiveDiscordHandlerContext["interaction"],
-    "data" | "namespace" | "payload"
-  >;
+  interaction: Omit<PluginInteractiveDiscordHandlerContext["interaction"], "data" | "namespace" | "payload">;
 };
 
 export type SlackInteractiveDispatchContext = Omit<
@@ -63,10 +58,7 @@ export type SlackInteractiveDispatchContext = Omit<
   | "detachConversationBinding"
   | "getCurrentConversationBinding"
 > & {
-  interaction: Omit<
-    PluginInteractiveSlackHandlerContext["interaction"],
-    "data" | "namespace" | "payload"
-  >;
+  interaction: Omit<PluginInteractiveSlackHandlerContext["interaction"], "data" | "namespace" | "payload">;
 };
 
 function createConversationBindingHelpers(params: {

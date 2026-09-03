@@ -18,10 +18,7 @@ export function readReplyToMessageFlag(value: unknown): boolean {
 }
 
 /** Mark only the persisted copy of a provider-native user reply. */
-export function applyReplyToMessageFlag<T extends AgentMessage>(
-  message: T,
-  replyToMessage: boolean | undefined,
-): T {
+export function applyReplyToMessageFlag<T extends AgentMessage>(message: T, replyToMessage: boolean | undefined): T {
   if (replyToMessage !== true || (message as { role?: unknown }).role !== "user") {
     return message;
   }

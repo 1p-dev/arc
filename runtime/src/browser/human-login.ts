@@ -24,13 +24,7 @@ import {
 } from "./chrome.js";
 import { purgeStaleChromiumProcessSingleton } from "./chrome.process-singleton.js";
 import { browserNavigate } from "./client-actions-core.js";
-import {
-  browserCloseTab,
-  browserOpenTab,
-  browserStart,
-  browserStop,
-  browserTabs,
-} from "./client.js";
+import { browserCloseTab, browserOpenTab, browserStart, browserStop, browserTabs } from "./client.js";
 import {
   resolveBrowserConfig,
   resolveProfile,
@@ -42,14 +36,8 @@ import {
   NOVNC_CLIPBOARD_BRIDGE_SUFFIX,
   renderNoVncClipboardBridge,
 } from "./novnc-clipboard-bridge.js";
-import {
-  visualBrowserOpenboxArgs,
-  writeVisualBrowserOpenboxConfig,
-} from "./visual-browser-openbox.js";
-import {
-  startVisualBrowserPageWatcher,
-  type VisualBrowserPageWatcher,
-} from "./visual-browser-page-watcher.js";
+import { visualBrowserOpenboxArgs, writeVisualBrowserOpenboxConfig } from "./visual-browser-openbox.js";
+import { startVisualBrowserPageWatcher, type VisualBrowserPageWatcher } from "./visual-browser-page-watcher.js";
 import {
   getVisualBrowserBackend,
   registerVisualBrowserBackend,
@@ -146,9 +134,7 @@ function normalizeProfileName(value: string): string {
 function buildVisualBrowserExtraArgs(extraArgs: string[]): string[] {
   return [
     ...extraArgs.filter(
-      (arg) =>
-        arg !== VISUAL_BROWSER_NO_STARTUP_WINDOW_ARG &&
-        arg !== VISUAL_BROWSER_LEGACY_KEEP_ALIVE_ARG,
+      (arg) => arg !== VISUAL_BROWSER_NO_STARTUP_WINDOW_ARG && arg !== VISUAL_BROWSER_LEGACY_KEEP_ALIVE_ARG,
     ),
     VISUAL_BROWSER_NO_STARTUP_WINDOW_ARG,
     "--start-maximized",
@@ -217,11 +203,7 @@ function encodeContentDispositionFilename(name: string): string {
   return `attachment; filename="${fallback || "download"}"; filename*=UTF-8''${encoded}`;
 }
 
-function handleBrowserLoginCapabilityCors(
-  req: IncomingMessage,
-  res: ServerResponse,
-  methods: string,
-): boolean {
+function handleBrowserLoginCapabilityCors(req: IncomingMessage, res: ServerResponse, methods: string): boolean {
   const allowedMethods = `${methods}, OPTIONS`;
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", allowedMethods);
@@ -426,9 +408,9 @@ async function ensureVisualBrowserPage(
       profile: profileName,
     });
     if (options.closeRestoredPages !== false) {
-      const restoredPages = (
-        await browserLoginDeps.browserTabs(undefined, { profile: profileName })
-      ).filter((tab) => (tab.type ?? "page") === "page" && tab.targetId !== opened.targetId);
+      const restoredPages = (await browserLoginDeps.browserTabs(undefined, { profile: profileName })).filter(
+        (tab) => (tab.type ?? "page") === "page" && tab.targetId !== opened.targetId,
+      );
       for (const restored of restoredPages) {
         await browserLoginDeps.browserCloseTab(undefined, restored.targetId, {
           profile: profileName,
@@ -476,10 +458,7 @@ async function ensureVisualBrowserPageWatcher(params: {
         await handBackBrowserLogin(session);
       },
     });
-    if (
-      params.backend.stopping ||
-      getVisualBrowserBackend(params.profile.name) !== params.backend
-    ) {
+    if (params.backend.stopping || getVisualBrowserBackend(params.profile.name) !== params.backend) {
       watcher.dispose();
       return;
     }
@@ -555,13 +534,8 @@ async function ensureVisualBackend(params: {
   const promise = (async () => {
     const startUrl =
       params.startUrl ??
-      (
-        await browserLoginDeps
-          .browserTabs(undefined, { profile: params.profile.name })
-          .catch(() => [])
-      ).find(
-        (tab) =>
-          (tab.type === undefined || tab.type === "page") && tab.url && tab.url !== "about:blank",
+      (await browserLoginDeps.browserTabs(undefined, { profile: params.profile.name }).catch(() => [])).find(
+        (tab) => (tab.type === undefined || tab.type === "page") && tab.url && tab.url !== "about:blank",
       )?.url;
     await browserLoginDeps.browserStop(undefined, { profile: params.profile.name });
     let backend: BrowserLoginBackend | null = null;
@@ -579,9 +553,7 @@ async function ensureVisualBackend(params: {
       return backend;
     } catch (error) {
       if (backend) await stopVisualBrowserBackend(params.profile.name).catch(() => {});
-      await browserLoginDeps
-        .browserStart(undefined, { profile: params.profile.name })
-        .catch(() => {});
+      await browserLoginDeps.browserStart(undefined, { profile: params.profile.name }).catch(() => {});
       throw error;
     }
   })();
@@ -595,10 +567,7 @@ async function ensureVisualBackend(params: {
   }
 }
 
-function syncBrowserLoginSessionBackend(
-  session: BrowserLoginSession,
-  backend: BrowserLoginBackend,
-): void {
+function syncBrowserLoginSessionBackend(session: BrowserLoginSession, backend: BrowserLoginBackend): void {
   delete session.noVncPassword;
   Object.assign(session, backend);
 }
@@ -659,10 +628,7 @@ export async function startBrowserObserve(params: {
     if (params.agentSessionKey?.trim()) {
       existing.agentSessionKey = params.agentSessionKey.trim();
     }
-    scheduleSessionExpiry(
-      existing,
-      Math.max(60_000, Math.min(params.ttlMs ?? DEFAULT_LOGIN_TTL_MS, 2 * 60 * 60_000)),
-    );
+    scheduleSessionExpiry(existing, Math.max(60_000, Math.min(params.ttlMs ?? DEFAULT_LOGIN_TTL_MS, 2 * 60 * 60_000)));
     return toInfo(existing);
   }
   if (existing) forgetSession(existing);
@@ -881,8 +847,7 @@ async function requestBrowserLoginControl(session: BrowserLoginSession): Promise
   session.controlRequestSequence += 1;
   session.controlRequestedAt = Date.now();
   const idempotencyKey =
-    `browser-control-request:${session.profile}:${session.startedAt}:` +
-    `${session.controlRequestSequence}`;
+    `browser-control-request:${session.profile}:${session.startedAt}:` + `${session.controlRequestSequence}`;
   try {
     await browserLoginDeps.notifyControlRequest({
       sessionKey: agentSessionKey,
@@ -903,17 +868,11 @@ async function handBackBrowserLogin(session: BrowserLoginSession): Promise<{
   notified: boolean;
 }> {
   const backend = getVisualBrowserBackend(session.profile);
-  if (
-    session.viewOnly ||
-    findSessionByProfile(session.profile) !== session ||
-    !backend ||
-    backend.stopping
-  ) {
+  if (session.viewOnly || findSessionByProfile(session.profile) !== session || !backend || backend.stopping) {
     return { ok: true, profile: session.profile, resumed: false, notified: false };
   }
   session.handBackSequence += 1;
-  const idempotencyKey =
-    `browser-handback:${session.profile}:${session.startedAt}:` + `${session.handBackSequence}`;
+  const idempotencyKey = `browser-handback:${session.profile}:${session.startedAt}:` + `${session.handBackSequence}`;
   const agentSessionKey = session.agentSessionKey;
   const result = await finishBrowserLogin({
     profile: session.profile,
@@ -1070,9 +1029,7 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
     res.statusCode = 200;
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "text/javascript; charset=utf-8");
-    res.end(
-      req.method === "HEAD" ? undefined : renderNoVncClipboardBridge(!parsed.session.viewOnly),
-    );
+    res.end(req.method === "HEAD" ? undefined : renderNoVncClipboardBridge(!parsed.session.viewOnly));
     return true;
   }
 
@@ -1124,11 +1081,7 @@ function writeUpgradeFailure(socket: Duplex, status: "404 Not Found" | "502 Bad 
   socket.destroy();
 }
 
-export function handleBrowserLoginUpgrade(
-  req: IncomingMessage,
-  socket: Duplex,
-  head: Buffer,
-): boolean {
+export function handleBrowserLoginUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
   const parsed = parseLoginRequest(req.url);
   if (!parsed) return false;
   if (!parsed.session) {
@@ -1265,11 +1218,7 @@ async function writeTigerVncPasswordFile(password: string, outputPath: string): 
 async function waitForXDisplay(display: string, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const ready = await runCommand(
-      process.env.EASY_XSET_PATH?.trim() || "xset",
-      ["-display", display, "q"],
-      500,
-    ).then(
+    const ready = await runCommand(process.env.EASY_XSET_PATH?.trim() || "xset", ["-display", display, "q"], 500).then(
       () => true,
       () => false,
     );
@@ -1354,11 +1303,7 @@ async function startTigerVnc(): Promise<{
   }
 }
 
-function spawnService(
-  command: string,
-  args: string[],
-  options: { env?: NodeJS.ProcessEnv } = {},
-): ChildProcess {
+function spawnService(command: string, args: string[], options: { env?: NodeJS.ProcessEnv } = {}): ChildProcess {
   return spawn(command, args, {
     stdio: ["ignore", "ignore", "pipe"],
     ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
@@ -1390,9 +1335,7 @@ function prepareVisualBrowserDownloadPreferences(userDataDir: string, downloadPa
   }
 
   const download =
-    preferences.download &&
-    typeof preferences.download === "object" &&
-    !Array.isArray(preferences.download)
+    preferences.download && typeof preferences.download === "object" && !Array.isArray(preferences.download)
       ? (preferences.download as Record<string, unknown>)
       : {};
   download.default_directory = downloadPath;
@@ -1401,9 +1344,7 @@ function prepareVisualBrowserDownloadPreferences(userDataDir: string, downloadPa
   preferences.download = download;
 
   const savefile =
-    preferences.savefile &&
-    typeof preferences.savefile === "object" &&
-    !Array.isArray(preferences.savefile)
+    preferences.savefile && typeof preferences.savefile === "object" && !Array.isArray(preferences.savefile)
       ? (preferences.savefile as Record<string, unknown>)
       : {};
   savefile.default_directory = downloadPath;
@@ -1424,10 +1365,7 @@ function prepareVisualBrowserDownloadPreferences(userDataDir: string, downloadPa
   }
 }
 
-async function applyVisualBrowserDownloadBehavior(
-  send: CdpSendFn,
-  downloadPath: string,
-): Promise<void> {
+async function applyVisualBrowserDownloadBehavior(send: CdpSendFn, downloadPath: string): Promise<void> {
   await send("Browser.setDownloadBehavior", {
     behavior: "allow",
     downloadPath,
@@ -1459,9 +1397,7 @@ async function startLocalBrowserLoginBackend(params: {
       { env: { DISPLAY: tigerVnc.display } },
     );
     if (!(await waitForWindowManager(tigerVnc.display))) {
-      log.warn(
-        `openbox did not claim display ${tigerVnc.display}; visual browser windows may not open maximised`,
-      );
+      log.warn(`openbox did not claim display ${tigerVnc.display}; visual browser windows may not open maximised`);
     }
     chrome = await launchEasyChrome(
       {
@@ -1582,13 +1518,7 @@ async function stopDockerBrowserLoginContainer(
     } catch (removeError) {
       let remainingContainers: string;
       try {
-        remainingContainers = await run(docker, [
-          "ps",
-          "-aq",
-          "--no-trunc",
-          "--filter",
-          `id=${containerId}`,
-        ]);
+        remainingContainers = await run(docker, ["ps", "-aq", "--no-trunc", "--filter", `id=${containerId}`]);
       } catch (verifyError) {
         throw new AggregateError(
           [stopError, removeError, verifyError],
@@ -1623,11 +1553,7 @@ async function configureDockerBrowserDownloadFallback(
     "fi",
     'ln -s "$target" "$fallback"',
   ].join("\n");
-  await run(
-    docker,
-    ["exec", containerId, "sh", "-c", script, "easy-download-fallback", containerDownloadDir],
-    10_000,
-  );
+  await run(docker, ["exec", containerId, "sh", "-c", script, "easy-download-fallback", containerDownloadDir], 10_000);
 }
 
 async function requestVisualBrowserCloseByCdp(params: {
@@ -1687,10 +1613,7 @@ function resolveDockerBrowserRuntime(
   fs.accessSync(executablePath, fs.constants.X_OK);
   return {
     hostDirectory: path.dirname(executablePath),
-    containerExecutablePath: path.posix.join(
-      DOCKER_BROWSER_RUNTIME_DIR,
-      path.basename(executablePath),
-    ),
+    containerExecutablePath: path.posix.join(DOCKER_BROWSER_RUNTIME_DIR, path.basename(executablePath)),
   };
 }
 
@@ -1761,12 +1684,9 @@ async function startDockerBrowserLoginBackend(params: {
     downloadDirectoryName,
   );
   const profileLabel = `easy.browser-login.profile=${params.profile.name}`;
-  const orphanedContainers = await runCommand(docker, [
-    "ps",
-    "-aq",
-    "--filter",
-    `label=${profileLabel}`,
-  ]).catch(() => "");
+  const orphanedContainers = await runCommand(docker, ["ps", "-aq", "--filter", `label=${profileLabel}`]).catch(
+    () => "",
+  );
   for (const containerId of orphanedContainers.split(/\s+/).filter(Boolean)) {
     await runCommand(docker, ["rm", "-f", containerId]).catch(() => {});
   }
@@ -1798,11 +1718,9 @@ async function startDockerBrowserLoginBackend(params: {
     if (!noVncPort) throw new Error("Docker did not publish the browser login noVNC port");
     await waitForNoVncHttp(noVncPort, 15_000);
     await configureDockerBrowserDownloadFallback(docker, containerId, containerDownloadDir);
-    const processOwner = await resolveDockerBrowserProcessOwner(
-      docker,
-      containerId,
-      userDataDir,
-    ).catch(() => undefined);
+    const processOwner = await resolveDockerBrowserProcessOwner(docker, containerId, userDataDir).catch(
+      () => undefined,
+    );
     return {
       mode: "docker",
       noVncPort,
@@ -1880,11 +1798,9 @@ export const __testing = {
     browserLoginDeps.browserNavigate = overrides?.browserNavigate ?? browserNavigate;
     browserLoginDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
     browserLoginDeps.notifyHandBack = overrides?.notifyHandBack ?? notifyBrowserLoginHandBack;
-    browserLoginDeps.notifyControlRequest =
-      overrides?.notifyControlRequest ?? notifyBrowserLoginControlRequest;
+    browserLoginDeps.notifyControlRequest = overrides?.notifyControlRequest ?? notifyBrowserLoginControlRequest;
     browserLoginDeps.startBackend = overrides?.startBackend ?? startBrowserLoginBackend;
-    browserLoginDeps.startPageWatcher =
-      overrides?.startPageWatcher ?? startVisualBrowserPageWatcher;
+    browserLoginDeps.startPageWatcher = overrides?.startPageWatcher ?? startVisualBrowserPageWatcher;
   },
   reset: stopAllBrowserLoginSessions,
 };

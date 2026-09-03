@@ -4,12 +4,7 @@ import { evaluateEntryRequirementsForCurrentPlatform } from "../shared/entry-sta
 import type { RequirementConfigCheck, Requirements } from "../shared/requirements.js";
 import { CONFIG_DIR } from "../utils.js";
 import { hasBinary, isConfigPathTruthy } from "./config.js";
-import {
-  resolveHookConfig,
-  resolveHookEnableState,
-  resolveHookEntries,
-  type HookEnableStateReason,
-} from "./policy.js";
+import { resolveHookConfig, resolveHookEnableState, resolveHookEntries, type HookEnableStateReason } from "./policy.js";
 import type { HookEligibilityContext, HookEntry, HookInstallSpec } from "./types.js";
 import { loadWorkspaceHookEntries } from "./workspace.js";
 
@@ -84,19 +79,14 @@ function normalizeInstallOptions(entry: HookEntry): HookInstallOption[] {
   });
 }
 
-function buildHookStatus(
-  entry: HookEntry,
-  config?: EasyConfig,
-  eligibility?: HookEligibilityContext,
-): HookStatusEntry {
+function buildHookStatus(entry: HookEntry, config?: EasyConfig, eligibility?: HookEligibilityContext): HookStatusEntry {
   const hookKey = resolveHookKey(entry);
   const hookConfig = resolveHookConfig(config, hookKey);
   const managedByPlugin = entry.hook.source === "openclaw-plugin";
   const enableState = resolveHookEnableState({ entry, config, hookConfig });
   const always = entry.metadata?.always === true;
   const events = entry.metadata?.events ?? [];
-  const isEnvSatisfied = (envName: string) =>
-    Boolean(process.env[envName] || hookConfig?.env?.[envName]);
+  const isEnvSatisfied = (envName: string) => Boolean(process.env[envName] || hookConfig?.env?.[envName]);
   const isConfigSatisfied = (pathStr: string) => isConfigPathTruthy(config, pathStr);
 
   const { emoji, homepage, required, missing, requirementsSatisfied, configChecks } =
@@ -111,8 +101,7 @@ function buildHookStatus(
 
   const enabledByConfig = enableState.enabled;
   const loadable = enabledByConfig && requirementsSatisfied;
-  const blockedReason =
-    enableState.reason ?? (requirementsSatisfied ? undefined : "missing requirements");
+  const blockedReason = enableState.reason ?? (requirementsSatisfied ? undefined : "missing requirements");
 
   return {
     name: entry.hook.name,
@@ -149,9 +138,7 @@ export function buildWorkspaceHookStatus(
   },
 ): HookStatusReport {
   const managedHooksDir = opts?.managedHooksDir ?? path.join(CONFIG_DIR, "hooks");
-  const hookEntries = resolveHookEntries(
-    opts?.entries ?? loadWorkspaceHookEntries(workspaceDir, opts),
-  );
+  const hookEntries = resolveHookEntries(opts?.entries ?? loadWorkspaceHookEntries(workspaceDir, opts));
 
   return {
     workspaceDir,

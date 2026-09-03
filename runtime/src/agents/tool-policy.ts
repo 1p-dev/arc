@@ -115,10 +115,7 @@ export function buildPluginToolGroups<T extends { name: string }>(params: {
   return { all, byPlugin };
 }
 
-export function expandPluginGroups(
-  list: string[] | undefined,
-  groups: PluginToolGroups,
-): string[] | undefined {
+export function expandPluginGroups(list: string[] | undefined, groups: PluginToolGroups): string[] | undefined {
   if (!list || list.length === 0) {
     return list;
   }
@@ -177,8 +174,7 @@ export function stripPluginOnlyAllowlist(
       hasCoreEntry = true;
       continue;
     }
-    const isPluginEntry =
-      entry === "group:plugins" || pluginIds.has(entry) || pluginTools.has(entry);
+    const isPluginEntry = entry === "group:plugins" || pluginIds.has(entry) || pluginTools.has(entry);
     const expanded = expandToolGroups([entry]);
     // Policies are portable capability declarations. A shipped core tool can be
     // absent from this particular runtime after provider, model, authorization,

@@ -1,20 +1,9 @@
 import type { EasyConfig } from "../../config/config.js";
-import {
-  findNormalizedProviderValue,
-  normalizeProviderId,
-  normalizeProviderIdForAuth,
-} from "../model-selection.js";
-import {
-  evaluateStoredCredentialEligibility,
-  type AuthCredentialReasonCode,
-} from "./credential-state.js";
+import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
+import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import type { AuthProfileStore } from "./types.js";
-import {
-  clearExpiredCooldowns,
-  isProfileInCooldown,
-  resolveProfileUnusableUntil,
-} from "./usage.js";
+import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
 
 export type AuthProfileEligibilityReasonCode =
   | AuthCredentialReasonCode
@@ -87,9 +76,8 @@ export function resolveAuthProfileOrder(params: {
         .filter(([, profile]) => normalizeProviderIdForAuth(profile.provider) === providerAuthKey)
         .map(([profileId]) => profileId)
     : [];
-  const managedInfrastructureFallbacks = listProfilesForProvider(store, provider).filter(
-    (profileId) =>
-      store.profiles[profileId]?.metadata?.vaultManaged?.startsWith("managed-infrastructure-"),
+  const managedInfrastructureFallbacks = listProfilesForProvider(store, provider).filter((profileId) =>
+    store.profiles[profileId]?.metadata?.vaultManaged?.startsWith("managed-infrastructure-"),
   );
   // Managed infrastructure credentials used to sit behind the profile set as
   // an ENV fallback. Keep that availability contract even when an operator has
@@ -134,8 +122,7 @@ export function resolveAuthProfileOrder(params: {
 
     for (const profileId of deduped) {
       if (isProfileInCooldown(store, profileId)) {
-        const cooldownUntil =
-          resolveProfileUnusableUntil(store.usageStats?.[profileId] ?? {}) ?? now;
+        const cooldownUntil = resolveProfileUnusableUntil(store.usageStats?.[profileId] ?? {}) ?? now;
         inCooldown.push({ profileId, cooldownUntil });
       } else {
         available.push(profileId);
@@ -151,11 +138,7 @@ export function resolveAuthProfileOrder(params: {
     // Still put preferredProfile first if specified -- but only when it is NOT
     // itself in cooldown, so a stale preference can never outrank a healthy
     // account. (A cooled preference stays in its cooldown-sorted position.)
-    if (
-      preferredProfile &&
-      ordered.includes(preferredProfile) &&
-      !isProfileInCooldown(store, preferredProfile)
-    ) {
+    if (preferredProfile && ordered.includes(preferredProfile) && !isProfileInCooldown(store, preferredProfile)) {
       return [preferredProfile, ...ordered.filter((e) => e !== preferredProfile)];
     }
     return ordered;
@@ -169,11 +152,7 @@ export function resolveAuthProfileOrder(params: {
   // Only front-load an explicit preference that is not itself cooled, so a
   // cooled pin cannot outrank a healthy account (it keeps its cooldown-sorted
   // place in `sorted`).
-  if (
-    preferredProfile &&
-    sorted.includes(preferredProfile) &&
-    !isProfileInCooldown(store, preferredProfile)
-  ) {
+  if (preferredProfile && sorted.includes(preferredProfile) && !isProfileInCooldown(store, preferredProfile)) {
     return [preferredProfile, ...sorted.filter((e) => e !== preferredProfile)];
   }
 

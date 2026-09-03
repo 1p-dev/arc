@@ -46,9 +46,7 @@ describe("formatAssistantErrorText", () => {
     expect(formatAssistantErrorText(msg)).toContain("Context overflow");
   });
   it("returns a reasoning-required message for mandatory reasoning endpoint errors", () => {
-    const msg = makeAssistantError(
-      "400 Reasoning is mandatory for this endpoint and cannot be disabled.",
-    );
+    const msg = makeAssistantError("400 Reasoning is mandatory for this endpoint and cannot be disabled.");
     const result = formatAssistantErrorText(msg);
     expect(result).toContain("Reasoning is required");
     expect(result).toContain("/think minimal");
@@ -79,9 +77,7 @@ describe("formatAssistantErrorText", () => {
     expect(result).not.toContain("400");
   });
   it("suppresses raw error JSON payloads that are not otherwise classified", () => {
-    const msg = makeAssistantError(
-      '{"type":"error","error":{"message":"Something exploded","type":"server_error"}}',
-    );
+    const msg = makeAssistantError('{"type":"error","error":{"message":"Something exploded","type":"server_error"}}');
     expect(formatAssistantErrorText(msg)).toBe("LLM error server_error: Something exploded");
   });
   it("returns a friendly billing message for credit balance errors", () => {
@@ -148,9 +144,7 @@ describe("formatAssistantErrorText", () => {
       provider: "anthropic",
       model: "claude-missing",
     });
-    expect(result).toBe(
-      "anthropic/claude-missing is not available. Choose another model under Settings → Models.",
-    );
+    expect(result).toBe("anthropic/claude-missing is not available. Choose another model under Settings → Models.");
     expect(result).not.toContain(raw);
   });
   it("returns a friendly message for rate limit errors", () => {
@@ -173,9 +167,7 @@ describe("formatAssistantErrorText", () => {
   });
 
   it("still reports a genuine rate limit (exceeded / per-minute specifics) as a rate limit", () => {
-    expect(formatAssistantErrorText(makeAssistantError("429 Rate limit exceeded"))).toContain(
-      "rate limit reached",
-    );
+    expect(formatAssistantErrorText(makeAssistantError("429 Rate limit exceeded"))).toContain("rate limit reached");
     expect(
       formatAssistantErrorText(
         makeAssistantError(
@@ -192,23 +184,17 @@ describe("formatAssistantErrorText", () => {
 
   it("returns a connection-refused message for ECONNREFUSED failures", () => {
     const msg = makeAssistantError("connect ECONNREFUSED 127.0.0.1:443 during upstream call");
-    expect(formatAssistantErrorText(msg)).toBe(
-      "LLM request failed: connection refused by the provider endpoint.",
-    );
+    expect(formatAssistantErrorText(msg)).toBe("LLM request failed: connection refused by the provider endpoint.");
   });
 
   it("returns a DNS-specific message for provider lookup failures", () => {
     const msg = makeAssistantError("dial tcp: lookup api.example.com: no such host (ENOTFOUND)");
-    expect(formatAssistantErrorText(msg)).toBe(
-      "LLM request failed: DNS lookup for the provider endpoint failed.",
-    );
+    expect(formatAssistantErrorText(msg)).toBe("LLM request failed: DNS lookup for the provider endpoint failed.");
   });
 
   it("returns an interrupted-connection message for socket hang ups", () => {
     const msg = makeAssistantError("socket hang up");
-    expect(formatAssistantErrorText(msg)).toBe(
-      "LLM request failed: network connection was interrupted.",
-    );
+    expect(formatAssistantErrorText(msg)).toBe("LLM request failed: network connection was interrupted.");
   });
 });
 
@@ -220,11 +206,9 @@ describe("isTransientProviderLimitMessage", () => {
       ),
     ).toBe(true);
     expect(isTransientProviderLimitMessage("Rate limited")).toBe(true);
-    expect(
-      isTransientProviderLimitMessage(
-        "Server is temporarily limiting requests (not your usage limit)",
-      ),
-    ).toBe(true);
+    expect(isTransientProviderLimitMessage("Server is temporarily limiting requests (not your usage limit)")).toBe(
+      true,
+    );
   });
 
   it("is false for a genuine usage/rate limit that the caller actually hit", () => {
@@ -305,9 +289,7 @@ describe("formatRawAssistantErrorForUi", () => {
   });
 
   it("formats plain HTTP status lines", () => {
-    expect(formatRawAssistantErrorForUi("500 Internal Server Error")).toBe(
-      "HTTP 500: Internal Server Error",
-    );
+    expect(formatRawAssistantErrorForUi("500 Internal Server Error")).toBe("HTTP 500: Internal Server Error");
   });
 
   it("sanitizes HTML error pages into a clean unavailable message", () => {

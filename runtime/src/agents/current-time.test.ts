@@ -12,9 +12,7 @@ describe("agent request time", () => {
 
   it("uses the compact UTC format", () => {
     expect(formatAgentRequestTime(minuteStart)).toBe("1:30:00pm 6/Jul/2026 UTC");
-    expect(buildAgentRequestTimeContext(minuteStart)).toBe(
-      "[system] time: 1:30:00pm 6/Jul/2026 UTC [/system]",
-    );
+    expect(buildAgentRequestTimeContext(minuteStart)).toBe("[system] time: 1:30:00pm 6/Jul/2026 UTC [/system]");
   });
 
   it("shows seconds while retaining minute-level comparison", () => {

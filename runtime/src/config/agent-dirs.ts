@@ -2,8 +2,8 @@ import os from "node:os";
 import path from "node:path";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
-import { listAgentTargetedBindings } from "./bindings.js";
 import { resolveUserPath } from "../utils.js";
+import { listAgentTargetedBindings } from "./bindings.js";
 import { resolveStateDir } from "./paths.js";
 import type { EasyConfig } from "./types.js";
 
@@ -34,8 +34,7 @@ function collectReferencedAgentIds(cfg: EasyConfig): string[] {
   const ids = new Set<string>();
 
   const agents = Array.isArray(cfg.agents?.list) ? cfg.agents?.list : [];
-  const defaultAgentId =
-    agents.find((agent) => agent?.default)?.id ?? agents[0]?.id ?? DEFAULT_AGENT_ID;
+  const defaultAgentId = agents.find((agent) => agent?.default)?.id ?? agents[0]?.id ?? DEFAULT_AGENT_ID;
   ids.add(normalizeAgentId(defaultAgentId));
 
   for (const entry of agents) {
@@ -71,10 +70,7 @@ function resolveEffectiveAgentDir(
     return resolveUserPath(trimmed);
   }
   const env = deps?.env ?? process.env;
-  const root = resolveStateDir(
-    env,
-    deps?.homedir ?? (() => resolveRequiredHomeDir(env, os.homedir)),
-  );
+  const root = resolveStateDir(env, deps?.homedir ?? (() => resolveRequiredHomeDir(env, os.homedir)));
   return path.join(root, "agents", id, "agent");
 }
 

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  normalizePluginsConfig,
-  resolveEffectiveEnableState,
-  resolveEnableState,
-} from "./config-state.js";
+import { normalizePluginsConfig, resolveEffectiveEnableState, resolveEnableState } from "./config-state.js";
 
 describe("normalizePluginsConfig", () => {
   it("uses default memory slot when not specified", () => {
@@ -234,10 +230,7 @@ describe("resolveEffectiveEnableState for the bundled email channel", () => {
   // completes) or plugins.entries.email.enabled, and what disables it is the
   // denylist or plugins.entries.email.enabled=false. These rows pin the
   // "a tenant can still switch it off" contract.
-  function resolveBundledEmailState(
-    config: Parameters<typeof normalizePluginsConfig>[0],
-    enabledByDefault?: boolean,
-  ) {
+  function resolveBundledEmailState(config: Parameters<typeof normalizePluginsConfig>[0], enabledByDefault?: boolean) {
     return resolveEffectiveEnableState({
       id: "email",
       origin: "bundled",

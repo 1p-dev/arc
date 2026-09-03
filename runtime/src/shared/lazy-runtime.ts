@@ -10,9 +10,7 @@ export function createLazyRuntimeSurface<TModule, TSurface>(
 }
 
 /** Cache the raw dynamically imported runtime module behind a stable loader. */
-export function createLazyRuntimeModule<TModule>(
-  importer: () => Promise<TModule>,
-): () => Promise<TModule> {
+export function createLazyRuntimeModule<TModule>(importer: () => Promise<TModule>): () => Promise<TModule> {
   return createLazyRuntimeSurface(importer, (module) => module);
 }
 

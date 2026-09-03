@@ -9,10 +9,7 @@
  * no-op.
  */
 
-import type {
-  AdapterInboundMatch,
-  OperatorChannelReturnAdapter,
-} from "./contract.js";
+import type { AdapterInboundMatch, OperatorChannelReturnAdapter } from "./contract.js";
 
 export const inAppAdapter: OperatorChannelReturnAdapter = {
   id: "in-app",

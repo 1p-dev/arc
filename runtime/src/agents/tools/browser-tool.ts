@@ -25,10 +25,7 @@ import {
 } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
 import { DEFAULT_EASY_BROWSER_PROFILE_NAME } from "../../browser/constants.js";
-import {
-  createBrowserControlContext,
-  getBrowserControlState,
-} from "../../browser/control-service.js";
+import { createBrowserControlContext, getBrowserControlState } from "../../browser/control-service.js";
 import {
   finishBrowserLogin,
   getBrowserLoginStatus,
@@ -47,10 +44,7 @@ import {
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
 } from "../../browser/session-tab-registry.js";
-import {
-  DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
-  resolveBrowserTransportTimeoutMs,
-} from "../../browser/timeouts.js";
+import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -72,12 +66,7 @@ import {
 import { BrowserToolSchema } from "./browser-tool.schema.js";
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
-import {
-  listNodes,
-  resolveNodeIdFromList,
-  selectDefaultNodeFromList,
-  type NodeListNode,
-} from "./nodes-utils.js";
+import { listNodes, resolveNodeIdFromList, selectDefaultNodeFromList, type NodeListNode } from "./nodes-utils.js";
 
 function listNativeBrowserRuntimes(): NativeBrowserRuntimeInfo[] {
   // An inventory read never starts the browser control service or a browser.
@@ -133,9 +122,7 @@ const MANAGED_BROWSER_ROOT = path.join(CONFIG_DIR, "browser");
 const log = createSubsystemLogger("browser").child("claim");
 
 function toPublicBrowserSession(session: ChromeMcpSessionInfo) {
-  const owned =
-    typeof session.userDataDir === "string" &&
-    isInsideDirectory(MANAGED_BROWSER_ROOT, session.userDataDir);
+  const owned = typeof session.userDataDir === "string" && isInsideDirectory(MANAGED_BROWSER_ROOT, session.userDataDir);
   return {
     kind: "chrome-mcp-session" as const,
     profile: session.profile,
@@ -222,8 +209,7 @@ export const __testing = {
   ) {
     browserToolDeps.browserAct = overrides?.browserAct ?? browserAct;
     browserToolDeps.browserArmDialog = overrides?.browserArmDialog ?? browserArmDialog;
-    browserToolDeps.browserArmFileChooser =
-      overrides?.browserArmFileChooser ?? browserArmFileChooser;
+    browserToolDeps.browserArmFileChooser = overrides?.browserArmFileChooser ?? browserArmFileChooser;
     browserToolDeps.browserCloseTab = overrides?.browserCloseTab ?? browserCloseTab;
     browserToolDeps.browserCreateProfile = overrides?.browserCreateProfile ?? browserCreateProfile;
     browserToolDeps.browserDeleteProfile = overrides?.browserDeleteProfile ?? browserDeleteProfile;
@@ -232,28 +218,22 @@ export const __testing = {
     browserToolDeps.browserOpenTab = overrides?.browserOpenTab ?? browserOpenTab;
     browserToolDeps.browserPdfSave = overrides?.browserPdfSave ?? browserPdfSave;
     browserToolDeps.browserProfiles = overrides?.browserProfiles ?? browserProfiles;
-    browserToolDeps.browserScreenshotAction =
-      overrides?.browserScreenshotAction ?? browserScreenshotAction;
+    browserToolDeps.browserScreenshotAction = overrides?.browserScreenshotAction ?? browserScreenshotAction;
     browserToolDeps.browserStart = overrides?.browserStart ?? browserStart;
     browserToolDeps.browserStatus = overrides?.browserStatus ?? browserStatus;
     browserToolDeps.browserStop = overrides?.browserStop ?? browserStop;
     browserToolDeps.finishBrowserLogin = overrides?.finishBrowserLogin ?? finishBrowserLogin;
-    browserToolDeps.getBrowserLoginStatus =
-      overrides?.getBrowserLoginStatus ?? getBrowserLoginStatus;
+    browserToolDeps.getBrowserLoginStatus = overrides?.getBrowserLoginStatus ?? getBrowserLoginStatus;
     browserToolDeps.getProjectDefaultBrowserProfile =
       overrides?.getProjectDefaultBrowserProfile ?? getProjectDefaultBrowserProfile;
     browserToolDeps.getSessionProjectId = overrides?.getSessionProjectId ?? getSessionProjectId;
     browserToolDeps.imageResultFromFile = overrides?.imageResultFromFile ?? imageResultFromFile;
     browserToolDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
     browserToolDeps.listNodes = overrides?.listNodes ?? listNodes;
-    browserToolDeps.listChromeMcpSessions =
-      overrides?.listChromeMcpSessions ?? listChromeMcpSessions;
-    browserToolDeps.listNativeBrowserRuntimes =
-      overrides?.listNativeBrowserRuntimes ?? listNativeBrowserRuntimes;
-    browserToolDeps.linkProjectBrowserProfile =
-      overrides?.linkProjectBrowserProfile ?? linkProjectBrowserProfile;
-    browserToolDeps.listProjectBrowserProfiles =
-      overrides?.listProjectBrowserProfiles ?? listProjectBrowserProfiles;
+    browserToolDeps.listChromeMcpSessions = overrides?.listChromeMcpSessions ?? listChromeMcpSessions;
+    browserToolDeps.listNativeBrowserRuntimes = overrides?.listNativeBrowserRuntimes ?? listNativeBrowserRuntimes;
+    browserToolDeps.linkProjectBrowserProfile = overrides?.linkProjectBrowserProfile ?? linkProjectBrowserProfile;
+    browserToolDeps.listProjectBrowserProfiles = overrides?.listProjectBrowserProfiles ?? listProjectBrowserProfiles;
     browserToolDeps.removeBrowserProfileBindings =
       overrides?.removeBrowserProfileBindings ?? removeBrowserProfileBindings;
     browserToolDeps.setProjectDefaultBrowserProfile =
@@ -261,34 +241,26 @@ export const __testing = {
     browserToolDeps.startBrowserLogin = overrides?.startBrowserLogin ?? startBrowserLogin;
     browserToolDeps.startBrowserObserve = overrides?.startBrowserObserve ?? startBrowserObserve;
     browserToolDeps.touchBrowserObserve = overrides?.touchBrowserObserve ?? touchBrowserObserve;
-    browserToolDeps.unlinkProjectBrowserProfile =
-      overrides?.unlinkProjectBrowserProfile ?? unlinkProjectBrowserProfile;
+    browserToolDeps.unlinkProjectBrowserProfile = overrides?.unlinkProjectBrowserProfile ?? unlinkProjectBrowserProfile;
     browserToolDeps.isBrowserLoginActive = overrides?.isBrowserLoginActive ?? isBrowserLoginActive;
     browserToolDeps.callGatewayTool = overrides?.callGatewayTool ?? callGatewayTool;
     browserToolDeps.browserTabs = overrides?.browserTabs ?? browserTabs;
     browserToolDeps.claimTrackedTargetForSession =
       overrides?.claimTrackedTargetForSession ?? claimTrackedTargetForSession;
-    browserToolDeps.trackSessionBrowserTab =
-      overrides?.trackSessionBrowserTab ?? trackSessionBrowserTab;
-    browserToolDeps.untrackSessionBrowserTab =
-      overrides?.untrackSessionBrowserTab ?? untrackSessionBrowserTab;
+    browserToolDeps.trackSessionBrowserTab = overrides?.trackSessionBrowserTab ?? trackSessionBrowserTab;
+    browserToolDeps.untrackSessionBrowserTab = overrides?.untrackSessionBrowserTab ?? untrackSessionBrowserTab;
   },
 };
 
 function readOptionalTargetAndTimeout(params: Record<string, unknown>) {
   const targetId = typeof params.targetId === "string" ? params.targetId.trim() : undefined;
   const timeoutMs =
-    typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
-      ? params.timeoutMs
-      : undefined;
+    typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs) ? params.timeoutMs : undefined;
   return { targetId, timeoutMs };
 }
 
 function readTargetUrlParam(params: Record<string, unknown>) {
-  return (
-    readStringParam(params, "targetUrl") ??
-    readStringParam(params, "url", { required: true, label: "targetUrl" })
-  );
+  return readStringParam(params, "targetUrl") ?? readStringParam(params, "url", { required: true, label: "targetUrl" });
 }
 
 const LEGACY_BROWSER_ACT_REQUEST_KEYS = [
@@ -507,9 +479,7 @@ function resolveBrowserBaseUrl(params: {
     throw new Error("Host browser control is disabled by sandbox policy.");
   }
   if (!resolved.enabled) {
-    throw new Error(
-      "Browser control is disabled. Set browser.enabled=true in ~/.openclaw/openclaw.json.",
-    );
+    throw new Error("Browser control is disabled. Set browser.enabled=true in ~/.openclaw/openclaw.json.");
   }
   return undefined;
 }
@@ -607,8 +577,7 @@ export function createBrowserTool(opts?: {
       const requestedNode = readStringParam(params, "node");
       let target = readStringParam(params, "target") as "sandbox" | "host" | "node" | undefined;
       const projectId = browserToolDeps.getSessionProjectId(opts?.agentSessionKey ?? "");
-      const projectDefaultProfile =
-        browserToolDeps.getProjectDefaultBrowserProfile(projectId) ?? undefined;
+      const projectDefaultProfile = browserToolDeps.getProjectDefaultBrowserProfile(projectId) ?? undefined;
       const projectProfileBindings = browserToolDeps.listProjectBrowserProfiles(projectId);
       const projectProfileNames = new Set([
         DEFAULT_EASY_BROWSER_PROFILE_NAME,
@@ -633,10 +602,7 @@ export function createBrowserTool(opts?: {
         return jsonResult({
           sessions: [
             ...visibleManagedBrowsers.map((runtime) =>
-              toPublicManagedBrowser(
-                runtime,
-                browserToolDeps.isBrowserLoginActive(runtime.profile),
-              ),
+              toPublicManagedBrowser(runtime, browserToolDeps.isBrowserLoginActive(runtime.profile)),
             ),
             ...visibleSessions.map(toPublicBrowserSession),
           ],
@@ -694,9 +660,7 @@ export function createBrowserTool(opts?: {
       if (action === "delete_profile") {
         const name = requireProfileName(explicitProfile);
         if (browserToolDeps.isBrowserLoginActive(name)) {
-          throw new Error(
-            `finish the human login session for profile "${name}" before deleting it`,
-          );
+          throw new Error(`finish the human login session for profile "${name}" before deleting it`);
         }
         const result = await browserToolDeps.browserDeleteProfile(undefined, name);
         const bindingsRemoved = browserToolDeps.removeBrowserProfileBindings(name);
@@ -754,9 +718,7 @@ export function createBrowserTool(opts?: {
       }
       if (action === "login_status") {
         const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
-        return jsonResult(
-          browserToolDeps.getBrowserLoginStatus(name) ?? { active: false, profile: name },
-        );
+        return jsonResult(browserToolDeps.getBrowserLoginStatus(name) ?? { active: false, profile: name });
       }
       if (action === "finish_login") {
         const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
@@ -789,9 +751,7 @@ export function createBrowserTool(opts?: {
           throw new Error(`profile="${profile}" only supports the local host browser.`);
         }
         if (target === "sandbox") {
-          throw new Error(
-            `profile="${profile}" cannot use the sandbox browser; use target="host" or omit target.`,
-          );
+          throw new Error(`profile="${profile}" cannot use the sandbox browser; use target="host" or omit target.`);
         }
         if (!target && !requestedNode) {
           target = "host";
@@ -825,8 +785,7 @@ export function createBrowserTool(opts?: {
             allowHostControl: opts?.allowHostControl,
             allowProjectHostControl:
               resolvedTarget === "host" &&
-              (action === "profiles" ||
-                isProjectProfile(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME)),
+              (action === "profiles" || isProjectProfile(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME)),
           });
 
       const proxyRequest = nodeTarget
@@ -911,9 +870,7 @@ export function createBrowserTool(opts?: {
           return jsonResult({
             profiles:
               opts?.allowHostControl === false && resolvedTarget === "host"
-                ? availableProfiles.filter(
-                    (entry) => typeof entry.name === "string" && isProjectProfile(entry.name),
-                  )
+                ? availableProfiles.filter((entry) => typeof entry.name === "string" && isProjectProfile(entry.name))
                 : availableProfiles,
             project: {
               id: projectId,

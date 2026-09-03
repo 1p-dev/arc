@@ -11,10 +11,7 @@ import {
   collectCompactionBranchTurns,
   estimateCompactionBranchSuffixTokens,
 } from "./compaction-turn-cut.js";
-import {
-  makeAgentAssistantMessage,
-  makeAgentToolResultMessage,
-} from "./test-helpers/agent-message-fixtures.js";
+import { makeAgentAssistantMessage, makeAgentToolResultMessage } from "./test-helpers/agent-message-fixtures.js";
 
 function messageEntry(id: string, parentId: string | null, message: AgentMessage): SessionEntry {
   return {

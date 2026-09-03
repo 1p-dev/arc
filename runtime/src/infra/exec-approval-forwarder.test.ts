@@ -26,10 +26,7 @@ afterEach(() => {
 });
 
 const emptyRegistry = createTestRegistry([]);
-const telegramApprovalPlugin: Pick<
-  ChannelPlugin,
-  "id" | "meta" | "capabilities" | "config" | "execApprovals"
-> = {
+const telegramApprovalPlugin: Pick<ChannelPlugin, "id" | "meta" | "capabilities" | "config" | "execApprovals"> = {
   ...createChannelTestPluginBase({ id: "telegram" }),
   execApprovals: {
     shouldSuppressForwardingFallback: ({ cfg, target, request }) => {
@@ -65,15 +62,11 @@ const telegramApprovalPlugin: Pick<
     },
   },
 };
-const discordApprovalPlugin: Pick<
-  ChannelPlugin,
-  "id" | "meta" | "capabilities" | "config" | "execApprovals"
-> = {
+const discordApprovalPlugin: Pick<ChannelPlugin, "id" | "meta" | "capabilities" | "config" | "execApprovals"> = {
   ...createChannelTestPluginBase({ id: "discord" }),
   execApprovals: {
     shouldSuppressForwardingFallback: ({ cfg, target }) =>
-      target.channel === "discord" &&
-      isDiscordExecApprovalClientEnabled({ cfg, accountId: target.accountId }),
+      target.channel === "discord" && isDiscordExecApprovalClientEnabled({ cfg, accountId: target.accountId }),
   },
 };
 const defaultRegistry = createTestRegistry([
@@ -90,9 +83,7 @@ const defaultRegistry = createTestRegistry([
 ]);
 
 function getFirstDeliveryText(deliver: ReturnType<typeof vi.fn>): string {
-  const firstCall = deliver.mock.calls[0]?.[0] as
-    | { payloads?: Array<{ text?: string }> }
-    | undefined;
+  const firstCall = deliver.mock.calls[0]?.[0] as { payloads?: Array<{ text?: string }> } | undefined;
   return firstCall?.payloads?.[0]?.text ?? "";
 }
 

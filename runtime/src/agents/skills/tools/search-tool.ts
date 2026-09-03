@@ -7,18 +7,9 @@
  * the runtime may not import. Signature unchanged.
  */
 
-import { createSkillsSearchTool as createWithPolicy } from "./search.js";
 import { resolveEffectiveHintedSkills } from "../../prompt-config/config.js";
+import { createSkillsSearchTool as createWithPolicy } from "./search.js";
 
-export function createSkillsSearchTool(
-  workspaceDir?: string,
-  agentId?: string,
-  registrationSessionKey?: string,
-) {
-  return createWithPolicy(
-    resolveEffectiveHintedSkills,
-    workspaceDir,
-    agentId,
-    registrationSessionKey,
-  );
+export function createSkillsSearchTool(workspaceDir?: string, agentId?: string, registrationSessionKey?: string) {
+  return createWithPolicy(resolveEffectiveHintedSkills, workspaceDir, agentId, registrationSessionKey);
 }

@@ -101,10 +101,7 @@ describe("deliverOutboundPayloads lifecycle", () => {
 
     expect(onError).toHaveBeenCalledTimes(1);
     expect(queueMocks.ackDelivery).not.toHaveBeenCalled();
-    expect(queueMocks.failDelivery).toHaveBeenCalledWith(
-      "mock-queue-id",
-      "partial delivery failure (bestEffort)",
-    );
+    expect(queueMocks.failDelivery).toHaveBeenCalledWith("mock-queue-id", "partial delivery failure (bestEffort)");
   });
 
   it("passes normalized payload to onError", async () => {

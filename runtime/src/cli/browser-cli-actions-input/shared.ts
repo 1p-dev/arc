@@ -1,9 +1,6 @@
 import type { Command } from "commander";
 import type { BrowserFormField } from "../../browser/client-actions-core.js";
-import {
-  normalizeBrowserFormField,
-  normalizeBrowserFormFieldValue,
-} from "../../browser/form-fields.js";
+import { normalizeBrowserFormField, normalizeBrowserFormFieldValue } from "../../browser/form-fields.js";
 import { danger } from "../../globals.js";
 import { defaultRuntime } from "../../runtime.js";
 import { callBrowserRequest, type BrowserParentOpts } from "../browser-cli-shared.js";
@@ -40,11 +37,7 @@ export async function callBrowserAct<T = unknown>(params: {
   );
 }
 
-export function logBrowserActionResult(
-  parent: BrowserParentOpts,
-  result: unknown,
-  successMessage: string,
-) {
+export function logBrowserActionResult(parent: BrowserParentOpts, result: unknown, successMessage: string) {
   if (parent?.json) {
     defaultRuntime.writeJson(result);
     return;
@@ -67,10 +60,7 @@ async function readFile(path: string): Promise<string> {
   return await fs.readFile(path, "utf8");
 }
 
-export async function readFields(opts: {
-  fields?: string;
-  fieldsFile?: string;
-}): Promise<BrowserFormField[]> {
+export async function readFields(opts: { fields?: string; fieldsFile?: string }): Promise<BrowserFormField[]> {
   const payload = opts.fieldsFile ? await readFile(opts.fieldsFile) : (opts.fields ?? "");
   if (!payload.trim()) {
     throw new Error("fields are required");
@@ -88,11 +78,7 @@ export async function readFields(opts: {
     if (!parsedField) {
       throw new Error(`fields[${index}] must include ref`);
     }
-    if (
-      rec.value === undefined ||
-      rec.value === null ||
-      normalizeBrowserFormFieldValue(rec.value) !== undefined
-    ) {
+    if (rec.value === undefined || rec.value === null || normalizeBrowserFormFieldValue(rec.value) !== undefined) {
       return parsedField;
     }
     throw new Error(`fields[${index}].value must be string, number, boolean, or null`);

@@ -49,12 +49,8 @@ export function createSessionsSendTool(options?: AgentChatRuntimeOptions): AnyAg
         onUpdate,
       );
       const details =
-        unified.details && typeof unified.details === "object"
-          ? (unified.details as Record<string, unknown>)
-          : {};
-      const teamChatMessages = Array.isArray(details.teamChatMessages)
-        ? details.teamChatMessages
-        : [];
+        unified.details && typeof unified.details === "object" ? (unified.details as Record<string, unknown>) : {};
+      const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       const publicPayload = {
         deprecationWarning: DEPRECATION_WARNING,
         runId: details.runId,

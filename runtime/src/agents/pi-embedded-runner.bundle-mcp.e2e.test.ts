@@ -55,8 +55,7 @@ vi.mock("./pi-bundle-mcp-tools.js", () => ({
 
 vi.mock("./pi-api-registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./pi-api-registry.js")>();
-  const piAi =
-    await vi.importActual<typeof import("@earendil-works/pi-ai")>("@earendil-works/pi-ai");
+  const piAi = await vi.importActual<typeof import("@earendil-works/pi-ai")>("@earendil-works/pi-ai");
 
   const buildToolUseMessage = (model: { api: string; provider: string; id: string }) => ({
     role: "assistant" as const,
@@ -76,10 +75,7 @@ vi.mock("./pi-api-registry.js", async (importOriginal) => {
     timestamp: Date.now(),
   });
 
-  const buildStopMessage = (
-    model: { api: string; provider: string; id: string },
-    text: string,
-  ) => ({
+  const buildStopMessage = (model: { api: string; provider: string; id: string }, text: string) => ({
     role: "assistant" as const,
     content: [{ type: "text" as const, text }],
     stopReason: "stop" as const,
@@ -94,15 +90,11 @@ vi.mock("./pi-api-registry.js", async (importOriginal) => {
     ...actual,
     complete: async (model: { api: string; provider: string; id: string }) => {
       streamCallCount += 1;
-      return streamCallCount === 1
-        ? buildToolUseMessage(model)
-        : buildStopMessage(model, "BUNDLE MCP OK FROM-BUNDLE");
+      return streamCallCount === 1 ? buildToolUseMessage(model) : buildStopMessage(model, "BUNDLE MCP OK FROM-BUNDLE");
     },
     completeSimple: async (model: { api: string; provider: string; id: string }) => {
       streamCallCount += 1;
-      return streamCallCount === 1
-        ? buildToolUseMessage(model)
-        : buildStopMessage(model, "BUNDLE MCP OK FROM-BUNDLE");
+      return streamCallCount === 1 ? buildToolUseMessage(model) : buildStopMessage(model, "BUNDLE MCP OK FROM-BUNDLE");
     },
     streamSimple: (
       model: { api: string; provider: string; id: string },
@@ -175,10 +167,7 @@ const readSessionMessages = async (sessionFile: string) => {
   return raw
     .split(/\r?\n/)
     .filter(Boolean)
-    .map(
-      (line) =>
-        JSON.parse(line) as { type?: string; message?: { role?: string; content?: unknown } },
-    )
+    .map((line) => JSON.parse(line) as { type?: string; message?: { role?: string; content?: unknown } })
     .filter((entry) => entry.type === "message")
     .map((entry) => entry.message) as Array<{ role?: string; content?: unknown }>;
 };

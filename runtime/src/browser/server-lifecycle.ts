@@ -4,11 +4,7 @@ import { reapOrphanedBrowserProcesses } from "./chrome-mcp-orphans.js";
 import { listLiveChromeMcpFootprint } from "./chrome-mcp.js";
 import { stopEasyChrome, stopUntrackedEasyChrome } from "./chrome.js";
 import { type ResolvedBrowserConfig, resolveProfile } from "./config.js";
-import {
-  type BrowserServerState,
-  createBrowserRouteContext,
-  listKnownProfileNames,
-} from "./server-context.js";
+import { type BrowserServerState, createBrowserRouteContext, listKnownProfileNames } from "./server-context.js";
 
 export async function ensureExtensionRelayForProfiles(_params: {
   resolved: ResolvedBrowserConfig;

@@ -5,15 +5,9 @@ import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
 import { isTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
-import {
-  isMessagingToolDuplicateNormalized,
-  normalizeTextForComparison,
-} from "./pi-embedded-helpers.js";
+import { isMessagingToolDuplicateNormalized, normalizeTextForComparison } from "./pi-embedded-helpers.js";
 import type { BlockReplyPayload } from "./pi-embedded-payloads.js";
-import type {
-  EmbeddedPiSubscribeContext,
-  EmbeddedPiSubscribeState,
-} from "./pi-embedded-subscribe.handlers.types.js";
+import type { EmbeddedPiSubscribeContext, EmbeddedPiSubscribeState } from "./pi-embedded-subscribe.handlers.types.js";
 import { appendRawStream } from "./pi-embedded-subscribe.raw-stream.js";
 import {
   extractAssistantText,
@@ -58,10 +52,7 @@ function emitReasoningEnd(ctx: EmbeddedPiSubscribeContext) {
   void ctx.params.onReasoningEnd?.();
 }
 
-export function resolveSilentReplyFallbackText(params: {
-  text: string;
-  messagingToolSentTexts: string[];
-}): string {
+export function resolveSilentReplyFallbackText(params: { text: string; messagingToolSentTexts: string[] }): string {
   const trimmed = params.text.trim();
   if (trimmed !== SILENT_REPLY_TOKEN) {
     return params.text;
@@ -90,9 +81,7 @@ export function consumePendingToolMediaIntoReply(
   if (state.pendingToolMediaUrls.length === 0 && !state.pendingToolAudioAsVoice) {
     return payload;
   }
-  const mergedMediaUrls = Array.from(
-    new Set([...(payload.mediaUrls ?? []), ...state.pendingToolMediaUrls]),
-  );
+  const mergedMediaUrls = Array.from(new Set([...(payload.mediaUrls ?? []), ...state.pendingToolMediaUrls]));
   const mergedPayload: BlockReplyPayload = {
     ...payload,
     mediaUrls: mergedMediaUrls.length ? mergedMediaUrls : undefined,
@@ -109,9 +98,7 @@ export function consumePendingToolMediaReply(
     return null;
   }
   const payload: BlockReplyPayload = {
-    mediaUrls: state.pendingToolMediaUrls.length
-      ? Array.from(new Set(state.pendingToolMediaUrls))
-      : undefined,
+    mediaUrls: state.pendingToolMediaUrls.length ? Array.from(new Set(state.pendingToolMediaUrls)) : undefined,
     audioAsVoice: state.pendingToolAudioAsVoice || undefined,
   };
   clearPendingToolMedia(state);
@@ -141,10 +128,7 @@ export function buildAssistantStreamData(params: {
   };
 }
 
-export function handleMessageStart(
-  ctx: EmbeddedPiSubscribeContext,
-  evt: AgentEvent & { message: AgentMessage },
-) {
+export function handleMessageStart(ctx: EmbeddedPiSubscribeContext, evt: AgentEvent & { message: AgentMessage }) {
   const msg = evt.message;
   if (msg?.role !== "assistant" || isTranscriptOnlyEasyAssistantMessage(msg)) {
     return;
@@ -176,9 +160,7 @@ export function handleMessageUpdate(
 
   const assistantEvent = evt.assistantMessageEvent;
   const assistantRecord =
-    assistantEvent && typeof assistantEvent === "object"
-      ? (assistantEvent as Record<string, unknown>)
-      : undefined;
+    assistantEvent && typeof assistantEvent === "object" ? (assistantEvent as Record<string, unknown>) : undefined;
   const evtType = typeof assistantRecord?.type === "string" ? assistantRecord.type : "";
 
   if (evtType === "thinking_start" || evtType === "thinking_delta" || evtType === "thinking_end") {
@@ -186,8 +168,7 @@ export function handleMessageUpdate(
       ctx.state.reasoningStreamOpen = true;
     }
     const thinkingDelta = typeof assistantRecord?.delta === "string" ? assistantRecord.delta : "";
-    const thinkingContent =
-      typeof assistantRecord?.content === "string" ? assistantRecord.content : "";
+    const thinkingContent = typeof assistantRecord?.content === "string" ? assistantRecord.content : "";
     appendRawStream({
       ts: Date.now(),
       event: "assistant_thinking_stream",
@@ -330,10 +311,7 @@ export function handleMessageUpdate(
   }
 }
 
-export function handleMessageEnd(
-  ctx: EmbeddedPiSubscribeContext,
-  evt: AgentEvent & { message: AgentMessage },
-) {
+export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEvent & { message: AgentMessage }) {
   const msg = evt.message;
   // AgentSession persists custom messages synchronously immediately after it
   // notifies subscribers of message_end. Defer the drain callback one
@@ -393,11 +371,7 @@ export function handleMessageEnd(
     }
   }
 
-  if (
-    !ctx.params.suppressAssistantDisplay &&
-    !ctx.state.emittedAssistantUpdate &&
-    (cleanedText || hasMedia)
-  ) {
+  if (!ctx.params.suppressAssistantDisplay && !ctx.state.emittedAssistantUpdate && (cleanedText || hasMedia)) {
     const data = buildAssistantStreamData({
       text: cleanedText,
       delta: cleanedText,
@@ -456,14 +430,7 @@ export function handleMessageEnd(
     if (!splitResult || !onBlockReply) {
       return;
     }
-    const {
-      text: cleanedText,
-      mediaUrls,
-      audioAsVoice,
-      replyToId,
-      replyToTag,
-      replyToCurrent,
-    } = splitResult;
+    const { text: cleanedText, mediaUrls, audioAsVoice, replyToId, replyToTag, replyToCurrent } = splitResult;
     // Emit if there's content OR audioAsVoice flag (to propagate the flag).
     if (hasAssistantVisibleReply({ text: cleanedText, mediaUrls, audioAsVoice })) {
       ctx.emitBlockReply({
@@ -489,15 +456,8 @@ export function handleMessageEnd(
     } else if (text !== ctx.state.lastBlockReplyText) {
       // Check for duplicates before emitting (same logic as emitBlockChunk).
       const normalizedText = normalizeTextForComparison(text);
-      if (
-        isMessagingToolDuplicateNormalized(
-          normalizedText,
-          ctx.state.messagingToolSentTextsNormalized,
-        )
-      ) {
-        ctx.log.debug(
-          `Skipping message_end block reply - already sent via messaging tool: ${text.slice(0, 50)}...`,
-        );
+      if (isMessagingToolDuplicateNormalized(normalizedText, ctx.state.messagingToolSentTextsNormalized)) {
+        ctx.log.debug(`Skipping message_end block reply - already sent via messaging tool: ${text.slice(0, 50)}...`);
       } else {
         ctx.state.lastBlockReplyText = text;
         emitSplitResultAsBlockReply(ctx.consumeReplyDirectives(text, { final: true }));

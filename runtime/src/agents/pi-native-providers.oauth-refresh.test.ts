@@ -138,30 +138,24 @@ describe("refreshPiOAuthCredential", () => {
     expect(__testing.isConsumedPiOAuthRefreshError(provider, error)).toBe(true);
   });
 
-  it.each(["kimi-coding", "radius"])(
-    "marks only an invalid successful %s token exchange as consumed",
-    (provider) => {
-      const tokenResponse = stagedRefreshError({
-        stage: "credential_exchange",
-        response: "invalid_success",
-        status: 200,
-      });
-      const discoveryResponse = stagedRefreshError({
-        stage: "pre_exchange",
-        response: "invalid_success",
-        status: 200,
-      });
+  it.each(["kimi-coding", "radius"])("marks only an invalid successful %s token exchange as consumed", (provider) => {
+    const tokenResponse = stagedRefreshError({
+      stage: "credential_exchange",
+      response: "invalid_success",
+      status: 200,
+    });
+    const discoveryResponse = stagedRefreshError({
+      stage: "pre_exchange",
+      response: "invalid_success",
+      status: 200,
+    });
 
-      expect(__testing.isConsumedPiOAuthRefreshError(provider, tokenResponse)).toBe(true);
-      expect(__testing.isConsumedPiOAuthRefreshError(provider, discoveryResponse)).toBe(false);
-      expect(
-        __testing.isConsumedPiOAuthRefreshError(
-          provider,
-          new SyntaxError("Unexpected token < in JSON"),
-        ),
-      ).toBe(false);
-    },
-  );
+    expect(__testing.isConsumedPiOAuthRefreshError(provider, tokenResponse)).toBe(true);
+    expect(__testing.isConsumedPiOAuthRefreshError(provider, discoveryResponse)).toBe(false);
+    expect(__testing.isConsumedPiOAuthRefreshError(provider, new SyntaxError("Unexpected token < in JSON"))).toBe(
+      false,
+    );
+  });
 
   it("marks a malformed successful token response as consumed", async () => {
     mocks.refresh.mockRejectedValueOnce(new SyntaxError("Unexpected end of JSON input"));
@@ -356,9 +350,9 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
 
   async function loadActualRefreshFlow(provider: "anthropic" | "openai-codex") {
     if (provider === "anthropic") {
-      const { anthropicProvider } = await vi.importActual<
-        typeof import("@earendil-works/pi-ai/providers/anthropic")
-      >("@earendil-works/pi-ai/providers/anthropic");
+      const { anthropicProvider } = await vi.importActual<typeof import("@earendil-works/pi-ai/providers/anthropic")>(
+        "@earendil-works/pi-ai/providers/anthropic",
+      );
       return anthropicProvider().auth.oauth!;
     }
     const { openaiCodexProvider } = await vi.importActual<
@@ -502,9 +496,7 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
       expires: Date.now() - 60_000,
     };
 
-    globalThis.fetch = vi.fn(
-      async () => new Response("unauthorized", { status: 401 }),
-    ) as typeof fetch;
+    globalThis.fetch = vi.fn(async () => new Response("unauthorized", { status: 401 })) as typeof fetch;
     const primaryOauth = githubCopilotProvider().auth.oauth;
     expect(primaryOauth).toBeDefined();
     const primary = await primaryOauth!.refresh(credential).catch((cause: unknown) => cause);
@@ -538,9 +530,9 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
   });
 
   it("distinguishes Radius discovery JSON from an invalid successful token response", async () => {
-    const { radiusProvider } = await vi.importActual<
-      typeof import("@earendil-works/pi-ai/providers/radius")
-    >("@earendil-works/pi-ai/providers/radius");
+    const { radiusProvider } = await vi.importActual<typeof import("@earendil-works/pi-ai/providers/radius")>(
+      "@earendil-works/pi-ai/providers/radius",
+    );
     const credential = {
       type: "oauth" as const,
       access: "expired-radius-token",
@@ -582,9 +574,9 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
   });
 
   it("keeps a bare Kimi 403 transient and marks invalid_grant as credential rejection", async () => {
-    const { kimiCodingProvider } = await vi.importActual<
-      typeof import("@earendil-works/pi-ai/providers/kimi-coding")
-    >("@earendil-works/pi-ai/providers/kimi-coding");
+    const { kimiCodingProvider } = await vi.importActual<typeof import("@earendil-works/pi-ai/providers/kimi-coding")>(
+      "@earendil-works/pi-ai/providers/kimi-coding",
+    );
     process.env.KIMI_CODE_OAUTH_HOST = "https://kimi.example";
     const credential = {
       type: "oauth" as const,
@@ -618,9 +610,7 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
     ) as typeof fetch;
     const invalidGrantOauth = kimiCodingProvider().auth.oauth;
     expect(invalidGrantOauth).toBeDefined();
-    const invalidGrant = await invalidGrantOauth!
-      .refresh(credential)
-      .catch((cause: unknown) => cause);
+    const invalidGrant = await invalidGrantOauth!.refresh(credential).catch((cause: unknown) => cause);
     expect(__testing.readPiOAuthRefreshFailureMetadata(invalidGrant)).toEqual({
       stage: "credential_exchange",
       response: "credential_rejected",

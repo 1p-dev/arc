@@ -35,9 +35,7 @@ describe("Ollama auto-discovery", () => {
   function mockOllamaUnreachable() {
     globalThis.fetch = vi
       .fn()
-      .mockRejectedValue(
-        new Error("connect ECONNREFUSED 127.0.0.1:11434"),
-      ) as unknown as typeof fetch;
+      .mockRejectedValue(new Error("connect ECONNREFUSED 127.0.0.1:11434")) as unknown as typeof fetch;
   }
 
   it("auto-registers ollama provider when models are discovered locally", async () => {

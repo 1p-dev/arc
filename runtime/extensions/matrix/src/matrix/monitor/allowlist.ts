@@ -1,8 +1,4 @@
-import {
-  normalizeStringEntries,
-  resolveAllowlistMatchByCandidates,
-  type AllowlistMatch,
-} from "../../runtime-api.js";
+import { normalizeStringEntries, resolveAllowlistMatchByCandidates, type AllowlistMatch } from "../../runtime-api.js";
 
 function normalizeAllowList(list?: Array<string | number>) {
   return normalizeStringEntries(list);
@@ -66,16 +62,11 @@ export function normalizeMatrixAllowList(list?: Array<string | number>) {
   return normalizeAllowList(list).map((entry) => normalizeMatrixAllowListEntry(entry));
 }
 
-export type MatrixAllowListMatch = AllowlistMatch<
-  "wildcard" | "id" | "prefixed-id" | "prefixed-user"
->;
+export type MatrixAllowListMatch = AllowlistMatch<"wildcard" | "id" | "prefixed-id" | "prefixed-user">;
 
 type MatrixAllowListMatchSource = NonNullable<MatrixAllowListMatch["matchSource"]>;
 
-export function resolveMatrixAllowListMatch(params: {
-  allowList: string[];
-  userId?: string;
-}): MatrixAllowListMatch {
+export function resolveMatrixAllowListMatch(params: { allowList: string[]; userId?: string }): MatrixAllowListMatch {
   const allowList = params.allowList;
   if (allowList.length === 0) {
     return { allowed: false };

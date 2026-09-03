@@ -24,9 +24,7 @@ function extractInput(payload: Record<string, unknown> | undefined) {
 
 function extractInputTypes(input: unknown[]) {
   return input
-    .map((item) =>
-      item && typeof item === "object" ? (item as Record<string, unknown>).type : undefined,
-    )
+    .map((item) => (item && typeof item === "object" ? (item as Record<string, unknown>).type : undefined))
     .filter((t): t is string => typeof t === "string");
 }
 
@@ -75,9 +73,7 @@ function buildAssistantMessage(params: {
 }
 
 async function runAbortedOpenAIResponsesStream(params: {
-  messages: Array<
-    AssistantMessage | ToolResultMessage | { role: "user"; content: string; timestamp: number }
-  >;
+  messages: Array<AssistantMessage | ToolResultMessage | { role: "user"; content: string; timestamp: number }>;
   tools?: Array<{
     name: string;
     description: string;
@@ -165,10 +161,7 @@ describe("openai-responses reasoning replay", () => {
     expect(types.indexOf("reasoning")).toBeLessThan(types.indexOf("function_call"));
 
     const functionCall = input.find(
-      (item) =>
-        item &&
-        typeof item === "object" &&
-        (item as Record<string, unknown>).type === "function_call",
+      (item) => item && typeof item === "object" && (item as Record<string, unknown>).type === "function_call",
     ) as Record<string, unknown> | undefined;
     expect(functionCall?.call_id).toBe("call_123");
     expect(functionCall?.id).toBe("fc_123");
@@ -192,35 +185,30 @@ describe("openai-responses reasoning replay", () => {
     expect(types).toContain("message");
   });
 
-  it.each(["commentary", "final_answer"] as const)(
-    "replays assistant message phase metadata for %s",
-    async (phase) => {
-      const assistantWithText = buildAssistantMessage({
-        stopReason: "stop",
-        content: [
-          buildReasoningPart(),
-          {
-            type: "text",
-            text: "hello",
-            textSignature: JSON.stringify({ v: 1, id: `msg_${phase}`, phase }),
-          },
-        ],
-      });
+  it.each(["commentary", "final_answer"] as const)("replays assistant message phase metadata for %s", async (phase) => {
+    const assistantWithText = buildAssistantMessage({
+      stopReason: "stop",
+      content: [
+        buildReasoningPart(),
+        {
+          type: "text",
+          text: "hello",
+          textSignature: JSON.stringify({ v: 1, id: `msg_${phase}`, phase }),
+        },
+      ],
+    });
 
-      const { input, types } = await runAbortedOpenAIResponsesStream({
-        messages: [
-          { role: "user", content: "Hi", timestamp: Date.now() },
-          assistantWithText,
-          { role: "user", content: "Ok", timestamp: Date.now() },
-        ],
-      });
+    const { input, types } = await runAbortedOpenAIResponsesStream({
+      messages: [
+        { role: "user", content: "Hi", timestamp: Date.now() },
+        assistantWithText,
+        { role: "user", content: "Ok", timestamp: Date.now() },
+      ],
+    });
 
-      expect(types).toContain("message");
+    expect(types).toContain("message");
 
-      const replayedMessage = extractInputMessages(input).find(
-        (item) => item.id === `msg_${phase}`,
-      );
-      expect(replayedMessage?.phase).toBe(phase);
-    },
-  );
+    const replayedMessage = extractInputMessages(input).find((item) => item.id === `msg_${phase}`);
+    expect(replayedMessage?.phase).toBe(phase);
+  });
 });

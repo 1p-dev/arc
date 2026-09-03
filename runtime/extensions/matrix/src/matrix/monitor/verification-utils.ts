@@ -27,14 +27,10 @@ export function isMatrixVerificationNoticeBody(body: unknown): boolean {
   return VERIFICATION_NOTICE_PREFIXES.some((prefix) => text.startsWith(prefix));
 }
 
-export function isMatrixVerificationRoomMessage(content: {
-  msgtype?: unknown;
-  body?: unknown;
-}): boolean {
+export function isMatrixVerificationRoomMessage(content: { msgtype?: unknown; body?: unknown }): boolean {
   return (
     isMatrixVerificationRequestMsgType(content.msgtype) ||
-    (trimMaybeString(content.msgtype) === "m.notice" &&
-      isMatrixVerificationNoticeBody(content.body))
+    (trimMaybeString(content.msgtype) === "m.notice" && isMatrixVerificationNoticeBody(content.body))
   );
 }
 

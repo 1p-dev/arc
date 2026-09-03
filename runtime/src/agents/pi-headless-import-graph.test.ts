@@ -11,9 +11,7 @@ const require = createRequire(import.meta.url);
 const execFileAsync = promisify(execFile);
 const tsdownModuleUrl = pathToFileURL(require.resolve("tsdown")).href;
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const stockCodingAgentEntry = normalizeModuleId(
-  fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")),
-);
+const stockCodingAgentEntry = normalizeModuleId(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")));
 const runtimeTraceMarker = "PI_HEADLESS_RUNTIME_TRACE=";
 
 const productionEntries = {
@@ -51,10 +49,7 @@ const forbiddenModules = [
   ["Pi builtin provider catalogue", "/@earendil-works/pi-ai/dist/providers/all.js"],
   ["coding-agent run modes", "/@earendil-works/pi-coding-agent/dist/modes/"],
   ["coding-agent CLI", "/@earendil-works/pi-coding-agent/dist/cli"],
-  [
-    "coding-agent package-manager CLI",
-    "/@earendil-works/pi-coding-agent/dist/package-manager-cli.js",
-  ],
+  ["coding-agent package-manager CLI", "/@earendil-works/pi-coding-agent/dist/package-manager-cli.js"],
   ["coding-agent main entry", "/@earendil-works/pi-coding-agent/dist/main.js"],
   ["Pi terminal UI", "/@earendil-works/pi-tui/"],
 ] as const;
@@ -108,11 +103,7 @@ async function traceProductionImportGraph(): Promise<ImportGraphs> {
     plugins: [
       {
         name: "externalize-non-pi-packages",
-        resolveId(
-          id: string,
-          importer: string | undefined,
-          options: { isEntry?: boolean } | undefined,
-        ) {
+        resolveId(id: string, importer: string | undefined, options: { isEntry?: boolean } | undefined) {
           if (
             options?.isEntry ||
             !importer ||
@@ -127,17 +118,10 @@ async function traceProductionImportGraph(): Promise<ImportGraphs> {
       },
       {
         name: "capture-static-import-edges",
-        moduleParsed(moduleInfo: {
-          id: string;
-          importedIds: string[];
-          dynamicallyImportedIds: string[];
-        }) {
+        moduleParsed(moduleInfo: { id: string; importedIds: string[]; dynamicallyImportedIds: string[] }) {
           // Rolldown reports literal dynamic imports separately. Keep them in
           // the bundle, but do not treat an unexecuted stock fallback as boot.
-          staticImports.set(
-            normalizeModuleId(moduleInfo.id),
-            moduleInfo.importedIds.map(normalizeModuleId),
-          );
+          staticImports.set(normalizeModuleId(moduleInfo.id), moduleInfo.importedIds.map(normalizeModuleId));
         },
       },
     ],
@@ -164,9 +148,7 @@ async function traceProductionImportGraph(): Promise<ImportGraphs> {
 
   return {
     productionModules: traceStaticClosure(
-      Object.values(productionEntries).map((entry) =>
-        normalizeModuleId(path.resolve(packageRoot, entry)),
-      ),
+      Object.values(productionEntries).map((entry) => normalizeModuleId(path.resolve(packageRoot, entry))),
     ),
     stockRootModules: traceStaticClosure([stockCodingAgentEntry]),
   };
@@ -350,8 +332,7 @@ describe("headless Pi production import graph", () => {
     // at boot, so the closure checks above cannot catch a reintroduced barrel
     // import on their own. Every needed symbol has a deep ./core/* home; ban
     // the bare specifier outright, in tests too, so the closure stays honest.
-    const barrelSpecifierPattern =
-      /(?:from\s*|import\s*\(\s*)["']@earendil-works\/pi-coding-agent["']/;
+    const barrelSpecifierPattern = /(?:from\s*|import\s*\(\s*)["']@earendil-works\/pi-coding-agent["']/;
     const sourceRoot = path.join(packageRoot, "src");
     const offenders: string[] = [];
     const stack = [sourceRoot];
@@ -419,9 +400,7 @@ describe("headless Pi production import graph", () => {
     expect(trace.modelCount).toBeGreaterThan(0);
     expect(trace.assistantText).toBe("hello");
     expect(
-      trace.catalogueModules.some((id) =>
-        id.endsWith("/@earendil-works/pi-coding-agent/dist/core/model-runtime.js"),
-      ),
+      trace.catalogueModules.some((id) => id.endsWith("/@earendil-works/pi-coding-agent/dist/core/model-runtime.js")),
     ).toBe(true);
     const missingNativeProviders = fixedNativeProviderModules.filter(
       (requiredModule) => !trace.catalogueModules.some((id) => id.endsWith(requiredModule)),
@@ -430,18 +409,12 @@ describe("headless Pi production import graph", () => {
       missingNativeProviders,
       "The catalogue trace must evaluate the five intended exact providers without falling back to providers/all.",
     ).toEqual([]);
+    expect(trace.sessionModules.some((id) => id.endsWith("/src/agents/pi-agent-session.runtime.ts"))).toBe(true);
+    expect(trace.sessionModules.some((id) => id.endsWith("/@earendil-works/pi-coding-agent/dist/core/sdk.js"))).toBe(
+      true,
+    );
     expect(
-      trace.sessionModules.some((id) => id.endsWith("/src/agents/pi-agent-session.runtime.ts")),
-    ).toBe(true);
-    expect(
-      trace.sessionModules.some((id) =>
-        id.endsWith("/@earendil-works/pi-coding-agent/dist/core/sdk.js"),
-      ),
-    ).toBe(true);
-    expect(
-      trace.sessionModules.some((id) =>
-        id.endsWith("/@earendil-works/pi-coding-agent/dist/core/agent-session.js"),
-      ),
+      trace.sessionModules.some((id) => id.endsWith("/@earendil-works/pi-coding-agent/dist/core/agent-session.js")),
     ).toBe(true);
 
     const violations = findForbiddenModules([...trace.catalogueModules, ...trace.sessionModules]);

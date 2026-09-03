@@ -55,9 +55,7 @@ vi.mock("../../config/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../config/config.js")>();
   return {
     ...actual,
-    readConfigFileSnapshotForWrite: async (
-      ...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>
-    ) => {
+    readConfigFileSnapshotForWrite: async (...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>) => {
       const result = await actual.readConfigFileSnapshotForWrite(...args);
       baselineReadHook.calls += 1;
       baselineReadHook.afterRead?.();
@@ -89,10 +87,7 @@ import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { agentsHandlers } from "./agents.js";
 
-function callHandler(
-  method: "agents.create" | "agents.delete" | "agents.update",
-  params: Record<string, unknown>,
-) {
+function callHandler(method: "agents.create" | "agents.delete" | "agents.update", params: Record<string, unknown>) {
   const respond = vi.fn();
   const handler = agentsHandlers[method];
   if (!handler) {
@@ -237,11 +232,7 @@ describe("agents.update on a booted gateway (the #439 control)", () => {
       await promise;
 
       expect(refusals(respond)).toEqual([]);
-      expect(respond).toHaveBeenCalledWith(
-        true,
-        expect.objectContaining({ ok: true, agentId: "helper" }),
-        undefined,
-      );
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "helper" }), undefined);
       const persisted = JSON.parse(readAgentFileBytes("helper")) as {
         agent?: Record<string, unknown>;
       };
@@ -267,11 +258,7 @@ describe("agents.delete on a booted gateway", () => {
       await promise;
 
       expect(refusals(respond)).toEqual([]);
-      expect(respond).toHaveBeenCalledWith(
-        true,
-        expect.objectContaining({ ok: true, agentId: "helper" }),
-        undefined,
-      );
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "helper" }), undefined);
       expect(fsSync.existsSync(agentFilePath("helper"))).toBe(false);
       // The delete names one id, and only that id: the bystander is the control
       // that a full-roster candidate did not take the whole directory with it.

@@ -4,19 +4,14 @@ import {
   removeMattermostReaction,
   resetMattermostReactionBotUserCacheForTests,
 } from "./reactions.js";
-import {
-  createMattermostReactionFetchMock,
-  createMattermostTestConfig,
-} from "./reactions.test-helpers.js";
+import { createMattermostReactionFetchMock, createMattermostTestConfig } from "./reactions.test-helpers.js";
 
 describe("mattermost reactions", () => {
   beforeEach(() => {
     resetMattermostReactionBotUserCacheForTests();
   });
 
-  async function addReactionWithFetch(
-    fetchMock: ReturnType<typeof createMattermostReactionFetchMock>,
-  ) {
+  async function addReactionWithFetch(fetchMock: ReturnType<typeof createMattermostReactionFetchMock>) {
     return addMattermostReaction({
       cfg: createMattermostTestConfig(),
       postId: "POST1",
@@ -25,9 +20,7 @@ describe("mattermost reactions", () => {
     });
   }
 
-  async function removeReactionWithFetch(
-    fetchMock: ReturnType<typeof createMattermostReactionFetchMock>,
-  ) {
+  async function removeReactionWithFetch(fetchMock: ReturnType<typeof createMattermostReactionFetchMock>) {
     return removeMattermostReaction({
       cfg: createMattermostTestConfig(),
       postId: "POST1",
@@ -100,9 +93,7 @@ describe("mattermost reactions", () => {
       fetchImpl: fetchMock as unknown as typeof fetch,
     });
 
-    const usersMeCalls = fetchMock.mock.calls.filter((call) =>
-      String(call[0]).endsWith("/api/v4/users/me"),
-    );
+    const usersMeCalls = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith("/api/v4/users/me"));
     expect(addResult).toEqual({ ok: true });
     expect(removeResult).toEqual({ ok: true });
     expect(usersMeCalls).toHaveLength(1);

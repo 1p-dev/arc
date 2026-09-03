@@ -15,9 +15,7 @@ import { HOOK_TOKEN_HEADER } from "./wire-headers.js";
  * this fails, instead of a tenant's Synology webhook quietly failing auth.
  */
 
-const HANDLER = fileURLToPath(
-  new URL("../../extensions/synology-chat/src/webhook-handler.ts", import.meta.url),
-);
+const HANDLER = fileURLToPath(new URL("../../extensions/synology-chat/src/webhook-handler.ts", import.meta.url));
 
 describe("synology-chat webhook handler", () => {
   const source = readFileSync(HANDLER, "utf-8");

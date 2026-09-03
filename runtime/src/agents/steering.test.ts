@@ -71,9 +71,7 @@ describe("mid-turn steering", () => {
       }),
     ).toBe(true);
 
-    expect(steerCustom.mock.calls[0]?.[0].content).toContain(
-      '[Mid-turn message from agent "researcher"',
-    );
+    expect(steerCustom.mock.calls[0]?.[0].content).toContain('[Mid-turn message from agent "researcher"');
   });
 
   it("reply-to-message: user steers carry clean display text on the pi-owned custom record", () => {
@@ -174,13 +172,9 @@ describe("mid-turn steering", () => {
       teamChat,
       inputProvenance: { kind: "inter_session", sourceTool: "oc_agent_chat" },
     });
-    expect(message.content).toContain(
-      '[Mid-turn message from agent "researcher" — it arrived while you were working;',
-    );
+    expect(message.content).toContain('[Mid-turn message from agent "researcher" — it arrived while you were working;');
     expect(message.content).toContain("Finished answer");
-    expect(message.content).toContain(
-      '[Team chat: message from agent "researcher", not the operator]',
-    );
+    expect(message.content).toContain('[Team chat: message from agent "researcher", not the operator]');
     expect(message.content).not.toContain("fromSessionKey=");
     expect(message.content).not.toContain('teammate(action="send"');
     expect(message.content).not.toContain("the user sent this");
@@ -212,10 +206,7 @@ describe("mid-turn steering", () => {
   it("tracks the visible teammate message when guidance cadence is suppressed", () => {
     const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
     const steerMessage = vi.fn((message) => message);
-    setActiveEmbeddedRun(
-      "session-team-chat-suppressed",
-      createRunHandle({ steerCustom, steerMessage }),
-    );
+    setActiveEmbeddedRun("session-team-chat-suppressed", createRunHandle({ steerCustom, steerMessage }));
 
     expect(
       steerIntoActiveRun("session-team-chat-suppressed", "Status only", {
@@ -295,23 +286,15 @@ describe("mid-turn steering", () => {
   });
 
   it("display strip removes the mid-turn marker (and an inner channel envelope)", () => {
-    expect(stripEnvelope(formatMidTurnSteerText("also check the logs"))).toBe(
+    expect(stripEnvelope(formatMidTurnSteerText("also check the logs"))).toBe("also check the logs");
+    expect(stripEnvelope(`${MID_TURN_USER_HEADER}\n\n[WebChat 2026-07-11 21:30] also check the logs`)).toBe(
       "also check the logs",
     );
     expect(
-      stripEnvelope(`${MID_TURN_USER_HEADER}\n\n[WebChat 2026-07-11 21:30] also check the logs`),
+      stripEnvelope(`${MID_TURN_USER_HEADER}\n\n[2026-07-11T21:30Z]\n[WebChat 2026-07-11 21:30] also check the logs`),
     ).toBe("also check the logs");
-    expect(
-      stripEnvelope(
-        `${MID_TURN_USER_HEADER}\n\n[2026-07-11T21:30Z]\n[WebChat 2026-07-11 21:30] also check the logs`,
-      ),
-    ).toBe("also check the logs");
-    expect(stripEnvelope(formatMidTurnSteerText("internal event", "runtime"))).toBe(
-      "internal event",
-    );
-    expect(
-      stripEnvelope(formatMidTurnSteerText("agent answer", "inter_session", "researcher")),
-    ).toBe("agent answer");
+    expect(stripEnvelope(formatMidTurnSteerText("internal event", "runtime"))).toBe("internal event");
+    expect(stripEnvelope(formatMidTurnSteerText("agent answer", "inter_session", "researcher"))).toBe("agent answer");
   });
 
   it("prompt section distinguishes user, inter-session, and runtime markers", () => {

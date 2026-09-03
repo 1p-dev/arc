@@ -37,8 +37,7 @@ export async function main() {
     findCallLines: findLegacyAgentCommandCallLines,
     skipRelativePath: (relPath) => !enforcedFiles.has(relPath.replaceAll(path.sep, "/")),
     header: "Found ingress callsites using local agentCommand() (must be explicit owner-aware):",
-    footer:
-      "Use agentCommandFromIngress(...) and pass senderIsOwner explicitly at ingress boundaries.",
+    footer: "Use agentCommandFromIngress(...) and pass senderIsOwner explicitly at ingress boundaries.",
   });
 }
 

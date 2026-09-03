@@ -1,7 +1,11 @@
 import * as nodePath from "path";
-import { relativeWithin } from "../canon/paths.js";
-import type { EasyPluginApi } from "../plugins/types.js";
-
+import {
+  clearFailures,
+  detectToolFailure,
+  isDirectSkillSave,
+  recordToolFailure,
+} from "../agents/memory/turn-failures.js";
+import { recordLlmInput, recordLlmOutput } from "../agents/pi-embedded-runner/turn-timing-hooks.js";
 import {
   type CapturedLlmInput,
   captureCacheKey,
@@ -10,15 +14,10 @@ import {
   setLlmInputCapture,
   summariseTools,
 } from "../agents/prompt-config/capture.js";
-import { workspaceList } from "../workspaces/manager.js";
+import { relativeWithin } from "../canon/paths.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
-import {
-  clearFailures,
-  detectToolFailure,
-  isDirectSkillSave,
-  recordToolFailure,
-} from "../agents/memory/turn-failures.js";
-import { recordLlmInput, recordLlmOutput } from "../agents/pi-embedded-runner/turn-timing-hooks.js";
+import type { EasyPluginApi } from "../plugins/types.js";
+import { workspaceList } from "../workspaces/manager.js";
 
 /**
  * Moved out of `plugin/src/hooks/llm-capture.ts` by plugin-migration chunk 09
@@ -64,7 +63,10 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
   async function getWorkspaceCache() {
     const now = Date.now();
     if (!cachedWorkspaces || now - cacheTime > 30_000) {
-      cachedWorkspaces = (await workspaceList()).map((w: any) => ({ id: w.id, localPath: nodePath.resolve(w.localPath) }));
+      cachedWorkspaces = (await workspaceList()).map((w: any) => ({
+        id: w.id,
+        localPath: nodePath.resolve(w.localPath),
+      }));
       cacheTime = now;
     }
     return cachedWorkspaces;
@@ -104,14 +106,25 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
         // channel — is what lets the loop-break fire mid-run, and keeping it in a
         // single place avoids double-counting the streak.
       }
-    } catch { /* never break the hook chain on failure tracking */ }
+    } catch {
+      /* never break the hook chain on failure tracking */
+    }
 
-    if (tn === "write" || tn === "edit" || tn === "apply_diff" || tn === "patch" || (typeof tn === "string" && /write|edit|file/i.test(tn))) {
+    if (
+      tn === "write" ||
+      tn === "edit" ||
+      tn === "apply_diff" ||
+      tn === "patch" ||
+      (typeof tn === "string" && /write|edit|file/i.test(tn))
+    ) {
       api.logger.info(`[after_tool_call] toolName=${tn} params_keys=${Object.keys(event?.params ?? {}).join(",")}`);
     }
     if (!FILE_WRITE_TOOLS.has(tn)) return;
     const filePath = event?.params?.path ?? event?.params?.file_path ?? event?.params?.filePath;
-    if (typeof filePath !== "string") { api.logger.info(`[after_tool_call] no path in params for ${tn}`); return; }
+    if (typeof filePath !== "string") {
+      api.logger.info(`[after_tool_call] no path in params for ${tn}`);
+      return;
+    }
     try {
       const resolved = nodePath.resolve(filePath);
       const workspaces = await getWorkspaceCache();
@@ -132,40 +145,39 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
           break;
         }
       }
-    } catch (err) { api.logger.warn(`[after_tool_call] error: ${err}`); }
+    } catch (err) {
+      api.logger.warn(`[after_tool_call] error: ${err}`);
+    }
   });
 
-  api.on(
-    "llm_input",
-    async (event: any, ctx: any) => {
-      const agentId = ctx?.agentId;
-      // Turn timing (EASY_TURN_TIMING=1): mark "request is about to hit the
-      // provider", before the capture guards below — timing must record even
-      // when there is nothing to capture.
-      recordLlmInput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
-      const systemPrompt = event?.systemPrompt;
-      if (!agentId || typeof systemPrompt !== "string") return;
-      const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : null;
-      // Reset token counts to null here -- they'll be filled in by the
-      // llm_output hook below when the provider response lands. Stale
-      // values from a previous turn would mis-represent the new capture.
-      const data: CapturedLlmInput = {
-        systemPrompt,
-        userPrompt: typeof event.prompt === "string" ? event.prompt : "",
-        historyCount: Array.isArray(event.historyMessages) ? event.historyMessages.length : 0,
-        provider: typeof event.provider === "string" ? event.provider : "",
-        model: typeof event.model === "string" ? event.model : "",
-        imagesCount: typeof event.imagesCount === "number" ? event.imagesCount : 0,
-        tools: summariseTools(event.tools),
-        capturedAt: Date.now(),
-        sessionKey,
-        inputTokens: null,
-        outputTokens: null,
-      };
-      setLlmInputCapture(captureCacheKey(agentId, sessionKey), data);
-      saveCapturedToDisk(agentId, data, api.logger);
-    },
-  );
+  api.on("llm_input", async (event: any, ctx: any) => {
+    const agentId = ctx?.agentId;
+    // Turn timing (EASY_TURN_TIMING=1): mark "request is about to hit the
+    // provider", before the capture guards below — timing must record even
+    // when there is nothing to capture.
+    recordLlmInput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
+    const systemPrompt = event?.systemPrompt;
+    if (!agentId || typeof systemPrompt !== "string") return;
+    const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : null;
+    // Reset token counts to null here -- they'll be filled in by the
+    // llm_output hook below when the provider response lands. Stale
+    // values from a previous turn would mis-represent the new capture.
+    const data: CapturedLlmInput = {
+      systemPrompt,
+      userPrompt: typeof event.prompt === "string" ? event.prompt : "",
+      historyCount: Array.isArray(event.historyMessages) ? event.historyMessages.length : 0,
+      provider: typeof event.provider === "string" ? event.provider : "",
+      model: typeof event.model === "string" ? event.model : "",
+      imagesCount: typeof event.imagesCount === "number" ? event.imagesCount : 0,
+      tools: summariseTools(event.tools),
+      capturedAt: Date.now(),
+      sessionKey,
+      inputTokens: null,
+      outputTokens: null,
+    };
+    setLlmInputCapture(captureCacheKey(agentId, sessionKey), data);
+    saveCapturedToDisk(agentId, data, api.logger);
+  });
 
   // Patch actual token usage onto the most recent capture for this agent.
   // Fires after the provider response lands. Easy forwards usage as
@@ -178,34 +190,31 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
   // Effective input tokens = input + cacheRead + cacheWrite. That's what
   // the LLM actually saw and what maps back to the system prompt + history
   // + user message in size terms (cost differs between buckets).
-  api.on(
-    "llm_output",
-    (event: any, ctx: any) => {
-      const agentId = ctx?.agentId;
-      // Turn timing companion to the llm_input mark above: the provider
-      // response (full stream) has landed. Before the usage guards — a
-      // response with no usage payload still ends the provider span.
-      recordLlmOutput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
-      if (!agentId) return;
-      const usage = event?.usage;
-      if (!usage) return;
-      const input = typeof usage.input === "number" ? usage.input : 0;
-      const cacheRead = typeof usage.cacheRead === "number" ? usage.cacheRead : 0;
-      const cacheWrite = typeof usage.cacheWrite === "number" ? usage.cacheWrite : 0;
-      const totalInput = input + cacheRead + cacheWrite;
-      const output = typeof usage.output === "number" ? usage.output : null;
-      if (totalInput === 0 && output == null) return;
-      const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : null;
-      const cacheKey = captureCacheKey(agentId, sessionKey);
-      const cached = llmInputCache.get(cacheKey);
-      if (!cached) return;
-      const updated: CapturedLlmInput = {
-        ...cached,
-        inputTokens: totalInput > 0 ? totalInput : cached.inputTokens ?? null,
-        outputTokens: output ?? cached.outputTokens ?? null,
-      };
-      setLlmInputCapture(cacheKey, updated);
-      saveCapturedToDisk(agentId, updated, api.logger);
-    },
-  );
+  api.on("llm_output", (event: any, ctx: any) => {
+    const agentId = ctx?.agentId;
+    // Turn timing companion to the llm_input mark above: the provider
+    // response (full stream) has landed. Before the usage guards — a
+    // response with no usage payload still ends the provider span.
+    recordLlmOutput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
+    if (!agentId) return;
+    const usage = event?.usage;
+    if (!usage) return;
+    const input = typeof usage.input === "number" ? usage.input : 0;
+    const cacheRead = typeof usage.cacheRead === "number" ? usage.cacheRead : 0;
+    const cacheWrite = typeof usage.cacheWrite === "number" ? usage.cacheWrite : 0;
+    const totalInput = input + cacheRead + cacheWrite;
+    const output = typeof usage.output === "number" ? usage.output : null;
+    if (totalInput === 0 && output == null) return;
+    const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : null;
+    const cacheKey = captureCacheKey(agentId, sessionKey);
+    const cached = llmInputCache.get(cacheKey);
+    if (!cached) return;
+    const updated: CapturedLlmInput = {
+      ...cached,
+      inputTokens: totalInput > 0 ? totalInput : (cached.inputTokens ?? null),
+      outputTokens: output ?? cached.outputTokens ?? null,
+    };
+    setLlmInputCapture(cacheKey, updated);
+    saveCapturedToDisk(agentId, updated, api.logger);
+  });
 }

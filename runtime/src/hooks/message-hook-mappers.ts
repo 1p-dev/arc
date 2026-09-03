@@ -94,19 +94,12 @@ export function deriveInboundMessageHookContext(
     body: ctx.Body,
     bodyForAgent: ctx.BodyForAgent,
     transcript: ctx.Transcript,
-    timestamp:
-      typeof ctx.Timestamp === "number" && Number.isFinite(ctx.Timestamp)
-        ? ctx.Timestamp
-        : undefined,
+    timestamp: typeof ctx.Timestamp === "number" && Number.isFinite(ctx.Timestamp) ? ctx.Timestamp : undefined,
     channelId,
     accountId: ctx.AccountId,
     conversationId,
     messageId:
-      overrides?.messageId ??
-      ctx.MessageSidFull ??
-      ctx.MessageSid ??
-      ctx.MessageSidFirst ??
-      ctx.MessageSidLast,
+      overrides?.messageId ?? ctx.MessageSidFull ?? ctx.MessageSid ?? ctx.MessageSidFirst ?? ctx.MessageSidLast,
     replyToMessageId: ctx.ReplyToIdFull ?? ctx.ReplyToId,
     senderId: ctx.SenderId,
     senderName: ctx.SenderName,
@@ -176,19 +169,14 @@ function stripChannelPrefix(value: string | undefined, channelId: string): strin
   return value.startsWith(prefix) ? value.slice(prefix.length) : value;
 }
 
-function deriveParentConversationId(
-  canonical: CanonicalInboundMessageHookContext,
-): string | undefined {
+function deriveParentConversationId(canonical: CanonicalInboundMessageHookContext): string | undefined {
   if (canonical.channelId !== "telegram") {
     return undefined;
   }
   if (typeof canonical.threadId !== "number" && typeof canonical.threadId !== "string") {
     return undefined;
   }
-  return stripChannelPrefix(
-    canonical.to ?? canonical.originatingTo ?? canonical.conversationId,
-    "telegram",
-  );
+  return stripChannelPrefix(canonical.to ?? canonical.originatingTo ?? canonical.conversationId, "telegram");
 }
 
 function deriveConversationId(canonical: CanonicalInboundMessageHookContext): string | undefined {
@@ -319,9 +307,7 @@ export function toPluginMessageReceivedEvent(
   };
 }
 
-export function toPluginMessageSentEvent(
-  canonical: CanonicalSentMessageHookContext,
-): PluginHookMessageSentEvent {
+export function toPluginMessageSentEvent(canonical: CanonicalSentMessageHookContext): PluginHookMessageSentEvent {
   return {
     to: canonical.to,
     content: canonical.content,
@@ -403,9 +389,7 @@ function toInternalInboundMessageHookContextBase(canonical: CanonicalInboundMess
   };
 }
 
-export function toInternalMessageSentContext(
-  canonical: CanonicalSentMessageHookContext,
-): MessageSentHookContext {
+export function toInternalMessageSentContext(canonical: CanonicalSentMessageHookContext): MessageSentHookContext {
   return {
     to: canonical.to,
     content: canonical.content,

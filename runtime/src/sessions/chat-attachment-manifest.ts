@@ -69,20 +69,18 @@ export function extractAttachmentManifestFromText(text: string): {
 
     const before = remaining.slice(0, start).replace(/\s+$/, "");
     const after = remaining.slice(end + CHAT_ATTACHMENT_MANIFEST_END.length).replace(/^\s+/, "");
-    const body = remaining
-      .slice(start + CHAT_ATTACHMENT_MANIFEST_START.length, end)
-      .trim();
+    const body = remaining.slice(start + CHAT_ATTACHMENT_MANIFEST_START.length, end).trim();
     try {
       const parsed = JSON.parse(body);
       if (Array.isArray(parsed)) {
         for (const item of parsed) {
           const ref = item as Partial<ChatAttachmentManifestRef>;
           if (
-            typeof ref.workspaceId === "string"
-            && typeof ref.path === "string"
-            && typeof ref.fileName === "string"
-            && typeof ref.mimeType === "string"
-            && typeof ref.size === "number"
+            typeof ref.workspaceId === "string" &&
+            typeof ref.path === "string" &&
+            typeof ref.fileName === "string" &&
+            typeof ref.mimeType === "string" &&
+            typeof ref.size === "number"
           ) {
             attachments.push({
               workspaceId: ref.workspaceId,
@@ -138,9 +136,7 @@ export async function transcribeAudioAttachmentRefs(
 
       const workspaceRoot = nodePath.resolve(workspace.localPath);
       const absolute = nodePath.resolve(workspaceRoot, ref.path);
-      const inWorkspace =
-        absolute === workspaceRoot
-        || absolute.startsWith(`${workspaceRoot}${nodePath.sep}`);
+      const inWorkspace = absolute === workspaceRoot || absolute.startsWith(`${workspaceRoot}${nodePath.sep}`);
       if (!inWorkspace) {
         options.logger?.warn?.(`chat.appendMessage: rejected out-of-workspace audio path (${ref.path})`);
         continue;

@@ -67,8 +67,7 @@ const PLATFORM_DEFAULT_REF = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
 // curated non-default Anthropic tier (distinct from the platform default so
 // "override applied" stays distinguishable from "fell back to the default").
 const CURATED_OPENAI = CURATED.openai[0];
-const CURATED_ANTHROPIC_ALT =
-  CURATED.anthropic.find((m) => m.id !== DEFAULT_MODEL) ?? CURATED.anthropic[0];
+const CURATED_ANTHROPIC_ALT = CURATED.anthropic.find((m) => m.id !== DEFAULT_MODEL) ?? CURATED.anthropic[0];
 
 const DEFAULT_MESSAGE = "do it";
 const DEFAULT_SESSION_KEY = "cron:job-1";
@@ -114,8 +113,7 @@ async function runCronTurn(home: string, options: RunCronTurnOptions = {}) {
     cfg: makeCfg(home, storePath, options.cfgOverrides),
     deps,
     job: makeJob(jobPayload),
-    message:
-      options.message ?? (jobPayload.kind === "agentTurn" ? jobPayload.message : DEFAULT_MESSAGE),
+    message: options.message ?? (jobPayload.kind === "agentTurn" ? jobPayload.message : DEFAULT_MESSAGE),
     sessionKey: options.sessionKey ?? DEFAULT_SESSION_KEY,
     lane: "cron",
   });
@@ -123,10 +121,7 @@ async function runCronTurn(home: string, options: RunCronTurnOptions = {}) {
   return { deps, res, storePath };
 }
 
-async function runGmailHookTurn(
-  home: string,
-  storeEntries?: Record<string, Record<string, unknown>>,
-) {
+async function runGmailHookTurn(home: string, storeEntries?: Record<string, Record<string, unknown>>) {
   return runCronTurn(home, {
     cfgOverrides: {
       hooks: {
@@ -217,9 +212,7 @@ describe("runCronIsolatedAgentTurn", () => {
       expect(lines[0]).toContain("[cron:job-1");
       expect(lines[0]).toContain("do it");
       expect(lines[1]).toMatch(/^Current time: .+ \(.+\) \/ \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
-      expect(call?.prompt).toContain(
-        "do not defer shell-command completion to exec's interactive callback",
-      );
+      expect(call?.prompt).toContain("do not defer shell-command completion to exec's interactive callback");
       expect(call?.prompt).toContain("return the final result through this scheduled run");
       expect(call?.prompt).toContain("TASK FAILED: ");
     });
@@ -243,19 +236,15 @@ describe("runCronIsolatedAgentTurn", () => {
       const opsWorkspace = path.join(home, "ops-workspace");
       mockEmbeddedOk();
 
-      const cfg = makeCfg(
-        home,
-        path.join(home, ".openclaw", "agents", "{agentId}", "sessions", "sessions.json"),
-        {
-          agents: {
-            defaults: { workspace: path.join(home, "default-workspace") },
-            list: [
-              { id: "main", default: true },
-              { id: "ops", workspace: opsWorkspace },
-            ],
-          },
+      const cfg = makeCfg(home, path.join(home, ".openclaw", "agents", "{agentId}", "sessions", "sessions.json"), {
+        agents: {
+          defaults: { workspace: path.join(home, "default-workspace") },
+          list: [
+            { id: "main", default: true },
+            { id: "ops", workspace: opsWorkspace },
+          ],
         },
-      );
+      });
 
       const res = await runCronIsolatedAgentTurn({
         cfg,

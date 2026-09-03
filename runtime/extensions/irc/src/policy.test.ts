@@ -132,9 +132,7 @@ describe("irc policy", () => {
       groupIdCaseInsensitive: true,
     });
     expect(sharedDirect.allowed).toBe(inboundDirect.allowed);
-    expect(sharedDirect.groupConfig?.requireMention).toBe(
-      inboundDirect.groupConfig?.requireMention,
-    );
+    expect(sharedDirect.groupConfig?.requireMention).toBe(inboundDirect.groupConfig?.requireMention);
 
     const inboundDisabled = resolveIrcGroupMatch({ groups, target: "#hidden" });
     const sharedDisabled = resolveChannelGroupPolicy({

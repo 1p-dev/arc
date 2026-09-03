@@ -58,14 +58,10 @@ function resolveAcpHiddenBoundarySeparator(
 }
 
 function resolveAcpStreamCoalesceIdleMs(cfg: EasyConfig): number {
-  return clampPositiveInteger(
-    cfg.acp?.stream?.coalesceIdleMs,
-    DEFAULT_ACP_STREAM_COALESCE_IDLE_MS,
-    {
-      min: 0,
-      max: 5_000,
-    },
-  );
+  return clampPositiveInteger(cfg.acp?.stream?.coalesceIdleMs, DEFAULT_ACP_STREAM_COALESCE_IDLE_MS, {
+    min: 0,
+    max: 5_000,
+  });
 }
 
 function resolveAcpStreamMaxChunkChars(cfg: EasyConfig): number {
@@ -79,28 +75,19 @@ export function resolveAcpProjectionSettings(cfg: EasyConfig): AcpProjectionSett
   const stream = cfg.acp?.stream;
   const deliveryMode = resolveAcpDeliveryMode(stream?.deliveryMode);
   const hiddenBoundaryFallback: AcpHiddenBoundarySeparator =
-    deliveryMode === "live"
-      ? DEFAULT_ACP_HIDDEN_BOUNDARY_SEPARATOR_LIVE
-      : DEFAULT_ACP_HIDDEN_BOUNDARY_SEPARATOR;
+    deliveryMode === "live" ? DEFAULT_ACP_HIDDEN_BOUNDARY_SEPARATOR_LIVE : DEFAULT_ACP_HIDDEN_BOUNDARY_SEPARATOR;
   return {
     deliveryMode,
-    hiddenBoundarySeparator: resolveAcpHiddenBoundarySeparator(
-      stream?.hiddenBoundarySeparator,
-      hiddenBoundaryFallback,
-    ),
+    hiddenBoundarySeparator: resolveAcpHiddenBoundarySeparator(stream?.hiddenBoundarySeparator, hiddenBoundaryFallback),
     repeatSuppression: clampBoolean(stream?.repeatSuppression, DEFAULT_ACP_REPEAT_SUPPRESSION),
     maxOutputChars: clampPositiveInteger(stream?.maxOutputChars, DEFAULT_ACP_MAX_OUTPUT_CHARS, {
       min: 1,
       max: 500_000,
     }),
-    maxSessionUpdateChars: clampPositiveInteger(
-      stream?.maxSessionUpdateChars,
-      DEFAULT_ACP_MAX_SESSION_UPDATE_CHARS,
-      {
-        min: 64,
-        max: 8_000,
-      },
-    ),
+    maxSessionUpdateChars: clampPositiveInteger(stream?.maxSessionUpdateChars, DEFAULT_ACP_MAX_SESSION_UPDATE_CHARS, {
+      min: 64,
+      max: 8_000,
+    }),
     tagVisibility: stream?.tagVisibility ?? {},
   };
 }
@@ -139,10 +126,7 @@ export function resolveAcpStreamingConfig(params: {
   return resolved;
 }
 
-export function isAcpTagVisible(
-  settings: AcpProjectionSettings,
-  tag: AcpSessionUpdateTag | undefined,
-): boolean {
+export function isAcpTagVisible(settings: AcpProjectionSettings, tag: AcpSessionUpdateTag | undefined): boolean {
   if (!tag) {
     return true;
   }

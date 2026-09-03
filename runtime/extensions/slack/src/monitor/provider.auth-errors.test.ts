@@ -58,8 +58,6 @@ describe("Slack unhandled authentication rejection guard", () => {
     expect(handler(new Error("An API error occurred: invalid_auth"))).toBe(true);
     expect(handler(new Error("database write failed"))).toBe(false);
     expect(log).toHaveBeenCalledOnce();
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("suppressed unhandled Slack authentication rejection"),
-    );
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("suppressed unhandled Slack authentication rejection"));
   });
 });

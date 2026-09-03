@@ -29,11 +29,7 @@ export function convertAuthProfileCredentialToPi(cred: AuthProfileCredential): P
     if (!token && !coerceSecretRef(cred.tokenRef)) {
       return null;
     }
-    if (
-      typeof cred.expires === "number" &&
-      Number.isFinite(cred.expires) &&
-      Date.now() >= cred.expires
-    ) {
+    if (typeof cred.expires === "number" && Number.isFinite(cred.expires) && Date.now() >= cred.expires) {
       return null;
     }
     return { type: "api_key", key: token || VAULT_AUTH_MARKER };

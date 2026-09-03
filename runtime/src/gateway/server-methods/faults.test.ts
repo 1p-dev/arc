@@ -31,11 +31,7 @@ vi.mock("../../agents/routing/store.js", async (importOriginal) => ({
 
 type Response = { ok: boolean; payload?: unknown; error?: { message?: string } };
 
-async function call(
-  method: string,
-  params: Record<string, unknown>,
-  client?: unknown,
-): Promise<Response> {
+async function call(method: string, params: Record<string, unknown>, client?: unknown): Promise<Response> {
   let response: Response | null = null;
   const opts = {
     params,
@@ -104,15 +100,12 @@ describe("faults.set", () => {
    * "unknown" for an entire round.
    */
   it("reports MASKED, with the reason, for a model carrying a routing_unavailable row", async () => {
-    mocks.readUnavailableModels.mockReturnValue([
-      { modelKey: "openai-codex/gpt-5.6-luna", reason: "model_not_found" },
-    ]);
-    expect(
-      await maskOf(
-        { kind: "model", modelId: "gpt-5.6-luna", provider: "openai-codex" },
-        "overloaded",
-      ),
-    ).toEqual({ status: "masked", by: "model_unavailable", detail: "model_not_found" });
+    mocks.readUnavailableModels.mockReturnValue([{ modelKey: "openai-codex/gpt-5.6-luna", reason: "model_not_found" }]);
+    expect(await maskOf({ kind: "model", modelId: "gpt-5.6-luna", provider: "openai-codex" }, "overloaded")).toEqual({
+      status: "masked",
+      by: "model_unavailable",
+      detail: "model_not_found",
+    });
   });
 
   it("matches a bare model id against any provider's flagged row", async () => {
@@ -130,12 +123,9 @@ describe("faults.set", () => {
     mocks.readUnavailableModels.mockReturnValue([
       { modelKey: "openai-codex/gpt-5.6-terra", reason: "operator_ignored" },
     ]);
-    expect(
-      await maskOf(
-        { kind: "model", modelId: "gpt-5.6-luna", provider: "openai-codex" },
-        "overloaded",
-      ),
-    ).toEqual({ status: "clear" });
+    expect(await maskOf({ kind: "model", modelId: "gpt-5.6-luna", provider: "openai-codex" }, "overloaded")).toEqual({
+      status: "clear",
+    });
   });
 
   /**

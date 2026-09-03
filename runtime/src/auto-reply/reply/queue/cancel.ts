@@ -1,8 +1,5 @@
 import { getExistingFollowupQueue } from "./state.js";
-import {
-  QueuedFollowupCancelledError,
-  type QueuedFollowupCancellationDisposition,
-} from "./types.js";
+import { QueuedFollowupCancelledError, type QueuedFollowupCancellationDisposition } from "./types.js";
 
 export function cancelPendingFollowupRuns(params: {
   key: string;

@@ -204,10 +204,7 @@ describe("handleSlackAction", () => {
       },
       slackConfig(),
     );
-    expect(downloadSlackFile).toHaveBeenCalledWith(
-      "F123",
-      expect.objectContaining({ maxBytes: 20 * 1024 * 1024 }),
-    );
+    expect(downloadSlackFile).toHaveBeenCalledWith("F123", expect.objectContaining({ maxBytes: 20 * 1024 * 1024 }));
     expect(result).toEqual(
       expect.objectContaining({
         details: expect.objectContaining({ ok: false }),
@@ -245,9 +242,7 @@ describe("handleSlackAction", () => {
   it.each([
     {
       name: "JSON blocks",
-      blocks: JSON.stringify([
-        { type: "section", text: { type: "mrkdwn", text: "*Deploy* status" } },
-      ]),
+      blocks: JSON.stringify([{ type: "section", text: { type: "mrkdwn", text: "*Deploy* status" } }]),
       expectedBlocks: [{ type: "section", text: { type: "mrkdwn", text: "*Deploy* status" } }],
     },
     {
@@ -382,11 +377,7 @@ describe("handleSlackAction", () => {
   it("replyToMode=first threads first message then stops", async () => {
     const { cfg, context } = createReplyToFirstScenario();
 
-    await handleSlackAction(
-      { action: "sendMessage", to: "channel:C123", content: "First" },
-      cfg,
-      context,
-    );
+    await handleSlackAction({ action: "sendMessage", to: "channel:C123", content: "First" }, cfg, context);
 
     expectLastSlackSend("First", "1111111111.111111");
     await sendSecondMessageAndExpectNoThread({ cfg, context });
@@ -412,41 +403,29 @@ describe("handleSlackAction", () => {
   });
 
   it("replyToMode=first without hasRepliedRef does not thread", async () => {
-    await handleSlackAction(
-      { action: "sendMessage", to: "channel:C123", content: "No ref" },
-      slackConfig(),
-      {
-        currentChannelId: "C123",
-        currentThreadTs: "1111111111.111111",
-        replyToMode: "first",
-      },
-    );
+    await handleSlackAction({ action: "sendMessage", to: "channel:C123", content: "No ref" }, slackConfig(), {
+      currentChannelId: "C123",
+      currentThreadTs: "1111111111.111111",
+      replyToMode: "first",
+    });
     expectLastSlackSend("No ref");
   });
 
   it("does not auto-inject threadTs when replyToMode=off", async () => {
-    await handleSlackAction(
-      { action: "sendMessage", to: "channel:C123", content: "No thread" },
-      slackConfig(),
-      {
-        currentChannelId: "C123",
-        currentThreadTs: "1111111111.111111",
-        replyToMode: "off",
-      },
-    );
+    await handleSlackAction({ action: "sendMessage", to: "channel:C123", content: "No thread" }, slackConfig(), {
+      currentChannelId: "C123",
+      currentThreadTs: "1111111111.111111",
+      replyToMode: "off",
+    });
     expectLastSlackSend("No thread");
   });
 
   it("does not auto-inject threadTs when sending to different channel", async () => {
-    await handleSlackAction(
-      { action: "sendMessage", to: "channel:C999", content: "Other channel" },
-      slackConfig(),
-      {
-        currentChannelId: "C123",
-        currentThreadTs: "1111111111.111111",
-        replyToMode: "all",
-      },
-    );
+    await handleSlackAction({ action: "sendMessage", to: "channel:C999", content: "Other channel" }, slackConfig(), {
+      currentChannelId: "C123",
+      currentThreadTs: "1111111111.111111",
+      replyToMode: "all",
+    });
     expect(sendSlackMessage).toHaveBeenCalledWith("channel:C999", "Other channel", {
       mediaUrl: undefined,
       threadTs: undefined,
@@ -473,15 +452,11 @@ describe("handleSlackAction", () => {
   });
 
   it("handles channel target without prefix when replyToMode=all", async () => {
-    await handleSlackAction(
-      { action: "sendMessage", to: "C123", content: "Bare target" },
-      slackConfig(),
-      {
-        currentChannelId: "C123",
-        currentThreadTs: "1111111111.111111",
-        replyToMode: "all",
-      },
-    );
+    await handleSlackAction({ action: "sendMessage", to: "C123", content: "Bare target" }, slackConfig(), {
+      currentChannelId: "C123",
+      currentThreadTs: "1111111111.111111",
+      replyToMode: "all",
+    });
     expect(sendSlackMessage).toHaveBeenCalledWith("C123", "Bare target", {
       mediaUrl: undefined,
       threadTs: "1111111111.111111",
@@ -495,10 +470,7 @@ describe("handleSlackAction", () => {
       hasMore: false,
     });
 
-    const result = await handleSlackAction(
-      { action: "readMessages", channelId: "C1" },
-      slackConfig(),
-    );
+    const result = await handleSlackAction({ action: "readMessages", channelId: "C1" }, slackConfig());
 
     expect(result).toMatchObject({
       details: {
@@ -517,10 +489,7 @@ describe("handleSlackAction", () => {
   it("passes threadId through to readSlackMessages", async () => {
     readSlackMessages.mockResolvedValueOnce({ messages: [], hasMore: false });
 
-    await handleSlackAction(
-      { action: "readMessages", channelId: "C1", threadId: "1712345678.123456" },
-      slackConfig(),
-    );
+    await handleSlackAction({ action: "readMessages", channelId: "C1", threadId: "1712345678.123456" }, slackConfig());
 
     expect(readSlackMessages).toHaveBeenCalledWith("C1", {
       threadId: "1712345678.123456",

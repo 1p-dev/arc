@@ -99,13 +99,9 @@ describe("overflow compaction in run loop", () => {
     );
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
     expect(mockedLog.warn).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "context overflow detected (attempt 1/3); attempting auto-compaction",
-      ),
+      expect.stringContaining("context overflow detected (attempt 1/3); attempting auto-compaction"),
     );
-    expect(mockedLog.info).toHaveBeenCalledWith(
-      expect.stringContaining("auto-compaction succeeded"),
-    );
+    expect(mockedLog.info).toHaveBeenCalledWith(expect.stringContaining("auto-compaction succeeded"));
     // Should not be an error result
     expect(result.meta.error).toBeUndefined();
   });
@@ -210,9 +206,7 @@ describe("overflow compaction in run loop", () => {
       expect.objectContaining({ sessionFile: "/tmp/session.json" }),
     );
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
-    expect(mockedLog.info).toHaveBeenCalledWith(
-      expect.stringContaining("Truncated 1 tool result(s)"),
-    );
+    expect(mockedLog.info).toHaveBeenCalledWith(expect.stringContaining("Truncated 1 tool result(s)"));
     expect(result.meta.error).toBeUndefined();
   });
 
@@ -295,9 +289,7 @@ describe("overflow compaction in run loop", () => {
       "request_too_large: summarization failed - Request size exceeds model context window",
     );
 
-    mockedRunEmbeddedAttempt.mockResolvedValue(
-      makeAttemptResult({ promptError: compactionFailureError }),
-    );
+    mockedRunEmbeddedAttempt.mockResolvedValue(makeAttemptResult({ promptError: compactionFailureError }));
 
     const result = await runEmbeddedPiAgent(baseParams);
 
@@ -344,10 +336,7 @@ describe("overflow compaction in run loop", () => {
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
     expect(mockedLog.warn).toHaveBeenCalledWith(expect.stringContaining("source=assistantError"));
     expect(result.meta.error).toBeUndefined();
-    expect(lifecycle).toEqual([
-      { phase: "attempt_error", error: "Context window exceeded." },
-      { phase: "end" },
-    ]);
+    expect(lifecycle).toEqual([{ phase: "attempt_error", error: "Context window exceeded." }, { phase: "end" }]);
   });
 
   it("keeps a thinking downgrade attempt error non-terminal", async () => {
@@ -378,10 +367,7 @@ describe("overflow compaction in run loop", () => {
 
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
     expect(result.meta.error).toBeUndefined();
-    expect(lifecycle).toEqual([
-      { phase: "attempt_error", error: "Thinking level unsupported." },
-      { phase: "end" },
-    ]);
+    expect(lifecycle).toEqual([{ phase: "attempt_error", error: "Thinking level unsupported." }, { phase: "end" }]);
   });
 
   it("terminalises a resolved no-fallback assistant error at the run boundary", async () => {
@@ -482,9 +468,7 @@ describe("overflow compaction in run loop", () => {
     ).rejects.toThrow("transport disconnected");
 
     expect(mockedCompactDirect).not.toHaveBeenCalled();
-    expect(mockedLog.warn).not.toHaveBeenCalledWith(
-      expect.stringContaining("source=assistantError"),
-    );
+    expect(mockedLog.warn).not.toHaveBeenCalledWith(expect.stringContaining("source=assistantError"));
     expect(lifecycle).toEqual([]);
   });
 

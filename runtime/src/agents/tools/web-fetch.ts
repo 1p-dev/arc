@@ -104,10 +104,7 @@ function resolveFetchReadabilityEnabled(fetch?: WebFetchConfig): boolean {
 }
 
 function resolveFetchMaxCharsCap(fetch?: WebFetchConfig): number {
-  const raw =
-    fetch && "maxCharsCap" in fetch && typeof fetch.maxCharsCap === "number"
-      ? fetch.maxCharsCap
-      : undefined;
+  const raw = fetch && "maxCharsCap" in fetch && typeof fetch.maxCharsCap === "number" ? fetch.maxCharsCap : undefined;
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
     return DEFAULT_FETCH_MAX_CHARS;
   }
@@ -150,10 +147,7 @@ function resolveFirecrawlApiKey(firecrawl?: FirecrawlFetchConfig): string | unde
   return fromConfig || fromEnv || undefined;
 }
 
-function resolveFirecrawlEnabled(params: {
-  firecrawl?: FirecrawlFetchConfig;
-  apiKey?: string;
-}): boolean {
+function resolveFirecrawlEnabled(params: { firecrawl?: FirecrawlFetchConfig; apiKey?: string }): boolean {
   if (typeof params.firecrawl?.enabled === "boolean") {
     return params.firecrawl.enabled;
   }
@@ -162,9 +156,7 @@ function resolveFirecrawlEnabled(params: {
 
 function resolveFirecrawlBaseUrl(firecrawl?: FirecrawlFetchConfig): string {
   const fromConfig =
-    firecrawl && "baseUrl" in firecrawl && typeof firecrawl.baseUrl === "string"
-      ? firecrawl.baseUrl.trim()
-      : "";
+    firecrawl && "baseUrl" in firecrawl && typeof firecrawl.baseUrl === "string" ? firecrawl.baseUrl.trim() : "";
   const fromEnv = normalizeSecretInput(process.env.FIRECRAWL_BASE_URL);
   return fromConfig || fromEnv || DEFAULT_FIRECRAWL_BASE_URL;
 }
@@ -178,9 +170,7 @@ function resolveFirecrawlOnlyMainContent(firecrawl?: FirecrawlFetchConfig): bool
 
 function resolveFirecrawlMaxAgeMs(firecrawl?: FirecrawlFetchConfig): number | undefined {
   const raw =
-    firecrawl && "maxAgeMs" in firecrawl && typeof firecrawl.maxAgeMs === "number"
-      ? firecrawl.maxAgeMs
-      : undefined;
+    firecrawl && "maxAgeMs" in firecrawl && typeof firecrawl.maxAgeMs === "number" ? firecrawl.maxAgeMs : undefined;
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
     return undefined;
   }
@@ -216,11 +206,7 @@ function looksLikeHtml(value: string): boolean {
   return head.startsWith("<!doctype html") || head.startsWith("<html");
 }
 
-function formatWebFetchErrorDetail(params: {
-  detail: string;
-  contentType?: string | null;
-  maxChars: number;
-}): string {
+function formatWebFetchErrorDetail(params: { detail: string; contentType?: string | null; maxChars: number }): string {
   const { detail, contentType, maxChars } = params;
   if (!detail) {
     return "";
@@ -319,9 +305,7 @@ function buildFirecrawlWebFetchPayload(params: {
   tookMs: number;
 }): Record<string, unknown> {
   const wrapped = wrapWebFetchContent(params.firecrawl.text, params.maxChars);
-  const wrappedTitle = params.firecrawl.title
-    ? wrapWebFetchField(params.firecrawl.title)
-    : undefined;
+  const wrappedTitle = params.firecrawl.title ? wrapWebFetchField(params.firecrawl.title) : undefined;
   return {
     url: params.rawUrl, // Keep raw for tool chaining
     finalUrl: params.firecrawl.finalUrl || params.finalUrlFallback, // Keep raw
@@ -420,11 +404,7 @@ export async function fetchFirecrawlContent(params: {
 
       const data = payload?.data ?? {};
       const rawText =
-        typeof data.markdown === "string"
-          ? data.markdown
-          : typeof data.content === "string"
-            ? data.content
-            : "";
+        typeof data.markdown === "string" ? data.markdown : typeof data.content === "string" ? data.content : "";
       const text = params.extractMode === "text" ? markdownToText(rawText) : rawText;
       return {
         text,
@@ -512,9 +492,7 @@ async function maybeFetchFirecrawlWebFetchPayload(
 }
 
 async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string, unknown>> {
-  const cacheKey = normalizeCacheKey(
-    `fetch:${params.url}:${params.extractMode}:${params.maxChars}`,
-  );
+  const cacheKey = normalizeCacheKey(`fetch:${params.url}:${params.extractMode}:${params.maxChars}`);
   const cached = readCache(FETCH_CACHE, cacheKey);
   if (cached) {
     return { ...cached.value, cached: true };
@@ -554,9 +532,7 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
     // Cloudflare Markdown for Agents — log token budget hint when present
     const markdownTokens = res.headers.get("x-markdown-tokens");
     if (markdownTokens) {
-      logDebug(
-        `[web-fetch] x-markdown-tokens: ${markdownTokens} (${redactUrlForDebugLog(finalUrl)})`,
-      );
+      logDebug(`[web-fetch] x-markdown-tokens: ${markdownTokens} (${redactUrlForDebugLog(finalUrl)})`);
     }
   } catch (error) {
     if (error instanceof SsrFBlockedError) {
@@ -651,9 +627,7 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
           }
         }
       } else {
-        throw new Error(
-          "Web fetch extraction failed: Readability disabled and Firecrawl unavailable.",
-        );
+        throw new Error("Web fetch extraction failed: Readability disabled and Firecrawl unavailable.");
       }
     } else if (contentType.includes("application/json")) {
       try {
@@ -745,11 +719,8 @@ export function createWebFetchTool(options?: {
   const runtimeFirecrawlActive = options?.runtimeFirecrawl?.active;
   const shouldResolveFirecrawlApiKey =
     runtimeFirecrawlActive === undefined ? firecrawl?.enabled !== false : runtimeFirecrawlActive;
-  const firecrawlApiKey = shouldResolveFirecrawlApiKey
-    ? resolveFirecrawlApiKey(firecrawl)
-    : undefined;
-  const firecrawlEnabled =
-    runtimeFirecrawlActive ?? resolveFirecrawlEnabled({ firecrawl, apiKey: firecrawlApiKey });
+  const firecrawlApiKey = shouldResolveFirecrawlApiKey ? resolveFirecrawlApiKey(firecrawl) : undefined;
+  const firecrawlEnabled = runtimeFirecrawlActive ?? resolveFirecrawlEnabled({ firecrawl, apiKey: firecrawlApiKey });
   const firecrawlBaseUrl = resolveFirecrawlBaseUrl(firecrawl);
   const firecrawlOnlyMainContent = resolveFirecrawlOnlyMainContent(firecrawl);
   const firecrawlMaxAgeMs = resolveFirecrawlMaxAgeMsOrDefault(firecrawl);
@@ -776,11 +747,7 @@ export function createWebFetchTool(options?: {
       const result = await runWebFetch({
         url,
         extractMode,
-        maxChars: resolveMaxChars(
-          maxChars ?? fetch?.maxChars,
-          DEFAULT_FETCH_MAX_CHARS,
-          maxCharsCap,
-        ),
+        maxChars: resolveMaxChars(maxChars ?? fetch?.maxChars, DEFAULT_FETCH_MAX_CHARS, maxCharsCap),
         maxResponseBytes,
         maxRedirects: resolveMaxRedirects(fetch?.maxRedirects, DEFAULT_FETCH_MAX_REDIRECTS),
         timeoutSeconds: resolveTimeoutSeconds(fetch?.timeoutSeconds, DEFAULT_TIMEOUT_SECONDS),

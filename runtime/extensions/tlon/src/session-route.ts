@@ -1,7 +1,4 @@
-import {
-  buildChannelOutboundSessionRoute,
-  type ChannelOutboundSessionRouteParams,
-} from "easy/plugin-sdk/core";
+import { buildChannelOutboundSessionRoute, type ChannelOutboundSessionRouteParams } from "easy/plugin-sdk/core";
 import { parseTlonTarget } from "./targets.js";
 
 export function resolveTlonOutboundSessionRoute(params: ChannelOutboundSessionRouteParams) {

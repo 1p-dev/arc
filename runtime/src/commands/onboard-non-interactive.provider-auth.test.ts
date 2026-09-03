@@ -71,14 +71,11 @@ type ProviderAuthConfigSnapshot = {
 function createZaiFetchMock(responses: Record<string, number>): FetchLike {
   return vi.fn(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : "";
-    const parsedBody =
-      typeof init?.body === "string" ? (JSON.parse(init.body) as { model?: string }) : {};
+    const parsedBody = typeof init?.body === "string" ? (JSON.parse(init.body) as { model?: string }) : {};
     const key = `${url}::${parsedBody.model ?? ""}`;
     const status = responses[key] ?? 404;
     return new Response(
-      JSON.stringify(
-        status === 200 ? { ok: true } : { error: { code: "unsupported", message: "unsupported" } },
-      ),
+      JSON.stringify(status === 200 ? { ok: true } : { error: { code: "unsupported", message: "unsupported" } }),
       {
         status,
         headers: { "content-type": "application/json" },
@@ -131,10 +128,7 @@ async function removeDirWithRetry(dir: string): Promise<void> {
   }
 }
 
-async function withOnboardEnv(
-  prefix: string,
-  run: (ctx: OnboardEnv) => Promise<void>,
-): Promise<void> {
+async function withOnboardEnv(prefix: string, run: (ctx: OnboardEnv) => Promise<void>): Promise<void> {
   const tempHome = await makeTempWorkspace(prefix);
   const configPath = path.join(tempHome, "openclaw.json");
   const runtime = createThrowingRuntime();
@@ -456,9 +450,7 @@ describe("onboard (non-interactive): provider auth", () => {
 
       expect(cfg.auth?.profiles?.["vercel-ai-gateway:default"]?.provider).toBe("vercel-ai-gateway");
       expect(cfg.auth?.profiles?.["vercel-ai-gateway:default"]?.mode).toBe("api_key");
-      expect(cfg.agents?.defaults?.model?.primary).toBe(
-        "vercel-ai-gateway/anthropic/claude-opus-4.6",
-      );
+      expect(cfg.agents?.defaults?.model?.primary).toBe("vercel-ai-gateway/anthropic/claude-opus-4.6");
       await expectApiKeyProfile({
         profileId: "vercel-ai-gateway:default",
         provider: "vercel-ai-gateway",
@@ -587,9 +579,7 @@ describe("onboard (non-interactive): provider auth", () => {
           expect(message).toContain(
             `${flagName} cannot be used with --secret-input-mode ref unless ${envVar} is set in env.`,
           );
-          expect(message).toContain(
-            `Set ${envVar} in env and omit ${flagName}, or use --secret-input-mode plaintext.`,
-          );
+          expect(message).toContain(`Set ${envVar} in env and omit ${flagName}, or use --secret-input-mode plaintext.`);
           expect(message).not.toContain(providedSecret);
         });
       });
@@ -731,9 +721,7 @@ describe("onboard (non-interactive): provider auth", () => {
 
       const cfg = await readJsonFile<ProviderAuthConfigSnapshot>(configPath);
 
-      expect(cfg.auth?.profiles?.["cloudflare-ai-gateway:default"]?.provider).toBe(
-        "cloudflare-ai-gateway",
-      );
+      expect(cfg.auth?.profiles?.["cloudflare-ai-gateway:default"]?.provider).toBe("cloudflare-ai-gateway");
       expect(cfg.auth?.profiles?.["cloudflare-ai-gateway:default"]?.mode).toBe("api_key");
       expect(cfg.agents?.defaults?.model?.primary).toBe("cloudflare-ai-gateway/claude-sonnet-4-5");
       await expectApiKeyProfile({
@@ -787,9 +775,7 @@ describe("onboard (non-interactive): provider auth", () => {
 
       expect(cfg.auth?.profiles?.["modelstudio:default"]?.provider).toBe("modelstudio");
       expect(cfg.auth?.profiles?.["modelstudio:default"]?.mode).toBe("api_key");
-      expect(cfg.models?.providers?.modelstudio?.baseUrl).toBe(
-        "https://coding-intl.dashscope.aliyuncs.com/v1",
-      );
+      expect(cfg.models?.providers?.modelstudio?.baseUrl).toBe("https://coding-intl.dashscope.aliyuncs.com/v1");
       expect(cfg.agents?.defaults?.model?.primary).toBe("modelstudio/qwen3.5-plus");
       await expectApiKeyProfile({
         profileId: "modelstudio:default",
@@ -822,55 +808,42 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("infers custom provider auth choice from custom flags", async () => {
-    await withOnboardEnv(
-      "easy-onboard-custom-provider-infer-",
-      async ({ configPath, runtime }) => {
-        await runNonInteractiveSetupWithDefaults(runtime, {
-          customBaseUrl: "https://models.custom.local/v1",
-          customModelId: "local-large",
-          customApiKey: "custom-test-key", // pragma: allowlist secret
-          skipSkills: true,
-        });
+    await withOnboardEnv("easy-onboard-custom-provider-infer-", async ({ configPath, runtime }) => {
+      await runNonInteractiveSetupWithDefaults(runtime, {
+        customBaseUrl: "https://models.custom.local/v1",
+        customModelId: "local-large",
+        customApiKey: "custom-test-key", // pragma: allowlist secret
+        skipSkills: true,
+      });
 
-        const cfg = await readJsonFile<ProviderAuthConfigSnapshot>(configPath);
+      const cfg = await readJsonFile<ProviderAuthConfigSnapshot>(configPath);
 
-        expect(cfg.models?.providers?.["custom-models-custom-local"]?.baseUrl).toBe(
-          "https://models.custom.local/v1",
-        );
-        expect(cfg.models?.providers?.["custom-models-custom-local"]?.api).toBe(
-          "openai-completions",
-        );
-        expect(cfg.agents?.defaults?.model?.primary).toBe("custom-models-custom-local/local-large");
-      },
-    );
+      expect(cfg.models?.providers?.["custom-models-custom-local"]?.baseUrl).toBe("https://models.custom.local/v1");
+      expect(cfg.models?.providers?.["custom-models-custom-local"]?.api).toBe("openai-completions");
+      expect(cfg.agents?.defaults?.model?.primary).toBe("custom-models-custom-local/local-large");
+    });
   });
 
   it("uses CUSTOM_API_KEY env fallback for non-interactive custom provider auth", async () => {
-    await withOnboardEnv(
-      "easy-onboard-custom-provider-env-fallback-",
-      async ({ configPath, runtime }) => {
-        process.env.CUSTOM_API_KEY = "custom-env-key"; // pragma: allowlist secret
-        await runCustomLocalNonInteractive(runtime);
-        expect(await readCustomLocalProviderApiKey(configPath)).toBe("custom-env-key");
-      },
-    );
+    await withOnboardEnv("easy-onboard-custom-provider-env-fallback-", async ({ configPath, runtime }) => {
+      process.env.CUSTOM_API_KEY = "custom-env-key"; // pragma: allowlist secret
+      await runCustomLocalNonInteractive(runtime);
+      expect(await readCustomLocalProviderApiKey(configPath)).toBe("custom-env-key");
+    });
   });
 
   it("stores CUSTOM_API_KEY env ref for non-interactive custom provider auth in ref mode", async () => {
-    await withOnboardEnv(
-      "easy-onboard-custom-provider-env-ref-",
-      async ({ configPath, runtime }) => {
-        process.env.CUSTOM_API_KEY = "custom-env-key"; // pragma: allowlist secret
-        await runCustomLocalNonInteractive(runtime, {
-          secretInputMode: "ref", // pragma: allowlist secret
-        });
-        expect(await readCustomLocalProviderApiKeyInput(configPath)).toEqual({
-          source: "env",
-          provider: "default",
-          id: "CUSTOM_API_KEY",
-        });
-      },
-    );
+    await withOnboardEnv("easy-onboard-custom-provider-env-ref-", async ({ configPath, runtime }) => {
+      process.env.CUSTOM_API_KEY = "custom-env-key"; // pragma: allowlist secret
+      await runCustomLocalNonInteractive(runtime, {
+        secretInputMode: "ref", // pragma: allowlist secret
+      });
+      expect(await readCustomLocalProviderApiKeyInput(configPath)).toEqual({
+        source: "env",
+        provider: "default",
+        id: "CUSTOM_API_KEY",
+      });
+    });
   });
 
   it("fails fast for custom provider ref mode when --custom-api-key is set but CUSTOM_API_KEY env is missing", async () => {
@@ -900,38 +873,32 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("uses matching profile fallback for non-interactive custom provider auth", async () => {
-    await withOnboardEnv(
-      "easy-onboard-custom-provider-profile-fallback-",
-      async ({ configPath, runtime }) => {
-        await upsertAuthProfile({
-          profileId: `${CUSTOM_LOCAL_PROVIDER_ID}:default`,
-          credential: {
-            type: "api_key",
-            provider: CUSTOM_LOCAL_PROVIDER_ID,
-            key: "custom-profile-key",
-          },
-        });
-        await runCustomLocalNonInteractive(runtime);
-        expect(await readCustomLocalProviderApiKey(configPath)).toBe("custom-profile-key");
-      },
-    );
+    await withOnboardEnv("easy-onboard-custom-provider-profile-fallback-", async ({ configPath, runtime }) => {
+      await upsertAuthProfile({
+        profileId: `${CUSTOM_LOCAL_PROVIDER_ID}:default`,
+        credential: {
+          type: "api_key",
+          provider: CUSTOM_LOCAL_PROVIDER_ID,
+          key: "custom-profile-key",
+        },
+      });
+      await runCustomLocalNonInteractive(runtime);
+      expect(await readCustomLocalProviderApiKey(configPath)).toBe("custom-profile-key");
+    });
   });
 
   it("fails custom provider auth when compatibility is invalid", async () => {
-    await withOnboardEnv(
-      "easy-onboard-custom-provider-invalid-compat-",
-      async ({ runtime }) => {
-        await expect(
-          runNonInteractiveSetupWithDefaults(runtime, {
-            authChoice: "custom-api-key",
-            customBaseUrl: "https://models.custom.local/v1",
-            customModelId: "local-large",
-            customCompatibility: "xmlrpc",
-            skipSkills: true,
-          }),
-        ).rejects.toThrow('Invalid --custom-compatibility (use "openai" or "anthropic").');
-      },
-    );
+    await withOnboardEnv("easy-onboard-custom-provider-invalid-compat-", async ({ runtime }) => {
+      await expect(
+        runNonInteractiveSetupWithDefaults(runtime, {
+          authChoice: "custom-api-key",
+          customBaseUrl: "https://models.custom.local/v1",
+          customModelId: "local-large",
+          customCompatibility: "xmlrpc",
+          skipSkills: true,
+        }),
+      ).rejects.toThrow('Invalid --custom-compatibility (use "openai" or "anthropic").');
+    });
   });
 
   it("fails custom provider auth when explicit provider id is invalid", async () => {
@@ -951,16 +918,13 @@ describe("onboard (non-interactive): provider auth", () => {
   });
 
   it("fails inferred custom auth when required flags are incomplete", async () => {
-    await withOnboardEnv(
-      "easy-onboard-custom-provider-missing-required-",
-      async ({ runtime }) => {
-        await expect(
-          runNonInteractiveSetupWithDefaults(runtime, {
-            customApiKey: "custom-test-key", // pragma: allowlist secret
-            skipSkills: true,
-          }),
-        ).rejects.toThrow('Auth choice "custom-api-key" requires a base URL and model ID.');
-      },
-    );
+    await withOnboardEnv("easy-onboard-custom-provider-missing-required-", async ({ runtime }) => {
+      await expect(
+        runNonInteractiveSetupWithDefaults(runtime, {
+          customApiKey: "custom-test-key", // pragma: allowlist secret
+          skipSkills: true,
+        }),
+      ).rejects.toThrow('Auth choice "custom-api-key" requires a base URL and model ID.');
+    });
   });
 });

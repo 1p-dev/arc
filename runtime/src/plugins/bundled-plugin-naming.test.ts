@@ -32,14 +32,7 @@ const DIR_ID_EXCEPTIONS = new Map<string, string>([
   // Historical directory name kept until a wider repo cleanup is worth the churn.
   ["kimi-coding", "kimi"],
 ]);
-const ALLOWED_PACKAGE_SUFFIXES = [
-  "",
-  "-provider",
-  "-plugin",
-  "-speech",
-  "-sandbox",
-  "-media-understanding",
-] as const;
+const ALLOWED_PACKAGE_SUFFIXES = ["", "-provider", "-plugin", "-speech", "-sandbox", "-media-understanding"] as const;
 
 function readJsonFile<T>(filePath: string): T {
   return JSON.parse(fs.readFileSync(filePath, "utf8")) as T;
@@ -91,13 +84,8 @@ function resolveAllowedPackageNamesForId(pluginId: string): string[] {
 describe("bundled plugin naming guardrails", () => {
   it("keeps bundled workspace package names anchored to the plugin id", () => {
     const mismatches = readBundledPluginRecords()
-      .filter(
-        ({ packageName, manifestId }) =>
-          !resolveAllowedPackageNamesForId(manifestId).includes(packageName),
-      )
-      .map(
-        ({ dirName, packageName, manifestId }) => `${dirName}: ${packageName} (id=${manifestId})`,
-      );
+      .filter(({ packageName, manifestId }) => !resolveAllowedPackageNamesForId(manifestId).includes(packageName))
+      .map(({ dirName, packageName, manifestId }) => `${dirName}: ${packageName} (id=${manifestId})`);
 
     expect(
       mismatches,
@@ -107,9 +95,7 @@ describe("bundled plugin naming guardrails", () => {
 
   it("keeps bundled workspace directories aligned with the plugin id unless explicitly allowlisted", () => {
     const mismatches = readBundledPluginRecords()
-      .filter(
-        ({ dirName, manifestId }) => (DIR_ID_EXCEPTIONS.get(dirName) ?? dirName) !== manifestId,
-      )
+      .filter(({ dirName, manifestId }) => (DIR_ID_EXCEPTIONS.get(dirName) ?? dirName) !== manifestId)
       .map(({ dirName, manifestId }) => `${dirName} -> ${manifestId}`);
 
     expect(
@@ -120,13 +106,9 @@ describe("bundled plugin naming guardrails", () => {
 
   it("keeps bundled openclaw.install.npmSpec aligned with the package name", () => {
     const mismatches = readBundledPluginRecords()
-      .filter(
-        ({ installNpmSpec, packageName }) =>
-          typeof installNpmSpec === "string" && installNpmSpec !== packageName,
-      )
+      .filter(({ installNpmSpec, packageName }) => typeof installNpmSpec === "string" && installNpmSpec !== packageName)
       .map(
-        ({ dirName, packageName, installNpmSpec }) =>
-          `${dirName}: package=${packageName}, npmSpec=${installNpmSpec}`,
+        ({ dirName, packageName, installNpmSpec }) => `${dirName}: package=${packageName}, npmSpec=${installNpmSpec}`,
       );
 
     expect(
@@ -137,13 +119,8 @@ describe("bundled plugin naming guardrails", () => {
 
   it("keeps bundled channel ids aligned with the canonical plugin id", () => {
     const mismatches = readBundledPluginRecords()
-      .filter(
-        ({ channelId, manifestId }) => typeof channelId === "string" && channelId !== manifestId,
-      )
-      .map(
-        ({ dirName, manifestId, channelId }) =>
-          `${dirName}: channel=${channelId}, id=${manifestId}`,
-      );
+      .filter(({ channelId, manifestId }) => typeof channelId === "string" && channelId !== manifestId)
+      .map(({ dirName, manifestId, channelId }) => `${dirName}: channel=${channelId}, id=${manifestId}`);
 
     expect(
       mismatches,

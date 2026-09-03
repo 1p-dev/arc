@@ -75,19 +75,13 @@ function extractLspServerMap(raw: unknown): Record<string, BundleLspServerConfig
   return result;
 }
 
-function resolveBundleLspConfigPaths(params: {
-  raw: Record<string, unknown>;
-  rootDir: string;
-}): string[] {
+function resolveBundleLspConfigPaths(params: { raw: Record<string, unknown>; rootDir: string }): string[] {
   const declared = normalizeBundlePathList(params.raw.lspServers);
   const defaults = fs.existsSync(path.join(params.rootDir, ".lsp.json")) ? [".lsp.json"] : [];
   return mergeBundlePathLists(defaults, declared);
 }
 
-function loadBundleLspConfigFile(params: {
-  rootDir: string;
-  relativePath: string;
-}): BundleLspConfig {
+function loadBundleLspConfigFile(params: { rootDir: string; relativePath: string }): BundleLspConfig {
   const absolutePath = path.resolve(params.rootDir, params.relativePath);
   const opened = openBoundaryFileSync({
     absolutePath,
@@ -110,11 +104,10 @@ function loadBundleLspConfigFile(params: {
   }
 }
 
-function loadBundleLspConfig(params: {
-  pluginId: string;
-  rootDir: string;
-  bundleFormat: PluginBundleFormat;
-}): { config: BundleLspConfig; diagnostics: string[] } {
+function loadBundleLspConfig(params: { pluginId: string; rootDir: string; bundleFormat: PluginBundleFormat }): {
+  config: BundleLspConfig;
+  diagnostics: string[];
+} {
   const manifestRelativePath = MANIFEST_PATH_BY_FORMAT[params.bundleFormat];
   if (!manifestRelativePath) {
     return { config: { lspServers: {} }, diagnostics: [] };
@@ -171,10 +164,10 @@ export function inspectBundleLspRuntimeSupport(params: {
   };
 }
 
-export function loadEnabledBundleLspConfig(params: {
-  workspaceDir: string;
-  cfg?: EasyConfig;
-}): { config: BundleLspConfig; diagnostics: Array<{ pluginId: string; message: string }> } {
+export function loadEnabledBundleLspConfig(params: { workspaceDir: string; cfg?: EasyConfig }): {
+  config: BundleLspConfig;
+  diagnostics: Array<{ pluginId: string; message: string }>;
+} {
   const registry = loadPluginManifestRegistry({
     workspaceDir: params.workspaceDir,
     config: params.cfg,

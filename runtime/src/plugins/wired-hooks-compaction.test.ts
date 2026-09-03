@@ -87,9 +87,7 @@ describe("compaction hook wiring", () => {
 
     expect(hookMocks.runner.runBeforeCompaction).toHaveBeenCalledTimes(1);
 
-    const beforeCalls = hookMocks.runner.runBeforeCompaction.mock.calls as unknown as Array<
-      [unknown, unknown]
-    >;
+    const beforeCalls = hookMocks.runner.runBeforeCompaction.mock.calls as unknown as Array<[unknown, unknown]>;
     const event = beforeCalls[0]?.[0] as
       | { messageCount?: number; messages?: unknown[]; sessionFile?: string }
       | undefined;
@@ -156,12 +154,8 @@ describe("compaction hook wiring", () => {
     );
 
     expect(entries).toHaveLength(2);
-    const runningData = (
-      entries[0]?.message.openclawSystem as { data?: { operationId?: string } } | undefined
-    )?.data;
-    const completedData = (
-      entries[1]?.message.openclawSystem as { data?: { operationId?: string } } | undefined
-    )?.data;
+    const runningData = (entries[0]?.message.openclawSystem as { data?: { operationId?: string } } | undefined)?.data;
+    const completedData = (entries[1]?.message.openclawSystem as { data?: { operationId?: string } } | undefined)?.data;
     expect(runningData?.operationId).toMatch(/^run-durable:/);
     expect(completedData?.operationId).toBe(runningData?.operationId);
     expect(entries.map((entry) => entry.message)).toMatchObject([
@@ -216,9 +210,7 @@ describe("compaction hook wiring", () => {
 
     expect(hookMocks.runner.runAfterCompaction).toHaveBeenCalledTimes(1);
 
-    const afterCalls = hookMocks.runner.runAfterCompaction.mock.calls as unknown as Array<
-      [unknown, unknown]
-    >;
+    const afterCalls = hookMocks.runner.runAfterCompaction.mock.calls as unknown as Array<[unknown, unknown]>;
     const event = afterCalls[0]?.[0] as
       | { messageCount?: number; compactedCount?: number; sessionFile?: string }
       | undefined;

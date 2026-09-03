@@ -260,10 +260,8 @@ describe("handleZaloWebhookRequest", () => {
     const core = createPluginRuntimeMock({
       channel: {
         media: {
-          fetchRemoteMedia:
-            fetchRemoteMediaMock as unknown as PluginRuntime["channel"]["media"]["fetchRemoteMedia"],
-          saveMediaBuffer:
-            saveMediaBufferMock as unknown as PluginRuntime["channel"]["media"]["saveMediaBuffer"],
+          fetchRemoteMedia: fetchRemoteMediaMock as unknown as PluginRuntime["channel"]["media"]["fetchRemoteMedia"],
+          saveMediaBuffer: saveMediaBufferMock as unknown as PluginRuntime["channel"]["media"]["saveMediaBuffer"],
         },
         reply: {
           finalizeInboundContext:

@@ -17,10 +17,7 @@ import {
   resolveThreadSessionKeys,
   type RoutePeer,
 } from "easy/plugin-sdk/routing";
-import {
-  createComputedAccountStatusAdapter,
-  createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
 import { parseTelegramTopicConversation } from "../runtime-api.js";
 import {
   buildTokenChannelStatusSummary,
@@ -32,27 +29,14 @@ import {
   type ChannelMessageActionAdapter,
   type EasyConfig,
 } from "../runtime-api.js";
-import {
-  listTelegramAccountIds,
-  resolveTelegramAccount,
-  type ResolvedTelegramAccount,
-} from "./accounts.js";
+import { listTelegramAccountIds, resolveTelegramAccount, type ResolvedTelegramAccount } from "./accounts.js";
 import { buildTelegramExecApprovalButtons } from "./approval-buttons.js";
 import { auditTelegramGroupMembership, collectTelegramUnmentionedGroupIds } from "./audit.js";
 import { isSenderAllowed, normalizeAllowFrom } from "./bot-access.js";
 import { buildTelegramGroupPeerId } from "./bot/helpers.js";
-import {
-  listTelegramDirectoryGroupsFromConfig,
-  listTelegramDirectoryPeersFromConfig,
-} from "./directory-config.js";
-import {
-  isTelegramExecApprovalClientEnabled,
-  resolveTelegramExecApprovalTarget,
-} from "./exec-approvals.js";
-import {
-  resolveTelegramGroupRequireMention,
-  resolveTelegramGroupToolPolicy,
-} from "./group-policy.js";
+import { listTelegramDirectoryGroupsFromConfig, listTelegramDirectoryPeersFromConfig } from "./directory-config.js";
+import { isTelegramExecApprovalClientEnabled, resolveTelegramExecApprovalTarget } from "./exec-approvals.js";
+import { resolveTelegramGroupRequireMention, resolveTelegramGroupToolPolicy } from "./group-policy.js";
 import { monitorTelegramProvider } from "./monitor.js";
 import { looksLikeTelegramTargetId, normalizeTelegramMessagingTarget } from "./normalize.js";
 import { sendTelegramPayloadMessages } from "./outbound-adapter.js";
@@ -72,9 +56,7 @@ import {
 import { collectTelegramStatusIssues } from "./status-issues.js";
 import { parseTelegramTarget } from "./targets.js";
 
-type TelegramSendFn = ReturnType<
-  typeof getTelegramRuntime
->["channel"]["telegram"]["sendMessageTelegram"];
+type TelegramSendFn = ReturnType<typeof getTelegramRuntime>["channel"]["telegram"]["sendMessageTelegram"];
 
 type TelegramSendOptions = NonNullable<Parameters<TelegramSendFn>[2]>;
 
@@ -219,11 +201,8 @@ function resolveTelegramOutboundSessionRoute(params: {
   const resolvedThreadId = parsed.messageThreadId ?? parseTelegramThreadId(fallbackThreadId);
   const isGroup =
     parsed.chatType === "group" ||
-    (parsed.chatType === "unknown" &&
-      params.resolvedTarget?.kind &&
-      params.resolvedTarget.kind !== "user");
-  const peerId =
-    isGroup && resolvedThreadId ? buildTelegramGroupPeerId(chatId, resolvedThreadId) : chatId;
+    (parsed.chatType === "unknown" && params.resolvedTarget?.kind && params.resolvedTarget.kind !== "user");
+  const peerId = isGroup && resolvedThreadId ? buildTelegramGroupPeerId(chatId, resolvedThreadId) : chatId;
   const peer: RoutePeer = {
     kind: isGroup ? "group" : "direct",
     id: peerId,
@@ -266,8 +245,7 @@ function hasTelegramExecApprovalDmRoute(cfg: EasyConfig): boolean {
 const telegramMessageActions: ChannelMessageActionAdapter = {
   describeMessageTool: (ctx) =>
     getTelegramRuntime().channel.telegram.messageActions?.describeMessageTool?.(ctx) ?? null,
-  extractToolSend: (ctx) =>
-    getTelegramRuntime().channel.telegram.messageActions?.extractToolSend?.(ctx) ?? null,
+  extractToolSend: (ctx) => getTelegramRuntime().channel.telegram.messageActions?.extractToolSend?.(ctx) ?? null,
   handleAction: async (ctx) => {
     const ma = getTelegramRuntime().channel.telegram.messageActions;
     if (!ma?.handleAction) {
@@ -286,26 +264,25 @@ const resolveTelegramAllowlistGroupOverrides = createNestedAllowlistOverrideReso
   resolveInnerEntries: (topicCfg) => topicCfg?.allowFrom,
 });
 
-const collectTelegramSecurityWarnings =
-  createAllowlistProviderRouteAllowlistWarningCollector<ResolvedTelegramAccount>({
-    providerConfigPresent: (cfg) => cfg.channels?.telegram !== undefined,
-    resolveGroupPolicy: (account) => account.config.groupPolicy,
-    resolveRouteAllowlistConfigured: (account) =>
-      Boolean(account.config.groups) && Object.keys(account.config.groups ?? {}).length > 0,
-    restrictSenders: {
-      surface: "Telegram groups",
-      openScope: "any member in allowed groups",
-      groupPolicyPath: "channels.telegram.groupPolicy",
-      groupAllowFromPath: "channels.telegram.groupAllowFrom",
-    },
-    noRouteAllowlist: {
-      surface: "Telegram groups",
-      routeAllowlistPath: "channels.telegram.groups",
-      routeScope: "group",
-      groupPolicyPath: "channels.telegram.groupPolicy",
-      groupAllowFromPath: "channels.telegram.groupAllowFrom",
-    },
-  });
+const collectTelegramSecurityWarnings = createAllowlistProviderRouteAllowlistWarningCollector<ResolvedTelegramAccount>({
+  providerConfigPresent: (cfg) => cfg.channels?.telegram !== undefined,
+  resolveGroupPolicy: (account) => account.config.groupPolicy,
+  resolveRouteAllowlistConfigured: (account) =>
+    Boolean(account.config.groups) && Object.keys(account.config.groups ?? {}).length > 0,
+  restrictSenders: {
+    surface: "Telegram groups",
+    openScope: "any member in allowed groups",
+    groupPolicyPath: "channels.telegram.groupPolicy",
+    groupAllowFromPath: "channels.telegram.groupAllowFrom",
+  },
+  noRouteAllowlist: {
+    surface: "Telegram groups",
+    routeAllowlistPath: "channels.telegram.groups",
+    routeScope: "group",
+    groupPolicyPath: "channels.telegram.groupPolicy",
+    groupAllowFromPath: "channels.telegram.groupAllowFrom",
+  },
+});
 
 export const telegramPlugin = createChatChannelPlugin({
   base: {
@@ -325,8 +302,7 @@ export const telegramPlugin = createChatChannelPlugin({
       resolveGroupOverrides: resolveTelegramAllowlistGroupOverrides,
     }),
     bindings: {
-      compileConfiguredBinding: ({ conversationId }) =>
-        normalizeTelegramAcpConversationId(conversationId),
+      compileConfiguredBinding: ({ conversationId }) => normalizeTelegramAcpConversationId(conversationId),
       matchInboundConversation: ({ compiledBinding, conversationId, parentConversationId }) =>
         matchTelegramAcpConversation({
           bindingConversationId: compiledBinding.conversationId,
@@ -388,9 +364,7 @@ export const telegramPlugin = createChatChannelPlugin({
     },
     execApprovals: {
       getInitiatingSurfaceState: ({ cfg, accountId }) =>
-        isTelegramExecApprovalClientEnabled({ cfg, accountId })
-          ? { kind: "enabled" }
-          : { kind: "disabled" },
+        isTelegramExecApprovalClientEnabled({ cfg, accountId }) ? { kind: "enabled" } : { kind: "disabled" },
       hasConfiguredDmRoute: ({ cfg }) => hasTelegramExecApprovalDmRoute(cfg),
       shouldSuppressForwardingFallback: ({ cfg, target, request }) => {
         const channel = normalizeMessageChannel(target.channel) ?? target.channel;
@@ -493,11 +467,8 @@ export const telegramPlugin = createChatChannelPlugin({
         return lines;
       },
       auditAccount: async ({ account, timeoutMs, probe, cfg }) => {
-        const groups =
-          cfg.channels?.telegram?.accounts?.[account.accountId]?.groups ??
-          cfg.channels?.telegram?.groups;
-        const { groupIds, unresolvedGroups, hasWildcardUnmentionedGroups } =
-          collectTelegramUnmentionedGroupIds(groups);
+        const groups = cfg.channels?.telegram?.accounts?.[account.accountId]?.groups ?? cfg.channels?.telegram?.groups;
+        const { groupIds, unresolvedGroups, hasWildcardUnmentionedGroups } = collectTelegramUnmentionedGroupIds(groups);
         if (!groupIds.length && unresolvedGroups === 0 && !hasWildcardUnmentionedGroups) {
           return undefined;
         }
@@ -535,16 +506,11 @@ export const telegramPlugin = createChatChannelPlugin({
               ownerAccountId,
             })
           : null;
-        const configured =
-          (configuredFromStatus ?? isResolvedTelegramAccountConfigured(account)) && !ownerAccountId;
-        const groups =
-          cfg.channels?.telegram?.accounts?.[account.accountId]?.groups ??
-          cfg.channels?.telegram?.groups;
+        const configured = (configuredFromStatus ?? isResolvedTelegramAccountConfigured(account)) && !ownerAccountId;
+        const groups = cfg.channels?.telegram?.accounts?.[account.accountId]?.groups ?? cfg.channels?.telegram?.groups;
         const allowUnmentionedGroups =
           groups?.["*"]?.requireMention === false ||
-          Object.entries(groups ?? {}).some(
-            ([key, value]) => key !== "*" && value?.requireMention === false,
-          );
+          Object.entries(groups ?? {}).some(([key, value]) => key !== "*" && value?.requireMention === false);
         return {
           accountId: account.accountId,
           name: account.name,
@@ -755,18 +721,7 @@ export const telegramPlugin = createChatChannelPlugin({
           threadId,
           silent,
         }),
-      sendMedia: async ({
-        cfg,
-        to,
-        text,
-        mediaUrl,
-        mediaLocalRoots,
-        accountId,
-        deps,
-        replyToId,
-        threadId,
-        silent,
-      }) =>
+      sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps, replyToId, threadId, silent }) =>
         await sendTelegramOutbound({
           cfg,
           to,

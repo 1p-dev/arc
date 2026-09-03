@@ -70,10 +70,7 @@ function makeToolContext(userMessage: string): StreamFnParams[1] {
   } as unknown as Context;
 }
 
-function makeToolResultMessage(
-  callId: string,
-  output: string,
-): StreamFnParams[1]["messages"][number] {
+function makeToolResultMessage(callId: string, output: string): StreamFnParams[1]["messages"][number] {
   return {
     role: "toolResult" as const,
     toolCallId: callId,
@@ -191,11 +188,7 @@ describe("OpenAI WebSocket e2e", () => {
 
       const secondContext = {
         ...firstContext,
-        messages: [
-          ...firstContext.messages,
-          firstDone,
-          makeToolResultMessage(toolCall!.id, "TOOL_OK"),
-        ],
+        messages: [...firstContext.messages, firstDone, makeToolResultMessage(toolCall!.id, "TOOL_OK")],
       } as unknown as StreamFnParams[1];
       const secondDone = expectDone(
         await collectEvents(

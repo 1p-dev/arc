@@ -1,4 +1,1 @@
-export {
-  matrixOnboardingAdapter,
-  matrixOnboardingAdapter as matrixSetupWizard,
-} from "./onboarding.js";
+export { matrixOnboardingAdapter, matrixOnboardingAdapter as matrixSetupWizard } from "./onboarding.js";

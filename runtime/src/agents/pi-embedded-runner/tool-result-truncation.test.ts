@@ -204,15 +204,8 @@ describe("isOversizedToolResult", () => {
 
 describe("truncateOversizedToolResultsInMessages", () => {
   it("returns unchanged messages when nothing is oversized", () => {
-    const messages = [
-      makeUserMessage("hello"),
-      makeAssistantMessage("using tool"),
-      makeToolResult("small result"),
-    ];
-    const { messages: result, truncatedCount } = truncateOversizedToolResultsInMessages(
-      messages,
-      200_000,
-    );
+    const messages = [makeUserMessage("hello"), makeAssistantMessage("using tool"), makeToolResult("small result")];
+    const { messages: result, truncatedCount } = truncateOversizedToolResultsInMessages(messages, 200_000);
     expect(truncatedCount).toBe(0);
     expect(result).toEqual(messages);
   });
@@ -224,10 +217,7 @@ describe("truncateOversizedToolResultsInMessages", () => {
       makeAssistantMessage("reading file"),
       makeToolResult(bigContent),
     ];
-    const { messages: result, truncatedCount } = truncateOversizedToolResultsInMessages(
-      messages,
-      128_000,
-    );
+    const { messages: result, truncatedCount } = truncateOversizedToolResultsInMessages(messages, 128_000);
     expect(truncatedCount).toBe(1);
     const toolResult = result[2];
     expect(toolResult?.role).toBe("toolResult");
@@ -254,10 +244,7 @@ describe("truncateOversizedToolResultsInMessages", () => {
       makeToolResult("x".repeat(500_000), "call_1"),
       makeToolResult("y".repeat(500_000), "call_2"),
     ];
-    const { messages: result, truncatedCount } = truncateOversizedToolResultsInMessages(
-      messages,
-      128_000,
-    );
+    const { messages: result, truncatedCount } = truncateOversizedToolResultsInMessages(messages, 128_000);
     expect(truncatedCount).toBe(2);
     for (const msg of result.slice(2)) {
       expect(msg.role).toBe("toolResult");
@@ -299,10 +286,7 @@ describe("truncateOversizedToolResultsInSession", () => {
         (entry) => entry.type === "message" && entry.message.role === "toolResult",
       );
       expect(rewrittenToolResult?.type).toBe("message");
-      if (
-        rewrittenToolResult?.type !== "message" ||
-        rewrittenToolResult.message.role !== "toolResult"
-      ) {
+      if (rewrittenToolResult?.type !== "message" || rewrittenToolResult.message.role !== "toolResult") {
         throw new Error("expected rewritten tool result");
       }
       const rewrittenText = getFirstToolResultText(rewrittenToolResult.message);

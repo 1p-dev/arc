@@ -72,9 +72,7 @@ export async function snapshotAiViaPlaywright(opts: {
   });
   const maxChars = opts.maxChars;
   const limit =
-    typeof maxChars === "number" && Number.isFinite(maxChars) && maxChars > 0
-      ? Math.floor(maxChars)
-      : undefined;
+    typeof maxChars === "number" && Number.isFinite(maxChars) && maxChars > 0 ? Math.floor(maxChars) : undefined;
   let truncated = false;
   if (limit && snapshot.length > limit) {
     snapshot = `${snapshot.slice(0, limit)}\n\n[...TRUNCATED - page too large]`;
@@ -170,16 +168,8 @@ export async function navigateViaPlaywright(opts: {
   ssrfPolicy?: SsrFPolicy;
 }): Promise<{ url: string }> {
   const isRetryableNavigateError = (err: unknown): boolean => {
-    const msg =
-      typeof err === "string"
-        ? err.toLowerCase()
-        : err instanceof Error
-          ? err.message.toLowerCase()
-          : "";
-    return (
-      msg.includes("frame has been detached") ||
-      msg.includes("target page, context or browser has been closed")
-    );
+    const msg = typeof err === "string" ? err.toLowerCase() : err instanceof Error ? err.message.toLowerCase() : "";
+    return msg.includes("frame has been detached") || msg.includes("target page, context or browser has been closed");
   };
 
   const url = String(opts.url ?? "").trim();
@@ -190,10 +180,7 @@ export async function navigateViaPlaywright(opts: {
     url,
     ...withBrowserNavigationPolicy(opts.ssrfPolicy),
   });
-  const timeout = Math.max(
-    1000,
-    Math.min(120_000, opts.timeoutMs ?? DEFAULT_BROWSER_OPERATION_TIMEOUT_MS),
-  );
+  const timeout = Math.max(1000, Math.min(120_000, opts.timeoutMs ?? DEFAULT_BROWSER_OPERATION_TIMEOUT_MS));
   let page = await getPageForTargetId(opts);
   ensurePageState(page);
   const navigate = async () => await page.goto(url, { timeout });
@@ -241,19 +228,13 @@ export async function resizeViewportViaPlaywright(opts: {
   });
 }
 
-export async function closePageViaPlaywright(opts: {
-  cdpUrl: string;
-  targetId?: string;
-}): Promise<void> {
+export async function closePageViaPlaywright(opts: { cdpUrl: string; targetId?: string }): Promise<void> {
   const page = await getPageForTargetId(opts);
   ensurePageState(page);
   await page.close();
 }
 
-export async function pdfViaPlaywright(opts: {
-  cdpUrl: string;
-  targetId?: string;
-}): Promise<{ buffer: Buffer }> {
+export async function pdfViaPlaywright(opts: { cdpUrl: string; targetId?: string }): Promise<{ buffer: Buffer }> {
   const page = await getPageForTargetId(opts);
   ensurePageState(page);
   const buffer = await page.pdf({ printBackground: true });

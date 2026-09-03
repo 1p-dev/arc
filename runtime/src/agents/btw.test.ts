@@ -56,8 +56,7 @@ vi.mock("./pi-embedded-runner/runs.js", () => ({
 }));
 
 vi.mock("./auth-profiles/session-override.js", () => ({
-  resolveSessionAuthProfileOverride: (...args: unknown[]) =>
-    resolveSessionAuthProfileOverrideMock(...args),
+  resolveSessionAuthProfileOverride: (...args: unknown[]) => resolveSessionAuthProfileOverrideMock(...args),
 }));
 
 vi.mock("../logging/diagnostic.js", () => ({
@@ -265,9 +264,7 @@ describe("runBtwSideQuestion", () => {
       messages: [
         {
           role: "user",
-          content: [
-            { type: "text", text: "write some things then wait 30 seconds and write more" },
-          ],
+          content: [{ type: "text", text: "write some things then wait 30 seconds and write more" }],
           timestamp: 1,
         },
       ],
@@ -322,9 +319,7 @@ describe("runBtwSideQuestion", () => {
             content: [
               {
                 type: "text",
-                text: expect.stringContaining(
-                  "<btw_side_question>\nWhat is 17 * 19?\n</btw_side_question>",
-                ),
+                text: expect.stringContaining("<btw_side_question>\nWhat is 17 * 19?\n</btw_side_question>"),
               },
             ],
           }),
@@ -442,9 +437,7 @@ describe("runBtwSideQuestion", () => {
 
     const [, context] = streamSimpleMock.mock.calls[0] ?? [];
     expect(context).toMatchObject({
-      systemPrompt: expect.stringContaining(
-        "Do not continue, resume, or complete any unfinished task",
-      ),
+      systemPrompt: expect.stringContaining("Do not continue, resume, or complete any unfinished task"),
     });
     expect(context).toMatchObject({
       messages: expect.arrayContaining([
@@ -453,9 +446,7 @@ describe("runBtwSideQuestion", () => {
           content: [
             {
               type: "text",
-              text: expect.stringContaining(
-                "Ignore any unfinished task in the conversation while answering it.",
-              ),
+              text: expect.stringContaining("Ignore any unfinished task in the conversation while answering it."),
             },
           ],
         }),
@@ -696,9 +687,7 @@ describe("runBtwSideQuestion", () => {
     });
 
     expect(result).toEqual({ text: "323" });
-    expect(diagDebugMock).not.toHaveBeenCalledWith(
-      expect.stringContaining("btw transcript persistence skipped"),
-    );
+    expect(diagDebugMock).not.toHaveBeenCalledWith(expect.stringContaining("btw transcript persistence skipped"));
   });
 
   it("excludes tool results from BTW context to avoid replaying raw tool output", async () => {

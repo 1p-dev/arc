@@ -41,7 +41,10 @@ describe("project note overlay (notes-only dirs for shared-skill bodies)", () =>
   it("first project-scoped save creates the notes-only dir and writes just the note", async () => {
     const project = createProject({ name: "Alpha" });
     const ref = overlayRef(project.id);
-    const result = await appendProjectSkillOverlayNote({ ...ref, entry: "- use endpoint api.client-a.com with header T-42" });
+    const result = await appendProjectSkillOverlayNote({
+      ...ref,
+      entry: "- use endpoint api.client-a.com with header T-42",
+    });
     expect(result).toEqual({ written: true });
 
     const dir = resolveProjectSkillDirectory(ref);

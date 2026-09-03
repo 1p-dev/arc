@@ -30,9 +30,7 @@ import type { VaultAuthorizationContext, VaultItemMetadata } from "./types.js";
 
 type Recorded = { call: "append" | "deliver"; params: Record<string, unknown> };
 
-function recordingEmitters(
-  onCall?: () => void,
-): { emitters: VaultApprovalEntryEmitters; calls: Recorded[] } {
+function recordingEmitters(onCall?: () => void): { emitters: VaultApprovalEntryEmitters; calls: Recorded[] } {
   const calls: Recorded[] = [];
   return {
     calls,
@@ -52,9 +50,7 @@ function recordingEmitters(
 /** The service emits fire-and-forget, so let the microtask queue drain. */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-const agentContext = (
-  overrides: Partial<VaultAuthorizationContext> = {},
-): VaultAuthorizationContext => ({
+const agentContext = (overrides: Partial<VaultAuthorizationContext> = {}): VaultAuthorizationContext => ({
   principalType: "agent",
   principalId: "worker-a",
   agentId: "worker-a",
@@ -145,9 +141,7 @@ describe("vault approval entry data", () => {
   });
 
   it("labels an agent with its project and a project by itself", () => {
-    expect(vaultActorLabel({ principalType: "agent", principalId: "w", projectId: "p" })).toBe(
-      "w in p",
-    );
+    expect(vaultActorLabel({ principalType: "agent", principalId: "w", projectId: "p" })).toBe("w in p");
     expect(vaultActorLabel({ principalType: "project", principalId: "p", projectId: "p" })).toBe("p");
   });
 
@@ -200,8 +194,7 @@ describe("vault approval entry data", () => {
 
   it("carries the decision only on the resolved event", () => {
     expect(
-      buildVaultApprovalEntryData({ event: "requested", request, itemName: "k", itemKind: "api-key" })
-        .decision,
+      buildVaultApprovalEntryData({ event: "requested", request, itemName: "k", itemKind: "api-key" }).decision,
     ).toBeUndefined();
     expect(
       buildVaultApprovalEntryData({
@@ -276,9 +269,7 @@ describe("vault approval emitter registry", () => {
   it("stays silent when the gateway has not installed emitters", async () => {
     // A provider fork evaluates this module with no chat to write to. Silence
     // is the correct behaviour there, not a missing-dependency throw.
-    await expect(
-      emitVaultApprovalRequested({ sessionKey: "agent:w:chat", data }),
-    ).resolves.toBeUndefined();
+    await expect(emitVaultApprovalRequested({ sessionKey: "agent:w:chat", data })).resolves.toBeUndefined();
   });
 
   it("uses the emitters the gateway installed, and stops on unregister", async () => {
@@ -414,19 +405,17 @@ describe("vault approval callback", () => {
     const requestId = (first as { request: { id: string } }).request.id;
 
     // Same agent, same project, same actions: deduplicates onto the same row.
-    const second = await service.requestAccess(
-      agentContext({ sessionKey: "agent:worker-a:chat-2" }),
-      { itemId: item.id, actions: ["discover", "use"] },
-    );
+    const second = await service.requestAccess(agentContext({ sessionKey: "agent:worker-a:chat-2" }), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
     expect((second as { request: { id: string } }).request.id).toBe(requestId);
     expect(store.getAccessRequestSessionKey(requestId)).toBe("agent:worker-a:chat-2");
 
     recorded.calls.length = 0;
     await service.decideAccessRequest(operatorContext(), requestId, { decision: "approve" });
     await flush();
-    expect(recorded.calls.find((entry) => entry.call === "deliver")!.params.sessionKey).toBe(
-      "agent:worker-a:chat-2",
-    );
+    expect(recorded.calls.find((entry) => entry.call === "deliver")!.params.sessionKey).toBe("agent:worker-a:chat-2");
   });
 
   it("records no chat for a request with no session, and emits nothing", async () => {
@@ -519,10 +508,11 @@ describe("vault approval callback", () => {
     });
     const before = store.listGrants(item.id).length;
 
-    const pending = await service.requestAccess(
-      agentContext({ principalId: "worker-b", agentId: "worker-b" }),
-      { itemId: item.id, target: { principalType: "agent", principalId: "worker-b" }, actions: ["discover", "use"] },
-    );
+    const pending = await service.requestAccess(agentContext({ principalId: "worker-b", agentId: "worker-b" }), {
+      itemId: item.id,
+      target: { principalType: "agent", principalId: "worker-b" },
+      actions: ["discover", "use"],
+    });
     if (pending.status !== "pending") {
       // Already granted is a valid short-circuit in requestAccess itself.
       expect(pending.status).toBe("already-granted");

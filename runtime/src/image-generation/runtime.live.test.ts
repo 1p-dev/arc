@@ -8,10 +8,7 @@ import { loadConfig } from "../config/config.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { getShellEnvAppliedKeys, loadShellEnvFallback } from "../infra/shell-env.js";
 import { encodePngRgba, fillPixel } from "../media/png-encode.js";
-import {
-  imageGenerationProviderContractRegistry,
-  providerContractRegistry,
-} from "../plugins/contracts/registry.js";
+import { imageGenerationProviderContractRegistry, providerContractRegistry } from "../plugins/contracts/registry.js";
 import {
   DEFAULT_LIVE_IMAGE_MODELS,
   parseCaseFilter,
@@ -79,9 +76,7 @@ function resolveProviderEnvVars(providerId: string): string[] {
 }
 
 function maybeLoadShellEnvForImageProviders(providerIds: string[]): void {
-  const expectedKeys = [
-    ...new Set(providerIds.flatMap((providerId) => resolveProviderEnvVars(providerId))),
-  ];
+  const expectedKeys = [...new Set(providerIds.flatMap((providerId) => resolveProviderEnvVars(providerId)))];
   if (expectedKeys.length === 0) {
     return;
   }
@@ -93,11 +88,7 @@ function maybeLoadShellEnvForImageProviders(providerIds: string[]): void {
   });
 }
 
-async function resolveLiveAuthForProvider(
-  provider: string,
-  cfg: ReturnType<typeof loadConfig>,
-  agentDir: string,
-) {
+async function resolveLiveAuthForProvider(provider: string, cfg: ReturnType<typeof loadConfig>, agentDir: string) {
   const authStore = resolveLiveImageAuthStore({
     requireProfileKeys: REQUIRE_PROFILE_KEYS,
     hasLiveKeys: collectProviderApiKeys(provider).length > 0,
@@ -129,28 +120,22 @@ describeLive("image generation live (provider sweep)", () => {
         {
           id: "google:flash-generate",
           providerId: "google",
-          modelRef:
-            envModelMap.get("google") ??
-            configuredModels.get("google") ??
-            DEFAULT_LIVE_IMAGE_MODELS.google,
-          prompt:
-            "Create a minimal flat illustration of an orange cat face sticker on a white background.",
+          modelRef: envModelMap.get("google") ?? configuredModels.get("google") ?? DEFAULT_LIVE_IMAGE_MODELS.google,
+          prompt: "Create a minimal flat illustration of an orange cat face sticker on a white background.",
           size: "1024x1024",
         },
         {
           id: "google:pro-generate",
           providerId: "google",
           modelRef: "google/gemini-3-pro-image",
-          prompt:
-            "Create a minimal flat illustration of an orange cat face sticker on a white background.",
+          prompt: "Create a minimal flat illustration of an orange cat face sticker on a white background.",
           size: "1024x1024",
         },
         {
           id: "google:pro-edit",
           providerId: "google",
           modelRef: "google/gemini-3-pro-image",
-          prompt:
-            "Change ONLY the background to a pale blue gradient. Keep the subject, framing, and style identical.",
+          prompt: "Change ONLY the background to a pale blue gradient. Keep the subject, framing, and style identical.",
           resolution: "2K",
           inputImages: [
             {
@@ -166,19 +151,13 @@ describeLive("image generation live (provider sweep)", () => {
       liveCases.push({
         id: "openai:default-generate",
         providerId: "openai",
-        modelRef:
-          envModelMap.get("openai") ??
-          configuredModels.get("openai") ??
-          DEFAULT_LIVE_IMAGE_MODELS.openai,
-        prompt:
-          "Create a minimal flat illustration of an orange cat face sticker on a white background.",
+        modelRef: envModelMap.get("openai") ?? configuredModels.get("openai") ?? DEFAULT_LIVE_IMAGE_MODELS.openai,
+        prompt: "Create a minimal flat illustration of an orange cat face sticker on a white background.",
         size: "1024x1024",
       });
     }
 
-    const selectedCases = liveCases.filter((entry) =>
-      caseFilter ? caseFilter.has(entry.id.toLowerCase()) : true,
-    );
+    const selectedCases = liveCases.filter((entry) => (caseFilter ? caseFilter.has(entry.id.toLowerCase()) : true));
 
     maybeLoadShellEnvForImageProviders(availableProviders);
 

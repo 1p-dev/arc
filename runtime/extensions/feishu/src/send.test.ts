@@ -8,19 +8,15 @@ import {
   resolveFeishuCardTemplate,
 } from "./send.js";
 
-const {
-  mockClientGet,
-  mockClientList,
-  mockClientPatch,
-  mockCreateFeishuClient,
-  mockResolveFeishuAccount,
-} = vi.hoisted(() => ({
-  mockClientGet: vi.fn(),
-  mockClientList: vi.fn(),
-  mockClientPatch: vi.fn(),
-  mockCreateFeishuClient: vi.fn(),
-  mockResolveFeishuAccount: vi.fn(),
-}));
+const { mockClientGet, mockClientList, mockClientPatch, mockCreateFeishuClient, mockResolveFeishuAccount } = vi.hoisted(
+  () => ({
+    mockClientGet: vi.fn(),
+    mockClientList: vi.fn(),
+    mockClientPatch: vi.fn(),
+    mockCreateFeishuClient: vi.fn(),
+    mockResolveFeishuAccount: vi.fn(),
+  }),
+);
 
 vi.mock("./client.js", () => ({
   createFeishuClient: mockCreateFeishuClient,

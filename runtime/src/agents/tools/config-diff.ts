@@ -126,12 +126,12 @@ function configWithoutAgentList(config: Record<string, unknown>): Record<string,
 }
 
 export function persistedAgentsById(config: Record<string, unknown>): Record<string, unknown> {
-  const list = isPlainObject(config.agents) && Array.isArray(config.agents.list)
-    ? config.agents.list
-    : [];
+  const list = isPlainObject(config.agents) && Array.isArray(config.agents.list) ? config.agents.list : [];
   const entries = list
-    .filter((entry): entry is Record<string, unknown> =>
-      isPlainObject(entry) && typeof entry.id === "string" && entry.id.length > 0)
+    .filter(
+      (entry): entry is Record<string, unknown> =>
+        isPlainObject(entry) && typeof entry.id === "string" && entry.id.length > 0,
+    )
     .map((entry) => [entry.id as string, entry] as const)
     .sort(([a], [b]) => a.localeCompare(b));
   return Object.fromEntries(entries);
@@ -191,16 +191,10 @@ export function unpersistedAgentIds(params: {
 }
 
 /** Remove gateway-maintained write metadata from a root config comparison. */
-export function withoutGeneratedConfigMeta(
-  config: Record<string, unknown>,
-): Record<string, unknown> {
+export function withoutGeneratedConfigMeta(config: Record<string, unknown>): Record<string, unknown> {
   const projected = { ...config };
   if (!isPlainObject(config.meta)) return projected;
-  const {
-    lastTouchedAt: _lastTouchedAt,
-    lastTouchedVersion: _lastTouchedVersion,
-    ...meta
-  } = config.meta;
+  const { lastTouchedAt: _lastTouchedAt, lastTouchedVersion: _lastTouchedVersion, ...meta } = config.meta;
   if (Object.keys(meta).length > 0) projected.meta = meta;
   else delete projected.meta;
   return projected;

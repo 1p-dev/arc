@@ -104,15 +104,10 @@ async function ensureSandboxBrowserImage(image: string) {
   if (result.code === 0) {
     return;
   }
-  throw new Error(
-    `Sandbox browser image not found: ${image}. Build it with scripts/sandbox-browser-setup.sh.`,
-  );
+  throw new Error(`Sandbox browser image not found: ${image}. Build it with scripts/sandbox-browser-setup.sh.`);
 }
 
-async function ensureDockerNetwork(
-  network: string,
-  opts?: { allowContainerNamespaceJoin?: boolean },
-) {
+async function ensureDockerNetwork(network: string, opts?: { allowContainerNamespaceJoin?: boolean }) {
   validateNetworkMode(network, {
     allowContainerNamespaceJoin: opts?.allowContainerNamespaceJoin === true,
   });
@@ -178,8 +173,7 @@ export async function ensureSandboxBrowser(params: {
 
   if (hasContainer) {
     if (noVncEnabled) {
-      noVncPassword =
-        (await readDockerContainerEnvVar(containerName, NOVNC_PASSWORD_ENV_KEY)) ?? undefined;
+      noVncPassword = (await readDockerContainerEnvVar(containerName, NOVNC_PASSWORD_ENV_KEY)) ?? undefined;
     }
     const registry = await readBrowserRegistry();
     const registryEntry = registry.entries.find((entry) => entry.containerName === containerName);
@@ -191,8 +185,7 @@ export async function ensureSandboxBrowser(params: {
     }
     if (hashMismatch) {
       const lastUsedAtMs = registryEntry?.lastUsedAtMs;
-      const isHot =
-        running && (typeof lastUsedAtMs !== "number" || now - lastUsedAtMs < HOT_BROWSER_WINDOW_MS);
+      const isHot = running && (typeof lastUsedAtMs !== "number" || now - lastUsedAtMs < HOT_BROWSER_WINDOW_MS);
       if (isHot) {
         const hint = (() => {
           if (params.cfg.scope === "session") {
@@ -278,12 +271,9 @@ export async function ensureSandboxBrowser(params: {
     throw new Error(`Failed to resolve CDP port mapping for ${containerName}.`);
   }
 
-  const mappedNoVnc = noVncEnabled
-    ? await readDockerPort(containerName, params.cfg.browser.noVncPort)
-    : null;
+  const mappedNoVnc = noVncEnabled ? await readDockerPort(containerName, params.cfg.browser.noVncPort) : null;
   if (noVncEnabled && !noVncPassword) {
-    noVncPassword =
-      (await readDockerContainerEnvVar(containerName, NOVNC_PASSWORD_ENV_KEY)) ?? undefined;
+    noVncPassword = (await readDockerContainerEnvVar(containerName, NOVNC_PASSWORD_ENV_KEY)) ?? undefined;
   }
 
   const existing = BROWSER_BRIDGES.get(params.scopeKey);
@@ -304,11 +294,9 @@ export async function ensureSandboxBrowser(params: {
     }
   }
 
-  const shouldReuse =
-    existing && existing.containerName === containerName && existingProfile?.cdpPort === mappedCdp;
+  const shouldReuse = existing && existing.containerName === containerName && existingProfile?.cdpPort === mappedCdp;
   const authMatches =
-    !existing ||
-    (existing.authToken === desiredAuthToken && existing.authPassword === desiredAuthPassword);
+    !existing || (existing.authToken === desiredAuthToken && existing.authPassword === desiredAuthPassword);
   if (existing && !shouldReuse) {
     await stopBrowserBridgeServer(existing.bridge.server).catch(() => undefined);
     BROWSER_BRIDGES.delete(params.scopeKey);

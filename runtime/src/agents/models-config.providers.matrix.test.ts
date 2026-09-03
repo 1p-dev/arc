@@ -12,11 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  MINIMAX_OAUTH_MARKER,
-  NON_ENV_SECRETREF_MARKER,
-  OLLAMA_LOCAL_AUTH_MARKER,
-} from "./model-auth-markers.js";
+import { MINIMAX_OAUTH_MARKER, NON_ENV_SECRETREF_MARKER, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 
 type ProvidersMap = Awaited<ReturnType<typeof resolveImplicitProvidersForTest>>;
@@ -29,19 +25,12 @@ type MatrixCase = {
   assertProviders: (providers: ProvidersMap) => void;
 };
 
-async function writeAuthProfiles(
-  agentDir: string,
-  profiles: Record<string, unknown> | undefined,
-): Promise<void> {
+async function writeAuthProfiles(agentDir: string, profiles: Record<string, unknown> | undefined): Promise<void> {
   if (!profiles) {
     return;
   }
 
-  await writeFile(
-    join(agentDir, "auth-profiles.json"),
-    JSON.stringify({ version: 1, profiles }, null, 2),
-    "utf8",
-  );
+  await writeFile(join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, profiles }, null, 2), "utf8");
 }
 
 const MATRIX_CASES: MatrixCase[] = [
@@ -165,19 +154,16 @@ const MATRIX_CASES: MatrixCase[] = [
 ];
 
 describe("implicit provider resolution matrix", () => {
-  it.each(MATRIX_CASES)(
-    "$name",
-    async ({ env, authProfiles, explicitProviders, assertProviders }) => {
-      const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
-      await writeAuthProfiles(agentDir, authProfiles);
+  it.each(MATRIX_CASES)("$name", async ({ env, authProfiles, explicitProviders, assertProviders }) => {
+    const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
+    await writeAuthProfiles(agentDir, authProfiles);
 
-      const providers = await resolveImplicitProvidersForTest({
-        agentDir,
-        env,
-        explicitProviders,
-      });
+    const providers = await resolveImplicitProvidersForTest({
+      agentDir,
+      env,
+      explicitProviders,
+    });
 
-      assertProviders(providers);
-    },
-  );
+    assertProviders(providers);
+  });
 });

@@ -27,8 +27,7 @@ const VOICE_ROUTING_SESSION_TTL_MS = 24 * 60 * 60 * 1_000;
 const voiceRoutingGlobal = globalThis as typeof globalThis & {
   __easyRuntimeVoiceRoutingSessions?: Map<string, VoiceRoutingSession>;
 };
-const sessions =
-  voiceRoutingGlobal.__easyRuntimeVoiceRoutingSessions ?? new Map<string, VoiceRoutingSession>();
+const sessions = voiceRoutingGlobal.__easyRuntimeVoiceRoutingSessions ?? new Map<string, VoiceRoutingSession>();
 voiceRoutingGlobal.__easyRuntimeVoiceRoutingSessions = sessions;
 
 function clean(value: string): string {
@@ -128,10 +127,7 @@ export function shouldVoiceRouteOverrideSessionModel(sessionKeyValue: string | u
 }
 
 /** End only the exact call generation; stale cleanup cannot clear a new call. */
-export function endVoiceRoutingSession(params: {
-  sessionKey: string;
-  instanceId: string;
-}): boolean {
+export function endVoiceRoutingSession(params: { sessionKey: string; instanceId: string }): boolean {
   const sessionKey = clean(params.sessionKey);
   const instanceId = clean(params.instanceId);
   if (!sessionKey || !instanceId) {

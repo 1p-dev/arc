@@ -46,11 +46,7 @@ export const UNSTAMPED_BUILT_AT = "unknown";
  * `dist/build-info.json` from `dist/<domain>/<module>.js`, and the two
  * neighbours `src/version.ts` already walks.
  */
-const BUILD_STAMP_CANDIDATES = [
-  "../build-info.json",
-  "../../build-info.json",
-  "./build-info.json",
-] as const;
+const BUILD_STAMP_CANDIDATES = ["../build-info.json", "../../build-info.json", "./build-info.json"] as const;
 
 function nonEmpty(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;

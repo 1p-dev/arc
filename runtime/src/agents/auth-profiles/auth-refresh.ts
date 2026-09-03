@@ -9,18 +9,10 @@
  * metadata afterwards, which is optional and never fails the refresh.
  */
 
-import {
-  collectAndStoreAccount,
-} from "./account-identity.js";
-import type {
-  Logger,
-} from "./account-identity.js";
-import {
-  refreshProviderOAuthProfile,
-} from "./provider-refresh.js";
-import {
-  loadAuthProfileStore,
-} from "./store.js";
+import { collectAndStoreAccount } from "./account-identity.js";
+import type { Logger } from "./account-identity.js";
+import { refreshProviderOAuthProfile } from "./provider-refresh.js";
+import { loadAuthProfileStore } from "./store.js";
 
 /**
  * Handle `onboard.oauth.refresh` RPC.

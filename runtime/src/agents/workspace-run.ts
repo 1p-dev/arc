@@ -22,11 +22,7 @@ export type ResolveRunWorkspaceResult = {
   agentIdSource: AgentIdSource;
 };
 
-function resolveRunAgentId(params: {
-  sessionKey?: string;
-  agentId?: string;
-  config?: EasyConfig;
-}): {
+function resolveRunAgentId(params: { sessionKey?: string; agentId?: string; config?: EasyConfig }): {
   agentId: string;
   agentIdSource: AgentIdSource;
 } {
@@ -37,9 +33,7 @@ function resolveRunAgentId(params: {
   }
 
   const explicit =
-    typeof params.agentId === "string" && params.agentId.trim()
-      ? normalizeAgentId(params.agentId)
-      : undefined;
+    typeof params.agentId === "string" && params.agentId.trim() ? normalizeAgentId(params.agentId) : undefined;
   if (explicit) {
     return { agentId: explicit, agentIdSource: "explicit" };
   }

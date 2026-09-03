@@ -7,10 +7,7 @@ import {
   resolveChannelMessageToolSchemaProperties,
 } from "../../channels/plugins/message-action-discovery.js";
 import type { ChannelMessageCapability } from "../../channels/plugins/message-capabilities.js";
-import {
-  CHANNEL_MESSAGE_ACTION_NAMES,
-  type ChannelMessageActionName,
-} from "../../channels/plugins/types.js";
+import { CHANNEL_MESSAGE_ACTION_NAMES, type ChannelMessageActionName } from "../../channels/plugins/types.js";
 import { resolveCommandSecretRefsViaGateway } from "../../cli/command-secret-gateway.js";
 import { getScopedChannelsCommandSecretTargets } from "../../cli/command-secret-targets.js";
 import { resolveMessageSecretScope } from "../../cli/message-secret-scope.js";
@@ -84,23 +81,15 @@ const interactiveMessageSchema = Type.Object(
 function buildSendSchema(options: { includeInteractive: boolean }) {
   const props: Record<string, TSchema> = {
     message: Type.Optional(Type.String()),
-    subject: Type.Optional(
-      Type.String({ description: "Email subject line (email channel only)." }),
-    ),
-    cc: Type.Optional(
-      Type.String({ description: "Email CC recipients, comma-separated (email channel only)." }),
-    ),
-    bcc: Type.Optional(
-      Type.String({ description: "Email BCC recipients, comma-separated (email channel only)." }),
-    ),
+    subject: Type.Optional(Type.String({ description: "Email subject line (email channel only)." })),
+    cc: Type.Optional(Type.String({ description: "Email CC recipients, comma-separated (email channel only)." })),
+    bcc: Type.Optional(Type.String({ description: "Email BCC recipients, comma-separated (email channel only)." })),
     effectId: Type.Optional(
       Type.String({
         description: "Message effect name/id for sendWithEffect (e.g., invisible ink).",
       }),
     ),
-    effect: Type.Optional(
-      Type.String({ description: "Alias for effectId (e.g., invisible-ink, balloons)." }),
-    ),
+    effect: Type.Optional(Type.String({ description: "Alias for effectId (e.g., invisible-ink, balloons)." })),
     media: Type.Optional(
       Type.String({
         description: "Media URL or local path. data: URLs are not supported here, use buffer.",
@@ -121,9 +110,7 @@ function buildSendSchema(options: { includeInteractive: boolean }) {
     threadId: Type.Optional(Type.String()),
     asVoice: Type.Optional(Type.Boolean()),
     silent: Type.Optional(Type.Boolean()),
-    quoteText: Type.Optional(
-      Type.String({ description: "Quote text for Telegram reply_parameters" }),
-    ),
+    quoteText: Type.Optional(Type.String({ description: "Quote text for Telegram reply_parameters" })),
     bestEffort: Type.Optional(Type.Boolean()),
     gifPlayback: Type.Optional(Type.Boolean()),
     forceDocument: Type.Optional(
@@ -199,8 +186,7 @@ function buildPollSchema() {
     ),
     pollOptionIndex: Type.Optional(
       Type.Number({
-        description:
-          "1-based poll option number to vote for, matching the rendered numbered poll choices.",
+        description: "1-based poll option number to vote for, matching the rendered numbered poll choices.",
       }),
     ),
     pollOptionIndexes: Type.Optional(
@@ -234,15 +220,9 @@ function buildPollSchema() {
 
 function buildChannelTargetSchema() {
   return {
-    channelId: Type.Optional(
-      Type.String({ description: "Channel id filter (search/thread list/event create)." }),
-    ),
-    chatId: Type.Optional(
-      Type.String({ description: "Chat id for chat-scoped metadata actions." }),
-    ),
-    channelIds: Type.Optional(
-      Type.Array(Type.String({ description: "Channel id filter (repeatable)." })),
-    ),
+    channelId: Type.Optional(Type.String({ description: "Channel id filter (search/thread list/event create)." })),
+    chatId: Type.Optional(Type.String({ description: "Chat id for chat-scoped metadata actions." })),
+    channelIds: Type.Optional(Type.Array(Type.String({ description: "Channel id filter (repeatable)." }))),
     memberId: Type.Optional(Type.String()),
     memberIdType: Type.Optional(Type.String()),
     guildId: Type.Optional(Type.String()),
@@ -322,19 +302,15 @@ function buildPresenceSchema() {
     ),
     activityUrl: Type.Optional(
       Type.String({
-        description:
-          "Streaming URL (Twitch or YouTube). Only used with streaming type; may not render for bots.",
+        description: "Streaming URL (Twitch or YouTube). Only used with streaming type; may not render for bots.",
       }),
     ),
     activityState: Type.Optional(
       Type.String({
-        description:
-          "State text. For custom type this is the status text; for others it shows in the flyout.",
+        description: "State text. For custom type this is the status text; for others it shows in the flyout.",
       }),
     ),
-    status: Type.Optional(
-      Type.String({ description: "Bot status: online, dnd, idle, invisible." }),
-    ),
+    status: Type.Optional(Type.String({ description: "Bot status: online, dnd, idle, invisible." })),
   };
 }
 
@@ -640,8 +616,7 @@ function buildMessageToolDescription(options?: {
 
 export function createMessageTool(options?: MessageToolOptions): AnyAgentTool {
   const loadConfigForTool = options?.loadConfig ?? loadConfig;
-  const resolveSecretRefsForTool =
-    options?.resolveCommandSecretRefsViaGateway ?? resolveCommandSecretRefsViaGateway;
+  const resolveSecretRefsForTool = options?.resolveCommandSecretRefsViaGateway ?? resolveCommandSecretRefsViaGateway;
   const runMessageActionForTool = options?.runMessageAction ?? runMessageAction;
   const agentAccountId = resolveAgentAccountId(options?.agentAccountId);
   const resolvedAgentId = options?.agentSessionKey
@@ -764,8 +739,7 @@ export function createMessageTool(options?: MessageToolOptions): AnyAgentTool {
       };
       const hasCurrentMessageId =
         typeof options?.currentMessageId === "number" ||
-        (typeof options?.currentMessageId === "string" &&
-          options.currentMessageId.trim().length > 0);
+        (typeof options?.currentMessageId === "string" && options.currentMessageId.trim().length > 0);
 
       const toolContext =
         options?.currentChannelId ||

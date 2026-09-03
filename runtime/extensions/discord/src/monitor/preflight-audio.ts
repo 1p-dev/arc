@@ -6,9 +6,7 @@ type DiscordAudioAttachment = {
   url?: string;
 };
 
-function collectAudioAttachments(
-  attachments: DiscordAudioAttachment[] | undefined,
-): DiscordAudioAttachment[] {
+function collectAudioAttachments(attachments: DiscordAudioAttachment[] | undefined): DiscordAudioAttachment[] {
   if (!Array.isArray(attachments)) {
     return [];
   }

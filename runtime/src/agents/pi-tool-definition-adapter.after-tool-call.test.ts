@@ -97,13 +97,7 @@ describe("pi tool definition adapter after_tool_call", () => {
     if (!def) {
       throw new Error("missing tool definition");
     }
-    await def.execute(
-      "call-wrapped",
-      { path: "/tmp/file" },
-      undefined,
-      undefined,
-      extensionContext,
-    );
+    await def.execute("call-wrapped", { path: "/tmp/file" }, undefined, undefined, extensionContext);
 
     expect(hookMocks.runBeforeToolCallHook).not.toHaveBeenCalled();
     expect(hookMocks.consumeAdjustedParamsForToolCall).not.toHaveBeenCalled();

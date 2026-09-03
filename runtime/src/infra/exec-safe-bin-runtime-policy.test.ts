@@ -32,9 +32,10 @@ describe("exec safe-bin runtime policy", () => {
   }
 
   it("lists interpreter-like bins from a mixed set", () => {
-    expect(
-      listInterpreterLikeSafeBins(["jq", " C:\\Tools\\Python3.EXE ", "myfilter", "/usr/bin/node"]),
-    ).toEqual(["node", "python3"]);
+    expect(listInterpreterLikeSafeBins(["jq", " C:\\Tools\\Python3.EXE ", "myfilter", "/usr/bin/node"])).toEqual([
+      "node",
+      "python3",
+    ]);
   });
 
   it("merges and normalizes safe-bin profile fixtures", () => {

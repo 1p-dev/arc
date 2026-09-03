@@ -29,12 +29,7 @@ import {
   runProtocolProxyModel,
   type ProtocolProxyModel,
 } from "./protocol-proxy-inference.js";
-import {
-  emptyPromptSummary,
-  summarisePrompt,
-  type PromptPart,
-  type PromptSummary,
-} from "./usage-db/prompt-summary.js";
+import { emptyPromptSummary, summarisePrompt, type PromptPart, type PromptSummary } from "./usage-db/prompt-summary.js";
 import { recordUsageEvent, type UsageOutcome } from "./usage-db/store.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-openai");
@@ -231,9 +226,7 @@ function resolveToolChoiceForApi(
   // moonshot-stream-wrappers. The tools the caller sent stay forwarded in
   // full; only the forcing gives.
   if (!curatedSupportsForcedToolChoice(model.provider, model.id)) {
-    log.debug?.(
-      `degrading forced tool_choice to auto: ${model.provider}/${model.id} refuses forced tool use (#665)`,
-    );
+    log.debug?.(`degrading forced tool_choice to auto: ${model.provider}/${model.id} refuses forced tool use (#665)`);
     return "auto";
   }
   if (choice === "required") {
@@ -265,12 +258,7 @@ function validateBase64(data: string, label: string): void {
   }
 }
 
-function addBase64Image(params: {
-  data: string;
-  mimeType: string;
-  budget: ImageBudget;
-  label: string;
-}): ImageContent {
+function addBase64Image(params: { data: string; mimeType: string; budget: ImageBudget; label: string }): ImageContent {
   const mimeType = params.mimeType.toLowerCase();
   if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
     throw new ProtocolRequestError(400, `Unsupported image MIME type "${mimeType}".`);
@@ -363,10 +351,7 @@ function parseContent(params: {
       content.push(
         addBase64Image({
           data: requiredString(source.data, `${params.label}[${index}].source.data`),
-          mimeType: requiredString(
-            source.media_type,
-            `${params.label}[${index}].source.media_type`,
-          ),
+          mimeType: requiredString(source.media_type, `${params.label}[${index}].source.media_type`),
           budget: params.budget,
           label: `${params.label}[${index}]`,
         }),
@@ -376,10 +361,7 @@ function parseContent(params: {
     if (raw.type === "input_file") {
       throw new ProtocolRequestError(400, "File inputs are not supported by the raw endpoint.");
     }
-    throw new ProtocolRequestError(
-      400,
-      `Unsupported content part "${String(raw.type ?? "unknown")}".`,
-    );
+    throw new ProtocolRequestError(400, `Unsupported content part "${String(raw.type ?? "unknown")}".`);
   }
   return content;
 }
@@ -417,11 +399,7 @@ function assistantMessage(params: {
   };
 }
 
-function chatMessagesToContext(params: {
-  messages: unknown;
-  model: Model<Api>;
-  tools?: Tool[];
-}): Context {
+function chatMessagesToContext(params: { messages: unknown; model: Model<Api>; tools?: Tool[] }): Context {
   if (!Array.isArray(params.messages) || params.messages.length === 0) {
     throw new ProtocolRequestError(400, `\`messages\` must be a non-empty array.`);
   }
@@ -483,10 +461,7 @@ function chatMessagesToContext(params: {
         }
         for (const [toolIndex, rawCall] of raw.tool_calls.entries()) {
           if (!isObject(rawCall) || !isObject(rawCall.function)) {
-            throw new ProtocolRequestError(
-              400,
-              `messages[${index}].tool_calls[${toolIndex}] is invalid.`,
-            );
+            throw new ProtocolRequestError(400, `messages[${index}].tool_calls[${toolIndex}] is invalid.`);
           }
           const id = requiredString(rawCall.id, `messages[${index}].tool_calls[${toolIndex}].id`);
           const name = requiredString(
@@ -515,10 +490,7 @@ function chatMessagesToContext(params: {
       const toolCallId = requiredString(raw.tool_call_id, `messages[${index}].tool_call_id`);
       const toolName = asString(raw.name)?.trim() || toolNames.get(toolCallId);
       if (!toolName) {
-        throw new ProtocolRequestError(
-          400,
-          `messages[${index}] cannot resolve its function tool name.`,
-        );
+        throw new ProtocolRequestError(400, `messages[${index}] cannot resolve its function tool name.`);
       }
       const content = parseContent({
         content: raw.content,
@@ -582,8 +554,7 @@ function responsesInputToContext(params: {
         throw new ProtocolRequestError(400, "Stored reasoning items are not supported.");
       }
       if (raw.type === "function_call") {
-        const id =
-          asString(raw.call_id)?.trim() || asString(raw.id)?.trim() || `call_${randomUUID()}`;
+        const id = asString(raw.call_id)?.trim() || asString(raw.id)?.trim() || `call_${randomUUID()}`;
         const name = requiredString(raw.name, `input[${index}].name`);
         toolNames.set(id, name);
         messages.push(
@@ -606,10 +577,7 @@ function responsesInputToContext(params: {
         const callId = requiredString(raw.call_id, `input[${index}].call_id`);
         const toolName = asString(raw.name)?.trim() || toolNames.get(callId);
         if (!toolName) {
-          throw new ProtocolRequestError(
-            400,
-            `input[${index}] cannot resolve its function tool name.`,
-          );
+          throw new ProtocolRequestError(400, `input[${index}] cannot resolve its function tool name.`);
         }
         messages.push({
           role: "toolResult",
@@ -714,10 +682,7 @@ function parseResponsesRequest(body: unknown, resolved: ProtocolProxyModel): Par
     throw new ProtocolRequestError(400, "Stored Responses state is not supported.");
   }
   if (body.previous_response_id !== undefined) {
-    throw new ProtocolRequestError(
-      400,
-      "previous_response_id is not supported; send the full input history.",
-    );
+    throw new ProtocolRequestError(400, "previous_response_id is not supported; send the full input history.");
   }
   if (body.max_tool_calls !== undefined) {
     throw new ProtocolRequestError(400, "max_tool_calls is not supported.");
@@ -767,10 +732,7 @@ function streamOptionsForRequest(params: {
     } else if (resolved.model.api === "anthropic-messages") {
       options.thinkingEnabled = true;
       options.effort = parsed.reasoningEffort;
-    } else if (
-      resolved.model.api === "google-generative-ai" ||
-      resolved.model.api === "google-vertex"
-    ) {
+    } else if (resolved.model.api === "google-generative-ai" || resolved.model.api === "google-vertex") {
       options.thinking = { enabled: true, level: parsed.reasoningEffort };
     }
   }
@@ -852,10 +814,7 @@ function* promptParts(context: Context): Generator<PromptPart> {
  * completion content is ever recorded: this is accounting with enough of the
  * request to identify it, not a transcript store.
  */
-function summariseRequestPrompt(
-  context: Context,
-  apiKey: RawOpenAiOptions["apiKey"],
-): PromptSummary {
+function summariseRequestPrompt(context: Context, apiKey: RawOpenAiOptions["apiKey"]): PromptSummary {
   try {
     return summarisePrompt(promptParts(context), { preview: apiKey?.storePreview !== false });
   } catch {
@@ -917,9 +876,7 @@ function recordProxyCall(params: {
       },
     });
     if (params.outcome === "ok") {
-      log.info(
-        `raw proxy call model=${params.resolved.id} key=${key.id} in=${promptTokens} out=${usage?.output ?? 0}`,
-      );
+      log.info(`raw proxy call model=${params.resolved.id} key=${key.id} in=${promptTokens} out=${usage?.output ?? 0}`);
     }
   } catch (error) {
     log.warn(`raw proxy usage accounting failed for key ${key.id}: ${String(error)}`);
@@ -1028,10 +985,7 @@ function assertRequestOpen(signal: AbortSignal): void {
   }
 }
 
-async function resolveRequestModel(
-  body: unknown,
-  cfg?: EasyConfig,
-): Promise<ProtocolProxyModel> {
+async function resolveRequestModel(body: unknown, cfg?: EasyConfig): Promise<ProtocolProxyModel> {
   if (!isObject(body)) {
     throw new ProtocolRequestError(400, "Request body must be a JSON object.");
   }

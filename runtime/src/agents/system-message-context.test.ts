@@ -31,9 +31,7 @@ function systemMessage(params: {
       forwardToModel: params.forwardToModel ?? true,
       ...(params.data ? { data: params.data } : {}),
       ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
-      ...(params.modelContextLimit !== undefined
-        ? { modelContextLimit: params.modelContextLimit }
-        : {}),
+      ...(params.modelContextLimit !== undefined ? { modelContextLimit: params.modelContextLimit } : {}),
     },
   } as unknown as AgentMessage;
 }
@@ -97,9 +95,7 @@ describe("system message model context", () => {
     ]);
 
     expect(result?.role).toBe("user");
-    expect(messageText(result!)).toBe(
-      "Use teammate to reply to me. I and anyone watching this chat will see it.",
-    );
+    expect(messageText(result!)).toBe("Use teammate to reply to me. I and anyone watching this chat will see it.");
     expect(messageText(result!)).not.toContain("[System message]");
     expect(messageText(result!)).not.toContain("[system]");
     expect(result).toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP, true);
@@ -109,8 +105,7 @@ describe("system message model context", () => {
   it("omits the duplicate voice-interruption entry from model context", () => {
     const callerTurn = {
       role: "user",
-      content:
-        '[[e:voice-interrupt]] The user interrupted while you were saying: "One moment."\n\nPlease continue.',
+      content: '[[e:voice-interrupt]] The user interrupted while you were saying: "One moment."\n\nPlease continue.',
       timestamp: 2,
     } as AgentMessage;
     const result = finalizeSystemMessagesForModel([
@@ -129,9 +124,7 @@ describe("system message model context", () => {
 
   it("converts legacy assistant-role system entries into user context", () => {
     const [result] = finalizeSystemMessagesForModel(
-      prepareSystemMessagesForModel([
-        systemMessage({ text: "[Response interrupted by user]", role: "assistant" }),
-      ]),
+      prepareSystemMessagesForModel([systemMessage({ text: "[Response interrupted by user]", role: "assistant" })]),
     );
 
     expect(result?.role).toBe("user");

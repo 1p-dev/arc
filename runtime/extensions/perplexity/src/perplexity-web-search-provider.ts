@@ -1,9 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import {
-  readNumberParam,
-  readStringArrayParam,
-  readStringParam,
-} from "easy/plugin-sdk/provider-web-search";
+import { readNumberParam, readStringArrayParam, readStringParam } from "easy/plugin-sdk/provider-web-search";
 import {
   buildSearchCacheKey,
   DEFAULT_SEARCH_COUNT,
@@ -99,10 +95,7 @@ function resolvePerplexityApiKey(perplexity?: PerplexityConfig): {
   apiKey?: string;
   source: "config" | "perplexity_env" | "openrouter_env" | "none";
 } {
-  const fromConfig = readConfiguredSecretString(
-    perplexity?.apiKey,
-    "tools.web.search.perplexity.apiKey",
-  );
+  const fromConfig = readConfiguredSecretString(perplexity?.apiKey, "tools.web.search.perplexity.apiKey");
   if (fromConfig) {
     return { apiKey: fromConfig, source: "config" };
   }
@@ -171,15 +164,13 @@ function resolvePerplexityTransport(perplexity?: PerplexityConfig): {
   const baseUrl = resolvePerplexityBaseUrl(perplexity, auth.source, auth.apiKey);
   const model = resolvePerplexityModel(perplexity);
   const hasLegacyOverride = Boolean(
-    (perplexity?.baseUrl && perplexity.baseUrl.trim()) ||
-    (perplexity?.model && perplexity.model.trim()),
+    (perplexity?.baseUrl && perplexity.baseUrl.trim()) || (perplexity?.model && perplexity.model.trim()),
   );
   return {
     ...auth,
     baseUrl,
     model,
-    transport:
-      hasLegacyOverride || !isDirectPerplexityBaseUrl(baseUrl) ? "chat_completions" : "search_api",
+    transport: hasLegacyOverride || !isDirectPerplexityBaseUrl(baseUrl) ? "chat_completions" : "search_api",
   };
 }
 
@@ -231,8 +222,7 @@ async function runPerplexitySearchApi(params: {
   if (params.country) body.country = params.country;
   if (params.searchDomainFilter?.length) body.search_domain_filter = params.searchDomainFilter;
   if (params.searchRecencyFilter) body.search_recency_filter = params.searchRecencyFilter;
-  if (params.searchLanguageFilter?.length)
-    body.search_language_filter = params.searchLanguageFilter;
+  if (params.searchLanguageFilter?.length) body.search_language_filter = params.searchLanguageFilter;
   if (params.searchAfterDate) body.search_after_date = params.searchAfterDate;
   if (params.searchBeforeDate) body.search_before_date = params.searchBeforeDate;
   if (params.maxTokens !== undefined) body.max_tokens = params.maxTokens;
@@ -358,31 +348,25 @@ function createPerplexitySchema(transport?: PerplexityTransport) {
         maximum: MAX_SEARCH_COUNT,
       }),
     ),
-    freshness: Type.Optional(
-      Type.String({ description: "Filter by time: 'day' (24h), 'week', 'month', or 'year'." }),
-    ),
+    freshness: Type.Optional(Type.String({ description: "Filter by time: 'day' (24h), 'week', 'month', or 'year'." })),
   };
   if (transport === "chat_completions") {
     return Type.Object(querySchema);
   }
   return Type.Object({
     ...querySchema,
-    country: Type.Optional(
-      Type.String({ description: "Native Perplexity Search API only. 2-letter country code." }),
-    ),
+    country: Type.Optional(Type.String({ description: "Native Perplexity Search API only. 2-letter country code." })),
     language: Type.Optional(
       Type.String({ description: "Native Perplexity Search API only. ISO 639-1 language code." }),
     ),
     date_after: Type.Optional(
       Type.String({
-        description:
-          "Native Perplexity Search API only. Only results published after this date (YYYY-MM-DD).",
+        description: "Native Perplexity Search API only. Only results published after this date (YYYY-MM-DD).",
       }),
     ),
     date_before: Type.Optional(
       Type.String({
-        description:
-          "Native Perplexity Search API only. Only results published before this date (YYYY-MM-DD).",
+        description: "Native Perplexity Search API only. Only results published before this date (YYYY-MM-DD).",
       }),
     ),
     domain_filter: Type.Optional(
@@ -412,8 +396,7 @@ function createPerplexityToolDefinition(
 ): WebSearchProviderToolDefinition {
   const perplexityConfig = resolvePerplexityConfig(searchConfig);
   const schemaTransport =
-    runtimeTransport ??
-    (perplexityConfig.baseUrl || perplexityConfig.model ? "chat_completions" : undefined);
+    runtimeTransport ?? (perplexityConfig.baseUrl || perplexityConfig.model ? "chat_completions" : undefined);
 
   return {
     description:
@@ -434,10 +417,7 @@ function createPerplexityToolDefinition(
 
       const params = args as Record<string, unknown>;
       const query = readStringParam(params, "query", { required: true });
-      const count =
-        readNumberParam(params, "count", { integer: true }) ??
-        searchConfig?.maxResults ??
-        undefined;
+      const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
       const rawFreshness = readStringParam(params, "freshness");
       const freshness = rawFreshness ? normalizeFreshness(rawFreshness, "perplexity") : undefined;
       if (rawFreshness && !freshness) {
@@ -665,8 +645,7 @@ export function createPerplexityWebSearchProvider(): WebSearchProviderPlugin {
     getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "perplexity"),
     setCredentialValue: (searchConfigTarget, value) =>
       setScopedCredentialValue(searchConfigTarget, "perplexity", value),
-    getConfiguredCredentialValue: (config) =>
-      resolveProviderWebSearchPluginConfig(config, "perplexity")?.apiKey,
+    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "perplexity")?.apiKey,
     setConfiguredCredentialValue: (configTarget, value) => {
       setProviderWebSearchPluginConfigValue(configTarget, "perplexity", "apiKey", value);
     },

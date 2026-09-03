@@ -78,9 +78,7 @@ const asFiniteNumber = (value: unknown): number | undefined => {
 };
 
 /** Output missing from the final provider prompt snapshot, or undefined without a final call. */
-export function deriveLastCallOutputTokens(
-  usage?: Pick<NormalizedUsage, "output"> | null,
-): number | undefined {
+export function deriveLastCallOutputTokens(usage?: Pick<NormalizedUsage, "output"> | null): number | undefined {
   if (!usage) {
     return undefined;
   }
@@ -123,16 +121,9 @@ export function normalizeUsage(raw?: UsageLike | null): NormalizedUsage | undefi
   const inclusiveCacheWrite = asFiniteNumber(openAiInputDetails?.cache_write_tokens) ?? 0;
   // Some providers pre-subtract cache tokens upstream and can produce a
   // negative remainder. Clamp all normalised input values to zero.
-  const input =
-    rawInput === undefined
-      ? undefined
-      : Math.max(0, rawInput - inclusiveCacheRead - inclusiveCacheWrite);
+  const input = rawInput === undefined ? undefined : Math.max(0, rawInput - inclusiveCacheRead - inclusiveCacheWrite);
   const output = asFiniteNumber(
-    raw.output ??
-      raw.outputTokens ??
-      raw.output_tokens ??
-      raw.completionTokens ??
-      raw.completion_tokens,
+    raw.output ?? raw.outputTokens ?? raw.output_tokens ?? raw.completionTokens ?? raw.completion_tokens,
   );
   const cacheRead = asFiniteNumber(
     raw.cacheRead ??
@@ -197,8 +188,7 @@ export function deriveSessionTotalTokens(params: {
   promptTokens?: number;
 }): number | undefined {
   const promptOverride = params.promptTokens;
-  const hasPromptOverride =
-    typeof promptOverride === "number" && Number.isFinite(promptOverride) && promptOverride > 0;
+  const hasPromptOverride = typeof promptOverride === "number" && Number.isFinite(promptOverride) && promptOverride > 0;
 
   const usage = params.usage;
   if (!usage && !hasPromptOverride) {
@@ -267,18 +257,11 @@ export function deriveSessionTokenUsageSnapshot(params: {
   const finalOutputTokens = deriveLastCallOutputTokens(params.lastCallUsage);
   const accumulatedOutputTokens = normalizeOptionalUsageTokenCount(params.usage?.output);
   const hasPromptOverride =
-    typeof params.promptTokens === "number" &&
-    Number.isFinite(params.promptTokens) &&
-    params.promptTokens > 0;
+    typeof params.promptTokens === "number" && Number.isFinite(params.promptTokens) && params.promptTokens > 0;
   // Pi can persist internal pre-call control flow as a synthetic assistant
   // error with an all-zero usage object. That is not a provider completion and
   // must not replace the last real provider measurement on the session.
-  if (
-    !hasAccumulatedUsage &&
-    finalPromptTokens === undefined &&
-    finalOutputTokens === 0 &&
-    !hasPromptOverride
-  ) {
+  if (!hasAccumulatedUsage && finalPromptTokens === undefined && finalOutputTokens === 0 && !hasPromptOverride) {
     return undefined;
   }
   if (
@@ -291,16 +274,11 @@ export function deriveSessionTokenUsageSnapshot(params: {
   }
 
   const promptUsage =
-    finalPromptTokens !== undefined
-      ? params.lastCallUsage
-      : hasAccumulatedUsage
-        ? params.usage
-        : undefined;
+    finalPromptTokens !== undefined ? params.lastCallUsage : hasAccumulatedUsage ? params.usage : undefined;
   const hasFreshContextSnapshot = finalPromptTokens !== undefined || hasPromptOverride;
   const promptOccupancyUnknown = !hasFreshContextSnapshot && accumulatedPromptTokens === undefined;
   const completionOccupancyUnknown =
-    finalOutputTokens === undefined &&
-    (params.lastCallUsage != null || accumulatedOutputTokens === undefined);
+    finalOutputTokens === undefined && (params.lastCallUsage != null || accumulatedOutputTokens === undefined);
   const occupancyUnknown = promptOccupancyUnknown || completionOccupancyUnknown;
   const totalTokens =
     !occupancyUnknown && hasFreshContextSnapshot
@@ -324,12 +302,8 @@ export function deriveSessionTokenUsageSnapshot(params: {
     lastCallOutputTokens: finalOutputTokens,
     totalTokens,
     totalTokensFresh: totalTokens !== undefined,
-    cacheRead: occupancyUnknown
-      ? undefined
-      : (normalizeOptionalUsageTokenCount(promptUsage?.cacheRead) ?? 0),
-    cacheWrite: occupancyUnknown
-      ? undefined
-      : (normalizeOptionalUsageTokenCount(promptUsage?.cacheWrite) ?? 0),
+    cacheRead: occupancyUnknown ? undefined : (normalizeOptionalUsageTokenCount(promptUsage?.cacheRead) ?? 0),
+    cacheWrite: occupancyUnknown ? undefined : (normalizeOptionalUsageTokenCount(promptUsage?.cacheWrite) ?? 0),
     usageModelProvider: normalizeUsageModelField(params.measuredOn?.provider),
     usageModel: normalizeUsageModelField(params.measuredOn?.model),
   };

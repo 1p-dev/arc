@@ -1,10 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  resetWorkspaceTemplateDirCache,
-  resolveWorkspaceTemplateDir,
-} from "./workspace-templates.js";
+import { resetWorkspaceTemplateDirCache, resolveWorkspaceTemplateDir } from "./workspace-templates.js";
 
 describe("resolveWorkspaceTemplateDir", () => {
   afterEach(() => {

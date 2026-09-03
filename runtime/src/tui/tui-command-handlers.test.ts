@@ -22,8 +22,7 @@ function createHarness(params?: {
   const requestRender = vi.fn();
   const noteLocalRunId = vi.fn();
   const noteLocalBtwRunId = vi.fn();
-  const loadHistory =
-    params?.loadHistory ?? (vi.fn().mockResolvedValue(undefined) as LoadHistoryMock);
+  const loadHistory = params?.loadHistory ?? (vi.fn().mockResolvedValue(undefined) as LoadHistoryMock);
   const setActivityStatus = params?.setActivityStatus ?? (vi.fn() as SetActivityStatusMock);
   const state = {
     currentSessionKey: "agent:main:main",
@@ -119,11 +118,10 @@ describe("tui command handlers", () => {
 
   it("sends /btw without hijacking the active main run", async () => {
     const setActivityStatus = vi.fn();
-    const { handleCommand, sendChat, addUser, noteLocalRunId, noteLocalBtwRunId, state } =
-      createHarness({
-        activeChatRunId: "run-main",
-        setActivityStatus,
-      });
+    const { handleCommand, sendChat, addUser, noteLocalRunId, noteLocalBtwRunId, state } = createHarness({
+      activeChatRunId: "run-main",
+      setActivityStatus,
+    });
 
     await handleCommand("/btw what changed?");
 

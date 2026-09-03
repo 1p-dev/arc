@@ -49,19 +49,14 @@ function plainObject(value: unknown): Record<string, unknown> | undefined {
 
 function normalizeTextNormalization(value: unknown): "auto" | "on" | "off" | undefined {
   const normalized = trimString(value)?.toLowerCase();
-  return normalized === "auto" || normalized === "on" || normalized === "off"
-    ? normalized
-    : undefined;
+  return normalized === "auto" || normalized === "on" || normalized === "off" ? normalized : undefined;
 }
 
 function normalizeAliasKey(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function resolveTalkVoiceId(
-  providerConfig: TalkProviderConfig,
-  requested: string | undefined,
-): string | undefined {
+function resolveTalkVoiceId(providerConfig: TalkProviderConfig, requested: string | undefined): string | undefined {
   if (!requested) {
     return undefined;
   }
@@ -78,9 +73,7 @@ function resolveTalkVoiceId(
   return requested;
 }
 
-function readTalkVoiceSettings(
-  providerConfig: TalkProviderConfig,
-): ElevenLabsVoiceSettings | undefined {
+function readTalkVoiceSettings(providerConfig: TalkProviderConfig): ElevenLabsVoiceSettings | undefined {
   const source = plainObject(providerConfig.voiceSettings);
   if (!source) {
     return undefined;
@@ -102,9 +95,7 @@ function readTalkVoiceSettings(
 
 function buildTalkTtsConfig(
   config: EasyConfig,
-):
-  | { cfg: EasyConfig; provider: string; providerConfig: TalkProviderConfig }
-  | { error: string } {
+): { cfg: EasyConfig; provider: string; providerConfig: TalkProviderConfig } | { error: string } {
   const resolved = resolveActiveTalkProviderConfig(config.talk);
   const provider = normalizeSpeechProviderId(resolved?.provider);
   if (!resolved || !provider) {
@@ -125,9 +116,7 @@ function buildTalkTtsConfig(
 
   if (provider === "elevenlabs") {
     const seed = finiteNumber(providerConfig.seed);
-    const applyTextNormalization = normalizeTextNormalization(
-      providerConfig.applyTextNormalization,
-    );
+    const applyTextNormalization = normalizeTextNormalization(providerConfig.applyTextNormalization);
     const voiceSettings = readTalkVoiceSettings(providerConfig);
     talkTts.elevenlabs = {
       ...baseTts.elevenlabs,
@@ -203,12 +192,8 @@ function buildTalkSpeakOverrides(
   if (provider === "elevenlabs") {
     const voiceSettings = {
       ...(speed == null ? {} : { speed }),
-      ...(finiteNumber(params.stability) == null
-        ? {}
-        : { stability: finiteNumber(params.stability) }),
-      ...(finiteNumber(params.similarity) == null
-        ? {}
-        : { similarityBoost: finiteNumber(params.similarity) }),
+      ...(finiteNumber(params.stability) == null ? {} : { stability: finiteNumber(params.stability) }),
+      ...(finiteNumber(params.similarity) == null ? {} : { similarityBoost: finiteNumber(params.similarity) }),
       ...(finiteNumber(params.style) == null ? {} : { style: finiteNumber(params.style) }),
       ...(optionalBoolean(params.speakerBoost) == null
         ? {}
@@ -245,10 +230,7 @@ function buildTalkSpeakOverrides(
   return overrides;
 }
 
-function inferMimeType(
-  outputFormat: string | undefined,
-  fileExtension: string | undefined,
-): string | undefined {
+function inferMimeType(outputFormat: string | undefined, fileExtension: string | undefined): string | undefined {
   const normalizedOutput = outputFormat?.trim().toLowerCase();
   const normalizedExtension = fileExtension?.trim().toLowerCase();
   if (
@@ -292,20 +274,14 @@ export const talkHandlers: GatewayRequestHandlers = {
 
     const includeSecrets = Boolean((params as { includeSecrets?: boolean }).includeSecrets);
     if (includeSecrets && !canReadTalkSecrets(client)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${TALK_SECRETS_SCOPE}`),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${TALK_SECRETS_SCOPE}`));
       return;
     }
 
     const snapshot = await readConfigFileSnapshot();
     const configPayload: Record<string, unknown> = {};
 
-    const talkSource = includeSecrets
-      ? snapshot.config.talk
-      : redactConfigObject(snapshot.config.talk);
+    const talkSource = includeSecrets ? snapshot.config.talk : redactConfigObject(snapshot.config.talk);
     const talk = buildTalkConfigResponse(talkSource);
     if (talk) {
       configPayload.talk = talk;
@@ -358,11 +334,7 @@ export const talkHandlers: GatewayRequestHandlers = {
         disableFallback: true,
       });
       if (!result.success || !result.audioBuffer) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.UNAVAILABLE, result.error ?? "talk synthesis failed"),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, result.error ?? "talk synthesis failed"));
         return;
       }
 
@@ -384,11 +356,7 @@ export const talkHandlers: GatewayRequestHandlers = {
   },
   "talk.mode": ({ params, respond, context, client, isWebchatConnect }) => {
     if (client && isWebchatConnect(client.connect) && !context.hasConnectedMobileNode()) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.UNAVAILABLE, "talk disabled: no connected iOS/Android nodes"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "talk disabled: no connected iOS/Android nodes"));
       return;
     }
     if (!validateTalkModeParams(params)) {

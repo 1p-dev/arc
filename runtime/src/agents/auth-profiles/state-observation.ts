@@ -14,8 +14,7 @@ export function logAuthProfileFailureStateChange(params: {
   next: ProfileUsageStats;
   now: number;
 }): void {
-  const windowType =
-    params.reason === "billing" || params.reason === "auth_permanent" ? "disabled" : "cooldown";
+  const windowType = params.reason === "billing" || params.reason === "auth_permanent" ? "disabled" : "cooldown";
   const previousCooldownUntil = params.previous?.cooldownUntil;
   const previousDisabledUntil = params.previous?.disabledUntil;
   // Active cooldown/disable windows are intentionally immutable; log whether this

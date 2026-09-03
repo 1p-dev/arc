@@ -25,13 +25,12 @@
  */
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
+import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import {
   resolveAgentWorkspaceDir as resolveGatewayAgentWorkspaceDir,
   resolveDefaultAgentId as resolveGatewayDefaultAgentId,
 } from "../agent-scope.js";
-
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
 
 type AgentEntry = {
   id?: string;
@@ -58,10 +57,7 @@ function findAgentEntry(config: unknown, agentId: string): AgentEntry | undefine
   const list = asConfig(config)?.agents?.list;
   if (!Array.isArray(list)) return undefined;
   const target = agentId.trim().toLowerCase();
-  return list.find(
-    (entry: AgentEntry) =>
-      typeof entry?.id === "string" && entry.id.trim().toLowerCase() === target,
-  );
+  return list.find((entry: AgentEntry) => typeof entry?.id === "string" && entry.id.trim().toLowerCase() === target);
 }
 
 function workspaceFromConfig(config: unknown, agentId: string): string | undefined {
@@ -82,10 +78,7 @@ function composeDiskConfig(raw: string): Record<string, any> {
  * delegated to Easy's own resolver so the plugin cannot invent a second
  * workspace when a registration is missing or incomplete.
  */
-export function resolveAgentWorkspaceDirSync(
-  agentId: string,
-  options: WorkspaceResolutionOptions = {},
-): string {
+export function resolveAgentWorkspaceDirSync(agentId: string, options: WorkspaceResolutionOptions = {}): string {
   const runtimeWorkspace = usableWorkspace(options.runtimeWorkspaceDir);
   if (runtimeWorkspace) return runtimeWorkspace;
 
@@ -149,9 +142,7 @@ export function resolveDefaultAgentWorkspaceDirSync(config?: unknown): string {
 }
 
 /** Read the current composed registration roster and its workspace paths. */
-export async function listConfiguredAgentWorkspaces(): Promise<
-  Array<{ agentId: string; workspaceDir: string }>
-> {
+export async function listConfiguredAgentWorkspaces(): Promise<Array<{ agentId: string; workspaceDir: string }>> {
   try {
     const config = composeDiskConfig(await fsp.readFile(resolveEasyConfigPath(), "utf-8"));
     const list = config?.agents?.list;

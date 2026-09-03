@@ -1,16 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  requiresExplicitMatrixDefaultAccount,
-  resolveMatrixDefaultOrOnlyAccountId,
-} from "../../account-selection.js";
+import { requiresExplicitMatrixDefaultAccount, resolveMatrixDefaultOrOnlyAccountId } from "../../account-selection.js";
 import { maybeCreateMatrixMigrationSnapshot, normalizeAccountId } from "../../runtime-api.js";
 import { getMatrixRuntime } from "../../runtime.js";
-import {
-  resolveMatrixAccountStorageRoot,
-  resolveMatrixLegacyFlatStoragePaths,
-} from "../../storage-paths.js";
+import { resolveMatrixAccountStorageRoot, resolveMatrixLegacyFlatStoragePaths } from "../../storage-paths.js";
 import type { MatrixStoragePaths } from "./types.js";
 
 export const DEFAULT_ACCOUNT_KEY = "default";
@@ -125,9 +119,9 @@ function readStoredRootMetadata(rootDir: string): StoredRootMetadata {
   }
 
   try {
-    const parsed = JSON.parse(
-      fs.readFileSync(path.join(rootDir, STARTUP_VERIFICATION_FILENAME), "utf8"),
-    ) as { deviceId?: unknown };
+    const parsed = JSON.parse(fs.readFileSync(path.join(rootDir, STARTUP_VERIFICATION_FILENAME), "utf8")) as {
+      deviceId?: unknown;
+    };
     if (!metadata.deviceId && typeof parsed.deviceId === "string" && parsed.deviceId.trim()) {
       metadata.deviceId = parsed.deviceId.trim();
     }
@@ -153,10 +147,7 @@ function isCompatibleStorageRoot(params: {
   if (metadata.userId && metadata.userId !== params.userId) {
     return false;
   }
-  if (
-    metadata.accountId &&
-    normalizeAccountId(metadata.accountId) !== normalizeAccountId(params.accountKey)
-  ) {
+  if (metadata.accountId && normalizeAccountId(metadata.accountId) !== normalizeAccountId(params.accountKey)) {
     return false;
   }
   if (
@@ -236,9 +227,7 @@ function resolvePreferredMatrixStorageRoot(params: {
     const candidateMtimeMs = resolveStorageRootMtimeMs(candidateRootDir);
     if (
       candidateScore > best.score ||
-      (best.rootDir !== params.canonicalRootDir &&
-        candidateScore === best.score &&
-        candidateMtimeMs > best.mtimeMs)
+      (best.rootDir !== params.canonicalRootDir && candidateScore === best.score && candidateMtimeMs > best.mtimeMs)
     ) {
       best = {
         rootDir: candidateRootDir,

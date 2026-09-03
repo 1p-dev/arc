@@ -27,9 +27,7 @@ export const DEFAULT_WEB_INBOX_CONFIG = {
 export const mockLoadConfig: AnyMockFn = vi.fn().mockReturnValue(DEFAULT_WEB_INBOX_CONFIG);
 
 export const readAllowFromStoreMock: AnyMockFn = vi.fn().mockResolvedValue([]);
-export const upsertPairingRequestMock: AnyMockFn = vi
-  .fn()
-  .mockResolvedValue({ code: "PAIRCODE", created: true });
+export const upsertPairingRequestMock: AnyMockFn = vi.fn().mockResolvedValue({ code: "PAIRCODE", created: true });
 
 export type MockSock = {
   ev: EventEmitter;
@@ -107,13 +105,10 @@ vi.mock("easy/plugin-sdk/security-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/security-runtime")>();
   return {
     ...actual,
-    readStoreAllowFromForDmPolicy: async (
-      params: Parameters<typeof actual.readStoreAllowFromForDmPolicy>[0],
-    ) =>
+    readStoreAllowFromForDmPolicy: async (params: Parameters<typeof actual.readStoreAllowFromForDmPolicy>[0]) =>
       await actual.readStoreAllowFromForDmPolicy({
         ...params,
-        readStore: async (provider, accountId) =>
-          (await readAllowFromStoreMock(provider, accountId)) as string[],
+        readStore: async (provider, accountId) => (await readAllowFromStoreMock(provider, accountId)) as string[],
       }),
   };
 });

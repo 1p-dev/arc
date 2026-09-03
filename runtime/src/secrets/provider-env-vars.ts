@@ -73,20 +73,14 @@ export function getProviderRotationEnvSpec(providerId: string): {
 }
 
 export function getProviderEnvVars(providerId: string): string[] {
-  const envVars = Object.hasOwn(PROVIDER_ENV_VARS, providerId)
-    ? PROVIDER_ENV_VARS[providerId]
-    : undefined;
+  const envVars = Object.hasOwn(PROVIDER_ENV_VARS, providerId) ? PROVIDER_ENV_VARS[providerId] : undefined;
   return Array.isArray(envVars) ? [...envVars] : [];
 }
 
 const EXTRA_PROVIDER_AUTH_ENV_VARS = ["MINIMAX_CODE_PLAN_KEY"] as const;
-const ROTATION_ENV_SPECS = Object.keys(PROVIDER_AUTH_ENV_VAR_CANDIDATES).map(
-  getProviderRotationEnvSpec,
-);
+const ROTATION_ENV_SPECS = Object.keys(PROVIDER_AUTH_ENV_VAR_CANDIDATES).map(getProviderRotationEnvSpec);
 const KNOWN_ROTATION_ENV_VARS = [
-  ...new Set(
-    ROTATION_ENV_SPECS.flatMap((spec) => [spec.liveSingle, spec.liveSingleLegacy, spec.listVar]),
-  ),
+  ...new Set(ROTATION_ENV_SPECS.flatMap((spec) => [spec.liveSingle, spec.liveSingleLegacy, spec.listVar])),
 ];
 
 export function isKnownProviderAuthEnvVarName(name: string): boolean {
@@ -97,9 +91,7 @@ export function isKnownProviderAuthEnvVarName(name: string): boolean {
   );
 }
 
-const KNOWN_SECRET_ENV_VARS = [
-  ...new Set(Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys)),
-];
+const KNOWN_SECRET_ENV_VARS = [...new Set(Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys))];
 
 // EASY_API_KEY authenticates the local Easy bridge itself and must
 // remain available to child bridge/runtime processes.
@@ -113,12 +105,7 @@ const KNOWN_PROVIDER_AUTH_ENV_VARS = [
 ];
 
 export function listKnownProviderAuthEnvVarNames(env: NodeJS.ProcessEnv = process.env): string[] {
-  return [
-    ...new Set([
-      ...KNOWN_PROVIDER_AUTH_ENV_VARS,
-      ...Object.keys(env).filter(isKnownProviderAuthEnvVarName),
-    ]),
-  ];
+  return [...new Set([...KNOWN_PROVIDER_AUTH_ENV_VARS, ...Object.keys(env).filter(isKnownProviderAuthEnvVarName)])];
 }
 
 export function listKnownSecretEnvVarNames(env: NodeJS.ProcessEnv = process.env): string[] {
@@ -131,10 +118,7 @@ export function listKnownSecretEnvVarNames(env: NodeJS.ProcessEnv = process.env)
   ];
 }
 
-export function omitEnvKeysCaseInsensitive(
-  baseEnv: NodeJS.ProcessEnv,
-  keys: Iterable<string>,
-): NodeJS.ProcessEnv {
+export function omitEnvKeysCaseInsensitive(baseEnv: NodeJS.ProcessEnv, keys: Iterable<string>): NodeJS.ProcessEnv {
   const env = { ...baseEnv };
   const denied = new Set<string>();
   for (const key of keys) {

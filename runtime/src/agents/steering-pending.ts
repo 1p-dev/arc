@@ -112,9 +112,7 @@ export function flushPendingMidTurnSteersForSession(
       runCallback("drained", steerId, entry.onDrained);
     } else {
       const reason: MidTurnSteerLostReason = aborted ? "aborted" : "ended";
-      diag.debug(
-        `mid-turn steer lost (run ended before drain): steerId=${steerId} reason=${reason}`,
-      );
+      diag.debug(`mid-turn steer lost (run ended before drain): steerId=${steerId} reason=${reason}`);
       const onLost = entry.onLost;
       runCallback("lost", steerId, onLost ? () => onLost(reason) : undefined);
     }

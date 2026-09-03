@@ -23,9 +23,7 @@ export type WorkspaceRef = {
  * Returns one problem per offending entry (index + sentence), empty when the
  * list is fine, so a caller can refuse by name before writing anything.
  */
-export function findWorkspaceRefInputProblems(
-  refs: readonly unknown[],
-): Array<{ index: number; message: string }> {
+export function findWorkspaceRefInputProblems(refs: readonly unknown[]): Array<{ index: number; message: string }> {
   const problems: Array<{ index: number; message: string }> = [];
   for (const [index, raw] of refs.entries()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -40,7 +38,7 @@ export function findWorkspaceRefInputProblems(
         index,
         message: ref.workspaceId
           ? "has a `workspaceId` but no `provider`/`uri`; a Workspace id alone is not a Workspace reference. Pass `{ provider: \"local\", uri: <the Workspace's local path> }`, or omit `workspaces` to use the Project's default Workspace"
-          : "is missing `provider` (e.g. \"local\")",
+          : 'is missing `provider` (e.g. "local")',
       });
       continue;
     }
@@ -724,12 +722,7 @@ export type TaskActivity = {
 
 // --- Artifacts ---
 
-export type TaskArtifactKind =
-  | "file_diff"
-  | "test_result"
-  | "generated_file"
-  | "reference"
-  | "text";
+export type TaskArtifactKind = "file_diff" | "test_result" | "generated_file" | "reference" | "text";
 
 export type TaskArtifact = {
   id: string;

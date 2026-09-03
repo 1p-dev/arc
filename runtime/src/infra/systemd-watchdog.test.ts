@@ -21,15 +21,9 @@ describe("systemd watchdog config (#468)", () => {
   });
 
   it("is off when the unit has no WatchdogSec (NOTIFY_SOCKET alone)", () => {
-    expect(
-      resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/user/1000/systemd/notify" }),
-    ).toBeNull();
-    expect(
-      resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/x", WATCHDOG_USEC: "0" }),
-    ).toBeNull();
-    expect(
-      resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/x", WATCHDOG_USEC: "nope" }),
-    ).toBeNull();
+    expect(resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/user/1000/systemd/notify" })).toBeNull();
+    expect(resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/x", WATCHDOG_USEC: "0" })).toBeNull();
+    expect(resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/x", WATCHDOG_USEC: "nope" })).toBeNull();
   });
 
   it("beats every quarter window, capped at 30s: 120s window -> 30s beat", () => {
@@ -43,15 +37,13 @@ describe("systemd watchdog config (#468)", () => {
       intervalMs: WATCHDOG_HEARTBEAT_MAX_MS,
     });
     // A tighter window beats proportionally faster (drill units use 10s).
-    expect(
-      resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/x", WATCHDOG_USEC: "10000000" })
-        ?.intervalMs,
-    ).toBe(2_500);
+    expect(resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/x", WATCHDOG_USEC: "10000000" })?.intervalMs).toBe(
+      2_500,
+    );
     // A huge window still beats at least every 30s.
-    expect(
-      resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/x", WATCHDOG_USEC: "3600000000" })
-        ?.intervalMs,
-    ).toBe(WATCHDOG_HEARTBEAT_MAX_MS);
+    expect(resolveSystemdWatchdogConfig({ NOTIFY_SOCKET: "/run/x", WATCHDOG_USEC: "3600000000" })?.intervalMs).toBe(
+      WATCHDOG_HEARTBEAT_MAX_MS,
+    );
   });
 
   it("ignores WATCHDOG_PID on purpose (the main pid is the respawn wrapper, not the loop that wedges)", () => {
@@ -71,9 +63,7 @@ describe("systemd watchdog log lines survive the console formatter (#468)", () =
     // on mai and the grep found nothing; the logger is "gateway/liveness".
     const line = "watchdog armed: 120s window, 30s heartbeat (systemd-notify, NotifyAccess=all)";
     expect(stripRedundantSubsystemPrefixForConsole(line, "liveness")).toBe(line);
-    expect(stripRedundantSubsystemPrefixForConsole(line, "watchdog")).not.toContain(
-      "watchdog armed:",
-    );
+    expect(stripRedundantSubsystemPrefixForConsole(line, "watchdog")).not.toContain("watchdog armed:");
   });
 });
 
@@ -174,25 +164,19 @@ describe("watchdog drill flag (#468)", () => {
 
   it("is ignored when the watchdog is not armed, so it can never wedge an unsupervised gateway", () => {
     vi.useFakeTimers();
-    expect(
-      scheduleWatchdogDrillIfRequested({ EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS: "10" }, false, quiet),
-    ).toBe(false);
+    expect(scheduleWatchdogDrillIfRequested({ EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS: "10" }, false, quiet)).toBe(false);
     expect(quiet.warn).toHaveBeenCalledWith(expect.stringContaining("not armed"));
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("is ignored when unset or malformed", () => {
     expect(scheduleWatchdogDrillIfRequested({}, true, quiet)).toBe(false);
-    expect(
-      scheduleWatchdogDrillIfRequested({ EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS: "soon" }, true, quiet),
-    ).toBe(false);
+    expect(scheduleWatchdogDrillIfRequested({ EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS: "soon" }, true, quiet)).toBe(false);
   });
 
   it("schedules the block when armed (the block itself is exercised on a host, not in vitest)", () => {
     vi.useFakeTimers();
-    expect(
-      scheduleWatchdogDrillIfRequested({ EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS: "5000" }, true, quiet),
-    ).toBe(true);
+    expect(scheduleWatchdogDrillIfRequested({ EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS: "5000" }, true, quiet)).toBe(true);
     expect(quiet.warn).toHaveBeenCalledWith(expect.stringContaining("will block in 5000ms"));
     expect(vi.getTimerCount()).toBe(1);
     vi.clearAllTimers(); // never let the spin run under the test runner

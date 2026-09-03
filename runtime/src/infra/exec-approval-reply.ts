@@ -46,9 +46,7 @@ function buildFence(text: string, language?: string): string {
   return `${fence}${languagePrefix}\n${text}\n${fence}`;
 }
 
-export function getExecApprovalReplyMetadata(
-  payload: ReplyPayload,
-): ExecApprovalReplyMetadata | null {
+export function getExecApprovalReplyMetadata(payload: ReplyPayload): ExecApprovalReplyMetadata | null {
   const channelData = payload.channelData;
   if (!channelData || typeof channelData !== "object" || Array.isArray(channelData)) {
     return null;
@@ -76,9 +74,7 @@ export function getExecApprovalReplyMetadata(
   };
 }
 
-export function buildExecApprovalPendingReplyPayload(
-  params: ExecApprovalPendingReplyParams,
-): ReplyPayload {
+export function buildExecApprovalPendingReplyPayload(params: ExecApprovalPendingReplyParams): ReplyPayload {
   const approvalCommandId = params.approvalCommandId?.trim() || params.approvalSlug;
   const lines: string[] = [];
   const warningText = params.warningText?.trim();
@@ -91,12 +87,7 @@ export function buildExecApprovalPendingReplyPayload(
   lines.push("Pending command:");
   lines.push(buildFence(params.command, "sh"));
   lines.push("Other options:");
-  lines.push(
-    buildFence(
-      `/approve ${approvalCommandId} allow-always\n/approve ${approvalCommandId} deny`,
-      "txt",
-    ),
-  );
+  lines.push(buildFence(`/approve ${approvalCommandId} allow-always\n/approve ${approvalCommandId} deny`, "txt"));
   const info: string[] = [];
   info.push(`Host: ${params.host}`);
   if (params.nodeId) {
@@ -106,10 +97,7 @@ export function buildExecApprovalPendingReplyPayload(
     info.push(`CWD: ${params.cwd}`);
   }
   if (typeof params.expiresAtMs === "number" && Number.isFinite(params.expiresAtMs)) {
-    const expiresInSec = Math.max(
-      0,
-      Math.round((params.expiresAtMs - (params.nowMs ?? Date.now())) / 1000),
-    );
+    const expiresInSec = Math.max(0, Math.round((params.expiresAtMs - (params.nowMs ?? Date.now())) / 1000));
     info.push(`Expires in: ${expiresInSec}s`);
   }
   info.push(`Full id: \`${params.approvalId}\``);
@@ -127,9 +115,7 @@ export function buildExecApprovalPendingReplyPayload(
   };
 }
 
-export function buildExecApprovalUnavailableReplyPayload(
-  params: ExecApprovalUnavailableReplyParams,
-): ReplyPayload {
+export function buildExecApprovalUnavailableReplyPayload(params: ExecApprovalUnavailableReplyParams): ReplyPayload {
   const lines: string[] = [];
   const warningText = params.warningText?.trim();
   if (warningText) {
@@ -158,12 +144,8 @@ export function buildExecApprovalUnavailableReplyPayload(
       "Approve it from the Web UI or terminal UI, or from Discord or Telegram if those approval clients are enabled.",
     );
   } else {
-    lines.push(
-      "Exec approval is required, but no interactive approval client is currently available.",
-    );
-    lines.push(
-      "Open the Web UI or terminal UI, or enable Discord or Telegram exec approvals, then retry the command.",
-    );
+    lines.push("Exec approval is required, but no interactive approval client is currently available.");
+    lines.push("Open the Web UI or terminal UI, or enable Discord or Telegram exec approvals, then retry the command.");
   }
 
   return {

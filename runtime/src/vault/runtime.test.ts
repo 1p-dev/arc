@@ -82,8 +82,6 @@ describe("vault runtime", () => {
       purpose: "model request",
     });
 
-    await expect(resolver({ source: "vault", provider: "easy", id: item.id })).resolves.toBe(
-      "runtime-provider-key",
-    );
+    await expect(resolver({ source: "vault", provider: "easy", id: item.id })).resolves.toBe("runtime-provider-key");
   });
 });

@@ -6,9 +6,7 @@ const loadConfig = vi.fn();
 const runSecurityAudit = vi.fn();
 const fixSecurityFootguns = vi.fn();
 const resolveCommandSecretRefsViaGateway = vi.fn();
-const getSecurityAuditCommandSecretTargetIds = vi.fn(
-  () => new Set(["gateway.auth.token", "gateway.auth.password"]),
-);
+const getSecurityAuditCommandSecretTargetIds = vi.fn(() => new Set(["gateway.auth.token", "gateway.auth.password"]));
 
 const { defaultRuntime, runtimeLogs, resetRuntimeCapture } = createCliRuntimeCapture();
 
@@ -146,12 +144,9 @@ describe("security CLI", () => {
       findings: [],
     });
 
-    await createProgram().parseAsync(
-      ["security", "audit", "--deep", "--token", "explicit-token", "--json"],
-      {
-        from: "user",
-      },
-    );
+    await createProgram().parseAsync(["security", "audit", "--deep", "--token", "explicit-token", "--json"], {
+      from: "user",
+    });
 
     expect(resolveCommandSecretRefsViaGateway).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -181,12 +176,9 @@ describe("security CLI", () => {
       findings: [],
     });
 
-    await createProgram().parseAsync(
-      ["security", "audit", "--deep", "--password", "explicit-password", "--json"],
-      {
-        from: "user",
-      },
-    );
+    await createProgram().parseAsync(["security", "audit", "--deep", "--password", "explicit-password", "--json"], {
+      from: "user",
+    });
 
     expect(resolveCommandSecretRefsViaGateway).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -217,16 +209,7 @@ describe("security CLI", () => {
     });
 
     await createProgram().parseAsync(
-      [
-        "security",
-        "audit",
-        "--deep",
-        "--token",
-        "explicit-token",
-        "--password",
-        "explicit-password",
-        "--json",
-      ],
+      ["security", "audit", "--deep", "--token", "explicit-token", "--password", "explicit-password", "--json"],
       {
         from: "user",
       },

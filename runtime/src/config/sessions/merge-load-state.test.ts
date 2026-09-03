@@ -12,10 +12,7 @@ describe("mergeSessionEntryPreservingLoadState", () => {
   it("keeps the live loadedTools when a stale snapshot would shrink it", () => {
     const existing = { sessionId: "s1", updatedAt: 2, loadedTools: ["a", "b"] } as SessionEntry;
     const snapshot = { sessionId: "s1", updatedAt: 1, loadedTools: ["a"] } as SessionEntry;
-    expect(mergeSessionEntryPreservingLoadState(existing, snapshot).loadedTools).toEqual([
-      "a",
-      "b",
-    ]);
+    expect(mergeSessionEntryPreservingLoadState(existing, snapshot).loadedTools).toEqual(["a", "b"]);
   });
 
   it("keeps the live loadedSkills too", () => {
@@ -35,15 +32,11 @@ describe("mergeSessionEntryPreservingLoadState", () => {
       updatedAt: 1,
       conversationModes: [],
     } as SessionEntry;
-    expect(
-      mergeSessionEntryPreservingLoadState(active, inactiveSnapshot).conversationModes,
-    ).toEqual(["speak-back"]);
+    expect(mergeSessionEntryPreservingLoadState(active, inactiveSnapshot).conversationModes).toEqual(["speak-back"]);
 
     const inactive = { ...active, conversationModes: [] };
     const activeSnapshot = { ...inactiveSnapshot, conversationModes: ["speak-back"] };
-    expect(
-      mergeSessionEntryPreservingLoadState(inactive, activeSnapshot).conversationModes,
-    ).toEqual([]);
+    expect(mergeSessionEntryPreservingLoadState(inactive, activeSnapshot).conversationModes).toEqual([]);
   });
 
   it("keeps a live TODO edit when a stale lifecycle snapshot lands", () => {
@@ -230,11 +223,7 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     };
     await SessionStore.update(storePath, KEY, async () => ({ todos, updatedAt: 2 }));
 
-    await SessionStore.mutate(
-      storePath,
-      KEY,
-      (existing) => ({ ...existing, ...stale, updatedAt: 3 }) as SessionEntry,
-    );
+    await SessionStore.mutate(storePath, KEY, (existing) => ({ ...existing, ...stale, updatedAt: 3 }) as SessionEntry);
 
     expect(SessionStore.get(storePath, KEY)?.todos).toEqual(todos);
     expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);

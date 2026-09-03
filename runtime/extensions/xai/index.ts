@@ -5,10 +5,7 @@ import { createToolStreamWrapper } from "easy/plugin-sdk/provider-stream";
 import { applyXaiConfig, XAI_DEFAULT_MODEL_REF } from "./onboard.js";
 import { buildXaiProvider } from "./provider-catalog.js";
 import { isModernXaiModel, resolveXaiForwardCompatModel } from "./provider-models.js";
-import {
-  createXaiToolCallArgumentDecodingWrapper,
-  createXaiToolPayloadCompatibilityWrapper,
-} from "./stream.js";
+import { createXaiToolCallArgumentDecodingWrapper, createXaiToolPayloadCompatibilityWrapper } from "./stream.js";
 import { refreshXaiOAuthCredential } from "./xai-oauth.js";
 
 /**
@@ -58,9 +55,7 @@ export default defineSingleProviderPluginEntry({
     },
     wrapStreamFn: (ctx) =>
       createToolStreamWrapper(
-        createXaiToolCallArgumentDecodingWrapper(
-          createXaiToolPayloadCompatibilityWrapper(ctx.streamFn),
-        ),
+        createXaiToolCallArgumentDecodingWrapper(createXaiToolPayloadCompatibilityWrapper(ctx.streamFn)),
         ctx.extraParams?.tool_stream !== false,
       ),
     normalizeResolvedModel: ({ model }) => applyXaiModelCompat(model as XaiCompatModel),

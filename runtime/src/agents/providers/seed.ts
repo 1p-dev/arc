@@ -74,10 +74,7 @@ function baseTypeOf(id: string): string {
  * `type` is a descriptive label for probe routing and the UI. discovery=true is
  * reserved for custom-URL providers ONLY.
  */
-export function classifyProvider(
-  id: string,
-  entry: { api?: unknown; baseUrl?: unknown },
-): ProviderClassification {
+export function classifyProvider(id: string, entry: { api?: unknown; baseUrl?: unknown }): ProviderClassification {
   const base = baseTypeOf(id);
   if (STATIC_PROVIDER_TYPES.has(base)) {
     return { type: base, discovery: false };
@@ -147,12 +144,8 @@ export function planProviderSeed(cfg: EasyConfig): ProviderSeedRecord[] {
     }
     const entry = raw as Record<string, unknown>;
     const { type, discovery } = classifyProvider(id, entry);
-    const baseUrl =
-      typeof entry.baseUrl === "string" && entry.baseUrl.trim().length > 0
-        ? entry.baseUrl
-        : undefined;
-    const api =
-      typeof entry.api === "string" && entry.api.trim().length > 0 ? entry.api : undefined;
+    const baseUrl = typeof entry.baseUrl === "string" && entry.baseUrl.trim().length > 0 ? entry.baseUrl : undefined;
+    const api = typeof entry.api === "string" && entry.api.trim().length > 0 ? entry.api : undefined;
     records.push({ id, type, baseUrl, api, enabled: true, discovery, meta: buildMeta(entry) });
   }
   return records;

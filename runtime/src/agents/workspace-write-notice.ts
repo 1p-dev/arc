@@ -1,9 +1,6 @@
 import path from "node:path";
 import { isWithin } from "../canon/paths.js";
-import {
-  resolveSessionProjectWorkspace,
-  resolveWorkspaceByPath,
-} from "./session-project-workspace.js";
+import { resolveSessionProjectWorkspace, resolveWorkspaceByPath } from "./session-project-workspace.js";
 
 /**
  * What a tool result says about where the file went.

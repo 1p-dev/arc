@@ -37,9 +37,7 @@ function parseChoices(raw: string, maxItems: number): SlackChoice[] {
     .slice(0, maxItems);
 }
 
-function buildTextBlock(
-  text: string,
-): NonNullable<ReplyPayload["interactive"]>["blocks"][number] | null {
+function buildTextBlock(text: string): NonNullable<ReplyPayload["interactive"]>["blocks"][number] | null {
   const trimmed = text.trim();
   if (!trimmed) {
     return null;
@@ -47,9 +45,7 @@ function buildTextBlock(
   return { type: "text", text: trimmed };
 }
 
-function buildButtonsBlock(
-  raw: string,
-): NonNullable<ReplyPayload["interactive"]>["blocks"][number] | null {
+function buildButtonsBlock(raw: string): NonNullable<ReplyPayload["interactive"]>["blocks"][number] | null {
   const choices = parseChoices(raw, SLACK_BUTTON_MAX_ITEMS);
   if (choices.length === 0) {
     return null;
@@ -63,9 +59,7 @@ function buildButtonsBlock(
   };
 }
 
-function buildSelectBlock(
-  raw: string,
-): NonNullable<ReplyPayload["interactive"]>["blocks"][number] | null {
+function buildSelectBlock(raw: string): NonNullable<ReplyPayload["interactive"]>["blocks"][number] | null {
   const parts = raw
     .split("|")
     .map((entry) => entry.trim())
@@ -116,10 +110,7 @@ export function parseSlackDirectives(payload: ReplyPayload): ReplyPayload {
     if (section) {
       generatedBlocks.push(section);
     }
-    const block =
-      directiveType.toLowerCase() === "slack_buttons"
-        ? buildButtonsBlock(body)
-        : buildSelectBlock(body);
+    const block = directiveType.toLowerCase() === "slack_buttons" ? buildButtonsBlock(body) : buildSelectBlock(body);
     if (block) {
       generatedInteractiveBlock = true;
       generatedBlocks.push(block);

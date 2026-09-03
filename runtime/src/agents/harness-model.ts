@@ -38,10 +38,7 @@ const HARNESS_MODEL_SPEC: Record<string, { provider: string; subscription: boole
  * Returns a `<provider>/<id>` ref; the acpx layer normalises it to the CLI's accepted
  * format (e.g. codex requires `gpt-5.5[medium]`). Best-effort: never throws.
  */
-export function resolveHarnessModel(
-  harness: string,
-  opts?: { cfg?: EasyConfig },
-): string | undefined {
+export function resolveHarnessModel(harness: string, opts?: { cfg?: EasyConfig }): string | undefined {
   try {
     // 1. Operator route on the text-keyed harness scope. Works for ANY harness — the
     //    three known ones AND any future/unknown acpx harness (kimi, opencode, …): an
@@ -73,9 +70,7 @@ export function resolveHarnessModel(
       });
       return undefined;
     }
-    const recommended = curatedModelsForRole("coding").find((ref) =>
-      ref.startsWith(`${spec.provider}/`),
-    );
+    const recommended = curatedModelsForRole("coding").find((ref) => ref.startsWith(`${spec.provider}/`));
     if (recommended) {
       log.info("harness model: catalogue-recommended default", { harness, model: recommended });
       return recommended;

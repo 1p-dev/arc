@@ -28,8 +28,7 @@ vi.mock("../runtime/registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../runtime/registry.js")>();
   return {
     ...actual,
-    requireAcpRuntimeBackend: (backendId?: string) =>
-      hoisted.requireAcpRuntimeBackendMock(backendId),
+    requireAcpRuntimeBackend: (backendId?: string) => hoisted.requireAcpRuntimeBackendMock(backendId),
   };
 });
 
@@ -55,13 +54,11 @@ function createRuntime(): {
   setMode: ReturnType<typeof vi.fn>;
   setConfigOption: ReturnType<typeof vi.fn>;
 } {
-  const ensureSession = vi.fn(
-    async (input: { sessionKey: string; agent: string; mode: "persistent" | "oneshot" }) => ({
-      sessionKey: input.sessionKey,
-      backend: "acpx",
-      runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime`,
-    }),
-  );
+  const ensureSession = vi.fn(async (input: { sessionKey: string; agent: string; mode: "persistent" | "oneshot" }) => ({
+    sessionKey: input.sessionKey,
+    backend: "acpx",
+    runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime`,
+  }));
   const runTurn = vi.fn(async function* () {
     yield { type: "done" as const };
   });
@@ -753,9 +750,7 @@ describe("AcpSessionManager", () => {
 
   it("runs the turn even when pre-prompt runtime controls fail with a recoverable acpx exit", async () => {
     const runtimeState = createRuntime();
-    runtimeState.setConfigOption.mockRejectedValue(
-      new AcpRuntimeError("ACP_TURN_FAILED", "acpx exited with code 1"),
-    );
+    runtimeState.setConfigOption.mockRejectedValue(new AcpRuntimeError("ACP_TURN_FAILED", "acpx exited with code 1"));
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
       id: "acpx",
       runtime: runtimeState.runtime,
@@ -911,10 +906,7 @@ describe("AcpSessionManager", () => {
         resumeSessionId?: string;
       };
       if (input.resumeSessionId) {
-        throw new AcpRuntimeError(
-          "ACP_SESSION_INIT_FAILED",
-          "failed to resume persisted ACP session",
-        );
+        throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "failed to resume persisted ACP session");
       }
       return {
         sessionKey: input.sessionKey,
@@ -984,9 +976,7 @@ describe("AcpSessionManager", () => {
       agent: "codex",
       resumeSessionId: "acpx-sid-stale",
     });
-    const retryInput = runtimeState.ensureSession.mock.calls[1]?.[0] as
-      | { resumeSessionId?: string }
-      | undefined;
+    const retryInput = runtimeState.ensureSession.mock.calls[1]?.[0] as { resumeSessionId?: string } | undefined;
     expect(retryInput?.resumeSessionId).toBeUndefined();
     expect(currentMeta.identity?.acpxSessionId).toBe("acpx-sid-fresh");
   });
@@ -1568,9 +1558,7 @@ describe("AcpSessionManager", () => {
       }),
     );
     expect(options.runtimeMode).toBe("plan");
-    expect(extractRuntimeOptionsFromUpserts().some((entry) => entry?.runtimeMode === "plan")).toBe(
-      true,
-    );
+    expect(extractRuntimeOptionsFromUpserts().some((entry) => entry?.runtimeMode === "plan")).toBe(true);
   });
 
   it("reapplies persisted controls on next turn after runtime option updates", async () => {
@@ -1587,8 +1575,7 @@ describe("AcpSessionManager", () => {
       },
     };
     hoisted.readAcpSessionEntryMock.mockImplementation((paramsUnknown: unknown) => {
-      const sessionKey =
-        (paramsUnknown as { sessionKey?: string }).sessionKey ?? "agent:codex:acp:session-1";
+      const sessionKey = (paramsUnknown as { sessionKey?: string }).sessionKey ?? "agent:codex:acp:session-1";
       return {
         sessionKey,
         storeSessionKey: sessionKey,
@@ -1668,8 +1655,7 @@ describe("AcpSessionManager", () => {
       },
     };
     hoisted.readAcpSessionEntryMock.mockImplementation((paramsUnknown: unknown) => {
-      const sessionKey =
-        (paramsUnknown as { sessionKey?: string }).sessionKey ?? "agent:codex:acp:session-1";
+      const sessionKey = (paramsUnknown as { sessionKey?: string }).sessionKey ?? "agent:codex:acp:session-1";
       return {
         sessionKey,
         storeSessionKey: sessionKey,

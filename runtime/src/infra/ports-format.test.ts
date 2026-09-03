@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildPortHints,
-  classifyPortListener,
-  formatPortDiagnostics,
-  formatPortListener,
-} from "./ports-format.js";
+import { buildPortHints, classifyPortListener, formatPortDiagnostics, formatPortListener } from "./ports-format.js";
 
 describe("ports-format", () => {
   it("classifies listeners across gateway, ssh, and unknown command lines", () => {
@@ -28,10 +23,7 @@ describe("ports-format", () => {
     ] as const;
 
     for (const testCase of cases) {
-      expect(
-        classifyPortListener(testCase.listener, 18789),
-        JSON.stringify(testCase.listener),
-      ).toBe(testCase.expected);
+      expect(classifyPortListener(testCase.listener, 18789), JSON.stringify(testCase.listener)).toBe(testCase.expected);
     }
   });
 
@@ -55,12 +47,10 @@ describe("ports-format", () => {
   });
 
   it("formats listeners with pid, user, command, and address fallbacks", () => {
-    expect(
-      formatPortListener({ pid: 123, user: "alice", commandLine: "ssh -N", address: "::1" }),
-    ).toBe("pid 123 alice: ssh -N (::1)");
-    expect(formatPortListener({ command: "ssh", address: "127.0.0.1:18789" })).toBe(
-      "pid ?: ssh (127.0.0.1:18789)",
+    expect(formatPortListener({ pid: 123, user: "alice", commandLine: "ssh -N", address: "::1" })).toBe(
+      "pid 123 alice: ssh -N (::1)",
     );
+    expect(formatPortListener({ command: "ssh", address: "127.0.0.1:18789" })).toBe("pid ?: ssh (127.0.0.1:18789)");
     expect(formatPortListener({})).toBe("pid ?: unknown");
   });
 

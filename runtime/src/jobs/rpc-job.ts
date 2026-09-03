@@ -1,37 +1,58 @@
 import { randomUUID } from "crypto";
-import type { EasyPluginApi } from "../plugins/types.js";
+import { createTaskAddTool } from "../agents/tools/jobs/task-add.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
+import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
-
+import { createTaggedLogger } from "../logging/tagged-log.js";
 import type { MailboxMessage, Run, WorkspaceRef } from "../orchestration/types.js";
 import { findWorkspaceRefInputProblems } from "../orchestration/types.js";
-import { appendActivity, buildActivity, listActivities } from "./store/activities.js";
-import { listJobsView, type JobView } from "./store/job-views.js";
-import { clearJobs, deleteJob, deleteRun, getJob, countActiveRuns, listJobs, listJobsPaged, saveJob, toJobSummary } from "./store/jobs.js";
-import { listMessages, saveMessages } from "./store/mailbox.js";
-import { appendJobRunId, insertRun, listRuns, updateRun } from "./store/runs.js";
-import { listJobSessions } from "./store/task-sessions.js";
-import { listTasks, listTasksByAgent, saveTasks } from "./store/tasks.js";
-import { backfillRunSessionKeys, ensureJobWorkspace, ensureJobWorkspaceSelection, makeCoordinationSessionKey, normaliseLocalPath, workspaceErrorMessage } from "./model/coordination-context.js";
+import { getEasyBuildInfo as getBuildInfo } from "../platform/build-info.js";
+import type { EasyPluginApi } from "../plugins/types.js";
+import { projectIdsForJobNotifications } from "../projects/notification-projects.js";
+import { projectMembershipSet } from "../projects/store.js";
+import { findOwningWorkspaceIdForLocalPath } from "../search/search-documents.js";
+import {
+  listWorkspaceDirectory,
+  readWorkspaceFileForDownload,
+  searchWorkspace,
+  writeWorkspaceFileFromBase64,
+} from "../workspaces/files.js";
+import { maybeRecordUpload, base64ByteLength } from "../workspaces/large-upload-tracker.js";
+import { workspaceFindByLocalPath, ensureNamedWorkspaceForLocalPath } from "../workspaces/manager.js";
+import { cancelJob } from "./lifecycle/cancel.js";
+import { rearmJobForResume } from "./lifecycle/resume.js";
+import {
+  backfillRunSessionKeys,
+  ensureJobWorkspace,
+  ensureJobWorkspaceSelection,
+  makeCoordinationSessionKey,
+  normaliseLocalPath,
+  workspaceErrorMessage,
+} from "./model/coordination-context.js";
 import { buildJobResumePrompt } from "./model/prompt.js";
 import { orderJobRuns } from "./model/run-order.js";
 import { clearOperatorAttention, deriveRunStatus, resumeBudgetExhausted } from "./model/safety.js";
 import type { SessionInputDeliver } from "./orchestrator/completion-turn.js";
-import { cancelJob } from "./lifecycle/cancel.js";
-import { rearmJobForResume } from "./lifecycle/resume.js";
 import { withJobLock } from "./orchestrator/job-mutex.js";
 import { resumeJob } from "./orchestrator/orchestrator.js";
-import { createTaggedLogger } from "../logging/tagged-log.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import { getEasyBuildInfo as getBuildInfo } from "../platform/build-info.js";
-import { workspaceFindByLocalPath, ensureNamedWorkspaceForLocalPath } from "../workspaces/manager.js";
-import { listWorkspaceDirectory, readWorkspaceFileForDownload, searchWorkspace, writeWorkspaceFileFromBase64 } from "../workspaces/files.js";
-import { maybeRecordUpload, base64ByteLength } from "../workspaces/large-upload-tracker.js";
-import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
-import { findOwningWorkspaceIdForLocalPath } from "../search/search-documents.js";
-import { createTaskAddTool } from "../agents/tools/jobs/task-add.js";
-import { projectMembershipSet } from "../projects/store.js";
-import { projectIdsForJobNotifications } from "../projects/notification-projects.js";
+import { appendActivity, buildActivity, listActivities } from "./store/activities.js";
+import { listJobsView, type JobView } from "./store/job-views.js";
+import {
+  clearJobs,
+  deleteJob,
+  deleteRun,
+  getJob,
+  countActiveRuns,
+  listJobs,
+  listJobsPaged,
+  saveJob,
+  toJobSummary,
+} from "./store/jobs.js";
+import { listMessages, saveMessages } from "./store/mailbox.js";
+import { appendJobRunId, insertRun, listRuns, updateRun } from "./store/runs.js";
+import { listJobSessions } from "./store/task-sessions.js";
+import { listTasks, listTasksByAgent, saveTasks } from "./store/tasks.js";
 
 /**
  * Register every `job.*` runtime method plus the closely-related `agent.tasks`
@@ -76,17 +97,12 @@ type MailboxAlert = {
   projectId?: string;
 };
 
-function toMailboxAlert(
-  msg: MailboxMessage,
-  includeBody: boolean,
-  projectId?: string,
-): MailboxAlert {
+function toMailboxAlert(msg: MailboxMessage, includeBody: boolean, projectId?: string): MailboxAlert {
   const body = msg.body ?? "";
   const sessionKeyHint = body.match(INBOX_SESSION_KEY_RE)?.[0]?.replace(/[),.;]+$/, "");
   const runIdHints = Array.from(body.matchAll(INBOX_RUN_ID_RE), (m) => m[1]);
-  const bodyPreview = body.length > INBOX_BODY_PREVIEW_CHARS
-    ? `${body.slice(0, INBOX_BODY_PREVIEW_CHARS).trimEnd()}…`
-    : body;
+  const bodyPreview =
+    body.length > INBOX_BODY_PREVIEW_CHARS ? `${body.slice(0, INBOX_BODY_PREVIEW_CHARS).trimEnd()}…` : body;
   return {
     id: msg.id,
     jobId: msg.jobId,
@@ -106,10 +122,7 @@ function toMailboxAlert(
   };
 }
 
-export function filterOperatorInboxJobsByProject<T extends { id: string }>(
-  jobs: T[],
-  projectId?: string,
-): T[] {
+export function filterOperatorInboxJobsByProject<T extends { id: string }>(jobs: T[], projectId?: string): T[] {
   if (!projectId) return jobs;
   const allowedJobIds = projectMembershipSet(projectId, "job");
   return jobs.filter((job) => allowedJobIds.has(job.id));
@@ -211,7 +224,10 @@ export function registerJobRpcs(api: EasyPluginApi): void {
   // and that has to agree between the two callers rather than exist in one.
   api.registerGatewayMethod("job.delete", async ({ params, respond }: any) => {
     const { jobId, reason } = params as { jobId?: string; reason?: string };
-    if (!jobId) { respond(true, { ok: false, error: "invalid", message: "jobId is required." }); return; }
+    if (!jobId) {
+      respond(true, { ok: false, error: "invalid", message: "jobId is required." });
+      return;
+    }
     // A reason before anything is read or written, so the audit line exists even
     // for a delete that is then refused.
     if (typeof reason !== "string" || !reason.trim()) {
@@ -231,9 +247,7 @@ export function registerJobRpcs(api: EasyPluginApi): void {
       if (job.status === "active") {
         // Name the run. "The job is active" sends an operator looking; the run
         // id tells them what to cancel. #637 made cancel safe to reach for.
-        const activeRuns = (await listRuns(jobId))
-          .filter((run) => run.status === "active")
-          .map((run) => run.id);
+        const activeRuns = (await listRuns(jobId)).filter((run) => run.status === "active").map((run) => run.id);
         respond(true, {
           ok: false,
           error: "job_active",
@@ -246,10 +260,7 @@ export function registerJobRpcs(api: EasyPluginApi): void {
         return;
       }
       const result = await deleteJob(jobId);
-      log.info(
-        { evt: "job-deleted", job: jobId, by: "rpc", reason: reason.slice(0, 200) },
-        job.title,
-      );
+      log.info({ evt: "job-deleted", job: jobId, by: "rpc", reason: reason.slice(0, 200) }, job.title);
       // `deleted` stays for existing readers; `ok` is the discriminator the UI
       // uses for close and run-delete, so all three refusals read the same way.
       respond(true, { ok: result.deleted, ...result });
@@ -260,7 +271,10 @@ export function registerJobRpcs(api: EasyPluginApi): void {
 
   api.registerGatewayMethod("job.runDelete", async ({ params, respond }: any) => {
     const { jobId, runId } = params as { jobId: string; runId: string };
-    if (!jobId || !runId) { respond(true, { ok: false, error: "invalid", message: "jobId and runId are required." }); return; }
+    if (!jobId || !runId) {
+      respond(true, { ok: false, error: "invalid", message: "jobId and runId are required." });
+      return;
+    }
     try {
       // Refuse if a task in this run is still live -- deleting it would orphan an
       // active worker/planner session. Queued (pending/approved) and terminal
@@ -273,13 +287,19 @@ export function registerJobRpcs(api: EasyPluginApi): void {
           ok: false,
           error: "run_busy",
           message:
-            `This run has ${live.length} task(s) still running (${live.slice(0, 3).map((t) => t.title).join(", ")}${live.length > 3 ? ", ..." : ""}). ` +
+            `This run has ${live.length} task(s) still running (${live
+              .slice(0, 3)
+              .map((t) => t.title)
+              .join(", ")}${live.length > 3 ? ", ..." : ""}). ` +
             `Cancel them or let them finish before deleting the run.`,
         });
         return;
       }
       const result = await deleteRun(jobId, runId);
-      if (!result.deleted) { respond(true, { ok: false, error: "not_found", message: `Run ${runId} not found on job ${jobId}.` }); return; }
+      if (!result.deleted) {
+        respond(true, { ok: false, error: "not_found", message: `Run ${runId} not found on job ${jobId}.` });
+        return;
+      }
       respond(true, { ok: true, jobId, runId });
     } catch (err: any) {
       respond(true, { ok: false, error: "delete_failed", message: err?.message ?? "Failed to delete run" });
@@ -288,10 +308,16 @@ export function registerJobRpcs(api: EasyPluginApi): void {
 
   api.registerGatewayMethod("job.close", async ({ params, respond }: any) => {
     const { jobId } = params as { jobId: string };
-    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+    if (!jobId) {
+      respond(false, { error: "missing jobId" });
+      return;
+    }
     try {
       const job = await getJob(jobId);
-      if (!job) { respond(false, { error: "not_found" }); return; }
+      if (!job) {
+        respond(false, { error: "not_found" });
+        return;
+      }
       if (job.status !== "active") {
         respond(false, { error: "invalid_status", message: `Job is already ${job.status}` });
         return;
@@ -338,12 +364,19 @@ export function registerJobRpcs(api: EasyPluginApi): void {
   // cancellation actually has somewhere to send a stop.
   const cancellationDeliver: SessionInputDeliver = (deliveryParams) =>
     api.runtime.sessionInput.deliver(deliveryParams as never) as never;
-  const cancellationSubagentRun = (runParams: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
-    api.runtime.subagent.run(runParams);
+  const cancellationSubagentRun = (runParams: {
+    sessionKey: string;
+    message: string;
+    deliver: boolean;
+    idempotencyKey?: string;
+  }) => api.runtime.subagent.run(runParams);
 
   api.registerGatewayMethod("job.cancel", async ({ params, client, respond }: any) => {
     const { jobId, reason } = params as { jobId: string; reason?: string };
-    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+    if (!jobId) {
+      respond(false, { error: "missing jobId" });
+      return;
+    }
     try {
       const outcome = await cancelJob({
         jobId,
@@ -376,7 +409,10 @@ export function registerJobRpcs(api: EasyPluginApi): void {
 
   api.registerGatewayMethod("job.resume", async ({ params, respond }: any) => {
     const { jobId, reason } = params as { jobId: string; reason?: string };
-    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+    if (!jobId) {
+      respond(false, { error: "missing jobId" });
+      return;
+    }
     try {
       const outcome = await rearmJobForResume({
         jobId,
@@ -405,8 +441,14 @@ export function registerJobRpcs(api: EasyPluginApi): void {
 
   api.registerGatewayMethod("job.workspaces.update", async ({ params, respond }: any) => {
     const { jobId, workspaces } = params as { jobId: string; workspaces: WorkspaceRef[] };
-    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
-    if (!Array.isArray(workspaces)) { respond(false, { error: "invalid_workspaces" }); return; }
+    if (!jobId) {
+      respond(false, { error: "missing jobId" });
+      return;
+    }
+    if (!Array.isArray(workspaces)) {
+      respond(false, { error: "invalid_workspaces" });
+      return;
+    }
     // The same hole `job_create` had, on the other writer of the same field.
     // An entry carrying only a `workspaceId` has no `provider`, so it missed
     // the local branch below and was stored verbatim: the update read as
@@ -418,18 +460,19 @@ export function registerJobRpcs(api: EasyPluginApi): void {
       respond(false, {
         error: "workspace_ref_invalid",
         message:
-          "Every entry in `workspaces` needs `provider` and `uri`: "
-          + workspaceProblems
-            .map((problem) => `workspaces[${problem.index}] ${problem.message}`)
-            .join("; ")
-          + ". The job's workspaces were not changed.",
+          "Every entry in `workspaces` needs `provider` and `uri`: " +
+          workspaceProblems.map((problem) => `workspaces[${problem.index}] ${problem.message}`).join("; ") +
+          ". The job's workspaces were not changed.",
         problems: workspaceProblems,
       });
       return;
     }
     try {
       const job = await getJob(jobId);
-      if (!job) { respond(false, { error: "not_found" }); return; }
+      if (!job) {
+        respond(false, { error: "not_found" });
+        return;
+      }
       const resolvedWorkspaces: WorkspaceRef[] = [];
       for (const workspace of workspaces) {
         if (workspace.provider !== "local") {
@@ -443,10 +486,11 @@ export function registerJobRpcs(api: EasyPluginApi): void {
           if (directMatch) {
             workspaceId = directMatch.id;
           } else {
-            const existingMatch = (job.workspaces ?? []).find((candidate) =>
-              candidate.provider === "local"
-              && candidate.workspaceId
-              && normaliseLocalPath(candidate.uri) === normaliseLocalPath(workspace.uri),
+            const existingMatch = (job.workspaces ?? []).find(
+              (candidate) =>
+                candidate.provider === "local" &&
+                candidate.workspaceId &&
+                normaliseLocalPath(candidate.uri) === normaliseLocalPath(workspace.uri),
             );
             if (existingMatch?.workspaceId) {
               workspaceId = existingMatch.workspaceId;
@@ -519,7 +563,6 @@ export function registerJobRpcs(api: EasyPluginApi): void {
 
     respond(true, orderedRuns);
   });
-
 
   api.registerGatewayMethod("job.runStart", async ({ params, respond }: any) => {
     const { jobId, runId, strategy } = params as { jobId: string; runId: string; strategy?: string };
@@ -664,19 +707,21 @@ export function registerJobRpcs(api: EasyPluginApi): void {
 
     try {
       const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
-      const result = await writeWorkspaceFileFromBase64(
-        workspace,
-        path,
-        contentBase64,
-        overwrite !== false,
-      );
+      const result = await writeWorkspaceFileFromBase64(workspace, path, contentBase64, overwrite !== false);
       if (workspace.provider === "local") {
         const workspaceId = await findOwningWorkspaceIdForLocalPath(workspace.uri);
         if (workspaceId) {
           emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
           try {
-            maybeRecordUpload({ workspaceId, workspaceRoot: workspace.uri, path, sizeBytes: base64ByteLength(contentBase64) });
-          } catch { /* best-effort -- never break the upload */ }
+            maybeRecordUpload({
+              workspaceId,
+              workspaceRoot: workspace.uri,
+              path,
+              sizeBytes: base64ByteLength(contentBase64),
+            });
+          } catch {
+            /* best-effort -- never break the upload */
+          }
         }
       }
       respond(true, result);
@@ -852,7 +897,9 @@ export function registerJobRpcs(api: EasyPluginApi): void {
           failureResult ? `Previous result: ${failureResult}` : "",
           previousAssignee ? `Previously assigned to: ${previousAssignee}` : "",
           `The task is now ${task.status} and ready to be re-assigned.`,
-        ].filter(Boolean).join("\n\n"),
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
         sentAt: new Date().toISOString(),
         readBy: [] as string[],
       };
@@ -975,18 +1022,13 @@ export function registerJobRpcs(api: EasyPluginApi): void {
       const runs = await listRuns(jobId);
 
       // Dedup: if a run with the same instruction was created in the last 60s, reuse it
-      const recent = runs.find(
-        (r) =>
-          r.instruction === task &&
-          Date.now() - new Date(r.createdAt).getTime() < 60_000,
-      );
+      const recent = runs.find((r) => r.instruction === task && Date.now() - new Date(r.createdAt).getTime() < 60_000);
 
       let run: Run;
       if (recent) {
         run = recent;
         const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-        const needsUpdate =
-          run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
+        const needsUpdate = run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
         if (needsUpdate) {
           await updateRun(run.id, { status: "active", coordinatorSessionKey: sk });
           run.status = "active";
@@ -1094,28 +1136,54 @@ export function registerJobRpcs(api: EasyPluginApi): void {
       // Build WHERE clause for date filtering
       const conditions: string[] = [];
       const bindings: unknown[] = [];
-      if (since) { conditions.push("createdAt >= ?"); bindings.push(since); }
-      if (until) { conditions.push("createdAt <= ?"); bindings.push(until); }
+      if (since) {
+        conditions.push("createdAt >= ?");
+        bindings.push(since);
+      }
+      if (until) {
+        conditions.push("createdAt <= ?");
+        bindings.push(until);
+      }
       const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
       // Jobs in range
-      const jobRows = db.prepare(`SELECT id, title, status, createdAt, createdByAgent FROM jobs ${where} ORDER BY createdAt ASC`).all(...sqlParams(...bindings)) as Array<Record<string, unknown>>;
+      const jobRows = db
+        .prepare(`SELECT id, title, status, createdAt, createdByAgent FROM jobs ${where} ORDER BY createdAt ASC`)
+        .all(...sqlParams(...bindings)) as Array<Record<string, unknown>>;
 
       // Tasks -- filter by date window using createdAt
       const taskConditions: string[] = [];
       const taskBindings: unknown[] = [];
-      if (since) { taskConditions.push("createdAt >= ?"); taskBindings.push(since); }
-      if (until) { taskConditions.push("createdAt <= ?"); taskBindings.push(until); }
+      if (since) {
+        taskConditions.push("createdAt >= ?");
+        taskBindings.push(since);
+      }
+      if (until) {
+        taskConditions.push("createdAt <= ?");
+        taskBindings.push(until);
+      }
       const taskWhere = taskConditions.length > 0 ? `WHERE ${taskConditions.join(" AND ")}` : "";
-      const taskRows = db.prepare(`SELECT id, jobId, status, assignedTo, createdAt, completedAt FROM tasks ${taskWhere} ORDER BY createdAt ASC`).all(...sqlParams(...taskBindings)) as Array<Record<string, unknown>>;
+      const taskRows = db
+        .prepare(
+          `SELECT id, jobId, status, assignedTo, createdAt, completedAt FROM tasks ${taskWhere} ORDER BY createdAt ASC`,
+        )
+        .all(...sqlParams(...taskBindings)) as Array<Record<string, unknown>>;
 
       // Activities in range -- for timeline
       const activityBindings: unknown[] = [];
       const activityConditions: string[] = [];
-      if (since) { activityConditions.push("timestamp >= ?"); activityBindings.push(since); }
-      if (until) { activityConditions.push("timestamp <= ?"); activityBindings.push(until); }
+      if (since) {
+        activityConditions.push("timestamp >= ?");
+        activityBindings.push(since);
+      }
+      if (until) {
+        activityConditions.push("timestamp <= ?");
+        activityBindings.push(until);
+      }
       const activityWhere = activityConditions.length > 0 ? `WHERE ${activityConditions.join(" AND ")}` : "";
-      const activityRows = db.prepare(`SELECT kind, agent, timestamp FROM activities ${activityWhere} ORDER BY timestamp ASC`).all(...sqlParams(...activityBindings)) as Array<Record<string, unknown>>;
+      const activityRows = db
+        .prepare(`SELECT kind, agent, timestamp FROM activities ${activityWhere} ORDER BY timestamp ASC`)
+        .all(...sqlParams(...activityBindings)) as Array<Record<string, unknown>>;
 
       // --- Daily buckets (for chart) ---
       const dayMap = new Map<string, { jobs: number; tasks: number; activity: number }>();

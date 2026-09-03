@@ -1,8 +1,5 @@
 import { registerFlowRuntimeHealingFallbackBackend } from "../../flowdown/runtime/healing-host.js";
-import {
-  createLoopbackGatewaySubagentBackend,
-  shouldFallbackToLoopbackSubagent,
-} from "./subagent-backend.js";
+import { createLoopbackGatewaySubagentBackend, shouldFallbackToLoopbackSubagent } from "./subagent-backend.js";
 
 /**
  * The healing pass's last-resort subagent backend: the loopback runtime.

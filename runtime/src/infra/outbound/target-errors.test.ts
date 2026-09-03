@@ -24,9 +24,7 @@ describe("target error helpers", () => {
     expect(ambiguousTargetMessage("Discord", "general", "   ")).toBe(
       'Ambiguous target "general" for Discord. Provide a unique name or an explicit id.',
     );
-    expect(unknownTargetMessage("Discord", "general", "   ")).toBe(
-      'Unknown target "general" for Discord.',
-    );
+    expect(unknownTargetMessage("Discord", "general", "   ")).toBe('Unknown target "general" for Discord.');
   });
 
   it("formats ambiguous and unknown target messages with labeled hints", () => {
@@ -39,12 +37,8 @@ describe("target error helpers", () => {
     expect(unknownTargetMessage("Discord", "general", "Use channel:123")).toBe(
       'Unknown target "general" for Discord. Hint: Use channel:123',
     );
-    expect(ambiguousTargetError("Discord", "general", "Use channel:123").message).toContain(
-      "Hint: Use channel:123",
-    );
-    expect(unknownTargetError("Discord", "general").message).toBe(
-      'Unknown target "general" for Discord.',
-    );
+    expect(ambiguousTargetError("Discord", "general", "Use channel:123").message).toContain("Hint: Use channel:123");
+    expect(unknownTargetError("Discord", "general").message).toBe('Unknown target "general" for Discord.');
   });
 
   it("trims non-blank hints before formatting them", () => {

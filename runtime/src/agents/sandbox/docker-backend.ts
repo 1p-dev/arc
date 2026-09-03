@@ -6,16 +6,9 @@ import type {
   SandboxBackendHandle,
 } from "./backend.js";
 import { resolveSandboxConfigForAgent } from "./config.js";
-import {
-  dockerContainerState,
-  ensureSandboxContainer,
-  execDocker,
-  execDockerRaw,
-} from "./docker.js";
+import { dockerContainerState, ensureSandboxContainer, execDocker, execDockerRaw } from "./docker.js";
 
-export async function createDockerSandboxBackend(
-  params: CreateSandboxBackendParams,
-): Promise<SandboxBackendHandle> {
+export async function createDockerSandboxBackend(params: CreateSandboxBackendParams): Promise<SandboxBackendHandle> {
   const containerName = await ensureSandboxContainer({
     sessionKey: params.sessionKey,
     workspaceDir: params.workspaceDir,
@@ -77,15 +70,7 @@ export function runDockerSandboxShellCommand(
     containerName: string;
   } & SandboxBackendCommandParams,
 ) {
-  const dockerArgs = [
-    "exec",
-    "-i",
-    params.containerName,
-    "sh",
-    "-c",
-    params.script,
-    "moltbot-sandbox-fs",
-  ];
+  const dockerArgs = ["exec", "-i", params.containerName, "sh", "-c", params.script, "moltbot-sandbox-fs"];
   if (params.args?.length) {
     dockerArgs.push(...params.args);
   }
@@ -102,10 +87,9 @@ export const dockerSandboxBackendManager: SandboxBackendManager = {
     let actualConfigLabel = entry.image;
     if (state.exists) {
       try {
-        const result = await execDocker(
-          ["inspect", "-f", "{{.Config.Image}}", entry.containerName],
-          { allowFailure: true },
-        );
+        const result = await execDocker(["inspect", "-f", "{{.Config.Image}}", entry.containerName], {
+          allowFailure: true,
+        });
         if (result.code === 0) {
           actualConfigLabel = result.stdout.trim() || actualConfigLabel;
         }

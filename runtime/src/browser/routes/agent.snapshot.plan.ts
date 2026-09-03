@@ -36,8 +36,7 @@ export function resolveSnapshotPlan(params: {
   const refsModeRaw = toStringOrEmpty(params.query.refs).trim();
   const refsMode: "aria" | "role" | undefined =
     refsModeRaw === "aria" ? "aria" : refsModeRaw === "role" ? "role" : undefined;
-  const explicitFormat =
-    params.query.format === "aria" ? "aria" : params.query.format === "ai" ? "ai" : undefined;
+  const explicitFormat = params.query.format === "aria" ? "aria" : params.query.format === "ai" ? "ai" : undefined;
   const format = resolveDefaultSnapshotFormat({
     profile: params.profile,
     hasPlaywright: params.hasPlaywright,
@@ -49,8 +48,7 @@ export function resolveSnapshotPlan(params: {
   });
   const limitRaw = typeof params.query.limit === "string" ? Number(params.query.limit) : undefined;
   const hasMaxChars = Object.hasOwn(params.query, "maxChars");
-  const maxCharsRaw =
-    typeof params.query.maxChars === "string" ? Number(params.query.maxChars) : undefined;
+  const maxCharsRaw = typeof params.query.maxChars === "string" ? Number(params.query.maxChars) : undefined;
   const limit = Number.isFinite(limitRaw) ? limitRaw : undefined;
   const maxChars =
     typeof maxCharsRaw === "number" && Number.isFinite(maxCharsRaw) && maxCharsRaw > 0
@@ -69,8 +67,7 @@ export function resolveSnapshotPlan(params: {
   const depthRaw = toNumber(params.query.depth);
   const interactive = interactiveRaw ?? (mode === "efficient" ? true : undefined);
   const compact = compactRaw ?? (mode === "efficient" ? true : undefined);
-  const depth =
-    depthRaw ?? (mode === "efficient" ? DEFAULT_AI_SNAPSHOT_EFFICIENT_DEPTH : undefined);
+  const depth = depthRaw ?? (mode === "efficient" ? DEFAULT_AI_SNAPSHOT_EFFICIENT_DEPTH : undefined);
   const selectorValue = toStringOrEmpty(params.query.selector).trim() || undefined;
   const frameSelectorValue = toStringOrEmpty(params.query.frame).trim() || undefined;
 

@@ -1,9 +1,5 @@
 import { isRecord } from "../utils.js";
-import {
-  buildUsageHttpErrorSnapshot,
-  fetchJson,
-  parseFiniteNumber,
-} from "./provider-usage.fetch.shared.js";
+import { buildUsageHttpErrorSnapshot, fetchJson, parseFiniteNumber } from "./provider-usage.fetch.shared.js";
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageWindow } from "./provider-usage.types.js";
 
@@ -137,13 +133,7 @@ const REMAINING_KEYS = [
 
 const PLAN_KEYS = ["plan", "plan_name", "planName", "product", "tier"] as const;
 
-const WINDOW_HOUR_KEYS = [
-  "window_hours",
-  "windowHours",
-  "duration_hours",
-  "durationHours",
-  "hours",
-] as const;
+const WINDOW_HOUR_KEYS = ["window_hours", "windowHours", "duration_hours", "durationHours", "hours"] as const;
 
 const WINDOW_MINUTE_KEYS = [
   "window_minutes",
@@ -279,9 +269,7 @@ function deriveUsedPercent(payload: Record<string, unknown>): number | null {
   }
 
   const fromCounts =
-    total && total > 0 && used !== undefined && Number.isFinite(used)
-      ? clampPercent((used / total) * 100)
-      : null;
+    total && total > 0 && used !== undefined && Number.isFinite(used) ? clampPercent((used / total) * 100) : null;
 
   const percentRaw = pickNumber(payload, PERCENT_KEYS);
   if (percentRaw !== undefined) {

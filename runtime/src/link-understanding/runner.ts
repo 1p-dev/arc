@@ -5,10 +5,7 @@ import type { LinkModelConfig, LinkToolsConfig } from "../config/types.tools.js"
 import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { CLI_OUTPUT_MAX_BUFFER } from "../media-understanding/defaults.js";
 import { resolveTimeoutMs } from "../media-understanding/resolve.js";
-import {
-  normalizeMediaUnderstandingChatType,
-  resolveMediaUnderstandingScope,
-} from "../media-understanding/scope.js";
+import { normalizeMediaUnderstandingChatType, resolveMediaUnderstandingScope } from "../media-understanding/scope.js";
 import { runExec } from "../process/exec.js";
 import { DEFAULT_LINK_TIMEOUT_SECONDS } from "./defaults.js";
 import { extractLinksFromMessage } from "./detect.js";
@@ -18,10 +15,7 @@ export type LinkUnderstandingResult = {
   outputs: string[];
 };
 
-function resolveScopeDecision(params: {
-  config?: LinkToolsConfig;
-  ctx: MsgContext;
-}): "allow" | "deny" {
+function resolveScopeDecision(params: { config?: LinkToolsConfig; ctx: MsgContext }): "allow" | "deny" {
   return resolveMediaUnderstandingScope({
     scope: params.config?.scope,
     sessionKey: params.ctx.SessionKey,
@@ -30,10 +24,7 @@ function resolveScopeDecision(params: {
   });
 }
 
-function resolveTimeoutMsFromConfig(params: {
-  config?: LinkToolsConfig;
-  entry: LinkModelConfig;
-}): number {
+function resolveTimeoutMsFromConfig(params: { config?: LinkToolsConfig; entry: LinkModelConfig }): number {
   const configured = params.entry.timeoutSeconds ?? params.config?.timeoutSeconds;
   return resolveTimeoutMs(configured, DEFAULT_LINK_TIMEOUT_SECONDS);
 }
@@ -57,9 +48,7 @@ async function runCliEntry(params: {
     ...params.ctx,
     LinkUrl: params.url,
   };
-  const argv = [command, ...args].map((part, index) =>
-    index === 0 ? part : applyTemplate(part, templCtx),
-  );
+  const argv = [command, ...args].map((part, index) => (index === 0 ? part : applyTemplate(part, templCtx)));
 
   if (shouldLogVerbose()) {
     logVerbose(`Link understanding via CLI: ${argv.join(" ")}`);

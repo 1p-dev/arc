@@ -12,14 +12,10 @@ type AnyMock = ReturnType<typeof vi.fn>;
 type AnyAsyncMock = ReturnType<typeof vi.fn>;
 type LoadConfigFn = typeof import("easy/plugin-sdk/config-runtime").loadConfig;
 type ResolveStorePathFn = typeof import("easy/plugin-sdk/config-runtime").resolveStorePath;
-type TelegramBotRuntimeForTest = NonNullable<
-  Parameters<typeof import("./bot.js").setTelegramBotRuntimeForTest>[0]
->;
+type TelegramBotRuntimeForTest = NonNullable<Parameters<typeof import("./bot.js").setTelegramBotRuntimeForTest>[0]>;
 type DispatchReplyWithBufferedBlockDispatcherFn =
   typeof import("easy/plugin-sdk/reply-runtime").dispatchReplyWithBufferedBlockDispatcher;
-type DispatchReplyWithBufferedBlockDispatcherResult = Awaited<
-  ReturnType<DispatchReplyWithBufferedBlockDispatcherFn>
->;
+type DispatchReplyWithBufferedBlockDispatcherResult = Awaited<ReturnType<DispatchReplyWithBufferedBlockDispatcherFn>>;
 type DispatchReplyHarnessParams = Parameters<DispatchReplyWithBufferedBlockDispatcherFn>[0];
 
 const EMPTY_REPLY_COUNTS: DispatchReplyWithBufferedBlockDispatcherResult["counts"] = {
@@ -53,9 +49,7 @@ const { loadConfig, resolveStorePathMock } = vi.hoisted(
     resolveStorePathMock: MockFn<ResolveStorePathFn>;
   } => ({
     loadConfig: vi.fn<LoadConfigFn>(() => ({})),
-    resolveStorePathMock: vi.fn<ResolveStorePathFn>(
-      (storePath?: string) => storePath ?? sessionStorePath,
-    ),
+    resolveStorePathMock: vi.fn<ResolveStorePathFn>((storePath?: string) => storePath ?? sessionStorePath),
   }),
 );
 
@@ -130,14 +124,11 @@ const replySpyHoisted = vi.hoisted(() => ({
 
 async function dispatchHarnessReplies(
   params: DispatchReplyHarnessParams,
-  runReply: (
-    params: DispatchReplyHarnessParams,
-  ) => Promise<ReplyPayload | ReplyPayload[] | undefined>,
+  runReply: (params: DispatchReplyHarnessParams) => Promise<ReplyPayload | ReplyPayload[] | undefined>,
 ): Promise<DispatchReplyWithBufferedBlockDispatcherResult> {
   await params.dispatcherOptions.typingCallbacks?.onReplyStart?.();
   const reply = await runReply(params);
-  const payloads: ReplyPayload[] =
-    reply === undefined ? [] : Array.isArray(reply) ? reply : [reply];
+  const payloads: ReplyPayload[] = reply === undefined ? [] : Array.isArray(reply) ? reply : [reply];
   const dispatcher = createReplyDispatcher({
     deliver: async (payload, info) => {
       await params.dispatcherOptions.deliver?.(payload, info);
@@ -183,8 +174,7 @@ const dispatchReplyHoisted = vi.hoisted(() => ({
 export const listSkillCommandsForAgents = skillCommandListHoisted.listSkillCommandsForAgents;
 const buildModelsProviderData = modelProviderDataHoisted.buildModelsProviderData;
 export const replySpy = replySpyHoisted.replySpy;
-export const dispatchReplyWithBufferedBlockDispatcher =
-  dispatchReplyHoisted.dispatchReplyWithBufferedBlockDispatcher;
+export const dispatchReplyWithBufferedBlockDispatcher = dispatchReplyHoisted.dispatchReplyWithBufferedBlockDispatcher;
 
 function parseModelRef(raw: string): { provider?: string; model: string } {
   const trimmed = raw.trim();
@@ -252,8 +242,7 @@ vi.doMock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
     ...actual,
     getReplyFromConfig: replySpyHoisted.replySpy,
     __replySpy: replySpyHoisted.replySpy,
-    dispatchReplyWithBufferedBlockDispatcher:
-      dispatchReplyHoisted.dispatchReplyWithBufferedBlockDispatcher,
+    dispatchReplyWithBufferedBlockDispatcher: dispatchReplyHoisted.dispatchReplyWithBufferedBlockDispatcher,
   };
 });
 vi.doMock("easy/plugin-sdk/reply-runtime.js", async (importOriginal) => {
@@ -262,8 +251,7 @@ vi.doMock("easy/plugin-sdk/reply-runtime.js", async (importOriginal) => {
     ...actual,
     getReplyFromConfig: replySpyHoisted.replySpy,
     __replySpy: replySpyHoisted.replySpy,
-    dispatchReplyWithBufferedBlockDispatcher:
-      dispatchReplyHoisted.dispatchReplyWithBufferedBlockDispatcher,
+    dispatchReplyWithBufferedBlockDispatcher: dispatchReplyHoisted.dispatchReplyWithBufferedBlockDispatcher,
   };
 });
 
@@ -324,9 +312,8 @@ export const middlewareUseSpy: AnyMock = grammySpies.middlewareUseSpy;
 export const onSpy: AnyMock = grammySpies.onSpy;
 export const stopSpy: AnyMock = grammySpies.stopSpy;
 export const commandSpy: AnyMock = grammySpies.commandSpy;
-export const botCtorSpy: MockFn<
-  (token: string, options?: { client?: { fetch?: typeof fetch } }) => void
-> = grammySpies.botCtorSpy;
+export const botCtorSpy: MockFn<(token: string, options?: { client?: { fetch?: typeof fetch } }) => void> =
+  grammySpies.botCtorSpy;
 export const answerCallbackQuerySpy: AnyAsyncMock = grammySpies.answerCallbackQuerySpy;
 export const sendChatActionSpy: AnyMock = grammySpies.sendChatActionSpy;
 export const editMessageTextSpy: AnyAsyncMock = grammySpies.editMessageTextSpy;
@@ -378,38 +365,28 @@ export const telegramBotRuntimeForTest: TelegramBotRuntimeForTest = {
       public token: string,
       public options?: { client?: { fetch?: typeof fetch } },
     ) {
-      (grammySpies.botCtorSpy as unknown as (token: string, options?: unknown) => void)(
-        token,
-        options,
-      );
+      (grammySpies.botCtorSpy as unknown as (token: string, options?: unknown) => void)(token, options);
     }
   } as unknown as TelegramBotRuntimeForTest["Bot"],
   sequentialize: ((keyFn: (ctx: unknown) => string) => {
     sequentializeKey = keyFn;
     return (
-      runnerHoisted.sequentializeSpy as unknown as () => ReturnType<
-        TelegramBotRuntimeForTest["sequentialize"]
-      >
+      runnerHoisted.sequentializeSpy as unknown as () => ReturnType<TelegramBotRuntimeForTest["sequentialize"]>
     )();
   }) as unknown as TelegramBotRuntimeForTest["sequentialize"],
   apiThrottler: (() =>
-    (
-      runnerHoisted.throttlerSpy as unknown as () => unknown
-    )()) as unknown as TelegramBotRuntimeForTest["apiThrottler"],
+    (runnerHoisted.throttlerSpy as unknown as () => unknown)()) as unknown as TelegramBotRuntimeForTest["apiThrottler"],
 };
 export const telegramBotDepsForTest: TelegramBotDeps = {
   loadConfig,
   resolveStorePath: resolveStorePathMock,
-  readChannelAllowFromStore:
-    readChannelAllowFromStore as TelegramBotDeps["readChannelAllowFromStore"],
-  upsertChannelPairingRequest:
-    upsertChannelPairingRequest as TelegramBotDeps["upsertChannelPairingRequest"],
+  readChannelAllowFromStore: readChannelAllowFromStore as TelegramBotDeps["readChannelAllowFromStore"],
+  upsertChannelPairingRequest: upsertChannelPairingRequest as TelegramBotDeps["upsertChannelPairingRequest"],
   enqueueSystemEvent: enqueueSystemEventSpy as TelegramBotDeps["enqueueSystemEvent"],
   dispatchReplyWithBufferedBlockDispatcher,
   loadWebMedia: loadWebMedia as TelegramBotDeps["loadWebMedia"],
   buildModelsProviderData: buildModelsProviderData as TelegramBotDeps["buildModelsProviderData"],
-  listSkillCommandsForAgents:
-    listSkillCommandsForAgents as TelegramBotDeps["listSkillCommandsForAgents"],
+  listSkillCommandsForAgents: listSkillCommandsForAgents as TelegramBotDeps["listSkillCommandsForAgents"],
   wasSentByBot: wasSentByBot as TelegramBotDeps["wasSentByBot"],
 };
 
@@ -454,9 +431,7 @@ export function makeTelegramMessageCtx(params: {
       text: params.text,
       date: params.date ?? 1736380800,
       message_id: params.messageId ?? 42,
-      ...(params.messageThreadId === undefined
-        ? {}
-        : { message_thread_id: params.messageThreadId }),
+      ...(params.messageThreadId === undefined ? {} : { message_thread_id: params.messageThreadId }),
     },
     me: { username: "openclaw_bot" },
     getFile: async () => ({ download: async () => new Uint8Array() }),

@@ -1,8 +1,5 @@
 import crypto from "node:crypto";
-import {
-  hasOutboundReplyContent,
-  resolveSendableOutboundReplyParts,
-} from "easy/plugin-sdk/reply-payload";
+import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { lookupContextTokens } from "../../agents/context.js";
@@ -41,11 +38,7 @@ import {
   shouldTrackMemoryReminderReplies,
 } from "./agent-runner-memory.js";
 import { resolveRunAuthProfile } from "./agent-runner-utils.js";
-import {
-  resolveOriginAccountId,
-  resolveOriginMessageProvider,
-  resolveOriginMessageTo,
-} from "./origin-routing.js";
+import { resolveOriginAccountId, resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
 import { refreshQueuedFollowupSession, type FollowupRun } from "./queue.js";
 import {
   applyReplyThreading,
@@ -113,10 +106,7 @@ export function createFollowupRunner(params: {
       if (!payload || !hasOutboundReplyContent(payload)) {
         continue;
       }
-      if (
-        isSilentReplyText(payload.text, SILENT_REPLY_TOKEN) &&
-        !resolveSendableOutboundReplyParts(payload).hasMedia
-      ) {
+      if (isSilentReplyText(payload.text, SILENT_REPLY_TOKEN) && !resolveSendableOutboundReplyParts(payload).hasMedia) {
         continue;
       }
       await typingSignals.signalTextDelta(payload.text);
@@ -199,8 +189,7 @@ export function createFollowupRunner(params: {
       let runResult: Awaited<ReturnType<typeof runEmbeddedPiAgent>>;
       let fallbackProvider = queued.run.provider;
       let fallbackModel = queued.run.model;
-      let activeSessionEntry =
-        (sessionKey ? sessionStore?.[sessionKey] : undefined) ?? sessionEntry;
+      let activeSessionEntry = (sessionKey ? sessionStore?.[sessionKey] : undefined) ?? sessionEntry;
       activeSessionEntry = await runMemoryReminderIfNeeded({
         cfg: queued.run.config,
         provider: queued.run.provider,
@@ -217,10 +206,7 @@ export function createFollowupRunner(params: {
       );
       const fallbackCompaction = createModelFallbackCompactionController({
         initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(activeSessionEntry),
-        pendingInputTokens: estimateModelFallbackPendingInputTokens(
-          queued.prompt,
-          queued.inboundSystemContext,
-        ),
+        pendingInputTokens: estimateModelFallbackPendingInputTokens(queued.prompt, queued.inboundSystemContext),
         compact: async (candidate) =>
           await compactEmbeddedPiSession({
             sessionId: queued.run.sessionId,
@@ -230,8 +216,7 @@ export function createFollowupRunner(params: {
             messageProvider: queued.run.messageProvider,
             agentAccountId: queued.run.agentAccountId,
             currentChannelId: queued.originatingTo,
-            currentThreadTs:
-              queued.originatingThreadId != null ? String(queued.originatingThreadId) : undefined,
+            currentThreadTs: queued.originatingThreadId != null ? String(queued.originatingThreadId) : undefined,
             groupId: queued.run.groupId,
             groupChannel: queued.run.groupChannel,
             groupSpace: queued.run.groupSpace,
@@ -284,8 +269,7 @@ export function createFollowupRunner(params: {
           activeCandidate: resolveSessionActiveModelCandidate(activeSessionEntry),
           beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
           run: async (provider, model, runOptions) => {
-            const isFallbackRetry =
-              runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
+            const isFallbackRetry = runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
             fallbackAttemptIndex += 1;
             const resumeFailedTurn = isFallbackRetry && turnPersisted;
             const attemptPrompt = queued.prompt;
@@ -308,10 +292,7 @@ export function createFollowupRunner(params: {
                 messageTo: queued.originatingTo,
                 messageThreadId: queued.originatingThreadId,
                 currentChannelId: queued.originatingTo,
-                currentThreadTs:
-                  queued.originatingThreadId != null
-                    ? String(queued.originatingThreadId)
-                    : undefined,
+                currentThreadTs: queued.originatingThreadId != null ? String(queued.originatingThreadId) : undefined,
                 groupId: queued.run.groupId,
                 groupChannel: queued.run.groupChannel,
                 groupSpace: queued.run.groupSpace,
@@ -354,22 +335,14 @@ export function createFollowupRunner(params: {
                 timeoutMs: queued.run.timeoutMs,
                 runId,
                 deferAttemptTimeoutLifecycle: true,
-                abortSignal: combineModelFallbackAbortSignals(
-                  queued.deferredDispatch?.abortSignal,
-                  runOptions?.signal,
-                ),
+                abortSignal: combineModelFallbackAbortSignals(queued.deferredDispatch?.abortSignal, runOptions?.signal),
                 allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
                 blockReplyBreak: queued.run.blockReplyBreak,
                 bootstrapPromptWarningSignaturesSeen,
                 bootstrapPromptWarningSignature:
-                  bootstrapPromptWarningSignaturesSeen[
-                    bootstrapPromptWarningSignaturesSeen.length - 1
-                  ],
+                  bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
                 onAgentEvent: (evt) => {
-                  if (
-                    evt.stream === "lifecycle" &&
-                    (evt.data.phase === "end" || evt.data.phase === "error")
-                  ) {
+                  if (evt.stream === "lifecycle" && (evt.data.phase === "end" || evt.data.phase === "error")) {
                     lifecycleEnded = true;
                   }
                   if (evt.stream !== "compaction") {
@@ -385,10 +358,7 @@ export function createFollowupRunner(params: {
               bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
                 result.meta?.systemPromptReport,
               );
-              const resultCompactionCount = Math.max(
-                0,
-                result.meta?.agentMeta?.compactionCount ?? 0,
-              );
+              const resultCompactionCount = Math.max(0, result.meta?.agentMeta?.compactionCount ?? 0);
               attemptCompactionCount = Math.max(attemptCompactionCount, resultCompactionCount);
               return result;
             } finally {

@@ -38,13 +38,10 @@ type ActiveListenerState = {
   current: ActiveWebListener | null;
 };
 
-const state = resolveGlobalSingleton<ActiveListenerState>(
-  WHATSAPP_ACTIVE_LISTENER_STATE_KEY,
-  () => ({
-    listeners: new Map<string, ActiveWebListener>(),
-    current: null,
-  }),
-);
+const state = resolveGlobalSingleton<ActiveListenerState>(WHATSAPP_ACTIVE_LISTENER_STATE_KEY, () => ({
+  listeners: new Map<string, ActiveWebListener>(),
+  current: null,
+}));
 
 function getCurrentListener(): ActiveWebListener | null {
   return state.current;
@@ -73,10 +70,7 @@ export function requireActiveWebListener(accountId?: string | null): {
 }
 
 export function setActiveWebListener(listener: ActiveWebListener | null): void;
-export function setActiveWebListener(
-  accountId: string | null | undefined,
-  listener: ActiveWebListener | null,
-): void;
+export function setActiveWebListener(accountId: string | null | undefined, listener: ActiveWebListener | null): void;
 export function setActiveWebListener(
   accountIdOrListener: string | ActiveWebListener | null | undefined,
   maybeListener?: ActiveWebListener | null,

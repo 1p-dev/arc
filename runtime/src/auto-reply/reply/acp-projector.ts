@@ -167,11 +167,7 @@ export type AcpReplyProjector = {
 export function createAcpReplyProjector(params: {
   cfg: EasyConfig;
   shouldSendToolSummaries: boolean;
-  deliver: (
-    kind: ReplyDispatchKind,
-    payload: ReplyPayload,
-    meta?: AcpProjectedDeliveryMeta,
-  ) => Promise<boolean>;
+  deliver: (kind: ReplyDispatchKind, payload: ReplyPayload, meta?: AcpProjectedDeliveryMeta) => Promise<boolean>;
   provider?: string;
   accountId?: string;
 }): AcpReplyProjector {
@@ -293,11 +289,7 @@ export function createAcpReplyProjector(params: {
     await blockReplyPipeline.flush({ force });
   };
 
-  const emitSystemStatus = async (
-    text: string,
-    meta?: AcpProjectedDeliveryMeta,
-    opts?: { dedupe?: boolean },
-  ) => {
+  const emitSystemStatus = async (text: string, meta?: AcpProjectedDeliveryMeta, opts?: { dedupe?: boolean }) => {
     if (!params.shouldSendToolSummaries) {
       return;
     }

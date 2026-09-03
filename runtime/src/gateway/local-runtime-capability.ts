@@ -185,9 +185,7 @@ export class LocalRuntimeGatewayCapabilityRegistry {
     const allowedMethods = normalizeAllowedMethods(input.allowedMethods);
     const allowedHttpOperations = normalizeAllowedHttpOperations(input.allowedHttpOperations);
     if (allowedMethods.size === 0 && allowedHttpOperations.size === 0) {
-      throw new Error(
-        "a local runtime capability requires at least one gateway method or HTTP operation",
-      );
+      throw new Error("a local runtime capability requires at least one gateway method or HTTP operation");
     }
     const ttlMs = normalizeTtlMs(input.ttlMs);
     const runtimeUid = normalizeRuntimeUid(input.runtimeUid);
@@ -249,10 +247,7 @@ export class LocalRuntimeGatewayCapabilityRegistry {
     if (resolved.kind !== "resolved") {
       return resolved;
     }
-    if (
-      !KNOWN_HTTP_OPERATIONS.has(params.operation) ||
-      !resolved.entry.allowedHttpOperations.has(params.operation)
-    ) {
+    if (!KNOWN_HTTP_OPERATIONS.has(params.operation) || !resolved.entry.allowedHttpOperations.has(params.operation)) {
       return { kind: "denied" };
     }
     resolved.entry.lastUsedAtMs = resolved.now;
@@ -393,10 +388,7 @@ export function authorizeLocalRuntimeGatewayHttpOperation(params: {
   return localRuntimeGatewayCapabilities.authorizeHttpOperation(params);
 }
 
-export function authorizeLocalRuntimeGatewayCapabilityMethod(
-  capabilityId: string,
-  method: string,
-): boolean {
+export function authorizeLocalRuntimeGatewayCapabilityMethod(capabilityId: string, method: string): boolean {
   return localRuntimeGatewayCapabilities.authorizeMethod(capabilityId, method);
 }
 

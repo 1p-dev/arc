@@ -42,10 +42,7 @@ export function registerSecurityCli(program: Command) {
           ["openclaw security audit", "Run a local security audit."],
           ["openclaw security audit --deep", "Include best-effort live Gateway probe checks."],
           ["openclaw security audit --deep --token <token>", "Use explicit token for deep probe."],
-          [
-            "openclaw security audit --deep --password <password>",
-            "Use explicit password for deep probe.",
-          ],
+          ["openclaw security audit --deep --password <password>", "Use explicit password for deep probe."],
           ["openclaw security audit --fix", "Apply safe remediations and file-permission fixes."],
           ["openclaw security audit --json", "Output machine-readable JSON."],
         ])}\n\n${theme.muted("Docs:")} ${formatDocsLink("/cli/security", "docs.openclaw.ai/cli/security")}\n`,
@@ -63,13 +60,12 @@ export function registerSecurityCli(program: Command) {
       const fixResult = opts.fix ? await fixSecurityFootguns().catch((_err) => null) : null;
 
       const sourceConfig = loadConfig();
-      const { resolvedConfig: cfg, diagnostics: secretDiagnostics } =
-        await resolveCommandSecretRefsViaGateway({
-          config: sourceConfig,
-          commandName: "security audit",
-          targetIds: getSecurityAuditCommandSecretTargetIds(),
-          mode: "read_only_status",
-        });
+      const { resolvedConfig: cfg, diagnostics: secretDiagnostics } = await resolveCommandSecretRefsViaGateway({
+        config: sourceConfig,
+        commandName: "security audit",
+        targetIds: getSecurityAuditCommandSecretTargetIds(),
+        mode: "read_only_status",
+      });
       const report = await runSecurityAudit({
         config: cfg,
         sourceConfig,
@@ -87,9 +83,7 @@ export function registerSecurityCli(program: Command) {
 
       if (opts.json) {
         defaultRuntime.writeJson(
-          fixResult
-            ? { fix: fixResult, report, secretDiagnostics }
-            : { ...report, secretDiagnostics },
+          fixResult ? { fix: fixResult, report, secretDiagnostics } : { ...report, secretDiagnostics },
         );
         return;
       }
@@ -128,13 +122,9 @@ export function registerSecurityCli(program: Command) {
               if (action.ok) {
                 lines.push(muted(`  chmod ${mode} ${shortenHomePath(action.path)}`));
               } else if (action.skipped) {
-                lines.push(
-                  muted(`  skip chmod ${mode} ${shortenHomePath(action.path)} (${action.skipped})`),
-                );
+                lines.push(muted(`  skip chmod ${mode} ${shortenHomePath(action.path)} (${action.skipped})`));
               } else if (action.error) {
-                lines.push(
-                  muted(`  chmod ${mode} ${shortenHomePath(action.path)} failed: ${action.error}`),
-                );
+                lines.push(muted(`  chmod ${mode} ${shortenHomePath(action.path)} failed: ${action.error}`));
               }
               continue;
             }
@@ -155,8 +145,7 @@ export function registerSecurityCli(program: Command) {
         }
       }
 
-      const bySeverity = (sev: "critical" | "warn" | "info") =>
-        report.findings.filter((f) => f.severity === sev);
+      const bySeverity = (sev: "critical" | "warn" | "info") => report.findings.filter((f) => f.severity === sev);
 
       const render = (sev: "critical" | "warn" | "info") => {
         const list = bySeverity(sev);

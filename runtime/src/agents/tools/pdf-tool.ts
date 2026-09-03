@@ -22,10 +22,7 @@ import {
   resolveModelRuntimeApiKey,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
-import {
-  buildToolModelConfigFromCandidates,
-  resolveDefaultModelRef,
-} from "./model-config.helpers.js";
+import { buildToolModelConfigFromCandidates, resolveDefaultModelRef } from "./model-config.helpers.js";
 import { anthropicAnalyzePdf, geminiAnalyzePdf } from "./pdf-native-providers.js";
 import {
   coercePdfAssistantText,
@@ -75,10 +72,7 @@ const PDF_MAX_PIXELS = 4_000_000;
  * Resolve the effective PDF model config.
  * Falls back to the image model config, then to provider-specific defaults.
  */
-export function resolvePdfModelConfigForTool(params: {
-  cfg?: EasyConfig;
-  agentDir: string;
-}): ImageModelConfig | null {
+export function resolvePdfModelConfigForTool(params: { cfg?: EasyConfig; agentDir: string }): ImageModelConfig | null {
   // Check for explicit PDF model config first
   const explicitPdf = coercePdfModelConfig(params.cfg);
   if (explicitPdf.primary?.trim() || (explicitPdf.fallbacks?.length ?? 0) > 0) {
@@ -107,10 +101,7 @@ export function resolvePdfModelConfigForTool(params: {
   return buildToolModelConfigFromCandidates({
     explicit: {},
     agentDir: params.agentDir,
-    candidates: [
-      ...(providerVision ? [providerVision] : []),
-      ...curatedMediaFallbackChain("document"),
-    ],
+    candidates: [...(providerVision ? [providerVision] : []), ...curatedMediaFallbackChain("document")],
   });
 }
 
@@ -119,9 +110,7 @@ export function resolvePdfModelConfigForTool(params: {
 // ---------------------------------------------------------------------------
 
 function buildPdfExtractionContext(prompt: string, extractions: PdfExtractedContent[]): Context {
-  const content: Array<
-    { type: "text"; text: string } | { type: "image"; data: string; mimeType: string }
-  > = [];
+  const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [];
 
   // Add extracted text and images
   for (let i = 0; i < extractions.length; i++) {
@@ -235,9 +224,7 @@ async function runPdfPrompt(params: {
       if (hasImages && !model.input?.includes("image")) {
         const hasText = extractions.some((e) => e.text.trim().length > 0);
         if (!hasText) {
-          throw new Error(
-            `Model ${provider}/${modelId} does not support images and PDF has no extractable text.`,
-          );
+          throw new Error(`Model ${provider}/${modelId} does not support images and PDF has no extractable text.`);
         }
         const textOnlyExtractions: PdfExtractedContent[] = extractions.map((e) => ({
           text: e.text,
@@ -300,11 +287,8 @@ export function createPdfTool(options?: {
     return null;
   }
 
-  const maxBytesMbDefault = (
-    options?.config?.agents?.defaults as Record<string, unknown> | undefined
-  )?.pdfMaxBytesMb;
-  const maxPagesDefault = (options?.config?.agents?.defaults as Record<string, unknown> | undefined)
-    ?.pdfMaxPages;
+  const maxBytesMbDefault = (options?.config?.agents?.defaults as Record<string, unknown> | undefined)?.pdfMaxBytesMb;
+  const maxPagesDefault = (options?.config?.agents?.defaults as Record<string, unknown> | undefined)?.pdfMaxPages;
   const configuredMaxBytesMb =
     typeof maxBytesMbDefault === "number" && Number.isFinite(maxBytesMbDefault)
       ? maxBytesMbDefault
@@ -381,10 +365,7 @@ export function createPdfTool(options?: {
         };
       }
 
-      const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(
-        record,
-        DEFAULT_PROMPT,
-      );
+      const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(record, DEFAULT_PROMPT);
       const maxBytesMbRaw = typeof record.maxBytesMb === "number" ? record.maxBytesMb : undefined;
       const maxBytesMb =
         typeof maxBytesMbRaw === "number" && Number.isFinite(maxBytesMbRaw) && maxBytesMbRaw > 0
@@ -393,8 +374,7 @@ export function createPdfTool(options?: {
       const maxBytes = Math.floor(maxBytesMb * 1024 * 1024);
 
       // Parse page range
-      const pagesRaw =
-        typeof record.pages === "string" && record.pages.trim() ? record.pages.trim() : undefined;
+      const pagesRaw = typeof record.pages === "string" && record.pages.trim() ? record.pages.trim() : undefined;
 
       const sandboxConfig: SandboxedBridgeMediaPathConfig | null =
         options?.sandbox && options.sandbox.root.trim()
@@ -461,9 +441,7 @@ export function createPdfTool(options?: {
               inboundFallbackDir: "media/inbound",
             })
           : {
-              resolved: resolvedPdf.startsWith("file://")
-                ? resolvedPdf.slice("file://".length)
-                : resolvedPdf,
+              resolved: resolvedPdf.startsWith("file://") ? resolvedPdf.slice("file://".length) : resolvedPdf,
             };
 
         let media: Awaited<ReturnType<typeof loadWebMediaRaw>>;
@@ -503,18 +481,14 @@ export function createPdfTool(options?: {
         const base64 = media.buffer.toString("base64");
         const filename =
           media.fileName ??
-          (isHttpUrl
-            ? (new URL(trimmed).pathname.split("/").pop() ?? "document.pdf")
-            : "document.pdf");
+          (isHttpUrl ? (new URL(trimmed).pathname.split("/").pop() ?? "document.pdf") : "document.pdf");
 
         loadedPdfs.push({
           base64,
           buffer: media.buffer,
           filename,
           resolvedPath: resolvedPathInfo.resolved,
-          ...(resolvedPathInfo.rewrittenFrom
-            ? { rewrittenFrom: resolvedPathInfo.rewrittenFrom }
-            : {}),
+          ...(resolvedPathInfo.rewrittenFrom ? { rewrittenFrom: resolvedPathInfo.rewrittenFrom } : {}),
         });
       }
 
@@ -550,9 +524,7 @@ export function createPdfTool(options?: {
         loadedPdfs.length === 1
           ? {
               pdf: loadedPdfs[0].resolvedPath,
-              ...(loadedPdfs[0].rewrittenFrom
-                ? { rewrittenFrom: loadedPdfs[0].rewrittenFrom }
-                : {}),
+              ...(loadedPdfs[0].rewrittenFrom ? { rewrittenFrom: loadedPdfs[0].rewrittenFrom } : {}),
             }
           : {
               pdfs: loadedPdfs.map((p) => ({

@@ -2,10 +2,7 @@ import { normalizeProviderId } from "../agents/model-selection.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ProviderAuthMethod, ProviderPlugin } from "./types.js";
 
-export function resolveProviderMatch(
-  providers: ProviderPlugin[],
-  rawProvider?: string,
-): ProviderPlugin | null {
+export function resolveProviderMatch(providers: ProviderPlugin[], rawProvider?: string): ProviderPlugin | null {
   const raw = rawProvider?.trim();
   if (!raw) {
     return null;
@@ -14,17 +11,13 @@ export function resolveProviderMatch(
   return (
     providers.find((provider) => normalizeProviderId(provider.id) === normalized) ??
     providers.find(
-      (provider) =>
-        provider.aliases?.some((alias) => normalizeProviderId(alias) === normalized) ?? false,
+      (provider) => provider.aliases?.some((alias) => normalizeProviderId(alias) === normalized) ?? false,
     ) ??
     null
   );
 }
 
-export function pickAuthMethod(
-  provider: ProviderPlugin,
-  rawMethod?: string,
-): ProviderAuthMethod | null {
+export function pickAuthMethod(provider: ProviderPlugin, rawMethod?: string): ProviderAuthMethod | null {
   const raw = rawMethod?.trim();
   if (!raw) {
     return null;

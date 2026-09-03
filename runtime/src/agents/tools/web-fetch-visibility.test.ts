@@ -180,8 +180,7 @@ describe("sanitizeHtml", () => {
   });
 
   it("handles nested hidden elements without removing visible siblings", async () => {
-    const html =
-      '<div><p>Visible</p><span style="display:none">Hidden</span><p>Also visible</p></div>';
+    const html = '<div><p>Visible</p><span style="display:none">Hidden</span><p>Also visible</p></div>';
     const result = await sanitizeHtml(html);
     expect(result).toContain("Visible");
     expect(result).toContain("Also visible");

@@ -1,5 +1,5 @@
-import type { AccessJson } from "./memory-systems.js";
 import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import type { AccessJson } from "./memory-systems.js";
 export type MemorySystemScopePolicy = {
   /** The shared Memory Space is connected to the active project. */
   projectLinked: boolean;
@@ -42,9 +42,7 @@ export const NO_MEMORY_SYSTEM_SCOPE: MemorySystemScopePolicy = {
   globalWrite: false,
 };
 
-export type LegacyMemoryAccessUpdateValidation =
-  | { ok: true }
-  | { ok: false; code: string; message: string };
+export type LegacyMemoryAccessUpdateValidation = { ok: true } | { ok: false; code: string; message: string };
 
 /** Retained legacy ACL rows may be edited or removed, never expanded. */
 export function validateLegacyMemoryAccessUpdate(input: {
@@ -91,9 +89,7 @@ export function validateLegacyMemoryAccessUpdate(input: {
  * legacy owners retain read/search compatibility, but never gain implicit
  * write. The wildcard row does not create scope.
  */
-export function resolveMemorySystemAccess(
-  input: ResolveMemorySystemAccessInput,
-): EffectiveMemorySystemAccess {
+export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput): EffectiveMemorySystemAccess {
   const agentId = input.agentId?.trim();
   if (!agentId) {
     return {
@@ -107,8 +103,7 @@ export function resolveMemorySystemAccess(
     };
   }
 
-  const primaryOwner =
-    input.spaceKind === "agent" && input.ownerAgentId === agentId;
+  const primaryOwner = input.spaceKind === "agent" && input.ownerAgentId === agentId;
 
   // SANDBOX CLAMP. A jailed (customer-facing) agent never inherits project or
   // global scope, nor the legacy owners overlay: honouring intra-instance
@@ -124,9 +119,7 @@ export function resolveMemorySystemAccess(
     // A named entry DECIDES, even all-false: an explicit `r: false` beats the
     // public `*` fallback (same precedence as jailReadAccess).
     const publicFallback =
-      named === undefined &&
-      input.access.audience === "public" &&
-      input.access.agents["*"]?.r === true;
+      named === undefined && input.access.audience === "public" && input.access.agents["*"]?.r === true;
     // The legacy owners overlay stays readable in the jail (jailReadAccess
     // honours it) but never writable.
     const ownerOverlay = input.access.owners.includes(agentId);
@@ -146,19 +139,14 @@ export function resolveMemorySystemAccess(
   }
 
   const sharedGlobal = input.spaceKind === "shared" && input.policy.global;
-  const sharedProject =
-    input.spaceKind === "shared" && input.policy.projectLinked;
+  const sharedProject = input.spaceKind === "shared" && input.policy.projectLinked;
   const normalReadSearch = primaryOwner || sharedGlobal || sharedProject;
   const normalWrite =
-    primaryOwner ||
-    (sharedGlobal && input.policy.globalWrite) ||
-    (sharedProject && input.policy.projectWrite);
+    primaryOwner || (sharedGlobal && input.policy.globalWrite) || (sharedProject && input.policy.projectWrite);
 
   const named = input.access.agents[agentId];
-  const legacyNamedOverlay =
-    named !== undefined && (named.r || named.w || named.s);
-  const legacyOwnerOverlay =
-    input.spaceKind === "shared" && input.access.owners.includes(agentId);
+  const legacyNamedOverlay = named !== undefined && (named.r || named.w || named.s);
+  const legacyOwnerOverlay = input.spaceKind === "shared" && input.access.owners.includes(agentId);
   const scope = primaryOwner
     ? "primary"
     : sharedGlobal

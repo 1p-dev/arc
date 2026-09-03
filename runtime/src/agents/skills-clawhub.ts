@@ -140,18 +140,14 @@ async function ensureSkillRoot(rootDir: string): Promise<void> {
   throw new Error("downloaded archive is missing SKILL.md");
 }
 
-export async function readClawHubSkillsLockfile(
-  workspaceDir: string,
-): Promise<ClawHubSkillsLockfile> {
+export async function readClawHubSkillsLockfile(workspaceDir: string): Promise<ClawHubSkillsLockfile> {
   const candidates = [
     path.join(workspaceDir, DOT_DIR, "lock.json"),
     path.join(workspaceDir, LEGACY_DOT_DIR, "lock.json"),
   ];
   for (const candidate of candidates) {
     try {
-      const raw = JSON.parse(
-        await fs.readFile(candidate, "utf8"),
-      ) as Partial<ClawHubSkillsLockfile>;
+      const raw = JSON.parse(await fs.readFile(candidate, "utf8")) as Partial<ClawHubSkillsLockfile>;
       if (raw.version === 1 && raw.skills && typeof raw.skills === "object") {
         return {
           version: 1,
@@ -165,20 +161,14 @@ export async function readClawHubSkillsLockfile(
   return { version: 1, skills: {} };
 }
 
-export async function writeClawHubSkillsLockfile(
-  workspaceDir: string,
-  lockfile: ClawHubSkillsLockfile,
-): Promise<void> {
+export async function writeClawHubSkillsLockfile(workspaceDir: string, lockfile: ClawHubSkillsLockfile): Promise<void> {
   const targetPath = path.join(workspaceDir, DOT_DIR, "lock.json");
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
   await fs.writeFile(targetPath, `${JSON.stringify(lockfile, null, 2)}\n`, "utf8");
 }
 
 export async function readClawHubSkillOrigin(skillDir: string): Promise<ClawHubSkillOrigin | null> {
-  const candidates = [
-    path.join(skillDir, DOT_DIR, "origin.json"),
-    path.join(skillDir, LEGACY_DOT_DIR, "origin.json"),
-  ];
+  const candidates = [path.join(skillDir, DOT_DIR, "origin.json"), path.join(skillDir, LEGACY_DOT_DIR, "origin.json")];
   for (const candidate of candidates) {
     try {
       const raw = JSON.parse(await fs.readFile(candidate, "utf8")) as Partial<ClawHubSkillOrigin>;
@@ -198,10 +188,7 @@ export async function readClawHubSkillOrigin(skillDir: string): Promise<ClawHubS
   return null;
 }
 
-export async function writeClawHubSkillOrigin(
-  skillDir: string,
-  origin: ClawHubSkillOrigin,
-): Promise<void> {
+export async function writeClawHubSkillOrigin(skillDir: string, origin: ClawHubSkillOrigin): Promise<void> {
   const targetPath = path.join(skillDir, SKILL_ORIGIN_RELATIVE_PATH);
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
   await fs.writeFile(targetPath, `${JSON.stringify(origin, null, 2)}\n`, "utf8");
@@ -266,9 +253,7 @@ async function installExtractedSkill(params: {
   return { ok: true, targetDir };
 }
 
-async function performClawHubSkillInstall(
-  params: ClawHubInstallParams,
-): Promise<InstallClawHubSkillResult> {
+async function performClawHubSkillInstall(params: ClawHubInstallParams): Promise<InstallClawHubSkillResult> {
   try {
     const { detail, version } = await resolveInstallVersion({
       slug: params.slug,
@@ -332,9 +317,7 @@ async function performClawHubSkillInstall(
       };
     } finally {
       await fs.rm(archive.archivePath, { force: true }).catch(() => undefined);
-      await fs
-        .rm(path.dirname(archive.archivePath), { recursive: true, force: true })
-        .catch(() => undefined);
+      await fs.rm(path.dirname(archive.archivePath), { recursive: true, force: true }).catch(() => undefined);
     }
   } catch (err) {
     return {
@@ -344,9 +327,7 @@ async function performClawHubSkillInstall(
   }
 }
 
-async function installRequestedSkillFromClawHub(
-  params: ClawHubInstallParams,
-): Promise<InstallClawHubSkillResult> {
+async function installRequestedSkillFromClawHub(params: ClawHubInstallParams): Promise<InstallClawHubSkillResult> {
   try {
     return await performClawHubSkillInstall({
       ...params,
@@ -360,9 +341,7 @@ async function installRequestedSkillFromClawHub(
   }
 }
 
-async function installTrackedSkillFromClawHub(
-  params: ClawHubInstallParams,
-): Promise<InstallClawHubSkillResult> {
+async function installTrackedSkillFromClawHub(params: ClawHubInstallParams): Promise<InstallClawHubSkillResult> {
   try {
     return await performClawHubSkillInstall({
       ...params,

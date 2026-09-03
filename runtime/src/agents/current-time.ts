@@ -1,27 +1,9 @@
-import {
-  type TimeFormatPreference,
-  formatUserTime,
-  resolveUserTimeFormat,
-  resolveUserTimezone,
-} from "./date-time.js";
+import { type TimeFormatPreference, formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "./date-time.js";
 
 const AGENT_REQUEST_TIME_BUCKET_MS = 60_000;
 const AGENT_TIME_CONTEXT_MINUTE_PATTERN =
   /\[system\] time: (\d{1,2}:\d{2})(?::\d{2})?(am|pm) (\d{1,2}\/[A-Z][a-z]{2}\/\d{4} UTC) \[\/system\]/;
-const SHORT_UTC_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
+const SHORT_UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 export type CronStyleNow = {
   userTimezone: string;
@@ -82,19 +64,13 @@ export function buildAgentReplyTimeContext(params: {
 }
 
 /** Compare old or second-precision hidden time blocks by their UTC minute. */
-export function areAgentTimeContextsInSameMinute(
-  first: string | undefined,
-  second: string,
-): boolean {
+export function areAgentTimeContextsInSameMinute(first: string | undefined, second: string): boolean {
   const firstMatch = first?.match(AGENT_TIME_CONTEXT_MINUTE_PATTERN);
   const secondMatch = second.match(AGENT_TIME_CONTEXT_MINUTE_PATTERN);
   if (!firstMatch || !secondMatch) {
     return false;
   }
-  return (
-    `${firstMatch[1]}${firstMatch[2]} ${firstMatch[3]}` ===
-    `${secondMatch[1]}${secondMatch[2]} ${secondMatch[3]}`
-  );
+  return `${firstMatch[1]}${firstMatch[2]} ${firstMatch[3]}` === `${secondMatch[1]}${secondMatch[2]} ${secondMatch[3]}`;
 }
 
 /** Assemble the newest non-base prompt suffix for CLI and ACP backends. */
@@ -110,16 +86,13 @@ export function buildAgentTurnPromptWithTimeContext(params: {
     replyTimestampMs: params.replyTimestampMs,
     force: params.forceReplyTimestamp,
   });
-  return [params.requestSystemContext, params.prompt, replySystemContext]
-    .filter(Boolean)
-    .join("\n\n");
+  return [params.requestSystemContext, params.prompt, replySystemContext].filter(Boolean).join("\n\n");
 }
 
 export function resolveCronStyleNow(cfg: TimeConfigLike, nowMs: number): CronStyleNow {
   const userTimezone = resolveUserTimezone(cfg.agents?.defaults?.userTimezone);
   const userTimeFormat = resolveUserTimeFormat(cfg.agents?.defaults?.timeFormat);
-  const formattedTime =
-    formatUserTime(new Date(nowMs), userTimezone, userTimeFormat) ?? new Date(nowMs).toISOString();
+  const formattedTime = formatUserTime(new Date(nowMs), userTimezone, userTimeFormat) ?? new Date(nowMs).toISOString();
   const utcTime = new Date(nowMs).toISOString().replace("T", " ").slice(0, 16) + " UTC";
   const timeLine = `Current time: ${formattedTime} (${userTimezone}) / ${utcTime}`;
   return { userTimezone, formattedTime, timeLine };

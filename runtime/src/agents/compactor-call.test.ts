@@ -185,9 +185,7 @@ describe("resolveCompactorReasoningLevel", () => {
   });
 
   it("resolves a model with no reasoning surface to off", () => {
-    expect(resolveCompactorReasoningLevel(modelFor("custom", "uncurated-plain", false))).toBe(
-      "off",
-    );
+    expect(resolveCompactorReasoningLevel(modelFor("custom", "uncurated-plain", false))).toBe("off");
   });
 
   it("always returns a level the curated model actually declares", () => {

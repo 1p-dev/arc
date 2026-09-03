@@ -54,10 +54,7 @@ function makeAutoModel(overrides: Record<string, unknown> = {}) {
   });
 }
 
-async function withFetchPathTest(
-  mockFetch: ReturnType<typeof vi.fn>,
-  runAssertions: () => Promise<void>,
-) {
+async function withFetchPathTest(mockFetch: ReturnType<typeof vi.fn>, runAssertions: () => Promise<void>) {
   const origNodeEnv = process.env.NODE_ENV;
   const origVitest = process.env.VITEST;
   delete process.env.NODE_ENV;

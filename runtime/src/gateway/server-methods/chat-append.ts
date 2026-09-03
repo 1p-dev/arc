@@ -31,12 +31,8 @@ import {
   transcribeAudioAttachmentRefs,
 } from "../../sessions/chat-attachment-manifest.js";
 import { hasDynamicSurface } from "../../sessions/surface-presence.js";
-import {
-  appendTranscriptMessage,
-  type TranscriptAppendableMessage,
-} from "../../sessions/transcript-append.js";
+import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
-import type { GatewayRequestHandlers } from "./types.js";
 import {
   formatInlineUserTurnRejection,
   getInlineUserTurnRejection,
@@ -46,6 +42,7 @@ import {
   respondInlineUserTurnRejection,
 } from "./chat-append/inline-user-turn.js";
 import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
+import type { GatewayRequestHandlers } from "./types.js";
 
 /**
  * The durable session-input queue, resolved late. The proxy reads the process
@@ -121,19 +118,10 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
     const message = typeof p.message === "string" ? p.message : "";
     const displayText =
-      typeof p.displayText === "string" && p.displayText.trim().length > 0
-        ? p.displayText.trim()
-        : message;
-    const role =
-      p.role === "assistant"
-        ? "assistant"
-        : p.role === undefined || p.role === "user"
-          ? "user"
-          : null;
+      typeof p.displayText === "string" && p.displayText.trim().length > 0 ? p.displayText.trim() : message;
+    const role = p.role === "assistant" ? "assistant" : p.role === undefined || p.role === "user" ? "user" : null;
     const idempotencyKey =
-      typeof p.idempotencyKey === "string" && p.idempotencyKey.trim().length > 0
-        ? p.idempotencyKey.trim()
-        : undefined;
+      typeof p.idempotencyKey === "string" && p.idempotencyKey.trim().length > 0 ? p.idempotencyKey.trim() : undefined;
     const startTurn = p.startTurn === true;
     const parsedSessionOverrides = parseChatSessionOverrides(p.sessionOverrides);
     const extraSystemPrompt =
@@ -185,14 +173,10 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
     }
 
     try {
-      const extractedUserMessage =
-        role === "user" ? extractAttachmentManifestFromText(message) : undefined;
+      const extractedUserMessage = role === "user" ? extractAttachmentManifestFromText(message) : undefined;
       const inlineUserText = role === "user" ? extractInlineUserTextForLimit(message) : undefined;
-      const inlineUserTurnRejection = inlineUserText
-        ? getInlineUserTurnRejection(inlineUserText)
-        : undefined;
-      const { agentId, sessionId, filePath, created, easySessionVersion } =
-        await ensureAppendableSession(sessionKey);
+      const inlineUserTurnRejection = inlineUserText ? getInlineUserTurnRejection(inlineUserText) : undefined;
+      const { agentId, sessionId, filePath, created, easySessionVersion } = await ensureAppendableSession(sessionKey);
       if (inlineUserTurnRejection) {
         const warning = await appendSystemEntryInSessionLane({
           sessionKey,
@@ -203,9 +187,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             attemptedBytes: inlineUserTurnRejection.attemptedBytes,
             limitBytes: inlineUserTurnRejection.limitBytes,
           },
-          ...(idempotencyKey
-            ? { idempotencyKey: `${idempotencyKey}:inline-user-turn-rejected` }
-            : {}),
+          ...(idempotencyKey ? { idempotencyKey: `${idempotencyKey}:inline-user-turn-rejected` } : {}),
         });
         if (!warning.ok) {
           context.logGateway.warn(
@@ -222,9 +204,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         const extracted = extractedUserMessage;
         if (extracted.attachments.length > 0) {
           const hasGenericAudioAttachment = extracted.attachments.some(
-            (attachment) =>
-              attachment.mimeType.startsWith("audio/") &&
-              attachment.origin !== "voice-recorder",
+            (attachment) => attachment.mimeType.startsWith("audio/") && attachment.origin !== "voice-recorder",
           );
           if (hasGenericAudioAttachment && startTurn) {
             await requireChatAttachmentRefsAccess(extracted.attachments, {
@@ -261,9 +241,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
                 .replace(/^voice note\s*/i, "")
                 .trim();
               const transcriptText = transcripts.join("\n\n");
-              const resolvedText = cleanedText
-                ? `${transcriptText}\n\n${cleanedText}`
-                : transcriptText;
+              const resolvedText = cleanedText ? `${transcriptText}\n\n${cleanedText}` : transcriptText;
               finalMessage = appendAttachmentManifestToText(resolvedText, extracted.attachments);
               effectiveDisplayText = resolvedText;
             }
@@ -279,9 +257,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             kind: "user",
             text: finalMessage,
             inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
-            ...(parsedSessionOverrides.value
-              ? { sessionOverrides: parsedSessionOverrides.value }
-              : {}),
+            ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
             ...(forwardedAttachments ? { attachments: forwardedAttachments } : {}),
             ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
           },

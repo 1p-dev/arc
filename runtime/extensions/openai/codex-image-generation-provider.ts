@@ -174,9 +174,7 @@ export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvid
       }
       const accountId = deriveCodexAccountId(auth.apiKey);
       if (!accountId) {
-        throw new Error(
-          "ChatGPT (Codex) credential carries no chatgpt_account_id claim -- reconnect the account.",
-        );
+        throw new Error("ChatGPT (Codex) credential carries no chatgpt_account_id claim -- reconnect the account.");
       }
 
       const content: Array<Record<string, string>> = [{ type: "input_text", text: req.prompt }];
@@ -228,9 +226,7 @@ export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvid
 
       if (!response.ok) {
         const text = await response.text().catch(() => "");
-        throw new Error(
-          `ChatGPT image generation failed (${response.status}): ${text || response.statusText}`,
-        );
+        throw new Error(`ChatGPT image generation failed (${response.status}): ${text || response.statusText}`);
       }
 
       const events = parseSseEvents(await response.text());

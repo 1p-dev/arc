@@ -1,14 +1,8 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
 import type { MessagingToolSend } from "./pi-embedded-messaging.js";
-import {
-  handleToolExecutionEnd,
-  handleToolExecutionStart,
-} from "./pi-embedded-subscribe.handlers.tools.js";
-import type {
-  ToolCallSummary,
-  ToolHandlerContext,
-} from "./pi-embedded-subscribe.handlers.types.js";
+import { handleToolExecutionEnd, handleToolExecutionStart } from "./pi-embedded-subscribe.handlers.tools.js";
+import type { ToolCallSummary, ToolHandlerContext } from "./pi-embedded-subscribe.handlers.types.js";
 
 type ToolExecutionStartEvent = Extract<AgentEvent, { type: "tool_execution_start" }>;
 type ToolExecutionEndEvent = Extract<AgentEvent, { type: "tool_execution_end" }>;
@@ -439,10 +433,7 @@ describe("messaging tool media URL tracking", () => {
     };
     await handleToolExecutionEnd(ctx, endEvt);
 
-    expect(ctx.state.messagingToolSentMediaUrls).toEqual([
-      "file:///img-a.jpg",
-      "file:///img-b.jpg",
-    ]);
+    expect(ctx.state.messagingToolSentMediaUrls).toEqual(["file:///img-a.jpg", "file:///img-b.jpg"]);
   });
 
   it("trims messagingToolSentMediaUrls to 200 on commit (FIFO)", async () => {

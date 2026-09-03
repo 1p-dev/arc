@@ -1,16 +1,16 @@
 import { randomUUID } from "crypto";
 import path from "node:path";
-import { JobRunInput } from "../registry/tool-schemas.js";
+import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
+import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";
+import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
+import { reactivateJobIfNeeded } from "../../../jobs/model/reactivate.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { getJob } from "../../../jobs/store/jobs.js";
 import { appendJobRunId, insertRun, listRuns, updateRun } from "../../../jobs/store/runs.js";
-import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest, Run } from "../../../orchestration/types.js";
 import { listProjectsForEntity } from "../../../projects/store.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
-import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
-import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";
-import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
-import { reactivateJobIfNeeded } from "../../../jobs/model/reactivate.js";
+import { JobRunInput } from "../registry/tool-schemas.js";
 
 const MIN_SPAWN_DEPTH = 2;
 
@@ -27,7 +27,14 @@ export function createJobRunTool(
       "For a FOLLOW-UP or REVISION of work already done on the job, do NOT start a new run: pass `resumeRunId` (the existing run id from job_status) so that run re-opens and its original coordinator continues in the SAME run, workspace and report.",
     parameters: JobRunInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, task, strategy: rawStrategy, resumeRunId, workflow, supersedeActiveStage } = params as {
+      const {
+        jobId,
+        task,
+        strategy: rawStrategy,
+        resumeRunId,
+        workflow,
+        supersedeActiveStage,
+      } = params as {
         jobId: string;
         task: string;
         strategy?: string;
@@ -46,55 +53,63 @@ export function createJobRunTool(
 
       if (workflow && !resumeRunId) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "flowdown_revision_requires_resume",
-              message: "A Flowdown correction must name the existing run in resumeRunId. No new run was created.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_revision_requires_resume",
+                message: "A Flowdown correction must name the existing run in resumeRunId. No new run was created.",
+              }),
+            },
+          ],
         };
       }
 
       let verifiedReplacementWorkflow: FlowdownCompileWorkflow | undefined;
       if (workflow) {
         if (
-          workflow.kind !== "flowdown-compile"
-          || (workflow.operation !== "compile" && workflow.operation !== "revise")
+          workflow.kind !== "flowdown-compile" ||
+          (workflow.operation !== "compile" && workflow.operation !== "revise")
         ) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "flowdown_workflow_invalid",
-                message:
-                  "job_run accepts a re-sealed Flowdown workflow for a pre-acceptance compile correction or an accepted-build revision.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_workflow_invalid",
+                  message:
+                    "job_run accepts a re-sealed Flowdown workflow for a pre-acceptance compile correction or an accepted-build revision.",
+                }),
+              },
+            ],
           };
         }
         const currentWorkflow = job.team.config.workflow;
         if (!currentWorkflow || currentWorkflow.kind !== "flowdown-compile") {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "flowdown_revision_job_mismatch",
-                message: "This job is not the existing managed compile job for the flow.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_revision_job_mismatch",
+                  message: "This job is not the existing managed compile job for the flow.",
+                }),
+              },
+            ],
           };
         }
         const projects = listProjectsForEntity("job", jobId);
         if (projects.length !== 1) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "flowdown_revision_project_invalid",
-                message: "The existing Flowdown job must belong to exactly one Project before it can be revised.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_revision_project_invalid",
+                  message: "The existing Flowdown job must belong to exactly one Project before it can be revised.",
+                }),
+              },
+            ],
           };
         }
         const verification = await verifyFlowdownWorkflowRequest({
@@ -106,43 +121,47 @@ export function createJobRunTool(
         });
         if (!verification.ok) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: verification.error,
-                message: verification.message,
-                ...(verification.preflightStatus
-                  ? { preflightStatus: verification.preflightStatus }
-                  : {}),
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: verification.error,
+                  message: verification.message,
+                  ...(verification.preflightStatus ? { preflightStatus: verification.preflightStatus } : {}),
+                }),
+              },
+            ],
           };
         }
         if (
-          path.resolve(currentWorkflow.flowPath) !== path.resolve(verification.workflow.flowPath)
-          || (currentWorkflow.workspaceId ?? "") !== (verification.workflow.workspaceId ?? "")
+          path.resolve(currentWorkflow.flowPath) !== path.resolve(verification.workflow.flowPath) ||
+          (currentWorkflow.workspaceId ?? "") !== (verification.workflow.workspaceId ?? "")
         ) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "flowdown_revision_job_mismatch",
-                message: "The correction belongs to another flow path or Workspace. Resume the job that built that flow.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_revision_job_mismatch",
+                  message:
+                    "The correction belongs to another flow path or Workspace. Resume the job that built that flow.",
+                }),
+              },
+            ],
           };
         }
         if (verification.workflow.operation === "compile") {
           if ((currentWorkflow.operation ?? "compile") !== "compile") {
             return {
-              content: [{
-                type: "text",
-                text: JSON.stringify({
-                  error: "flowdown_compile_correction_job_mismatch",
-                  message:
-                    "A pre-acceptance compile correction cannot replace an accepted-build revision workflow.",
-                }),
-              }],
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    error: "flowdown_compile_correction_job_mismatch",
+                    message: "A pre-acceptance compile correction cannot replace an accepted-build revision workflow.",
+                  }),
+                },
+              ],
             };
           }
           const accepted = getLatestSuccessfulFlowBuild({
@@ -151,14 +170,15 @@ export function createJobRunTool(
           });
           if (accepted) {
             return {
-              content: [{
-                type: "text",
-                text: JSON.stringify({
-                  error: "flowdown_revision_base_required",
-                  message:
-                    `This flow already has accepted build ${accepted.id}. Resume it with operation revise and that baseBuildId.`,
-                }),
-              }],
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    error: "flowdown_revision_base_required",
+                    message: `This flow already has accepted build ${accepted.id}. Resume it with operation revise and that baseBuildId.`,
+                  }),
+                },
+              ],
             };
           }
         }
@@ -167,13 +187,15 @@ export function createJobRunTool(
 
       if (maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "config_required",
-              message: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). Without this, the coordinator cannot spawn sub-agents and tasks will not be delegated. Set it in openclaw.json and restart the gateway.`,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "config_required",
+                message: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). Without this, the coordinator cannot spawn sub-agents and tasks will not be delegated. Set it in openclaw.json and restart the gateway.`,
+              }),
+            },
+          ],
         };
       }
 
@@ -191,7 +213,9 @@ export function createJobRunTool(
         if (resumeRunId) {
           const target = runs.find((r) => r.id === resumeRunId);
           if (!target) {
-            return { error: { error: "run_not_found", message: `Run ${resumeRunId} not found on job ${jobId}.` } } as const;
+            return {
+              error: { error: "run_not_found", message: `Run ${resumeRunId} not found on job ${jobId}.` },
+            } as const;
           }
           if (verifiedReplacementWorkflow) {
             const runIsTerminal = target.status === "done" || target.status === "failed";
@@ -203,9 +227,8 @@ export function createJobRunTool(
             // own run to get unstuck. Supersede is that missing door, made
             // explicit so it cannot be taken by accident.
             if (!runIsTerminal && !supersedeActiveStage) {
-              const sealed = job.team.config.workflow?.kind === "flowdown-compile"
-                ? job.team.config.workflow.verification
-                : null;
+              const sealed =
+                job.team.config.workflow?.kind === "flowdown-compile" ? job.team.config.workflow.verification : null;
               return {
                 error: {
                   error: "flowdown_correction_run_not_terminal",
@@ -223,9 +246,11 @@ export function createJobRunTool(
                 },
               } as const;
             }
-            const liveSibling = runs.find((run) =>
-              run.id !== target.id
-              && (run.status === "active" || run.status === "planned" || run.status === "pending"));
+            const liveSibling = runs.find(
+              (run) =>
+                run.id !== target.id &&
+                (run.status === "active" || run.status === "planned" || run.status === "pending"),
+            );
             if (liveSibling) {
               return {
                 error: {
@@ -259,8 +284,7 @@ export function createJobRunTool(
             await reactivateJobIfNeeded(job, new Date().toISOString());
           }
           const sk =
-            target.coordinatorSessionKey ??
-            `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${target.id}`;
+            target.coordinatorSessionKey ?? `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${target.id}`;
           if (target.status !== "active" || target.coordinatorSessionKey !== sk) {
             await updateRun(target.id, { status: "active", coordinatorSessionKey: sk });
             target.status = "active";
@@ -284,11 +308,7 @@ export function createJobRunTool(
         // Narrow dedup fallback: identical instruction within 60s (double-click).
         const recent =
           activeRun ??
-          runs.find(
-            (r) =>
-              r.instruction === task &&
-              Date.now() - new Date(r.createdAt).getTime() < 60_000,
-          );
+          runs.find((r) => r.instruction === task && Date.now() - new Date(r.createdAt).getTime() < 60_000);
 
         let run: Run;
         let reused = false;
@@ -296,8 +316,7 @@ export function createJobRunTool(
           run = recent;
           reused = true;
           const sk = `agent:${job.team.coordinator.agentId}:subagent:job-${jobId}-${run.id}`;
-          const needsUpdate =
-            run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
+          const needsUpdate = run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
           if (needsUpdate) {
             await updateRun(run.id, {
               status: "active",
@@ -353,8 +372,8 @@ export function createJobRunTool(
       const headline = resumed
         ? `Resuming run ${run.id} for job "${job.title}" (${jobId}) -- the follow-up continues in the SAME run + workspace; its original coordinator picks up where it left off.`
         : reused
-        ? `Run ${run.id} is already active for job "${job.title}" (${jobId}); reusing it instead of starting a duplicate.`
-        : `Run ${run.id} started for job "${job.title}" (${jobId}).`;
+          ? `Run ${run.id} is already active for job "${job.title}" (${jobId}); reusing it instead of starting a duplicate.`
+          : `Run ${run.id} started for job "${job.title}" (${jobId}).`;
       const nextAction = reused ? "send" : "start";
 
       const summary = [
@@ -362,9 +381,7 @@ export function createJobRunTool(
         "",
         "Next step: call teammate with:",
         `  action: "${nextAction}"`,
-        ...(nextAction === "start"
-          ? [`  agentId: "${job.team.coordinator.agentId}"`]
-          : []),
+        ...(nextAction === "start" ? [`  agentId: "${job.team.coordinator.agentId}"`] : []),
         `  sessionKey: "${sessionKey}"`,
         `  message: <the suggestedTask value below>`,
       ].join("\n");
@@ -372,7 +389,20 @@ export function createJobRunTool(
       return {
         content: [
           { type: "text", text: summary },
-          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, suggestedTask, sessionKey, reused, resumed, nextTool: "teammate", nextAction }) },
+          {
+            type: "text",
+            text: JSON.stringify({
+              coordinatorAgentId: job.team.coordinator.agentId,
+              runId: run.id,
+              coordinationSessionKey: sessionKey,
+              suggestedTask,
+              sessionKey,
+              reused,
+              resumed,
+              nextTool: "teammate",
+              nextAction,
+            }),
+          },
         ],
       };
     },

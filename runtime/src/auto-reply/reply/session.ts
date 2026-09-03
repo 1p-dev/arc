@@ -13,11 +13,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
 import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import { deriveSessionMetaPatch } from "../../config/sessions/metadata.js";
-import {
-  resolveSessionFilePath,
-  resolveSessionTranscriptPath,
-  resolveStorePath,
-} from "../../config/sessions/paths.js";
+import { resolveSessionFilePath, resolveSessionTranscriptPath, resolveStorePath } from "../../config/sessions/paths.js";
 import {
   evaluateSessionFreshness,
   resolveChannelResetConfig,
@@ -59,11 +55,7 @@ import { resolveEffectiveResetTargetSessionKey } from "./acp-reset-target.js";
 import { parseDiscordParentChannelFromSessionKey } from "./discord-parent-channel.js";
 import { normalizeInboundTextNewlines } from "./inbound-text.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
-import {
-  maybeRetireLegacyMainDeliveryRoute,
-  resolveLastChannelRaw,
-  resolveLastToRaw,
-} from "./session-delivery.js";
+import { maybeRetireLegacyMainDeliveryRoute, resolveLastChannelRaw, resolveLastToRaw } from "./session-delivery.js";
 import { forkSessionFromParent, resolveParentForkMaxTokens } from "./session-fork.js";
 import { buildSessionEndHookPayload, buildSessionStartHookPayload } from "./session-hooks.js";
 
@@ -122,8 +114,7 @@ function resolveAcpResetBindingContext(ctx: MsgContext): {
     return null;
   }
   const accountId = normalizeConversationText(ctx.AccountId) || "default";
-  const normalizedThreadId =
-    ctx.MessageThreadId != null ? normalizeConversationText(String(ctx.MessageThreadId)) : "";
+  const normalizedThreadId = ctx.MessageThreadId != null ? normalizeConversationText(String(ctx.MessageThreadId)) : "";
 
   if (channelRaw === "telegram") {
     const parentConversationId =
@@ -185,10 +176,7 @@ function resolveAcpResetBindingContext(ctx: MsgContext): {
   };
 }
 
-function resolveBoundAcpSessionForReset(params: {
-  cfg: EasyConfig;
-  ctx: MsgContext;
-}): string | undefined {
+function resolveBoundAcpSessionForReset(params: { cfg: EasyConfig; ctx: MsgContext }): string | undefined {
   const activeSessionKey = normalizeConversationText(params.ctx.SessionKey);
   const bindingContext = resolveAcpResetBindingContext(params.ctx);
   return resolveEffectiveResetTargetSessionKey({
@@ -212,12 +200,9 @@ export async function initSessionState(params: {
   const { ctx, cfg, commandAuthorized } = params;
   // Native slash commands (Telegram/Discord/Slack) are delivered on a separate
   // "slash session" key, but should mutate the target chat session.
-  const targetSessionKey =
-    ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
+  const targetSessionKey = ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
   const sessionCtxForState =
-    targetSessionKey && targetSessionKey !== ctx.SessionKey
-      ? { ...ctx, SessionKey: targetSessionKey }
-      : ctx;
+    targetSessionKey && targetSessionKey !== ctx.SessionKey ? { ...ctx, SessionKey: targetSessionKey } : ctx;
   const sessionCfg = cfg.session;
   const mainKey = normalizeMainKey(sessionCfg?.mainKey);
   const agentId = resolveSessionAgentId({
@@ -225,9 +210,7 @@ export async function initSessionState(params: {
     config: cfg,
   });
   const groupResolution = resolveGroupSessionKey(sessionCtxForState) ?? undefined;
-  const resetTriggers = sessionCfg?.resetTriggers?.length
-    ? sessionCfg.resetTriggers
-    : DEFAULT_RESET_TRIGGERS;
+  const resetTriggers = sessionCfg?.resetTriggers?.length ? sessionCfg.resetTriggers : DEFAULT_RESET_TRIGGERS;
   const parentForkMaxTokens = resolveParentForkMaxTokens(cfg);
   const sessionScope = sessionCfg?.scope ?? "per-sender";
   const storePath = resolveStorePath(sessionCfg?.store, { agentId });
@@ -253,8 +236,7 @@ export async function initSessionState(params: {
   let persistedLabel: string | undefined;
 
   const normalizedChatType = normalizeChatType(ctx.ChatType);
-  const isGroup =
-    normalizedChatType != null && normalizedChatType !== "direct" ? true : Boolean(groupResolution);
+  const isGroup = normalizedChatType != null && normalizedChatType !== "direct" ? true : Boolean(groupResolution);
   // Prefer CommandBody/RawBody (clean message) for command detection; fall back
   // to Body which may contain structural context (history, sender labels).
   const commandSource = ctx.BodyForCommands ?? ctx.CommandBody ?? ctx.RawBody ?? ctx.Body ?? "";
@@ -274,9 +256,7 @@ export async function initSessionState(params: {
   // Timestamp/message prefixes (e.g. "[Dec 4 17:35] ") are added by the
   // web inbox before we get here. They prevented reset triggers like "/new"
   // from matching, so strip structural wrappers when checking for resets.
-  const strippedForReset = isGroup
-    ? stripMentions(triggerBodyNormalized, ctx, cfg, agentId)
-    : triggerBodyNormalized;
+  const strippedForReset = isGroup ? stripMentions(triggerBodyNormalized, ctx, cfg, agentId) : triggerBodyNormalized;
   const shouldUseAcpInPlaceReset = Boolean(
     resolveBoundAcpSessionForReset({
       cfg,
@@ -313,10 +293,7 @@ export async function initSessionState(params: {
       break;
     }
     const triggerPrefixLower = `${triggerLower} `;
-    if (
-      trimmedBodyLower.startsWith(triggerPrefixLower) ||
-      strippedForResetLower.startsWith(triggerPrefixLower)
-    ) {
+    if (trimmedBodyLower.startsWith(triggerPrefixLower) || strippedForResetLower.startsWith(triggerPrefixLower)) {
       if (shouldBypassAcpResetForTrigger(triggerLower)) {
         break;
       }
@@ -334,9 +311,7 @@ export async function initSessionState(params: {
   // lookups (parent fork below, legacy-main retire, bound-ACP hooks) are explicit
   // point queries, so the map never materialises all of an agent's sessions.
   const currentEntry = SessionStore.get(storePath, sessionKey);
-  const sessionStore: Record<string, SessionEntry> = currentEntry
-    ? { [sessionKey]: currentEntry }
-    : {};
+  const sessionStore: Record<string, SessionEntry> = currentEntry ? { [sessionKey]: currentEntry } : {};
   const retiredLegacyMainDelivery = maybeRetireLegacyMainDeliveryRoute({
     sessionKey,
     storePath,
@@ -360,11 +335,7 @@ export async function initSessionState(params: {
   const resetType = resolveSessionResetType({ sessionKey, isGroup, isThread });
   const channelReset = resolveChannelResetConfig({
     sessionCfg,
-    channel:
-      groupResolution?.channel ??
-      (ctx.OriginatingChannel as string | undefined) ??
-      ctx.Surface ??
-      ctx.Provider,
+    channel: groupResolution?.channel ?? (ctx.OriginatingChannel as string | undefined) ?? ctx.Surface ?? ctx.Provider,
   });
   const resetPolicy = resolveSessionResetPolicy({
     sessionCfg,
@@ -395,9 +366,7 @@ export async function initSessionState(params: {
   // archived afterward. Only when we are actually rotating: an explicit reset, or
   // a staleness rotation of an empty/stub session (content sessions are kept).
   const previousSessionEntry =
-    (resetTriggered || (!freshEntry && !keepStaleContentSession)) && entry
-      ? { ...entry }
-      : undefined;
+    (resetTriggered || (!freshEntry && !keepStaleContentSession)) && entry ? { ...entry } : undefined;
   clearBootstrapSnapshotOnSessionRollover({
     sessionKey,
     previousSessionId: previousSessionEntry?.sessionId,
@@ -488,8 +457,7 @@ export async function initSessionState(params: {
     modelOverride: persistedModelOverride ?? baseEntry?.modelOverride,
     providerOverride: persistedProviderOverride ?? baseEntry?.providerOverride,
     authProfileOverride: persistedAuthProfileOverride ?? baseEntry?.authProfileOverride,
-    authProfileOverrideSource:
-      persistedAuthProfileOverrideSource ?? baseEntry?.authProfileOverrideSource,
+    authProfileOverrideSource: persistedAuthProfileOverrideSource ?? baseEntry?.authProfileOverrideSource,
     authProfileOverrideCompactionCount:
       persistedAuthProfileOverrideCompactionCount ?? baseEntry?.authProfileOverrideCompactionCount,
     label: persistedLabel ?? baseEntry?.label,
@@ -623,11 +591,7 @@ export async function initSessionState(params: {
     await SessionStore.update(storePath, sessionKey, async () => ({ todos: undefined }));
   }
   if (retiredLegacyMainDelivery) {
-    await SessionStore.upsert(
-      storePath,
-      retiredLegacyMainDelivery.key,
-      retiredLegacyMainDelivery.entry,
-    );
+    await SessionStore.upsert(storePath, retiredLegacyMainDelivery.key, retiredLegacyMainDelivery.entry);
   }
   // Maintenance is warn-only here (the operator's "do not prune" posture). The
   // active-session eviction warning is evaluated from BOUNDED indexed queries (the
@@ -642,9 +606,7 @@ export async function initSessionState(params: {
       activeUpdatedAt,
       totalEntries: SessionStore.count(storePath),
       newerThanActiveCount:
-        activeUpdatedAt !== undefined
-          ? countSessionEntriesNewerThan(storePath, activeUpdatedAt)
-          : 0,
+        activeUpdatedAt !== undefined ? countSessionEntriesNewerThan(storePath, activeUpdatedAt) : 0,
       pruneAfterMs: maintenance.pruneAfterMs,
       maxEntries: maintenance.maxEntries,
     });
@@ -669,13 +631,7 @@ export async function initSessionState(params: {
     // Keep BodyStripped aligned with Body (best default for agent prompts).
     // RawBody is reserved for command/directive parsing and may omit context.
     BodyStripped: normalizeInboundTextNewlines(
-      bodyStripped ??
-        ctx.BodyForAgent ??
-        ctx.Body ??
-        ctx.CommandBody ??
-        ctx.RawBody ??
-        ctx.BodyForCommands ??
-        "",
+      bodyStripped ?? ctx.BodyForAgent ?? ctx.Body ?? ctx.CommandBody ?? ctx.RawBody ?? ctx.BodyForCommands ?? "",
     ),
     SessionId: sessionId,
     IsNewSession: isNewSession ? "true" : "false",

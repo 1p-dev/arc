@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { normalizeDeviceAuthScopes } from "../shared/device-auth.js";
 import { resolveMissingRequestedScope, roleScopesAllow } from "../shared/operator-scope-compat.js";
-import {
-  deriveDeviceIdFromPublicKey,
-  normalizeDevicePublicKeyBase64Url,
-} from "./device-identity.js";
+import { deriveDeviceIdFromPublicKey, normalizeDevicePublicKeyBase64Url } from "./device-identity.js";
 import {
   createAsyncLock,
   pruneExpiredPending,
@@ -97,10 +94,7 @@ export type ApproveDevicePairingResult =
   | { status: "forbidden"; missingScope: string }
   | null;
 
-type ApprovedDevicePairingResult = Extract<
-  NonNullable<ApproveDevicePairingResult>,
-  { status: "approved" }
->;
+type ApprovedDevicePairingResult = Extract<NonNullable<ApproveDevicePairingResult>, { status: "approved" }>;
 
 type DevicePairingStateFile = {
   pendingById: Record<string, DevicePairingPendingRequest>;
@@ -261,9 +255,7 @@ function resolveSupersededPendingSilent(params: {
   existing: readonly DevicePairingPendingRequest[];
   incomingSilent: boolean | undefined;
 }): boolean {
-  return Boolean(
-    params.incomingSilent && params.existing.every((pending) => pending.silent === true),
-  );
+  return Boolean(params.incomingSilent && params.existing.every((pending) => pending.silent === true));
 }
 
 function buildPendingDevicePairingRequest(params: {
@@ -313,10 +305,7 @@ function newToken() {
   return generatePairingToken();
 }
 
-function getPairedDeviceFromState(
-  state: DevicePairingStateFile,
-  deviceId: string,
-): PairedDevice | null {
+function getPairedDeviceFromState(state: DevicePairingStateFile, deviceId: string): PairedDevice | null {
   return state.pairedByDeviceId[normalizeDeviceId(deviceId)] ?? null;
 }
 
@@ -402,10 +391,7 @@ export async function reconcileReservedDevicePairing(params: {
     const tokens = existing?.tokens ? { ...existing.tokens } : {}; // secret-scan-ok -- pairing token map
     const existingToken = tokens[role]; // secret-scan-ok -- existing stored credential
     const cachedToken = params.cachedToken?.trim(); // secret-scan-ok -- local cached credential
-    const tokenScopes = normalizeDeviceAuthScopes([
-      ...(existingToken?.scopes ?? []),
-      ...requiredScopes,
-    ]);
+    const tokenScopes = normalizeDeviceAuthScopes([...(existingToken?.scopes ?? []), ...requiredScopes]);
     tokens[role] = {
       ...existingToken,
       token: existingToken?.token?.trim() || cachedToken || newToken(), // secret-scan-ok -- generated or existing credential
@@ -467,16 +453,11 @@ export async function reconcileReservedDevicePairing(params: {
 export async function listDevicePairing(baseDir?: string): Promise<DevicePairingList> {
   const state = await loadState(baseDir);
   const pending = Object.values(state.pendingById).toSorted((a, b) => b.ts - a.ts);
-  const paired = Object.values(state.pairedByDeviceId).toSorted(
-    (a, b) => b.approvedAtMs - a.approvedAtMs,
-  );
+  const paired = Object.values(state.pairedByDeviceId).toSorted((a, b) => b.approvedAtMs - a.approvedAtMs);
   return { pending, paired };
 }
 
-export async function getPairedDevice(
-  deviceId: string,
-  baseDir?: string,
-): Promise<PairedDevice | null> {
+export async function getPairedDevice(deviceId: string, baseDir?: string): Promise<PairedDevice | null> {
   const state = await loadState(baseDir);
   return state.pairedByDeviceId[normalizeDeviceId(deviceId)] ?? null;
 }
@@ -522,10 +503,7 @@ export async function requestDevicePairing(
         req.roles,
         req.role,
       );
-      const mergedScopes = mergeScopes(
-        ...pendingForDevice.map((pending) => pending.scopes),
-        req.scopes,
-      );
+      const mergedScopes = mergeScopes(...pendingForDevice.map((pending) => pending.scopes), req.scopes);
       for (const pending of pendingForDevice) {
         delete state.pendingById[pending.requestId];
       }
@@ -575,10 +553,7 @@ export async function approveDevicePairing(
   optionsOrBaseDir?: { callerScopes?: readonly string[] } | string,
   maybeBaseDir?: string,
 ): Promise<ApproveDevicePairingResult> {
-  const options =
-    typeof optionsOrBaseDir === "string" || optionsOrBaseDir === undefined
-      ? undefined
-      : optionsOrBaseDir;
+  const options = typeof optionsOrBaseDir === "string" || optionsOrBaseDir === undefined ? undefined : optionsOrBaseDir;
   const baseDir = typeof optionsOrBaseDir === "string" ? optionsOrBaseDir : maybeBaseDir;
   return await withLock(async () => {
     const state = await loadState(baseDir);
@@ -603,10 +578,7 @@ export async function approveDevicePairing(
     const now = Date.now();
     const existing = state.pairedByDeviceId[pending.deviceId];
     const roles = mergeRoles(existing?.roles, existing?.role, pending.roles, pending.role);
-    const approvedScopes = mergeScopes(
-      existing?.approvedScopes ?? existing?.scopes,
-      pending.scopes,
-    );
+    const approvedScopes = mergeScopes(existing?.approvedScopes ?? existing?.scopes, pending.scopes);
     const tokens = existing?.tokens ? { ...existing.tokens } : {};
     const roleForToken = normalizeRole(pending.role);
     if (roleForToken) {
@@ -616,10 +588,7 @@ export async function approveDevicePairing(
         requestedScopes.length > 0
           ? requestedScopes
           : normalizeDeviceAuthScopes(
-              existingToken?.scopes ??
-                approvedScopes ??
-                existing?.approvedScopes ??
-                existing?.scopes,
+              existingToken?.scopes ?? approvedScopes ?? existing?.approvedScopes ?? existing?.scopes,
             );
       const now = Date.now();
       tokens[roleForToken] = {
@@ -661,11 +630,7 @@ export async function rejectDevicePairing(
   baseDir?: string,
 ): Promise<{ requestId: string; deviceId: string } | null> {
   return await withLock(async () => {
-    return await rejectPendingPairingRequest<
-      DevicePairingPendingRequest,
-      DevicePairingStateFile,
-      "deviceId"
-    >({
+    return await rejectPendingPairingRequest<DevicePairingPendingRequest, DevicePairingStateFile, "deviceId">({
       requestId,
       idKey: "deviceId",
       loadState: () => loadState(baseDir),
@@ -675,10 +640,7 @@ export async function rejectDevicePairing(
   });
 }
 
-export async function removePairedDevice(
-  deviceId: string,
-  baseDir?: string,
-): Promise<{ deviceId: string } | null> {
+export async function removePairedDevice(deviceId: string, baseDir?: string): Promise<{ deviceId: string } | null> {
   return await withLock(async () => {
     const state = await loadState(baseDir);
     const normalized = normalizeDeviceId(deviceId);
@@ -695,9 +657,7 @@ export async function removePairedDevice(
 
 export async function updatePairedDeviceMetadata(
   deviceId: string,
-  patch: Partial<
-    Omit<PairedDevice, "deviceId" | "createdAtMs" | "approvedAtMs" | "approvedScopes">
-  >,
+  patch: Partial<Omit<PairedDevice, "deviceId" | "createdAtMs" | "approvedAtMs" | "approvedScopes">>,
   baseDir?: string,
 ): Promise<void> {
   return await withLock(async () => {
@@ -826,10 +786,7 @@ export async function ensureDeviceToken(params: {
         scopes: existing.scopes,
         approvedScopes,
       });
-      if (
-        existingWithinApproved &&
-        roleScopesAllow({ role, requestedScopes, allowedScopes: existing.scopes })
-      ) {
+      if (existingWithinApproved && roleScopesAllow({ role, requestedScopes, allowedScopes: existing.scopes })) {
         return existing;
       }
     }
@@ -849,11 +806,7 @@ export async function ensureDeviceToken(params: {
   });
 }
 
-function resolveDeviceTokenUpdateContext(params: {
-  state: DevicePairingStateFile;
-  deviceId: string;
-  role: string;
-}): {
+function resolveDeviceTokenUpdateContext(params: { state: DevicePairingStateFile; deviceId: string; role: string }): {
   device: PairedDevice;
   role: string;
   tokens: Record<string, DeviceAuthToken>;
@@ -889,9 +842,7 @@ export async function rotateDeviceToken(params: {
       return { ok: false, reason: "unknown-device-or-role" };
     }
     const { device, role, tokens, existing } = context;
-    const requestedScopes = normalizeDeviceAuthScopes(
-      params.scopes ?? existing?.scopes ?? device.scopes,
-    );
+    const requestedScopes = normalizeDeviceAuthScopes(params.scopes ?? existing?.scopes ?? device.scopes);
     const approvedScopes = resolveApprovedDeviceScopeBaseline(device);
     if (!approvedScopes) {
       return { ok: false, reason: "missing-approved-scope-baseline" };

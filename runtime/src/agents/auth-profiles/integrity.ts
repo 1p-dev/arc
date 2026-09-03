@@ -28,9 +28,7 @@ export function reconcileAuthProfileStoreReferences(store: AuthProfileStore): bo
         }
         seen.add(profileId);
         const profile = store.profiles[profileId];
-        return (
-          profile !== undefined && normalizeProviderIdForAuth(profile.provider) === providerKey
-        );
+        return profile !== undefined && normalizeProviderIdForAuth(profile.provider) === providerKey;
       });
       if (reconciled.length === 0) {
         delete store.order[provider];
@@ -49,10 +47,7 @@ export function reconcileAuthProfileStoreReferences(store: AuthProfileStore): bo
   if (store.lastGood) {
     for (const [provider, profileId] of Object.entries(store.lastGood)) {
       const profile = store.profiles[profileId];
-      if (
-        !profile ||
-        normalizeProviderIdForAuth(profile.provider) !== normalizeProviderIdForAuth(provider)
-      ) {
+      if (!profile || normalizeProviderIdForAuth(profile.provider) !== normalizeProviderIdForAuth(provider)) {
         delete store.lastGood[provider];
         changed = true;
       }

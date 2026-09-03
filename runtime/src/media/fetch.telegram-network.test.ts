@@ -84,9 +84,7 @@ describe("fetchRemoteMedia telegram network policy", () => {
   });
 
   it("preserves Telegram resolver transport policy for file downloads", async () => {
-    const lookupFn = vi.fn(async () => [
-      { address: "149.154.167.220", family: 4 },
-    ]) as unknown as LookupFn;
+    const lookupFn = vi.fn(async () => [{ address: "149.154.167.220", family: 4 }]) as unknown as LookupFn;
     undiciMocks.fetch.mockResolvedValueOnce(
       new Response(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), {
         status: 200,
@@ -133,9 +131,7 @@ describe("fetchRemoteMedia telegram network policy", () => {
   });
 
   it("keeps explicit proxy routing for file downloads", async () => {
-    const lookupFn = vi.fn(async () => [
-      { address: "149.154.167.220", family: 4 },
-    ]) as unknown as LookupFn;
+    const lookupFn = vi.fn(async () => [{ address: "149.154.167.220", family: 4 }]) as unknown as LookupFn;
     undiciMocks.fetch.mockResolvedValueOnce(
       new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
         status: 200,
@@ -188,14 +184,12 @@ describe("fetchRemoteMedia telegram network policy", () => {
       { address: "149.154.167.220", family: 4 },
       { address: "2001:67c:4e8:f004::9", family: 6 },
     ]) as unknown as LookupFn;
-    undiciMocks.fetch
-      .mockRejectedValueOnce(createTelegramFetchFailedError("EHOSTUNREACH"))
-      .mockResolvedValueOnce(
-        new Response(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), {
-          status: 200,
-          headers: { "content-type": "image/jpeg" },
-        }),
-      );
+    undiciMocks.fetch.mockRejectedValueOnce(createTelegramFetchFailedError("EHOSTUNREACH")).mockResolvedValueOnce(
+      new Response(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), {
+        status: 200,
+        headers: { "content-type": "image/jpeg" },
+      }),
+    );
 
     const telegramTransport = resolveTelegramTransport(undefined, {
       network: {
@@ -300,10 +294,7 @@ describe("fetchRemoteMedia telegram network policy", () => {
     const callback = vi.fn();
     (
       thirdInit?.dispatcher?.options?.connect?.lookup as
-        | ((
-            hostname: string,
-            callback: (err: null, address: string, family: number) => void,
-          ) => void)
+        | ((hostname: string, callback: (err: null, address: string, family: number) => void) => void)
         | undefined
     )?.("api.telegram.org", callback);
 

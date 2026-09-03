@@ -131,9 +131,7 @@ describe("acquireConfigLock", () => {
 
   it("waits behind another process's fresh write-lock file until timeout", async () => {
     fs.writeFileSync(lockFile(), JSON.stringify(lockOwner(process.pid, "live-owner-fixture")));
-    await expect(acquireConfigLock(150, "cross-process")).rejects.toThrow(
-      /lock.*(?:busy|held)|busy/iu,
-    );
+    await expect(acquireConfigLock(150, "cross-process")).rejects.toThrow(/lock.*(?:busy|held)|busy/iu);
     fs.rmSync(lockFile(), { force: true });
   });
 
@@ -156,10 +154,7 @@ describe("acquireConfigLock", () => {
     await releaseFirst();
     expect(fs.existsSync(lockFile())).toBe(true);
     await expect(
-      writeTransaction.withConfigWriteLease(
-        { configPath: configPath(), timeoutMs: 80 },
-        async () => undefined,
-      ),
+      writeTransaction.withConfigWriteLease({ configPath: configPath(), timeoutMs: 80 }, async () => undefined),
     ).rejects.toThrow(/config write lock is busy/iu);
     await releaseSecond();
     expect(fs.existsSync(lockFile())).toBe(false);
@@ -178,18 +173,12 @@ describe("acquireConfigLock", () => {
       ),
     ).resolves.toBe(release.lease);
     await expect(
-      writeTransaction.withConfigWriteLease(
-        { configPath: configPath(), timeoutMs: 80 },
-        async () => undefined,
-      ),
+      writeTransaction.withConfigWriteLease({ configPath: configPath(), timeoutMs: 80 }, async () => undefined),
     ).rejects.toThrow(/config write lock is busy/iu);
 
     await release();
     await expect(
-      writeTransaction.withConfigWriteLease(
-        { configPath: configPath(), timeoutMs: 500 },
-        async () => "next",
-      ),
+      writeTransaction.withConfigWriteLease({ configPath: configPath(), timeoutMs: 500 }, async () => "next"),
     ).resolves.toBe("next");
   });
 
@@ -269,18 +258,12 @@ describe("acquireConfigLock", () => {
     const first = mutateConfigFile(async (config) => {
       markFirstEntered();
       await firstMayWrite;
-      config.bindings = [
-        ...(config.bindings ?? []),
-        { agentId: "alpha", match: { channel: "telegram" } },
-      ];
+      config.bindings = [...(config.bindings ?? []), { agentId: "alpha", match: { channel: "telegram" } }];
       return "alpha";
     });
     await firstEntered;
     const second = mutateConfigFile((config) => {
-      config.bindings = [
-        ...(config.bindings ?? []),
-        { agentId: "bravo", match: { channel: "discord" } },
-      ];
+      config.bindings = [...(config.bindings ?? []), { agentId: "bravo", match: { channel: "discord" } }];
       return "bravo";
     });
 

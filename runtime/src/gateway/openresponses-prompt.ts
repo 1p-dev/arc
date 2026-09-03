@@ -1,7 +1,4 @@
-import {
-  buildAgentMessageFromConversationEntries,
-  type ConversationEntry,
-} from "./agent-prompt.js";
+import { buildAgentMessageFromConversationEntries, type ConversationEntry } from "./agent-prompt.js";
 import type { ContentPart, ItemParam } from "./open-responses.schema.js";
 
 function extractTextContent(content: string | ContentPart[]): string {

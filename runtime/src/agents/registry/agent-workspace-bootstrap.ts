@@ -21,11 +21,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { easyWorkspaceStatePath as workspaceStatePath } from "../../canon/paths.js";
 import { readWorkspaceTemplateAsset } from "../../canon/workspace-template-assets.js";
-import {
-  type AgentRoleHint,
-  buildSmartDefault,
-  writePromptConfigIfMissing,
-} from "../prompt-config/config.js";
+import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "../prompt-config/config.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -93,16 +89,13 @@ function interpolate(template: string, vars: Record<string, string>): string {
 // File builders (load from templates)
 // ---------------------------------------------------------------------------
 
-const WORKSPACE_FILES = [
-  "AGENTS.md", "USER.md", "SENTRY.md",
-] as const;
+const WORKSPACE_FILES = ["AGENTS.md", "USER.md", "SENTRY.md"] as const;
 
 const DOMAIN_EMOJIS: Record<string, string> = {
   code: "💻",
   research: "🔍",
   creative: "🎨",
 };
-
 
 /**
  * Load ROLE.md for an agent. Checks assets/workspace-templates/roles/<name>.md
@@ -210,10 +203,7 @@ export async function bootstrapAgentWorkspace(params: {
 
   if (role === "engram") {
     const engramConfig = await buildSmartDefault(workspace, "engram");
-    const wrotePromptConfig = await writePromptConfigIfMissing(
-      workspace,
-      engramConfig,
-    );
+    const wrotePromptConfig = await writePromptConfigIfMissing(workspace, engramConfig);
     if (wrotePromptConfig) filesWritten.push("prompt-config.json");
     const wroteState = await markSetupCompleted(workspace);
     if (wroteState) filesWritten.push(".openclaw/workspace-state.json");
@@ -274,8 +264,14 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
 
 /** Bootstrap filenames that should not exist in a passthrough workspace. */
 const BOOTSTRAP_FILES = [
-  "AGENTS.md", "ROLE.md", "USER.md",
-  "SENTRY.md", "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md", "ENGRAM.md",
+  "AGENTS.md",
+  "ROLE.md",
+  "USER.md",
+  "SENTRY.md",
+  "HEARTBEAT.md",
+  "BOOTSTRAP.md",
+  "MEMORY.md",
+  "ENGRAM.md",
 ];
 
 /** Heuristic threshold (bytes) for "USER.md / engram/memory.md holds real user
@@ -316,8 +312,8 @@ export async function cleanPassthroughWorkspace(workspace: string): Promise<stri
   if (await workspaceHasUserContent(workspace)) {
     throw new Error(
       `cleanPassthroughWorkspace: refusing to wipe ${workspace} -- ` +
-      `USER.md or engram/memory.md contains user content. Investigate ` +
-      `agent role classification before retrying.`,
+        `USER.md or engram/memory.md contains user content. Investigate ` +
+        `agent role classification before retrying.`,
     );
   }
 

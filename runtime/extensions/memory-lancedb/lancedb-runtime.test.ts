@@ -29,10 +29,7 @@ function createLoader(
     env?: NodeJS.ProcessEnv;
     importBundled?: () => Promise<LanceDbModule>;
     importResolved?: (resolvedPath: string) => Promise<LanceDbModule>;
-    resolveRuntimeEntry?: (params: {
-      runtimeDir: string;
-      manifest: RuntimeManifest;
-    }) => string | null;
+    resolveRuntimeEntry?: (params: { runtimeDir: string; manifest: RuntimeManifest }) => string | null;
     installRuntime?: (params: {
       runtimeDir: string;
       manifest: RuntimeManifest;
@@ -54,8 +51,7 @@ function createLoader(
     resolveRuntimeEntry: overrides.resolveRuntimeEntry ?? (() => null),
     installRuntime:
       overrides.installRuntime ??
-      (async ({ runtimeDir }: { runtimeDir: string }) =>
-        `${runtimeDir}/node_modules/@lancedb/lancedb/index.js`),
+      (async ({ runtimeDir }: { runtimeDir: string }) => `${runtimeDir}/node_modules/@lancedb/lancedb/index.js`),
   });
 }
 
@@ -83,12 +79,8 @@ describe("lancedb runtime loader", () => {
   it("reuses an existing user runtime install before attempting a reinstall", async () => {
     const runtimeModule = createMockModule();
     const importResolved = vi.fn(async () => runtimeModule);
-    const resolveRuntimeEntry = vi.fn(
-      () => "/tmp/openclaw-state/plugin-runtimes/memory-lancedb/runtime-entry.js",
-    );
-    const installRuntime = vi.fn(
-      async () => "/tmp/openclaw-state/plugin-runtimes/memory-lancedb/runtime-entry.js",
-    );
+    const resolveRuntimeEntry = vi.fn(() => "/tmp/openclaw-state/plugin-runtimes/memory-lancedb/runtime-entry.js");
+    const installRuntime = vi.fn(async () => "/tmp/openclaw-state/plugin-runtimes/memory-lancedb/runtime-entry.js");
     const loader = createLoader({
       importResolved,
       resolveRuntimeEntry,
@@ -114,8 +106,7 @@ describe("lancedb runtime loader", () => {
     const importResolved = vi.fn(async () => runtimeModule);
     const resolveRuntimeEntry = vi.fn(() => null);
     const installRuntime = vi.fn(
-      async ({ runtimeDir }: { runtimeDir: string }) =>
-        `${runtimeDir}/node_modules/@lancedb/lancedb/index.js`,
+      async ({ runtimeDir }: { runtimeDir: string }) => `${runtimeDir}/node_modules/@lancedb/lancedb/index.js`,
     );
     const loader = createLoader({
       importResolved,
@@ -140,8 +131,7 @@ describe("lancedb runtime loader", () => {
 
   it("fails fast in nix mode instead of attempting auto-install", async () => {
     const installRuntime = vi.fn(
-      async ({ runtimeDir }: { runtimeDir: string }) =>
-        `${runtimeDir}/node_modules/@lancedb/lancedb/index.js`,
+      async ({ runtimeDir }: { runtimeDir: string }) => `${runtimeDir}/node_modules/@lancedb/lancedb/index.js`,
     );
     const loader = createLoader({
       env: { OPENCLAW_NIX_MODE: "1" } as NodeJS.ProcessEnv,

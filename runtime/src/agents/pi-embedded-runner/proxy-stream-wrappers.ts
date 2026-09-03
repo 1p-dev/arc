@@ -45,11 +45,7 @@ function normalizeProxyReasoningPayload(payload: unknown, thinkingLevel?: ThinkL
   }
 
   const existingReasoning = payloadObj.reasoning;
-  if (
-    existingReasoning &&
-    typeof existingReasoning === "object" &&
-    !Array.isArray(existingReasoning)
-  ) {
+  if (existingReasoning && typeof existingReasoning === "object" && !Array.isArray(existingReasoning)) {
     const reasoningObj = existingReasoning as Record<string, unknown>;
     if (!("max_tokens" in reasoningObj) && !("effort" in reasoningObj)) {
       reasoningObj.effort = mapThinkingLevelToOpenRouterReasoningEffort(thinkingLevel);
@@ -97,10 +93,7 @@ function normalizeAnthropicCacheControl(value: unknown): AnthropicCacheControl |
   };
 }
 
-function markLastEntryWithAnthropicCacheControl(
-  arr: unknown[],
-  cacheControl: AnthropicCacheControl,
-): void {
+function markLastEntryWithAnthropicCacheControl(arr: unknown[], cacheControl: AnthropicCacheControl): void {
   if (arr.length === 0) {
     return;
   }
@@ -122,8 +115,7 @@ function markLastEntryWithAnthropicCacheControl(
 // resolved control, on the last non-deferred tool.
 function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicCacheControl): void {
   const entries = arr.filter(
-    (entry): entry is Record<string, unknown> =>
-      !!entry && typeof entry === "object" && !Array.isArray(entry),
+    (entry): entry is Record<string, unknown> => !!entry && typeof entry === "object" && !Array.isArray(entry),
   );
   if (entries.length === 0) {
     return;
@@ -166,9 +158,7 @@ function visitAnthropicContentBlocks(
   }
 }
 
-function findAnthropicPayloadCacheControl(
-  payload: Record<string, unknown>,
-): AnthropicCacheControl | undefined {
+function findAnthropicPayloadCacheControl(payload: Record<string, unknown>): AnthropicCacheControl | undefined {
   let found: AnthropicCacheControl | undefined;
   visitAnthropicContentBlocks(payload, (block) => {
     const control = normalizeAnthropicCacheControl(block.cache_control);
@@ -231,9 +221,7 @@ function replaceAnthropicPayloadCacheControls(
   }
 }
 
-function hasExplicitGenericAnthropicCacheSetting(
-  extraParams: Record<string, unknown> | undefined,
-): boolean {
+function hasExplicitGenericAnthropicCacheSetting(extraParams: Record<string, unknown> | undefined): boolean {
   const retention = extraParams?.cacheRetention;
   if (retention === "none" || retention === "short" || retention === "long") {
     return true;
@@ -249,10 +237,7 @@ function hasExplicitGenericAnthropicCacheSetting(
  * This uses the fourth explicit breakpoint alongside tools, the full system
  * suffix, and pi-ai's last-user marker.
  */
-function splitFinalSystemContextCacheBlock(
-  blocks: unknown[],
-  finalSystemContext: string | undefined,
-): void {
+function splitFinalSystemContextCacheBlock(blocks: unknown[], finalSystemContext: string | undefined): void {
   const finalText = finalSystemContext?.trim();
   if (!finalText) {
     return;
@@ -288,23 +273,17 @@ function messageContentBlocks(message: Record<string, unknown>): Array<Record<st
     return [];
   }
   return message.content.filter(
-    (block): block is Record<string, unknown> =>
-      Boolean(block) && typeof block === "object" && !Array.isArray(block),
+    (block): block is Record<string, unknown> => Boolean(block) && typeof block === "object" && !Array.isArray(block),
   );
 }
 
 /** True when this message carries any of the turn's ephemeral wire texts. */
-function isEphemeralMessage(
-  message: Record<string, unknown>,
-  ephemeralTexts: readonly string[],
-): boolean {
+function isEphemeralMessage(message: Record<string, unknown>, ephemeralTexts: readonly string[]): boolean {
   const carries = (text: string): boolean => {
     if (typeof message.content === "string") {
       return message.content.includes(text);
     }
-    return messageContentBlocks(message).some(
-      (block) => typeof block.text === "string" && block.text.includes(text),
-    );
+    return messageContentBlocks(message).some((block) => typeof block.text === "string" && block.text.includes(text));
   };
   return ephemeralTexts.some(carries);
 }
@@ -376,9 +355,7 @@ function placeFinalMessageCacheMarkerOnStableContent(
     return;
   }
   if (typeof stableUserMessage.content === "string" && stableUserMessage.content.length > 0) {
-    stableUserMessage.content = [
-      { type: "text", text: stableUserMessage.content, cache_control: { ...cacheControl } },
-    ];
+    stableUserMessage.content = [{ type: "text", text: stableUserMessage.content, cache_control: { ...cacheControl } }];
     return;
   }
   if (Array.isArray(stableUserMessage.content)) {
@@ -386,9 +363,7 @@ function placeFinalMessageCacheMarkerOnStableContent(
   }
 }
 
-function findBedrockPayloadCachePoint(
-  payload: Record<string, unknown>,
-): Record<string, unknown> | undefined {
+function findBedrockPayloadCachePoint(payload: Record<string, unknown>): Record<string, unknown> | undefined {
   let found: Record<string, unknown> | undefined;
   const visitBlocks = (blocks: unknown): void => {
     if (!Array.isArray(blocks)) {
@@ -420,10 +395,7 @@ function findBedrockPayloadCachePoint(
   return found;
 }
 
-function appendBedrockToolsCachePoint(
-  arr: unknown[],
-  cachePoint: Record<string, unknown> | undefined,
-): void {
+function appendBedrockToolsCachePoint(arr: unknown[], cachePoint: Record<string, unknown> | undefined): void {
   if (arr.length === 0 || !cachePoint) {
     return;
   }
@@ -468,9 +440,7 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
               continue;
             }
             if (typeof msg.content === "string") {
-              msg.content = [
-                { type: "text", text: msg.content, cache_control: { type: "ephemeral" } },
-              ];
+              msg.content = [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }];
             } else if (Array.isArray(msg.content) && msg.content.length > 0) {
               markLastEntryEphemeral(msg.content);
             }
@@ -580,15 +550,10 @@ export function createAnthropicNativeCacheControlWrapper(
     return underlying;
   }
   const nativeCacheControl = normalizeAnthropicCacheControl(extraParams?.cache_control);
-  return nativeCacheControl
-    ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl)
-    : underlying;
+  return nativeCacheControl ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl) : underlying;
 }
 
-export function createOpenRouterWrapper(
-  baseStreamFn: StreamFn | undefined,
-  thinkingLevel?: ThinkLevel,
-): StreamFn {
+export function createOpenRouterWrapper(baseStreamFn: StreamFn | undefined, thinkingLevel?: ThinkLevel): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
     const onPayload = options?.onPayload;
@@ -612,10 +577,7 @@ export function isProxyReasoningUnsupported(modelId: string): boolean {
   return modelId.toLowerCase().startsWith("x-ai/");
 }
 
-export function createKilocodeWrapper(
-  baseStreamFn: StreamFn | undefined,
-  thinkingLevel?: ThinkLevel,
-): StreamFn {
+export function createKilocodeWrapper(baseStreamFn: StreamFn | undefined, thinkingLevel?: ThinkLevel): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
     const onPayload = options?.onPayload;

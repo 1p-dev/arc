@@ -21,22 +21,14 @@ const { listAccountIds, resolveDefaultAccountId } = createAccountListHelpers("di
 export const listDiscordAccountIds = listAccountIds;
 export const resolveDefaultDiscordAccountId = resolveDefaultAccountId;
 
-export function resolveDiscordAccountConfig(
-  cfg: EasyConfig,
-  accountId: string,
-): DiscordAccountConfig | undefined {
+export function resolveDiscordAccountConfig(cfg: EasyConfig, accountId: string): DiscordAccountConfig | undefined {
   return resolveAccountEntry(cfg.channels?.discord?.accounts, accountId);
 }
 
-export function mergeDiscordAccountConfig(
-  cfg: EasyConfig,
-  accountId: string,
-): DiscordAccountConfig {
+export function mergeDiscordAccountConfig(cfg: EasyConfig, accountId: string): DiscordAccountConfig {
   return resolveMergedAccountConfig<DiscordAccountConfig>({
     channelConfig: cfg.channels?.discord as DiscordAccountConfig | undefined,
-    accounts: cfg.channels?.discord?.accounts as
-      | Record<string, Partial<DiscordAccountConfig>>
-      | undefined,
+    accounts: cfg.channels?.discord?.accounts as Record<string, Partial<DiscordAccountConfig>> | undefined,
     accountId,
   });
 }
@@ -52,10 +44,7 @@ export function createDiscordActionGate(params: {
   });
 }
 
-export function resolveDiscordAccount(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): ResolvedDiscordAccount {
+export function resolveDiscordAccount(params: { cfg: EasyConfig; accountId?: string | null }): ResolvedDiscordAccount {
   const accountId = normalizeAccountId(params.accountId);
   const baseEnabled = params.cfg.channels?.discord?.enabled !== false;
   const merged = mergeDiscordAccountConfig(params.cfg, accountId);

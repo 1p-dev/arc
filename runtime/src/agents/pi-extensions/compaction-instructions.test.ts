@@ -27,15 +27,13 @@ describe("DEFAULT_COMPACTION_INSTRUCTIONS", () => {
 describe("resolveCompactionInstructions", () => {
   describe("null / undefined handling", () => {
     it("returns DEFAULT when both args are undefined", () => {
-      expect(resolveCompactionInstructions(undefined, undefined)).toBe(
-        DEFAULT_COMPACTION_INSTRUCTIONS,
-      );
+      expect(resolveCompactionInstructions(undefined, undefined)).toBe(DEFAULT_COMPACTION_INSTRUCTIONS);
     });
 
     it("returns DEFAULT when both args are explicitly null (untyped JS caller)", () => {
-      expect(
-        resolveCompactionInstructions(null as unknown as undefined, null as unknown as undefined),
-      ).toBe(DEFAULT_COMPACTION_INSTRUCTIONS);
+      expect(resolveCompactionInstructions(null as unknown as undefined, null as unknown as undefined)).toBe(
+        DEFAULT_COMPACTION_INSTRUCTIONS,
+      );
     });
   });
 
@@ -186,9 +184,7 @@ describe("resolveCompactionInstructions", () => {
 describe("composeSplitTurnInstructions", () => {
   it("joins turn prefix, separator, and resolved instructions with double newlines", () => {
     const result = composeSplitTurnInstructions("Turn prefix here", "Resolved instructions here");
-    expect(result).toBe(
-      "Turn prefix here\n\nAdditional requirements:\n\nResolved instructions here",
-    );
+    expect(result).toBe("Turn prefix here\n\nAdditional requirements:\n\nResolved instructions here");
   });
 
   it("output contains the turn prefix verbatim", () => {

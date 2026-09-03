@@ -49,8 +49,7 @@ beforeAll(async () => {
   const whatsappPlugin = createOutboundTestPlugin({ id: "whatsapp", outbound: whatsappOutbound });
   whatsappPlugin.config = {
     ...whatsappPlugin.config,
-    resolveAllowFrom: ({ cfg }) =>
-      cfg.channels?.whatsapp?.allowFrom?.map((entry) => String(entry)) ?? [],
+    resolveAllowFrom: ({ cfg }) => cfg.channels?.whatsapp?.allowFrom?.map((entry) => String(entry)) ?? [],
   };
 
   const telegramPlugin = createOutboundTestPlugin({
@@ -359,10 +358,9 @@ describe("resolveSentryDeliveryTarget", () => {
       },
     ];
     for (const testCase of cases) {
-      expect(
-        resolveSentryDeliveryTarget({ cfg: testCase.cfg, entry: testCase.entry }),
-        testCase.name,
-      ).toEqual(testCase.expected);
+      expect(resolveSentryDeliveryTarget({ cfg: testCase.cfg, entry: testCase.entry }), testCase.name).toEqual(
+        testCase.expected,
+      );
     }
   });
 
@@ -479,11 +477,7 @@ describe("resolveSentrySenderContext", () => {
 
 describe("runSentryOnce", () => {
   const createHeartbeatDeps = (
-    sendWhatsApp: (
-      to: string,
-      text: string,
-      opts?: unknown,
-    ) => Promise<{ messageId: string; toJid: string }>,
+    sendWhatsApp: (to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>,
     nowMs = 0,
   ): SentryDeps => ({
     whatsapp: sendWhatsApp,
@@ -563,13 +557,7 @@ describe("runSentryOnce", () => {
 
       replySpy.mockResolvedValue([{ text: "Let me check..." }, { text: "Final alert" }]);
       const sendWhatsApp = vi
-        .fn<
-          (
-            to: string,
-            text: string,
-            opts?: unknown,
-          ) => Promise<{ messageId: string; toJid: string }>
-        >()
+        .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
         .mockResolvedValue({
           messageId: "m1",
           toJid: "jid",
@@ -581,11 +569,7 @@ describe("runSentryOnce", () => {
       });
 
       expect(sendWhatsApp).toHaveBeenCalledTimes(1);
-      expect(sendWhatsApp).toHaveBeenCalledWith(
-        "120363401234567890@g.us",
-        "Final alert",
-        expect.any(Object),
-      );
+      expect(sendWhatsApp).toHaveBeenCalledWith("120363401234567890@g.us", "Final alert", expect.any(Object));
     } finally {
       replySpy.mockRestore();
     }
@@ -628,13 +612,7 @@ describe("runSentryOnce", () => {
       );
       replySpy.mockResolvedValue([{ text: "Final alert" }]);
       const sendWhatsApp = vi
-        .fn<
-          (
-            to: string,
-            text: string,
-            opts?: unknown,
-          ) => Promise<{ messageId: string; toJid: string }>
-        >()
+        .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
         .mockResolvedValue({
           messageId: "m1",
           toJid: "jid",
@@ -645,11 +623,7 @@ describe("runSentryOnce", () => {
         deps: createHeartbeatDeps(sendWhatsApp),
       });
       expect(sendWhatsApp).toHaveBeenCalledTimes(1);
-      expect(sendWhatsApp).toHaveBeenCalledWith(
-        "120363401234567890@g.us",
-        "Final alert",
-        expect.any(Object),
-      );
+      expect(sendWhatsApp).toHaveBeenCalledWith("120363401234567890@g.us", "Final alert", expect.any(Object));
       expect(replySpy).toHaveBeenCalledWith(
         expect.objectContaining({
           Body: expect.stringMatching(/Ops check[\s\S]*Current time: /),
@@ -714,13 +688,7 @@ describe("runSentryOnce", () => {
 
       replySpy.mockResolvedValue([{ text: "Final alert" }]);
       const sendWhatsApp = vi
-        .fn<
-          (
-            to: string,
-            text: string,
-            opts?: unknown,
-          ) => Promise<{ messageId: string; toJid: string }>
-        >()
+        .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
         .mockResolvedValue({
           messageId: "m1",
           toJid: "jid",
@@ -733,11 +701,7 @@ describe("runSentryOnce", () => {
 
       expect(result.status).toBe("ran");
       expect(sendWhatsApp).toHaveBeenCalledTimes(1);
-      expect(sendWhatsApp).toHaveBeenCalledWith(
-        "120363401234567890@g.us",
-        "Final alert",
-        expect.any(Object),
-      );
+      expect(sendWhatsApp).toHaveBeenCalledWith("120363401234567890@g.us", "Final alert", expect.any(Object));
       expect(replySpy).toHaveBeenCalledWith(
         expect.objectContaining({
           SessionKey: sessionKey,
@@ -839,13 +803,7 @@ describe("runSentryOnce", () => {
         replySpy.mockClear();
         replySpy.mockResolvedValue([{ text: testCase.message }]);
         const sendWhatsApp = vi
-          .fn<
-            (
-              to: string,
-              text: string,
-              opts?: unknown,
-            ) => Promise<{ messageId: string; toJid: string }>
-          >()
+          .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
           .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
         await runSentryOnce({
@@ -855,11 +813,7 @@ describe("runSentryOnce", () => {
         });
 
         expect(sendWhatsApp, testCase.name).toHaveBeenCalledTimes(1);
-        expect(sendWhatsApp, testCase.name).toHaveBeenCalledWith(
-          mainPeerId,
-          testCase.message,
-          expect.any(Object),
-        );
+        expect(sendWhatsApp, testCase.name).toHaveBeenCalledWith(mainPeerId, testCase.message, expect.any(Object));
         expect(replySpy, testCase.name).toHaveBeenCalledWith(
           expect.objectContaining({
             SessionKey: mainSessionKey,
@@ -909,13 +863,7 @@ describe("runSentryOnce", () => {
 
       replySpy.mockResolvedValue([{ text: "Final alert" }]);
       const sendWhatsApp = vi
-        .fn<
-          (
-            to: string,
-            text: string,
-            opts?: unknown,
-          ) => Promise<{ messageId: string; toJid: string }>
-        >()
+        .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
         .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
       await runSentryOnce({
@@ -987,13 +935,7 @@ describe("runSentryOnce", () => {
         replySpy.mockClear();
         replySpy.mockResolvedValue(testCase.replies);
         const sendWhatsApp = vi
-          .fn<
-            (
-              to: string,
-              text: string,
-              opts?: unknown,
-            ) => Promise<{ messageId: string; toJid: string }>
-          >()
+          .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
           .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
         await runSentryOnce({
@@ -1049,13 +991,7 @@ describe("runSentryOnce", () => {
 
       replySpy.mockResolvedValue({ text: "Hello from heartbeat" });
       const sendWhatsApp = vi
-        .fn<
-          (
-            to: string,
-            text: string,
-            opts?: unknown,
-          ) => Promise<{ messageId: string; toJid: string }>
-        >()
+        .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
         .mockResolvedValue({
           messageId: "m1",
           toJid: "jid",
@@ -1067,11 +1003,7 @@ describe("runSentryOnce", () => {
       });
 
       expect(sendWhatsApp).toHaveBeenCalledTimes(1);
-      expect(sendWhatsApp).toHaveBeenCalledWith(
-        "120363401234567890@g.us",
-        "Hello from heartbeat",
-        expect.any(Object),
-      );
+      expect(sendWhatsApp).toHaveBeenCalledWith("120363401234567890@g.us", "Hello from heartbeat", expect.any(Object));
     } finally {
       replySpy.mockRestore();
     }
@@ -1091,11 +1023,7 @@ describe("runSentryOnce", () => {
     await fs.mkdir(workspaceDir, { recursive: true });
 
     if (params.fileState === "empty") {
-      await fs.writeFile(
-        path.join(workspaceDir, "SENTRY.md"),
-        "# SENTRY.md\n\n## Tasks\n\n",
-        "utf-8",
-      );
+      await fs.writeFile(path.join(workspaceDir, "SENTRY.md"), "# SENTRY.md\n\n## Tasks\n\n", "utf-8");
     } else if (params.fileState === "actionable") {
       await fs.writeFile(
         path.join(workspaceDir, "SENTRY.md"),
@@ -1139,9 +1067,7 @@ describe("runSentryOnce", () => {
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     replySpy.mockResolvedValue({ text: params.replyText ?? "Checked logs and PRs" });
     const sendWhatsApp = vi
-      .fn<
-        (to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>
-      >()
+      .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
       .mockResolvedValue({ messageId: "m1", toJid: "jid" });
     const res = await runSentryOnce({
       cfg,
@@ -1313,9 +1239,7 @@ describe("runSentryOnce", () => {
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     replySpy.mockResolvedValue({ text: "Handled internally" });
     const sendWhatsApp = vi
-      .fn<
-        (to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>
-      >()
+      .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
       .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
     try {
@@ -1428,9 +1352,7 @@ describe("runSentryOnce", () => {
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     replySpy.mockResolvedValue({ text: "Handled internally" });
     const sendWhatsApp = vi
-      .fn<
-        (to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>
-      >()
+      .fn<(to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>>()
       .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
     try {

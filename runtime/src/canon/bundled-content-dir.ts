@@ -71,8 +71,7 @@ export function easyBundledContentDirCandidates(
  */
 export function resolveEasyBundledContentDir(dirname: string, env: Env = process.env): string {
   const packageRoot =
-    resolveEasyPackageRootSync({ moduleUrl: import.meta.url }) ??
-    resolveEasyPackageRootSync({ cwd: process.cwd() });
+    resolveEasyPackageRootSync({ moduleUrl: import.meta.url }) ?? resolveEasyPackageRootSync({ cwd: process.cwd() });
   const candidates = easyBundledContentDirCandidates(packageRoot, dirname, env);
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) return candidate;

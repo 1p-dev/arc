@@ -9,9 +9,7 @@ export function setTempStateDir(workspaceDir: string): string {
   return stateDir;
 }
 
-export async function withTempWorkspace(
-  run: (params: { workspaceDir: string; stateDir: string }) => Promise<void>,
-) {
+export async function withTempWorkspace(run: (params: { workspaceDir: string; stateDir: string }) => Promise<void>) {
   const tempHome = await createTempHomeEnv("easy-skills-install-home-");
   const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-skills-install-"));
   try {

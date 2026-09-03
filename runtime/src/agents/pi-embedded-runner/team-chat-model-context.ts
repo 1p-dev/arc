@@ -57,10 +57,7 @@ export function annotateLatestIncomingTeamChatMessageForModel(
 }
 
 /** Apply teammate attribution at the provider boundary, never to session state. */
-export function wrapStreamFnAnnotateIncomingTeamChat(
-  baseFn: StreamFn,
-  teamChat?: TeamChatRecord,
-): StreamFn {
+export function wrapStreamFnAnnotateIncomingTeamChat(baseFn: StreamFn, teamChat?: TeamChatRecord): StreamFn {
   if (teamChat?.direction !== "incoming") {
     return baseFn;
   }
@@ -69,10 +66,7 @@ export function wrapStreamFnAnnotateIncomingTeamChat(
     if (!Array.isArray(messages)) {
       return baseFn(model, context, options);
     }
-    const annotated = annotateLatestIncomingTeamChatMessageForModel(
-      messages as AgentMessage[],
-      teamChat,
-    );
+    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages as AgentMessage[], teamChat);
     if (annotated === messages) {
       return baseFn(model, context, options);
     }

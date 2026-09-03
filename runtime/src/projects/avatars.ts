@@ -1,14 +1,9 @@
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
-import * as nodePath from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import * as nodePath from "node:path";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import {
-  getProject,
-  updateProject,
-  type Project,
-  type ProjectAvatar,
-} from "./store.js";
+import { getProject, updateProject, type Project, type ProjectAvatar } from "./store.js";
 
 const PROJECT_AVATAR_DIRNAME = "project-avatars";
 const PROJECT_ICON_CACHE_DIRNAME = "project-icon-cache";
@@ -60,10 +55,9 @@ type ProjectAvatarStorage = { stateDir: string | null };
  * Held by Symbol.for so both graphs resolve the same object; proved by
  * `avatars.plugin-graph-singleton.test.ts`.
  */
-const storage = resolveGlobalSingleton<ProjectAvatarStorage>(
-  Symbol.for("easy.projects.avatar-storage"),
-  () => ({ stateDir: null }),
-);
+const storage = resolveGlobalSingleton<ProjectAvatarStorage>(Symbol.for("easy.projects.avatar-storage"), () => ({
+  stateDir: null,
+}));
 
 export type ProjectIconSearchResult = {
   name: string;
@@ -125,9 +119,7 @@ async function writeAtomic(file: string, data: Buffer | string): Promise<void> {
 }
 
 function isWebp(buffer: Buffer): boolean {
-  return buffer.length >= 12 &&
-    buffer.toString("ascii", 0, 4) === "RIFF" &&
-    buffer.toString("ascii", 8, 12) === "WEBP";
+  return buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
 }
 
 function avatarRevision(): string {
@@ -155,10 +147,7 @@ export async function removeProjectAvatarImage(projectId: string): Promise<void>
   await fs.rm(projectAvatarImagePath(projectId), { force: true });
 }
 
-export async function installProjectAvatarImage(
-  projectIdValue: string,
-  data: Buffer,
-): Promise<Project> {
+export async function installProjectAvatarImage(projectIdValue: string, data: Buffer): Promise<Project> {
   const projectId = validateProjectId(projectIdValue);
   const existing = getProject(projectId);
   if (!existing) throw new Error("project_not_found");
@@ -217,7 +206,7 @@ async function fetchIconCollection(prefix: string, names: string[]): Promise<Map
   url.searchParams.set("icons", names.join(","));
   const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
   if (!response.ok) throw new Error(`project_icon_download_failed:${response.status}`);
-  const collection = await response.json() as IconifyCollection;
+  const collection = (await response.json()) as IconifyCollection;
   const result = new Map<string, string>();
   for (const name of names) {
     const icon = collection.icons?.[name];
@@ -245,10 +234,12 @@ export async function ensureProjectIconAssets(iconRefs: string[]): Promise<strin
   }
   for (const [prefix, names] of missingByPrefix) {
     const fetched = await fetchIconCollection(prefix, names);
-    await Promise.all([...fetched].map(async ([iconRef, svg]) => {
-      await writeAtomic(projectIconPath(iconRef), svg);
-      available.add(iconRef);
-    }));
+    await Promise.all(
+      [...fetched].map(async ([iconRef, svg]) => {
+        await writeAtomic(projectIconPath(iconRef), svg);
+        available.add(iconRef);
+      }),
+    );
   }
   return unique.filter((iconRef) => available.has(iconRef));
 }
@@ -276,10 +267,9 @@ export async function searchProjectIcons(queryValue: string): Promise<ProjectIco
     url.searchParams.set("limit", String(ICON_SEARCH_LIMIT));
     const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
     if (!response.ok) throw new Error(`project_icon_search_failed:${response.status}`);
-    const payload = await response.json() as { icons?: unknown };
+    const payload = (await response.json()) as { icons?: unknown };
     iconRefs = Array.isArray(payload.icons)
-      ? payload.icons.filter((value): value is string =>
-          typeof value === "string" && ICON_REF_PATTERN.test(value))
+      ? payload.icons.filter((value): value is string => typeof value === "string" && ICON_REF_PATTERN.test(value))
       : [];
   }
   let available: string[];
@@ -307,12 +297,7 @@ export async function installImportedProjectAvatar(
   };
 }
 
-function sendBuffer(
-  res: ServerResponse,
-  contentType: string,
-  data: Buffer,
-  cacheControl: string,
-): void {
+function sendBuffer(res: ServerResponse, contentType: string, data: Buffer, cacheControl: string): void {
   res.writeHead(200, {
     ...PROJECT_ASSET_CORS_HEADERS,
     "Content-Type": contentType,
@@ -371,7 +356,9 @@ export async function handleProjectAvatarHttpRequest(
     }
     try {
       if (req.method === "PUT") {
-        const contentType = String(req.headers["content-type"] ?? "").split(";", 1)[0]?.trim();
+        const contentType = String(req.headers["content-type"] ?? "")
+          .split(";", 1)[0]
+          ?.trim();
         if (contentType !== "image/webp") {
           sendJson(res, 415, { error: "project_avatar_must_be_webp" });
           return true;
@@ -408,7 +395,9 @@ export async function handleProjectAvatarHttpRequest(
     return true;
   }
 
-  const iconMatch = /^\/__avatars__\/project-icons\/(mdi|ph|tabler)\/([a-z0-9]+(?:-[a-z0-9]+)*)\.svg\/?$/.exec(url.pathname);
+  const iconMatch = /^\/__avatars__\/project-icons\/(mdi|ph|tabler)\/([a-z0-9]+(?:-[a-z0-9]+)*)\.svg\/?$/.exec(
+    url.pathname,
+  );
   if (!iconMatch) return false;
   if (req.method === "OPTIONS") {
     res.writeHead(204, PROJECT_ASSET_CORS_HEADERS);

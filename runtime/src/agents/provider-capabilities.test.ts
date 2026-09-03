@@ -35,9 +35,7 @@ const resolveProviderCapabilitiesWithPluginMock = vi.fn(
 
 beforeEach(() => {
   resolveProviderCapabilitiesWithPluginMock.mockClear();
-  __testing.setResolveProviderCapabilitiesWithPluginForTest(
-    resolveProviderCapabilitiesWithPluginMock,
-  );
+  __testing.setResolveProviderCapabilitiesWithPluginForTest(resolveProviderCapabilitiesWithPluginMock);
 });
 
 afterEach(() => {

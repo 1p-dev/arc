@@ -1,9 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ProviderHeaders } from "@earendil-works/pi-ai";
-import {
-  estimateTokens,
-  serializeConversation,
-} from "@earendil-works/pi-coding-agent/core/compaction";
+import { estimateTokens, serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { curatedTokenizerFamily } from "../catalog/curated-models.js";
@@ -56,9 +53,7 @@ export function warnIfCompactionArtifactExceedsSoftTarget(params: {
   targetTokens: number;
 }): boolean {
   const defaultTargetTokens =
-    params.artifact === "checkpoint"
-      ? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS
-      : EASY_COMPACTION_HISTORY_TARGET_TOKENS;
+    params.artifact === "checkpoint" ? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS : EASY_COMPACTION_HISTORY_TARGET_TOKENS;
   const targetTokens =
     Number.isFinite(params.targetTokens) && params.targetTokens > 0
       ? Math.floor(params.targetTokens)
@@ -238,10 +233,7 @@ export function estimateMessagesTokens(messages: AgentMessage[], charsPerToken?:
   }
   // Pi's estimateTokens bakes in its own ratio, so a calibrated run measures
   // the serialized text directly instead.
-  return safe.reduce(
-    (sum, message) => sum + estimateTextTokens(JSON.stringify(message), charsPerToken),
-    0,
-  );
+  return safe.reduce((sum, message) => sum + estimateTextTokens(JSON.stringify(message), charsPerToken), 0);
 }
 
 function estimateTextTokens(text: string, charsPerToken?: number): number {
@@ -262,10 +254,7 @@ function normalizeParts(parts: number, messageCount: number): number {
   return Math.min(Math.max(1, Math.floor(parts)), Math.max(1, messageCount));
 }
 
-export function splitMessagesByTokenShare(
-  messages: AgentMessage[],
-  parts = DEFAULT_PARTS,
-): AgentMessage[][] {
+export function splitMessagesByTokenShare(messages: AgentMessage[], parts = DEFAULT_PARTS): AgentMessage[][] {
   if (messages.length === 0) {
     return [];
   }
@@ -284,11 +273,7 @@ export function splitMessagesByTokenShare(
 
   for (const message of messages) {
     const messageTokens = estimateCompactionMessageTokens(message);
-    if (
-      chunks.length < normalizedParts - 1 &&
-      current.length > 0 &&
-      currentTokens + messageTokens > targetTokens
-    ) {
+    if (chunks.length < normalizedParts - 1 && current.length > 0 && currentTokens + messageTokens > targetTokens) {
       chunks.push(current);
       current = [];
       currentTokens = 0;
@@ -321,8 +306,7 @@ export function resolveSerializedCompactionCoveredRange(params: {
     expectedNonce: params.expectedNonce,
   });
   const uniqueMarkers = markers.filter(
-    (marker, index) =>
-      markers.findIndex((candidate) => candidate.entryId === marker.entryId) === index,
+    (marker, index) => markers.findIndex((candidate) => candidate.entryId === marker.entryId) === index,
   );
   const first = uniqueMarkers[0];
   const last = uniqueMarkers.at(-1);
@@ -422,14 +406,8 @@ async function runV2CompactorPass(params: {
  * nonces and locator markers are internal metadata, and stripping them is how
  * we keep them out of durable content without needing to test for them.
  */
-function finaliseV2Checkpoint(params: {
-  rawCheckpoint: string;
-  expectedNonce: string;
-}): EasyCompactionArtifacts {
-  const checkpoint = sanitizeCheckpointLocatorMetadata(
-    params.rawCheckpoint,
-    params.expectedNonce,
-  ).trim();
+function finaliseV2Checkpoint(params: { rawCheckpoint: string; expectedNonce: string }): EasyCompactionArtifacts {
+  const checkpoint = sanitizeCheckpointLocatorMetadata(params.rawCheckpoint, params.expectedNonce).trim();
   if (checkpoint !== params.rawCheckpoint.trim()) {
     log.warn("[compaction] removed model-echoed internal locator metadata from checkpoint.");
   }
@@ -547,10 +525,7 @@ export async function summarizeInStagesV2(params: {
   // catalogue fact admits one, and then it is deliberately over-safe.
   const untrusted = params.sourceUntrusted === true;
   const conservativeChunkChars = untrusted
-    ? Math.max(
-        1,
-        Math.floor(Math.max(1, contextWindowTokens - targetTokens - 1_000) * charsPerToken * 0.5),
-      )
+    ? Math.max(1, Math.floor(Math.max(1, contextWindowTokens - targetTokens - 1_000) * charsPerToken * 0.5))
     : undefined;
   log.info(
     untrusted
@@ -572,8 +547,7 @@ export async function summarizeInStagesV2(params: {
       // Both mean "this chunk was too much to handle": an explicit refusal, or
       // an answer that came back empty. Dividing can clear either.
       isOverflow: (error) =>
-        error instanceof SummaryRequestOverflowError ||
-        error instanceof CompactorEmptyResponseError,
+        error instanceof SummaryRequestOverflowError || error instanceof CompactorEmptyResponseError,
       conservativeChunkChars,
       // We can see the source is over the line before we send it, so an
       // unrecognised failure on the whole-source attempt is treated as the
@@ -648,10 +622,7 @@ export async function summarizeInStagesV2(params: {
   if (summaryTokens > targetTokens) {
     // Never a failure -- recorded because an answer that keeps coming back long
     // means the target is wrong for this workload, not that the run went badly.
-    log.warn(
-      `[compaction] summary exceeded its soft target: ` +
-        `${summaryTokens} > ${targetTokens}. Preserved.`,
-    );
+    log.warn(`[compaction] summary exceeded its soft target: ` + `${summaryTokens} > ${targetTokens}. Preserved.`);
   }
 
   return finaliseV2Checkpoint({

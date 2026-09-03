@@ -68,13 +68,11 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   },
   {
     name: "connections",
-    description:
-      "Set up and manage tenant-owned external connections through Easy, including Google Workspace OAuth",
+    description: "Set up and manage tenant-owned external connections through Easy, including Google Workspace OAuth",
   },
   {
     name: "channel_pairing",
-    description:
-      "List and approve pending inbound DM pairing requests for configured messaging channels",
+    description: "List and approve pending inbound DM pairing requests for configured messaging channels",
   },
   {
     name: "webhook",
@@ -126,8 +124,7 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   },
   {
     name: "oc_session_status",
-    description:
-      "Show session status card (usage + time + cost). Also sets per-session model overrides.",
+    description: "Show session status card (usage + time + cost). Also sets per-session model overrides.",
   },
   {
     name: "oc_sessions_history",
@@ -154,16 +151,13 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   },
 ];
 
-const registry = resolveGlobalSingleton<Map<string, ToolEntry>>(
-  Symbol.for("easy.tool-registry.catalog"),
-  () => {
-    const seeded = new Map<string, ToolEntry>();
-    for (const t of OPENCLAW_BUILTIN) {
-      seeded.set(t.name, { ...t, source: "openclaw" });
-    }
-    return seeded;
-  },
-);
+const registry = resolveGlobalSingleton<Map<string, ToolEntry>>(Symbol.for("easy.tool-registry.catalog"), () => {
+  const seeded = new Map<string, ToolEntry>();
+  for (const t of OPENCLAW_BUILTIN) {
+    seeded.set(t.name, { ...t, source: "openclaw" });
+  }
+  return seeded;
+});
 
 // ---------------------------------------------------------------------------
 // Plugin tool capture (called by the plugin's api.registerTool wrapper in

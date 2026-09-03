@@ -1,8 +1,4 @@
-import {
-  listAgentIds,
-  resolveAgentWorkspaceDir,
-  resolveDefaultAgentId,
-} from "../../agents/agent-scope.js";
+import { listAgentIds, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { resolveSandboxConfigForAgent } from "../../agents/sandbox/config.js";
 import { installSkillFromClawHub, updateSkillsFromClawHub } from "../../agents/skills-clawhub.js";
 import { installSkill } from "../../agents/skills-install.js";
@@ -103,28 +99,18 @@ export const skillsHandlers: GatewayRequestHandlers = {
     if (agentIdRaw) {
       const knownAgents = listAgentIds(cfg);
       if (!knownAgents.includes(agentId)) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `unknown agent id "${agentIdRaw}"`),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown agent id "${agentIdRaw}"`));
         return;
       }
     }
     const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (projectId && !getProject(projectId)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `unknown project id "${projectId}"`),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown project id "${projectId}"`));
       return;
     }
     const projectSkillsDir =
-      projectId &&
-      agentId !== PASSTHROUGH_AGENT_ID &&
-      resolveSandboxConfigForAgent(cfg, agentId).mode === "off"
+      projectId && agentId !== PASSTHROUGH_AGENT_ID && resolveSandboxConfigForAgent(cfg, agentId).mode === "off"
         ? resolveProjectSkillLibraryRoot(projectId, "skills")
         : undefined;
     const report = buildWorkspaceSkillStatus(workspaceDir, {
@@ -224,11 +210,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
       timeoutMs: p.timeoutMs,
       config: cfg,
     });
-    respond(
-      result.ok,
-      result,
-      result.ok ? undefined : errorShape(ErrorCodes.UNAVAILABLE, result.message),
-    );
+    respond(result.ok, result, result.ok ? undefined : errorShape(ErrorCodes.UNAVAILABLE, result.message));
   },
   "skills.update": async ({ params, respond }) => {
     if (!validateSkillsUpdateParams(params)) {
@@ -260,10 +242,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            'clawhub skills.update accepts either "slug" or "all", not both',
-          ),
+          errorShape(ErrorCodes.INVALID_REQUEST, 'clawhub skills.update accepts either "slug" or "all", not both'),
         );
         return;
       }
@@ -358,11 +337,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
       if (!isConfigWriteConflictError(error)) {
         throw error;
       }
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE));
       return;
     }
     respond(true, { ok: true, skillKey: p.skillKey, config: current }, undefined);

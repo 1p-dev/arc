@@ -2,10 +2,7 @@ import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { loadConfig } from "../config/config.js";
-import {
-  resolveGatewayLaunchAgentLabel,
-  resolveGatewaySystemdServiceName,
-} from "../daemon/constants.js";
+import { resolveGatewayLaunchAgentLabel, resolveGatewaySystemdServiceName } from "../daemon/constants.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { cleanStaleGatewayProcessesSync, findGatewayPidsOnPortSync } from "./restart-stale-pids.js";
 import { relaunchGatewayScheduledTask } from "./windows-task-restart.js";
@@ -116,10 +113,8 @@ function summarizeChangedPaths(paths: string[] | undefined, maxPaths = 6): strin
 
 function formatRestartAudit(audit: RestartAuditInfo | undefined): string {
   const actor = typeof audit?.actor === "string" && audit.actor.trim() ? audit.actor.trim() : null;
-  const deviceId =
-    typeof audit?.deviceId === "string" && audit.deviceId.trim() ? audit.deviceId.trim() : null;
-  const clientIp =
-    typeof audit?.clientIp === "string" && audit.clientIp.trim() ? audit.clientIp.trim() : null;
+  const deviceId = typeof audit?.deviceId === "string" && audit.deviceId.trim() ? audit.deviceId.trim() : null;
+  const clientIp = typeof audit?.clientIp === "string" && audit.clientIp.trim() ? audit.clientIp.trim() : null;
   const changed = summarizeChangedPaths(audit?.changedPaths);
   const fields = [];
   if (actor) {
@@ -360,10 +355,7 @@ export function triggerEasyRestart(): RestartAttempt {
 
   const tried: string[] = [];
   if (process.platform === "linux") {
-    const unit = normalizeSystemdUnit(
-      process.env.EASY_SYSTEMD_UNIT,
-      process.env.EASY_PROFILE,
-    );
+    const unit = normalizeSystemdUnit(process.env.EASY_SYSTEMD_UNIT, process.env.EASY_PROFILE);
     const userArgs = ["--user", "restart", unit];
     tried.push(`systemctl ${userArgs.join(" ")}`);
     const userRestart = spawnSync("systemctl", userArgs, {
@@ -382,10 +374,9 @@ export function triggerEasyRestart(): RestartAttempt {
     if (!systemRestart.error && systemRestart.status === 0) {
       return { ok: true, method: "systemd", tried };
     }
-    const detail = [
-      `user: ${formatSpawnDetail(userRestart)}`,
-      `system: ${formatSpawnDetail(systemRestart)}`,
-    ].join("; ");
+    const detail = [`user: ${formatSpawnDetail(userRestart)}`, `system: ${formatSpawnDetail(systemRestart)}`].join(
+      "; ",
+    );
     return { ok: false, method: "systemd", detail, tried };
   }
 
@@ -401,9 +392,7 @@ export function triggerEasyRestart(): RestartAttempt {
     };
   }
 
-  const label =
-    process.env.EASY_LAUNCHD_LABEL ||
-    resolveGatewayLaunchAgentLabel(process.env.EASY_PROFILE);
+  const label = process.env.EASY_LAUNCHD_LABEL || resolveGatewayLaunchAgentLabel(process.env.EASY_PROFILE);
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
   const domain = uid !== undefined ? `gui/${uid}` : "gui/501";
   const target = `${domain}/${label}`;
@@ -474,14 +463,9 @@ export function scheduleGatewaySigusr1Restart(opts?: {
   audit?: RestartAuditInfo;
 }): ScheduledRestart {
   const delayMsRaw =
-    typeof opts?.delayMs === "number" && Number.isFinite(opts.delayMs)
-      ? Math.floor(opts.delayMs)
-      : 2000;
+    typeof opts?.delayMs === "number" && Number.isFinite(opts.delayMs) ? Math.floor(opts.delayMs) : 2000;
   const delayMs = Math.min(Math.max(delayMsRaw, 0), 60_000);
-  const reason =
-    typeof opts?.reason === "string" && opts.reason.trim()
-      ? opts.reason.trim().slice(0, 200)
-      : undefined;
+  const reason = typeof opts?.reason === "string" && opts.reason.trim() ? opts.reason.trim().slice(0, 200) : undefined;
   const mode = process.listenerCount("SIGUSR1") > 0 ? "emit" : "signal";
   const nowMs = Date.now();
   const cooldownMsApplied = Math.max(0, lastRestartEmittedAt + RESTART_COOLDOWN_MS - nowMs);
@@ -562,10 +546,7 @@ export function scheduleGatewaySigusr1Restart(opts?: {
   }
   const willDefer = (eagerPending ?? 0) > 0;
   const deferralMaxWaitMs = willDefer
-    ? Math.max(
-        0,
-        Math.floor(loadConfig().gateway?.reload?.deferralTimeoutMs ?? DEFAULT_DEFERRAL_MAX_WAIT_MS),
-      )
+    ? Math.max(0, Math.floor(loadConfig().gateway?.reload?.deferralTimeoutMs ?? DEFAULT_DEFERRAL_MAX_WAIT_MS))
     : 0;
 
   pendingRestartDueAt = requestedDueAt;
@@ -590,19 +571,14 @@ export function scheduleGatewaySigusr1Restart(opts?: {
         // that never happened (#540).
         hooks: {
           onDeferring: (pending) =>
-            restartLog.warn(
-              `restart deferred until ${pending} pending operation(s) complete reason=${label}`,
-            ),
-          onReady: () =>
-            restartLog.info(`pending operations complete; restarting now reason=${label}`),
+            restartLog.warn(`restart deferred until ${pending} pending operation(s) complete reason=${label}`),
+          onReady: () => restartLog.info(`pending operations complete; restarting now reason=${label}`),
           onTimeout: (pending, elapsedMs) =>
             restartLog.warn(
               `restart deferral timed out after ${elapsedMs}ms with ${pending} pending operation(s); restarting anyway reason=${label}`,
             ),
           onCheckError: (err) =>
-            restartLog.warn(
-              `restart deferral check failed (${String(err)}); restarting now reason=${label}`,
-            ),
+            restartLog.warn(`restart deferral check failed (${String(err)}); restarting now reason=${label}`),
         },
       });
     },

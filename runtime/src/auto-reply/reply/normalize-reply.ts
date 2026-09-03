@@ -1,18 +1,10 @@
 import { sanitizeUserFacingText } from "../../agents/pi-embedded-helpers.js";
 import { hasReplyPayloadContent } from "../../interactive/payload.js";
 import { stripSentryToken } from "../sentry.js";
-import {
-  SENTRY_TOKEN,
-  isSilentReplyText,
-  SILENT_REPLY_TOKEN,
-  stripSilentToken,
-} from "../tokens.js";
+import { SENTRY_TOKEN, isSilentReplyText, SILENT_REPLY_TOKEN, stripSilentToken } from "../tokens.js";
 import type { ReplyPayload } from "../types.js";
 import { hasLineDirectives, parseLineDirectives } from "./line-directives.js";
-import {
-  resolveResponsePrefixTemplate,
-  type ResponsePrefixContext,
-} from "./response-prefix-template.js";
+import { resolveResponsePrefixTemplate, type ResponsePrefixContext } from "./response-prefix-template.js";
 import { hasSlackDirectives, parseSlackDirectives } from "./slack-directives.js";
 
 export type NormalizeReplySkipReason = "empty" | "silent" | "heartbeat";
@@ -28,10 +20,7 @@ export type NormalizeReplyOptions = {
   onSkip?: (reason: NormalizeReplySkipReason) => void;
 };
 
-export function normalizeReplyPayload(
-  payload: ReplyPayload,
-  opts: NormalizeReplyOptions = {},
-): ReplyPayload | null {
+export function normalizeReplyPayload(payload: ReplyPayload, opts: NormalizeReplyOptions = {}): ReplyPayload | null {
   const hasContent = (text: string | undefined) =>
     hasReplyPayloadContent(
       {
@@ -105,12 +94,7 @@ export function normalizeReplyPayload(
     ? resolveResponsePrefixTemplate(opts.responsePrefix, opts.responsePrefixContext)
     : opts.responsePrefix;
 
-  if (
-    effectivePrefix &&
-    text &&
-    text.trim() !== SENTRY_TOKEN &&
-    !text.startsWith(effectivePrefix)
-  ) {
+  if (effectivePrefix && text && text.trim() !== SENTRY_TOKEN && !text.startsWith(effectivePrefix)) {
     text = `${effectivePrefix} ${text}`;
   }
 

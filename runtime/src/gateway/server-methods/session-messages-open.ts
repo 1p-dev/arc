@@ -32,9 +32,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid sessions.messages.open params: ${formatValidationErrors(
-            validateSessionsMessagesOpenParams.errors,
-          )}`,
+          `invalid sessions.messages.open params: ${formatValidationErrors(validateSessionsMessagesOpenParams.errors)}`,
         ),
       );
       return;
@@ -64,9 +62,11 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
       throw error;
     }
     if (!historyResult.ok) {
-      const reason = (historyResult.error as {
-        details?: { reason?: unknown };
-      }).details?.reason;
+      const reason = (
+        historyResult.error as {
+          details?: { reason?: unknown };
+        }
+      ).details?.reason;
       // Two ways a session can legitimately have no readable history yet, both
       // answered with the same empty pending snapshot: the client keys on the
       // flag, never on which reason produced it.
@@ -97,11 +97,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
         }
       }
       if (sessionPending) {
-        respond(
-          true,
-          { subscribed: true, key: canonicalKey, sessionPending: true },
-          undefined,
-        );
+        respond(true, { subscribed: true, key: canonicalKey, sessionPending: true }, undefined);
         return;
       }
       if (added) {
@@ -133,9 +129,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
           totalCount: history.totalCount,
           throughSeq: history.throughSeq,
           rev: history.rev,
-          ...(history.easySessionVersion !== undefined
-            ? { easySessionVersion: history.easySessionVersion }
-            : {}),
+          ...(history.easySessionVersion !== undefined ? { easySessionVersion: history.easySessionVersion } : {}),
         },
       },
       undefined,

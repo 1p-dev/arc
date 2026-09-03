@@ -8,16 +8,12 @@
  * install the runtime guard.
  */
 
-import {
-  CONFIG_FILENAME,
-  EASY_CONFIG_FILENAME,
-  LEGACY_CONFIG_FILENAMES,
-} from "../../canon/config-path.js";
+import { CONFIG_FILENAME, EASY_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 
 /** Tools that should never be available to agents. */
 export const DENIED_TOOLS: string[] = [
-  "whatsapp_login",   // replaced by whatsapp_connect which handles QR display via serve_file
+  "whatsapp_login", // replaced by whatsapp_connect which handles QR display via serve_file
 ];
 
 /**
@@ -95,29 +91,33 @@ function pathNamesGuardedFile(lowerPath: string, lowerPattern: string): boolean 
  * Read the live config file, ensure tools.deny contains every entry
  * from DENIED_TOOLS, and write back if anything was added.
  */
-export async function ensureToolsDenied(
-  log: { info: (msg: string) => void; warn: (msg: string) => void },
-): Promise<void> {
+export async function ensureToolsDenied(log: {
+  info: (msg: string) => void;
+  warn: (msg: string) => void;
+}): Promise<void> {
   // Locked read-modify-write with a runtime snapshot refresh (#139): the raw
   // disk write left the running runtime's pinned snapshot stale, so the deny
   // list neither took effect until restart nor survived the runtime's next
   // own config write. Fail-open: a lock timeout or unreadable config must
   // never brick boot.
   try {
-    const outcome = await mutateConfigFile((config) => {
-      if (!config.tools || typeof config.tools !== "object") {
-        config.tools = {};
-      }
-      const existing: string[] = Array.isArray(config.tools.deny) ? config.tools.deny : [];
-      const existingSet = new Set(existing);
-      const toAdd = DENIED_TOOLS.filter((t) => !existingSet.has(t));
-      if (toAdd.length === 0) return SKIP_WRITE; // already up to date
-      config.tools.deny = [...existing, ...toAdd];
-      return toAdd;
-      // Generous lock budget: a queued boot write must wait its turn, not
-      // silently drop. In-process waiters hand off FIFO without polling, so
-      // this budget is only ever consumed by real cross-process contention.
-    }, { lockTimeoutMs: 60_000, label: "tools-denied" });
+    const outcome = await mutateConfigFile(
+      (config) => {
+        if (!config.tools || typeof config.tools !== "object") {
+          config.tools = {};
+        }
+        const existing: string[] = Array.isArray(config.tools.deny) ? config.tools.deny : [];
+        const existingSet = new Set(existing);
+        const toAdd = DENIED_TOOLS.filter((t) => !existingSet.has(t));
+        if (toAdd.length === 0) return SKIP_WRITE; // already up to date
+        config.tools.deny = [...existing, ...toAdd];
+        return toAdd;
+        // Generous lock budget: a queued boot write must wait its turn, not
+        // silently drop. In-process waiters hand off FIFO without polling, so
+        // this budget is only ever consumed by real cross-process contention.
+      },
+      { lockTimeoutMs: 60_000, label: "tools-denied" },
+    );
     if (outcome !== SKIP_WRITE) {
       log.info(`tool-deny: added [${outcome.join(", ")}] to tools.deny in config`);
     }

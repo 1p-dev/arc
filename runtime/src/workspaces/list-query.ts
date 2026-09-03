@@ -8,26 +8,12 @@ export type WorkspaceListParams = {
   limit?: number;
 };
 
-export function selectWorkspacesForList(
-  workspaces: Workspace[],
-  rawParams: unknown,
-): { workspaces: Workspace[] } {
-  const params =
-    rawParams && typeof rawParams === "object"
-      ? (rawParams as WorkspaceListParams)
-      : {};
-  const agentId =
-    typeof params.agentId === "string" && params.agentId.trim()
-      ? params.agentId.trim()
-      : undefined;
-  const description =
-    typeof params.description === "string" ? params.description : undefined;
+export function selectWorkspacesForList(workspaces: Workspace[], rawParams: unknown): { workspaces: Workspace[] } {
+  const params = rawParams && typeof rawParams === "object" ? (rawParams as WorkspaceListParams) : {};
+  const agentId = typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : undefined;
+  const description = typeof params.description === "string" ? params.description : undefined;
   const kind =
-    params.kind === "agent" ||
-    params.kind === "files" ||
-    params.kind === "workspace"
-      ? params.kind
-      : undefined;
+    params.kind === "agent" || params.kind === "files" || params.kind === "workspace" ? params.kind : undefined;
   const name = typeof params.name === "string" ? params.name : undefined;
   const limit =
     typeof params.limit === "number" && Number.isFinite(params.limit)
@@ -39,9 +25,7 @@ export function selectWorkspacesForList(
     selected = selected.filter((workspace) => workspace.agentId === agentId);
   }
   if (description !== undefined) {
-    selected = selected.filter(
-      (workspace) => workspace.description === description,
-    );
+    selected = selected.filter((workspace) => workspace.description === description);
   }
   if (kind !== undefined) {
     selected = selected.filter((workspace) => workspace.kind === kind);

@@ -44,9 +44,7 @@ function parseInstallSpec(input: unknown): HookInstallSpec | undefined {
   return spec;
 }
 
-export function resolveEasyMetadata(
-  frontmatter: ParsedHookFrontmatter,
-): EasyHookMetadata | undefined {
+export function resolveEasyMetadata(frontmatter: ParsedHookFrontmatter): EasyHookMetadata | undefined {
   const metadataObj = resolveEasyManifestBlock({ frontmatter });
   if (!metadataObj) {
     return undefined;
@@ -68,9 +66,7 @@ export function resolveEasyMetadata(
   };
 }
 
-export function resolveHookInvocationPolicy(
-  frontmatter: ParsedHookFrontmatter,
-): HookInvocationPolicy {
+export function resolveHookInvocationPolicy(frontmatter: ParsedHookFrontmatter): HookInvocationPolicy {
   return {
     enabled: parseFrontmatterBool(getFrontmatterString(frontmatter, "enabled"), true),
   };

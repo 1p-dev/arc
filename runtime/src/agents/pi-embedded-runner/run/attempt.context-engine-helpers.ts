@@ -22,10 +22,7 @@ export async function runAttemptContextEngineBootstrap(params: {
   }) => Promise<unknown>;
   warn: (message: string) => void;
 }) {
-  if (
-    !params.hadSessionFile ||
-    !(params.contextEngine?.bootstrap || params.contextEngine?.maintain)
-  ) {
+  if (!params.hadSessionFile || !(params.contextEngine?.bootstrap || params.contextEngine?.maintain)) {
     return;
   }
   try {
@@ -148,12 +145,7 @@ export async function finalizeAttemptContextEngineTurn(params: {
     }
   }
 
-  if (
-    !params.promptError &&
-    !params.aborted &&
-    !params.yieldAborted &&
-    postTurnFinalizationSucceeded
-  ) {
+  if (!params.promptError && !params.aborted && !params.yieldAborted && postTurnFinalizationSucceeded) {
     await params.runMaintenance({
       contextEngine: params.contextEngine,
       sessionId: params.sessionIdUsed,

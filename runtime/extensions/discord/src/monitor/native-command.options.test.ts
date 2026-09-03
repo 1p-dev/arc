@@ -7,9 +7,7 @@ let createNoopThreadBindingManager: typeof import("./thread-bindings.js").create
 function createNativeCommand(
   name: string,
 ): ReturnType<typeof import("./native-command.js").createDiscordNativeCommand> {
-  const command = listNativeCommandSpecs({ provider: "discord" }).find(
-    (entry) => entry.name === name,
-  );
+  const command = listNativeCommandSpecs({ provider: "discord" }).find((entry) => entry.name === name);
   if (!command) {
     throw new Error(`missing native command: ${name}`);
   }
@@ -101,9 +99,7 @@ describe("createDiscordNativeCommand option wiring", () => {
 
     expect(readAutocomplete(action)).toBeUndefined();
     expect(choices).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ name: expect.any(String), value: expect.any(String) }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ name: expect.any(String), value: expect.any(String) })]),
     );
   });
 });

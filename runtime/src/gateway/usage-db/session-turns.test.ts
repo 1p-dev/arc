@@ -134,9 +134,7 @@ describe("recordSessionTurn", () => {
         message: assistantMessage({ model: "" }),
       }),
     ).toBe(false);
-    expect(
-      recordSessionTurn({ sessionKey: "agent:main:main", messageId: "x", message: "not-an-object" }),
-    ).toBe(false);
+    expect(recordSessionTurn({ sessionKey: "agent:main:main", messageId: "x", message: "not-an-object" })).toBe(false);
 
     expect(listUsageEvents().total).toBe(0);
     expect(turnRollups()).toEqual([]);

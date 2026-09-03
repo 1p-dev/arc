@@ -320,10 +320,7 @@ describe("runSentryOnce ack handling", () => {
         deps: makeWhatsAppDeps(),
       });
 
-      const finalStore = loadSessionStore(storePath) as Record<
-        string,
-        { updatedAt?: number } | undefined
-      >;
+      const finalStore = loadSessionStore(storePath) as Record<string, { updatedAt?: number } | undefined>;
       expect(finalStore[sessionKey]?.updatedAt).toBe(bumpedUpdatedAt);
     });
   });

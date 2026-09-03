@@ -22,9 +22,7 @@ let resolvePluginWebSearchProviders: WebSearchProvidersRuntimeModule["resolvePlu
 let resolveRuntimeWebSearchProviders: WebSearchProvidersRuntimeModule["resolveRuntimeWebSearchProviders"];
 let loadEasyPluginsMock: ReturnType<typeof vi.fn>;
 
-function buildMockedWebSearchProviders(params?: {
-  config?: { plugins?: Record<string, unknown> };
-}) {
+function buildMockedWebSearchProviders(params?: { config?: { plugins?: Record<string, unknown> } }) {
   const plugins = params?.config?.plugins as
     | {
         enabled?: boolean;
@@ -75,13 +73,11 @@ describe("resolvePluginWebSearchProviders", () => {
     vi.resetModules();
     ({ createEmptyPluginRegistry } = await import("./registry.js"));
     const loaderModule = await import("./loader.js");
-    loadEasyPluginsMock = vi
-      .spyOn(loaderModule, "loadEasyPlugins")
-      .mockImplementation((params) => {
-        const registry = createEmptyPluginRegistry();
-        registry.webSearchProviders = buildMockedWebSearchProviders(params);
-        return registry;
-      });
+    loadEasyPluginsMock = vi.spyOn(loaderModule, "loadEasyPlugins").mockImplementation((params) => {
+      const registry = createEmptyPluginRegistry();
+      registry.webSearchProviders = buildMockedWebSearchProviders(params);
+      return registry;
+    });
     ({ setActivePluginRegistry } = await import("./runtime.js"));
     ({ resolvePluginWebSearchProviders, resolveRuntimeWebSearchProviders } =
       await import("./web-search-providers.runtime.js"));
@@ -345,9 +341,7 @@ describe("resolvePluginWebSearchProviders", () => {
 
     const providers = resolveRuntimeWebSearchProviders({});
 
-    expect(providers.map((provider) => `${provider.pluginId}:${provider.id}`)).toEqual([
-      "custom-search:custom",
-    ]);
+    expect(providers.map((provider) => `${provider.pluginId}:${provider.id}`)).toEqual(["custom-search:custom"]);
     expect(loadEasyPluginsMock).not.toHaveBeenCalled();
   });
 });

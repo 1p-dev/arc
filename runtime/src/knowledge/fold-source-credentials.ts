@@ -1,23 +1,18 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
-import { getVaultService } from "../vault/runtime.js";
-import { getVaultInstallationProfile } from "../vault/installation-profile.js";
-import type { VaultService } from "../vault/service.js";
-import type {
-  VaultAuthorizationContext,
-  VaultItemMetadata,
-  VaultRef,
-  VaultStoredItem,
-} from "../vault/types.js";
+import { easyStatePath, resolveEasyStateDir } from "../canon/paths.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { getVaultInstallationProfile } from "../vault/installation-profile.js";
+import { getVaultService } from "../vault/runtime.js";
+import type { VaultService } from "../vault/service.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
 import {
   FoldSourcesError,
   optionalFoldSourceCredentialRef,
   parseFoldSourceCredentialRef,
 } from "./fold-sources/types.js";
-import { easyStatePath, resolveEasyStateDir } from "../canon/paths.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const SOURCE_TYPE = "fold-source";
 
@@ -117,7 +112,8 @@ async function ensureGrant(
         grant.actions[0] === "use" &&
         grant.expiresAt === undefined,
     )
-  ) return false;
+  )
+    return false;
   await service.grantItem(context, {
     itemId,
     principalType: "integration",
@@ -185,7 +181,8 @@ async function migrateLegacyStore(): Promise<void> {
       typeof parsed.credentials !== "object" ||
       Array.isArray(parsed.credentials) ||
       Object.values(parsed.credentials).some((value) => typeof value !== "string")
-    ) throw new Error("fold_source_credentials_invalid");
+    )
+      throw new Error("fold_source_credentials_invalid");
     credentials = parsed.credentials as Record<string, string>; // secret-scan-ok
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
@@ -197,10 +194,8 @@ async function migrateLegacyStore(): Promise<void> {
     const value = await service.resolveForIntegration(integrationContext(sourceId), item.id);
     const expected = Buffer.from(apiKey.trim(), "utf8");
     try {
-      if (
-        value.length !== expected.length ||
-        !timingSafeEqual(value, expected)
-      ) throw new Error("fold_source_migration_verification_failed");
+      if (value.length !== expected.length || !timingSafeEqual(value, expected))
+        throw new Error("fold_source_migration_verification_failed");
     } finally {
       value.fill(0);
       expected.fill(0);
@@ -225,14 +220,10 @@ async function readyService(): Promise<VaultService> {
 export async function hasFoldSourceCredential(sourceId: string): Promise<boolean> {
   const id = validateSourceId(sourceId);
   const service = await readyService();
-  return Boolean(
-    await service.findImportedItem(operatorContext("check Fold source credential"), sourceIdentity(id)),
-  );
+  return Boolean(await service.findImportedItem(operatorContext("check Fold source credential"), sourceIdentity(id)));
 }
 
-export async function listFoldSourceCredentialIds(
-  sourceIds: readonly string[],
-): Promise<ReadonlySet<string>> {
+export async function listFoldSourceCredentialIds(sourceIds: readonly string[]): Promise<ReadonlySet<string>> {
   const ids = sourceIds.map(validateSourceId);
   if (ids.length === 0) return new Set();
   const service = await readyService();
@@ -249,10 +240,7 @@ export async function listFoldSourceCredentialIds(
 export async function readFoldSourceCredential(sourceId: string): Promise<string | null> {
   const id = validateSourceId(sourceId);
   const service = await readyService();
-  const item = await service.findImportedItem(
-    operatorContext("locate Fold source credential"),
-    sourceIdentity(id),
-  );
+  const item = await service.findImportedItem(operatorContext("locate Fold source credential"), sourceIdentity(id));
   if (!item || item.status !== "active") return null;
   const value = await service.resolveForIntegration(integrationContext(id), item.id);
   try {
@@ -288,14 +276,11 @@ export async function linkFoldSourceCredential(
 ): Promise<FoldSourceCredentialLinkResult> {
   const id = validateSourceId(sourceId);
   const ref = parseFoldSourceCredentialRef(credentialRef);
-  const service = serviceOverride ?? await readyService();
+  const service = serviceOverride ?? (await readyService());
   const context = operatorContext("link a captured Fold source credential", projectId);
   const item = await service.getManagedItem(context, ref.id);
   if (item.status !== "active") {
-    throw new FoldSourcesError(
-      "credential_ref_inactive",
-      "credentialRef must reference an active vault item.",
-    );
+    throw new FoldSourcesError("credential_ref_inactive", "credentialRef must reference an active vault item.");
   }
   if (item.expiresAt !== undefined) {
     throw new FoldSourcesError(
@@ -305,10 +290,7 @@ export async function linkFoldSourceCredential(
   }
   const expectedProjectId = projectId?.trim();
   if (expectedProjectId && item.projectId && item.projectId !== expectedProjectId) {
-    throw new FoldSourcesError(
-      "credential_project_access_denied",
-      "credentialRef belongs to a different project.",
-    );
+    throw new FoldSourcesError("credential_project_access_denied", "credentialRef belongs to a different project.");
   }
   if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
     throw new FoldSourcesError(
@@ -327,14 +309,11 @@ export async function revokeFoldSourceCredentialGrant(
 ): Promise<boolean> {
   const id = validateSourceId(sourceId);
   const ref = parseFoldSourceCredentialRef(credentialRef);
-  const service = serviceOverride ?? await readyService();
+  const service = serviceOverride ?? (await readyService());
   const context = operatorContext("unlink a captured Fold source credential");
   const principalId = foldSourceIntegrationId(id);
   const grants = await service.listItemGrants(context, ref.id);
-  const matching = grants.filter(
-    (grant) =>
-      grant.principalType === "integration" && grant.principalId === principalId,
-  );
+  const matching = grants.filter((grant) => grant.principalType === "integration" && grant.principalId === principalId);
   await Promise.all(matching.map((grant) => service.revokeGrant(context, grant.id)));
   return matching.length > 0;
 }

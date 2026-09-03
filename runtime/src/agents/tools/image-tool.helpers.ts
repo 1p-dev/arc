@@ -56,10 +56,7 @@ export function coerceImageModelConfig(cfg?: EasyConfig): ImageModelConfig {
   return coerceToolModelConfig(cfg?.agents?.defaults?.imageModel);
 }
 
-export function resolveProviderVisionModelFromConfig(params: {
-  cfg?: EasyConfig;
-  provider: string;
-}): string | null {
+export function resolveProviderVisionModelFromConfig(params: { cfg?: EasyConfig; provider: string }): string | null {
   const providerCfg = params.cfg?.models?.providers?.[params.provider] as unknown as
     | { models?: Array<{ id?: string; input?: string[] }> }
     | undefined;
@@ -67,15 +64,10 @@ export function resolveProviderVisionModelFromConfig(params: {
   const preferMinimaxVl =
     params.provider === "minimax"
       ? models.find(
-          (m) =>
-            (m?.id ?? "").trim() === MINIMAX_VLM_MODEL_ID &&
-            Array.isArray(m?.input) &&
-            m.input.includes("image"),
+          (m) => (m?.id ?? "").trim() === MINIMAX_VLM_MODEL_ID && Array.isArray(m?.input) && m.input.includes("image"),
         )
       : null;
-  const picked =
-    preferMinimaxVl ??
-    models.find((m) => Boolean((m?.id ?? "").trim()) && m.input?.includes("image"));
+  const picked = preferMinimaxVl ?? models.find((m) => Boolean((m?.id ?? "").trim()) && m.input?.includes("image"));
   const id = (picked?.id ?? "").trim();
   return id ? `${params.provider}/${id}` : null;
 }

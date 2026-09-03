@@ -10,11 +10,7 @@ import { normalizePluginsConfig } from "../plugins/config-state.js";
 import { loadEasyPlugins } from "../plugins/loader.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
-import type {
-  PluginRuntime,
-  SubagentRunParams,
-  SubagentRunResult,
-} from "../plugins/runtime/types.js";
+import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { ADMIN_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
@@ -22,11 +18,7 @@ import type { ErrorShape } from "./protocol/index.js";
 import { PROTOCOL_VERSION } from "./protocol/index.js";
 import { resolveGatewayErrorShape } from "./protocol/schema/error-codes.js";
 import { handleGatewayRequest } from "./server-methods.js";
-import type {
-  GatewayRequestContext,
-  GatewayRequestHandler,
-  GatewayRequestOptions,
-} from "./server-methods/types.js";
+import type { GatewayRequestContext, GatewayRequestHandler, GatewayRequestOptions } from "./server-methods/types.js";
 import { loadSessionGroup } from "./session-utils.js";
 
 // ── Fallback runtime context for non-WS paths (Telegram, WhatsApp, etc.) ──
@@ -35,9 +27,7 @@ import { loadSessionGroup } from "./session-utils.js";
 // through handleGatewayRequest. We store the runtime context at startup so
 // dispatchGatewayMethod can use it as a fallback.
 
-const FALLBACK_GATEWAY_CONTEXT_STATE_KEY: unique symbol = Symbol.for(
-  "openclaw.fallbackGatewayContextState",
-);
+const FALLBACK_GATEWAY_CONTEXT_STATE_KEY: unique symbol = Symbol.for("openclaw.fallbackGatewayContextState");
 
 type FallbackGatewayContextState = {
   context: GatewayRequestContext | undefined;
@@ -54,9 +44,7 @@ export function setFallbackGatewayContext(ctx: GatewayRequestContext): void {
   fallbackGatewayContextState.resolveContext = undefined;
 }
 
-export function setFallbackGatewayContextResolver(
-  resolveContext: () => GatewayRequestContext | undefined,
-): void {
+export function setFallbackGatewayContextResolver(resolveContext: () => GatewayRequestContext | undefined): void {
   fallbackGatewayContextState.resolveContext = resolveContext;
 }
 
@@ -76,9 +64,7 @@ type PluginSubagentPolicyState = {
   policies: Record<string, PluginSubagentOverridePolicy>;
 };
 
-const PLUGIN_SUBAGENT_POLICY_STATE_KEY: unique symbol = Symbol.for(
-  "openclaw.pluginSubagentOverridePolicyState",
-);
+const PLUGIN_SUBAGENT_POLICY_STATE_KEY: unique symbol = Symbol.for("openclaw.pluginSubagentOverridePolicyState");
 
 const pluginSubagentPolicyState = resolveGlobalSingleton<PluginSubagentPolicyState>(
   PLUGIN_SUBAGENT_POLICY_STATE_KEY,
@@ -128,12 +114,7 @@ function setPluginSubagentOverridePolicies(cfg: ReturnType<typeof loadConfig>): 
       }
       allowedModels.add(normalizedModelRef);
     }
-    if (
-      !allowModelOverride &&
-      !hasConfiguredAllowlist &&
-      allowedModels.size === 0 &&
-      !allowAnyModel
-    ) {
+    if (!allowModelOverride && !hasConfiguredAllowlist && allowedModels.size === 0 && !allowAnyModel) {
       continue;
     }
     policies[pluginId] = {
@@ -197,10 +178,7 @@ function authorizeFallbackModelOverride(params: {
   };
 }
 
-function resolveRequestedFallbackModelRef(params: {
-  provider?: string;
-  model?: string;
-}): string | null {
+function resolveRequestedFallbackModelRef(params: { provider?: string; model?: string }): string | null {
   if (params.provider && params.model) {
     const normalizedRequest = normalizeModelRef(params.provider, params.model);
     return `${normalizedRequest.provider}/${normalizedRequest.model}`;
@@ -258,9 +236,7 @@ function canClientUseModelOverride(client: GatewayRequestOptions["client"]): boo
   return hasAdminScope(client) || client?.internal?.allowModelOverride === true;
 }
 
-function withoutAmbientTrustedRunAuthority(
-  client: GatewayRequestOptions["client"],
-): GatewayRequestOptions["client"] {
+function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client"]): GatewayRequestOptions["client"] {
   if (!client?.internal?.trustedRunAuthority) {
     return client;
   }
@@ -318,9 +294,7 @@ async function dispatchGatewayMethod<T>(
             ...(options?.allowInternalSystemEntry ? { allowInternalSystemEntry: true } : {}),
             ...(options?.allowEphemeralSessionDelete ? { allowEphemeralSessionDelete: true } : {}),
             ...(options?.engramAdmission ? { engramAdmission: options.engramAdmission } : {}),
-            ...(options?.trustedRunAuthority
-              ? { trustedRunAuthority: options.trustedRunAuthority }
-              : {}),
+            ...(options?.trustedRunAuthority ? { trustedRunAuthority: options.trustedRunAuthority } : {}),
           },
         }
       : baseClient;
@@ -354,11 +328,7 @@ async function dispatchGatewayMethod<T>(
     // that answer `respond(false, { error, message })` and put the sentence in
     // the payload -- while an unknown method or a thrown handler came through.
     // The refusal was in hand and was thrown away.
-    const refusal = resolveGatewayErrorShape(
-      result.error,
-      result.payload,
-      `Gateway method "${method}" failed.`,
-    );
+    const refusal = resolveGatewayErrorShape(result.error, result.payload, `Gateway method "${method}" failed.`);
     const failure = new Error(refusal.message);
     // Additive: nothing reads it yet, but a caller that wants to branch on the
     // refusal should not have to parse the sentence back apart. Named as the
@@ -443,17 +413,13 @@ function createGatewaySubagentRuntime(options?: {
         typeof details.postId !== "string" ||
         typeof details.thread?.threadId !== "string"
       ) {
-        throw new Error(
-          typeof details?.error === "string" ? details.error : "Team chat post failed.",
-        );
+        throw new Error(typeof details?.error === "string" ? details.error : "Team chat post failed.");
       }
       return {
         postId: details.postId,
         threadId: details.thread.threadId,
         ...(typeof details.sessionKey === "string" ? { sessionKey: details.sessionKey } : {}),
-        ...(Array.isArray(details.teamChatMessages)
-          ? { teamChatMessages: details.teamChatMessages }
-          : {}),
+        ...(Array.isArray(details.teamChatMessages) ? { teamChatMessages: details.teamChatMessages } : {}),
       };
     },
     async send(params) {
@@ -496,9 +462,7 @@ function createGatewaySubagentRuntime(options?: {
         typeof details.deliveryId !== "string" ||
         typeof details.thread?.threadId !== "string"
       ) {
-        throw new Error(
-          typeof details?.error === "string" ? details.error : "Team chat send failed.",
-        );
+        throw new Error(typeof details?.error === "string" ? details.error : "Team chat send failed.");
       }
       return {
         status: "accepted",
@@ -507,9 +471,7 @@ function createGatewaySubagentRuntime(options?: {
         deliveryId: details.deliveryId,
         threadId: details.thread.threadId,
         ...(typeof details.sessionKey === "string" ? { sessionKey: details.sessionKey } : {}),
-        ...(Array.isArray(details.teamChatMessages)
-          ? { teamChatMessages: details.teamChatMessages }
-          : {}),
+        ...(Array.isArray(details.teamChatMessages) ? { teamChatMessages: details.teamChatMessages } : {}),
       };
     },
     async run(params) {
@@ -529,8 +491,7 @@ function createGatewaySubagentRuntime(options?: {
         sessionModelOverrideRequested &&
         !directOverrideRequested;
       let allowOverride =
-        storedSessionOverrideAllowed ||
-        (hasRequestScopeClient && canClientUseModelOverride(scope?.client ?? null));
+        storedSessionOverrideAllowed || (hasRequestScopeClient && canClientUseModelOverride(scope?.client ?? null));
       let allowSyntheticModelOverride = storedSessionOverrideAllowed;
       if (overrideRequested && !allowOverride && !hasRequestScopeClient && !durableSessionInput) {
         const fallbackAuth = authorizeFallbackModelOverride({
@@ -538,9 +499,7 @@ function createGatewaySubagentRuntime(options?: {
           provider: params.provider,
           model:
             params.model ??
-            (typeof params.sessionOverrides?.model === "string"
-              ? params.sessionOverrides.model
-              : undefined),
+            (typeof params.sessionOverrides?.model === "string" ? params.sessionOverrides.model : undefined),
         });
         if (!fallbackAuth.allowed) {
           throw new Error(fallbackAuth.reason);
@@ -561,8 +520,7 @@ function createGatewaySubagentRuntime(options?: {
       // dropped; an ungraded role resolves to nothing and the worker keeps its
       // normal default route. fail-open.
       const routeRole = params.routeRole?.trim().toLowerCase();
-      const routingScope =
-        routeRole && routeRole !== "agentic" && isKnownRole(routeRole) ? routeRole : undefined;
+      const routingScope = routeRole && routeRole !== "agentic" && isKnownRole(routeRole) ? routeRole : undefined;
       const payload = await dispatchGatewayMethod<{ runId?: string }>(
         "agent",
         {
@@ -725,15 +683,10 @@ export function loadGatewayPlugins(params: {
   const gatewayMethods = Array.from(new Set([...params.baseMethods, ...pluginMethods]));
   if ((params.logDiagnostics ?? true) && pluginRegistry.diagnostics.length > 0) {
     for (const diag of pluginRegistry.diagnostics) {
-      const details = [
-        diag.pluginId ? `plugin=${diag.pluginId}` : null,
-        diag.source ? `source=${diag.source}` : null,
-      ]
+      const details = [diag.pluginId ? `plugin=${diag.pluginId}` : null, diag.source ? `source=${diag.source}` : null]
         .filter((entry): entry is string => Boolean(entry))
         .join(", ");
-      const message = details
-        ? `[plugins] ${diag.message} (${details})`
-        : `[plugins] ${diag.message}`;
+      const message = details ? `[plugins] ${diag.message} (${details})` : `[plugins] ${diag.message}`;
       if (diag.level === "error") {
         params.log.error(message);
       } else {

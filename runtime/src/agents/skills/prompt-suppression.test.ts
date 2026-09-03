@@ -1,17 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { formatCliCommand } from "../../cli/command-format.js";
 import type { EasyConfig } from "../../config/config.js";
+import { cliCommandPattern } from "../../test-utils/cli-command-pattern.js";
 import { withEnv } from "../../test-utils/env.js";
 import { createFixtureSuite } from "../../test-utils/fixture-suite.js";
 import { writeSkill } from "../skills.e2e-test-helpers.js";
-import {
-  buildWorkspaceSkillSnapshot,
-  resolveSkillsPromptForRun,
-  type SkillEligibilityContext,
-} from "../skills.js";
-import { formatCliCommand } from "../../cli/command-format.js";
-import { cliCommandPattern } from "../../test-utils/cli-command-pattern.js";
+import { buildWorkspaceSkillSnapshot, resolveSkillsPromptForRun, type SkillEligibilityContext } from "../skills.js";
 
 /**
  * #660. `skills.limits.maxSkillsInPrompt: 0` is the normal fleet tenant state --

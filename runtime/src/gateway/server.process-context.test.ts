@@ -2,12 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { GatewayLockError } from "../infra/gateway-lock.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
-import {
-  getFreePort,
-  installGatewayTestHooks,
-  occupyPort,
-  startGatewayServer,
-} from "./test-helpers.js";
+import { getFreePort, installGatewayTestHooks, occupyPort, startGatewayServer } from "./test-helpers.js";
 
 installGatewayTestHooks();
 

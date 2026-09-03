@@ -5,10 +5,7 @@ import { createFixtureSuite } from "../test-utils/fixture-suite.js";
 import { createTempHomeEnv, type TempHomeEnv } from "../test-utils/temp-home.js";
 import { setTempStateDir } from "./skills-install.download-test-utils.js";
 import { installSkill } from "./skills-install.js";
-import {
-  runCommandWithTimeoutMock,
-  scanDirectoryWithSummaryMock,
-} from "./skills-install.test-mocks.js";
+import { runCommandWithTimeoutMock, scanDirectoryWithSummaryMock } from "./skills-install.test-mocks.js";
 
 vi.mock("../process/exec.js", () => ({
   runCommandWithTimeout: (...args: unknown[]) => runCommandWithTimeoutMock(...args),
@@ -99,9 +96,7 @@ describe("installSkill code safety scanning", () => {
       });
 
       expect(result.ok).toBe(true);
-      expect(result.warnings?.some((warning) => warning.includes("dangerous code patterns"))).toBe(
-        true,
-      );
+      expect(result.warnings?.some((warning) => warning.includes("dangerous code patterns"))).toBe(true);
       expect(result.warnings?.some((warning) => warning.includes("runner.js:1"))).toBe(true);
     });
   });
@@ -118,12 +113,8 @@ describe("installSkill code safety scanning", () => {
       });
 
       expect(result.ok).toBe(true);
-      expect(result.warnings?.some((warning) => warning.includes("code safety scan failed"))).toBe(
-        true,
-      );
-      expect(result.warnings?.some((warning) => warning.includes("Installation continues"))).toBe(
-        true,
-      );
+      expect(result.warnings?.some((warning) => warning.includes("code safety scan failed"))).toBe(true);
+      expect(result.warnings?.some((warning) => warning.includes("Installation continues"))).toBe(true);
     });
   });
 });

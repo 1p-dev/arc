@@ -4,10 +4,7 @@ import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { readHistoryPage } from "../gateway/chat-history-index.js";
-import {
-  onSessionTranscriptMutation,
-  type SessionTranscriptMutation,
-} from "./transcript-mutations.js";
+import { onSessionTranscriptMutation, type SessionTranscriptMutation } from "./transcript-mutations.js";
 import { classifyTranscriptSeqEntry } from "./transcript-records.js";
 import {
   applyDeletePlan,
@@ -50,13 +47,7 @@ afterEach(() => {
 
 type Entry = Record<string, unknown>;
 
-function msg(
-  id: string,
-  parentId: string | null,
-  role: string,
-  text: string,
-  usage?: Record<string, unknown>,
-): Entry {
+function msg(id: string, parentId: string | null, role: string, text: string, usage?: Record<string, unknown>): Entry {
   return {
     id,
     parentId,
@@ -187,9 +178,7 @@ describe("classifyTranscriptSeqEntry", () => {
     expect(classifyTranscriptSeqEntry(piThinking("a", null, "low"))).toBe("thinking_change");
     expect(classifyTranscriptSeqEntry(snapThinking("a", null, "low"))).toBe("thinking_change");
     expect(classifyTranscriptSeqEntry({ type: "session", id: "s" })).toBeNull();
-    expect(
-      classifyTranscriptSeqEntry({ type: "custom", customType: "openclaw:prompt-error" }),
-    ).toBeNull();
+    expect(classifyTranscriptSeqEntry({ type: "custom", customType: "openclaw:prompt-error" })).toBeNull();
     expect(classifyTranscriptSeqEntry({ type: "custom_message", data: {} })).toBeNull();
     expect(
       classifyTranscriptSeqEntry({
@@ -224,9 +213,7 @@ describe("seq parity between the paged history and the mutation resolver", () =>
       content?: { text?: string }[];
       __openclaw?: { seq?: number; kind?: string };
     }[];
-    const messageItems = rendered.filter(
-      (m) => !m.__openclaw?.kind || m.__openclaw.kind === "system",
-    );
+    const messageItems = rendered.filter((m) => !m.__openclaw?.kind || m.__openclaw.kind === "system");
     expect(messageItems.length).toBe(4);
 
     for (const item of messageItems) {
@@ -440,8 +427,7 @@ describe("selected-path usage projection", () => {
     const projection = (await extractCoherentPath(transcriptPath, 2)).projectedInputTokens;
     expect(projection).toBeGreaterThan(1_100);
     expect(projection).toBeLessThan(1_500);
-    const conservative = (await extractCoherentPath(transcriptPath, 2))
-      .conservativeProjectedInputTokens;
+    const conservative = (await extractCoherentPath(transcriptPath, 2)).conservativeProjectedInputTokens;
     expect(conservative).toBeGreaterThan(projection!);
   });
 
@@ -460,9 +446,7 @@ describe("selected-path usage projection", () => {
     const projection = await extractCoherentPath(transcriptPath, 2);
     expect(projection.projectedInputTokens).toBeGreaterThan(0);
     expect(projection.projectedInputTokens).toBeLessThan(50_000);
-    expect(projection.conservativeProjectedInputTokens).toBeGreaterThanOrEqual(
-      projection.projectedInputTokens!,
-    );
+    expect(projection.conservativeProjectedInputTokens).toBeGreaterThanOrEqual(projection.projectedInputTokens!);
   });
 
   it("mirrors Pi's retained-trail ordering after compaction", async () => {
@@ -482,9 +466,7 @@ describe("selected-path usage projection", () => {
     const projection = await extractCoherentPath(transcriptPath, 3);
     expect(projection.projectedInputTokens).toBeGreaterThan(500);
     expect(projection.projectedInputTokens).toBeLessThan(5_000);
-    expect(projection.conservativeProjectedInputTokens).toBeGreaterThan(
-      projection.projectedInputTokens!,
-    );
+    expect(projection.conservativeProjectedInputTokens).toBeGreaterThan(projection.projectedInputTokens!);
   });
 
   it("estimates custom messages and branch summaries after a provider measurement", async () => {
@@ -516,9 +498,7 @@ describe("selected-path usage projection", () => {
 
     const projection = resolveCoherentPath(await indexTranscript(transcriptPath), Infinity);
     expect(projection.projectedInputTokens).toBeGreaterThan(1_500);
-    expect(projection.conservativeProjectedInputTokens).toBeGreaterThan(
-      projection.projectedInputTokens!,
-    );
+    expect(projection.conservativeProjectedInputTokens).toBeGreaterThan(projection.projectedInputTokens!);
   });
 });
 

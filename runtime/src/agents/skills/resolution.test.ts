@@ -108,9 +108,9 @@ describe("the precedence chain", () => {
     stubs.workspaceHits.set(`${workspace}::shadowed`, file);
     place(easyConfigHomePath("skills"), "shadowed", "GLOBAL");
 
-    await expect(
-      resolveSkillWithContext("shadowed", { agentId: "a", workspaceDir: workspace }),
-    ).resolves.toMatchObject({ content: "WORKSPACE", source: "workspace" });
+    await expect(resolveSkillWithContext("shadowed", { agentId: "a", workspaceDir: workspace })).resolves.toMatchObject(
+      { content: "WORKSPACE", source: "workspace" },
+    );
   });
 });
 
@@ -138,29 +138,23 @@ describe("the jail", () => {
 
   it("stops the passthrough agent at the workspace leg too", async () => {
     place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
-    await expect(
-      resolveSkillWithContext("global-skill", { agentId: PASSTHROUGH_AGENT_ID }),
-    ).resolves.toBeNull();
+    await expect(resolveSkillWithContext("global-skill", { agentId: PASSTHROUGH_AGENT_ID })).resolves.toBeNull();
     // Control: any other agent id reaches it.
-    await expect(
-      resolveSkillWithContext("global-skill", { agentId: "ordinary" }),
-    ).resolves.toMatchObject({ source: "global" });
+    await expect(resolveSkillWithContext("global-skill", { agentId: "ordinary" })).resolves.toMatchObject({
+      source: "global",
+    });
   });
 
   it("resolves nothing at all for a jailed agent with no workspace", async () => {
     place(easyConfigHomePath("skills"), "global-skill", "GLOBAL");
-    await expect(
-      resolveSkillWithContext("global-skill", { agentId: "a", sandbox: true }),
-    ).resolves.toBeNull();
+    await expect(resolveSkillWithContext("global-skill", { agentId: "a", sandbox: true })).resolves.toBeNull();
   });
 
   it("gives a jailed or passthrough context no active project", () => {
     stubs.sessionProject = "proj-1";
     expect(resolveActiveProjectId({ sessionKey: "s", agentId: "a" })).toBe("proj-1");
     expect(resolveActiveProjectId({ sessionKey: "s", agentId: "a", sandbox: true })).toBeUndefined();
-    expect(
-      resolveActiveProjectId({ sessionKey: "s", agentId: PASSTHROUGH_AGENT_ID }),
-    ).toBeUndefined();
+    expect(resolveActiveProjectId({ sessionKey: "s", agentId: PASSTHROUGH_AGENT_ID })).toBeUndefined();
   });
 
   it("resolveWorkspaceSkill answers only from the workspace", async () => {

@@ -39,10 +39,7 @@ type OauthCredentialVisit = {
   hasRefresh: boolean;
 };
 
-export type AuthProfileCredentialVisit =
-  | ApiKeyCredentialVisit
-  | TokenCredentialVisit
-  | OauthCredentialVisit;
+export type AuthProfileCredentialVisit = ApiKeyCredentialVisit | TokenCredentialVisit | OauthCredentialVisit;
 
 function getAuthProfileFieldName(pathPattern: string): string {
   const segments = pathPattern.split(".").filter(Boolean);

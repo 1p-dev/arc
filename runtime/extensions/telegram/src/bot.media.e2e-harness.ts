@@ -5,9 +5,7 @@ import type { GetReplyOptions, MsgContext } from "easy/plugin-sdk/reply-runtime"
 import { beforeEach, vi, type Mock } from "vitest";
 import type { TelegramBotDeps } from "./bot-deps.js";
 
-type TelegramBotRuntimeForTest = NonNullable<
-  Parameters<typeof import("./bot.js").setTelegramBotRuntimeForTest>[0]
->;
+type TelegramBotRuntimeForTest = NonNullable<Parameters<typeof import("./bot.js").setTelegramBotRuntimeForTest>[0]>;
 type DispatchReplyWithBufferedBlockDispatcherFn =
   typeof import("easy/plugin-sdk/reply-runtime").dispatchReplyWithBufferedBlockDispatcher;
 type DispatchReplyHarnessParams = Parameters<DispatchReplyWithBufferedBlockDispatcherFn>[0];
@@ -30,17 +28,13 @@ export function resetUndiciFetchMock() {
   undiciFetchSpy.mockImplementation(defaultUndiciFetch);
 }
 
-async function defaultFetchRemoteMedia(
-  params: Parameters<FetchRemoteMediaFn>[0],
-): ReturnType<FetchRemoteMediaFn> {
+async function defaultFetchRemoteMedia(params: Parameters<FetchRemoteMediaFn>[0]): ReturnType<FetchRemoteMediaFn> {
   if (!params.fetchImpl) {
     throw new Error(`Missing fetchImpl for ${params.url}`);
   }
   const response = await params.fetchImpl(params.url, { redirect: "manual" });
   if (!response.ok) {
-    throw new Error(
-      `Failed to fetch media from ${params.url}: HTTP ${response.status} ${response.statusText}`,
-    );
+    throw new Error(`Failed to fetch media from ${params.url}: HTTP ${response.status} ${response.statusText}`);
   }
   const arrayBuffer = await response.arrayBuffer();
   return {
@@ -68,20 +62,13 @@ async function defaultSaveMediaBuffer(buffer: Buffer, contentType?: string) {
 
 const saveMediaBufferSpy: Mock = vi.fn(defaultSaveMediaBuffer);
 
-export function setNextSavedMediaPath(params: {
-  path: string;
-  id?: string;
-  contentType?: string;
-  size?: number;
-}) {
-  saveMediaBufferSpy.mockImplementationOnce(
-    async (buffer: Buffer, detectedContentType?: string) => ({
-      id: params.id ?? "media",
-      path: params.path,
-      size: params.size ?? buffer.byteLength,
-      contentType: params.contentType ?? detectedContentType ?? "application/octet-stream",
-    }),
-  );
+export function setNextSavedMediaPath(params: { path: string; id?: string; contentType?: string; size?: number }) {
+  saveMediaBufferSpy.mockImplementationOnce(async (buffer: Buffer, detectedContentType?: string) => ({
+    id: params.id ?? "media",
+    path: params.path,
+    size: params.size ?? buffer.byteLength,
+    contentType: params.contentType ?? detectedContentType ?? "application/octet-stream",
+  }));
 }
 
 export function resetSaveMediaBufferMock() {

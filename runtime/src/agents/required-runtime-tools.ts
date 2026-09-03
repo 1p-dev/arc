@@ -35,8 +35,7 @@ export function requiredRuntimeToolNames(
 ): string[] {
   const id = agentId ?? "";
   const policy: AgentToolPolicy | null =
-    (cfg && id ? (resolveAgentConfig(cfg, id)?.tools as AgentToolPolicy | undefined) : undefined) ??
-    null;
+    (cfg && id ? (resolveAgentConfig(cfg, id)?.tools as AgentToolPolicy | undefined) : undefined) ?? null;
   const required: string[] = [];
   // tools_load only exposes tools already permitted by the agent policy. It is
   // the progressive-disclosure entry point, so ordinary agents must retain it

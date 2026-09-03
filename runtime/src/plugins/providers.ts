@@ -10,11 +10,7 @@ export function withBundledProviderVitestCompat(params: {
   env?: PluginLoadOptions["env"];
 }): PluginLoadOptions["config"] {
   const env = params.env ?? process.env;
-  if (
-    !env.VITEST ||
-    hasExplicitPluginConfig(params.config?.plugins) ||
-    params.pluginIds.length === 0
-  ) {
+  if (!env.VITEST || hasExplicitPluginConfig(params.config?.plugins) || params.pluginIds.length === 0) {
     return params.config;
   }
 
@@ -77,9 +73,7 @@ export function resolveOwningPluginIdsForProvider(params: {
     env: params.env,
   });
   const pluginIds = registry.plugins
-    .filter((plugin) =>
-      plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider),
-    )
+    .filter((plugin) => plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider))
     .map((plugin) => plugin.id);
 
   return pluginIds.length > 0 ? pluginIds : undefined;

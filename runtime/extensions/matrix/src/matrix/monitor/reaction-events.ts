@@ -54,8 +54,7 @@ export async function handleInboundMatrixReaction(params: {
     );
     return null;
   });
-  const targetSender =
-    targetEvent && typeof targetEvent.sender === "string" ? targetEvent.sender.trim() : "";
+  const targetSender = targetEvent && typeof targetEvent.sender === "string" ? targetEvent.sender.trim() : "";
   if (!targetSender) {
     return;
   }

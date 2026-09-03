@@ -37,9 +37,7 @@ export function formatEngramOperatorFaultNotice(notice: EngramOperatorFaultNotic
     return lines.join("\n");
   }
   const cooldown =
-    notice.cooldownUntil === null
-      ? "the operator clears the pause"
-      : new Date(notice.cooldownUntil).toISOString();
+    notice.cooldownUntil === null ? "the operator clears the pause" : new Date(notice.cooldownUntil).toISOString();
   const lines = [
     `[ENGRAM_COOLDOWN] Engram entered its safety cooldown after a failure in Memory Space ${JSON.stringify(notice.slug)}.`,
     notice.reason,

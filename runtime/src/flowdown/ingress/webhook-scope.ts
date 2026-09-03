@@ -12,10 +12,7 @@ export function webhookSubscriptionName(subscription: FlowTriggerSubscription): 
  * event-type identity. It may dispatch only a name-bound transport trigger
  * whose scope does not claim either of those guarantees.
  */
-export function genericWebhookSubscriptionCanDispatch(
-  subscription: FlowTriggerSubscription,
-  name: string,
-): boolean {
+export function genericWebhookSubscriptionCanDispatch(subscription: FlowTriggerSubscription, name: string): boolean {
   const declaration = subscription.declaration ?? {};
   const filter = plainObject(declaration.filter);
   const eventType = firstString(declaration.eventType)?.toLowerCase();
@@ -26,9 +23,7 @@ export function genericWebhookSubscriptionCanDispatch(
   ) {
     return false;
   }
-  if (
-    firstString(declaration.providerId, declaration.provider, filter.providerId, filter.provider)
-  ) {
+  if (firstString(declaration.providerId, declaration.provider, filter.providerId, filter.provider)) {
     return false;
   }
   const scopedEventTypes = externalEventScope(declaration, filter);
@@ -46,10 +41,7 @@ export function webhookSubscriptionCoveredByIngressExpectation(
   if (isGenericWebhookTransport(subscription)) {
     if (!genericWebhookSubscriptionCanDispatch(subscription, expectation.name)) return false;
     if (expectation.providerId) return false;
-    if (
-      expectation.expectedEventTypes.length === 0 ||
-      expectation.expectedEventTypes.some((value) => value !== "*")
-    ) {
+    if (expectation.expectedEventTypes.length === 0 || expectation.expectedEventTypes.some((value) => value !== "*")) {
       return false;
     }
     const authMode = genericWebhookAuthMode(subscription);
@@ -89,10 +81,7 @@ function genericWebhookAuthMode(subscription: FlowTriggerSubscription): "path" |
   return "path";
 }
 
-function externalEventScope(
-  declaration: Record<string, unknown>,
-  filter: Record<string, unknown>,
-): string[] {
+function externalEventScope(declaration: Record<string, unknown>, filter: Record<string, unknown>): string[] {
   return uniqueStrings(
     filter.expectedEventTypes,
     filter.eventTypes,
@@ -131,9 +120,7 @@ function uniqueStrings(...values: unknown[]): string[] {
 }
 
 function firstString(...values: unknown[]): string | undefined {
-  return values
-    .find((value): value is string => typeof value === "string" && Boolean(value.trim()))
-    ?.trim();
+  return values.find((value): value is string => typeof value === "string" && Boolean(value.trim()))?.trim();
 }
 
 function plainObject(value: unknown): Record<string, unknown> {

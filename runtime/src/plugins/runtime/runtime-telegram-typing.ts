@@ -7,12 +7,7 @@ export type CreateTelegramTypingLeaseParams = {
   cfg?: EasyConfig;
   intervalMs?: number;
   messageThreadId?: number;
-  pulse: (params: {
-    to: string;
-    accountId?: string;
-    cfg?: EasyConfig;
-    messageThreadId?: number;
-  }) => Promise<unknown>;
+  pulse: (params: { to: string; accountId?: string; cfg?: EasyConfig; messageThreadId?: number }) => Promise<unknown>;
 };
 
 export async function createTelegramTypingLease(params: CreateTelegramTypingLeaseParams): Promise<{

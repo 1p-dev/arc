@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
 /**
  * `flow_step`'s in-memory run map must be ONE map per process.
  *
@@ -18,16 +20,11 @@
  * construction, so shared data would let one case pass on another's state.
  */
 import { dirname, join } from "node:path";
-import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  clearActiveFlowStepRunsForTests,
-  createFlowStepTool,
-} from "../agents/tools/flowdown/flow-step.js";
+import { clearActiveFlowStepRunsForTests, createFlowStepTool } from "../agents/tools/flowdown/flow-step.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 
 // The seam died with the sweep; the proof loads the flow-step module by path.
@@ -170,16 +167,10 @@ describe("flow_step's inline run map is one map per process", () => {
     const dir = seed("control");
     const bogus = "inline_000000000000";
     expect(
-      unwrap(
-        await createFlowStepTool(dir, "main").execute("c", { action: "whereami", runId: bogus }),
-      ),
+      unwrap(await createFlowStepTool(dir, "main").execute("c", { action: "whereami", runId: bogus })),
     ).toMatchObject({ error: "run_not_found" });
     expect(
-      unwrap(
-        await pluginGraph
-          .createFlowStepTool(dir, "main")
-          .execute("c", { action: "whereami", runId: bogus }),
-      ),
+      unwrap(await pluginGraph.createFlowStepTool(dir, "main").execute("c", { action: "whereami", runId: bogus })),
     ).toMatchObject({ error: "run_not_found" });
   });
 

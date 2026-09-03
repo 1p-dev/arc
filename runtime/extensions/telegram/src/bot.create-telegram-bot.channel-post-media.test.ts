@@ -2,14 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useFrozenTime, useRealTime } from "../../../test/helpers/extensions/frozen-time.js";
 
 const harness = await import("./bot.create-telegram-bot.test-harness.js");
-const {
-  getLoadConfigMock,
-  getOnHandler,
-  replySpy,
-  sendMessageSpy,
-  telegramBotDepsForTest,
-  telegramBotRuntimeForTest,
-} = harness;
+const { getLoadConfigMock, getOnHandler, replySpy, sendMessageSpy, telegramBotDepsForTest, telegramBotRuntimeForTest } =
+  harness;
 
 let createTelegramBot: (
   opts: Parameters<typeof import("./bot.js").createTelegramBot>[0],
@@ -52,9 +46,7 @@ function resolveFlushTimer(setTimeoutSpy: ReturnType<typeof vi.spyOn>) {
       ? (setTimeoutSpy.mock.calls[flushTimerCallIndex]?.[0] as (() => unknown) | undefined)
       : undefined;
   if (flushTimerCallIndex >= 0) {
-    clearTimeout(
-      setTimeoutSpy.mock.results[flushTimerCallIndex]?.value as ReturnType<typeof setTimeout>,
-    );
+    clearTimeout(setTimeoutSpy.mock.results[flushTimerCallIndex]?.value as ReturnType<typeof setTimeout>);
   }
   return flushTimer;
 }
@@ -62,8 +54,7 @@ function resolveFlushTimer(setTimeoutSpy: ReturnType<typeof vi.spyOn>) {
 describe("createTelegramBot channel_post media", () => {
   beforeEach(async () => {
     vi.resetModules();
-    const { createTelegramBot: createTelegramBotBase, setTelegramBotRuntimeForTest } =
-      await import("./bot.js");
+    const { createTelegramBot: createTelegramBotBase, setTelegramBotRuntimeForTest } = await import("./bot.js");
     setTelegramBotRuntimeForTest(
       telegramBotRuntimeForTest as unknown as Parameters<typeof setTelegramBotRuntimeForTest>[0],
     );
@@ -213,9 +204,7 @@ describe("createTelegramBot channel_post media", () => {
     replySpy.mockClear();
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
-      .mockImplementation(async () =>
-        Promise.reject(new Error("MediaFetchError: Failed to fetch media")),
-      );
+      .mockImplementation(async () => Promise.reject(new Error("MediaFetchError: Failed to fetch media")));
 
     try {
       createTelegramBot({ token: "tok" });
@@ -233,16 +222,12 @@ describe("createTelegramBot channel_post media", () => {
         getFile: async () => ({ file_path: "photos/p1.jpg" }),
       });
 
-      expect(sendMessageSpy).toHaveBeenCalledWith(
-        1234,
-        "⚠️ Failed to download media. Please try again.",
-        {
-          reply_parameters: {
-            message_id: 411,
-            allow_sending_without_reply: true,
-          },
+      expect(sendMessageSpy).toHaveBeenCalledWith(1234, "⚠️ Failed to download media. Please try again.", {
+        reply_parameters: {
+          message_id: 411,
+          allow_sending_without_reply: true,
         },
-      );
+      });
       expect(replySpy).not.toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();

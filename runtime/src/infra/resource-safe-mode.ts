@@ -236,11 +236,7 @@ function emitChange(): void {
  * auto-resume producer) and BEFORE startResourceMonitor (whose first tick
  * overwrites the marker evidence). Never throws.
  */
-export function evaluateBootSafeMode(opts?: {
-  cfg?: EasyConfig;
-  nowMs?: number;
-  stateDir?: string;
-}): SafeModeStatus {
+export function evaluateBootSafeMode(opts?: { cfg?: EasyConfig; nowMs?: number; stateDir?: string }): SafeModeStatus {
   try {
     const nowMs = opts?.nowMs ?? Date.now();
     const dir = markerDir(opts?.stateDir);
@@ -275,16 +271,13 @@ export function evaluateBootSafeMode(opts?: {
         ? null
         : rawSentinel;
     const markerAgeMs = marker ? nowMs - marker.atMs : null;
-    const liveMarkerPressured =
-      marker?.v === 1 && (marker.state === "high" || marker.state === "critical");
+    const liveMarkerPressured = marker?.v === 1 && (marker.state === "high" || marker.state === "critical");
     const peak = marker?.recentPressurePeak;
     const peakPressured = peak?.state === "high" || peak?.state === "critical";
     const pressureAtMs = liveMarkerPressured ? marker?.atMs : peakPressured ? peak?.atMs : null;
     const pressureAgeMs = typeof pressureAtMs === "number" ? nowMs - pressureAtMs : null;
-    const markerFresh =
-      markerAgeMs !== null && markerAgeMs >= 0 && markerAgeMs <= PROBABLE_OOM_WINDOW_MS;
-    const pressureFresh =
-      pressureAgeMs !== null && pressureAgeMs >= 0 && pressureAgeMs <= PROBABLE_OOM_WINDOW_MS;
+    const markerFresh = markerAgeMs !== null && markerAgeMs >= 0 && markerAgeMs <= PROBABLE_OOM_WINDOW_MS;
+    const pressureFresh = pressureAgeMs !== null && pressureAgeMs >= 0 && pressureAgeMs <= PROBABLE_OOM_WINDOW_MS;
     const markerPressured = liveMarkerPressured || peakPressured;
     // Dev laptops (no cgroup: the reader falls back to process RSS vs total
     // RAM) must never boot into safe mode.
@@ -316,7 +309,8 @@ export function evaluateBootSafeMode(opts?: {
     const unknownReason = ((): string | null => {
       if (sentinel || probableOom) return null;
       if (!marker) return "no pressure marker from the previous run";
-      if (!inCgroup) return `no cgroup (cgroupMode=${marker.cgroupMode ?? "unknown"}), so container memory is not measurable`;
+      if (!inCgroup)
+        return `no cgroup (cgroupMode=${marker.cgroupMode ?? "unknown"}), so container memory is not measurable`;
       if (typeof oomKills !== "number" && !canMeasurePressure) {
         return "memory.events oom_kill unreadable and memory.max reported no limit, so neither a kill count nor a usable fraction was available";
       }
@@ -361,9 +355,8 @@ export function evaluateBootSafeMode(opts?: {
     // Both-side bounded: future-dated entries (clock skew) must not pre-arm
     // the operator-clear-only lock.
     const oomBootsInWindow =
-      boots.filter(
-        (b) => b?.probableOom && nowMs - b.atMs >= 0 && nowMs - b.atMs <= BREAKER_WINDOW_MS,
-      ).length + (probableOom ? 1 : 0);
+      boots.filter((b) => b?.probableOom && nowMs - b.atMs >= 0 && nowMs - b.atMs <= BREAKER_WINDOW_MS).length +
+      (probableOom ? 1 : 0);
 
     // Breaker: repeated probable-OOM boots lock safe mode until an operator
     // clears it (or the config kill switch does). A corrupt/missing history
@@ -421,8 +414,7 @@ export function evaluateBootSafeMode(opts?: {
       // cap: a burst of interleaved clean restarts must not evict in-window
       // probable-OOM entries and undercount the breaker.
       const kept = boots.filter(
-        (b) =>
-          typeof b?.atMs === "number" && nowMs - b.atMs >= 0 && nowMs - b.atMs <= BREAKER_WINDOW_MS,
+        (b) => typeof b?.atMs === "number" && nowMs - b.atMs >= 0 && nowMs - b.atMs <= BREAKER_WINDOW_MS,
       );
       writeJsonFileSync(historyPath, {
         v: 1,
@@ -494,18 +486,15 @@ function maybeAmnestyLockedSafeMode(nowMs: number): void {
     const dir = path.dirname(sharedState.historyPath);
     const marker = readJsonFile<ResourceSnapshot>(path.join(dir, PRESSURE_MARKER_FILENAME));
     const markerAge = marker ? nowMs - marker.atMs : null;
-    const markerFresh =
-      markerAge !== null && markerAge >= 0 && markerAge <= AMNESTY_MARKER_FRESH_MS;
+    const markerFresh = markerAge !== null && markerAge >= 0 && markerAge <= AMNESTY_MARKER_FRESH_MS;
     const calm = marker?.state === "ok" || marker?.state === "elevated";
     const peak = marker?.recentPressurePeak;
     const recentPeakPressured =
-      (peak?.state === "high" || peak?.state === "critical") &&
-      nowMs - peak.atMs <= AMNESTY_LOCK_UPTIME_MS;
+      (peak?.state === "high" || peak?.state === "critical") && nowMs - peak.atMs <= AMNESTY_LOCK_UPTIME_MS;
     if (!markerFresh || !calm || recentPeakPressured) return;
 
     const history =
-      readJsonFile<BootHistoryFile>(sharedState.historyPath) ??
-      ({ v: 1, boots: [], lock: null } as BootHistoryFile);
+      readJsonFile<BootHistoryFile>(sharedState.historyPath) ?? ({ v: 1, boots: [], lock: null } as BootHistoryFile);
     if (history.lock) {
       writeJsonFileSync(sharedState.historyPath, { ...history, lock: null });
     }
@@ -553,10 +542,7 @@ export function onSafeModeChange(cb: SafeModeSubscriber): () => void {
   };
 }
 
-function releaseSafeMode(
-  action: "expired" | "cleared" | "disabled" | "amnesty",
-  by?: string,
-): void {
+function releaseSafeMode(action: "expired" | "cleared" | "disabled" | "amnesty", by?: string): void {
   const was = sharedState.status;
   sharedState.status = {
     ...INACTIVE,
@@ -581,8 +567,7 @@ export function clearSafeMode(opts: { by: string }): { cleared: boolean } {
   if (sharedState.historyPath) {
     try {
       const history =
-        readJsonFile<BootHistoryFile>(sharedState.historyPath) ??
-        ({ v: 1, boots: [], lock: null } as BootHistoryFile);
+        readJsonFile<BootHistoryFile>(sharedState.historyPath) ?? ({ v: 1, boots: [], lock: null } as BootHistoryFile);
       if (history.lock) {
         writeJsonFileSync(sharedState.historyPath, { ...history, lock: null });
       }

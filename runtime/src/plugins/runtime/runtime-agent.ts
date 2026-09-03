@@ -14,11 +14,7 @@ import {
 import { createLazyRuntimeMethod, createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
 import type { PluginRuntime } from "./types.js";
 
-function defineCachedValue<T extends object, K extends PropertyKey>(
-  target: T,
-  key: K,
-  create: () => unknown,
-): void {
+function defineCachedValue<T extends object, K extends PropertyKey>(target: T, key: K, create: () => unknown): void {
   let cached: unknown;
   let ready = false;
   Object.defineProperty(target, key, {
@@ -34,9 +30,7 @@ function defineCachedValue<T extends object, K extends PropertyKey>(
   });
 }
 
-const loadEmbeddedPiRuntime = createLazyRuntimeModule(
-  () => import("./runtime-embedded-pi.runtime.js"),
-);
+const loadEmbeddedPiRuntime = createLazyRuntimeModule(() => import("./runtime-embedded-pi.runtime.js"));
 
 export function createRuntimeAgent(): PluginRuntime["agent"] {
   const agentRuntime = {

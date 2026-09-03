@@ -7,8 +7,7 @@ let setRuntimeConfigSnapshot: typeof import("../../../src/config/config.js").set
 beforeEach(async () => {
   vi.resetModules();
   ({ buildTelegramMessageContextForTest } = await import("./bot-message-context.test-harness.js"));
-  ({ clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } =
-    await import("../../../src/config/config.js"));
+  ({ clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } = await import("../../../src/config/config.js"));
   clearRuntimeConfigSnapshot();
 });
 
@@ -34,9 +33,7 @@ describe("buildTelegramMessageContext dm thread sessions", () => {
 
     expect(ctx).not.toBeNull();
     expect(ctx?.ctxPayload?.MessageThreadId).toBe(42);
-    expect(ctx?.ctxPayload?.SessionKey).toBe(
-      "agent:main:telegram:default:direct:42:thread:1234:42",
-    );
+    expect(ctx?.ctxPayload?.SessionKey).toBe("agent:main:telegram:default:direct:42:thread:1234:42");
   });
 
   it("uses a stable sender-specific session when no thread id", async () => {
@@ -76,9 +73,7 @@ describe("buildTelegramMessageContext dm thread sessions", () => {
       from: undefined,
     });
 
-    expect(first?.ctxPayload?.SessionKey).toMatch(
-      /^agent:main:telegram:default:direct:unidentified-[0-9a-f-]{36}$/,
-    );
+    expect(first?.ctxPayload?.SessionKey).toMatch(/^agent:main:telegram:default:direct:unidentified-[0-9a-f-]{36}$/);
     expect(second?.ctxPayload?.SessionKey).not.toBe(first?.ctxPayload?.SessionKey);
     expect(third?.ctxPayload?.SessionKey).not.toBe(first?.ctxPayload?.SessionKey);
     expect(first?.ctxPayload?.SessionKey).not.toContain(":unknown");

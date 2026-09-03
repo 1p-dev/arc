@@ -56,10 +56,7 @@ function agentEntryFromConfig(config: ConfigShape | null, agentId: string): Agen
   return list.find((agent) => agent?.id === agentId) ?? null;
 }
 
-export function toolPolicyFromConfig(
-  config: ConfigShape | null,
-  agentId: string,
-): AgentToolPolicy | null {
+export function toolPolicyFromConfig(config: ConfigShape | null, agentId: string): AgentToolPolicy | null {
   const entry = agentEntryFromConfig(config, agentId);
   return entry ? (entry.tools ?? null) : { deny: ["*"] };
 }
@@ -108,10 +105,7 @@ function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy)
  *  ACTUAL output -- what tools_load / tools_search / the classifier consume -- is pinned,
  *  including the invariant that main (profile:"full") is NOT treated as unclamped (which
  *  would over-grant the coordinator-only plugin tools). */
-export function allowlistFromConfig(
-  config: ConfigShape | null,
-  agentId: string,
-): Set<string> | null {
+export function allowlistFromConfig(config: ConfigShape | null, agentId: string): Set<string> | null {
   const entry = agentEntryFromConfig(config, agentId);
   if (!entry) return new Set();
   const tools = entry.tools;
@@ -159,9 +153,7 @@ export type AgentToolAllowlistRead = {
  * distinction exists so a caller explaining itself to an agent can say the
  * policy could not be read instead of asserting the agent lacks a tool.
  */
-export async function readAgentToolAllowlistDetailed(
-  agentId: string,
-): Promise<AgentToolAllowlistRead> {
+export async function readAgentToolAllowlistDetailed(agentId: string): Promise<AgentToolAllowlistRead> {
   try {
     const raw = await fsp.readFile(resolveEasyConfigPath(), "utf-8");
     return {

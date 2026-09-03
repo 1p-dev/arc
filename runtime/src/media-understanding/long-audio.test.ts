@@ -29,22 +29,18 @@ describe("mergeOverlappingTranscripts", () => {
   });
 
   it("keeps non-overlapping segments separated", () => {
-    expect(mergeOverlappingTranscripts(["first segment", "second segment"])).toBe(
-      "first segment\n\nsecond segment",
-    );
+    expect(mergeOverlappingTranscripts(["first segment", "second segment"])).toBe("first segment\n\nsecond segment");
   });
 });
 
 describe("parseAudioSourceProbe", () => {
   it("requires a real audio stream and finite duration", () => {
     expect(
-      parseAudioSourceProbe(
-        JSON.stringify({ streams: [{ codec_type: "audio" }], format: { duration: "42.125" } }),
-      ),
+      parseAudioSourceProbe(JSON.stringify({ streams: [{ codec_type: "audio" }], format: { duration: "42.125" } })),
     ).toEqual({ durationMs: 42_125 });
-    expect(() =>
-      parseAudioSourceProbe(JSON.stringify({ streams: [], format: { duration: "42" } })),
-    ).toThrow("no audio stream");
+    expect(() => parseAudioSourceProbe(JSON.stringify({ streams: [], format: { duration: "42" } }))).toThrow(
+      "no audio stream",
+    );
     expect(() => parseAudioSourceProbe("not-json")).toThrow("not valid ffprobe JSON");
   });
 });
@@ -52,9 +48,7 @@ describe("parseAudioSourceProbe", () => {
 describe("createLongAudioSegment", () => {
   it("normalizes the first audio stream and passes cancellation to FFmpeg", async () => {
     const signal = new AbortController().signal;
-    const runFfmpegCommand = vi.fn(
-      async (_args: string[], _options?: MediaExecOptions): Promise<string> => "",
-    );
+    const runFfmpegCommand = vi.fn(async (_args: string[], _options?: MediaExecOptions): Promise<string> => "");
     await createLongAudioSegment({
       sourcePath: "/workspace/source.m4a",
       outputPath: "/scratch/segment.flac",
@@ -65,9 +59,7 @@ describe("createLongAudioSegment", () => {
 
     expect(runFfmpegCommand).toHaveBeenCalledOnce();
     const [args, options] = runFfmpegCommand.mock.calls[0] ?? [];
-    expect(args).toEqual(
-      expect.arrayContaining(["-ss", "595.000", "-t", "600.000", "-ac", "1", "-ar", "16000"]),
-    );
+    expect(args).toEqual(expect.arrayContaining(["-ss", "595.000", "-t", "600.000", "-ac", "1", "-ar", "16000"]));
     expect(options).toEqual({ timeoutMs: LONG_AUDIO_FFMPEG_TIMEOUT_MS, signal });
   });
 });

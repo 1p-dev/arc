@@ -1,18 +1,11 @@
+import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
-import type {
-  ModelRoutingConfig,
-  RoutingListRef,
-  RoutingRule,
-} from "../../config/types.model-routing.js";
+import type { ModelRoutingConfig, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import type { ModelInputType } from "../model-catalog.js";
-import {
-  isProviderSwitchedOff,
-  resolveOperatorDisabledProviderIds,
-} from "../../canon/availability.js";
 import {
   buildModelAliasIndex,
   type ModelAliasIndex,
@@ -245,10 +238,8 @@ export async function primeRouterCatalog(cfg?: EasyConfig): Promise<void> {
     // Flagship pick per provider, best tier wins: recommended (0) beats
     // generalist (1) beats specialist (2); ties keep the earlier entry.
     const pickTier = new Map<string, number>();
-    const tierOf = (entry: {
-      recommended?: boolean;
-      capabilities?: Record<string, ModelCapabilityGrade>;
-    }) => (entry.recommended === true ? 0 : isNonAgentic(entry.capabilities) ? 2 : 1);
+    const tierOf = (entry: { recommended?: boolean; capabilities?: Record<string, ModelCapabilityGrade> }) =>
+      entry.recommended === true ? 0 : isNonAgentic(entry.capabilities) ? 2 : 1;
     for (const entry of catalog) {
       const key = modelKey(entry.provider, entry.id);
       known.add(key);
@@ -259,11 +250,7 @@ export async function primeRouterCatalog(cfg?: EasyConfig): Promise<void> {
         inputs.set(key, entry.input);
       }
       const contextWindow = entry.contextWindow;
-      if (
-        typeof contextWindow === "number" &&
-        Number.isFinite(contextWindow) &&
-        contextWindow > 0
-      ) {
+      if (typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0) {
         contextWindows.set(key, Math.floor(contextWindow));
       }
       const tier = tierOf(entry);
@@ -324,10 +311,7 @@ export function getPrimedContextWindow(provider: string, model: string): number 
  * Declared input modalities for a model as primed from the catalogue
  * (undefined = unknown, which every caller must treat leniently).
  */
-export function getPrimedInputModalities(
-  provider: string,
-  model: string,
-): ModelInputType[] | undefined {
+export function getPrimedInputModalities(provider: string, model: string): ModelInputType[] | undefined {
   return primedCatalog?.inputs?.get(modelKey(provider, model));
 }
 
@@ -440,8 +424,7 @@ function compileChain(params: {
       // stale set here can only mean a verdict skipped or kept, never a
       // different model.
       const connected = params.connectedProviders;
-      const providerConnected =
-        !connected || connected.size === 0 || connected.has(resolved.ref.provider);
+      const providerConnected = !connected || connected.size === 0 || connected.has(resolved.ref.provider);
       if (providerConnected) {
         flagModelUnavailable({
           modelKey: key,
@@ -531,10 +514,7 @@ function resolveListRef(params: {
       return null;
     }
     const chain = compileChain({
-      models: narrowRoleModelsToProvider(
-        curatedModelsForRole(params.use.role),
-        params.use.provider,
-      ),
+      models: narrowRoleModelsToProvider(curatedModelsForRole(params.use.role), params.use.provider),
       cacheKey: params.compiled.cacheKey,
       where: params.where,
       aliasIndex: params.compiled.aliasIndex,
@@ -683,9 +663,7 @@ function compileRoutes(cfg: EasyConfig): CompiledRoutes {
     });
   }
 
-  compiled.defaultChain = table.default
-    ? resolveListRef({ use: table.default, compiled, where: "default" })
-    : null;
+  compiled.defaultChain = table.default ? resolveListRef({ use: table.default, compiled, where: "default" }) : null;
   compiled.providerOrder = table.providerOrder;
 
   compiledCache = compiled;
@@ -876,12 +854,9 @@ function implicitDefaultChain(
   const remaining = (id: string) => !operatorOrder.includes(id);
   const orderedIds = [
     ...operatorOrder,
-    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter(
-      (id) => connectedProviders.has(id) && remaining(id),
-    ),
+    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter((id) => connectedProviders.has(id) && remaining(id)),
     ...connectedIds.filter(
-      (id) =>
-        remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),
+      (id) => remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),
     ),
   ];
   const refs: ModelRef[] = [];
@@ -912,10 +887,7 @@ function flagshipForProvider(cfg: EasyConfig, providerId: string): string | unde
   const models = cfg.models?.providers?.[providerId]?.models;
   if (Array.isArray(models) && models.length > 0) {
     const recommended = models.find(
-      (m) =>
-        (m as { recommended?: boolean }).recommended === true &&
-        typeof m?.id === "string" &&
-        m.id.trim(),
+      (m) => (m as { recommended?: boolean }).recommended === true && typeof m?.id === "string" && m.id.trim(),
     );
     const generalist =
       recommended ??
@@ -987,12 +959,7 @@ export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
     // "can a compiled chain reach this model", a question about routing config,
     // not about credentials. Narrowing it to connected providers was part of the
     // package the operator rejected on 2026-07-22; keep the two separate.
-    const implicit = implicitDefaultChain(
-      cfg,
-      connectedProviderIds(cfg),
-      compiled.providerOrder,
-      compiled.unavailable,
-    );
+    const implicit = implicitDefaultChain(cfg, connectedProviderIds(cfg), compiled.providerOrder, compiled.unavailable);
     for (const key of implicit.raw) {
       keys.add(key);
     }
@@ -1027,10 +994,7 @@ function toResolved(params: {
     ...(chain.dropped.length > 0 ? { dropped: chain.dropped } : {}),
   };
   if (route.role) {
-    const grade = assessModelForRole(
-      getPrimedCapabilities(primary.provider, primary.model),
-      route.role,
-    );
+    const grade = assessModelForRole(getPrimedCapabilities(primary.provider, primary.model), route.role);
     if (grade === "limited" || grade === "unsupported") {
       emitRouteEvent({
         type: "route.capability_warning",
@@ -1055,10 +1019,7 @@ function toResolved(params: {
  * Resolve the model chain for one run. Sync, cached, never throws: with no
  * usable routing data the platform default chain answers (fail-open).
  */
-export function resolveRoute(params: {
-  cfg: EasyConfig | undefined;
-  context: RoutingContext;
-}): ResolvedRoute {
+export function resolveRoute(params: { cfg: EasyConfig | undefined; context: RoutingContext }): ResolvedRoute {
   const cfg = params.cfg ?? {};
   const compiled = compileRoutes(cfg);
   const route = resolveRouteTier(params);
@@ -1103,10 +1064,7 @@ function appendLastResortQuarantined(params: {
   if (params.retryable.size === 0 || !route.dropped?.length) {
     return route;
   }
-  const inChain = new Set([
-    modelKey(route.primary.provider, route.primary.model),
-    ...route.fallbacks,
-  ]);
+  const inChain = new Set([modelKey(route.primary.provider, route.primary.model), ...route.fallbacks]);
   const candidates: string[] = [];
   for (const entry of route.dropped) {
     if (entry.reason !== "flagged_unavailable" || !params.retryable.has(entry.ref)) {
@@ -1128,9 +1086,7 @@ function appendLastResortQuarantined(params: {
   // restrictToConnectedProviders also treats as "do not filter".
   const connected = new Set(connectedProviderIds(params.cfg));
   const restored =
-    connected.size === 0
-      ? candidates
-      : candidates.filter((key) => connected.has(key.slice(0, key.indexOf("/"))));
+    connected.size === 0 ? candidates : candidates.filter((key) => connected.has(key.slice(0, key.indexOf("/"))));
   if (restored.length === 0) {
     return route;
   }
@@ -1157,10 +1113,7 @@ function appendLastResortQuarantined(params: {
   };
 }
 
-function resolveRouteTier(params: {
-  cfg: EasyConfig | undefined;
-  context: RoutingContext;
-}): ResolvedRoute {
+function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: RoutingContext }): ResolvedRoute {
   const cfg = params.cfg ?? {};
   const ctx = params.context;
   const compiled = compileRoutes(cfg);
@@ -1178,9 +1131,7 @@ function resolveRouteTier(params: {
   // and the catalogue signature, and a provider connect bumps neither, so a
   // compile-time filter would ignore a provider until an unrelated routing
   // write (the same reason the implicit chain is computed per call).
-  let connections:
-    | { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> }
-    | undefined;
+  let connections: { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> } | undefined;
   const connected = () => {
     if (!connections) {
       const connectivity = resolveProviderConnectivity(cfg);
@@ -1195,8 +1146,7 @@ function resolveRouteTier(params: {
 
   const activation = getRouteActivation(ctx.sessionId);
   if (activation) {
-    const isLiveVoiceActivation =
-      activation.owner === "voice" && (ctx.voiceMode === true || ctx.surface === "voice");
+    const isLiveVoiceActivation = activation.owner === "voice" && (ctx.voiceMode === true || ctx.surface === "voice");
     // A model picked after this call instance started takes control for the
     // rest of the call. Skip the temporary voice activation so the ordinary
     // per-chat/rule/default chain resolves and the caller can apply the sticky
@@ -1311,20 +1261,13 @@ function resolveRouteTier(params: {
   // Computed per call, NOT cached in CompiledRoutes -- it depends on cfg
   // (models.providers), which can change without a store-revision bump (hot
   // config reload), and the compiled cache keys only on revision + catalogue.
-  const implicit = implicitDefaultChain(
-    cfg,
-    connected().ids,
-    compiled.providerOrder,
-    compiled.unavailable,
-  );
+  const implicit = implicitDefaultChain(cfg, connected().ids, compiled.providerOrder, compiled.unavailable);
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.
   const defaultDropped = defaultChain?.dropped ?? [];
   return toResolved({
     chain: withBypassed(
-      defaultDropped.length > 0
-        ? { ...implicit, dropped: [...defaultDropped, ...implicit.dropped] }
-        : implicit,
+      defaultDropped.length > 0 ? { ...implicit, dropped: [...defaultDropped, ...implicit.dropped] } : implicit,
     ),
     source: "platform",
     sessionId: ctx.sessionId,

@@ -2,15 +2,10 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { formatBillingErrorMessage } from "../../pi-embedded-helpers.js";
 import { makeAssistantMessageFixture } from "../../test-helpers/assistant-message-fixtures.js";
-import {
-  buildPayloads,
-  expectSinglePayloadText,
-  expectSingleToolErrorPayload,
-} from "./payloads.test-helpers.js";
+import { buildPayloads, expectSinglePayloadText, expectSingleToolErrorPayload } from "./payloads.test-helpers.js";
 
 describe("buildEmbeddedRunPayloads", () => {
-  const OVERLOADED_FALLBACK_TEXT =
-    "The AI service is temporarily overloaded. Please try again in a moment.";
+  const OVERLOADED_FALLBACK_TEXT = "The AI service is temporarily overloaded. Please try again in a moment.";
   const errorJson =
     '{"type":"error","error":{"details":null,"type":"overloaded_error","message":"Overloaded"},"request_id":"req_011CX7DwS7tSvggaNHmefwWg"}';
   const errorJsonPretty = `{

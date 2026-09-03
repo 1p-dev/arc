@@ -1,8 +1,4 @@
-export {
-  formatUsageReportLines,
-  formatUsageSummaryLine,
-  formatUsageWindowSummary,
-} from "./provider-usage.format.js";
+export { formatUsageReportLines, formatUsageSummaryLine, formatUsageWindowSummary } from "./provider-usage.format.js";
 export {
   invalidateProviderUsageSummaryCache,
   loadProviderUsageSummary,

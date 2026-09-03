@@ -69,15 +69,7 @@ describe("EffortSpec catalogue invariants", () => {
     const opus = CURATED.anthropic.find((m) => m.id === "claude-opus-5");
     expect(opus).toBeDefined();
     const entry = toModelEntry(opus!);
-    expect(entry.effort?.levels).toEqual([
-      "off",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max",
-      "adaptive",
-    ]);
+    expect(entry.effort?.levels).toEqual(["off", "low", "medium", "high", "xhigh", "max", "adaptive"]);
     expect(entry.effort?.native).toBe("adaptive");
     expect(entry.effort?.toggles?.fast).toBe(true);
   });
@@ -118,9 +110,7 @@ describe("EffortSpec catalogue invariants", () => {
     expect(platformEffortFloor(["adaptive"])).toBeUndefined();
     expect(platformEffortFloor(["off"])).toBeUndefined();
     // A row that deliberately starts higher is not dragged down to the floor.
-    expect(
-      meetsPlatformEffortFloor({ levels: ["low", "high", "max"], native: "high", default: "max" }),
-    ).toBe(true);
+    expect(meetsPlatformEffortFloor({ levels: ["low", "high", "max"], native: "high", default: "max" })).toBe(true);
     // adaptive is a delegation, not a rung: a row that declares it keeps it.
     expect(
       meetsPlatformEffortFloor({
@@ -224,14 +214,7 @@ describe("thinking surface reads the catalogue", () => {
       "adaptive",
     ]);
     expect(listThinkingLevels("openai-codex", "gpt-5.5")).toContain("xhigh");
-    expect(listThinkingLevels("openai", "gpt-5.6-terra")).toEqual([
-      "off",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max",
-    ]);
+    expect(listThinkingLevels("openai", "gpt-5.6-terra")).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
     expect(listThinkingLevels("openai-codex", "gpt-5.6-sol")).not.toContain("ultra");
     expect(listThinkingLevels("xai", "grok-4.5")).toEqual(["low", "medium", "high"]);
     expect(curatedEffortSpec("xai", "grok-4.5")?.native).toBe("high");
@@ -305,9 +288,7 @@ describe("thinking surface reads the catalogue", () => {
     // express. Curated rows do not have this problem -- the assertion above them
     // binds row default to row levels -- so the fix belongs in the uncurated
     // family lookup, not here. Asserting the consistency now would land red.
-    expect(
-      effortSpecForModel({ provider: "amazon-bedrock", id: "claude-opus-4-6-v1" }).levels,
-    ).not.toContain(
+    expect(effortSpecForModel({ provider: "amazon-bedrock", id: "claude-opus-4-6-v1" }).levels).not.toContain(
       resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: "claude-opus-4-6-v1" }),
     );
     // A curated row still wins over its own family: the family answer and the
@@ -324,18 +305,22 @@ describe("thinking surface reads the catalogue", () => {
   });
 
   it("reconciles session levels onto the model surface", () => {
-    expect(
-      reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-5" }),
-    ).toMatchObject({ level: "max", changed: false });
-    expect(
-      reconcileThinkLevel({ level: "xhigh", provider: "xai", model: "grok-4.3" }),
-    ).toMatchObject({ level: "high", changed: true });
-    expect(
-      reconcileThinkLevel({ level: "off", provider: "anthropic", model: "claude-fable-5-1" }),
-    ).toMatchObject({ level: "low", changed: true });
+    expect(reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-5" })).toMatchObject({
+      level: "max",
+      changed: false,
+    });
+    expect(reconcileThinkLevel({ level: "xhigh", provider: "xai", model: "grok-4.3" })).toMatchObject({
+      level: "high",
+      changed: true,
+    });
+    expect(reconcileThinkLevel({ level: "off", provider: "anthropic", model: "claude-fable-5-1" })).toMatchObject({
+      level: "low",
+      changed: true,
+    });
     // Uncurated models clamp against the base list (xhigh -> high).
-    expect(
-      reconcileThinkLevel({ level: "xhigh", provider: "custom", model: "mystery" }),
-    ).toMatchObject({ level: "high", changed: true });
+    expect(reconcileThinkLevel({ level: "xhigh", provider: "custom", model: "mystery" })).toMatchObject({
+      level: "high",
+      changed: true,
+    });
   });
 });

@@ -359,9 +359,7 @@ describe("convertTools", () => {
 
 describe("convertMessagesToInputItems", () => {
   it("converts a simple user text message", () => {
-    const items = convertMessagesToInputItems([userMsg("Hello!")] as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const items = convertMessagesToInputItems([userMsg("Hello!")] as Parameters<typeof convertMessagesToInputItems>[0]);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ type: "message", role: "user", content: "Hello!" });
   });
@@ -375,9 +373,9 @@ describe("convertMessagesToInputItems", () => {
   });
 
   it("preserves assistant phase on replayed assistant messages", () => {
-    const items = convertMessagesToInputItems([
-      assistantMsg(["Working on it."], [], "commentary"),
-    ] as Parameters<typeof convertMessagesToInputItems>[0]);
+    const items = convertMessagesToInputItems([assistantMsg(["Working on it."], [], "commentary")] as Parameters<
+      typeof convertMessagesToInputItems
+    >[0]);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       type: "message",
@@ -388,13 +386,8 @@ describe("convertMessagesToInputItems", () => {
   });
 
   it("converts an assistant message with a tool call", () => {
-    const msg = assistantMsg(
-      ["Let me run that."],
-      [{ id: "call_1", name: "exec", args: { cmd: "ls" } }],
-    );
-    const items = convertMessagesToInputItems([msg] as unknown as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const msg = assistantMsg(["Let me run that."], [{ id: "call_1", name: "exec", args: { cmd: "ls" } }]);
+    const items = convertMessagesToInputItems([msg] as unknown as Parameters<typeof convertMessagesToInputItems>[0]);
     // Should produce a text message and a function_call item
     const textItem = items.find((i) => i.type === "message");
     const fcItem = items.find((i) => i.type === "function_call");
@@ -410,14 +403,8 @@ describe("convertMessagesToInputItems", () => {
   });
 
   it("preserves assistant phase on commentary text before tool calls", () => {
-    const msg = assistantMsg(
-      ["Let me run that."],
-      [{ id: "call_1", name: "exec", args: { cmd: "ls" } }],
-      "commentary",
-    );
-    const items = convertMessagesToInputItems([msg] as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const msg = assistantMsg(["Let me run that."], [{ id: "call_1", name: "exec", args: { cmd: "ls" } }], "commentary");
+    const items = convertMessagesToInputItems([msg] as Parameters<typeof convertMessagesToInputItems>[0]);
     const textItem = items.find((i) => i.type === "message");
     expect(textItem).toMatchObject({
       type: "message",
@@ -444,9 +431,7 @@ describe("convertMessagesToInputItems", () => {
       usage: {},
       timestamp: 0,
     };
-    const items = convertMessagesToInputItems([msg] as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const items = convertMessagesToInputItems([msg] as Parameters<typeof convertMessagesToInputItems>[0]);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       type: "message",
@@ -477,9 +462,7 @@ describe("convertMessagesToInputItems", () => {
       isError: false,
       timestamp: 0,
     };
-    const items = convertMessagesToInputItems([msg] as unknown as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const items = convertMessagesToInputItems([msg] as unknown as Parameters<typeof convertMessagesToInputItems>[0]);
     expect(items).toEqual([]);
   });
 
@@ -492,9 +475,7 @@ describe("convertMessagesToInputItems", () => {
       isError: false,
       timestamp: 0,
     };
-    const items = convertMessagesToInputItems([msg] as unknown as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const items = convertMessagesToInputItems([msg] as unknown as Parameters<typeof convertMessagesToInputItems>[0]);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       type: "function_call_output",
@@ -509,13 +490,9 @@ describe("convertMessagesToInputItems", () => {
       assistantMsg([], [{ id: "call_1", name: "exec", args: { cmd: "ls" } }]),
       toolResultMsg("call_1", "file.txt\nfoo.ts"),
     ];
-    const items = convertMessagesToInputItems(
-      messages as Parameters<typeof convertMessagesToInputItems>[0],
-    );
+    const items = convertMessagesToInputItems(messages as Parameters<typeof convertMessagesToInputItems>[0]);
 
-    const userItem = items.find(
-      (i) => i.type === "message" && (i as { role?: string }).role === "user",
-    );
+    const userItem = items.find((i) => i.type === "message" && (i as { role?: string }).role === "user");
     const fcItem = items.find((i) => i.type === "function_call");
     const outputItem = items.find((i) => i.type === "function_call_output");
 
@@ -526,18 +503,14 @@ describe("convertMessagesToInputItems", () => {
 
   it("handles assistant messages with only tool calls (no text)", () => {
     const msg = assistantMsg([], [{ id: "call_2", name: "read", args: { path: "/etc/hosts" } }]);
-    const items = convertMessagesToInputItems([msg] as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const items = convertMessagesToInputItems([msg] as Parameters<typeof convertMessagesToInputItems>[0]);
     expect(items).toHaveLength(1);
     expect(items[0]?.type).toBe("function_call");
   });
 
   it("drops assistant tool calls with empty ids", () => {
     const msg = assistantMsg([], [{ id: "   ", name: "read", args: { path: "/tmp/a" } }]);
-    const items = convertMessagesToInputItems([msg] as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const items = convertMessagesToInputItems([msg] as Parameters<typeof convertMessagesToInputItems>[0]);
     expect(items).toEqual([]);
   });
 
@@ -555,9 +528,7 @@ describe("convertMessagesToInputItems", () => {
       usage: {},
       timestamp: 0,
     };
-    const items = convertMessagesToInputItems([msg] as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const items = convertMessagesToInputItems([msg] as Parameters<typeof convertMessagesToInputItems>[0]);
     expect(items).toHaveLength(1);
     expect((items[0] as { content?: unknown }).content).toBe("Here is my answer.");
   });
@@ -584,9 +555,7 @@ describe("convertMessagesToInputItems", () => {
       usage: {},
       timestamp: 0,
     };
-    const items = convertMessagesToInputItems([msg] as Parameters<
-      typeof convertMessagesToInputItems
-    >[0]);
+    const items = convertMessagesToInputItems([msg] as Parameters<typeof convertMessagesToInputItems>[0]);
     expect(items.map((item) => item.type)).toEqual(["reasoning", "message"]);
   });
 
@@ -777,10 +746,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
 
   it("connects to the WebSocket on first call", async () => {
     const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-1");
-    const stream = streamFn(
-      modelStub as Parameters<typeof streamFn>[0],
-      contextStub as Parameters<typeof streamFn>[1],
-    );
+    const stream = streamFn(modelStub as Parameters<typeof streamFn>[0], contextStub as Parameters<typeof streamFn>[1]);
 
     // Give the microtask queue time to run
     await new Promise((r) => setImmediate(r));
@@ -793,10 +759,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
 
   it("sends a response.create event on first turn (full context)", async () => {
     const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-full");
-    const stream = streamFn(
-      modelStub as Parameters<typeof streamFn>[0],
-      contextStub as Parameters<typeof streamFn>[1],
-    );
+    const stream = streamFn(modelStub as Parameters<typeof streamFn>[0], contextStub as Parameters<typeof streamFn>[1]);
 
     const completed = new Promise<void>((res, rej) => {
       queueMicrotask(async () => {
@@ -891,10 +854,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
 
   it("includes store:false by default", async () => {
     const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-store-default");
-    const stream = streamFn(
-      modelStub as Parameters<typeof streamFn>[0],
-      contextStub as Parameters<typeof streamFn>[1],
-    );
+    const stream = streamFn(modelStub as Parameters<typeof streamFn>[0], contextStub as Parameters<typeof streamFn>[1]);
 
     const completed = new Promise<void>((res, rej) => {
       queueMicrotask(async () => {
@@ -958,10 +918,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
 
   it("emits an AssistantMessage on response.completed", async () => {
     const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-2");
-    const stream = streamFn(
-      modelStub as Parameters<typeof streamFn>[0],
-      contextStub as Parameters<typeof streamFn>[1],
-    );
+    const stream = streamFn(modelStub as Parameters<typeof streamFn>[0], contextStub as Parameters<typeof streamFn>[1]);
 
     const events: unknown[] = [];
     const done = (async () => {
@@ -992,10 +949,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
 
   it("keeps assistant phase on completed WebSocket responses", async () => {
     const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-phase");
-    const stream = streamFn(
-      modelStub as Parameters<typeof streamFn>[0],
-      contextStub as Parameters<typeof streamFn>[1],
-    );
+    const stream = streamFn(modelStub as Parameters<typeof streamFn>[0], contextStub as Parameters<typeof streamFn>[1]);
 
     const events: unknown[] = [];
     const done = (async () => {
@@ -1063,10 +1017,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
       tools: [],
     };
 
-    const stream1 = streamFn(
-      modelStub as Parameters<typeof streamFn>[0],
-      ctx1 as Parameters<typeof streamFn>[1],
-    );
+    const stream1 = streamFn(modelStub as Parameters<typeof streamFn>[0], ctx1 as Parameters<typeof streamFn>[1]);
 
     const events1: unknown[] = [];
     const done1 = (async () => {
@@ -1095,10 +1046,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
       tools: [],
     };
 
-    const stream2 = streamFn(
-      modelStub as Parameters<typeof streamFn>[0],
-      ctx2 as Parameters<typeof streamFn>[1],
-    );
+    const stream2 = streamFn(modelStub as Parameters<typeof streamFn>[0], ctx2 as Parameters<typeof streamFn>[1]);
 
     const events2: unknown[] = [];
     const done2 = (async () => {
@@ -1135,10 +1083,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
       tools: [{ name: "exec", description: "run", parameters: {} }],
     };
 
-    const stream = streamFn(
-      modelStub as Parameters<typeof streamFn>[0],
-      ctx as Parameters<typeof streamFn>[1],
-    );
+    const stream = streamFn(modelStub as Parameters<typeof streamFn>[0], ctx as Parameters<typeof streamFn>[1]);
 
     await new Promise((r) => setImmediate(r));
     const manager = MockManager.lastInstance!;
@@ -1536,9 +1481,7 @@ describe("describeProviderErrorFrame", () => {
       describeProviderErrorFrame({
         error: { type: "insufficient_quota", code: "insufficient_quota", message: "no credits" },
       }),
-    ).toBe(
-      '{"type":"error","error":{"type":"insufficient_quota","code":"insufficient_quota","message":"no credits"}}',
-    );
+    ).toBe('{"type":"error","error":{"type":"insufficient_quota","code":"insufficient_quota","message":"no credits"}}');
   });
 
   it("tolerates a flat frame so a genuinely flat error still reads", () => {
@@ -1569,9 +1512,7 @@ describe("createOpenAIWebSocketStreamFn — in-flight failure (tenant 5e6f7082)"
   const contextStub = {
     systemPrompt: "You are helpful.",
     messages: [
-      userMsg("where is the pdf fear of loss chriss voss") as Parameters<
-        typeof convertMessagesToInputItems
-      >[0][number],
+      userMsg("where is the pdf fear of loss chriss voss") as Parameters<typeof convertMessagesToInputItems>[0][number],
     ],
     tools: [],
   };
@@ -1687,9 +1628,7 @@ describe("createOpenAIWebSocketStreamFn — in-flight failure (tenant 5e6f7082)"
     const events = await drive({
       sessionId: "sess-inflight-nodetail",
       frames: [{ type: "error" }],
-      options: { transport: "websocket" } as Parameters<
-        ReturnType<typeof createOpenAIWebSocketStreamFn>
-      >[2],
+      options: { transport: "websocket" } as Parameters<ReturnType<typeof createOpenAIWebSocketStreamFn>>[2],
     });
     const serialised = JSON.stringify(events);
     expect(serialised).not.toContain("undefined");
@@ -1700,9 +1639,7 @@ describe("createOpenAIWebSocketStreamFn — in-flight failure (tenant 5e6f7082)"
     const events = await drive({
       sessionId: "sess-inflight-forced",
       frames: [QUOTA_FRAME],
-      options: { transport: "websocket" } as Parameters<
-        ReturnType<typeof createOpenAIWebSocketStreamFn>
-      >[2],
+      options: { transport: "websocket" } as Parameters<ReturnType<typeof createOpenAIWebSocketStreamFn>>[2],
     });
     expect(streamSimpleCalls).toHaveLength(0);
     const serialised = JSON.stringify(events);
@@ -1729,9 +1666,7 @@ describe("createOpenAIWebSocketStreamFn — in-flight failure (tenant 5e6f7082)"
           },
         },
       ],
-      options: { transport: "websocket" } as Parameters<
-        ReturnType<typeof createOpenAIWebSocketStreamFn>
-      >[2],
+      options: { transport: "websocket" } as Parameters<ReturnType<typeof createOpenAIWebSocketStreamFn>>[2],
     });
     const serialised = JSON.stringify(events);
     expect(serialised).toContain("model_not_found");
@@ -1743,10 +1678,7 @@ describe("createOpenAIWebSocketStreamFn — in-flight failure (tenant 5e6f7082)"
   it("does NOT fall back once content has already streamed (no duplicated answer)", async () => {
     const events = await drive({
       sessionId: "sess-inflight-partial",
-      frames: [
-        { type: "response.output_text.delta", delta: "Half an answer" },
-        QUOTA_FRAME,
-      ],
+      frames: [{ type: "response.output_text.delta", delta: "Half an answer" }, QUOTA_FRAME],
     });
     expect(streamSimpleCalls).toHaveLength(0);
     expect(events.filter((e) => e.type === "text_delta")).toHaveLength(1);

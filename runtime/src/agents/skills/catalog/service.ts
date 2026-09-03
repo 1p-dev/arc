@@ -14,14 +14,7 @@ import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { overrideChain, pickWinner } from "./precedence.js";
 import { computeSourceSignature, scanSourceRoot } from "./scan.js";
-import type {
-  CatalogEntry,
-  CatalogSnapshotFile,
-  NoteHome,
-  ResolveContext,
-  SourceId,
-  SourceScan,
-} from "./types.js";
+import type { CatalogEntry, CatalogSnapshotFile, NoteHome, ResolveContext, SourceId, SourceScan } from "./types.js";
 
 interface SourceState extends SourceId {
   signature: string;

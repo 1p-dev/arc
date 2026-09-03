@@ -99,9 +99,7 @@ describe("binding-aware vault deletion", () => {
     await expect(service.listItemReferences(context, canonical.id)).resolves.toEqual([
       expect.objectContaining({ referenceId: `config:${duplicate.id}` }),
     ]);
-    await expect(service.deleteItem(context, canonical.id)).rejects.toBeInstanceOf(
-      VaultItemInUseError,
-    );
+    await expect(service.deleteItem(context, canonical.id)).rejects.toBeInstanceOf(VaultItemInUseError);
   });
 
   it("treats active broker permissions as bindings and allows deletion after revocation", async () => {

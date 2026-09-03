@@ -77,7 +77,11 @@ export type BounceClassification =
 
 export type FilterDecision =
   | { outcome: "accept" }
-  | { outcome: "reject"; reason: string; stage: "sender" | "dmarc" | "subject" | "body" | "rate" | "attachment" | "autosubmitted" | "list-unsubscribe" };
+  | {
+      outcome: "reject";
+      reason: string;
+      stage: "sender" | "dmarc" | "subject" | "body" | "rate" | "attachment" | "autosubmitted" | "list-unsubscribe";
+    };
 
 export type OutboundEmail = {
   accountId: string;

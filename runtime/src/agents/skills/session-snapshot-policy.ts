@@ -54,8 +54,7 @@ export function isSkillsSnapshotStale(params: {
   /** Project the run will build with; undefined means it uses no project library. */
   projectId: string | undefined;
 }): boolean {
-  const versionStale =
-    params.snapshotVersion > 0 && (params.snapshot?.version ?? 0) < params.snapshotVersion;
+  const versionStale = params.snapshotVersion > 0 && (params.snapshot?.version ?? 0) < params.snapshotVersion;
   const builtForAnotherProject = params.snapshot?.projectId !== params.projectId;
   return versionStale || builtForAnotherProject;
 }

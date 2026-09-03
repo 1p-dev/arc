@@ -30,10 +30,7 @@ let configPath = "";
 const previous: Record<string, string | undefined> = {};
 
 function writeConfig(alsoAllow: string[], mtime?: Date): void {
-  fs.writeFileSync(
-    configPath,
-    JSON.stringify({ agents: { list: [{ id: AGENT, tools: { alsoAllow } }] } }),
-  );
+  fs.writeFileSync(configPath, JSON.stringify({ agents: { list: [{ id: AGENT, tools: { alsoAllow } }] } }));
   if (mtime) fs.utimesSync(configPath, mtime, mtime);
 }
 

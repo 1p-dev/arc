@@ -81,9 +81,7 @@ const normalizeList = (value: unknown): string[] => {
   if (!Array.isArray(value)) {
     return [];
   }
-  return value
-    .map((entry) => (typeof entry === "string" ? normalizePluginId(entry) : ""))
-    .filter(Boolean);
+  return value.map((entry) => (typeof entry === "string" ? normalizePluginId(entry) : "")).filter(Boolean);
 };
 
 const normalizeSlotValue = (value: unknown): string | null | undefined => {
@@ -119,8 +117,7 @@ const normalizePluginEntries = (entries: unknown): NormalizedPluginsConfig["entr
     const hooks =
       hooksRaw && typeof hooksRaw === "object" && !Array.isArray(hooksRaw)
         ? {
-            allowPromptInjection: (hooksRaw as { allowPromptInjection?: unknown })
-              .allowPromptInjection,
+            allowPromptInjection: (hooksRaw as { allowPromptInjection?: unknown }).allowPromptInjection,
           }
         : undefined;
     const normalizedHooks =
@@ -133,11 +130,8 @@ const normalizePluginEntries = (entries: unknown): NormalizedPluginsConfig["entr
     const subagent =
       subagentRaw && typeof subagentRaw === "object" && !Array.isArray(subagentRaw)
         ? {
-            allowModelOverride: (subagentRaw as { allowModelOverride?: unknown })
-              .allowModelOverride,
-            hasAllowedModelsConfig: Array.isArray(
-              (subagentRaw as { allowedModels?: unknown }).allowedModels,
-            ),
+            allowModelOverride: (subagentRaw as { allowModelOverride?: unknown }).allowModelOverride,
+            hasAllowedModelsConfig: Array.isArray((subagentRaw as { allowedModels?: unknown }).allowedModels),
             allowedModels: Array.isArray((subagentRaw as { allowedModels?: unknown }).allowedModels)
               ? ((subagentRaw as { allowedModels?: unknown }).allowedModels as unknown[])
                   .map((model) => (typeof model === "string" ? model.trim() : ""))
@@ -162,8 +156,7 @@ const normalizePluginEntries = (entries: unknown): NormalizedPluginsConfig["entr
         : undefined;
     normalized[normalizedKey] = {
       ...normalized[normalizedKey],
-      enabled:
-        typeof entry.enabled === "boolean" ? entry.enabled : normalized[normalizedKey]?.enabled,
+      enabled: typeof entry.enabled === "boolean" ? entry.enabled : normalized[normalizedKey]?.enabled,
       hooks: normalizedHooks ?? normalized[normalizedKey]?.hooks,
       subagent: normalizedSubagent ?? normalized[normalizedKey]?.subagent,
       config: "config" in entry ? entry.config : normalized[normalizedKey]?.config,
@@ -172,9 +165,7 @@ const normalizePluginEntries = (entries: unknown): NormalizedPluginsConfig["entr
   return normalized;
 };
 
-export const normalizePluginsConfig = (
-  config?: EasyConfig["plugins"],
-): NormalizedPluginsConfig => {
+export const normalizePluginsConfig = (config?: EasyConfig["plugins"]): NormalizedPluginsConfig => {
   const memorySlot = normalizeSlotValue(config?.slots?.memory);
   return {
     enabled: config?.enabled !== false,
@@ -219,10 +210,7 @@ export const hasExplicitPluginConfig = (plugins?: EasyConfig["plugins"]) => {
   return false;
 };
 
-export function applyTestPluginDefaults(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): EasyConfig {
+export function applyTestPluginDefaults(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): EasyConfig {
   if (!env.VITEST) {
     return cfg;
   }
@@ -257,10 +245,7 @@ export function applyTestPluginDefaults(
   };
 }
 
-export function isTestDefaultMemorySlotDisabled(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function isTestDefaultMemorySlotDisabled(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): boolean {
   if (!env.VITEST) {
     return false;
   }
@@ -309,10 +294,7 @@ export function resolveEnableState(
   return { enabled: true };
 }
 
-export function isBundledChannelEnabledByChannelConfig(
-  cfg: EasyConfig | undefined,
-  pluginId: string,
-): boolean {
+export function isBundledChannelEnabledByChannelConfig(cfg: EasyConfig | undefined, pluginId: string): boolean {
   if (!cfg) {
     return false;
   }

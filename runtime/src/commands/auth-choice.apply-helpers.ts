@@ -1,10 +1,7 @@
 import type { ApplyAuthChoiceParams } from "./auth-choice.apply.js";
 import { applyDefaultModelChoice } from "./auth-choice.default-model.js";
 
-export type {
-  SecretInputModePromptCopy,
-  SecretRefSetupPromptCopy,
-} from "../plugins/provider-auth-input.js";
+export type { SecretInputModePromptCopy, SecretRefSetupPromptCopy } from "../plugins/provider-auth-input.js";
 export {
   ensureApiKeyFromEnvOrPrompt,
   ensureApiKeyFromOptionEnvOrPrompt,
@@ -15,17 +12,12 @@ export {
   resolveSecretInputModeForEnvSelection,
 } from "../plugins/provider-auth-input.js";
 
-export function createAuthChoiceAgentModelNoter(
-  params: ApplyAuthChoiceParams,
-): (model: string) => Promise<void> {
+export function createAuthChoiceAgentModelNoter(params: ApplyAuthChoiceParams): (model: string) => Promise<void> {
   return async (model: string) => {
     if (!params.agentId) {
       return;
     }
-    await params.prompter.note(
-      `Default model set to ${model} for agent "${params.agentId}".`,
-      "Model configured",
-    );
+    await params.prompter.note(`Default model set to ${model} for agent "${params.agentId}".`, "Model configured");
   };
 }
 

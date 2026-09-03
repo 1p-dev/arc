@@ -53,14 +53,12 @@ describe("resolveSharedMatrixClient", () => {
     resolveMatrixAuthMock.mockReset();
     resolveMatrixAuthContextMock.mockReset();
     createMatrixClientMock.mockReset();
-    resolveMatrixAuthContextMock.mockImplementation(
-      ({ accountId }: { accountId?: string | null } = {}) => ({
-        cfg: undefined,
-        env: undefined,
-        accountId: accountId ?? "default",
-        resolved: {},
-      }),
-    );
+    resolveMatrixAuthContextMock.mockImplementation(({ accountId }: { accountId?: string | null } = {}) => ({
+      cfg: undefined,
+      env: undefined,
+      accountId: accountId ?? "default",
+      resolved: {},
+    }));
   });
 
   afterEach(() => {
@@ -131,9 +129,7 @@ describe("resolveSharedMatrixClient", () => {
     const secondMainClient = createMockClient("main-second");
 
     resolveMatrixAuthMock.mockResolvedValue(mainAuth);
-    createMatrixClientMock
-      .mockResolvedValueOnce(firstMainClient)
-      .mockResolvedValueOnce(secondMainClient);
+    createMatrixClientMock.mockResolvedValueOnce(firstMainClient).mockResolvedValueOnce(secondMainClient);
 
     const first = await resolveSharedMatrixClient({ accountId: "main", startClient: false });
     stopSharedClientInstance(first as unknown as import("../sdk.js").MatrixClient);
@@ -205,14 +201,10 @@ describe("resolveSharedMatrixClient", () => {
     expect(first).toBe(mainClient);
     expect(second).toBe(mainClient);
 
-    expect(
-      await releaseSharedClientInstance(mainClient as unknown as import("../sdk.js").MatrixClient),
-    ).toBe(false);
+    expect(await releaseSharedClientInstance(mainClient as unknown as import("../sdk.js").MatrixClient)).toBe(false);
     expect(mainClient.stop).not.toHaveBeenCalled();
 
-    expect(
-      await releaseSharedClientInstance(mainClient as unknown as import("../sdk.js").MatrixClient),
-    ).toBe(true);
+    expect(await releaseSharedClientInstance(mainClient as unknown as import("../sdk.js").MatrixClient)).toBe(true);
     expect(mainClient.stop).toHaveBeenCalledTimes(1);
   });
 

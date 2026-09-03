@@ -106,10 +106,7 @@ export function parseFoldSourceCredentialRef(value: unknown): VaultRef {
   }
   const candidate = value as Record<string, unknown>;
   if (Object.keys(candidate).some((key) => !NATIVE_VAULT_REF_KEYS.has(key))) {
-    throw new FoldSourcesError(
-      "invalid_credential_ref",
-      "credentialRef must contain only source, provider and id.",
-    );
+    throw new FoldSourcesError("invalid_credential_ref", "credentialRef must contain only source, provider and id.");
   }
   const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
   if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {

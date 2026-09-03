@@ -1,14 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
-import {
-  SYSTEM_ENTRY_TYPE_VALUES,
-  SYSTEM_SEVERITY_VALUES,
-} from "../../../sessions/system-entry.js";
-import {
-  InputProvenanceSchema,
-  NonEmptyString,
-  SessionLabelString,
-  TeamChatRunContextSchema,
-} from "./primitives.js";
+import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../../sessions/system-entry.js";
+import { InputProvenanceSchema, NonEmptyString, SessionLabelString, TeamChatRunContextSchema } from "./primitives.js";
 
 export const AgentInternalEventSchema = Type.Object(
   {
@@ -100,13 +92,7 @@ export const SessionOverridesSchema = Type.Object(
     verboseLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     reasoningLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     responseUsage: Type.Optional(
-      Type.Union([
-        Type.Literal("off"),
-        Type.Literal("tokens"),
-        Type.Literal("full"),
-        Type.Literal("on"),
-        Type.Null(),
-      ]),
+      Type.Union([Type.Literal("off"), Type.Literal("tokens"), Type.Literal("full"), Type.Literal("on"), Type.Null()]),
     ),
     elevatedLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
   },
@@ -171,9 +157,7 @@ export const AgentParamsSchema = Type.Object(
     ),
     internalEvents: Type.Optional(Type.Array(AgentInternalEventSchema)),
     inputSystemEntry: Type.Optional(InputSystemEntrySchema),
-    inputSystemEntries: Type.Optional(
-      Type.Array(InputSystemEntrySchema, { minItems: 1, maxItems: 64 }),
-    ),
+    inputSystemEntries: Type.Optional(Type.Array(InputSystemEntrySchema, { minItems: 1, maxItems: 64 })),
     suppressAssistantDisplay: Type.Optional(Type.Boolean()),
     // Trusted internal callers use this stable identity for crash-safe replay.
     clientMessageId: Type.Optional(NonEmptyString),

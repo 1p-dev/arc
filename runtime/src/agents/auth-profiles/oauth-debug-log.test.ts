@@ -9,8 +9,7 @@ vi.mock("../../logging/subsystem.js", () => ({
   createSubsystemLogger: () => ({ warn: logger.warn }),
 }));
 
-const { OAUTH_DIAGNOSTIC_LOG_MAX_BYTES, __testing, writeOAuthDiagnosticEvent } =
-  await import("./oauth-debug-log.js");
+const { OAUTH_DIAGNOSTIC_LOG_MAX_BYTES, __testing, writeOAuthDiagnosticEvent } = await import("./oauth-debug-log.js");
 
 describe("OAuth diagnostic log", () => {
   let previousStateDir: string | undefined;
@@ -152,25 +151,22 @@ describe("OAuth diagnostic log", () => {
     expect(fs.readFileSync(backup, "utf8")).toBe("recent\n");
   });
 
-  it.runIf(process.platform !== "win32")(
-    "tightens the active log and retained backup to owner-only mode",
-    () => {
-      const active = path.join(stateDir, "oauth-debug.log");
-      const backup = path.join(stateDir, "oauth-debug.1.log");
-      fs.writeFileSync(active, "");
-      fs.writeFileSync(backup, "old backup\n");
-      fs.chmodSync(active, 0o666);
-      fs.chmodSync(backup, 0o666);
+  it.runIf(process.platform !== "win32")("tightens the active log and retained backup to owner-only mode", () => {
+    const active = path.join(stateDir, "oauth-debug.log");
+    const backup = path.join(stateDir, "oauth-debug.1.log");
+    fs.writeFileSync(active, "");
+    fs.writeFileSync(backup, "old backup\n");
+    fs.chmodSync(active, 0o666);
+    fs.chmodSync(backup, 0o666);
 
-      writeOAuthDiagnosticEvent("refresh_success", {
-        source: "reactive_refresh",
-        provider: "anthropic",
-      });
+    writeOAuthDiagnosticEvent("refresh_success", {
+      source: "reactive_refresh",
+      provider: "anthropic",
+    });
 
-      expect(fs.statSync(active).mode & 0o777).toBe(0o600);
-      expect(fs.statSync(backup).mode & 0o777).toBe(0o600);
-    },
-  );
+    expect(fs.statSync(active).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(backup).mode & 0o777).toBe(0o600);
+  });
 
   it("writes only bounded allowlisted fields and never raw provider or token data", () => {
     writeOAuthDiagnosticEvent("refresh_FAILED", {
@@ -222,12 +218,8 @@ describe("OAuth diagnostic log", () => {
     process.env.EASY_STATE_DIR = blockedStateDir;
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
 
-    expect(() =>
-      writeOAuthDiagnosticEvent("refresh_attempt", { provider: "anthropic" }),
-    ).not.toThrow();
-    expect(() =>
-      writeOAuthDiagnosticEvent("refresh_attempt", { provider: "anthropic" }),
-    ).not.toThrow();
+    expect(() => writeOAuthDiagnosticEvent("refresh_attempt", { provider: "anthropic" })).not.toThrow();
+    expect(() => writeOAuthDiagnosticEvent("refresh_attempt", { provider: "anthropic" })).not.toThrow();
     expect(logger.warn).toHaveBeenCalledOnce();
     expect(logger.warn).toHaveBeenLastCalledWith("OAuth diagnostic log write failed", {
       code: "oauth_diagnostic_write_failed",
@@ -237,9 +229,7 @@ describe("OAuth diagnostic log", () => {
     logger.warn.mockImplementationOnce(() => {
       throw new Error("logger unavailable");
     });
-    expect(() =>
-      writeOAuthDiagnosticEvent("refresh_attempt", { provider: "anthropic" }),
-    ).not.toThrow();
+    expect(() => writeOAuthDiagnosticEvent("refresh_attempt", { provider: "anthropic" })).not.toThrow();
     expect(logger.warn).toHaveBeenCalledTimes(2);
   });
 });

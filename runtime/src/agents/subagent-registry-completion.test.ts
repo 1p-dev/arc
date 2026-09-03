@@ -26,9 +26,7 @@ function createRunEntry(): SubagentRunRecord {
 }
 
 describe("emitSubagentEndedHookOnce", () => {
-  const createEmitParams = (
-    overrides?: Partial<Parameters<typeof emitSubagentEndedHookOnce>[0]>,
-  ) => {
+  const createEmitParams = (overrides?: Partial<Parameters<typeof emitSubagentEndedHookOnce>[0]>) => {
     const entry = overrides?.entry ?? createRunEntry();
     return {
       entry,

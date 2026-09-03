@@ -1,18 +1,51 @@
-import type { EasyPluginApi } from "../../plugins/types.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
-import { countFlowProviderEventsSince, deleteFlowProviderStateValue, disableFlowProvider, disableFlowProviders, discoverFlowProviders, getFlowProvider, getFlowProviderRun, getFlowProviderState, listFlowProviderEvents, listFlowProviders, recordFlowProviderEvent, setFlowProviderState, setFlowProviderStateValue, updateFlowProviderEventDispatch } from "../../flowdown/store/provider-registry.js";
-import type { FlowProvider, FlowProviderEvent, FlowProviderRun, FlowProviderRunStatus, FlowProviderState } from "../../flowdown/store/provider-registry.js";
+import {
+  parseChannelAdapterProviderId,
+  reconcileChannelProvidersOnce,
+  setChannelAdapterEnabled,
+  startChannelProviderReconciler,
+} from "../../flowdown/ingress/channel-provider-reconciler.js";
 import { getAllFlowTriggerSubscriptions } from "../../flowdown/list.js";
-import { executeInstalledFlowRuntimeCredentialRequest } from "./flowRuntimeGateway.js";
-import { buildProviderApprovalSummary, rejectChannelAdapterLifecycle } from "../../flowdown/runtime/provider-approval.js";
-import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
-import { getFlowProviderVaultBinding, releaseFlowProviderVaultBinding } from "../../flowdown/runtime/provider-vault.js";
-import { listProviderSupervisorRuns, startFlowProvider, stopFlowProviderRun } from "../../flowdown/runtime/provider-supervisor.js";
 import { registerFlowRuntimeLocalBridgeHandlers } from "../../flowdown/runtime/local-bridge.js";
+import {
+  buildProviderApprovalSummary,
+  rejectChannelAdapterLifecycle,
+} from "../../flowdown/runtime/provider-approval.js";
+import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
+import {
+  listProviderSupervisorRuns,
+  startFlowProvider,
+  stopFlowProviderRun,
+} from "../../flowdown/runtime/provider-supervisor.js";
+import { getFlowProviderVaultBinding, releaseFlowProviderVaultBinding } from "../../flowdown/runtime/provider-vault.js";
 import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
+import {
+  countFlowProviderEventsSince,
+  deleteFlowProviderStateValue,
+  disableFlowProvider,
+  disableFlowProviders,
+  discoverFlowProviders,
+  getFlowProvider,
+  getFlowProviderRun,
+  getFlowProviderState,
+  listFlowProviderEvents,
+  listFlowProviders,
+  recordFlowProviderEvent,
+  setFlowProviderState,
+  setFlowProviderStateValue,
+  updateFlowProviderEventDispatch,
+} from "../../flowdown/store/provider-registry.js";
+import type {
+  FlowProvider,
+  FlowProviderEvent,
+  FlowProviderRun,
+  FlowProviderRunStatus,
+  FlowProviderState,
+} from "../../flowdown/store/provider-registry.js";
 import type { FlowTriggerSubscription } from "../../flowdown/store/trigger-registry.js";
-import { parseChannelAdapterProviderId, reconcileChannelProvidersOnce, setChannelAdapterEnabled, startChannelProviderReconciler } from "../../flowdown/ingress/channel-provider-reconciler.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
+import { executeInstalledFlowRuntimeCredentialRequest } from "./flowRuntimeGateway.js";
 
 // ---------------------------------------------------------------------------
 // Channel-adapter providers (Telegram, Slack, WhatsApp, email, etc.)
@@ -28,170 +61,197 @@ type GatewayHandler = (args: {
   respond: (ok: boolean, payload?: unknown) => void;
 }) => Promise<void> | void;
 
-
-
-
 export function registerFlowProviderGateway(api: EasyPluginApi): void {
   registerFlowRuntimeLocalBridgeHandlers(createFlowProviderBridgeHandlers(api));
   startChannelProviderReconciler();
 
-  api.registerGatewayMethod("flow.providers.list", withResponse(async (params) => {
-    const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
-    const stateFilter = parseOptionalState(params.state);
-    reconcileChannelProvidersOnce();
-    await discoverFlowProviders({ workspaceId });
-    return { providers: listFlowProviders({ workspaceId, state: stateFilter }) };
-  }));
+  api.registerGatewayMethod(
+    "flow.providers.list",
+    withResponse(async (params) => {
+      const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+      const stateFilter = parseOptionalState(params.state);
+      reconcileChannelProvidersOnce();
+      await discoverFlowProviders({ workspaceId });
+      return { providers: listFlowProviders({ workspaceId, state: stateFilter }) };
+    }),
+  );
 
-  api.registerGatewayMethod("flow.providers.get", withResponse(async (params) => {
-    const providerId = requiredString(params.providerId, "providerId");
-    reconcileChannelProvidersOnce();
-    await discoverFlowProviders();
-    const provider = getFlowProvider(providerId);
-    if (!provider) throw new Error(`provider not found: ${providerId}`);
-    return { provider };
-  }));
-
-  api.registerGatewayMethod("flow.providers.register", withResponse(async (params) => {
-    const providers = await discoverFlowProviders({
-      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
-    });
-    return { providers, registered: providers.length };
-  }));
-
-  api.registerGatewayMethod("flow.providers.killAll", withResponse(async () => {
-    await discoverFlowProviders();
-    return {
-      disabled: disableFlowProviders(
-        listFlowProviders(),
-        "Provider dispatch disabled by operator kill switch",
-      ),
-    };
-  }));
-
-  api.registerGatewayMethod("flow.providers.sample", withResponse(async (params) => {
-    const providerId = requiredString(params.providerId, "providerId");
-    reconcileChannelProvidersOnce();
-    await discoverFlowProviders();
-    const provider = getFlowProvider(providerId);
-    if (!provider) throw new Error(`provider not found: ${providerId}`);
-    rejectChannelAdapterLifecycle(provider, "sample");
-    const run = await startFlowProvider({
-      providerId,
-      dryRun: true,
-      extraArgs: stringArray(params.extraArgs),
-    });
-    return {
-      provider,
-      run,
-      events: listFlowProviderEvents({ providerId, limit: 20 }),
-    };
-  }));
-
-  api.registerGatewayMethod("flow.providers.start", withResponse(async (params) => {
-    const providerId = requiredString(params.providerId, "providerId");
-    reconcileChannelProvidersOnce();
-    await discoverFlowProviders();
-    const provider = getFlowProvider(providerId);
-    if (!provider) throw new Error(`provider not found: ${providerId}`);
-    rejectChannelAdapterLifecycle(provider, "start");
-    return {
-      run: await startFlowProvider({
-        providerId,
-        dryRun: params.dryRun === true,
-        extraArgs: stringArray(params.extraArgs),
-      }),
-    };
-  }));
-
-  api.registerGatewayMethod("flow.providers.stop", withResponse(async (params) => {
-    const providerId = typeof params.providerId === "string" ? params.providerId : undefined;
-    if (providerId) {
+  api.registerGatewayMethod(
+    "flow.providers.get",
+    withResponse(async (params) => {
+      const providerId = requiredString(params.providerId, "providerId");
       reconcileChannelProvidersOnce();
       await discoverFlowProviders();
       const provider = getFlowProvider(providerId);
-      if (provider) rejectChannelAdapterLifecycle(provider, "stop");
-    }
-    return {
-      run: await stopFlowProviderRun({
-        runId: typeof params.runId === "string" ? params.runId : undefined,
-        providerId,
-        reason: typeof params.reason === "string" ? params.reason : undefined,
-      }),
-    };
-  }));
-
-  api.registerGatewayMethod("flow.providers.restart", withResponse(async (params) => {
-    const providerId = requiredString(params.providerId, "providerId");
-    reconcileChannelProvidersOnce();
-    await discoverFlowProviders();
-    const provider = getFlowProvider(providerId);
-    if (!provider) throw new Error(`provider not found: ${providerId}`);
-    rejectChannelAdapterLifecycle(provider, "restart");
-    try {
-      await stopFlowProviderRun({ providerId, reason: "provider_restart" });
-    } catch {
-      // No running process is fine for restart.
-    }
-    return { run: await startFlowProvider({ providerId }) };
-  }));
-
-  api.registerGatewayMethod("flow.providers.runs", withResponse(async (params) => ({
-    runs: listProviderSupervisorRuns({
-      providerId: typeof params.providerId === "string" ? params.providerId : undefined,
-      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
-      status: parseOptionalRunStatus(params.status),
-      limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
-      offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
+      if (!provider) throw new Error(`provider not found: ${providerId}`);
+      return { provider };
     }),
-  })));
+  );
 
-  api.registerGatewayMethod("flow.providers.approval", withResponse(async (params) => {
-    reconcileChannelProvidersOnce();
-    await discoverFlowProviders();
-    return await buildProviderApprovalSummary(requiredString(params.providerId, "providerId"));
-  }));
+  api.registerGatewayMethod(
+    "flow.providers.register",
+    withResponse(async (params) => {
+      const providers = await discoverFlowProviders({
+        workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+      });
+      return { providers, registered: providers.length };
+    }),
+  );
 
-  api.registerGatewayMethod("flow.providers.setState", withResponse(async (params) => {
-    const providerId = requiredString(params.providerId, "providerId");
-    const state = parseRequiredState(params.state);
-    reconcileChannelProvidersOnce();
-    await discoverFlowProviders();
-    const existing = getFlowProvider(providerId);
-    if (existing?.managedBy === "channel-adapter") {
-      // Toggling a channel-adapter provider routes through openclaw.json
-      // — flip the channel/account `enabled` flag and re-run the
-      // reconciler so the row state mirrors immediately. `draft` makes
-      // no sense for adapters: collapse it to `disabled`.
-      if (state === "draft") {
-        throw new Error(`Channel-adapter providers only support active or disabled (got: ${state}).`);
-      }
-      const target = parseChannelAdapterProviderId(providerId);
-      if (!target) throw new Error(`unrecognised channel-adapter provider id: ${providerId}`);
-      await setChannelAdapterEnabled(target, state === "active");
+  api.registerGatewayMethod(
+    "flow.providers.killAll",
+    withResponse(async () => {
+      await discoverFlowProviders();
+      return {
+        disabled: disableFlowProviders(listFlowProviders(), "Provider dispatch disabled by operator kill switch"),
+      };
+    }),
+  );
+
+  api.registerGatewayMethod(
+    "flow.providers.sample",
+    withResponse(async (params) => {
+      const providerId = requiredString(params.providerId, "providerId");
       reconcileChannelProvidersOnce();
-      const updated = getFlowProvider(providerId);
-      if (!updated) throw new Error(`provider not found after toggle: ${providerId}`);
-      return { provider: updated };
-    }
-    if (state === "active" && params.overrideApproval !== true) {
-      const approval = await buildProviderApprovalSummary(providerId);
-      if (!approval.ready) {
-        const blockers = approval.checks
-          .filter((check) => check.severity === "block")
-          .map((check) => check.message)
-          .join("; ");
-        throw new Error(`Provider is not ready to activate: ${blockers || "approval checks failed"}`);
-      }
-    }
-    return {
-      provider: setFlowProviderState({
+      await discoverFlowProviders();
+      const provider = getFlowProvider(providerId);
+      if (!provider) throw new Error(`provider not found: ${providerId}`);
+      rejectChannelAdapterLifecycle(provider, "sample");
+      const run = await startFlowProvider({
         providerId,
-        state,
-        approvedBy: typeof params.approvedBy === "string" ? params.approvedBy : "operator",
+        dryRun: true,
+        extraArgs: stringArray(params.extraArgs),
+      });
+      return {
+        provider,
+        run,
+        events: listFlowProviderEvents({ providerId, limit: 20 }),
+      };
+    }),
+  );
+
+  api.registerGatewayMethod(
+    "flow.providers.start",
+    withResponse(async (params) => {
+      const providerId = requiredString(params.providerId, "providerId");
+      reconcileChannelProvidersOnce();
+      await discoverFlowProviders();
+      const provider = getFlowProvider(providerId);
+      if (!provider) throw new Error(`provider not found: ${providerId}`);
+      rejectChannelAdapterLifecycle(provider, "start");
+      return {
+        run: await startFlowProvider({
+          providerId,
+          dryRun: params.dryRun === true,
+          extraArgs: stringArray(params.extraArgs),
+        }),
+      };
+    }),
+  );
+
+  api.registerGatewayMethod(
+    "flow.providers.stop",
+    withResponse(async (params) => {
+      const providerId = typeof params.providerId === "string" ? params.providerId : undefined;
+      if (providerId) {
+        reconcileChannelProvidersOnce();
+        await discoverFlowProviders();
+        const provider = getFlowProvider(providerId);
+        if (provider) rejectChannelAdapterLifecycle(provider, "stop");
+      }
+      return {
+        run: await stopFlowProviderRun({
+          runId: typeof params.runId === "string" ? params.runId : undefined,
+          providerId,
+          reason: typeof params.reason === "string" ? params.reason : undefined,
+        }),
+      };
+    }),
+  );
+
+  api.registerGatewayMethod(
+    "flow.providers.restart",
+    withResponse(async (params) => {
+      const providerId = requiredString(params.providerId, "providerId");
+      reconcileChannelProvidersOnce();
+      await discoverFlowProviders();
+      const provider = getFlowProvider(providerId);
+      if (!provider) throw new Error(`provider not found: ${providerId}`);
+      rejectChannelAdapterLifecycle(provider, "restart");
+      try {
+        await stopFlowProviderRun({ providerId, reason: "provider_restart" });
+      } catch {
+        // No running process is fine for restart.
+      }
+      return { run: await startFlowProvider({ providerId }) };
+    }),
+  );
+
+  api.registerGatewayMethod(
+    "flow.providers.runs",
+    withResponse(async (params) => ({
+      runs: listProviderSupervisorRuns({
+        providerId: typeof params.providerId === "string" ? params.providerId : undefined,
+        workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+        status: parseOptionalRunStatus(params.status),
+        limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
+        offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
       }),
-    };
-  }));
+    })),
+  );
+
+  api.registerGatewayMethod(
+    "flow.providers.approval",
+    withResponse(async (params) => {
+      reconcileChannelProvidersOnce();
+      await discoverFlowProviders();
+      return await buildProviderApprovalSummary(requiredString(params.providerId, "providerId"));
+    }),
+  );
+
+  api.registerGatewayMethod(
+    "flow.providers.setState",
+    withResponse(async (params) => {
+      const providerId = requiredString(params.providerId, "providerId");
+      const state = parseRequiredState(params.state);
+      reconcileChannelProvidersOnce();
+      await discoverFlowProviders();
+      const existing = getFlowProvider(providerId);
+      if (existing?.managedBy === "channel-adapter") {
+        // Toggling a channel-adapter provider routes through openclaw.json
+        // — flip the channel/account `enabled` flag and re-run the
+        // reconciler so the row state mirrors immediately. `draft` makes
+        // no sense for adapters: collapse it to `disabled`.
+        if (state === "draft") {
+          throw new Error(`Channel-adapter providers only support active or disabled (got: ${state}).`);
+        }
+        const target = parseChannelAdapterProviderId(providerId);
+        if (!target) throw new Error(`unrecognised channel-adapter provider id: ${providerId}`);
+        await setChannelAdapterEnabled(target, state === "active");
+        reconcileChannelProvidersOnce();
+        const updated = getFlowProvider(providerId);
+        if (!updated) throw new Error(`provider not found after toggle: ${providerId}`);
+        return { provider: updated };
+      }
+      if (state === "active" && params.overrideApproval !== true) {
+        const approval = await buildProviderApprovalSummary(providerId);
+        if (!approval.ready) {
+          const blockers = approval.checks
+            .filter((check) => check.severity === "block")
+            .map((check) => check.message)
+            .join("; ");
+          throw new Error(`Provider is not ready to activate: ${blockers || "approval checks failed"}`);
+        }
+      }
+      return {
+        provider: setFlowProviderState({
+          providerId,
+          state,
+          approvedBy: typeof params.approvedBy === "string" ? params.approvedBy : "operator",
+        }),
+      };
+    }),
+  );
 
   const listEvents = withResponse(async (params) => ({
     events: listFlowProviderEvents({
@@ -205,44 +265,54 @@ export function registerFlowProviderGateway(api: EasyPluginApi): void {
   api.registerGatewayMethod("flow.providers.events", listEvents);
   api.registerGatewayMethod("flow.events.list", listEvents);
 
-  api.registerGatewayMethod("flow.events.emit", withResponse(async (params) => ({
-    event: await emitProviderEvent({
-      providerId: requiredString(params.providerId, "providerId"),
-      type: requiredString(params.type, "type"),
-      payload: params.payload ?? {},
-      dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
-      occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
-      agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+  api.registerGatewayMethod(
+    "flow.events.emit",
+    withResponse(async (params) => ({
+      event: await emitProviderEvent({
+        providerId: requiredString(params.providerId, "providerId"),
+        type: requiredString(params.type, "type"),
+        payload: params.payload ?? {},
+        dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
+        occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
+        agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+      }),
+    })),
+  );
+
+  api.registerGatewayMethod(
+    "flow.providerState.get",
+    withResponse(async (params) => {
+      const providerId = await requireProviderId(params.providerId);
+      return {
+        value: getFlowProviderState(providerId, requiredString(params.key, "key")),
+      };
     }),
-  })));
+  );
 
-  api.registerGatewayMethod("flow.providerState.get", withResponse(async (params) => {
-    const providerId = await requireProviderId(params.providerId);
-    return {
-      value: getFlowProviderState(providerId, requiredString(params.key, "key")),
-    };
-  }));
+  api.registerGatewayMethod(
+    "flow.providerState.set",
+    withResponse(async (params) => {
+      const providerId = await requireProviderId(params.providerId);
+      const key = requiredString(params.key, "key");
+      setFlowProviderStateValue(providerId, key, params.value ?? null);
+      return { ok: true };
+    }),
+  );
 
-  api.registerGatewayMethod("flow.providerState.set", withResponse(async (params) => {
-    const providerId = await requireProviderId(params.providerId);
-    const key = requiredString(params.key, "key");
-    setFlowProviderStateValue(providerId, key, params.value ?? null);
-    return { ok: true };
-  }));
-
-  api.registerGatewayMethod("flow.providerState.delete", withResponse(async (params) => ({
-    deleted: deleteFlowProviderStateValue(
-      await requireProviderId(params.providerId),
-      requiredString(params.key, "key"),
-    ),
-  })));
+  api.registerGatewayMethod(
+    "flow.providerState.delete",
+    withResponse(async (params) => ({
+      deleted: deleteFlowProviderStateValue(
+        await requireProviderId(params.providerId),
+        requiredString(params.key, "key"),
+      ),
+    })),
+  );
 }
 
-
-
-
-
-function createFlowProviderBridgeHandlers(api: EasyPluginApi): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
+function createFlowProviderBridgeHandlers(
+  api: EasyPluginApi,
+): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
   const executeCredentialRequest = async (params: Record<string, unknown>) => {
     const providerId = await requireProviderId(params.providerId);
     const runId = requiredString(params.providerRunId, "providerRunId");
@@ -266,53 +336,64 @@ function createFlowProviderBridgeHandlers(api: EasyPluginApi): Map<string, (para
   };
 
   return new Map<string, (params: Record<string, unknown>) => Promise<unknown>>([
-    ["flow.events.emit", async (params) => ({
-      event: await emitProviderEvent({
-        providerId: requiredString(params.providerId, "providerId"),
-        type: requiredString(params.type, "type"),
-        payload: params.payload ?? {},
-        dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
-        occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
-        agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+    [
+      "flow.events.emit",
+      async (params) => ({
+        event: await emitProviderEvent({
+          providerId: requiredString(params.providerId, "providerId"),
+          type: requiredString(params.type, "type"),
+          payload: params.payload ?? {},
+          dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
+          occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
+          agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+        }),
       }),
-    })],
-    ["flow.providerState.get", async (params) => {
-      const providerId = await requireProviderId(params.providerId);
-      return {
-        value: getFlowProviderState(providerId, requiredString(params.key, "key")),
-      };
-    }],
-    ["flow.providerState.set", async (params) => {
-      const providerId = await requireProviderId(params.providerId);
-      setFlowProviderStateValue(providerId, requiredString(params.key, "key"), params.value ?? null);
-      return { ok: true };
-    }],
-    ["flow.providerState.delete", async (params) => ({
-      deleted: deleteFlowProviderStateValue(
-        await requireProviderId(params.providerId),
-        requiredString(params.key, "key"),
-      ),
-    })],
+    ],
+    [
+      "flow.providerState.get",
+      async (params) => {
+        const providerId = await requireProviderId(params.providerId);
+        return {
+          value: getFlowProviderState(providerId, requiredString(params.key, "key")),
+        };
+      },
+    ],
+    [
+      "flow.providerState.set",
+      async (params) => {
+        const providerId = await requireProviderId(params.providerId);
+        setFlowProviderStateValue(providerId, requiredString(params.key, "key"), params.value ?? null);
+        return { ok: true };
+      },
+    ],
+    [
+      "flow.providerState.delete",
+      async (params) => ({
+        deleted: deleteFlowProviderStateValue(
+          await requireProviderId(params.providerId),
+          requiredString(params.key, "key"),
+        ),
+      }),
+    ],
     ["flow.provider.credentials.request", executeCredentialRequest],
     ["flow.provider.credentials.use", executeCredentialRequest],
-    ["flow.provider.credentials.release", async (params) => {
-      const providerId = await requireProviderId(params.providerId);
-      const runId = requiredString(params.providerRunId, "providerRunId");
-      const run = getFlowProviderRun(runId);
-      if (!run || run.providerId !== providerId || run.status !== "running") {
-        throw new Error("provider run is unavailable");
-      }
-      const binding = requiredString(params.binding, "binding");
-      const released = await releaseFlowProviderVaultBinding(runId, binding);
-      if (!released) throw new Error("credential binding is missing, expired, or released");
-      return { ok: true, binding, released: true };
-    }],
+    [
+      "flow.provider.credentials.release",
+      async (params) => {
+        const providerId = await requireProviderId(params.providerId);
+        const runId = requiredString(params.providerRunId, "providerRunId");
+        const run = getFlowProviderRun(runId);
+        if (!run || run.providerId !== providerId || run.status !== "running") {
+          throw new Error("provider run is unavailable");
+        }
+        const binding = requiredString(params.binding, "binding");
+        const released = await releaseFlowProviderVaultBinding(runId, binding);
+        if (!released) throw new Error("credential binding is missing, expired, or released");
+        return { ok: true, binding, released: true };
+      },
+    ],
   ]);
 }
-
-
-
-
 
 function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
   return async ({ params, respond }) => {

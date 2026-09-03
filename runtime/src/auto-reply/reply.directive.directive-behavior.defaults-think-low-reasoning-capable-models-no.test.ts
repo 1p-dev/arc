@@ -191,9 +191,7 @@ describe("directive behavior", () => {
       const unavailableCatalogText = await runModelDirectiveText(home, "/model");
       expect(unavailableCatalogText).toContain(`Current: ${TEST_MODEL_REF}`);
       expect(unavailableCatalogText).toContain("Switch: /model <provider/model>");
-      expect(unavailableCatalogText).toContain(
-        "Browse: /models (providers) or /models <provider> (models)",
-      );
+      expect(unavailableCatalogText).toContain("Browse: /models (providers) or /models <provider> (models)");
       expect(unavailableCatalogText).toContain("More: /model status");
 
       const allowlistedStatusText = await runModelDirectiveText(home, "/model status", {
@@ -446,9 +444,7 @@ describe("directive behavior", () => {
         expect(payload?.replyToId).toBe("msg-123");
       }
 
-      runEmbeddedPiAgentMock.mockResolvedValue(
-        makeEmbeddedTextResult("hi [[reply_to_current]] [[reply_to:abc-456]]"),
-      );
+      runEmbeddedPiAgentMock.mockResolvedValue(makeEmbeddedTextResult("hi [[reply_to_current]] [[reply_to:abc-456]]"));
 
       const res = await getReplyFromConfig(
         {

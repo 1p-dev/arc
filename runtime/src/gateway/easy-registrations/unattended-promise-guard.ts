@@ -28,8 +28,7 @@ const FUTURE_WORK =
   /\bI(?:['’]ll| will| am going to|['’]m going to)\s+(?!not\b|never\b|need\b|have to\b)(?:keep(?:\s+on)?|continue|carry on|go on|work|finish|handle|proceed|be working)\b/iu;
 const UNATTENDED_CUE =
   /\b(?:in the background|background|unattended|while you(?:['’]re| are) away|after you (?:leave|go)|without (?:you|supervision)|on my own|walk away|no need to (?:stay|wait|watch|monitor|supervise))\b/iu;
-const START_CLAIM =
-  /\b(?:I(?:['’]ve| have)\s+|I\s+)(?:started|launched|created|set up|kicked off)\b/iu;
+const START_CLAIM = /\b(?:I(?:['’]ve| have)\s+|I\s+)(?:started|launched|created|set up|kicked off)\b/iu;
 const BACKGROUND_MECHANISM =
   /\b(?:background\s+)?(?:task|job|worker|process|run|coding harness|codex harness|harness)\b/iu;
 const REPORTED_SPEECH =
@@ -99,7 +98,10 @@ export function containsUnattendedWorkClaim(sentence: string): boolean {
   );
 }
 
-function rewriteText(text: string, correctionAlreadyUsed: boolean): {
+function rewriteText(
+  text: string,
+  correctionAlreadyUsed: boolean,
+): {
   text: string;
   corrected: boolean;
 } {
@@ -146,9 +148,7 @@ export function installUnattendedPromiseGuard(api: EasyPluginApi): void {
     if (!sessionKey || !isAcceptedBackgroundTurn(event ?? {})) return;
     evidence().set(sessionKey, {
       acceptedAt: Date.now(),
-      action: event.toolName === "job_create"
-        ? "start"
-        : event.params.action as "start" | "send",
+      action: event.toolName === "job_create" ? "start" : (event.params.action as "start" | "send"),
     });
   });
 

@@ -35,12 +35,9 @@ describe("parseStrictInteger", () => {
     expect(parseStrictInteger(value)).toBe(expected);
   });
 
-  it.each(["42ms", "0abc", "1.5", "1e3", " ", Number.MAX_SAFE_INTEGER + 1])(
-    "rejects %j",
-    (value) => {
-      expect(parseStrictInteger(value)).toBeUndefined();
-    },
-  );
+  it.each(["42ms", "0abc", "1.5", "1e3", " ", Number.MAX_SAFE_INTEGER + 1])("rejects %j", (value) => {
+    expect(parseStrictInteger(value)).toBeUndefined();
+  });
 });
 
 describe("parseStrictPositiveInteger", () => {

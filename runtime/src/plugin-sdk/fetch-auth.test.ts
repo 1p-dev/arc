@@ -75,10 +75,7 @@ describe("fetchWithBearerAuthScopeFallback", () => {
       .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
       .mockResolvedValueOnce(new Response("ok", { status: 200 }));
     const tokenProvider = {
-      getAccessToken: vi
-        .fn()
-        .mockRejectedValueOnce(new Error("first scope failed"))
-        .mockResolvedValueOnce("token-2"),
+      getAccessToken: vi.fn().mockRejectedValueOnce(new Error("first scope failed")).mockResolvedValueOnce("token-2"),
     };
 
     const response = await fetchWithBearerAuthScopeFallback({

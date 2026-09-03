@@ -1,7 +1,4 @@
-import {
-  loadAuthProfileStoreForSecretsRuntime,
-  type AuthProfileStore,
-} from "../agents/auth-profiles.js";
+import { loadAuthProfileStoreForSecretsRuntime, type AuthProfileStore } from "../agents/auth-profiles.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { collectDurableServiceEnvVars } from "../config/state-dir-dotenv.js";
 import type { EasyConfig } from "../config/types.js";
@@ -33,11 +30,7 @@ function collectAuthProfileServiceEnvVars(params: {
 
   for (const credential of Object.values(authStore.profiles)) {
     const ref =
-      credential.type === "api_key"
-        ? credential.keyRef
-        : credential.type === "token"
-          ? credential.tokenRef
-          : undefined;
+      credential.type === "api_key" ? credential.keyRef : credential.type === "token" ? credential.tokenRef : undefined;
     if (!ref || ref.source !== "env") {
       continue;
     }
@@ -104,10 +97,7 @@ export async function buildGatewayInstallPlan(params: {
   const serviceEnvironment = buildServiceEnvironment({
     env: params.env,
     port: params.port,
-    launchdLabel:
-      process.platform === "darwin"
-        ? resolveGatewayLaunchAgentLabel(params.env.EASY_PROFILE)
-        : undefined,
+    launchdLabel: process.platform === "darwin" ? resolveGatewayLaunchAgentLabel(params.env.EASY_PROFILE) : undefined,
     // Keep npm/pnpm available to the service when the selected daemon node comes from
     // a version-manager bin directory that isn't covered by static PATH guesses.
     extraPathDirs: resolveDaemonNodeBinDir(nodePath),

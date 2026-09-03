@@ -20,8 +20,8 @@
  * engram/inbox/2026-05-18-skills-as-runtime-injection.md.
  */
 
-import type { FlowRun } from "../../../flowdown/lib/types.js";
 import { resolveSkillWithContext } from "../../../agents/skills/resolution.js";
+import type { FlowRun } from "../../../flowdown/lib/types.js";
 import { workspaceGet } from "../../../workspaces/manager.js";
 
 export interface ResolvedSkillBody {
@@ -53,10 +53,7 @@ export function parseSkillNames(value: unknown): string[] {
  * — the call continues with whatever's available, and the LLM sees
  * the placeholder explaining the situation.
  */
-export async function resolveSkillsForRun(
-  run: FlowRun,
-  names: string[],
-): Promise<ResolvedSkillBody[]> {
+export async function resolveSkillsForRun(run: FlowRun, names: string[]): Promise<ResolvedSkillBody[]> {
   if (names.length === 0) return [];
   let workspaceDir: string | undefined;
   try {

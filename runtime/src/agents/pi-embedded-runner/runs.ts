@@ -1,9 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  diagnosticLogger as diag,
-  logMessageQueued,
-  logSessionStateChange,
-} from "../../logging/diagnostic.js";
+import { diagnosticLogger as diag, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
@@ -29,11 +25,7 @@ export type EmbeddedRunOrigin = {
   threadId?: string | number;
 };
 
-export type EmbeddedSteerRejectReason =
-  | "no_active_run"
-  | "not_streaming"
-  | "compacting"
-  | "origin_mismatch";
+export type EmbeddedSteerRejectReason = "no_active_run" | "not_streaming" | "compacting" | "origin_mismatch";
 
 type EmbeddedSteerOptions = {
   origin?: EmbeddedRunOrigin;
@@ -157,10 +149,7 @@ export function steerEmbeddedPiMessages(
   opts?: EmbeddedSteerOptions,
 ): object[] | null {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
-  if (
-    !handle ||
-    (messages.some((item) => item.kind === "agent") && typeof handle.steerMessage !== "function")
-  ) {
+  if (!handle || (messages.some((item) => item.kind === "agent") && typeof handle.steerMessage !== "function")) {
     diag.debug(`steer batch failed: sessionId=${sessionId} reason=no_active_run`);
     opts?.onRejected?.("no_active_run");
     return null;
@@ -227,9 +216,7 @@ function normalizeEmbeddedRunOrigin(origin: EmbeddedRunOrigin | undefined): Embe
   };
 }
 
-export function createEmbeddedRunSourceId(
-  origin: EmbeddedRunOrigin | undefined,
-): string | undefined {
+export function createEmbeddedRunSourceId(origin: EmbeddedRunOrigin | undefined): string | undefined {
   if (!origin) {
     return undefined;
   }
@@ -276,16 +263,10 @@ function doesEmbeddedRunSourceMatch(
  * and attempt a steer. Fail closed unless the live run is streaming,
  * non-compacting, and belongs to the exact same channel target.
  */
-export function isEmbeddedPiRunSteerEligible(
-  sessionId: string,
-  origin: EmbeddedRunOrigin,
-): boolean {
+export function isEmbeddedPiRunSteerEligible(sessionId: string, origin: EmbeddedRunOrigin): boolean {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   return Boolean(
-    handle &&
-    handle.isStreaming() &&
-    !handle.isCompacting() &&
-    doesEmbeddedRunSourceMatch(handle, origin),
+    handle && handle.isStreaming() && !handle.isCompacting() && doesEmbeddedRunSourceMatch(handle, origin),
   );
 }
 
@@ -296,14 +277,8 @@ export function isEmbeddedPiRunSteerEligible(
  * - With no sessionId, supports targeted abort modes (for example, compacting runs only).
  */
 export function abortEmbeddedPiRun(sessionId: string): boolean;
-export function abortEmbeddedPiRun(
-  sessionId: undefined,
-  opts: { mode: "all" | "compacting" },
-): boolean;
-export function abortEmbeddedPiRun(
-  sessionId?: string,
-  opts?: { mode?: "all" | "compacting" },
-): boolean {
+export function abortEmbeddedPiRun(sessionId: undefined, opts: { mode: "all" | "compacting" }): boolean;
+export function abortEmbeddedPiRun(sessionId?: string, opts?: { mode?: "all" | "compacting" }): boolean {
   if (typeof sessionId === "string" && sessionId.length > 0) {
     const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
     if (!handle) {
@@ -414,9 +389,7 @@ export function abortEmbeddedPiRunsExceptAgent(allowedAgentId: string): string[]
   return abortedSessionIds;
 }
 
-export function getActiveEmbeddedRunSnapshot(
-  sessionId: string,
-): ActiveEmbeddedRunSnapshot | undefined {
+export function getActiveEmbeddedRunSnapshot(sessionId: string): ActiveEmbeddedRunSnapshot | undefined {
   return ACTIVE_EMBEDDED_RUN_SNAPSHOTS.get(sessionId);
 }
 
@@ -508,9 +481,7 @@ export function setActiveEmbeddedRun(
   ACTIVE_EMBEDDED_RUN_INFO.set(sessionId, {
     sessionId,
     ...(sessionKey ? { sessionKey } : {}),
-    agentId: normalizeAgentId(
-      agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : "unknown"),
-    ),
+    agentId: normalizeAgentId(agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : "unknown")),
   });
   const info = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId);
   if (info) {
@@ -533,21 +504,14 @@ export function setActiveEmbeddedRun(
   }
 }
 
-export function updateActiveEmbeddedRunSnapshot(
-  sessionId: string,
-  snapshot: ActiveEmbeddedRunSnapshot,
-) {
+export function updateActiveEmbeddedRunSnapshot(sessionId: string, snapshot: ActiveEmbeddedRunSnapshot) {
   if (!ACTIVE_EMBEDDED_RUNS.has(sessionId)) {
     return;
   }
   ACTIVE_EMBEDDED_RUN_SNAPSHOTS.set(sessionId, snapshot);
 }
 
-export function clearActiveEmbeddedRun(
-  sessionId: string,
-  handle: EmbeddedPiQueueHandle,
-  sessionKey?: string,
-) {
+export function clearActiveEmbeddedRun(sessionId: string, handle: EmbeddedPiQueueHandle, sessionKey?: string) {
   if (ACTIVE_EMBEDDED_RUNS.get(sessionId) === handle) {
     ACTIVE_EMBEDDED_RUNS.delete(sessionId);
     ACTIVE_EMBEDDED_RUN_INFO.delete(sessionId);

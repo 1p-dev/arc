@@ -20,9 +20,7 @@ describe("trailing model context", () => {
     expect(next.messages).toHaveLength(3);
     const entry = next.messages[2] as unknown as Record<string, any>;
     expect(entry.role).toBe("user");
-    expect(entry.content).toBe(
-      '[system] [Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]',
-    );
+    expect(entry.content).toBe('[system] [Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]');
     expect(entry.provenance).toEqual({ kind: "internal_system" });
     expect(entry.openclawSystem.type).toBe("agent-turn-context");
   });

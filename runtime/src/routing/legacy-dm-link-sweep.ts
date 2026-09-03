@@ -1,10 +1,6 @@
 import { listAgentEntries, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { listDeliveryBindings } from "../config/bindings.js";
-import {
-  type EasyConfig,
-  readConfigFileSnapshotForWrite,
-  writeConfigFile,
-} from "../config/config.js";
+import { type EasyConfig, readConfigFileSnapshotForWrite, writeConfigFile } from "../config/config.js";
 import { SessionStore } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import type { AgentDeliveryBinding } from "../config/types.js";

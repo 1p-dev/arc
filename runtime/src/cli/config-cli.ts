@@ -1,13 +1,9 @@
 import type { Command } from "commander";
 import JSON5 from "json5";
 import { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
-import type { EasyConfig } from "../config/config.js";
-import {
-  readConfigFileSnapshot,
-  readConfigFileSnapshotForWrite,
-  writeConfigFile,
-} from "../config/config.js";
 import { unsetConfigValueAtPath } from "../config/config-paths.js";
+import type { EasyConfig } from "../config/config.js";
+import { readConfigFileSnapshot, readConfigFileSnapshotForWrite, writeConfigFile } from "../config/config.js";
 import { formatConfigIssueLines, normalizeConfigIssues } from "../config/issue-format.js";
 import { CONFIG_PATH } from "../config/paths.js";
 import { isBlockedObjectKey } from "../config/prototype-keys.js";
@@ -34,19 +30,12 @@ import {
   validateExecSecretRefId,
 } from "../secrets/ref-contract.js";
 import { resolveSecretRefValue } from "../secrets/resolve.js";
-import {
-  discoverConfigSecretTargets,
-  resolveConfigSecretTargetByPath,
-} from "../secrets/target-registry.js";
+import { discoverConfigSecretTargets, resolveConfigSecretTargetByPath } from "../secrets/target-registry.js";
 import { formatDocsLink } from "../terminal/links.js";
 import { theme } from "../terminal/theme.js";
 import { shortenHomePath } from "../utils.js";
 import { formatCliCommand } from "./command-format.js";
-import type {
-  ConfigSetDryRunError,
-  ConfigSetDryRunInputMode,
-  ConfigSetDryRunResult,
-} from "./config-set-dryrun.js";
+import type { ConfigSetDryRunError, ConfigSetDryRunInputMode, ConfigSetDryRunResult } from "./config-set-dryrun.js";
 import {
   hasBatchMode,
   hasProviderBuilderOptions,
@@ -77,18 +66,14 @@ const OLLAMA_API_KEY_PATH: PathSegment[] = ["models", "providers", "ollama", "ap
 const OLLAMA_PROVIDER_PATH: PathSegment[] = ["models", "providers", "ollama"];
 const GATEWAY_AUTH_MODE_PATH: PathSegment[] = ["gateway", "auth", "mode"];
 const SECRET_PROVIDER_PATH_PREFIX: PathSegment[] = ["secrets", "providers"];
-const CONFIG_SET_EXAMPLE_VALUE = formatCliCommand(
-  "openclaw config set gateway.port 19001 --strict-json",
-);
+const CONFIG_SET_EXAMPLE_VALUE = formatCliCommand("openclaw config set gateway.port 19001 --strict-json");
 const CONFIG_SET_EXAMPLE_REF = formatCliCommand(
   "openclaw config set channels.discord.token --ref-provider default --ref-source env --ref-id DISCORD_BOT_TOKEN",
 );
 const CONFIG_SET_EXAMPLE_PROVIDER = formatCliCommand(
   "openclaw config set secrets.providers.vault --provider-source file --provider-path /etc/openclaw/secrets.json --provider-mode json",
 );
-const CONFIG_SET_EXAMPLE_BATCH = formatCliCommand(
-  "openclaw config set --batch-file ./config-set.batch.json --dry-run",
-);
+const CONFIG_SET_EXAMPLE_BATCH = formatCliCommand("openclaw config set --batch-file ./config-set.batch.json --dry-run");
 const CONFIG_SET_DESCRIPTION = [
   "Set config values by path (value mode, ref/provider builder mode, or batch JSON mode).",
   "Examples:",
@@ -303,15 +288,10 @@ function parseRequiredPath(path: string): PathSegment[] {
 }
 
 function pathEquals(path: PathSegment[], expected: PathSegment[]): boolean {
-  return (
-    path.length === expected.length && path.every((segment, index) => segment === expected[index])
-  );
+  return path.length === expected.length && path.every((segment, index) => segment === expected[index]);
 }
 
-function ensureValidOllamaProviderForApiKeySet(
-  root: Record<string, unknown>,
-  path: PathSegment[],
-): void {
+function ensureValidOllamaProviderForApiKeySet(root: Record<string, unknown>, path: PathSegment[]): void {
   if (!pathEquals(path, OLLAMA_API_KEY_PATH)) {
     return;
   }
@@ -391,9 +371,7 @@ function parseSecretRefBuilder(params: {
     throw new Error(`${params.fieldPrefix}.provider is required.`);
   }
   if (!isValidSecretProviderAlias(provider)) {
-    throw new Error(
-      `${params.fieldPrefix}.provider must match /^[a-z][a-z0-9_-]{0,63}$/ (example: "default").`,
-    );
+    throw new Error(`${params.fieldPrefix}.provider must match /^[a-z][a-z0-9_-]{0,63}$/ (example: "default").`);
   }
 
   const source = parseSecretRefSource(params.source, `${params.fieldPrefix}.source`);
@@ -405,9 +383,7 @@ function parseSecretRefBuilder(params: {
     throw new Error(`${params.fieldPrefix}.id must match /^[A-Z][A-Z0-9_]{0,127}$/ for env refs.`);
   }
   if (source === "file" && !isValidFileSecretRefId(id)) {
-    throw new Error(
-      `${params.fieldPrefix}.id must be an absolute JSON pointer (or "value" for singleValue mode).`,
-    );
+    throw new Error(`${params.fieldPrefix}.id must be an absolute JSON pointer (or "value" for singleValue mode).`);
   }
   if (source === "exec") {
     const validated = validateExecSecretRefId(id);
@@ -433,9 +409,7 @@ function parseOptionalPositiveInteger(raw: string | undefined, flag: string): nu
   return parsed;
 }
 
-function parseProviderEnvEntries(
-  entries: string[] | undefined,
-): Record<string, string> | undefined {
+function parseProviderEnvEntries(entries: string[] | undefined): Record<string, string> | undefined {
   if (!entries || entries.length === 0) {
     return undefined;
   }
@@ -456,9 +430,7 @@ function parseProviderEnvEntries(
 
 function parseProviderAliasPath(path: PathSegment[]): string {
   const expectedPrefixMatches =
-    path.length === 3 &&
-    path[0] === SECRET_PROVIDER_PATH_PREFIX[0] &&
-    path[1] === SECRET_PROVIDER_PATH_PREFIX[1];
+    path.length === 3 && path[0] === SECRET_PROVIDER_PATH_PREFIX[0] && path[1] === SECRET_PROVIDER_PATH_PREFIX[1];
   if (!expectedPrefixMatches) {
     throw new Error(
       'Provider builder mode requires path "secrets.providers.<alias>" (example: secrets.providers.vault).',
@@ -466,9 +438,7 @@ function parseProviderAliasPath(path: PathSegment[]): string {
   }
   const alias = path[2] ?? "";
   if (!isValidSecretProviderAlias(alias)) {
-    throw new Error(
-      `Provider alias "${alias}" must match /^[a-z][a-z0-9_-]{0,63}$/ (example: "default").`,
-    );
+    throw new Error(`Provider alias "${alias}" must match /^[a-z][a-z0-9_-]{0,63}$/ (example: "default").`);
   }
   return alias;
 }
@@ -485,10 +455,7 @@ function buildProviderFromBuilder(opts: ConfigSetOptions): SecretProviderConfig 
     opts.providerNoOutputTimeoutMs,
     "--provider-no-output-timeout-ms",
   );
-  const maxOutputBytes = parseOptionalPositiveInteger(
-    opts.providerMaxOutputBytes,
-    "--provider-max-output-bytes",
-  );
+  const maxOutputBytes = parseOptionalPositiveInteger(opts.providerMaxOutputBytes, "--provider-max-output-bytes");
   const providerEnv = parseProviderEnvEntries(opts.providerEnv);
 
   let provider: SecretProviderConfig;
@@ -496,9 +463,7 @@ function buildProviderFromBuilder(opts: ConfigSetOptions): SecretProviderConfig 
     const allowlist = (opts.providerAllowlist ?? []).map((entry) => entry.trim()).filter(Boolean);
     for (const envName of allowlist) {
       if (!isValidEnvSecretRefId(envName)) {
-        throw new Error(
-          `--provider-allowlist entry "${envName}" must match /^[A-Z][A-Z0-9_]{0,127}$/.`,
-        );
+        throw new Error(`--provider-allowlist entry "${envName}" must match /^[A-Z][A-Z0-9_]{0,127}$/.`);
       }
     }
     provider = {
@@ -601,20 +566,14 @@ function buildRefAssignmentOperation(params: {
     requestedPath: params.requestedPath,
     setPath: params.requestedPath,
     value: params.ref,
-    touchedSecretTargetPath: resolved
-      ? toDotPath(resolved.pathSegments)
-      : toDotPath(params.requestedPath),
+    touchedSecretTargetPath: resolved ? toDotPath(resolved.pathSegments) : toDotPath(params.requestedPath),
     assignedRef: params.ref,
     ...(resolved?.providerId ? { touchedProviderAlias: resolved.providerId } : {}),
   };
 }
 
 function parseProviderAliasFromTargetPath(path: PathSegment[]): string | null {
-  if (
-    path.length >= 3 &&
-    path[0] === SECRET_PROVIDER_PATH_PREFIX[0] &&
-    path[1] === SECRET_PROVIDER_PATH_PREFIX[1]
-  ) {
+  if (path.length >= 3 && path[0] === SECRET_PROVIDER_PATH_PREFIX[0] && path[1] === SECRET_PROVIDER_PATH_PREFIX[1]) {
     return path[2] ?? null;
   }
   return null;
@@ -660,9 +619,7 @@ function parseBatchOperations(entries: ConfigSetBatchEntry[]): ConfigSetOperatio
       if (!validated.success) {
         const issue = validated.error.issues[0];
         const issuePath = issue?.path?.join(".") ?? "<provider>";
-        throw new Error(
-          `batch[${index}].provider invalid at ${issuePath}: ${issue?.message ?? ""}`,
-        );
+        throw new Error(`batch[${index}].provider invalid at ${issuePath}: ${issue?.message ?? ""}`);
       }
       operations.push({
         inputMode: "json",
@@ -769,10 +726,7 @@ function buildSingleSetOperations(params: {
   ];
 }
 
-function collectDryRunRefs(params: {
-  config: EasyConfig;
-  operations: ConfigSetOperation[];
-}): SecretRef[] {
+function collectDryRunRefs(params: { config: EasyConfig; operations: ConfigSetOperation[] }): SecretRef[] {
   const refsByKey = new Map<string, SecretRef>();
   const targetPaths = new Set<string>();
   const providerAliases = new Set<string>();
@@ -903,10 +857,7 @@ function collectDryRunSchemaErrors(config: EasyConfig): ConfigSetDryRunError[] {
   }));
 }
 
-function formatDryRunFailureMessage(params: {
-  errors: ConfigSetDryRunError[];
-  skippedExecRefs: number;
-}): string {
+function formatDryRunFailureMessage(params: { errors: ConfigSetDryRunError[]; skippedExecRefs: number }): string {
   const { errors, skippedExecRefs } = params;
   const schemaErrors = errors.filter((error) => error.kind === "schema");
   const resolveErrors = errors.filter((error) => error.kind === "resolvability");
@@ -916,14 +867,8 @@ function formatDryRunFailureMessage(params: {
     lines.push(...schemaErrors.map((error) => `- ${error.message}`));
   }
   if (resolveErrors.length > 0) {
-    lines.push(
-      `Dry run failed: ${resolveErrors.length} SecretRef assignment(s) could not be resolved.`,
-    );
-    lines.push(
-      ...resolveErrors
-        .slice(0, 5)
-        .map((error) => `- ${error.ref ?? "<unknown-ref>"} -> ${error.message}`),
-    );
+    lines.push(`Dry run failed: ${resolveErrors.length} SecretRef assignment(s) could not be resolved.`);
+    lines.push(...resolveErrors.slice(0, 5).map((error) => `- ${error.ref ?? "<unknown-ref>"} -> ${error.message}`));
     if (resolveErrors.length > 5) {
       lines.push(`- ... ${resolveErrors.length - 5} more`);
     }
@@ -1027,8 +972,7 @@ export async function runConfigSet(opts: {
         checks: {
           schema: hasJsonMode,
           resolvability: hasJsonMode || hasBuilderMode,
-          resolvabilityComplete:
-            (hasJsonMode || hasBuilderMode) && selectedDryRunRefs.skippedExecRefs.length === 0,
+          resolvabilityComplete: (hasJsonMode || hasBuilderMode) && selectedDryRunRefs.skippedExecRefs.length === 0,
         },
         refsChecked: selectedDryRunRefs.refsToResolve.length,
         skippedExecRefs: selectedDryRunRefs.skippedExecRefs.length,
@@ -1080,20 +1024,12 @@ export async function runConfigSet(opts: {
       );
     }
     if (operations.length === 1) {
-      runtime.log(
-        info(
-          `Updated ${toDotPath(operations[0]?.requestedPath ?? [])}. Restart the gateway to apply.`,
-        ),
-      );
+      runtime.log(info(`Updated ${toDotPath(operations[0]?.requestedPath ?? [])}. Restart the gateway to apply.`));
       return;
     }
     runtime.log(info(`Updated ${operations.length} config paths. Restart the gateway to apply.`));
   } catch (err) {
-    if (
-      opts.cliOptions.dryRun &&
-      opts.cliOptions.json &&
-      err instanceof ConfigSetDryRunValidationError
-    ) {
+    if (opts.cliOptions.dryRun && opts.cliOptions.json && err instanceof ConfigSetDryRunValidationError) {
       writeRuntimeJson(runtime, err.result);
       runtime.exit(1);
       return;
@@ -1119,11 +1055,7 @@ export async function runConfigGet(opts: { path: string; json?: boolean; runtime
       writeRuntimeJson(runtime, res.value ?? null);
       return;
     }
-    if (
-      typeof res.value === "string" ||
-      typeof res.value === "number" ||
-      typeof res.value === "boolean"
-    ) {
+    if (typeof res.value === "string" || typeof res.value === "number" || typeof res.value === "boolean") {
       runtime.log(String(res.value));
       return;
     }
@@ -1241,8 +1173,7 @@ export function registerConfigCli(program: Command) {
     )
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/config", "docs.openclaw.ai/cli/config")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/config", "docs.openclaw.ai/cli/config")}\n`,
     )
     .option(
       "--section <section>",
@@ -1322,16 +1253,8 @@ export function registerConfigCli(program: Command) {
       (value: string, previous: string[]) => [...previous, value],
       [] as string[],
     )
-    .option(
-      "--provider-allow-insecure-path",
-      "Provider builder (exec): bypass strict path permission checks",
-      false,
-    )
-    .option(
-      "--provider-allow-symlink-command",
-      "Provider builder (exec): allow command symlink path",
-      false,
-    )
+    .option("--provider-allow-insecure-path", "Provider builder (exec): bypass strict path permission checks", false)
+    .option("--provider-allow-symlink-command", "Provider builder (exec): allow command symlink path", false)
     .option("--batch-json <json>", "Batch mode: JSON array of set operations")
     .option("--batch-file <path>", "Batch mode: read JSON array of set operations from file")
     .action(async (path: string | undefined, value: string | undefined, opts: ConfigSetOptions) => {

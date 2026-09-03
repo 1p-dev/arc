@@ -148,13 +148,7 @@ export const HooksGmailSchema = z
       .optional(),
     model: z.string().optional(),
     thinking: z
-      .union([
-        z.literal("off"),
-        z.literal("minimal"),
-        z.literal("low"),
-        z.literal("medium"),
-        z.literal("high"),
-      ])
+      .union([z.literal("off"), z.literal("minimal"), z.literal("low"), z.literal("medium"), z.literal("high")])
       .optional(),
   })
   .strict()

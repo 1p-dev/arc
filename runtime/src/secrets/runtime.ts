@@ -15,10 +15,7 @@ import {
   type EasyConfig,
 } from "../config/config.js";
 import { resolveUserPath } from "../utils.js";
-import {
-  collectCommandSecretAssignmentsFromSnapshot,
-  type CommandSecretAssignment,
-} from "./command-config.js";
+import { collectCommandSecretAssignmentsFromSnapshot, type CommandSecretAssignment } from "./command-config.js";
 import { describeSafeSecretResolutionError, resolveSecretRefValue } from "./resolve.js";
 import { collectAuthStoreAssignments } from "./runtime-auth-collectors.js";
 import { collectConfigAssignments } from "./runtime-config-collectors.js";
@@ -73,10 +70,7 @@ const RUNTIME_PATH_ENV_KEYS = [
 let activeSnapshot: PreparedSecretsRuntimeSnapshot | null = null;
 let activeRefreshContext: SecretsRuntimeRefreshContext | null = null;
 let activeConfigRefreshHandler: SecretsRuntimeConfigRefreshHandler | null = null;
-const preparedSnapshotRefreshContext = new WeakMap<
-  PreparedSecretsRuntimeSnapshot,
-  SecretsRuntimeRefreshContext
->();
+const preparedSnapshotRefreshContext = new WeakMap<PreparedSecretsRuntimeSnapshot, SecretsRuntimeRefreshContext>();
 
 function cloneSnapshot(snapshot: PreparedSecretsRuntimeSnapshot): PreparedSecretsRuntimeSnapshot {
   const cloned = {
@@ -110,10 +104,7 @@ function clearActiveSecretsRuntimeState(): void {
   clearRuntimeAuthProfileStoreSnapshots();
 }
 
-function collectCandidateAgentDirs(
-  config: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): string[] {
+function collectCandidateAgentDirs(config: EasyConfig, env: NodeJS.ProcessEnv = process.env): string[] {
   const dirs = new Set<string>();
   dirs.add(resolveUserPath(resolveEasyCodingAgentDir(env), env));
   for (const agentId of listAgentIds(config)) {
@@ -122,10 +113,7 @@ function collectCandidateAgentDirs(
   return [...dirs];
 }
 
-function resolveRefreshAgentDirs(
-  config: EasyConfig,
-  context: SecretsRuntimeRefreshContext,
-): string[] {
+function resolveRefreshAgentDirs(config: EasyConfig, context: SecretsRuntimeRefreshContext): string[] {
   const configDerived = collectCandidateAgentDirs(config, context.env);
   if (!context.explicitAgentDirs || context.explicitAgentDirs.length === 0) {
     return configDerived;
@@ -269,9 +257,7 @@ export async function prepareSecretsRuntimeSnapshot(params: {
   return snapshot;
 }
 
-export function setSecretsRuntimeConfigRefreshHandler(
-  handler: SecretsRuntimeConfigRefreshHandler | null,
-): void {
+export function setSecretsRuntimeConfigRefreshHandler(handler: SecretsRuntimeConfigRefreshHandler | null): void {
   activeConfigRefreshHandler = handler;
 }
 

@@ -5,11 +5,7 @@ import { createSyntheticSourceInfo } from "@earendil-works/pi-coding-agent/core/
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDownloadSpec } from "./skills-install-download.js";
 import { setTempStateDir } from "./skills-install.download-test-utils.js";
-import {
-  fetchWithSsrFGuardMock,
-  hasBinaryMock,
-  runCommandWithTimeoutMock,
-} from "./skills-install.test-mocks.js";
+import { fetchWithSsrFGuardMock, hasBinaryMock, runCommandWithTimeoutMock } from "./skills-install.test-mocks.js";
 import { resolveSkillToolsRootDir } from "./skills/tools-dir.js";
 import type { SkillEntry, SkillInstallSpec } from "./skills/types.js";
 
@@ -82,9 +78,7 @@ function buildDownloadSpec(params: {
     archive: params.archive,
     extract: true,
     targetDir: params.targetDir,
-    ...(typeof params.stripComponents === "number"
-      ? { stripComponents: params.stripComponents }
-      : {}),
+    ...(typeof params.stripComponents === "number" ? { stripComponents: params.stripComponents } : {}),
   };
 }
 
@@ -121,11 +115,7 @@ function runCommandResult(params?: Partial<Record<"code" | "stdout" | "stderr", 
   };
 }
 
-function mockTarExtractionFlow(params: {
-  listOutput: string;
-  verboseListOutput: string;
-  extract: "ok" | "reject";
-}) {
+function mockTarExtractionFlow(params: { listOutput: string; verboseListOutput: string; extract: "ok" | "reject" }) {
   runCommandWithTimeoutMock.mockImplementation(async (...argv: unknown[]) => {
     const cmd = (argv[0] ?? []) as string[];
     if (cmd[0] === "tar" && cmd[1] === "tf") {
@@ -246,12 +236,7 @@ describe("installDownloadSpec extraction safety", () => {
       targetDir: "runtime",
     });
     expect(result.ok).toBe(true);
-    expect(
-      await fs.readFile(
-        path.join(resolveSkillToolsRootDir(entry), "runtime", "hello.txt"),
-        "utf-8",
-      ),
-    ).toBe("hi");
+    expect(await fs.readFile(path.join(resolveSkillToolsRootDir(entry), "runtime", "hello.txt"), "utf-8")).toBe("hi");
   });
 
   it.runIf(process.platform !== "win32")(
@@ -381,9 +366,7 @@ describe("installDownloadSpec extraction safety (tar.bz2)", () => {
       expect(extractionAttempted, testCase.label).toBe(testCase.expectedExtract);
 
       if (typeof testCase.expectedStderrSubstring === "string") {
-        expect(result.stderr.toLowerCase(), testCase.label).toContain(
-          testCase.expectedStderrSubstring,
-        );
+        expect(result.stderr.toLowerCase(), testCase.label).toContain(testCase.expectedStderrSubstring);
       }
     }
   });
@@ -434,11 +417,7 @@ describe("installDownloadSpec extraction safety (tar.bz2)", () => {
     const outsideDir = path.join(workspaceDir, "tbz2-targetdir-outside");
     await fs.mkdir(targetDir, { recursive: true });
     await fs.mkdir(outsideDir, { recursive: true });
-    await fs.symlink(
-      outsideDir,
-      path.join(targetDir, "escape"),
-      process.platform === "win32" ? "junction" : undefined,
-    );
+    await fs.symlink(outsideDir, path.join(targetDir, "escape"), process.platform === "win32" ? "junction" : undefined);
 
     mockArchiveResponse(new Uint8Array([1, 2, 3]));
 

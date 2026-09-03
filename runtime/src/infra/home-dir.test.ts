@@ -91,10 +91,7 @@ describe("resolveRequiredHomeDir", () => {
   });
 
   it("returns a fully resolved path for EASY_HOME", () => {
-    const result = resolveRequiredHomeDir(
-      { EASY_HOME: "/custom/home" } as NodeJS.ProcessEnv,
-      () => "/fallback",
-    );
+    const result = resolveRequiredHomeDir({ EASY_HOME: "/custom/home" } as NodeJS.ProcessEnv, () => "/fallback");
     expect(result).toBe(path.resolve("/custom/home"));
   });
 

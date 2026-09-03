@@ -18,9 +18,7 @@ export type SubagentAnnounceDispatchPhaseResult = {
   error?: string;
 };
 
-export function mapQueueOutcomeToDeliveryResult(
-  outcome: SubagentAnnounceQueueOutcome,
-): SubagentAnnounceDeliveryResult {
+export function mapQueueOutcomeToDeliveryResult(outcome: SubagentAnnounceQueueOutcome): SubagentAnnounceDeliveryResult {
   if (outcome === "steered") {
     return {
       delivered: true,
@@ -46,10 +44,7 @@ export async function runSubagentAnnounceDispatch(params: {
   direct: () => Promise<SubagentAnnounceDeliveryResult>;
 }): Promise<SubagentAnnounceDeliveryResult> {
   const phases: SubagentAnnounceDispatchPhaseResult[] = [];
-  const appendPhase = (
-    phase: SubagentAnnounceDispatchPhase,
-    result: SubagentAnnounceDeliveryResult,
-  ) => {
+  const appendPhase = (phase: SubagentAnnounceDispatchPhase, result: SubagentAnnounceDeliveryResult) => {
     phases.push({
       phase,
       delivered: result.delivered,

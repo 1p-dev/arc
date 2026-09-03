@@ -1,11 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { setImmediate as setImmediatePromise } from "node:timers/promises";
-import {
-  listAgentIds,
-  resolveAgentWorkspaceDir,
-  resolveDefaultAgentId,
-} from "../agents/agent-scope.js";
+import { listAgentIds, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../agents/avatar-cache.js";
 import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
@@ -40,11 +36,7 @@ import {
   type SessionScope,
 } from "../config/sessions.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
-import {
-  normalizeAgentId,
-  normalizeMainKey,
-  parseAgentSessionKey,
-} from "../routing/session-key.js";
+import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import {
   AVATAR_MAX_BYTES,
@@ -56,10 +48,7 @@ import {
 } from "../shared/avatar-policy.js";
 import { normalizeSessionDeliveryFields } from "../utils/delivery-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format.js";
-import {
-  readLatestSessionUsageFromTranscript,
-  readSessionTitleFieldsFromTranscript,
-} from "./session-utils.fs.js";
+import { readLatestSessionUsageFromTranscript, readSessionTitleFieldsFromTranscript } from "./session-utils.fs.js";
 import {
   canonicalizeSessionKeyForAgent,
   canonicalizeSpawnedByForAgent,
@@ -127,11 +116,7 @@ function tryResolveExistingPath(value: string): string | null {
   }
 }
 
-function _resolveIdentityAvatarUrl(
-  cfg: EasyConfig,
-  agentId: string,
-  avatar: string | undefined,
-): string | undefined {
+function _resolveIdentityAvatarUrl(cfg: EasyConfig, agentId: string, avatar: string | undefined): string | undefined {
   if (!avatar) {
     return undefined;
   }
@@ -244,15 +229,10 @@ function resolveEstimatedSessionCostUsd(params: {
   cfg: EasyConfig;
   provider?: string;
   model?: string;
-  entry?: Pick<
-    SessionEntry,
-    "estimatedCostUsd" | "inputTokens" | "outputTokens" | "cacheRead" | "cacheWrite"
-  >;
+  entry?: Pick<SessionEntry, "estimatedCostUsd" | "inputTokens" | "outputTokens" | "cacheRead" | "cacheWrite">;
   explicitCostUsd?: number;
 }): number | undefined {
-  const explicitCostUsd = resolveNonNegativeNumber(
-    params.explicitCostUsd ?? params.entry?.estimatedCostUsd,
-  );
+  const explicitCostUsd = resolveNonNegativeNumber(params.explicitCostUsd ?? params.entry?.estimatedCostUsd);
   if (explicitCostUsd !== undefined) {
     return explicitCostUsd;
   }
@@ -260,12 +240,7 @@ function resolveEstimatedSessionCostUsd(params: {
   const output = resolvePositiveNumber(params.entry?.outputTokens);
   const cacheRead = resolvePositiveNumber(params.entry?.cacheRead);
   const cacheWrite = resolvePositiveNumber(params.entry?.cacheWrite);
-  if (
-    input === undefined &&
-    output === undefined &&
-    cacheRead === undefined &&
-    cacheWrite === undefined
-  ) {
+  if (input === undefined && output === undefined && cacheRead === undefined && cacheWrite === undefined) {
     return undefined;
   }
   const cost = resolveModelCostConfig({
@@ -328,9 +303,7 @@ function buildStoreChildrenByParent(store: Record<string, SessionEntry>): Map<st
   return byParent;
 }
 
-export function buildSessionRelationshipIndex(
-  store: Record<string, SessionEntry>,
-): SessionRelationshipIndex {
+export function buildSessionRelationshipIndex(store: Record<string, SessionEntry>): SessionRelationshipIndex {
   const runs = getSubagentRunRelationshipIndex();
   return {
     runsByController: runs.runsByController,
@@ -392,15 +365,8 @@ function resolveTranscriptUsageFallback(params: {
     return null;
   }
   const parsed = parseAgentSessionKey(params.key);
-  const agentId = parsed?.agentId
-    ? normalizeAgentId(parsed.agentId)
-    : resolveDefaultAgentId(params.cfg);
-  const snapshot = readLatestSessionUsageFromTranscript(
-    entry.sessionId,
-    params.storePath,
-    entry.sessionFile,
-    agentId,
-  );
+  const agentId = parsed?.agentId ? normalizeAgentId(parsed.agentId) : resolveDefaultAgentId(params.cfg);
+  const snapshot = readLatestSessionUsageFromTranscript(entry.sessionId, params.storePath, entry.sessionFile, agentId);
   if (!snapshot) {
     return null;
   }
@@ -431,7 +397,6 @@ function resolveTranscriptUsageFallback(params: {
   };
 }
 
-
 export function classifySessionKey(key: string, entry?: SessionEntry): GatewaySessionRow["kind"] {
   if (key === "global") {
     return "global";
@@ -448,9 +413,7 @@ export function classifySessionKey(key: string, entry?: SessionEntry): GatewaySe
   return "direct";
 }
 
-export function parseGroupKey(
-  key: string,
-): { channel?: string; kind?: "group" | "channel"; id?: string } | null {
+export function parseGroupKey(key: string): { channel?: string; kind?: "group" | "channel"; id?: string } | null {
   const agentParsed = parseAgentSessionKey(key);
   const rawKey = agentParsed?.rest ?? key;
   const parts = rawKey.split(":").filter(Boolean);
@@ -463,7 +426,6 @@ export function parseGroupKey(
   }
   return null;
 }
-
 
 // G1 patch: return a URL pointing to a lightweight avatar HTTP route
 // instead of embedding base64 data. `resolveIdentityAvatarUrl` reads each
@@ -486,11 +448,7 @@ export function parseGroupKey(
  * workspace, so an escape advertises no URL at all. A merely MISSING file still
  * returns the base URL, because the route falls back to avatar.webp there.
  */
-function buildAgentAvatarUrl(
-  cfg: EasyConfig,
-  agentId: string,
-  avatarFile?: string,
-): string | undefined {
+function buildAgentAvatarUrl(cfg: EasyConfig, agentId: string, avatarFile?: string): string | undefined {
   const base = `/__avatars__/${encodeURIComponent(agentId)}`;
   try {
     const workspace = path.resolve(resolveAgentWorkspaceDir(cfg, agentId));
@@ -526,10 +484,7 @@ export function listAgentsForGateway(cfg: EasyConfig): {
   const defaultId = normalizeAgentId(resolveDefaultAgentId(cfg));
   const mainKey = normalizeMainKey(cfg.session?.mainKey);
   const scope = cfg.session?.scope ?? "per-sender";
-  const configuredById = new Map<
-    string,
-    { name?: string; identity?: GatewayAgentRow["identity"] }
-  >();
+  const configuredById = new Map<string, { name?: string; identity?: GatewayAgentRow["identity"] }>();
   for (const entry of cfg.agents?.list ?? []) {
     if (!entry?.id) {
       continue;
@@ -561,8 +516,6 @@ export function listAgentsForGateway(cfg: EasyConfig): {
   return { defaultId, mainKey, scope, agents };
 }
 
-
-
 // Merge with existing entry based on latest timestamp to ensure data consistency and avoid overwriting with less complete data.
 function mergeSessionEntryIntoCombined(params: {
   cfg: EasyConfig;
@@ -584,11 +537,7 @@ function mergeSessionEntryIntoCombined(params: {
     combined[canonicalKey] = {
       ...existing,
       ...entry,
-      spawnedBy: canonicalizeSpawnedByForAgent(
-        cfg,
-        agentId,
-        entry.spawnedBy ?? existing?.spawnedBy,
-      ),
+      spawnedBy: canonicalizeSpawnedByForAgent(cfg, agentId, entry.spawnedBy ?? existing?.spawnedBy),
     };
   }
 }
@@ -634,8 +583,7 @@ export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
     }
   }
 
-  const storePath =
-    typeof storeConfig === "string" && storeConfig.trim() ? storeConfig.trim() : "(multiple)";
+  const storePath = typeof storeConfig === "string" && storeConfig.trim() ? storeConfig.trim() : "(multiple)";
   return { storePath, store: combined };
 }
 
@@ -646,9 +594,7 @@ export function getSessionDefaults(cfg: EasyConfig): GatewaySessionsDefaults {
     defaultModel: DEFAULT_MODEL,
   });
   const contextTokens =
-    cfg.agents?.defaults?.contextTokens ??
-    lookupContextTokens(resolved.model) ??
-    DEFAULT_CONTEXT_TOKENS;
+    cfg.agents?.defaults?.contextTokens ?? lookupContextTokens(resolved.model) ?? DEFAULT_CONTEXT_TOKENS;
   return {
     modelProvider: resolved.provider ?? null,
     model: resolved.model ?? null,
@@ -658,9 +604,7 @@ export function getSessionDefaults(cfg: EasyConfig): GatewaySessionsDefaults {
 
 export function resolveSessionModelRef(
   cfg: EasyConfig,
-  entry?:
-    | SessionEntry
-    | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
+  entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   agentId?: string,
 ): { provider: string; model: string } {
   const resolved = agentId
@@ -737,9 +681,7 @@ export function resolveSessionThinkingState(params: {
 
 export function resolveSessionModelIdentityRef(
   cfg: EasyConfig,
-  entry?:
-    | SessionEntry
-    | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
+  entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   agentId?: string,
   fallbackModelRef?: string,
 ): { provider?: string; model: string } {
@@ -836,12 +778,7 @@ export function buildGatewaySessionRow(params: {
   const subagentStartedAt = subagentRun ? getSubagentSessionStartedAt(subagentRun) : undefined;
   const subagentEndedAt = subagentRun ? subagentRun.endedAt : undefined;
   const subagentRuntimeMs = subagentRun ? resolveSessionRuntimeMs(subagentRun, now) : undefined;
-  const resolvedModel = resolveSessionModelIdentityRef(
-    cfg,
-    entry,
-    sessionAgentId,
-    subagentRun?.model,
-  );
+  const resolvedModel = resolveSessionModelIdentityRef(cfg, entry, sessionAgentId, subagentRun?.model);
   const modelProvider = resolvedModel.provider;
   const model = resolvedModel.model ?? DEFAULT_MODEL;
   const transcriptUsage =
@@ -864,16 +801,13 @@ export function buildGatewaySessionRow(params: {
         })
       : null;
   const totalTokens =
-    resolvePositiveNumber(resolveFreshSessionTotalTokens(entry)) ??
-    resolvePositiveNumber(transcriptUsage?.totalTokens);
+    resolvePositiveNumber(resolveFreshSessionTotalTokens(entry)) ?? resolvePositiveNumber(transcriptUsage?.totalTokens);
   const totalTokensFresh =
     typeof totalTokens === "number" && Number.isFinite(totalTokens) && totalTokens > 0
       ? true
       : transcriptUsage?.totalTokensFresh === true;
   const childSessions =
-    params.includeRelationships === false
-      ? undefined
-      : resolveChildSessionKeys(key, store, params.relationshipIndex);
+    params.includeRelationships === false ? undefined : resolveChildSessionKeys(key, store, params.relationshipIndex);
   const estimatedCostUsd =
     resolveEstimatedSessionCostUsd({
       cfg,
@@ -895,12 +829,7 @@ export function buildGatewaySessionRow(params: {
   let derivedTitle: string | undefined;
   let lastMessagePreview: string | undefined;
   if (entry?.sessionId && (params.includeDerivedTitles || params.includeLastMessage)) {
-    const fields = readSessionTitleFieldsFromTranscript(
-      entry.sessionId,
-      storePath,
-      entry.sessionFile,
-      sessionAgentId,
-    );
+    const fields = readSessionTitleFieldsFromTranscript(entry.sessionId, storePath, entry.sessionFile, sessionAgentId);
     if (params.includeDerivedTitles) {
       derivedTitle = deriveSessionTitle(entry, fields.firstUserMessage);
     }
@@ -1033,10 +962,7 @@ export type SessionGroupTraversalProgress = {
   members: number;
 };
 
-function resolveGroupParentKey(
-  key: string,
-  store: Record<string, SessionEntry>,
-): string | undefined {
+function resolveGroupParentKey(key: string, store: Record<string, SessionEntry>): string | undefined {
   const entry = store[key];
   const storedParent = entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim();
   if (storedParent) {
@@ -1108,9 +1034,7 @@ function buildSessionGroupMember(params: {
   const { key, depth, parentKey, childKeys, store, cfg } = params;
   const entry = store[key];
   const run = getSubagentRunByChildSessionKey(key);
-  const agentId = normalizeAgentId(
-    parseAgentSessionKey(key)?.agentId ?? resolveDefaultAgentId(cfg),
-  );
+  const agentId = normalizeAgentId(parseAgentSessionKey(key)?.agentId ?? resolveDefaultAgentId(cfg));
   return {
     key,
     sessionId: entry?.sessionId,
@@ -1207,11 +1131,7 @@ function* traverseSessionGroup(
   // internal wrapper consumes the same traversal without yielding.
   yield { phase: "initial", members: 0 };
   const activeChildren = getChildKeys(activeKey);
-  if (
-    !getEntry(activeKey) &&
-    !getSubagentRunByChildSessionKey(activeKey) &&
-    activeChildren.length === 0
-  ) {
+  if (!getEntry(activeKey) && !getSubagentRunByChildSessionKey(activeKey) && activeChildren.length === 0) {
     return null;
   }
 
@@ -1231,9 +1151,7 @@ function* traverseSessionGroup(
   // Walk down from the root, collecting the full descendant tree.
   const members: SessionGroupMember[] = [];
   const visited = new Set<string>();
-  const queue: Array<{ key: string; depth: number; parentKey?: string }> = [
-    { key: rootKey, depth: 0 },
-  ];
+  const queue: Array<{ key: string; depth: number; parentKey?: string }> = [{ key: rootKey, depth: 0 }];
   const scheduled = new Set<string>([rootKey]);
   for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
     const node = queue[queueIndex]!;
@@ -1257,9 +1175,7 @@ function* traverseSessionGroup(
         continue;
       }
       if (scheduled.size >= MAX_SESSION_GROUP_MEMBERS) {
-        throw new Error(
-          `session group exceeds the safe traversal limit (${MAX_SESSION_GROUP_MEMBERS})`,
-        );
+        throw new Error(`session group exceeds the safe traversal limit (${MAX_SESSION_GROUP_MEMBERS})`);
       }
       scheduled.add(ck);
       queue.push({ key: ck, depth: node.depth + 1, parentKey: node.key });
@@ -1323,9 +1239,7 @@ const LIST_SESSIONS_ROWS_PER_YIELD = 64;
  * yields between row batches, and the driver decides whether control returns
  * to the event loop.
  */
-function* generateSessionsListResult(
-  params: ListSessionsFromStoreParams,
-): Generator<void, SessionsListResult, void> {
+function* generateSessionsListResult(params: ListSessionsFromStoreParams): Generator<void, SessionsListResult, void> {
   const { cfg, storePath, store, opts } = params;
   const now = Date.now();
 
@@ -1339,13 +1253,9 @@ function* generateSessionsListResult(
   const searchRaw = typeof opts.search === "string" ? opts.search.trim() : "";
   const useRegex = opts.regex === true;
   const updatedAfter =
-    typeof opts.updatedAfter === "number" && Number.isFinite(opts.updatedAfter)
-      ? opts.updatedAfter
-      : undefined;
+    typeof opts.updatedAfter === "number" && Number.isFinite(opts.updatedAfter) ? opts.updatedAfter : undefined;
   const updatedBefore =
-    typeof opts.updatedBefore === "number" && Number.isFinite(opts.updatedBefore)
-      ? opts.updatedBefore
-      : undefined;
+    typeof opts.updatedBefore === "number" && Number.isFinite(opts.updatedBefore) ? opts.updatedBefore : undefined;
   const activeMinutes =
     typeof opts.activeMinutes === "number" && Number.isFinite(opts.activeMinutes)
       ? Math.max(1, Math.floor(opts.activeMinutes))
@@ -1453,10 +1363,7 @@ function* generateSessionsListResult(
 
   const total = sessions.length;
 
-  const skipN =
-    typeof opts.skip === "number" && Number.isFinite(opts.skip)
-      ? Math.max(0, Math.floor(opts.skip))
-      : 0;
+  const skipN = typeof opts.skip === "number" && Number.isFinite(opts.skip) ? Math.max(0, Math.floor(opts.skip)) : 0;
   if (skipN > 0) {
     sessions = sessions.slice(skipN);
   }

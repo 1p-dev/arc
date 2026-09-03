@@ -35,9 +35,7 @@ vi.mock("../plugins/runtime/index.js", () => ({
 vi.mock("./agent-project-scope.js", () => ({
   resolveAgentProjectScope: ({ cfg }: { cfg: { agents?: { list?: Array<{ id?: string }> } } }) => ({
     projectId: "default",
-    agentIds: new Set(
-      cfg.agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? ["main"],
-    ),
+    agentIds: new Set(cfg.agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? ["main"]),
   }),
 }));
 
@@ -129,9 +127,7 @@ describe("sessions tools", () => {
       expect(schema.oneOf).toBeUndefined();
 
       const properties = schema.properties ?? {};
-      const value = properties[prop] as
-        | { type?: unknown; maximum?: unknown; anyOf?: unknown }
-        | undefined;
+      const value = properties[prop] as { type?: unknown; maximum?: unknown; anyOf?: unknown } | undefined;
       expect(value).toBeDefined();
       if (!value) {
         throw new Error(`missing ${toolName} schema prop: ${prop}`);
@@ -327,9 +323,7 @@ describe("sessions tools", () => {
     expect(result.details).toMatchObject({
       sessions: [{ key: sessionKey, derivedTitle: "Gateway fallback title" }],
     });
-    expect(
-      (result.details as { sessions: Array<{ title?: string }> }).sessions[0]?.title,
-    ).toBeUndefined();
+    expect((result.details as { sessions: Array<{ title?: string }> }).sessions[0]?.title).toBeUndefined();
   });
 
   it("sessions_list resolves transcriptPath from agent state dir for multi-store listings", async () => {
@@ -367,9 +361,7 @@ describe("sessions tools", () => {
     const main = details.sessions?.find((session) => session.key === "main");
     expect(typeof main?.transcriptPath).toBe("string");
     expect(main?.transcriptPath).not.toContain("(multiple)");
-    expect(main?.transcriptPath).toContain(
-      path.join("agents", "main", "sessions", "sess-main.jsonl"),
-    );
+    expect(main?.transcriptPath).toContain(path.join("agents", "main", "sessions", "sess-main.jsonl"));
   });
 
   it("sessions_history filters tool messages by default", async () => {
@@ -386,9 +378,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createEasyTools().find(
-      (candidate) => candidate.name === "oc_sessions_history",
-    );
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_history");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -437,9 +427,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createEasyTools().find(
-      (candidate) => candidate.name === "oc_sessions_history",
-    );
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_history");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -504,9 +492,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createEasyTools().find(
-      (candidate) => candidate.name === "oc_sessions_history",
-    );
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_history");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -531,9 +517,7 @@ describe("sessions tools", () => {
     expect(typeof details.bytes).toBe("number");
     expect((details.bytes ?? 0) <= 80 * 1024).toBe(true);
     expect(details.messages).toHaveLength(1);
-    expect(details.messages?.[0]?.content).toContain(
-      "[sessions_history omitted: message too large]",
-    );
+    expect(details.messages?.[0]?.content).toContain("[sessions_history omitted: message too large]");
   });
 
   it("sessions_history sets contentRedacted when sensitive data is redacted", async () => {
@@ -545,9 +529,7 @@ describe("sessions tools", () => {
           messages: [
             {
               role: "assistant",
-              content: [
-                { type: "text", text: "Use sk-1234567890abcdef1234 to authenticate with the API." },
-              ],
+              content: [{ type: "text", text: "Use sk-1234567890abcdef1234 to authenticate with the API." }],
             },
           ],
         };
@@ -555,9 +537,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createEasyTools().find(
-      (candidate) => candidate.name === "oc_sessions_history",
-    );
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_history");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -601,9 +581,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createEasyTools().find(
-      (candidate) => candidate.name === "oc_sessions_history",
-    );
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_history");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -641,9 +619,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createEasyTools().find(
-      (candidate) => candidate.name === "oc_sessions_history",
-    );
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_history");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -671,9 +647,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createEasyTools().find(
-      (candidate) => candidate.name === "oc_sessions_history",
-    );
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_history");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -1021,19 +995,17 @@ describe("sessions tools", () => {
       startedAt: now - 2 * 60_000,
     });
 
-    const loadSessionStoreSpy = vi
-      .spyOn(sessionsModule, "loadSessionStore")
-      .mockImplementation(() => ({
-        "agent:main:subagent:usage-active": {
-          sessionId: "session-usage-active",
-          updatedAt: now,
-          modelProvider: "anthropic",
-          model: "claude-opus-4-6",
-          inputTokens: 12,
-          outputTokens: 1000,
-          totalTokens: 197000,
-        },
-      }));
+    const loadSessionStoreSpy = vi.spyOn(sessionsModule, "loadSessionStore").mockImplementation(() => ({
+      "agent:main:subagent:usage-active": {
+        sessionId: "session-usage-active",
+        updatedAt: now,
+        modelProvider: "anthropic",
+        model: "claude-opus-4-6",
+        inputTokens: 12,
+        outputTokens: 1000,
+        totalTokens: 197000,
+      },
+    }));
 
     try {
       const tool = createEasyTools({
@@ -1078,14 +1050,12 @@ describe("sessions tools", () => {
       startedAt: Date.now() - 60_000,
     });
 
-    const loadSessionStoreSpy = vi
-      .spyOn(sessionsModule, "loadSessionStore")
-      .mockImplementation(() => ({
-        "agent:main:subagent:steer": {
-          sessionId: "child-session-steer",
-          updatedAt: Date.now(),
-        },
-      }));
+    const loadSessionStoreSpy = vi.spyOn(sessionsModule, "loadSessionStore").mockImplementation(() => ({
+      "agent:main:subagent:steer": {
+        sessionId: "child-session-steer",
+        updatedAt: Date.now(),
+      },
+    }));
 
     try {
       const tool = createEasyTools({
@@ -1108,8 +1078,7 @@ describe("sessions tools", () => {
       const steerWaitIndex = callGatewayMock.mock.calls.findIndex(
         (call) =>
           (call[0] as { method?: string; params?: { runId?: string } }).method === "agent.wait" &&
-          (call[0] as { method?: string; params?: { runId?: string } }).params?.runId ===
-            "run-steer",
+          (call[0] as { method?: string; params?: { runId?: string } }).params?.runId === "run-steer",
       );
       expect(steerWaitIndex).toBeGreaterThanOrEqual(0);
       const steerRunIndex = callGatewayMock.mock.calls.findIndex(

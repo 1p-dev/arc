@@ -104,9 +104,7 @@ export async function dispatchAcceptedEmail(params: {
     peer: { kind: "direct", id: outcome.peer.id },
   });
   if ((route as typeof route & { dropped?: boolean }).dropped) {
-    throw new Error(
-      `email route rejected for account=${accountId}: matched binding agent is unavailable`,
-    );
+    throw new Error(`email route rejected for account=${accountId}: matched binding agent is unavailable`);
   }
 
   const agentBody = composeAgentBody(email);

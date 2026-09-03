@@ -8,10 +8,7 @@ import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../../src/agents/defaults.js
 import { flushRouterCaches } from "../../../src/agents/routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "../../../src/agents/routing/store.js";
 import { expectChannelInboundContextContract as expectInboundContextContract } from "../../../src/channels/plugins/contracts/suites.js";
-import {
-  clearPluginInteractiveHandlers,
-  registerPluginInteractiveHandler,
-} from "../../../src/plugins/interactive.js";
+import { clearPluginInteractiveHandlers, registerPluginInteractiveHandler } from "../../../src/plugins/interactive.js";
 import { escapeRegExp, formatEnvelopeTimestamp } from "../../../test/helpers/envelope-timestamp.js";
 const {
   answerCallbackQuerySpy,
@@ -111,10 +108,8 @@ describe("createTelegramBot", () => {
     ({ listNativeCommandSpecs, listNativeCommandSpecsForConfig } =
       await import("../../../src/auto-reply/commands-registry.js"));
     ({ loadSessionStore } = await import("../../../src/config/sessions.js"));
-    ({ normalizeTelegramCommandName } =
-      await import("../../../src/config/telegram-custom-commands.js"));
-    const { createTelegramBot: createTelegramBotBase, setTelegramBotRuntimeForTest } =
-      await import("./bot.js");
+    ({ normalizeTelegramCommandName } = await import("../../../src/config/telegram-custom-commands.js"));
+    const { createTelegramBot: createTelegramBotBase, setTelegramBotRuntimeForTest } = await import("./bot.js");
     setTelegramBotRuntimeForTest(
       telegramBotRuntimeForTest as unknown as Parameters<typeof setTelegramBotRuntimeForTest>[0],
     );
@@ -265,9 +260,7 @@ describe("createTelegramBot", () => {
         },
       },
     });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -308,9 +301,7 @@ describe("createTelegramBot", () => {
         },
       },
     });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -352,9 +343,7 @@ describe("createTelegramBot", () => {
       },
     });
     createTelegramBot({ token: "tok" });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -633,9 +622,9 @@ describe("createTelegramBot", () => {
         token: "tok",
         config,
       });
-      const callbackHandler = onSpy.mock.calls.find(
-        (call) => call[0] === "callback_query",
-      )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+      const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+        ctx: Record<string, unknown>,
+      ) => Promise<void>;
       expect(callbackHandler).toBeDefined();
 
       await callbackHandler({
@@ -701,9 +690,9 @@ describe("createTelegramBot", () => {
           },
         },
       });
-      const callbackHandler = onSpy.mock.calls.find(
-        (call) => call[0] === "callback_query",
-      )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+      const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+        ctx: Record<string, unknown>,
+      ) => Promise<void>;
       expect(callbackHandler).toBeDefined();
 
       await callbackHandler({
@@ -782,9 +771,7 @@ describe("createTelegramBot", () => {
 
     expect(replySpy).not.toHaveBeenCalled();
     expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
-    expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain(
-      'Could not resolve model "shared-model".',
-    );
+    expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain('Could not resolve model "shared-model".');
     expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-compact-2");
   });
 
@@ -831,9 +818,7 @@ describe("createTelegramBot", () => {
     expectInboundContextContract(payload);
     const expectedTimestamp = formatEnvelopeTimestamp(new Date("2025-01-09T00:00:00Z"));
     const timestampPattern = escapeRegExp(expectedTimestamp);
-    expect(payload.Body).toMatch(
-      new RegExp(`^\\[Telegram Ops id:42 (\\+\\d+[smhd] )?${timestampPattern}\\]`),
-    );
+    expect(payload.Body).toMatch(new RegExp(`^\\[Telegram Ops id:42 (\\+\\d+[smhd] )?${timestampPattern}\\]`));
     expect(payload.SenderName).toBe("Ada Lovelace");
     expect(payload.SenderId).toBe("99");
     expect(payload.SenderUsername).toBe("ada");
@@ -1029,17 +1014,13 @@ describe("createTelegramBot", () => {
       expect(replySpy).not.toHaveBeenCalled();
       expect(getFileSpy).not.toHaveBeenCalled();
 
-      const flushTimerCallIndex = setTimeoutSpy.mock.calls.findLastIndex(
-        (call) => call[1] === DEBOUNCE_MS,
-      );
+      const flushTimerCallIndex = setTimeoutSpy.mock.calls.findLastIndex((call) => call[1] === DEBOUNCE_MS);
       const flushTimer =
         flushTimerCallIndex >= 0
           ? (setTimeoutSpy.mock.calls[flushTimerCallIndex]?.[0] as (() => unknown) | undefined)
           : undefined;
       if (flushTimerCallIndex >= 0) {
-        clearTimeout(
-          setTimeoutSpy.mock.results[flushTimerCallIndex]?.value as ReturnType<typeof setTimeout>,
-        );
+        clearTimeout(setTimeoutSpy.mock.results[flushTimerCallIndex]?.value as ReturnType<typeof setTimeout>);
       }
       expect(flushTimer).toBeTypeOf("function");
       await flushTimer?.();
@@ -1128,10 +1109,7 @@ describe("createTelegramBot", () => {
         expect(replySpy).toHaveBeenCalledTimes(2);
       });
       const threadIds = replySpy.mock.calls
-        .map(
-          (call: [unknown, ...unknown[]]) =>
-            (call[0] as { MessageThreadId?: number }).MessageThreadId,
-        )
+        .map((call: [unknown, ...unknown[]]) => (call[0] as { MessageThreadId?: number }).MessageThreadId)
         .toSorted((a: number | undefined, b: number | undefined) => (a ?? 0) - (b ?? 0));
       expect(threadIds).toEqual([100, 200]);
     } finally {
@@ -1249,9 +1227,7 @@ describe("createTelegramBot", () => {
     expect(payload.ReplyToForwardedFromUsername).toBe("bobsmith");
     expect(payload.ReplyToForwardedFromTitle).toBe("Bob Smith");
     expect(payload.ReplyToForwardedDate).toBe(500000);
-    expect(payload.Body).toContain(
-      "[Forwarded from Bob Smith (@bobsmith) at 1970-01-01T00:08:20.000Z]",
-    );
+    expect(payload.Body).toContain("[Forwarded from Bob Smith (@bobsmith) at 1970-01-01T00:08:20.000Z]");
   });
 
   it("accepts group replies to the bot without explicit mention when requireMention is enabled", async () => {
@@ -1468,9 +1444,7 @@ describe("createTelegramBot", () => {
         },
       },
     });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await callbackHandler({
       callbackQuery: {
@@ -1530,9 +1504,7 @@ describe("createTelegramBot", () => {
 
     expect(replySpy).toHaveBeenCalledTimes(1);
     const payload = replySpy.mock.calls[0][0];
-    expect(payload.CommandTargetSessionKey).toBe(
-      "agent:main:telegram:default:direct:12345:thread:12345:99",
-    );
+    expect(payload.CommandTargetSessionKey).toBe("agent:main:telegram:default:direct:12345:thread:12345:99");
   });
 
   it("allows native DM commands for paired users", async () => {
@@ -1572,11 +1544,9 @@ describe("createTelegramBot", () => {
     });
 
     expect(replySpy).toHaveBeenCalledTimes(1);
-    expect(
-      sendMessageSpy.mock.calls.some(
-        (call) => call[1] === "You are not authorized to use this command.",
-      ),
-    ).toBe(false);
+    expect(sendMessageSpy.mock.calls.some((call) => call[1] === "You are not authorized to use this command.")).toBe(
+      false,
+    );
   });
 
   it("blocks native DM commands for unpaired users", async () => {
@@ -1615,11 +1585,7 @@ describe("createTelegramBot", () => {
     });
 
     expect(replySpy).not.toHaveBeenCalled();
-    expect(sendMessageSpy).toHaveBeenCalledWith(
-      12345,
-      "You are not authorized to use this command.",
-      {},
-    );
+    expect(sendMessageSpy).toHaveBeenCalledWith(12345, "You are not authorized to use this command.", {});
   });
 
   it("registers message_reaction handler", () => {
@@ -1640,9 +1606,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 500 },
@@ -1675,9 +1639,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
     const dispatch = async (params: { messageId: number; userId?: number }) => {
       await handler({
         update: { update_id: params.messageId },
@@ -1690,9 +1652,7 @@ describe("createTelegramBot", () => {
           new_reaction: [{ type: "emoji", emoji: "👍" }],
         },
       });
-      const options = enqueueSystemEventSpy.mock.calls.at(-1)?.[1] as
-        | { sessionKey?: string }
-        | undefined;
+      const options = enqueueSystemEventSpy.mock.calls.at(-1)?.[1] as { sessionKey?: string } | undefined;
       return options?.sessionKey;
     };
 
@@ -1787,9 +1747,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: updateId },
@@ -1811,9 +1769,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 501 },
@@ -1842,9 +1798,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 502 },
@@ -1873,9 +1827,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 503 },
@@ -1908,9 +1860,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 503 },
@@ -1939,9 +1889,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 503 },
@@ -1970,9 +1918,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 503 },
@@ -2000,9 +1946,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 504 },
@@ -2030,9 +1974,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 505 },
@@ -2068,9 +2010,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     // MessageReactionUpdated does not include message_thread_id in the Bot API,
     // so forum reactions always route to the general topic (1).
@@ -2107,9 +2047,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 506 },
@@ -2145,9 +2083,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 507 },

@@ -59,9 +59,7 @@ describe("resolveJobPlanLocation", () => {
   it("scopes the plan to the job's basePath inside the workspace", () => {
     const location = resolveJobPlanLocation(
       job({
-        workspaces: [
-          { provider: "local", uri: "/w", path: "jobs/2026/Aug/slug", workspaceId: "ws-1" },
-        ],
+        workspaces: [{ provider: "local", uri: "/w", path: "jobs/2026/Aug/slug", workspaceId: "ws-1" }],
       }),
     );
 
@@ -74,9 +72,7 @@ describe("resolveJobPlanLocation", () => {
   });
 
   it("falls back to the workspace root when the job has no basePath", () => {
-    const location = resolveJobPlanLocation(
-      job({ workspaces: [{ provider: "local", uri: "/w" }] }),
-    );
+    const location = resolveJobPlanLocation(job({ workspaces: [{ provider: "local", uri: "/w" }] }));
 
     expect(location).toMatchObject({
       absPath: nodePath.join("/w", "plan.md"),
@@ -88,10 +84,7 @@ describe("resolveJobPlanLocation", () => {
 
   it.each([
     ["no workspaces at all", [] as Job["workspaces"]],
-    [
-      "a non-local provider",
-      [{ provider: "gdrive", uri: "gdrive://x", path: "p" }] as Job["workspaces"],
-    ],
+    ["a non-local provider", [{ provider: "gdrive", uri: "gdrive://x", path: "p" }] as Job["workspaces"]],
     ["a local workspace with no uri", [{ provider: "local", uri: "" }] as Job["workspaces"]],
   ])("has no location for %s", (_label, workspaces) => {
     expect(resolveJobPlanLocation(job({ workspaces }))).toBeNull();
@@ -145,9 +138,7 @@ describe("parsePlanCheckboxes", () => {
   });
 
   it("collapses inner whitespace and names an empty item rather than dropping it", () => {
-    const { outstanding } = parsePlanCheckboxes(
-      ["- [ ]   lots    of   space  ", "- [ ]"].join("\n"),
-    );
+    const { outstanding } = parsePlanCheckboxes(["- [ ]   lots    of   space  ", "- [ ]"].join("\n"));
     expect(outstanding).toEqual(["lots of space", "(untitled plan item)"]);
   });
 

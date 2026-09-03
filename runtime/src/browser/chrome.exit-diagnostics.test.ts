@@ -22,11 +22,7 @@ vi.mock("../logging/subsystem.js", () => {
 });
 
 import { CHROME_STDERR_HINT_MAX_CHARS } from "./cdp-timeouts.js";
-import {
-  attachManagedBrowserProcessDiagnostics,
-  formatManagedBrowserExitLine,
-  stopEasyChrome,
-} from "./chrome.js";
+import { attachManagedBrowserProcessDiagnostics, formatManagedBrowserExitLine, stopEasyChrome } from "./chrome.js";
 
 type FakeChromeProcess = EventEmitter & {
   pid: number;
@@ -48,20 +44,14 @@ function createFakeChromeProcess(pid = -1): FakeChromeProcess {
 
 function attach(proc: FakeChromeProcess, startedAt = Date.now()) {
   return attachManagedBrowserProcessDiagnostics({
-    proc: proc as unknown as Parameters<
-      typeof attachManagedBrowserProcessDiagnostics
-    >[0]["proc"],
+    proc: proc as unknown as Parameters<typeof attachManagedBrowserProcessDiagnostics>[0]["proc"],
     profileName: "easy",
     userDataDir: "/tmp/easy-browser-user-data-does-not-exist",
     startedAt,
   });
 }
 
-function endProcess(
-  proc: FakeChromeProcess,
-  code: number | null,
-  signal: NodeJS.Signals | null,
-) {
+function endProcess(proc: FakeChromeProcess, code: number | null, signal: NodeJS.Signals | null) {
   proc.exitCode = code;
   proc.signalCode = signal;
   proc.emit("exit", code, signal);
@@ -154,9 +144,7 @@ describe("managed browser exit diagnostics", () => {
     endProcess(proc, 0, null);
     proc.emit("close", 0, null);
 
-    expect(hoisted.lines.filter((line) => line.message.includes("evt=browser.exit"))).toHaveLength(
-      1,
-    );
+    expect(hoisted.lines.filter((line) => line.message.includes("evt=browser.exit"))).toHaveLength(1);
   });
 });
 

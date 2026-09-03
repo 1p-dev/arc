@@ -81,10 +81,7 @@ function readMeta(result: unknown): RunMetaShape | undefined {
  * send: a turn with content has no empty reason, which is what keeps the field
  * off every ordinary response.
  */
-export function resolveEmptyTurnReason(params: {
-  result: unknown;
-  producedText: string;
-}): EmptyTurnReason | undefined {
+export function resolveEmptyTurnReason(params: { result: unknown; producedText: string }): EmptyTurnReason | undefined {
   if (params.producedText.trim().length > 0) {
     return undefined;
   }

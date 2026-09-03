@@ -87,8 +87,7 @@ describe("pairing setup code", () => {
 
   beforeEach(async () => {
     ({ encodePairingSetupCode, resolvePairingSetupFromConfig } = await import("./setup-code.js"));
-    ({ issueDeviceBootstrapToken: issueDeviceBootstrapTokenMock } =
-      await import("../infra/device-bootstrap.js"));
+    ({ issueDeviceBootstrapToken: issueDeviceBootstrapTokenMock } = await import("../infra/device-bootstrap.js"));
     vi.mocked(issueDeviceBootstrapTokenMock).mockClear();
   });
 
@@ -102,9 +101,7 @@ describe("pairing setup code", () => {
       bootstrapToken: "abc",
     });
 
-    expect(code).toBe(
-      "eyJ1cmwiOiJ3c3M6Ly9nYXRld2F5LmV4YW1wbGUuY29tOjQ0MyIsImJvb3RzdHJhcFRva2VuIjoiYWJjIn0",
-    );
+    expect(code).toBe("eyJ1cmwiOiJ3c3M6Ly9nYXRld2F5LmV4YW1wbGUuY29tOjQ0MyIsImJvb3RzdHJhcFRva2VuIjoiYWJjIn0");
   });
 
   it("resolves custom bind + token auth", async () => {

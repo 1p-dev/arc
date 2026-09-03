@@ -51,9 +51,7 @@ function resolveWhatsAppPluginRecord(): WhatsAppPluginRecord {
   });
   const record = manifestRegistry.plugins.find((plugin) => plugin.id === WHATSAPP_PLUGIN_ID);
   if (!record?.source) {
-    throw new Error(
-      `WhatsApp plugin runtime is unavailable: missing plugin '${WHATSAPP_PLUGIN_ID}'`,
-    );
+    throw new Error(`WhatsApp plugin runtime is unavailable: missing plugin '${WHATSAPP_PLUGIN_ID}'`);
   }
   return {
     origin: record.origin,
@@ -70,10 +68,7 @@ function resolveWhatsAppRuntimeModulePath(
     path.join(path.dirname(record.source), `${entryBaseName}.js`),
     path.join(path.dirname(record.source), `${entryBaseName}.ts`),
     ...(record.rootDir
-      ? [
-          path.join(record.rootDir, `${entryBaseName}.js`),
-          path.join(record.rootDir, `${entryBaseName}.ts`),
-        ]
+      ? [path.join(record.rootDir, `${entryBaseName}.js`), path.join(record.rootDir, `${entryBaseName}.ts`)]
       : []),
   ];
   for (const candidate of candidates) {
@@ -119,10 +114,7 @@ function loadCurrentHeavyModuleSync(): WhatsAppHeavyModule {
 }
 
 function loadWhatsAppLightModule(): WhatsAppLightModule {
-  const modulePath = resolveWhatsAppRuntimeModulePath(
-    resolveWhatsAppPluginRecord(),
-    "light-runtime-api",
-  );
+  const modulePath = resolveWhatsAppRuntimeModulePath(resolveWhatsAppPluginRecord(), "light-runtime-api");
   if (cachedLightModule && cachedLightModulePath === modulePath) {
     return cachedLightModule;
   }
@@ -144,9 +136,7 @@ async function loadWhatsAppHeavyModule(): Promise<WhatsAppHeavyModule> {
   return loaded;
 }
 
-function getLightExport<K extends keyof WhatsAppLightModule>(
-  exportName: K,
-): NonNullable<WhatsAppLightModule[K]> {
+function getLightExport<K extends keyof WhatsAppLightModule>(exportName: K): NonNullable<WhatsAppLightModule[K]> {
   const loaded = loadWhatsAppLightModule();
   const value = loaded[exportName];
   if (value == null) {
@@ -266,9 +256,7 @@ export async function handleWhatsAppAction(
   return (await getHeavyExport("handleWhatsAppAction"))(...args);
 }
 
-export async function loadWebMedia(
-  ...args: Parameters<typeof loadWebMediaImpl>
-): ReturnType<typeof loadWebMediaImpl> {
+export async function loadWebMedia(...args: Parameters<typeof loadWebMediaImpl>): ReturnType<typeof loadWebMediaImpl> {
   return await loadWebMediaImpl(...args);
 }
 
@@ -320,9 +308,8 @@ export async function waitForWebLogin(
   return (await getHeavyExport("waitForWebLogin"))(...args);
 }
 
-export const extractMediaPlaceholder = (
-  ...args: Parameters<WhatsAppHeavyModule["extractMediaPlaceholder"]>
-) => loadCurrentHeavyModuleSync().extractMediaPlaceholder(...args);
+export const extractMediaPlaceholder = (...args: Parameters<WhatsAppHeavyModule["extractMediaPlaceholder"]>) =>
+  loadCurrentHeavyModuleSync().extractMediaPlaceholder(...args);
 
 export const extractText = (...args: Parameters<WhatsAppHeavyModule["extractText"]>) =>
   loadCurrentHeavyModuleSync().extractText(...args);

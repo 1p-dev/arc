@@ -11,9 +11,8 @@ import {
 type LogCall = { level: string; meta: Record<string, unknown> };
 
 function stubLogger(calls: LogCall[]) {
-  const record =
-    (level: string) => (_message: string, meta?: Record<string, unknown>) =>
-      calls.push({ level, meta: meta ?? {} });
+  const record = (level: string) => (_message: string, meta?: Record<string, unknown>) =>
+    calls.push({ level, meta: meta ?? {} });
   return {
     subsystem: "canon-classify",
     isEnabled: () => true,

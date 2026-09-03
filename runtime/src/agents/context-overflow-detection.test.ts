@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  describeUnknownOverflowShape,
-  detectContextOverflow,
-} from "./context-overflow-detection.js";
+import { describeUnknownOverflowShape, detectContextOverflow } from "./context-overflow-detection.js";
 
 // Captured from a real Anthropic rejection (mirrors the payload already used in
 // run.overflow-compaction.test.ts).
@@ -52,8 +49,7 @@ describe("detectContextOverflow", () => {
   it("falls back to the shared heuristic for providers with no exact detector", () => {
     const verdict = detectContextOverflow({
       provider: "some-new-provider",
-      errorMessage:
-        "This model's maximum context length is 128000 tokens, however you requested 190000 tokens",
+      errorMessage: "This model's maximum context length is 128000 tokens, however you requested 190000 tokens",
     });
 
     expect(verdict.overflow).toBe(true);

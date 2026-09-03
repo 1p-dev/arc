@@ -2,12 +2,7 @@ import type { RuntimeEnv } from "../../runtime.js";
 import { writeRuntimeJson } from "../../runtime.js";
 import { colorize, theme } from "../../terminal/theme.js";
 import { serializeGatewayDiscoveryBeacon } from "./discovery.js";
-import {
-  isProbeReachable,
-  isScopeLimitedProbeFailure,
-  renderProbeSummaryLine,
-  renderTargetHeader,
-} from "./helpers.js";
+import { isProbeReachable, isScopeLimitedProbeFailure, renderProbeSummaryLine, renderTargetHeader } from "./helpers.js";
 import type { GatewayStatusProbedTarget } from "./probe-run.js";
 
 export type GatewayStatusWarning = {
@@ -34,9 +29,7 @@ export function buildGatewayStatusWarnings(params: {
   sshTunnelError: string | null;
 }): GatewayStatusWarning[] {
   const reachable = params.probed.filter((entry) => isProbeReachable(entry.probe));
-  const degradedScopeLimited = params.probed.filter((entry) =>
-    isScopeLimitedProbeFailure(entry.probe),
-  );
+  const degradedScopeLimited = params.probed.filter((entry) => isScopeLimitedProbeFailure(entry.probe));
   const warnings: GatewayStatusWarning[] = [];
   if (params.sshTarget && !params.sshTunnelStarted) {
     warnings.push({
@@ -147,9 +140,7 @@ export function writeGatewayStatusText(params: {
       ? `${colorize(params.rich, theme.success, "Reachable")}: yes`
       : `${colorize(params.rich, theme.error, "Reachable")}: no`,
   );
-  params.runtime.log(
-    colorize(params.rich, theme.muted, `Probe budget: ${params.overallTimeoutMs}ms`),
-  );
+  params.runtime.log(colorize(params.rich, theme.muted, `Probe budget: ${params.overallTimeoutMs}ms`));
 
   if (params.warnings.length > 0) {
     params.runtime.log("");
@@ -192,9 +183,7 @@ export function writeGatewayStatusText(params: {
       const ip = result.self.ip ? ` (${result.self.ip})` : "";
       const platform = result.self.platform ? ` · ${result.self.platform}` : "";
       const version = result.self.version ? ` · app ${result.self.version}` : "";
-      params.runtime.log(
-        `  ${colorize(params.rich, theme.info, "Gateway")}: ${host}${ip}${platform}${version}`,
-      );
+      params.runtime.log(`  ${colorize(params.rich, theme.info, "Gateway")}: ${host}${ip}${platform}${version}`);
     }
     if (result.configSummary) {
       const wideArea =
@@ -203,9 +192,7 @@ export function writeGatewayStatusText(params: {
           : result.configSummary.discovery.wideAreaEnabled === false
             ? "disabled"
             : "unknown";
-      params.runtime.log(
-        `  ${colorize(params.rich, theme.info, "Wide-area discovery")}: ${wideArea}`,
-      );
+      params.runtime.log(`  ${colorize(params.rich, theme.info, "Wide-area discovery")}: ${wideArea}`);
     }
     params.runtime.log("");
   }

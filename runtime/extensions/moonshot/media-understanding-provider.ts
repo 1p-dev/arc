@@ -20,10 +20,8 @@ export const DEFAULT_MOONSHOT_VIDEO_BASE_URL = "https://api.moonshot.ai/v1";
 const DEFAULT_MOONSHOT_VIDEO_MODEL =
   [...CURATED.moonshot]
     .filter((m) => m.api && m.input.includes("image"))
-    .sort(
-      (a, b) =>
-        (a.cost?.input ?? Number.POSITIVE_INFINITY) - (b.cost?.input ?? Number.POSITIVE_INFINITY),
-    )[0]?.id ?? MOONSHOT_DEFAULT_MODEL_ID;
+    .sort((a, b) => (a.cost?.input ?? Number.POSITIVE_INFINITY) - (b.cost?.input ?? Number.POSITIVE_INFINITY))[0]?.id ??
+  MOONSHOT_DEFAULT_MODEL_ID;
 const DEFAULT_MOONSHOT_VIDEO_PROMPT = "Describe the video.";
 
 type MoonshotVideoPayload = {
@@ -69,9 +67,7 @@ function coerceMoonshotText(payload: MoonshotVideoPayload): string | null {
   return null;
 }
 
-export async function describeMoonshotVideo(
-  params: VideoDescriptionRequest,
-): Promise<VideoDescriptionResult> {
+export async function describeMoonshotVideo(params: VideoDescriptionRequest): Promise<VideoDescriptionResult> {
   const fetchFn = params.fetchFn ?? fetch;
   const baseUrl = normalizeBaseUrl(params.baseUrl, DEFAULT_MOONSHOT_VIDEO_BASE_URL);
   const model = resolveModel(params.model);

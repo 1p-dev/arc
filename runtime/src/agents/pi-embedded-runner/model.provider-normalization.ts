@@ -16,8 +16,7 @@ function normalizeOpenAITransport(params: { provider: string; model: Model<Api> 
   }
 
   const useResponsesTransport =
-    params.model.api === "openai-completions" &&
-    (!params.model.baseUrl || isOpenAIApiBaseUrl(params.model.baseUrl));
+    params.model.api === "openai-completions" && (!params.model.baseUrl || isOpenAIApiBaseUrl(params.model.baseUrl));
 
   if (!useResponsesTransport) {
     return params.model;
@@ -36,9 +35,6 @@ export function applyBuiltInResolvedProviderTransportNormalization(params: {
   return normalizeOpenAITransport(params);
 }
 
-export function normalizeResolvedProviderModel(params: {
-  provider: string;
-  model: Model<Api>;
-}): Model<Api> {
+export function normalizeResolvedProviderModel(params: { provider: string; model: Model<Api> }): Model<Api> {
   return normalizeModelCompat(applyBuiltInResolvedProviderTransportNormalization(params));
 }

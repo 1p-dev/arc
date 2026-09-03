@@ -16,10 +16,7 @@ import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js"
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { handleDirectiveOnly } from "./directive-handling.impl.js";
 import { parseInlineDirectives } from "./directive-handling.js";
-import {
-  maybeHandleModelDirectiveInfo,
-  resolveModelSelectionFromDirective,
-} from "./directive-handling.model.js";
+import { maybeHandleModelDirectiveInfo, resolveModelSelectionFromDirective } from "./directive-handling.model.js";
 import { persistInlineDirectives } from "./directive-handling.persist.js";
 import { applyInlineDirectiveOverrides } from "./get-reply-directives-apply.js";
 
@@ -79,9 +76,7 @@ afterEach(() => {
   clearRuntimeAuthProfileStoreSnapshots();
 });
 
-function setAuthProfiles(
-  profiles: Record<string, { type: "api_key"; provider: string; key: string }>,
-) {
+function setAuthProfiles(profiles: Record<string, { type: "api_key"; provider: string; key: string }>) {
   replaceRuntimeAuthProfileStoreSnapshots([
     {
       agentDir: TEST_AGENT_DIR,
@@ -108,9 +103,7 @@ function resolveModelSelectionForCommand(params: {
   });
 }
 
-async function resolveModelInfoReply(
-  overrides: Partial<Parameters<typeof maybeHandleModelDirectiveInfo>[0]> = {},
-) {
+async function resolveModelInfoReply(overrides: Partial<Parameters<typeof maybeHandleModelDirectiveInfo>[0]> = {}) {
   return maybeHandleModelDirectiveInfo({
     directives: parseInlineDirectives("/model"),
     cfg: baseConfig(),
@@ -217,10 +210,7 @@ describe("/model chat UX", () => {
     const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "directive-provider-off-"));
     setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
     try {
-      upsertProvider(
-        { id: "anthropic", type: "anthropic", enabled: false, discovery: false },
-        "operator",
-      );
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false }, "operator");
       const resolved = resolveModelSelectionForCommand({
         command: "/model anthropic/claude-opus-4-5",
         allowedModelKeys: new Set(["anthropic/claude-opus-4-5"]),
@@ -555,9 +545,7 @@ describe("/model chat UX", () => {
       },
     });
 
-    const directives = parseInlineDirectives(
-      "/model custom/vertex-ai_claude-haiku-4-5@20251001@work hello",
-    );
+    const directives = parseInlineDirectives("/model custom/vertex-ai_claude-haiku-4-5@20251001@work hello");
     const sessionEntry = {
       sessionId: "s1",
       updatedAt: Date.now(),
@@ -705,10 +693,7 @@ describe("persistInlineDirectives /model context-window guard (agency-agent#67)"
         },
       }),
     );
-    expect(enqueueSystemEvent).not.toHaveBeenCalledWith(
-      expect.stringContaining("Can't switch"),
-      expect.anything(),
-    );
+    expect(enqueueSystemEvent).not.toHaveBeenCalledWith(expect.stringContaining("Can't switch"), expect.anything());
   });
 
   it("allows the switch when the candidate window comfortably holds the thread", async () => {
@@ -1037,9 +1022,7 @@ describe("handleDirectiveOnly model persist behavior (fixes #1435)", () => {
   });
 
   it("blocks internal operator.write exec persistence in directive-only handling", async () => {
-    const directives = parseInlineDirectives(
-      "/exec host=node security=allowlist ask=always node=worker-1",
-    );
+    const directives = parseInlineDirectives("/exec host=node security=allowlist ask=always node=worker-1");
     const sessionEntry = createSessionEntry();
     const sessionStore = { [sessionKey]: sessionEntry };
     const result = await handleDirectiveOnly(
@@ -1060,9 +1043,7 @@ describe("handleDirectiveOnly model persist behavior (fixes #1435)", () => {
   });
 
   it("allows internal operator.admin exec persistence in directive-only handling", async () => {
-    const directives = parseInlineDirectives(
-      "/exec host=node security=allowlist ask=always node=worker-1",
-    );
+    const directives = parseInlineDirectives("/exec host=node security=allowlist ask=always node=worker-1");
     const sessionEntry = createSessionEntry();
     const sessionStore = { [sessionKey]: sessionEntry };
     const result = await handleDirectiveOnly(
@@ -1086,9 +1067,7 @@ describe("handleDirectiveOnly model persist behavior (fixes #1435)", () => {
 describe("persistInlineDirectives internal exec scope gate", () => {
   it("skips exec persistence for internal operator.write callers", async () => {
     const allowedModelKeys = new Set(["anthropic/claude-opus-4-5", "openai/gpt-4o"]);
-    const directives = parseInlineDirectives(
-      "/exec host=node security=allowlist ask=always node=worker-1",
-    );
+    const directives = parseInlineDirectives("/exec host=node security=allowlist ask=always node=worker-1");
     const sessionEntry = {
       sessionId: "s1",
       updatedAt: Date.now(),

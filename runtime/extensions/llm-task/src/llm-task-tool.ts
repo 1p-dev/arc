@@ -2,12 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Type } from "@sinclair/typebox";
 import Ajv from "ajv";
-import {
-  createManagedTempDir,
-  formatXHighModelHint,
-  normalizeThinkLevel,
-  supportsXHighThinking,
-} from "../api.js";
+import { createManagedTempDir, formatXHighModelHint, normalizeThinkLevel, supportsXHighThinking } from "../api.js";
 import type { EasyPluginApi } from "../api.js";
 
 const AjvCtor = Ajv as unknown as typeof import("ajv").default;
@@ -22,9 +17,7 @@ function stripCodeFences(s: string): string {
 }
 
 function collectText(payloads: Array<{ text?: string; isError?: boolean }> | undefined): string {
-  const texts = (payloads ?? [])
-    .filter((p) => !p.isError && typeof p.text === "string")
-    .map((p) => p.text ?? "");
+  const texts = (payloads ?? []).filter((p) => !p.isError && typeof p.text === "string").map((p) => p.text ?? "");
   return texts.join("\n").trim();
 }
 
@@ -46,8 +39,7 @@ type PluginCfg = {
   timeoutMs?: number;
 };
 
-const INVALID_THINKING_LEVELS_HINT =
-  "off, minimal, low, medium, high, adaptive, and xhigh where supported";
+const INVALID_THINKING_LEVELS_HINT = "off, minimal, low, medium, high, adaptive, and xhigh where supported";
 
 export function createLlmTaskTool(api: EasyPluginApi) {
   return {
@@ -58,12 +50,8 @@ export function createLlmTaskTool(api: EasyPluginApi) {
     parameters: Type.Object({
       prompt: Type.String({ description: "Task instruction for the LLM." }),
       input: Type.Optional(Type.Unknown({ description: "Optional input payload for the task." })),
-      schema: Type.Optional(
-        Type.Unknown({ description: "Optional JSON Schema to validate the returned JSON." }),
-      ),
-      provider: Type.Optional(
-        Type.String({ description: "Provider override (e.g. openai-codex, anthropic)." }),
-      ),
+      schema: Type.Optional(Type.Unknown({ description: "Optional JSON Schema to validate the returned JSON." })),
+      provider: Type.Optional(Type.String({ description: "Provider override (e.g. openai-codex, anthropic)." })),
       model: Type.Optional(Type.String({ description: "Model id override." })),
       thinking: Type.Optional(Type.String({ description: "Thinking level override." })),
       authProfileId: Type.Optional(Type.String({ description: "Auth profile override." })),
@@ -82,12 +70,9 @@ export function createLlmTaskTool(api: EasyPluginApi) {
 
       const defaultsModel = api.config?.agents?.defaults?.model;
       const primary =
-        typeof defaultsModel === "string"
-          ? defaultsModel.trim()
-          : (defaultsModel?.primary?.trim() ?? undefined);
+        typeof defaultsModel === "string" ? defaultsModel.trim() : (defaultsModel?.primary?.trim() ?? undefined);
       const primaryProvider = typeof primary === "string" ? primary.split("/")[0] : undefined;
-      const primaryModel =
-        typeof primary === "string" ? primary.split("/").slice(1).join("/") : undefined;
+      const primaryModel = typeof primary === "string" ? primary.split("/").slice(1).join("/") : undefined;
 
       const provider =
         (typeof params.provider === "string" && params.provider.trim()) ||
@@ -106,8 +91,7 @@ export function createLlmTaskTool(api: EasyPluginApi) {
         (typeof (params as any).authProfileId === "string" &&
           // oxlint-disable-next-line typescript/no-explicit-any
           (params as any).authProfileId.trim()) ||
-        (typeof pluginCfg.defaultAuthProfileId === "string" &&
-          pluginCfg.defaultAuthProfileId.trim()) ||
+        (typeof pluginCfg.defaultAuthProfileId === "string" && pluginCfg.defaultAuthProfileId.trim()) ||
         undefined;
 
       const modelKey = toModelKey(provider, model);
@@ -124,25 +108,18 @@ export function createLlmTaskTool(api: EasyPluginApi) {
         );
       }
 
-      const thinkingRaw =
-        typeof params.thinking === "string" && params.thinking.trim() ? params.thinking : undefined;
+      const thinkingRaw = typeof params.thinking === "string" && params.thinking.trim() ? params.thinking : undefined;
       const thinkLevel = thinkingRaw ? normalizeThinkLevel(thinkingRaw) : undefined;
       if (thinkingRaw && !thinkLevel) {
-        throw new Error(
-          `Invalid thinking level "${thinkingRaw}". Use one of: ${INVALID_THINKING_LEVELS_HINT}.`,
-        );
+        throw new Error(`Invalid thinking level "${thinkingRaw}". Use one of: ${INVALID_THINKING_LEVELS_HINT}.`);
       }
       if (thinkLevel === "xhigh" && !supportsXHighThinking(provider, model)) {
         throw new Error(`Thinking level "xhigh" is only supported for ${formatXHighModelHint()}.`);
       }
 
       const timeoutMs =
-        (typeof params.timeoutMs === "number" && params.timeoutMs > 0
-          ? params.timeoutMs
-          : undefined) ||
-        (typeof pluginCfg.timeoutMs === "number" && pluginCfg.timeoutMs > 0
-          ? pluginCfg.timeoutMs
-          : undefined) ||
+        (typeof params.timeoutMs === "number" && params.timeoutMs > 0 ? params.timeoutMs : undefined) ||
+        (typeof pluginCfg.timeoutMs === "number" && pluginCfg.timeoutMs > 0 ? pluginCfg.timeoutMs : undefined) ||
         30_000;
 
       const streamParams = {

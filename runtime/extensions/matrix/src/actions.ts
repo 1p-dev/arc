@@ -30,10 +30,7 @@ const MATRIX_PLUGIN_HANDLED_ACTIONS = new Set<ChannelMessageActionName>([
   "permissions",
 ]);
 
-function createMatrixExposedActions(params: {
-  gate: ReturnType<typeof createActionGate>;
-  encryptionEnabled: boolean;
-}) {
+function createMatrixExposedActions(params: { gate: ReturnType<typeof createActionGate>; encryptionEnabled: boolean }) {
   const actions = new Set<ChannelMessageActionName>(["poll", "poll-vote"]);
   if (params.gate("messages")) {
     actions.add("send");
@@ -253,10 +250,7 @@ export const matrixMessageActions: ChannelMessageActionAdapter = {
     }
 
     if (action === "pin" || action === "unpin" || action === "list-pins") {
-      const messageId =
-        action === "list-pins"
-          ? undefined
-          : readStringParam(params, "messageId", { required: true });
+      const messageId = action === "list-pins" ? undefined : readStringParam(params, "messageId", { required: true });
       return await dispatch({
         action: action === "pin" ? "pinMessage" : action === "unpin" ? "unpinMessage" : "listPins",
         roomId: resolveRoomId(),
@@ -266,9 +260,7 @@ export const matrixMessageActions: ChannelMessageActionAdapter = {
 
     if (action === "set-profile") {
       const avatarPath =
-        readStringParam(params, "avatarPath") ??
-        readStringParam(params, "path") ??
-        readStringParam(params, "filePath");
+        readStringParam(params, "avatarPath") ?? readStringParam(params, "path") ?? readStringParam(params, "filePath");
       return await dispatch({
         action: "setProfile",
         displayName: readStringParam(params, "displayName") ?? readStringParam(params, "name"),
@@ -294,11 +286,7 @@ export const matrixMessageActions: ChannelMessageActionAdapter = {
     }
 
     if (action === "permissions") {
-      const operation = (
-        readStringParam(params, "operation") ??
-        readStringParam(params, "mode") ??
-        "verification-list"
-      )
+      const operation = (readStringParam(params, "operation") ?? readStringParam(params, "mode") ?? "verification-list")
         .trim()
         .toLowerCase();
       const operationToAction: Record<string, string> = {

@@ -245,10 +245,7 @@ function buildDefaultProtectedPathSpecs(params: {
     ...sqlitePathSpecs(path.join(stateDir, "routing.db"), "model routing store"),
     ...sqlitePathSpecs(path.join(stateDir, "team-chat.db"), "team chat store"),
     ...sqlitePathSpecs(resolveOrchestrationDbPath({ stateDir }), "orchestration store"),
-    ...sqlitePathSpecs(
-      path.join(stateDir, "resource-monitor", "history.db"),
-      "resource history store",
-    ),
+    ...sqlitePathSpecs(path.join(stateDir, "resource-monitor", "history.db"), "resource history store"),
     ...[...configPaths].map((configPath) => exactPathSpec(configPath, "gateway config")),
     ...credentialLayout.allCredentialDirs.map((credentialDir) =>
       treePathSpec(credentialDir, "gateway credential store"),
@@ -303,11 +300,7 @@ export class AgentProtectedPathPolicy {
   }
 
   async assertPath(request: AgentPathRequest): Promise<ValidatedAgentPath> {
-    const absolutePath = resolveInputPath(
-      request.path,
-      request.cwd ?? process.cwd(),
-      this.#homedir,
-    );
+    const absolutePath = resolveInputPath(request.path, request.cwd ?? process.cwd(), this.#homedir);
     const resolved = await canonicalizeAbsolutePath(absolutePath);
     await this.#assertNotProtected({
       absolutePath,
@@ -416,9 +409,7 @@ export class AgentProtectedPathPolicy {
       if (typeof request.data === "string") {
         await opened.handle.appendFile(`${prefix}${request.data}`, request.encoding ?? "utf8");
       } else {
-        const payload = prefix
-          ? Buffer.concat([Buffer.from(prefix, "utf8"), request.data])
-          : request.data;
+        const payload = prefix ? Buffer.concat([Buffer.from(prefix, "utf8"), request.data]) : request.data;
         await opened.handle.appendFile(payload);
       }
     } finally {
@@ -447,8 +438,7 @@ export class AgentProtectedPathPolicy {
       operation: request.operation,
     });
     const flags =
-      fsConstants.O_RDONLY |
-      (process.platform === "win32" ? 0 : fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
+      fsConstants.O_RDONLY | (process.platform === "win32" ? 0 : fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
     const handle = await fs.open(parent.canonicalPath, flags);
     try {
       const parentRealPath = await resolveOpenedFileRealPathForHandle(handle, parent.canonicalPath);
@@ -478,9 +468,7 @@ export class AgentProtectedPathPolicy {
     }
   }
 
-  async remove(
-    request: AgentPathRequest & { recursive?: boolean; force?: boolean },
-  ): Promise<void> {
+  async remove(request: AgentPathRequest & { recursive?: boolean; force?: boolean }): Promise<void> {
     const prepared = await this.prepareParent(request);
     try {
       const [parentHandleStat, parentPathStat, targetStat] = await Promise.all([
@@ -577,10 +565,7 @@ export class AgentProtectedPathPolicy {
     }
   }
 
-  async #assertNoObservedHardlink(
-    canonicalPath: string,
-    operation: AgentFileOperation,
-  ): Promise<void> {
+  async #assertNoObservedHardlink(canonicalPath: string, operation: AgentFileOperation): Promise<void> {
     let stat: Stats;
     try {
       stat = await fs.stat(canonicalPath);
@@ -650,15 +635,12 @@ export class AgentProtectedPathPolicy {
     }
     return params.capabilities.some(
       (capabilityPath) =>
-        isStrictDescendant(params.protectedPath, capabilityPath) &&
-        isPathInside(capabilityPath, params.targetPath),
+        isStrictDescendant(params.protectedPath, capabilityPath) && isPathInside(capabilityPath, params.targetPath),
     );
   }
 
   async #getResolvedProtectedPathSpecs(): Promise<ResolvedPathSpec[]> {
-    this.#resolvedBaseSpecs ??= Promise.all(
-      this.#baseSpecs.map((spec) => this.#resolveProtectedPathSpec(spec)),
-    );
+    this.#resolvedBaseSpecs ??= Promise.all(this.#baseSpecs.map((spec) => this.#resolveProtectedPathSpec(spec)));
     const registered = await Promise.all(
       [...registeredProtectedPaths.values()].map((raw) => {
         const spec = normalizeSpec(raw);

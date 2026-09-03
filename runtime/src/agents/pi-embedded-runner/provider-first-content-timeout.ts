@@ -104,9 +104,7 @@ export function wrapStreamFnFirstContentTimeout(
     const output = createAssistantMessageEventStream();
     const transportAbort = new AbortController();
     const parentSignal = options?.signal;
-    const signal = parentSignal
-      ? AbortSignal.any([parentSignal, transportAbort.signal])
-      : transportAbort.signal;
+    const signal = parentSignal ? AbortSignal.any([parentSignal, transportAbort.signal]) : transportAbort.signal;
     const message = formatProviderFirstContentStallMessage(timeoutMs);
     const timeoutError = new Error(message);
     let timer: NodeJS.Timeout | undefined;
@@ -122,10 +120,7 @@ export function wrapStreamFnFirstContentTimeout(
       parentSignal?.removeEventListener("abort", onParentAbort);
     };
 
-    const buildErrorMessage = (
-      error: unknown,
-      stopReason: "error" | "aborted",
-    ): AssistantMessage => ({
+    const buildErrorMessage = (error: unknown, stopReason: "error" | "aborted"): AssistantMessage => ({
       role: "assistant",
       content: latestPartial?.content ?? [],
       api: model.api,

@@ -38,8 +38,7 @@ const RETIRED_ROOTS = ["plugin/src"];
 const RUNNER = "runtime/src/migrations/index.ts";
 
 /** Writes to `easy_meta`, the one table the runner keeps its markers in. */
-const EASY_META_WRITE =
-  /\b(?:INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+easy_meta\b/i;
+const EASY_META_WRITE = /\b(?:INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+easy_meta\b/i;
 /**
  * Writes to a bare `meta` table: the orchestration store's marker home, which is
  * the second of the four. `\bmeta` cannot match inside `easy_meta`, so the two
@@ -140,25 +139,15 @@ describe("the marker-writer detector", () => {
   // A detector that can only return nothing would pass every assertion below
   // while proving nothing, so prove it bites before trusting what it says.
   it("finds each of the three marker homes in a fabricated writer", () => {
-    expect(detect('db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)")')).toContain(
-      "easy_meta",
-    );
-    expect(detect('db.prepare("UPDATE easy_meta SET value = ? WHERE key = ?")')).toContain(
-      "easy_meta",
-    );
-    expect(
-      detect("db.prepare(`INSERT OR REPLACE INTO meta (key, value)\n  VALUES (?, ?)`)"),
-    ).toContain("meta");
-    expect(detect('const marker = statePath("migrations", "something-v1.done");')).toContain(
-      "marker-file",
-    );
+    expect(detect('db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)")')).toContain("easy_meta");
+    expect(detect('db.prepare("UPDATE easy_meta SET value = ? WHERE key = ?")')).toContain("easy_meta");
+    expect(detect("db.prepare(`INSERT OR REPLACE INTO meta (key, value)\n  VALUES (?, ?)`)")).toContain("meta");
+    expect(detect('const marker = statePath("migrations", "something-v1.done");')).toContain("marker-file");
   });
 
   it("does not report a reader, or an easy_meta write as a bare meta write", () => {
     expect(detect('db.prepare("SELECT value FROM easy_meta WHERE key = ?")')).toEqual([]);
-    expect(detect('db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)")')).not.toContain(
-      "meta",
-    );
+    expect(detect('db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)")')).not.toContain("meta");
   });
 });
 
@@ -220,9 +209,7 @@ describe("only the migrations runner writes a migration marker", () => {
   });
 
   it("finds no marker writer outside the runner and the allowlist", () => {
-    const unexpected = [...writers.keys()].filter(
-      (file) => file !== RUNNER && !(file in ALLOWLIST),
-    );
+    const unexpected = [...writers.keys()].filter((file) => file !== RUNNER && !(file in ALLOWLIST));
     expect(
       unexpected,
       `These files write a migration marker outside runtime/src/migrations/. A new one-time migration belongs in that directory, registered in registry.ts, with its marker written by the runner in the same transaction as its last step. See runtime/src/migrations/README.md.\n${unexpected

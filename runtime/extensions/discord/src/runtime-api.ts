@@ -38,10 +38,7 @@ export {
 export { createAccountActionGate, createAccountListHelpers } from "easy/plugin-sdk/account-helpers";
 export { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
 export { resolveAccountEntry } from "easy/plugin-sdk/routing";
-export type {
-  ChannelMessageActionAdapter,
-  ChannelMessageActionName,
-} from "easy/plugin-sdk/channel-contract";
+export type { ChannelMessageActionAdapter, ChannelMessageActionName } from "easy/plugin-sdk/channel-contract";
 export {
   hasConfiguredSecretInput,
   normalizeResolvedSecretInputString,

@@ -9,10 +9,7 @@ import {
 import { assertExplicitGatewayAuthModeWhenBothConfigured } from "../gateway/auth-mode-policy.js";
 import { resolveRequiredConfiguredSecretRefInputString } from "../gateway/resolve-configured-secret-input-string.js";
 import { issueDeviceBootstrapToken } from "../infra/device-bootstrap.js";
-import {
-  pickMatchingExternalInterfaceAddress,
-  safeNetworkInterfaces,
-} from "../infra/network-interfaces.js";
+import { pickMatchingExternalInterfaceAddress, safeNetworkInterfaces } from "../infra/network-interfaces.js";
 import { PAIRING_SETUP_BOOTSTRAP_PROFILE } from "../shared/device-bootstrap-profile.js";
 import { resolveGatewayBindUrl } from "../shared/gateway-bind-url.js";
 import { isCarrierGradeNatIpv4Address, isRfc1918Ipv4Address } from "../shared/net/ip.js";
@@ -131,15 +128,11 @@ function pickIPv4Matching(
   );
 }
 
-function pickLanIPv4(
-  networkInterfaces: () => ReturnType<typeof os.networkInterfaces>,
-): string | null {
+function pickLanIPv4(networkInterfaces: () => ReturnType<typeof os.networkInterfaces>): string | null {
   return pickIPv4Matching(networkInterfaces, isPrivateIPv4);
 }
 
-function pickTailnetIPv4(
-  networkInterfaces: () => ReturnType<typeof os.networkInterfaces>,
-): string | null {
+function pickTailnetIPv4(networkInterfaces: () => ReturnType<typeof os.networkInterfaces>): string | null {
   return pickIPv4Matching(networkInterfaces, isTailnetIPv4);
 }
 
@@ -151,10 +144,7 @@ function resolveGatewayPasswordFromEnv(env: NodeJS.ProcessEnv): string | undefin
   return env.EASY_GATEWAY_PASSWORD?.trim() || undefined;
 }
 
-function resolvePairingSetupAuthLabel(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv,
-): ResolveAuthLabelResult {
+function resolvePairingSetupAuthLabel(cfg: EasyConfig, env: NodeJS.ProcessEnv): ResolveAuthLabelResult {
   const mode = cfg.gateway?.auth?.mode;
   const defaults = cfg.secrets?.defaults;
   const tokenRef = resolveSecretInputRef({
@@ -167,11 +157,8 @@ function resolvePairingSetupAuthLabel(
   }).ref;
   const envToken = resolveGatewayTokenFromEnv(env);
   const envPassword = resolveGatewayPasswordFromEnv(env);
-  const token =
-    envToken || (tokenRef ? undefined : normalizeSecretInputString(cfg.gateway?.auth?.token));
-  const password =
-    envPassword ||
-    (passwordRef ? undefined : normalizeSecretInputString(cfg.gateway?.auth?.password));
+  const token = envToken || (tokenRef ? undefined : normalizeSecretInputString(cfg.gateway?.auth?.token));
+  const password = envPassword || (passwordRef ? undefined : normalizeSecretInputString(cfg.gateway?.auth?.password));
 
   if (mode === "password") {
     if (!password) {
@@ -194,10 +181,7 @@ function resolvePairingSetupAuthLabel(
   return { error: "Gateway auth is not configured (no token or password)." };
 }
 
-async function resolveGatewayTokenSecretRef(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv,
-): Promise<EasyConfig> {
+async function resolveGatewayTokenSecretRef(cfg: EasyConfig, env: NodeJS.ProcessEnv): Promise<EasyConfig> {
   const hasTokenEnvCandidate = Boolean(resolveGatewayTokenFromEnv(env));
   if (hasTokenEnvCandidate) {
     return cfg;
@@ -233,10 +217,7 @@ async function resolveGatewayTokenSecretRef(
   };
 }
 
-async function resolveGatewayPasswordSecretRef(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv,
-): Promise<EasyConfig> {
+async function resolveGatewayPasswordSecretRef(cfg: EasyConfig, env: NodeJS.ProcessEnv): Promise<EasyConfig> {
   const hasPasswordEnvCandidate = Boolean(resolveGatewayPasswordFromEnv(env));
   if (hasPasswordEnvCandidate) {
     return cfg;
@@ -274,10 +255,7 @@ async function resolveGatewayPasswordSecretRef(
   };
 }
 
-async function materializePairingSetupAuthConfig(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv,
-): Promise<EasyConfig> {
+async function materializePairingSetupAuthConfig(cfg: EasyConfig, env: NodeJS.ProcessEnv): Promise<EasyConfig> {
   const cfgWithToken = await resolveGatewayTokenSecretRef(cfg, env);
   return await resolveGatewayPasswordSecretRef(cfgWithToken, env);
 }
@@ -305,10 +283,7 @@ async function resolveGatewayUrl(
   }
 
   const remoteUrlRaw = cfg.gateway?.remote?.url;
-  const remoteUrl =
-    typeof remoteUrlRaw === "string" && remoteUrlRaw.trim()
-      ? normalizeUrl(remoteUrlRaw, scheme)
-      : null;
+  const remoteUrl = typeof remoteUrlRaw === "string" && remoteUrlRaw.trim() ? normalizeUrl(remoteUrlRaw, scheme) : null;
   if (opts.preferRemoteUrl && remoteUrl) {
     return { url: remoteUrl, source: "gateway.remote.url" };
   }

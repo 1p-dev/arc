@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type EasyConfig, DEFAULT_GATEWAY_PORT } from "../config/config.js";
-import {
-  buildDefaultHookUrl,
-  buildTopicPath,
-  parseTopicPath,
-  resolveGmailHookRuntimeConfig,
-} from "./gmail.js";
+import { buildDefaultHookUrl, buildTopicPath, parseTopicPath, resolveGmailHookRuntimeConfig } from "./gmail.js";
 
 const baseConfig = {
   hooks: {
@@ -19,9 +14,7 @@ const baseConfig = {
 } satisfies EasyConfig;
 
 describe("gmail hook config", () => {
-  function resolveWithGmailOverrides(
-    overrides: Partial<NonNullable<EasyConfig["hooks"]>["gmail"]>,
-  ) {
+  function resolveWithGmailOverrides(overrides: Partial<NonNullable<EasyConfig["hooks"]>["gmail"]>) {
     return resolveGmailHookRuntimeConfig(
       {
         hooks: {

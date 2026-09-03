@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  createMatrixThreadContextResolver,
-  summarizeMatrixThreadStarterEvent,
-} from "./thread-context.js";
+import { createMatrixThreadContextResolver, summarizeMatrixThreadStarterEvent } from "./thread-context.js";
 import type { MatrixRawEvent } from "./types.js";
 
 describe("matrix thread context", () => {

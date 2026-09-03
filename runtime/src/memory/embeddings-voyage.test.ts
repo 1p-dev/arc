@@ -27,8 +27,7 @@ beforeEach(async () => {
   vi.doUnmock("undici");
   vi.resetModules();
   authModule = await import("../agents/model-auth.js");
-  ({ createVoyageEmbeddingProvider, normalizeVoyageModel } =
-    await import("./embeddings-voyage.js"));
+  ({ createVoyageEmbeddingProvider, normalizeVoyageModel } = await import("./embeddings-voyage.js"));
 });
 
 function mockVoyageApiKey() {
@@ -39,10 +38,7 @@ function mockVoyageApiKey() {
   });
 }
 
-async function createDefaultVoyageProvider(
-  model: string,
-  fetchMock: ReturnType<typeof createFetchMock>,
-) {
+async function createDefaultVoyageProvider(model: string, fetchMock: ReturnType<typeof createFetchMock>) {
   vi.stubGlobal("fetch", fetchMock);
   mockPublicPinnedHostname();
   mockVoyageApiKey();
@@ -67,9 +63,7 @@ describe("voyage embedding provider", () => {
 
     await result.provider.embedQuery("test query");
 
-    expect(authModule.resolveApiKeyForProvider).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "voyage" }),
-    );
+    expect(authModule.resolveApiKeyForProvider).toHaveBeenCalledWith(expect.objectContaining({ provider: "voyage" }));
 
     const call = fetchMock.mock.calls[0];
     expect(call).toBeDefined();

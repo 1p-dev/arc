@@ -30,8 +30,7 @@ const PROSE_CHANNEL_PATTERNS: ReadonlyArray<{
   { channel: "imessage", pattern: /\bimessage\b|\bapple\s+messages?\b/i },
   {
     channel: "line",
-    pattern:
-      /\bline\s+(?:app|message|chat|notification)\b|\b(?:message|chat|notification)\s+(?:from|on|via)\s+line\b/i,
+    pattern: /\bline\s+(?:app|message|chat|notification)\b|\b(?:message|chat|notification)\s+(?:from|on|via)\s+line\b/i,
   },
   { channel: "googlechat", pattern: /\bgoogle\s+chat\b/i },
   {
@@ -50,10 +49,8 @@ const PROSE_CHANNEL_PATTERNS: ReadonlyArray<{
   { channel: "zalo", pattern: /\bzalo\b/i },
 ];
 
-const GENERIC_CHANNEL_TRIGGER_PATTERN =
-  /\b(?:message|chat|inbox|mailbox|reply|direct\s+message|dm)\b/i;
-const EVENT_CUE_PATTERN =
-  /\b(?:arriv(?:e|es|ed|ing|al)|receiv(?:e|es|ed|ing)|receipt|created|updated|changed)\b/gi;
+const GENERIC_CHANNEL_TRIGGER_PATTERN = /\b(?:message|chat|inbox|mailbox|reply|direct\s+message|dm)\b/i;
+const EVENT_CUE_PATTERN = /\b(?:arriv(?:e|es|ed|ing|al)|receiv(?:e|es|ed|ing)|receipt|created|updated|changed)\b/gi;
 const ACTIVATION_CONDITION_PATTERN =
   /\b(?:when(?:ever)?|once|after|upon|if|as\s+soon\s+as|on\s+(?:receipt|receiving|arrival)\s+of)\b/i;
 
@@ -97,9 +94,7 @@ export function flowRequiresExternalIngress(flow: ParsedFlow): boolean {
 export function classifyFlowdownIngress(flow: ParsedFlow): FlowdownIngressProfile {
   const inferred = analyseTriggerText(flow.trigger).matches;
   const declaredTypes = flow.triggers.map((trigger) => trigger.type.toLowerCase());
-  const externalTypes = new Set(
-    [...declaredTypes, ...inferred].filter((type) => EXTERNAL_TRIGGER_TYPES.has(type)),
-  );
+  const externalTypes = new Set([...declaredTypes, ...inferred].filter((type) => EXTERNAL_TRIGGER_TYPES.has(type)));
   const requirements = sourceIngressRequirements(flow, externalTypes);
   const supportedKinds = new Set<"channel" | "webhook">();
   const channelDeclared = requirements.some((requirement) => requirement.kind === "channel");
@@ -149,9 +144,7 @@ export function flowdownIngressContractCoversProfile(
           matchesOptional(requirement.name, entry.name, true) &&
           matchesOptional(requirement.providerId, entry.providerId) &&
           (requirement.expectedEventTypes ?? []).every((eventType) =>
-            entry.expectedEventTypes.some(
-              (candidate) => candidate.toLowerCase() === eventType.toLowerCase(),
-            ),
+            entry.expectedEventTypes.some((candidate) => candidate.toLowerCase() === eventType.toLowerCase()),
           )
         );
       }
@@ -160,10 +153,7 @@ export function flowdownIngressContractCoversProfile(
   );
 }
 
-function sourceIngressRequirements(
-  flow: ParsedFlow,
-  externalTypes: Set<string>,
-): FlowdownSourceIngressRequirement[] {
+function sourceIngressRequirements(flow: ParsedFlow, externalTypes: Set<string>): FlowdownSourceIngressRequirement[] {
   const requirements: FlowdownSourceIngressRequirement[] = [];
   for (const trigger of flow.triggers) {
     const filter = plainObject(trigger.raw.filter);
@@ -172,12 +162,7 @@ function sourceIngressRequirements(
         kind: "channel",
         channel: lowerString(trigger.raw.channel) ?? lowerString(filter.channel),
         accountId: stringValue(trigger.raw.accountId) ?? stringValue(filter.accountId),
-        senderIds: stringValues(
-          trigger.raw.senderIds,
-          trigger.raw.from,
-          filter.senderIds,
-          filter.from,
-        ),
+        senderIds: stringValues(trigger.raw.senderIds, trigger.raw.from, filter.senderIds, filter.from),
         conversationId:
           stringValue(trigger.raw.conversationId) ??
           stringValue(trigger.raw.chatId) ??
@@ -204,10 +189,7 @@ function sourceIngressRequirements(
   }
 
   for (const requirement of flow.requires) {
-    if (
-      requirement.kind.toLowerCase() === "channel" &&
-      triggerMentions(flow.trigger, requirement.name)
-    ) {
+    if (requirement.kind.toLowerCase() === "channel" && triggerMentions(flow.trigger, requirement.name)) {
       requirements.push({ kind: "channel", channel: requirement.name.toLowerCase() });
     }
   }
@@ -236,9 +218,7 @@ function proseChannelRequirement(trigger: string): FlowdownSourceIngressRequirem
         }
       : null;
   })
-    .filter(
-      (entry): entry is { channel: string; index: number; distance: number } => entry !== null,
-    )
+    .filter((entry): entry is { channel: string; index: number; distance: number } => entry !== null)
     .sort((left, right) => left.distance - right.distance || left.index - right.index);
   if (channels[0]) {
     return { kind: "channel", channel: channels[0].channel };
@@ -251,25 +231,19 @@ function activationClause(trigger: string): string {
     .split(/\r?\n/)
     .map((line) => line.trim().replace(/^[-*]\s+/, ""))
     .filter(Boolean);
-  const eventLine =
-    lines.find((line) => analyseTriggerText(line).matches.includes("event")) ?? lines[0] ?? trigger;
+  const eventLine = lines.find((line) => analyseTriggerText(line).matches.includes("event")) ?? lines[0] ?? trigger;
   const conditional = ACTIVATION_CONDITION_PATTERN.exec(eventLine);
-  const activationText =
-    conditional && conditional.index > 0 ? eventLine.slice(conditional.index) : eventLine;
+  const activationText = conditional && conditional.index > 0 ? eventLine.slice(conditional.index) : eventLine;
   return activationText.split(/[,;.](?:\s|$)/, 1)[0]?.trim() ?? activationText;
 }
 
 function distanceToEventCue(clause: string, index: number, length: number): number {
   const centre = index + length / 2;
   const cueIndexes = [...clause.matchAll(EVENT_CUE_PATTERN)].map((match) => match.index);
-  return cueIndexes.length > 0
-    ? Math.min(...cueIndexes.map((cueIndex) => Math.abs(cueIndex - centre)))
-    : index;
+  return cueIndexes.length > 0 ? Math.min(...cueIndexes.map((cueIndex) => Math.abs(cueIndex - centre))) : index;
 }
 
-function deduplicateRequirements(
-  requirements: FlowdownSourceIngressRequirement[],
-): FlowdownSourceIngressRequirement[] {
+function deduplicateRequirements(requirements: FlowdownSourceIngressRequirement[]): FlowdownSourceIngressRequirement[] {
   const seen = new Set<string>();
   return requirements.filter((requirement) => {
     const key = JSON.stringify(requirement);
@@ -304,9 +278,7 @@ function isWebhookEventTrigger(trigger: ParsedFlow["triggers"][number]): boolean
 }
 
 function plainObject(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function stringValue(value: unknown): string | undefined {
@@ -326,11 +298,7 @@ function stringValues(...values: unknown[]): string[] | undefined {
   return entries.length > 0 ? entries : undefined;
 }
 
-function matchesOptional(
-  required: string | undefined,
-  actual: string | undefined,
-  caseInsensitive = false,
-): boolean {
+function matchesOptional(required: string | undefined, actual: string | undefined, caseInsensitive = false): boolean {
   if (required === undefined) return true;
   if (actual === undefined) return false;
   return caseInsensitive ? required.toLowerCase() === actual.toLowerCase() : required === actual;

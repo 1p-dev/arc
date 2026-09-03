@@ -14,13 +14,9 @@ export const msteamsOutbound: ChannelOutboundAdapter = {
   ...createAttachedChannelResultAdapter({
     channel: "msteams",
     sendText: async ({ cfg, to, text, deps }) => {
-      type SendFn = (
-        to: string,
-        text: string,
-      ) => Promise<{ messageId: string; conversationId: string }>;
+      type SendFn = (to: string, text: string) => Promise<{ messageId: string; conversationId: string }>;
       const send =
-        resolveOutboundSendDep<SendFn>(deps, "msteams") ??
-        ((to, text) => sendMessageMSTeams({ cfg, to, text }));
+        resolveOutboundSendDep<SendFn>(deps, "msteams") ?? ((to, text) => sendMessageMSTeams({ cfg, to, text }));
       return await send(to, text);
     },
     sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, deps }) => {

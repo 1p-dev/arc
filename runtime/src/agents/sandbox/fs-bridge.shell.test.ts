@@ -72,9 +72,7 @@ describe("sandbox fs bridge shell compatibility", () => {
         }),
       });
 
-      await expect(bridge.readFile({ filePath: inboundPath })).resolves.toEqual(
-        Buffer.from("voice"),
-      );
+      await expect(bridge.readFile({ filePath: inboundPath })).resolves.toEqual(Buffer.from("voice"));
       expect(mockedExecDockerRaw).not.toHaveBeenCalled();
     });
   });
@@ -92,9 +90,7 @@ describe("sandbox fs bridge shell compatibility", () => {
         }),
       });
 
-      await expect(bridge.readFile({ filePath: "--leading.txt" })).resolves.toEqual(
-        Buffer.from("dash"),
-      );
+      await expect(bridge.readFile({ filePath: "--leading.txt" })).resolves.toEqual(Buffer.from("dash"));
       expect(mockedExecDockerRaw).not.toHaveBeenCalled();
     });
   });
@@ -131,9 +127,7 @@ describe("sandbox fs bridge shell compatibility", () => {
 
     const scripts = getScriptsFromCalls();
     expect(scripts.some((script) => script.includes("python3 - \"$@\" <<'PY'"))).toBe(false);
-    expect(scripts.some((script) => script.includes("python3 /dev/fd/3 \"$@\" 3<<'PY'"))).toBe(
-      true,
-    );
+    expect(scripts.some((script) => script.includes("python3 /dev/fd/3 \"$@\" 3<<'PY'"))).toBe(true);
     expect(scripts.some((script) => script.includes('cat >"$1"'))).toBe(false);
     expect(scripts.some((script) => script.includes('cat >"$tmp"'))).toBe(false);
     expect(scripts.some((script) => script.includes("os.replace("))).toBe(true);
@@ -168,9 +162,7 @@ describe("sandbox fs bridge shell compatibility", () => {
       }));
 
     const bridge = createSandboxFsBridge({ sandbox: createSandbox() });
-    await expect(bridge.writeFile({ filePath: "b.txt", data: "hello" })).rejects.toThrow(
-      /hardlinked path/i,
-    );
+    await expect(bridge.writeFile({ filePath: "b.txt", data: "hello" })).rejects.toThrow(/hardlinked path/i);
 
     const scripts = getScriptsFromCalls();
     expect(scripts.some((script) => script.includes("os.replace("))).toBe(false);

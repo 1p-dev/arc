@@ -38,9 +38,7 @@ function configFilesAlias(left: string, right: string): boolean {
 }
 
 export function findLegacyConfigFiles(stateDir: string, canonicalPath: string): string[] {
-  return findConfigFiles(stateDir).filter(
-    (configPath) => !configFilesAlias(configPath, canonicalPath),
-  );
+  return findConfigFiles(stateDir).filter((configPath) => !configFilesAlias(configPath, canonicalPath));
 }
 
 /**
@@ -89,9 +87,7 @@ export async function patchGatewayConfig(
       // Soft success per the config-write contract: the file WAS written, the
       // live snapshot just failed to refresh. changed=true keeps the caller's
       // cache flush/restart firing -- which is exactly the heal for this state.
-      log.warn(
-        `Auth profile ${profileId} written but live refresh failed; flush/restart will pick it up: ${msg}`,
-      );
+      log.warn(`Auth profile ${profileId} written but live refresh failed; flush/restart will pick it up: ${msg}`);
       changed = true;
     } else {
       log.warn(`Failed to patch ${path.basename(canonicalPath)}: ${msg}`);

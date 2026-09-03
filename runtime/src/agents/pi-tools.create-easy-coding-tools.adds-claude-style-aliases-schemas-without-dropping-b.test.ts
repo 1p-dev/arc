@@ -38,9 +38,7 @@ describe("createEasyCodingTools", () => {
       const parameters = tool?.parameters as {
         properties?: Record<string, unknown>;
       };
-      const action = parameters.properties?.action as
-        | { const?: unknown; enum?: unknown[] }
-        | undefined;
+      const action = parameters.properties?.action as { const?: unknown; enum?: unknown[] } | undefined;
       const values = new Set<string>();
       collectActionValues(action, values);
 
@@ -115,9 +113,7 @@ describe("createEasyCodingTools", () => {
     const offenders = tools
       .map((tool) => {
         const schema =
-          tool.parameters && typeof tool.parameters === "object"
-            ? (tool.parameters as Record<string, unknown>)
-            : null;
+          tool.parameters && typeof tool.parameters === "object" ? (tool.parameters as Record<string, unknown>) : null;
         return {
           name: tool.name,
           type: schema?.type,

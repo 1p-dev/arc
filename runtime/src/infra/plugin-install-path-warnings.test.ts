@@ -2,17 +2,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTempHome } from "../../test/helpers/temp-home.js";
-import {
-  detectPluginInstallPathIssue,
-  formatPluginInstallPathIssue,
-} from "./plugin-install-path-warnings.js";
+import { detectPluginInstallPathIssue, formatPluginInstallPathIssue } from "./plugin-install-path-warnings.js";
 
 async function detectMatrixCustomPathIssue(sourcePath: string | ((pluginPath: string) => string)) {
   return withTempHome(async (home) => {
     const pluginPath = path.join(home, "matrix-plugin");
     await fs.mkdir(pluginPath, { recursive: true });
-    const resolvedSourcePath =
-      typeof sourcePath === "function" ? sourcePath(pluginPath) : sourcePath;
+    const resolvedSourcePath = typeof sourcePath === "function" ? sourcePath(pluginPath) : sourcePath;
     const issue = await detectPluginInstallPathIssue({
       pluginId: "matrix",
       install: {
@@ -85,9 +81,7 @@ describe("plugin install path warnings", () => {
   });
 
   it("detects active custom plugin install paths", async () => {
-    const { issue, pluginPath } = await detectMatrixCustomPathIssue(
-      (resolvedPluginPath) => resolvedPluginPath,
-    );
+    const { issue, pluginPath } = await detectMatrixCustomPathIssue((resolvedPluginPath) => resolvedPluginPath);
     expect(issue).toEqual({
       kind: "custom-path",
       pluginId: "matrix",

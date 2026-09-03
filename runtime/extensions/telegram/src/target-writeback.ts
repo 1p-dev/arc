@@ -2,11 +2,7 @@ import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "easy/plugin-sdk/config-runtime";
 import { loadCronStore, resolveCronStorePath, saveCronStore } from "easy/plugin-sdk/config-runtime";
 import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
-import {
-  normalizeTelegramChatId,
-  normalizeTelegramLookupTarget,
-  parseTelegramTarget,
-} from "./targets.js";
+import { normalizeTelegramChatId, normalizeTelegramLookupTarget, parseTelegramTarget } from "./targets.js";
 
 const writebackLogger = createSubsystemLogger("telegram/target-writeback");
 
@@ -72,11 +68,7 @@ function resolveLegacyRewrite(params: {
   };
 }
 
-function rewriteTargetIfMatch(params: {
-  rawValue: unknown;
-  matchKey: string;
-  resolvedTarget: string;
-}): string | null {
+function rewriteTargetIfMatch(params: { rawValue: unknown; matchKey: string; resolvedTarget: string }): string | null {
   if (typeof params.rawValue !== "string" && typeof params.rawValue !== "number") {
     return null;
   }

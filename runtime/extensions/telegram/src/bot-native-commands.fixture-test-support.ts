@@ -13,9 +13,7 @@ export function createDeferred<T>() {
   return { promise, resolve };
 }
 
-export function createNativeCommandTestParams(
-  params: Partial<NativeCommandTestParams> = {},
-): NativeCommandTestParams {
+export function createNativeCommandTestParams(params: Partial<NativeCommandTestParams> = {}): NativeCommandTestParams {
   const log = vi.fn();
   return {
     bot:

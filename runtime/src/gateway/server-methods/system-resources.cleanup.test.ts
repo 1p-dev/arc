@@ -35,17 +35,13 @@ function invoke(params: Record<string, unknown> = {}) {
     if (ok) payload = body as Record<string, unknown>;
   };
   const handler = systemResourcesHandlers["system.resources.cleanup.request"];
-  return Promise.resolve(
-    handler({ params, respond } as never as Parameters<typeof handler>[0]),
-  ).then(() => payload);
+  return Promise.resolve(handler({ params, respond } as never as Parameters<typeof handler>[0])).then(() => payload);
 }
 
 function snapshotWith(attribution: Array<{ label: string; truncated: boolean }>) {
   return {
     disk: {
-      mounts: [
-        { path: "/data/state", label: "state", totalBytes: 20e9, freeBytes: 2e9, fraction: 0.9 },
-      ],
+      mounts: [{ path: "/data/state", label: "state", totalBytes: 20e9, freeBytes: 2e9, fraction: 0.9 }],
       attribution: attribution.map((entry) => ({
         label: entry.label,
         path: `/data/state/${entry.label}`,

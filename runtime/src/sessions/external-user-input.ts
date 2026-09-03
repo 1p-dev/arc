@@ -5,9 +5,7 @@ import { readDisplayedMidTurnText } from "./transcript-records.js";
 const SYNTHETIC_RUNTIME_MARKER_RE = /^\s*(?:\[Team Chat Message\]\s*:\s*)?\[\[(?:oc|e):/i;
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function readTextContent(content: unknown): string {

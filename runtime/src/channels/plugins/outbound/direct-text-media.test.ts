@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  sendPayloadMediaSequenceAndFinalize,
-  sendPayloadMediaSequenceOrFallback,
-} from "./direct-text-media.js";
+import { sendPayloadMediaSequenceAndFinalize, sendPayloadMediaSequenceOrFallback } from "./direct-text-media.js";
 
 describe("sendPayloadMediaSequenceOrFallback", () => {
   it("uses the no-media sender when no media entries exist", async () => {

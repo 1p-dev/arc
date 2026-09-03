@@ -2,10 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-import {
-  requiresExplicitMatrixDefaultAccount,
-  resolveMatrixDefaultOrOnlyAccountId,
-} from "../account-selection.js";
+import { requiresExplicitMatrixDefaultAccount, resolveMatrixDefaultOrOnlyAccountId } from "../account-selection.js";
 import { getMatrixRuntime } from "../runtime.js";
 import {
   resolveMatrixCredentialsDir as resolveSharedMatrixCredentialsDir,
@@ -41,10 +38,7 @@ function shouldReadLegacyCredentialsForAccount(accountId?: string | null): boole
   return normalizeAccountId(resolveMatrixDefaultOrOnlyAccountId(cfg)) === normalizedAccountId;
 }
 
-function resolveLegacyMigrationSourcePath(
-  env: NodeJS.ProcessEnv,
-  accountId?: string | null,
-): string | null {
+function resolveLegacyMigrationSourcePath(env: NodeJS.ProcessEnv, accountId?: string | null): string | null {
   if (!shouldReadLegacyCredentialsForAccount(accountId)) {
     return null;
   }
@@ -65,18 +59,12 @@ function parseMatrixCredentialsFile(filePath: string): MatrixStoredCredentials |
   return parsed as MatrixStoredCredentials;
 }
 
-export function resolveMatrixCredentialsDir(
-  env: NodeJS.ProcessEnv = process.env,
-  stateDir?: string,
-): string {
+export function resolveMatrixCredentialsDir(env: NodeJS.ProcessEnv = process.env, stateDir?: string): string {
   const resolvedStateDir = stateDir ?? resolveStateDir(env);
   return resolveSharedMatrixCredentialsDir(resolvedStateDir);
 }
 
-export function resolveMatrixCredentialsPath(
-  env: NodeJS.ProcessEnv = process.env,
-  accountId?: string | null,
-): string {
+export function resolveMatrixCredentialsPath(env: NodeJS.ProcessEnv = process.env, accountId?: string | null): string {
   const resolvedStateDir = resolveStateDir(env);
   return resolveSharedMatrixCredentialsPath({ stateDir: resolvedStateDir, accountId });
 }
@@ -114,14 +102,8 @@ export function loadMatrixCredentials(
   }
 }
 
-export function clearMatrixCredentials(
-  env: NodeJS.ProcessEnv = process.env,
-  accountId?: string | null,
-): void {
-  const paths = [
-    resolveMatrixCredentialsPath(env, accountId),
-    resolveLegacyMigrationSourcePath(env, accountId),
-  ];
+export function clearMatrixCredentials(env: NodeJS.ProcessEnv = process.env, accountId?: string | null): void {
+  const paths = [resolveMatrixCredentialsPath(env, accountId), resolveLegacyMigrationSourcePath(env, accountId)];
   for (const filePath of paths) {
     if (!filePath) {
       continue;

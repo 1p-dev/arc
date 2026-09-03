@@ -1,16 +1,11 @@
 import type { EasyConfig } from "../../config/config.js";
-import type {
-  ConfiguredBindingResolution,
-  StatefulBindingTargetDescriptor,
-} from "./binding-types.js";
+import type { ConfiguredBindingResolution, StatefulBindingTargetDescriptor } from "./binding-types.js";
 
 export type StatefulBindingTargetReadyResult = { ok: true } | { ok: false; error: string };
 export type StatefulBindingTargetSessionResult =
   | { ok: true; sessionKey: string }
   | { ok: false; sessionKey: string; error: string };
-export type StatefulBindingTargetResetResult =
-  | { ok: true }
-  | { ok: false; skipped?: boolean; error?: string };
+export type StatefulBindingTargetResetResult = { ok: true } | { ok: false; skipped?: boolean; error?: string };
 
 export type StatefulBindingTargetDriver = {
   id: string;

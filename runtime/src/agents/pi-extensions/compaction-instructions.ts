@@ -49,10 +49,7 @@ export function resolveCompactionInstructions(
   eventInstructions: string | undefined,
   runtimeInstructions: string | undefined,
 ): string {
-  const resolved =
-    normalize(eventInstructions) ??
-    normalize(runtimeInstructions) ??
-    DEFAULT_COMPACTION_INSTRUCTIONS;
+  const resolved = normalize(eventInstructions) ?? normalize(runtimeInstructions) ?? DEFAULT_COMPACTION_INSTRUCTIONS;
   return truncateUnicodeSafe(resolved, MAX_INSTRUCTION_LENGTH);
 }
 
@@ -60,9 +57,6 @@ export function resolveCompactionInstructions(
  * Compose split-turn instructions by combining the SDK's turn-prefix
  * instructions with the resolved compaction instructions.
  */
-export function composeSplitTurnInstructions(
-  turnPrefixInstructions: string,
-  resolvedInstructions: string,
-): string {
+export function composeSplitTurnInstructions(turnPrefixInstructions: string, resolvedInstructions: string): string {
   return [turnPrefixInstructions, "Additional requirements:", resolvedInstructions].join("\n\n");
 }

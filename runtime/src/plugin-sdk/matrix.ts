@@ -33,10 +33,7 @@ export { formatLocationText, toLocationContext } from "../channels/location.js";
 export { logInboundDrop, logTypingFailure } from "../channels/logging.js";
 export type { AllowlistMatch } from "../channels/plugins/allowlist-match.js";
 export { formatAllowlistMatchMeta } from "../channels/plugins/allowlist-match.js";
-export {
-  buildChannelKeyCandidates,
-  resolveChannelEntryMatch,
-} from "../channels/plugins/channel-config.js";
+export { buildChannelKeyCandidates, resolveChannelEntryMatch } from "../channels/plugins/channel-config.js";
 export { createAccountListHelpers } from "../channels/plugins/account-helpers.js";
 export {
   deleteAccountFromConfigSection,
@@ -93,12 +90,7 @@ export {
   resolveDefaultGroupPolicy,
   warnMissingProviderGroupPolicyFallbackOnce,
 } from "../config/runtime-group-policy.js";
-export type {
-  DmPolicy,
-  GroupPolicy,
-  GroupToolPolicyConfig,
-  MarkdownTableMode,
-} from "../config/types.js";
+export type { DmPolicy, GroupPolicy, GroupToolPolicyConfig, MarkdownTableMode } from "../config/types.js";
 export type { SecretInput } from "./secret-input.js";
 export {
   buildSecretInputSchema,
@@ -116,10 +108,7 @@ export {
   unregisterSessionBindingAdapter,
 } from "../infra/outbound/session-binding-service.js";
 export { resolveOutboundSendDep } from "../infra/outbound/send-deps.js";
-export type {
-  BindingTargetKind,
-  SessionBindingRecord,
-} from "../infra/outbound/session-binding-service.js";
+export type { BindingTargetKind, SessionBindingRecord } from "../infra/outbound/session-binding-service.js";
 export { isPrivateOrLoopbackHost } from "../gateway/net.js";
 export { getAgentScopedMediaLocalRoots } from "../media/local-roots.js";
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
@@ -138,10 +127,7 @@ export { normalizeStringEntries } from "../shared/string-normalization.js";
 export { formatDocsLink } from "../terminal/links.js";
 export { redactSensitiveText } from "../logging/redact.js";
 export type { WizardPrompter } from "../wizard/prompts.js";
-export {
-  evaluateGroupRouteAccessForPolicy,
-  resolveSenderScopedGroupPolicy,
-} from "./group-access.js";
+export { evaluateGroupRouteAccessForPolicy, resolveSenderScopedGroupPolicy } from "./group-access.js";
 export { createChannelPairingController } from "./channel-pairing.js";
 export { readJsonFileWithFallback, writeJsonFileAtomically } from "./json-store.js";
 export { formatResolvedUnresolvedNote } from "./resolution-notes.js";

@@ -56,8 +56,7 @@ function installRunEmbeddedMocks(): void {
   vi.doMock("../plugins/provider-runtime.js", () => ({
     formatProviderAuthProfileApiKeyWithPlugin: vi.fn(() => undefined),
     prepareProviderExtraParams: vi.fn(() => undefined),
-    prepareProviderRuntimeAuth: async (params: { provider: string }) =>
-      await prepareNonCopilotRuntimeAuthMock(params),
+    prepareProviderRuntimeAuth: async (params: { provider: string }) => await prepareNonCopilotRuntimeAuthMock(params),
     resolveProviderCapabilitiesWithPlugin: vi.fn(() => undefined),
     wrapProviderStreamFn: vi.fn(() => undefined),
   }));
@@ -333,11 +332,7 @@ describe("embedded OAuth credential live updates", () => {
         workspaceDir,
         runId: "run-setup-race",
       });
-      await waitForSignalOrRunEnd(
-        preparationStarted.promise,
-        runPromise,
-        "runtime auth preparation started",
-      );
+      await waitForSignalOrRunEnd(preparationStarted.promise, runPromise, "runtime auth preparation started");
 
       await refreshProfile({
         agentDir,

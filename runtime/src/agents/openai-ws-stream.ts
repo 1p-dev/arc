@@ -212,10 +212,7 @@ function normalizeAssistantPhase(value: unknown): OpenAIResponsesAssistantPhase 
   return value === "commentary" || value === "final_answer" ? value : undefined;
 }
 
-function encodeAssistantTextSignature(params: {
-  id: string;
-  phase?: OpenAIResponsesAssistantPhase;
-}): string {
+function encodeAssistantTextSignature(params: { id: string; phase?: OpenAIResponsesAssistantPhase }): string {
   return JSON.stringify({
     v: 1,
     id: params.id,
@@ -223,9 +220,7 @@ function encodeAssistantTextSignature(params: {
   });
 }
 
-function parseAssistantTextSignature(
-  value: unknown,
-): { id: string; phase?: OpenAIResponsesAssistantPhase } | null {
+function parseAssistantTextSignature(value: unknown): { id: string; phase?: OpenAIResponsesAssistantPhase } | null {
   if (typeof value !== "string" || value.trim().length === 0) {
     return null;
   }
@@ -239,9 +234,7 @@ function parseAssistantTextSignature(
     }
     return {
       id: parsed.id,
-      ...(normalizeAssistantPhase(parsed.phase)
-        ? { phase: normalizeAssistantPhase(parsed.phase) }
-        : {}),
+      ...(normalizeAssistantPhase(parsed.phase) ? { phase: normalizeAssistantPhase(parsed.phase) } : {}),
     };
   } catch {
     return null;
@@ -261,9 +254,7 @@ function contentToText(content: unknown): string {
     return "";
   }
   return content
-    .filter(
-      (part): part is { type?: string; text?: string } => Boolean(part) && typeof part === "object",
-    )
+    .filter((part): part is { type?: string; text?: string } => Boolean(part) && typeof part === "object")
     .filter(
       (part) =>
         (part.type === "text" || part.type === "input_text" || part.type === "output_text") &&
@@ -323,9 +314,7 @@ function contentToOpenAIParts(content: unknown, modelOverride?: ReplayModelInfo)
     ) {
       parts.push({
         type: "input_image",
-        source: part.source as
-          | { type: "url"; url: string }
-          | { type: "base64"; media_type: string; data: string },
+        source: part.source as { type: "url"; url: string } | { type: "base64"; media_type: string; data: string },
       });
     }
   }
@@ -348,9 +337,7 @@ function parseReasoningItem(value: unknown): Extract<InputItem, { type: "reasoni
   return {
     type: "reasoning",
     ...(typeof record.content === "string" ? { content: record.content } : {}),
-    ...(typeof record.encrypted_content === "string"
-      ? { encrypted_content: record.encrypted_content }
-      : {}),
+    ...(typeof record.encrypted_content === "string" ? { encrypted_content: record.encrypted_content } : {}),
     ...(typeof record.summary === "string" ? { summary: record.summary } : {}),
   };
 }
@@ -383,10 +370,7 @@ export function convertTools(tools: Context["tools"]): FunctionToolDefinition[] 
  * Convert the full pi-ai message history to an OpenAI `input` array.
  * Handles user messages, assistant text+tool-call messages, and tool results.
  */
-export function convertMessagesToInputItems(
-  messages: Message[],
-  modelOverride?: ReplayModelInfo,
-): InputItem[] {
+export function convertMessagesToInputItems(messages: Message[], modelOverride?: ReplayModelInfo): InputItem[] {
   const items: InputItem[] = [];
 
   for (const msg of messages) {
@@ -473,10 +457,7 @@ export function convertMessagesToInputItems(
             ...(itemId ? { id: itemId } : {}),
             call_id: callId,
             name: toolName,
-            arguments:
-              typeof block.arguments === "string"
-                ? block.arguments
-                : JSON.stringify(block.arguments ?? {}),
+            arguments: typeof block.arguments === "string" ? block.arguments : JSON.stringify(block.arguments ?? {}),
           });
         }
 
@@ -518,10 +499,7 @@ export function convertMessagesToInputItems(
       items.push({
         type: "message",
         role: "user",
-        content: [
-          { type: "input_text", text: "Attached image(s) from tool result:" },
-          ...imageParts,
-        ],
+        content: [{ type: "input_text", text: "Attached image(s) from tool result:" }, ...imageParts],
       });
     }
   }
@@ -583,9 +561,7 @@ export function buildAssistantMessageFromResponse(
   const stopReason: StopReason = hasToolCalls ? "toolUse" : "stop";
   const cacheRead = response.usage?.input_tokens_details?.cached_tokens ?? 0;
   const cacheWrite =
-    response.usage?.input_tokens_details?.cache_write_tokens ??
-    response.usage?.cache_write_tokens ??
-    0;
+    response.usage?.input_tokens_details?.cache_write_tokens ?? response.usage?.cache_write_tokens ?? 0;
   const input = Math.max(0, (response.usage?.input_tokens ?? 0) - cacheRead - cacheWrite);
 
   const message = buildAssistantMessage({
@@ -601,9 +577,7 @@ export function buildAssistantMessageFromResponse(
     }),
   });
 
-  return assistantPhase
-    ? ({ ...message, phase: assistantPhase } as AssistantMessageWithPhase)
-    : message;
+  return assistantPhase ? ({ ...message, phase: assistantPhase } as AssistantMessageWithPhase) : message;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -622,9 +596,7 @@ const WARM_UP_TIMEOUT_MS = 8_000;
 
 function resolveWsTransport(options: Parameters<StreamFn>[2]): WsTransport {
   const transport = (options as { transport?: unknown } | undefined)?.transport;
-  return transport === "sse" || transport === "websocket" || transport === "auto"
-    ? transport
-    : "auto";
+  return transport === "sse" || transport === "websocket" || transport === "auto" ? transport : "auto";
 }
 
 type WsOptions = Parameters<StreamFn>[2] & { openaiWsWarmup?: unknown; signal?: AbortSignal };
@@ -651,10 +623,7 @@ function supportsCurrentPromptCacheApi(modelId: string): boolean {
 function addStablePromptCacheBreakpoint(inputItems: InputItem[]): InputItem[] {
   for (let itemIndex = 0; itemIndex < inputItems.length; itemIndex++) {
     const item = inputItems[itemIndex];
-    if (
-      item.type !== "message" ||
-      (item.role !== "system" && item.role !== "developer" && item.role !== "user")
-    ) {
+    if (item.type !== "message" || (item.role !== "system" && item.role !== "developer" && item.role !== "user")) {
       continue;
     }
 
@@ -769,8 +738,7 @@ async function runWarmUp(params: {
         resolve();
       } else if (event.type === "response.failed") {
         cleanup();
-        const detail =
-          describeProviderErrorFrame({ error: event.response?.error }) ?? "no error detail";
+        const detail = describeProviderErrorFrame({ error: event.response?.error }) ?? "no error detail";
         reject(new Error(`warm-up failed: ${detail}`));
       } else if (event.type === "error") {
         cleanup();
@@ -938,9 +906,7 @@ export function createOpenAIWebSocketStreamFn(
         const toolResults = newMessages.filter((m) => (m as AnyMessage).role === "toolResult");
         if (toolResults.length === 0) {
           // Shouldn't happen in a well-formed turn, but fall back to full context
-          log.debug(
-            `[ws-stream] session=${sessionId}: no new tool results found; sending full context`,
-          );
+          log.debug(`[ws-stream] session=${sessionId}: no new tool results found; sending full context`);
           inputItems = buildFullInput(context, model);
         } else {
           inputItems = convertMessagesToInputItems(toolResults, model);
@@ -951,9 +917,7 @@ export function createOpenAIWebSocketStreamFn(
       } else {
         // First turn: send full context
         inputItems = buildFullInput(context, model);
-        log.debug(
-          `[ws-stream] session=${sessionId}: full context send (${inputItems.length} items)`,
-        );
+        log.debug(`[ws-stream] session=${sessionId}: full context send (${inputItems.length} items)`);
       }
 
       // ── 4. Build & send response.create ──────────────────────────────────
@@ -995,8 +959,7 @@ export function createOpenAIWebSocketStreamFn(
 
       // Respect compat.supportsStore — providers like Gemini reject unknown
       // fields such as `store` with a 400 error.  Fixes #39086.
-      const supportsStore = (model as { compat?: { supportsStore?: boolean } }).compat
-        ?.supportsStore;
+      const supportsStore = (model as { compat?: { supportsStore?: boolean } }).compat?.supportsStore;
       const promptCache = applyPromptCachePolicy({
         inputItems,
         modelId: model.id,
@@ -1016,9 +979,7 @@ export function createOpenAIWebSocketStreamFn(
         ...extraParams,
       };
       const nextPayload = await options?.onPayload?.(payload, model);
-      const requestPayload = (nextPayload ?? payload) as Parameters<
-        OpenAIWebSocketManager["send"]
-      >[0];
+      const requestPayload = (nextPayload ?? payload) as Parameters<OpenAIWebSocketManager["send"]>[0];
 
       try {
         session.manager.send(requestPayload);
@@ -1026,9 +987,7 @@ export function createOpenAIWebSocketStreamFn(
         if (transport === "websocket") {
           throw sendErr instanceof Error ? sendErr : new Error(String(sendErr));
         }
-        log.warn(
-          `[ws-stream] send failed for session=${sessionId}; falling back to HTTP. error=${String(sendErr)}`,
-        );
+        log.warn(`[ws-stream] send failed for session=${sessionId}; falling back to HTTP. error=${String(sendErr)}`);
         // Fully reset session state so the next WS turn doesn't use stale
         // previous_response_id or lastContextLength from before the failure.
         try {
@@ -1070,9 +1029,7 @@ export function createOpenAIWebSocketStreamFn(
         // If the WebSocket drops mid-request, reject so we don't hang forever.
         const closeHandler = (code: number, reason: string) => {
           cleanup();
-          reject(
-            new Error(`WebSocket closed mid-request (code=${code}, reason=${reason || "unknown"})`),
-          );
+          reject(new Error(`WebSocket closed mid-request (code=${code}, reason=${reason || "unknown"})`));
         };
         session.manager.on("close", closeHandler);
 
@@ -1108,10 +1065,7 @@ export function createOpenAIWebSocketStreamFn(
           } else if (event.type === "error") {
             cleanup();
             reject(
-              new Error(
-                describeProviderErrorFrame(event) ??
-                  "OpenAI WebSocket error frame carried no error detail",
-              ),
+              new Error(describeProviderErrorFrame(event) ?? "OpenAI WebSocket error frame carried no error detail"),
             );
           } else if (event.type === "response.output_text.delta") {
             // Stream partial text updates for responsive UI

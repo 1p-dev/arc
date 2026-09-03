@@ -8,10 +8,7 @@
 import { isWithin } from "../../canon/paths.js";
 import { splitSandboxBindSpec } from "./bind-spec.js";
 import { SANDBOX_AGENT_WORKSPACE_MOUNT } from "./constants.js";
-import {
-  normalizeSandboxHostPath,
-  resolveSandboxHostPathViaExistingAncestor,
-} from "./host-paths.js";
+import { normalizeSandboxHostPath, resolveSandboxHostPathViaExistingAncestor } from "./host-paths.js";
 import { getBlockedNetworkModeReason } from "./network-mode.js";
 
 // Targeted denylist: host paths that should never be exposed inside sandbox containers.
@@ -152,10 +149,7 @@ function isPathInsidePosix(root: string, target: string): boolean {
   return isWithin(root, target);
 }
 
-function getOutsideAllowedRootsReason(
-  sourceNormalized: string,
-  allowedRoots: string[],
-): BlockedBindReason | null {
+function getOutsideAllowedRootsReason(sourceNormalized: string, allowedRoots: string[]): BlockedBindReason | null {
   if (allowedRoots.length === 0) {
     return null;
   }
@@ -241,10 +235,7 @@ function formatBindBlockedError(params: { bind: string; reason: BlockedBindReaso
  * Includes a symlink/realpath pass via existing ancestors so non-existent leaf
  * paths cannot bypass source-root and blocked-path checks.
  */
-export function validateBindMounts(
-  binds: string[] | undefined,
-  options?: ValidateBindMountsOptions,
-): void {
+export function validateBindMounts(binds: string[] | undefined, options?: ValidateBindMountsOptions): void {
   if (!binds?.length) {
     return;
   }
@@ -290,10 +281,7 @@ export function validateBindMounts(
   }
 }
 
-export function validateNetworkMode(
-  network: string | undefined,
-  options?: ValidateNetworkModeOptions,
-): void {
+export function validateNetworkMode(network: string | undefined, options?: ValidateNetworkModeOptions): void {
   const blockedReason = getBlockedNetworkModeReason({
     network,
     allowContainerNamespaceJoin: options?.allowContainerNamespaceJoin,

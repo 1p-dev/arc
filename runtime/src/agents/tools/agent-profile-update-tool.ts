@@ -31,7 +31,12 @@ function err(code: string, message: string) {
 }
 
 const toStringArray = (v: unknown): string[] | undefined =>
-  Array.isArray(v) ? v.map(String).map((s) => s.trim()).filter(Boolean) : undefined;
+  Array.isArray(v)
+    ? v
+        .map(String)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined;
 
 export function createAgentProfileUpdateTool() {
   return {
@@ -44,18 +49,31 @@ export function createAgentProfileUpdateTool() {
       required: ["agentId"],
       properties: {
         agentId: { type: "string", description: "Id of the agent whose profile to update." },
-        strengths: { type: "string", description: "1-2 sentence summary of what this agent excels at (the coordinator reads this to route work)." },
+        strengths: {
+          type: "string",
+          description: "1-2 sentence summary of what this agent excels at (the coordinator reads this to route work).",
+        },
         description: { type: "string", description: "Free-text description of the agent." },
-        capabilities: { type: "array", items: { type: "string" }, description: "Capability list (replaces the current list)." },
-        antiPatterns: { type: "array", items: { type: "string" }, description: "What NOT to route to this agent (replaces the current list)." },
+        capabilities: {
+          type: "array",
+          items: { type: "string" },
+          description: "Capability list (replaces the current list).",
+        },
+        antiPatterns: {
+          type: "array",
+          items: { type: "string" },
+          description: "What NOT to route to this agent (replaces the current list).",
+        },
         searchKeywords: {
           type: "array",
           items: { type: "string" },
-          description: "Index-time search aliases (operator-language synonyms) for capability routing; scored at weight 4 by context_search's agents provider. Replaces the current list. Mutually exclusive with searchKeywordsFromTemplate.",
+          description:
+            "Index-time search aliases (operator-language synonyms) for capability routing; scored at weight 4 by context_search's agents provider. Replaces the current list. Mutually exclusive with searchKeywordsFromTemplate.",
         },
         searchKeywordsFromTemplate: {
           type: "string",
-          description: "A gallery pack id (e.g. \"travel-agent\"): copy that pack's searchKeywords onto the agent verbatim. Mutually exclusive with searchKeywords.",
+          description:
+            'A gallery pack id (e.g. "travel-agent"): copy that pack\'s searchKeywords onto the agent verbatim. Mutually exclusive with searchKeywords.',
         },
       },
     },
@@ -78,7 +96,8 @@ export function createAgentProfileUpdateTool() {
       const capabilities = toStringArray(params.capabilities);
       const antiPatterns = toStringArray(params.antiPatterns);
       let searchKeywords = toStringArray(params.searchKeywords);
-      const fromTemplate = typeof params.searchKeywordsFromTemplate === "string" ? params.searchKeywordsFromTemplate.trim() : "";
+      const fromTemplate =
+        typeof params.searchKeywordsFromTemplate === "string" ? params.searchKeywordsFromTemplate.trim() : "";
 
       if (searchKeywords && fromTemplate) {
         return err("conflicting_params", "Pass searchKeywords OR searchKeywordsFromTemplate, not both.");
@@ -132,7 +151,9 @@ export function createAgentProfileUpdateTool() {
 
       try {
         emitAgentsUpdated({ action: "profile_update", agentId });
-      } catch { /* UI nudge is non-fatal */ }
+      } catch {
+        /* UI nudge is non-fatal */
+      }
 
       const changed = Object.keys(previous);
       return jsonText({

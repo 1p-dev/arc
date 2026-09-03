@@ -107,10 +107,7 @@ describe("managed infrastructure credentials", () => {
     };
     const deps = dependencies(authStore);
 
-    const first = await syncManagedGroqCredential(
-      { env: { [MANAGED_GROQ_ENV_NAME]: initialValue } },
-      deps,
-    );
+    const first = await syncManagedGroqCredential({ env: { [MANAGED_GROQ_ENV_NAME]: initialValue } }, deps);
 
     expect(first).toMatchObject({
       status: "synced",
@@ -166,10 +163,7 @@ describe("managed infrastructure credentials", () => {
     expect(authStore.profiles["groq:GROQ_API_KEY"]).not.toHaveProperty("key");
 
     const rotatedValue = "managed-groq-rotated"; // secret-scan-ok
-    const second = await syncManagedGroqCredential(
-      { env: { [MANAGED_GROQ_ENV_NAME]: rotatedValue } },
-      deps,
-    );
+    const second = await syncManagedGroqCredential({ env: { [MANAGED_GROQ_ENV_NAME]: rotatedValue } }, deps);
     expect(second).toMatchObject({
       status: "synced",
       itemId: legacy.id,

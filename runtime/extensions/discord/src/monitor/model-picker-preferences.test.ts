@@ -2,10 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  readDiscordModelPickerRecentModels,
-  recordDiscordModelPickerRecentModel,
-} from "./model-picker-preferences.js";
+import { readDiscordModelPickerRecentModels, recordDiscordModelPickerRecentModel } from "./model-picker-preferences.js";
 
 const tempDirs: string[] = [];
 

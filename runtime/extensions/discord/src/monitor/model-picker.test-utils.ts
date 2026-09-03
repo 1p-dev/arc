@@ -11,9 +11,7 @@ export function createModelsProviderData(
   const providers = Object.keys(entries).toSorted();
   const insertionProvider = Object.keys(entries)[0];
   const defaultProvider =
-    opts?.defaultProviderOrder === "sorted"
-      ? (providers[0] ?? "openai")
-      : (insertionProvider ?? "openai");
+    opts?.defaultProviderOrder === "sorted" ? (providers[0] ?? "openai") : (insertionProvider ?? "openai");
   return {
     byProvider,
     providers,

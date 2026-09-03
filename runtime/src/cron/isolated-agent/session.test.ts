@@ -35,11 +35,7 @@ vi.mock("../../agents/bootstrap-cache.js", () => ({
 }));
 
 import { clearBootstrapSnapshot } from "../../agents/bootstrap-cache.js";
-import {
-  getSessionEntry,
-  loadSessionStore,
-  evaluateSessionFreshness,
-} from "../../config/sessions.js";
+import { getSessionEntry, loadSessionStore, evaluateSessionFreshness } from "../../config/sessions.js";
 import { resolveCronSession } from "./session.js";
 
 const NOW_MS = 1_737_600_000_000;

@@ -114,10 +114,7 @@ export async function loadSessionStore(): Promise<Record<string, SessionMeta>> {
  * Point-query a single session's metadata by key (O(1)) from the runtime store.
  * Derives the owning agent from the key or uses the explicit fallback agent.
  */
-export function loadSessionMetaPoint(
-  sessionKey: string,
-  fallbackAgentId?: string,
-): SessionMeta | undefined {
+export function loadSessionMetaPoint(sessionKey: string, fallbackAgentId?: string): SessionMeta | undefined {
   const rawAgentId = parseAgentIdFromKey(sessionKey) ?? fallbackAgentId?.trim();
   if (!rawAgentId || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(rawAgentId)) {
     return undefined;
@@ -161,10 +158,7 @@ export function parseAgentIdFromKey(sessionKey: string): string | undefined {
  * Resolve the transcript file path for a session.
  * Uses __agentDir (set by loadSessionStore) then falls back to key parsing.
  */
-export async function resolveSessionFile(
-  meta: SessionMeta,
-  sessionKey: string,
-): Promise<string | null> {
+export async function resolveSessionFile(meta: SessionMeta, sessionKey: string): Promise<string | null> {
   // Explicit path from metadata
   if (meta.sessionFile) {
     const absPath = path.isAbsolute(meta.sessionFile)
@@ -259,10 +253,7 @@ export async function indexDeletedSessions(agentDir: string): Promise<DeletedSes
 /**
  * Find a deleted transcript file by sessionId.
  */
-export async function findDeletedTranscriptById(
-  agentDir: string,
-  sessionId: string,
-): Promise<string | null> {
+export async function findDeletedTranscriptById(agentDir: string, sessionId: string): Promise<string | null> {
   const sessionsDir = path.join(agentsDir(), agentDir, "sessions");
   try {
     const files = await fs.readdir(sessionsDir);

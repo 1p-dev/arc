@@ -79,9 +79,7 @@ describe("failover-policy", () => {
   it("maps failover reasons to cooldown-probe decisions", () => {
     for (const testCase of CASES) {
       expect(shouldAllowCooldownProbeForReason(testCase.reason)).toBe(testCase.allowCooldownProbe);
-      expect(shouldUseTransientCooldownProbeSlot(testCase.reason)).toBe(
-        testCase.useTransientProbeSlot,
-      );
+      expect(shouldUseTransientCooldownProbeSlot(testCase.reason)).toBe(testCase.useTransientProbeSlot);
       // Preserve is the exact negation of consume for any known reason, so it
       // is asserted as that RELATIONSHIP rather than as a second list of
       // values: a policy edit to the canon column must not need two edits here

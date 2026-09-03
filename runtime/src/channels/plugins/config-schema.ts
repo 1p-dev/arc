@@ -23,9 +23,7 @@ export function buildNestedDmConfigSchema() {
     .optional();
 }
 
-export function buildCatchallMultiAccountChannelSchema<T extends ExtendableZodObject>(
-  accountSchema: T,
-): T {
+export function buildCatchallMultiAccountChannelSchema<T extends ExtendableZodObject>(accountSchema: T): T {
   return accountSchema.extend({
     accounts: z.object({}).catchall(accountSchema).optional(),
     defaultAccount: z.string().optional(),

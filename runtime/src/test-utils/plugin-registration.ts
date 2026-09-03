@@ -7,9 +7,7 @@ type RegistrablePlugin = {
   register(api: EasyPluginApi): void;
 };
 
-export function registerSingleProviderPlugin(params: {
-  register(api: EasyPluginApi): void;
-}): ProviderPlugin {
+export function registerSingleProviderPlugin(params: { register(api: EasyPluginApi): void }): ProviderPlugin {
   const captured = createCapturedPluginRegistration();
   params.register(captured.api);
   const provider = captured.providers[0];

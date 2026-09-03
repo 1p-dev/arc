@@ -85,9 +85,7 @@ function matchesAnyPattern(value: string, patterns: readonly RegExp[]): boolean 
 }
 
 function isAlwaysBlockedSkillEnvKey(key: string): boolean {
-  return (
-    isDangerousHostEnvVarName(key) || matchesAnyPattern(key, SKILL_ALWAYS_BLOCKED_ENV_PATTERNS)
-  );
+  return isDangerousHostEnvVarName(key) || matchesAnyPattern(key, SKILL_ALWAYS_BLOCKED_ENV_PATTERNS);
 }
 
 function sanitizeSkillEnvOverrides(params: {
@@ -158,8 +156,7 @@ function applySkillConfigEnvOverrides(params: {
   if (skillConfig.env) {
     for (const [rawKey, envValue] of Object.entries(skillConfig.env)) {
       const envKey = rawKey.trim();
-      const hasExternallyManagedValue =
-        process.env[envKey] !== undefined && !activeSkillEnvEntries.has(envKey);
+      const hasExternallyManagedValue = process.env[envKey] !== undefined && !activeSkillEnvEntries.has(envKey);
       if (!envKey || !envValue || hasExternallyManagedValue) {
         continue;
       }
@@ -178,8 +175,7 @@ function applySkillConfigEnvOverrides(params: {
     }) ?? "";
   const canInjectPrimaryEnv =
     normalizedPrimaryEnv &&
-    (process.env[normalizedPrimaryEnv] === undefined ||
-      activeSkillEnvEntries.has(normalizedPrimaryEnv));
+    (process.env[normalizedPrimaryEnv] === undefined || activeSkillEnvEntries.has(normalizedPrimaryEnv));
   if (canInjectPrimaryEnv && resolvedApiKey) {
     if (!pendingOverrides[normalizedPrimaryEnv]) {
       pendingOverrides[normalizedPrimaryEnv] = resolvedApiKey;
@@ -239,10 +235,7 @@ export function applySkillEnvOverrides(params: { skills: SkillEntry[]; config?: 
   return createEnvReverter(updates);
 }
 
-export function applySkillEnvOverridesFromSnapshot(params: {
-  snapshot?: SkillSnapshot;
-  config?: EasyConfig;
-}) {
+export function applySkillEnvOverridesFromSnapshot(params: { snapshot?: SkillSnapshot; config?: EasyConfig }) {
   const { snapshot } = params;
   const config = resolveSkillRuntimeConfig(params.config);
   if (!snapshot) {

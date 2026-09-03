@@ -8,11 +8,7 @@ export type ProviderAttributionVerification =
   | "vendor-sdk-hook-only"
   | "internal-runtime";
 
-export type ProviderAttributionHook =
-  | "request-headers"
-  | "default-headers"
-  | "user-agent-extra"
-  | "custom-user-agent";
+export type ProviderAttributionHook = "request-headers" | "default-headers" | "user-agent-extra" | "custom-user-agent";
 
 export type ProviderAttributionPolicy = {
   provider: string;

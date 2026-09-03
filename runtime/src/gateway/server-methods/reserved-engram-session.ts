@@ -2,12 +2,7 @@ import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
 import type { EasyConfig } from "../../config/types.easy.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
-import {
-  isAcpSessionKey,
-  isValidAgentId,
-  normalizeAgentId,
-  parseAgentSessionKey,
-} from "../../routing/session-key.js";
+import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.js";
@@ -37,10 +32,7 @@ const RESERVED_ENGRAM_MUTATION_SESSION_KEY_PARAMS: Readonly<Record<string, strin
   "trash.restore": "key",
 };
 
-function reservedMutationSessionKeys(
-  method: string,
-  requestParams: Record<string, unknown>,
-): string[] {
+function reservedMutationSessionKeys(method: string, requestParams: Record<string, unknown>): string[] {
   if (method === "chat.mode" && requestParams.action !== "set") return [];
   if (method.startsWith("trash.") && requestParams.type !== "chat") return [];
   if (method === "session_index.archiveMany" || method === "session_index.setProjects") {
@@ -57,10 +49,7 @@ function reservedMutationSessionKeys(
   return typeof value === "string" && value.trim() ? [value.trim()] : [];
 }
 
-export function isReservedEngramSession(params: {
-  sessionKey: string;
-  config: EasyConfig;
-}): boolean {
+export function isReservedEngramSession(params: { sessionKey: string; config: EasyConfig }): boolean {
   return isEngramAgentId(
     resolveSessionAgentId({
       sessionKey: params.sessionKey,
@@ -81,11 +70,7 @@ export function rejectReservedEngramSessionMutation(params: {
   if (!isReservedEngramSession(params)) {
     return false;
   }
-  params.respond(
-    false,
-    undefined,
-    errorShape(ErrorCodes.INVALID_REQUEST, ENGRAM_SESSION_READ_ONLY_ERROR),
-  );
+  params.respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ENGRAM_SESSION_READ_ONLY_ERROR));
   return true;
 }
 
@@ -145,9 +130,7 @@ export function rejectUnregisteredPluginChatAppend(params: {
   // agent:<id>:..., malformed agent:<id>, and bare agent ids; everything else
   // is legacy main-session syntax.
   const scopedMatch = /^agent:([^:]+)/.exec(sessionKey);
-  const rawAgentId =
-    scopedMatch?.[1] ??
-    (!sessionKey.includes(":") && !sessionKey.includes("/") ? sessionKey : "main");
+  const rawAgentId = scopedMatch?.[1] ?? (!sessionKey.includes(":") && !sessionKey.includes("/") ? sessionKey : "main");
   if (!isValidAgentId(rawAgentId)) {
     params.respond(
       false,
@@ -167,11 +150,7 @@ export function rejectUnregisteredPluginChatAppend(params: {
   }
   const config = params.loadConfig();
   if (isEngramAgentId(agentId)) {
-    params.respond(
-      false,
-      undefined,
-      errorShape(ErrorCodes.INVALID_REQUEST, ENGRAM_SESSION_READ_ONLY_ERROR),
-    );
+    params.respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ENGRAM_SESSION_READ_ONLY_ERROR));
     return true;
   }
   if (agentId === FALLBACK_AGENT_ID) {

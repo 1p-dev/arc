@@ -220,9 +220,7 @@ describe("resolveExecHostRouting", () => {
             if (decision.kind !== "refuse") {
               continue;
             }
-            expect(decision.refusal.message).not.toContain(
-              `Set tools.exec.host="${configuredHost}"`,
-            );
+            expect(decision.refusal.message).not.toContain(`Set tools.exec.host="${configuredHost}"`);
           }
         }
       }

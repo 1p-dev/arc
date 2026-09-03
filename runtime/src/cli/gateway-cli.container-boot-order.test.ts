@@ -28,11 +28,7 @@ import path from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readConfigFileSnapshot } from "../config/config.js";
-import {
-  clearConfigCache,
-  clearConfigSnapshotCache,
-  clearRuntimeConfigSnapshot,
-} from "../config/io.js";
+import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "../config/io.js";
 import { withEnvAsync } from "../test-utils/env.js";
 
 const runtime = vi.hoisted(() => ({
@@ -82,9 +78,7 @@ const CONTAINER_ARGV = ["node", "/app/easy.mjs", "gateway", "--bind", "lan", "--
  * as the same command, or the guard that was fixed here comes back for the
  * installs that did not get updated.
  */
-const LEGACY_CONTAINER_ARGV = CONTAINER_ARGV.map((token) =>
-  token === "/app/easy.mjs" ? "/app/openclaw.mjs" : token,
-);
+const LEGACY_CONTAINER_ARGV = CONTAINER_ARGV.map((token) => (token === "/app/easy.mjs" ? "/app/openclaw.mjs" : token));
 
 const RETIRED_ROOT_IDS = ["easy-models", "email"] as const;
 
@@ -194,9 +188,7 @@ function buildBootProgram(): Command {
   program.enablePositionalOptions();
   program.exitOverride();
   registerPreActionHooks(program, "0.0.0-boot-order-fixture");
-  addGatewayRunCommand(
-    program.command("gateway").description("Run, inspect, and query the WebSocket Gateway"),
-  );
+  addGatewayRunCommand(program.command("gateway").description("Run, inspect, and query the WebSocket Gateway"));
   return program;
 }
 
@@ -255,15 +247,15 @@ describe("container gateway boot order", () => {
         const before = await readConfigFileSnapshot();
         expect(before.exists).toBe(true);
         expect(before.valid).toBe(false);
-        expect(
-          before.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n"),
-        ).toContain("plugins.load.paths");
+        expect(before.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n")).toContain(
+          "plugins.load.paths",
+        );
         // Step 4: the id-level records never made the config invalid -- they are
         // warnings. Only the load paths were fatal, and only they needed the
         // guard out of the way. Both lists still have to converge off one boot.
-        expect(
-          before.warnings.map((warning) => `${warning.path}: ${warning.message}`).join("\n"),
-        ).toContain("team-orchestration");
+        expect(before.warnings.map((warning) => `${warning.path}: ${warning.message}`).join("\n")).toContain(
+          "team-orchestration",
+        );
 
         runtime.startGatewayServer.mockImplementation(async (port) => {
           expect(port).toBe(18789);
@@ -310,9 +302,9 @@ describe("container gateway boot order", () => {
       await withEnvAsync(fixture.env, async () => {
         const { ensureConfigReady } = await import("./program/config-guard.js");
         const { defaultRuntime } = await import("../runtime.js");
-        await expect(
-          ensureConfigReady({ runtime: defaultRuntime, commandPath: ["message"] }),
-        ).rejects.toThrow("__exit__:1");
+        await expect(ensureConfigReady({ runtime: defaultRuntime, commandPath: ["message"] })).rejects.toThrow(
+          "__exit__:1",
+        );
         expect(runtime.exitCodes).toEqual([1]);
         expect(runtime.errors.join("\n")).toContain("Config invalid");
       });
@@ -337,9 +329,9 @@ describe("container gateway boot order", () => {
         const before = await readConfigFileSnapshot();
         expect(before.exists).toBe(true);
         expect(before.valid).toBe(false);
-        expect(
-          before.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n"),
-        ).toContain("plugins.installs.team-orchestration.source");
+        expect(before.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n")).toContain(
+          "plugins.installs.team-orchestration.source",
+        );
 
         runtime.startGatewayServer.mockImplementation(async () => {
           await reconcileContainerConfigBeforePluginDiscovery({
@@ -378,9 +370,9 @@ describe("container gateway boot order", () => {
       await withEnvAsync(fixture.env, async () => {
         const { ensureConfigReady } = await import("./program/config-guard.js");
         const { defaultRuntime } = await import("../runtime.js");
-        await expect(
-          ensureConfigReady({ runtime: defaultRuntime, commandPath: ["message"] }),
-        ).rejects.toThrow("__exit__:1");
+        await expect(ensureConfigReady({ runtime: defaultRuntime, commandPath: ["message"] })).rejects.toThrow(
+          "__exit__:1",
+        );
         expect(runtime.exitCodes).toEqual([1]);
         expect(runtime.errors.join("\n")).toContain("Config invalid");
       });

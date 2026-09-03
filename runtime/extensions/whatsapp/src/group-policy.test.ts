@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveWhatsAppGroupRequireMention,
-  resolveWhatsAppGroupToolPolicy,
-} from "./group-policy.js";
+import { resolveWhatsAppGroupRequireMention, resolveWhatsAppGroupToolPolicy } from "./group-policy.js";
 
 describe("whatsapp group policy", () => {
   it("uses generic channel group policy helpers", () => {

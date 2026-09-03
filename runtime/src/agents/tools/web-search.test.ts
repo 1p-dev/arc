@@ -3,10 +3,7 @@ import { __testing as braveTesting } from "../../../extensions/brave/src/brave-w
 import { __testing as moonshotTesting } from "../../../extensions/moonshot/src/kimi-web-search-provider.js";
 import { __testing as perplexityTesting } from "../../../extensions/perplexity/web-search-provider.js";
 import { __testing as xaiTesting } from "../../../extensions/xai/src/grok-web-search-provider.js";
-import {
-  buildUnsupportedSearchFilterResponse,
-  mergeScopedSearchConfig,
-} from "../../plugin-sdk/provider-web-search.js";
+import { buildUnsupportedSearchFilterResponse, mergeScopedSearchConfig } from "../../plugin-sdk/provider-web-search.js";
 import { withEnv } from "../../test-utils/env.js";
 const {
   inferPerplexityBaseUrlFromApiKey,
@@ -19,16 +16,9 @@ const {
   normalizeToIsoDate,
   isoToPerplexityDate,
 } = perplexityTesting;
-const {
-  normalizeBraveLanguageParams,
-  normalizeFreshness,
-  resolveBraveMode,
-  mapBraveLlmContextResults,
-} = braveTesting;
-const { resolveGrokApiKey, resolveGrokModel, resolveGrokInlineCitations, extractGrokContent } =
-  xaiTesting;
-const { resolveKimiApiKey, resolveKimiModel, resolveKimiBaseUrl, extractKimiCitations } =
-  moonshotTesting;
+const { normalizeBraveLanguageParams, normalizeFreshness, resolveBraveMode, mapBraveLlmContextResults } = braveTesting;
+const { resolveGrokApiKey, resolveGrokModel, resolveGrokInlineCitations, extractGrokContent } = xaiTesting;
+const { resolveKimiApiKey, resolveKimiModel, resolveKimiBaseUrl, extractKimiCitations } = moonshotTesting;
 
 const moonshotApiKeyEnv = ["MOONSHOT_API", "KEY"].join("_");
 const openRouterApiKeyEnv = ["OPENROUTER_API", "KEY"].join("_");
@@ -51,39 +41,31 @@ describe("web_search perplexity compatibility routing", () => {
   });
 
   it("resolves OpenRouter env auth and transport", () => {
-    withEnv(
-      { [perplexityApiKeyEnv]: undefined, [openRouterApiKeyEnv]: openRouterPerplexityApiKey },
-      () => {
-        expect(resolvePerplexityApiKey(undefined)).toEqual({
-          apiKey: openRouterPerplexityApiKey,
-          source: "openrouter_env",
-        });
-        expect(resolvePerplexityTransport(undefined)).toMatchObject({
-          baseUrl: "https://openrouter.ai/api/v1",
-          model: "perplexity/sonar-pro",
-          transport: "chat_completions",
-        });
-      },
-    );
+    withEnv({ [perplexityApiKeyEnv]: undefined, [openRouterApiKeyEnv]: openRouterPerplexityApiKey }, () => {
+      expect(resolvePerplexityApiKey(undefined)).toEqual({
+        apiKey: openRouterPerplexityApiKey,
+        source: "openrouter_env",
+      });
+      expect(resolvePerplexityTransport(undefined)).toMatchObject({
+        baseUrl: "https://openrouter.ai/api/v1",
+        model: "perplexity/sonar-pro",
+        transport: "chat_completions",
+      });
+    });
   });
 
   it("uses native Search API for direct Perplexity when no legacy overrides exist", () => {
-    withEnv(
-      { [perplexityApiKeyEnv]: directPerplexityApiKey, [openRouterApiKeyEnv]: undefined },
-      () => {
-        expect(resolvePerplexityTransport(undefined)).toMatchObject({
-          baseUrl: "https://api.perplexity.ai",
-          model: "perplexity/sonar-pro",
-          transport: "search_api",
-        });
-      },
-    );
+    withEnv({ [perplexityApiKeyEnv]: directPerplexityApiKey, [openRouterApiKeyEnv]: undefined }, () => {
+      expect(resolvePerplexityTransport(undefined)).toMatchObject({
+        baseUrl: "https://api.perplexity.ai",
+        model: "perplexity/sonar-pro",
+        transport: "search_api",
+      });
+    });
   });
 
   it("switches direct Perplexity to chat completions when model override is configured", () => {
-    expect(resolvePerplexityModel({ model: "perplexity/sonar-reasoning-pro" })).toBe(
-      "perplexity/sonar-reasoning-pro",
-    );
+    expect(resolvePerplexityModel({ model: "perplexity/sonar-reasoning-pro" })).toBe("perplexity/sonar-reasoning-pro");
     expect(
       resolvePerplexityTransport({
         apiKey: directPerplexityApiKey,
@@ -110,12 +92,10 @@ describe("web_search perplexity compatibility routing", () => {
   it("normalizes direct Perplexity models for chat completions", () => {
     expect(isDirectPerplexityBaseUrl("https://api.perplexity.ai")).toBe(true);
     expect(isDirectPerplexityBaseUrl("https://openrouter.ai/api/v1")).toBe(false);
-    expect(resolvePerplexityRequestModel("https://api.perplexity.ai", "perplexity/sonar-pro")).toBe(
-      "sonar-pro",
+    expect(resolvePerplexityRequestModel("https://api.perplexity.ai", "perplexity/sonar-pro")).toBe("sonar-pro");
+    expect(resolvePerplexityRequestModel("https://openrouter.ai/api/v1", "perplexity/sonar-pro")).toBe(
+      "perplexity/sonar-pro",
     );
-    expect(
-      resolvePerplexityRequestModel("https://openrouter.ai/api/v1", "perplexity/sonar-pro"),
-    ).toBe("perplexity/sonar-pro");
   });
 });
 
@@ -280,9 +260,7 @@ describe("web_search kimi config resolution", () => {
   });
 
   it("uses config baseUrl when provided", () => {
-    expect(resolveKimiBaseUrl({ baseUrl: "https://kimi.example/v1" })).toBe(
-      "https://kimi.example/v1",
-    );
+    expect(resolveKimiBaseUrl({ baseUrl: "https://kimi.example/v1" })).toBe("https://kimi.example/v1");
   });
 
   it("falls back to default baseUrl", () => {

@@ -2,14 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { DEFAULT_PROJECT_ID, setSessionProjectId, setSystemAgentIds } from "../../projects/store.js";
 import { listGatewayMethods } from "../server-methods-list.js";
-import {
-  DEFAULT_PROJECT_ID,
-  setSessionProjectId,
-  setSystemAgentIds,
-} from "../../projects/store.js";
 import { projectsHandlers } from "./projects.js";
 
 let directory = "";
@@ -88,9 +83,10 @@ describe("every project_not_found site answers the same clean shape", () => {
     // link validates the assignment and members.list reads a membership set --
     // so neither can produce project_not_found to pin. Recorded rather than
     // forced, and the entity-type refusal below is what they answer instead.
-    expect(
-      await call("project.members.list", { projectId: "ghost-project", entityType: "contact" }),
-    ).toMatchObject({ ok: false, error: { message: "invalid_project_entity_type" } });
+    expect(await call("project.members.list", { projectId: "ghost-project", entityType: "contact" })).toMatchObject({
+      ok: false,
+      error: { message: "invalid_project_entity_type" },
+    });
   });
 });
 
@@ -134,36 +130,46 @@ describe("project gateway handlers", () => {
       ok: true,
       payload: { pinnedProjectIds: [projectId] },
     });
-    expect(await call("project.update", {
-      projectId,
-      avatar: { kind: "icon", value: "lucide:brain" },
-    })).toMatchObject({
+    expect(
+      await call("project.update", {
+        projectId,
+        avatar: { kind: "icon", value: "lucide:brain" },
+      }),
+    ).toMatchObject({
       ok: true,
       payload: { project: { avatar: { kind: "icon", value: "lucide:brain" } } },
     });
-    expect(await call("project.update", {
-      projectId,
-      avatar: { kind: "icon", value: "lucide:unknown" },
-    })).toMatchObject({
+    expect(
+      await call("project.update", {
+        projectId,
+        avatar: { kind: "icon", value: "lucide:unknown" },
+      }),
+    ).toMatchObject({
       ok: false,
       error: { message: "invalid_project_avatar_icon" },
     });
-    expect(await call("project.update", {
-      projectId,
-      avatar: { kind: "image", value: "fake-revision" },
-    })).toMatchObject({
+    expect(
+      await call("project.update", {
+        projectId,
+        avatar: { kind: "image", value: "fake-revision" },
+      }),
+    ).toMatchObject({
       ok: false,
       error: { message: "project_avatar_image_http_required" },
     });
-    expect(await call("project.link", {
-      projectId,
-      entityType: "flow",
-      entityId: "workspace::flow",
-    })).toMatchObject({ ok: true, payload: { ok: true } });
-    expect(await call("project.members.list", {
-      projectId,
-      entityType: "flow",
-    })).toEqual({
+    expect(
+      await call("project.link", {
+        projectId,
+        entityType: "flow",
+        entityId: "workspace::flow",
+      }),
+    ).toMatchObject({ ok: true, payload: { ok: true } });
+    expect(
+      await call("project.members.list", {
+        projectId,
+        entityType: "flow",
+      }),
+    ).toEqual({
       ok: true,
       payload: {
         entityIds: ["workspace::flow"],
@@ -171,18 +177,22 @@ describe("project gateway handlers", () => {
       },
       error: undefined,
     });
-    expect(await call("project.membership.get", {
-      entityType: "flow",
-      entityId: "workspace::flow",
-    })).toEqual({
+    expect(
+      await call("project.membership.get", {
+        entityType: "flow",
+        entityId: "workspace::flow",
+      }),
+    ).toEqual({
       ok: true,
       payload: { projectIds: [projectId] },
       error: undefined,
     });
-    expect(await call("project.members.list", {
-      projectId: DEFAULT_PROJECT_ID,
-      entityType: "flow",
-    })).toEqual({
+    expect(
+      await call("project.members.list", {
+        projectId: DEFAULT_PROJECT_ID,
+        entityType: "flow",
+      }),
+    ).toEqual({
       ok: true,
       payload: {
         entityIds: [],
@@ -190,11 +200,13 @@ describe("project gateway handlers", () => {
       },
       error: undefined,
     });
-    expect(await call("project.unlink", {
-      projectId,
-      entityType: "flow",
-      entityId: "workspace::flow",
-    })).toMatchObject({ ok: true });
+    expect(
+      await call("project.unlink", {
+        projectId,
+        entityType: "flow",
+        entityId: "workspace::flow",
+      }),
+    ).toMatchObject({ ok: true });
     expect(await call("project.delete", { projectId })).toMatchObject({ ok: true });
   });
 
@@ -202,19 +214,25 @@ describe("project gateway handlers", () => {
     const created = await call("project.create", { name: "Inherited" });
     const projectId = (created.payload as { project: { id: string } }).project.id;
     setSessionProjectId("agent:main:chat", projectId);
-    expect(await call("project.entity.created", {
-      entityType: "scheduled_task",
-      entityId: "cron-1",
-      sessionKey: "agent:main:chat",
-    })).toMatchObject({ ok: true, payload: { projectIds: [projectId] } });
-    expect(await call("project.entities.reconcile", {
-      entityType: "contact_list",
-      entityIds: ["list-1", "list-2"],
-    })).toMatchObject({ ok: true, payload: { linked: 2 } });
-    expect(await call("project.entity.deleted", {
-      entityType: "scheduled_task",
-      entityId: "cron-1",
-    })).toMatchObject({ ok: true, payload: { deleted: 1 } });
+    expect(
+      await call("project.entity.created", {
+        entityType: "scheduled_task",
+        entityId: "cron-1",
+        sessionKey: "agent:main:chat",
+      }),
+    ).toMatchObject({ ok: true, payload: { projectIds: [projectId] } });
+    expect(
+      await call("project.entities.reconcile", {
+        entityType: "contact_list",
+        entityIds: ["list-1", "list-2"],
+      }),
+    ).toMatchObject({ ok: true, payload: { linked: 2 } });
+    expect(
+      await call("project.entity.deleted", {
+        entityType: "scheduled_task",
+        entityId: "cron-1",
+      }),
+    ).toMatchObject({ ok: true, payload: { deleted: 1 } });
   });
 
   it("returns stable validation errors and protects Default Project", async () => {
@@ -229,40 +247,50 @@ describe("project gateway handlers", () => {
     });
     // project_not_found moved to the clean payload form for EVERY site in this
     // file; the per-site pins are in their own describe below.
-    expect(await call("project.link", {
-      projectId: DEFAULT_PROJECT_ID,
-      entityType: "contact",
-      entityId: "contact-1",
-    })).toMatchObject({ ok: false, error: { message: "invalid_project_entity_type" } });
+    expect(
+      await call("project.link", {
+        projectId: DEFAULT_PROJECT_ID,
+        entityType: "contact",
+        entityId: "contact-1",
+      }),
+    ).toMatchObject({ ok: false, error: { message: "invalid_project_entity_type" } });
     for (const entityType of ["memory", "workspace"]) {
-      expect(await call("project.link", {
-        projectId: DEFAULT_PROJECT_ID,
-        entityType,
-        entityId: `${entityType}-1`,
-      })).toMatchObject({
+      expect(
+        await call("project.link", {
+          projectId: DEFAULT_PROJECT_ID,
+          entityType,
+          entityId: `${entityType}-1`,
+        }),
+      ).toMatchObject({
         ok: false,
         error: { message: "context_connections_required_for_project_resource" },
       });
-      expect(await call("project.unlink", {
-        projectId: DEFAULT_PROJECT_ID,
-        entityType,
-        entityId: `${entityType}-1`,
-      })).toMatchObject({
+      expect(
+        await call("project.unlink", {
+          projectId: DEFAULT_PROJECT_ID,
+          entityType,
+          entityId: `${entityType}-1`,
+        }),
+      ).toMatchObject({
         ok: false,
         error: { message: "context_connections_required_for_project_resource" },
       });
-      expect(await call("project.entity.created", {
-        projectId: DEFAULT_PROJECT_ID,
-        entityType,
-        entityId: `${entityType}-1`,
-      })).toMatchObject({
+      expect(
+        await call("project.entity.created", {
+          projectId: DEFAULT_PROJECT_ID,
+          entityType,
+          entityId: `${entityType}-1`,
+        }),
+      ).toMatchObject({
         ok: false,
         error: { message: "context_connections_required_for_project_resource" },
       });
-      expect(await call("project.entities.reconcile", {
-        entityType,
-        entityIds: [`${entityType}-1`],
-      })).toMatchObject({
+      expect(
+        await call("project.entities.reconcile", {
+          entityType,
+          entityIds: [`${entityType}-1`],
+        }),
+      ).toMatchObject({
         ok: false,
         error: { message: "context_connections_required_for_project_resource" },
       });
@@ -271,10 +299,12 @@ describe("project gateway handlers", () => {
       ok: false,
       error: { message: "cannot_delete_default_project" },
     });
-    expect(await call("project.update", {
-      projectId: DEFAULT_PROJECT_ID,
-      name: "Renamed",
-    })).toMatchObject({
+    expect(
+      await call("project.update", {
+        projectId: DEFAULT_PROJECT_ID,
+        name: "Renamed",
+      }),
+    ).toMatchObject({
       ok: false,
       error: { message: "cannot_rename_default_project" },
     });
@@ -287,24 +317,30 @@ describe("project gateway handlers", () => {
     const twoId = (two.payload as { project: { id: string } }).project.id;
     await call("project.link", { projectId: oneId, entityType: "job", entityId: "job-1" });
     await call("project.link", { projectId: twoId, entityType: "job", entityId: "job-1" });
-    expect(await call("project.membership.get", {
-      entityType: "job",
-      entityId: "job-1",
-    })).toMatchObject({
+    expect(
+      await call("project.membership.get", {
+        entityType: "job",
+        entityId: "job-1",
+      }),
+    ).toMatchObject({
       ok: true,
       payload: { projectIds: [twoId] },
     });
 
     setSystemAgentIds(["coordinator"]);
-    expect(await call("project.link", {
-      projectId: oneId,
-      entityType: "agent",
-      entityId: "coordinator",
-    })).toMatchObject({ ok: false, error: { message: "project_entity_membership_immutable" } });
-    expect(await call("project.unlink", {
-      projectId: DEFAULT_PROJECT_ID,
-      entityType: "agent",
-      entityId: "passthrough",
-    })).toMatchObject({ ok: false, error: { message: "project_entity_membership_immutable" } });
+    expect(
+      await call("project.link", {
+        projectId: oneId,
+        entityType: "agent",
+        entityId: "coordinator",
+      }),
+    ).toMatchObject({ ok: false, error: { message: "project_entity_membership_immutable" } });
+    expect(
+      await call("project.unlink", {
+        projectId: DEFAULT_PROJECT_ID,
+        entityType: "agent",
+        entityId: "passthrough",
+      }),
+    ).toMatchObject({ ok: false, error: { message: "project_entity_membership_immutable" } });
   });
 });

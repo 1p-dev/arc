@@ -9,12 +9,7 @@ export function isRemoteEnvironment(): boolean {
     return true;
   }
 
-  if (
-    process.platform === "linux" &&
-    !process.env.DISPLAY &&
-    !process.env.WAYLAND_DISPLAY &&
-    !isWSLEnv()
-  ) {
+  if (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !isWSLEnv()) {
     return true;
   }
 

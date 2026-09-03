@@ -48,17 +48,12 @@ export async function applyInlineDirectivesFastLane(
   }
 
   const agentCfg = params.agentCfg;
-  const {
-    currentThinkLevel,
-    currentFastMode,
-    currentVerboseLevel,
-    currentReasoningLevel,
-    currentElevatedLevel,
-  } = await resolveCurrentDirectiveLevels({
-    sessionEntry,
-    agentCfg,
-    resolveDefaultThinkingLevel: () => modelState.resolveDefaultThinkingLevel(),
-  });
+  const { currentThinkLevel, currentFastMode, currentVerboseLevel, currentReasoningLevel, currentElevatedLevel } =
+    await resolveCurrentDirectiveLevels({
+      sessionEntry,
+      agentCfg,
+      resolveDefaultThinkingLevel: () => modelState.resolveDefaultThinkingLevel(),
+    });
 
   const directiveAck = await handleDirectiveOnly({
     cfg,
@@ -81,9 +76,7 @@ export async function applyInlineDirectivesFastLane(
     model,
     initialModelLabel: params.initialModelLabel,
     formatModelSwitchEvent,
-    ...(params.modelRefusalRequestId
-      ? { modelRefusalRequestId: params.modelRefusalRequestId }
-      : {}),
+    ...(params.modelRefusalRequestId ? { modelRefusalRequestId: params.modelRefusalRequestId } : {}),
     currentThinkLevel,
     currentFastMode,
     currentVerboseLevel,

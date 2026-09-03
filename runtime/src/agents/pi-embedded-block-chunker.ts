@@ -30,11 +30,7 @@ type ParagraphBreak = {
  * the span is unterminated (nothing to protect) or the line is not reachable
  * from this window.
  */
-function fenceCloseLineStart(
-  window: string,
-  offset: number,
-  span: FenceSpan,
-): number | undefined {
+function fenceCloseLineStart(window: string, offset: number, span: FenceSpan): number | undefined {
   const relativeEnd = span.end - offset;
   if (relativeEnd <= 0 || relativeEnd > window.length) {
     return undefined;
@@ -93,12 +89,7 @@ function clampBreakOutOfFenceMarker(params: {
   return pastFence > 0 && pastFence <= window.length ? pastFence : index;
 }
 
-function findSafeSentenceBreakIndex(
-  text: string,
-  fenceSpans: FenceSpan[],
-  minChars: number,
-  offset = 0,
-): number {
+function findSafeSentenceBreakIndex(text: string, fenceSpans: FenceSpan[], minChars: number, offset = 0): number {
   const matches = text.matchAll(/[.!?](?=\s|$)/g);
   let sentenceIdx = -1;
   for (const match of matches) {
@@ -136,9 +127,7 @@ function findSafeParagraphBreakIndex(params: {
         return candidate;
       }
     }
-    paragraphIdx = reverse
-      ? text.lastIndexOf("\n\n", paragraphIdx - 1)
-      : text.indexOf("\n\n", paragraphIdx + 2);
+    paragraphIdx = reverse ? text.lastIndexOf("\n\n", paragraphIdx - 1) : text.indexOf("\n\n", paragraphIdx + 2);
   }
   return -1;
 }
@@ -156,9 +145,7 @@ function findSafeNewlineBreakIndex(params: {
     if (newlineIdx >= minChars && isSafeFenceBreak(fenceSpans, offset + newlineIdx)) {
       return newlineIdx;
     }
-    newlineIdx = reverse
-      ? text.lastIndexOf("\n", newlineIdx - 1)
-      : text.indexOf("\n", newlineIdx + 1);
+    newlineIdx = reverse ? text.lastIndexOf("\n", newlineIdx - 1) : text.indexOf("\n", newlineIdx + 1);
   }
   return -1;
 }
@@ -266,8 +253,7 @@ export class EmbeddedBlockChunker {
       start = consumed.start;
       reopenFence = consumed.reopenFence;
 
-      const nextLength =
-        (reopenFence ? `${reopenFence.openLine}\n`.length : 0) + (source.length - start);
+      const nextLength = (reopenFence ? `${reopenFence.openLine}\n`.length : 0) + (source.length - start);
       if (nextLength < minChars && !force) {
         break;
       }
@@ -314,18 +300,11 @@ export class EmbeddedBlockChunker {
     }
 
     const nextStart =
-      absoluteBreakIdx < source.length && /\s/.test(source[absoluteBreakIdx])
-        ? absoluteBreakIdx + 1
-        : absoluteBreakIdx;
+      absoluteBreakIdx < source.length && /\s/.test(source[absoluteBreakIdx]) ? absoluteBreakIdx + 1 : absoluteBreakIdx;
     return { start: skipLeadingNewlines(source, nextStart), reopenFence: undefined };
   }
 
-  #pickSoftBreakIndex(
-    buffer: string,
-    fenceSpans: FenceSpan[],
-    minCharsOverride?: number,
-    offset = 0,
-  ): BreakResult {
+  #pickSoftBreakIndex(buffer: string, fenceSpans: FenceSpan[], minCharsOverride?: number, offset = 0): BreakResult {
     const minChars = Math.max(1, Math.floor(minCharsOverride ?? this.#chunking.minChars));
     if (buffer.length < minChars) {
       return { index: -1 };
@@ -368,12 +347,7 @@ export class EmbeddedBlockChunker {
     return { index: -1 };
   }
 
-  #pickBreakIndex(
-    buffer: string,
-    fenceSpans: FenceSpan[],
-    minCharsOverride?: number,
-    offset = 0,
-  ): BreakResult {
+  #pickBreakIndex(buffer: string, fenceSpans: FenceSpan[], minCharsOverride?: number, offset = 0): BreakResult {
     const minChars = Math.max(1, Math.floor(minCharsOverride ?? this.#chunking.minChars));
     const maxChars = Math.max(minChars, Math.floor(this.#chunking.maxChars));
     if (buffer.length < minChars) {

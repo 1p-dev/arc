@@ -284,10 +284,7 @@ describe("browser resource diagnostics", () => {
         processes: [
           {
             pid: 211,
-            cmdline: [
-              "/opt/chrome-headless-shell/chrome-headless-shell",
-              `--user-data-dir=${ownedDir}`,
-            ],
+            cmdline: ["/opt/chrome-headless-shell/chrome-headless-shell", `--user-data-dir=${ownedDir}`],
             rssAnonBytes: 37 * MIB,
           },
           {
@@ -298,10 +295,7 @@ describe("browser resource diagnostics", () => {
           },
           {
             pid: 212,
-            cmdline: [
-              "/opt/chrome-headless-shell/chrome-headless-shell",
-              `--user-data-dir=${externalDir}`,
-            ],
+            cmdline: ["/opt/chrome-headless-shell/chrome-headless-shell", `--user-data-dir=${externalDir}`],
             rssAnonBytes: 99 * MIB,
           },
         ],

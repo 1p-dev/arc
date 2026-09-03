@@ -39,12 +39,9 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   // The key determines the storage principal. A legacy scan may find the same
   // key in a stale/deleted agent directory; that metadata cannot redirect an
   // append into a different namespace.
-  const meta =
-    !loadedAgentDir || loadedAgentDir.trim().toLowerCase() === agentId ? loadedMeta : undefined;
+  const meta = !loadedAgentDir || loadedAgentDir.trim().toLowerCase() === agentId ? loadedMeta : undefined;
   const proposedSessionId =
-    typeof meta?.sessionId === "string" && meta.sessionId.trim().length > 0
-      ? meta.sessionId
-      : randomUUID();
+    typeof meta?.sessionId === "string" && meta.sessionId.trim().length > 0 ? meta.sessionId : randomUUID();
   const sessionsDir = nodePath.join(resolveEasyStateDir(), "agents", agentId, "sessions");
   await fs.mkdir(sessionsDir, { recursive: true });
 
@@ -60,9 +57,7 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
       source && typeof source === "object" ? { ...(source as Record<string, unknown>) } : {};
     delete base.__agentDir;
     const authoritativeSessionId =
-      typeof base.sessionId === "string" && base.sessionId.trim().length > 0
-        ? base.sessionId
-        : proposedSessionId;
+      typeof base.sessionId === "string" && base.sessionId.trim().length > 0 ? base.sessionId : proposedSessionId;
     base.sessionId = authoritativeSessionId;
     if (created) base.easySessionVersion = CURRENT_EASY_SESSION_VERSION;
     if (typeof base.sessionFile !== "string" || base.sessionFile.trim().length === 0) {
@@ -76,8 +71,7 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   }
 
   const sessionId = stored.sessionId;
-  const easySessionVersion =
-    typeof stored.easySessionVersion === "number" ? stored.easySessionVersion : undefined;
+  const easySessionVersion = typeof stored.easySessionVersion === "number" ? stored.easySessionVersion : undefined;
   const resolutionMeta = { ...stored, __agentDir: agentId };
   let filePath = await resolveSessionFile(resolutionMeta, sessionKey);
   if (!filePath) filePath = nodePath.join(sessionsDir, `${sessionId}.jsonl`);
@@ -85,9 +79,10 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   try {
     await fs.access(filePath);
   } catch {
-    const initialContents = easySessionVersion === CURRENT_EASY_SESSION_VERSION
-      ? `${JSON.stringify(createEasySessionTranscriptHeader({ sessionId }))}\n`
-      : "";
+    const initialContents =
+      easySessionVersion === CURRENT_EASY_SESSION_VERSION
+        ? `${JSON.stringify(createEasySessionTranscriptHeader({ sessionId }))}\n`
+        : "";
     try {
       await fs.writeFile(filePath, initialContents, { encoding: "utf-8", flag: "wx" });
     } catch (error) {

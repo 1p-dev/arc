@@ -3,16 +3,9 @@ import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveSessionKey, resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
 import { emitSentryEvent, resolveIndicatorType } from "easy/plugin-sdk/infra-runtime";
 import { resolveSentryVisibility } from "easy/plugin-sdk/infra-runtime";
-import {
-  hasOutboundReplyContent,
-  resolveSendableOutboundReplyParts,
-} from "easy/plugin-sdk/reply-payload";
+import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import { resolveSentryReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import {
-  DEFAULT_SENTRY_ACK_MAX_CHARS,
-  resolveSentryPrompt,
-  stripSentryToken,
-} from "easy/plugin-sdk/reply-runtime";
+import { DEFAULT_SENTRY_ACK_MAX_CHARS, resolveSentryPrompt, stripSentryToken } from "easy/plugin-sdk/reply-runtime";
 import { getReplyFromConfig } from "easy/plugin-sdk/reply-runtime";
 import { SENTRY_TOKEN } from "easy/plugin-sdk/reply-runtime";
 import { normalizeMainKey } from "easy/plugin-sdk/routing";
@@ -187,10 +180,7 @@ export async function runWebSentryOnce(opts: {
 
     const reply = resolveSendableOutboundReplyParts(replyPayload);
     const hasMedia = reply.hasMedia;
-    const ackMaxChars = Math.max(
-      0,
-      cfg.agents?.defaults?.sentry?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS,
-    );
+    const ackMaxChars = Math.max(0, cfg.agents?.defaults?.sentry?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS);
     const stripped = stripSentryToken(replyPayload.text, {
       mode: "sentry",
       maxAckChars: ackMaxChars,
@@ -221,10 +211,7 @@ export async function runWebSentryOnce(opts: {
     }
 
     if (hasMedia) {
-      heartbeatLogger.warn(
-        { to: redactedTo },
-        "heartbeat reply contained media; sending text only",
-      );
+      heartbeatLogger.warn({ to: redactedTo }, "heartbeat reply contained media; sending text only");
     }
 
     const finalText = stripped.text || reply.text;
@@ -245,10 +232,7 @@ export async function runWebSentryOnce(opts: {
     }
 
     if (dryRun) {
-      heartbeatLogger.info(
-        { to: redactedTo, reason: "dry-run", chars: finalText.length },
-        "heartbeat dry-run",
-      );
+      heartbeatLogger.info({ to: redactedTo, reason: "dry-run", chars: finalText.length }, "heartbeat dry-run");
       whatsappHeartbeatLog.info(`[dry-run] sentry -> ${redactedTo} (${finalText.length} chars)`);
       return;
     }
@@ -286,9 +270,6 @@ export async function runWebSentryOnce(opts: {
   }
 }
 
-export function resolveSentryRecipients(
-  cfg: ReturnType<typeof loadConfig>,
-  opts: { to?: string; all?: boolean } = {},
-) {
+export function resolveSentryRecipients(cfg: ReturnType<typeof loadConfig>, opts: { to?: string; all?: boolean } = {}) {
   return resolveWhatsAppSentryRecipients(cfg, opts);
 }

@@ -30,10 +30,7 @@ function persistedLockFinalizationError(cause: unknown): Error & {
   persisted: true;
 } {
   return Object.assign(
-    new Error(
-      "Config was written and persisted, but the outer config lock could not be finalized.",
-      { cause },
-    ),
+    new Error("Config was written and persisted, but the outer config lock could not be finalized.", { cause }),
     {
       name: "ConfigRuntimeRefreshError",
       code: "CONFIG_RUNTIME_REFRESH_FAILED" as const,
@@ -49,10 +46,7 @@ function persistedLockFinalizationError(cause: unknown): Error & {
  * (`writeConfigFile` with `configWriteLease`) recognises the holder, while
  * independent writers still contend.
  */
-export async function acquireConfigLock(
-  timeoutMs = 5000,
-  label = "config-write",
-): Promise<ConfigLockRelease> {
+export async function acquireConfigLock(timeoutMs = 5000, label = "config-write"): Promise<ConfigLockRelease> {
   let signalRelease!: () => void;
   let resolveReady!: (release: ConfigLockRelease) => void;
   let rejectReady!: (error: unknown) => void;
@@ -64,23 +58,20 @@ export async function acquireConfigLock(
     rejectReady = reject;
   });
   let held!: Promise<void>;
-  held = withConfigWriteLease(
-    { configPath: resolveEasyConfigPath(), timeoutMs, label },
-    async (lease) => {
-      let didRelease = false;
-      const release = Object.assign(
-        async () => {
-          if (didRelease) return;
-          didRelease = true;
-          signalRelease();
-          await held;
-        },
-        { lease },
-      ) as ConfigLockRelease;
-      resolveReady(release);
-      await released;
-    },
-  );
+  held = withConfigWriteLease({ configPath: resolveEasyConfigPath(), timeoutMs, label }, async (lease) => {
+    let didRelease = false;
+    const release = Object.assign(
+      async () => {
+        if (didRelease) return;
+        didRelease = true;
+        signalRelease();
+        await held;
+      },
+      { lease },
+    ) as ConfigLockRelease;
+    resolveReady(release);
+    await released;
+  });
   void held.catch(rejectReady);
   return await ready;
 }

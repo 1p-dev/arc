@@ -20,10 +20,7 @@ type ToolCall = {
   arguments?: Record<string, unknown>;
 };
 
-type ChromeMcpSessionFactory = Exclude<
-  Parameters<typeof setChromeMcpSessionFactoryForTest>[0],
-  null
->;
+type ChromeMcpSessionFactory = Exclude<Parameters<typeof setChromeMcpSessionFactoryForTest>[0], null>;
 type ChromeMcpSession = Awaited<ReturnType<ChromeMcpSessionFactory>>;
 
 function createFakeSession(): ChromeMcpSession {
@@ -157,21 +154,16 @@ describe("chrome MCP page parsing", () => {
     ]);
 
     await duplicate.stopAllChromeMcpSessions({ preventNew: true });
-    await expect(
-      listChromeMcpTabs("chunk-shared", "/tmp/chrome-mcp-chunk-shared"),
-    ).rejects.toThrow(/runtime is stopping/);
+    await expect(listChromeMcpTabs("chunk-shared", "/tmp/chrome-mcp-chunk-shared")).rejects.toThrow(
+      /runtime is stopping/,
+    );
     expect(duplicate.listChromeMcpSessions()).toEqual([]);
 
     resumeChromeMcpSessions();
-    await expect(
-      duplicate.listChromeMcpTabs("chunk-shared", "/tmp/chrome-mcp-chunk-shared"),
-    ).resolves.toHaveLength(2);
+    await expect(duplicate.listChromeMcpTabs("chunk-shared", "/tmp/chrome-mcp-chunk-shared")).resolves.toHaveLength(2);
     expect(listChromeMcpSessions()).toHaveLength(1);
 
-    await closeChromeMcpSessionVerified(
-      "chunk-shared",
-      "/tmp/chrome-mcp-chunk-shared",
-    );
+    await closeChromeMcpSessionVerified("chunk-shared", "/tmp/chrome-mcp-chunk-shared");
     expect(duplicate.listChromeMcpSessions()).toEqual([]);
   });
 

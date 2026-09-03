@@ -61,10 +61,7 @@ const DEFAULT_IMAGE_QUALITY_PROFILES = {
     maxWidth: 1400,
     maxPixels: 24_000_000,
   },
-} as const satisfies Record<
-  DiffImageQualityPreset,
-  { scale: number; maxWidth: number; maxPixels: number }
->;
+} as const satisfies Record<DiffImageQualityPreset, { scale: number; maxWidth: number; maxPixels: number }>;
 
 export const DEFAULT_DIFFS_TOOL_DEFAULTS: DiffToolDefaults = {
   fontFamily: "Fira Code",
@@ -242,10 +239,7 @@ export function resolveDiffsPluginDefaults(config: unknown): DiffToolDefaults {
     fileFormat: normalizeFileFormat(defaults.fileFormat ?? defaults.imageFormat ?? defaults.format),
     fileQuality,
     fileScale: normalizeFileScale(defaults.fileScale ?? defaults.imageScale, profile.scale),
-    fileMaxWidth: normalizeFileMaxWidth(
-      defaults.fileMaxWidth ?? defaults.imageMaxWidth,
-      profile.maxWidth,
-    ),
+    fileMaxWidth: normalizeFileMaxWidth(defaults.fileMaxWidth ?? defaults.imageMaxWidth, profile.maxWidth),
     mode: normalizeMode(defaults.mode),
   };
 }
@@ -266,17 +260,8 @@ export function resolveDiffsPluginSecurity(config: unknown): DiffsPluginSecurity
 }
 
 export function toPresentationDefaults(defaults: DiffToolDefaults): DiffPresentationDefaults {
-  const {
-    fontFamily,
-    fontSize,
-    lineSpacing,
-    layout,
-    showLineNumbers,
-    diffIndicators,
-    wordWrap,
-    background,
-    theme,
-  } = defaults;
+  const { fontFamily, fontSize, lineSpacing, layout, showLineNumbers, diffIndicators, wordWrap, background, theme } =
+    defaults;
   return {
     fontFamily,
     fontSize,
@@ -325,9 +310,7 @@ function normalizeTheme(theme?: DiffTheme): DiffTheme {
 }
 
 function normalizeFileFormat(fileFormat?: DiffOutputFormat): DiffOutputFormat {
-  return fileFormat && DIFF_OUTPUT_FORMATS.includes(fileFormat)
-    ? fileFormat
-    : DEFAULT_DIFFS_TOOL_DEFAULTS.fileFormat;
+  return fileFormat && DIFF_OUTPUT_FORMATS.includes(fileFormat) ? fileFormat : DEFAULT_DIFFS_TOOL_DEFAULTS.fileFormat;
 }
 
 function normalizeFileQuality(fileQuality?: DiffImageQualityPreset): DiffImageQualityPreset {
@@ -377,11 +360,8 @@ export function resolveDiffImageRenderOptions(params: {
   const format = normalizeFileFormat(
     params.fileFormat ?? params.imageFormat ?? params.format ?? params.defaults.fileFormat,
   );
-  const qualityOverrideProvided =
-    params.fileQuality !== undefined || params.imageQuality !== undefined;
-  const qualityPreset = normalizeFileQuality(
-    params.fileQuality ?? params.imageQuality ?? params.defaults.fileQuality,
-  );
+  const qualityOverrideProvided = params.fileQuality !== undefined || params.imageQuality !== undefined;
+  const qualityPreset = normalizeFileQuality(params.fileQuality ?? params.imageQuality ?? params.defaults.fileQuality);
   const profile = DEFAULT_IMAGE_QUALITY_PROFILES[qualityPreset];
 
   const scale = normalizeFileScale(

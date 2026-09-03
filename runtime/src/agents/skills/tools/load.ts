@@ -32,23 +32,18 @@
  * lives in this turn's tool result and may be compacted away).
  */
 
+import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../../../projects/skills-store.js";
+import { loadSkill } from "../../../sessions/session-skill-state.js";
 import { readAgentToolAllowlistDetailed } from "../../tools/policy/allowlist.js";
-import {
-  readCanonicalBundledSkill,
-  searchSkills,
-  type BundledRoots,
-  type SearchableSkill,
-} from "../sync.js";
 import { resolveAgentSkillRole } from "../agent-skill-role.js";
+import { formatResolvedSkillSource } from "../output.js";
 import {
   resolveActiveProjectId,
   resolveSkillWithContext,
   resolveWorkspaceSkill,
   type ResolvedSkill,
 } from "../resolution.js";
-import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../../../projects/skills-store.js";
-import { loadSkill } from "../../../sessions/session-skill-state.js";
-import { formatResolvedSkillSource } from "../output.js";
+import { readCanonicalBundledSkill, searchSkills, type BundledRoots, type SearchableSkill } from "../sync.js";
 
 /** The two note homes and the project bundle, as the notes module reports them. */
 export interface SkillNoteSources {
@@ -140,13 +135,9 @@ export function classifySkillChangeRoute(params: {
   }
 
   const fileBodyIsMutable =
-    hit.source === "workspace"
-    || hit.source === "custom"
-    || (hit.source === "global" && !bundledGlobal);
+    hit.source === "workspace" || hit.source === "custom" || (hit.source === "global" && !bundledGlobal);
   if (fileBodyIsMutable) {
-    return toolIsAvailable("edit")
-      ? { mode: "direct", tool: "edit" }
-      : { mode: "notes", reason: unavailable };
+    return toolIsAvailable("edit") ? { mode: "direct", tool: "edit" } : { mode: "notes", reason: unavailable };
   }
 
   return { mode: "notes", reason: "system-managed" };
@@ -189,11 +180,12 @@ function formatChangeGuidance(
       : "No notes are currently attached.";
     return `Saving changes: report the change to the owner with \`suggestion_record\`; this sandbox cannot edit the skill body or write skill notes. ${SKILL_CHANGE_ELIGIBILITY} ${noteReview}`;
   }
-  const reason = route.reason === "system-managed"
-    ? "This skill body is system-managed and must not be edited."
-    : route.reason === "policy-unreadable"
-      ? "This agent's tool policy could not be read, so its supported edit tool cannot be confirmed."
-      : "This agent does not have the skill's supported edit tool.";
+  const reason =
+    route.reason === "system-managed"
+      ? "This skill body is system-managed and must not be edited."
+      : route.reason === "policy-unreadable"
+        ? "This agent's tool policy could not be read, so its supported edit tool cannot be confirmed."
+        : "This agent does not have the skill's supported edit tool.";
   const noteReview = notesAttached
     ? "Review every attached notes section first; update the correct note scope instead of duplicating or retaining outdated guidance, and preserve unrelated notes."
     : "No notes are currently attached.";
@@ -221,17 +213,9 @@ function formatNotesSection(
     : ownerOnly
       ? `_Only the owner may clean these ${label} notes; include any proposed cleanup in \`suggestion_record\`._`
       : `_Clean only these ${label} notes with \`save_memory({ skill: "${name}"${scopeArg}, notes: "<full text to keep>" })\`; preserve unrelated entries._`;
-  const lines = [
-    `## ${heading}`,
-    "",
-  ];
+  const lines = [`## ${heading}`, ""];
   if (warning) lines.push(warning, "");
-  lines.push(
-    limited.content.trim(),
-    "",
-    upkeep,
-    "",
-  );
+  lines.push(limited.content.trim(), "", upkeep, "");
   return lines.join("\n");
 }
 
@@ -246,12 +230,16 @@ function formatPreviewNotesLimitWarnings(
     ["agent", notes.user],
     ["shared", notes.shared],
   ];
-  return sources.flatMap(([scope, content]) => {
-    if (!content) return [];
-    const limited: LimitedSkillNote = limitSkillNoteForLoad(content);
-    if (!limited.truncated) return [];
-    return [`> ⚠️ Attached skill notes exceed the full-load limit [skill=${name}; scope=${scope}; sourceBytes=${limited.sourceBytes}; limitBytes=${limited.limitBytes}]. Preview does not include note bodies; a full load will show a bounded excerpt.`];
-  }).join("\n");
+  return sources
+    .flatMap(([scope, content]) => {
+      if (!content) return [];
+      const limited: LimitedSkillNote = limitSkillNoteForLoad(content);
+      if (!limited.truncated) return [];
+      return [
+        `> ⚠️ Attached skill notes exceed the full-load limit [skill=${name}; scope=${scope}; sourceBytes=${limited.sourceBytes}; limitBytes=${limited.limitBytes}]. Preview does not include note bodies; a full load will show a bounded excerpt.`,
+      ];
+    })
+    .join("\n");
 }
 
 function formatHit(
@@ -268,13 +256,40 @@ function formatHit(
   // (operator-pinned contract, planning/skills-resolution-rearchitecture).
   const sections: string[] = [];
   if (notes?.shared) {
-    sections.push(formatNotesSection(limitSkillNoteForLoad, name, "Skill notes from shared folder", notes.shared, "shared", changeRoute.mode === "owner"));
+    sections.push(
+      formatNotesSection(
+        limitSkillNoteForLoad,
+        name,
+        "Skill notes from shared folder",
+        notes.shared,
+        "shared",
+        changeRoute.mode === "owner",
+      ),
+    );
   }
   if (notes?.user) {
-    sections.push(formatNotesSection(limitSkillNoteForLoad, name, "Skill notes from user's folder", notes.user, "agent", changeRoute.mode === "owner"));
+    sections.push(
+      formatNotesSection(
+        limitSkillNoteForLoad,
+        name,
+        "Skill notes from user's folder",
+        notes.user,
+        "agent",
+        changeRoute.mode === "owner",
+      ),
+    );
   }
   if (notes?.project) {
-    sections.push(formatNotesSection(limitSkillNoteForLoad, name, "Skill notes from project", notes.project, "project", changeRoute.mode === "owner"));
+    sections.push(
+      formatNotesSection(
+        limitSkillNoteForLoad,
+        name,
+        "Skill notes from project",
+        notes.project,
+        "project",
+        changeRoute.mode === "owner",
+      ),
+    );
   }
   if (sections.length === 0) return head;
   const sep = content.endsWith("\n") ? "" : "\n";
@@ -294,13 +309,21 @@ function formatPreview(
   let bodyStart = 0;
   if (lines[0]?.trim() === "---") {
     for (let i = 1; i < lines.length; i++) {
-      if (lines[i].trim() === "---") { bodyStart = i + 1; break; }
+      if (lines[i].trim() === "---") {
+        bodyStart = i + 1;
+        break;
+      }
     }
   }
   const frontmatter = lines.slice(0, bodyStart).join("\n");
-  const bodyLines = lines.slice(bodyStart).filter((l, i, arr) => l.trim() !== "" || (i > 0 && arr[i-1].trim() !== ""));
+  const bodyLines = lines
+    .slice(bodyStart)
+    .filter((l, i, arr) => l.trim() !== "" || (i > 0 && arr[i - 1].trim() !== ""));
   const previewBody = bodyLines.slice(0, 12).join("\n");
-  const truncatedMarker = bodyLines.length > 12 ? `\n\n_… preview truncated (${bodyLines.length - 12} more body lines; call skills_load without preview to see full). Skill is ${content.length.toLocaleString()} chars._` : "";
+  const truncatedMarker =
+    bodyLines.length > 12
+      ? `\n\n_… preview truncated (${bodyLines.length - 12} more body lines; call skills_load without preview to see full). Skill is ${content.length.toLocaleString()} chars._`
+      : "";
   const notesLimitWarnings = formatPreviewNotesLimitWarnings(limitSkillNoteForLoad, name, notes);
   const notesLimitSection = notesLimitWarnings ? `\n\n${notesLimitWarnings}` : "";
   return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}\n${formatChangeGuidance(name, changeRoute, notes, true)}${notesLimitSection}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
@@ -336,7 +359,7 @@ function formatSuggestions(name: string, suggestions: SearchableSkill[]): string
       `## No skill matched "${name}"`,
       "",
       "No close matches. Try:",
-      "- `skills_search` with a capability description (e.g. \"send email\", \"design a form\")",
+      '- `skills_search` with a capability description (e.g. "send email", "design a form")',
       "- `skills_refresh` if you recently installed a skill",
       "- the `skill-catalogue` skill for discovery guidance",
     ].join("\n");
@@ -373,34 +396,22 @@ export function createSkillsLoadTool(
 ) {
   const { limitSkillNoteForLoad, readSkillNoteSources, resolveEffectiveHintedSkills } = deps;
   const sandbox = opts?.sandbox === true;
-  const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
+  const agentRole = agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined;
   // Jailed agents resolve ONLY their own workspace skills; suggestions on a miss
   // are likewise limited to workspace-local skills (never the global catalogue).
-  const resolveOne = (name: string, sessionKey: string) => sandbox
-    ? resolveWorkspaceSkill(name, workspaceDir)
-    : resolveSkillWithContext(name, { sessionKey, workspaceDir, agentId });
-  const suggest = async (
-    name: string,
-    limit: number,
-    sessionKey: string,
-  ): Promise<SearchableSkill[]> => {
-    const hinted = agentId
-      ? await resolveEffectiveHintedSkills(agentId, workspaceDir)
-      : undefined;
+  const resolveOne = (name: string, sessionKey: string) =>
+    sandbox
+      ? resolveWorkspaceSkill(name, workspaceDir)
+      : resolveSkillWithContext(name, { sessionKey, workspaceDir, agentId });
+  const suggest = async (name: string, limit: number, sessionKey: string): Promise<SearchableSkill[]> => {
+    const hinted = agentId ? await resolveEffectiveHintedSkills(agentId, workspaceDir) : undefined;
     const resolutionContext = { sessionKey, workspaceDir, agentId, sandbox };
     const projectId = resolveActiveProjectId(resolutionContext);
     if (projectId) {
       const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
       for (const skillName of projectConfig?.hinted ?? []) hinted?.add(skillName);
     }
-    const results = await searchSkills(
-      name,
-      limit,
-      workspaceDir,
-      agentRole,
-      hinted,
-      resolutionContext,
-    );
+    const results = await searchSkills(name, limit, workspaceDir, agentRole, hinted, resolutionContext);
     return sandbox ? results.filter((s) => s.isWorkspaceLocal === true) : results;
   };
   return {
@@ -410,9 +421,9 @@ export function createSkillsLoadTool(
       ? "Load one or more of YOUR OWN workspace skills by exact name. Only skills in your workspace are available to you. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
         "Pass `preview: true` for a cheap scan (frontmatter + first ~10 body lines). Pass `persistent: true` to keep a skill loaded for the rest of this session. Misses fall back to your workspace skills that came closest."
       : "Load one or more skills by exact name. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
-      "Pass `preview: true` to get only the frontmatter + first ~10 body lines of each skill — cheap scan to decide whether to load the full skill. Use this when you're not sure a skill is the right one.\n\n" +
-      "Pass `persistent: true` to pin each loaded skill into the session's force-loaded set (rebuilt into the system prompt every turn, survives compaction).\n\n" +
-      "Active-project skills take precedence over workspace, role, shared and bundled skills. Misses fall back to fuzzy-match suggestions.",
+        "Pass `preview: true` to get only the frontmatter + first ~10 body lines of each skill — cheap scan to decide whether to load the full skill. Use this when you're not sure a skill is the right one.\n\n" +
+        "Pass `persistent: true` to pin each loaded skill into the session's force-loaded set (rebuilt into the system prompt every turn, survives compaction).\n\n" +
+        "Active-project skills take precedence over workspace, role, shared and bundled skills. Misses fall back to fuzzy-match suggestions.",
     parameters: {
       type: "object",
       properties: {
@@ -427,11 +438,13 @@ export function createSkillsLoadTool(
         },
         preview: {
           type: "boolean",
-          description: "When true, return only frontmatter + first ~10 body lines per skill. Cheap scan before committing to a full load.",
+          description:
+            "When true, return only frontmatter + first ~10 body lines per skill. Cheap scan before committing to a full load.",
         },
         persistent: {
           type: "boolean",
-          description: "When true, pins every loaded skill into the system prompt for the rest of this session. Ignored when preview:true.",
+          description:
+            "When true, pins every loaded skill into the system prompt for the rest of this session. Ignored when preview:true.",
         },
       },
     },
@@ -447,9 +460,10 @@ export function createSkillsLoadTool(
       // Eligibility belongs to the resolved skill, not its name. Project skills,
       // agent-workspace skills, instance custom skills and legacy global skills
       // can each have a different supported writer for this caller.
-      const policy = !sandbox && agentId
-        ? await readAgentToolAllowlistDetailed(agentId)
-        : { allowlist: null, policyAvailable: true };
+      const policy =
+        !sandbox && agentId
+          ? await readAgentToolAllowlistDetailed(agentId)
+          : { allowlist: null, policyAvailable: true };
       const toolAllowlist = policy.allowlist;
       const resolved = await Promise.all(
         names.map(async (name) => {
@@ -479,9 +493,8 @@ export function createSkillsLoadTool(
               if (overlay.content?.trim()) notes.project = overlay.content;
             }
           }
-          const bundledGlobal = hit.source === "global"
-            ? (await readCanonicalBundledSkill(name, deps.bundledRoots())) !== null
-            : false;
+          const bundledGlobal =
+            hit.source === "global" ? (await readCanonicalBundledSkill(name, deps.bundledRoots())) !== null : false;
           const changeRoute = classifySkillChangeRoute({
             hit,
             toolAllowlist,
@@ -493,12 +506,16 @@ export function createSkillsLoadTool(
         }),
       );
 
-      const hits = resolved.filter((r): r is {
-        name: string;
-        hit: ResolvedSkill;
-        notes: SkillNoteSources;
-        changeRoute: SkillChangeRoute;
-      } => r.hit !== null);
+      const hits = resolved.filter(
+        (
+          r,
+        ): r is {
+          name: string;
+          hit: ResolvedSkill;
+          notes: SkillNoteSources;
+          changeRoute: SkillChangeRoute;
+        } => r.hit !== null,
+      );
       const misses = resolved.filter((r) => r.hit === null).map((r) => r.name);
 
       // Persistent mode: pin every successful hit into SessionEntry.loadedSkills
@@ -512,9 +529,10 @@ export function createSkillsLoadTool(
           persistedNames.push(h.name);
         }
       }
-      const persistFooter = persistedNames.length > 0
-        ? `\n\n---\n\n_Pinned for the rest of this session (${persistedNames.length} skill${persistedNames.length === 1 ? "" : "s"}): ${persistedNames.join(", ")}. Content rebuilt into the system prompt on every future turn._`
-        : "";
+      const persistFooter =
+        persistedNames.length > 0
+          ? `\n\n---\n\n_Pinned for the rest of this session (${persistedNames.length} skill${persistedNames.length === 1 ? "" : "s"}): ${persistedNames.join(", ")}. Content rebuilt into the system prompt on every future turn._`
+          : "";
 
       // Single-skill backward-compatible shape: when caller asked for exactly
       // one name, return exactly what the old tool returned (no header, no
@@ -523,15 +541,30 @@ export function createSkillsLoadTool(
         const only = resolved[0];
         if (only.hit) {
           const body = preview
-            ? formatPreview(limitSkillNoteForLoad, only.name, only.hit, only.hit.content, only.notes ?? null, only.changeRoute)
-            : formatHit(limitSkillNoteForLoad, only.name, only.hit, only.hit.content, only.notes ?? null, only.changeRoute);
+            ? formatPreview(
+                limitSkillNoteForLoad,
+                only.name,
+                only.hit,
+                only.hit.content,
+                only.notes ?? null,
+                only.changeRoute,
+              )
+            : formatHit(
+                limitSkillNoteForLoad,
+                only.name,
+                only.hit,
+                only.hit.content,
+                only.notes ?? null,
+                only.changeRoute,
+              );
           // A single skill can itself exceed the runtime tool-result limit. Warn
           // at the top (survives the runtime's tail-truncation) so the agent
           // knows the content below is cut rather than acting on a partial skill.
           const overBy = body.length - MAX_OUTPUT_CHARS;
-          const warn = overBy > 0
-            ? `> ⚠️ This skill is ${body.length.toLocaleString()} chars and exceeds the tool-result limit — the end (~${overBy.toLocaleString()} chars) will be truncated by the gateway. Use \`preview: true\` to scan it; if you need the full body, the skill is too large and should be split into smaller skills.\n\n`
-            : "";
+          const warn =
+            overBy > 0
+              ? `> ⚠️ This skill is ${body.length.toLocaleString()} chars and exceeds the tool-result limit — the end (~${overBy.toLocaleString()} chars) will be truncated by the gateway. Use \`preview: true\` to scan it; if you need the full body, the skill is too large and should be split into smaller skills.\n\n`
+              : "";
           return warn + body + persistFooter;
         }
         const suggestions = await suggest(only.name, 8, sessionKey);
@@ -575,10 +608,13 @@ export function createSkillsLoadTool(
         const suffix = [
           misses.length ? `missed: ${misses.join(", ")}` : "",
           omitted.length ? `omitted, too large: ${omitted.join(", ")}` : "",
-        ].filter(Boolean).join("; ");
-        const summary = deliveredNames.length === names.length
-          ? `Loaded ${deliveredNames.length} skill(s)${modeTag}: ${deliveredNames.join(", ")}`
-          : `Loaded ${deliveredNames.length}/${names.length} skill(s)${modeTag}: ${deliveredNames.join(", ")}${suffix ? ` (${suffix})` : ""}`;
+        ]
+          .filter(Boolean)
+          .join("; ");
+        const summary =
+          deliveredNames.length === names.length
+            ? `Loaded ${deliveredNames.length} skill(s)${modeTag}: ${deliveredNames.join(", ")}`
+            : `Loaded ${deliveredNames.length}/${names.length} skill(s)${modeTag}: ${deliveredNames.join(", ")}${suffix ? ` (${suffix})` : ""}`;
         sections.push(`> ${summary}`);
         sections.push(...delivered);
       }

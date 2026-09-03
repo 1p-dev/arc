@@ -12,10 +12,7 @@ vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
   };
 });
 
-type SlackChannelHandler = (args: {
-  event: Record<string, unknown>;
-  body: unknown;
-}) => Promise<void>;
+type SlackChannelHandler = (args: { event: Record<string, unknown>; body: unknown }) => Promise<void>;
 
 function createChannelContext(params?: {
   trackEvent?: () => void;

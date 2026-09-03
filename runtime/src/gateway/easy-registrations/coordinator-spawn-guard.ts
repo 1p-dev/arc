@@ -48,9 +48,7 @@ export function registerCoordinatorSpawnGuard(api: {
     }
     if (removed.length === 0) return;
 
-    api.logger?.info?.(
-      `coordinator-spawn-guard: stripped [${removed.join(", ")}] from ${toolName} call by ${agentId}`,
-    );
+    api.logger?.info?.(`coordinator-spawn-guard: stripped [${removed.join(", ")}] from ${toolName} call by ${agentId}`);
     return { params: stripped };
   });
 }

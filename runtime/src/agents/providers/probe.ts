@@ -65,8 +65,7 @@ function countModels(kind: ProbeTarget["kind"], data: unknown): number | undefin
   if (!data || typeof data !== "object") {
     return undefined;
   }
-  const list =
-    kind === "ollama" ? (data as { models?: unknown }).models : (data as { data?: unknown }).data;
+  const list = kind === "ollama" ? (data as { models?: unknown }).models : (data as { data?: unknown }).data;
   return Array.isArray(list) ? list.length : undefined;
 }
 
@@ -74,10 +73,7 @@ function countModels(kind: ProbeTarget["kind"], data: unknown): number | undefin
  * Probe a provider connection. Never throws -- a network failure is reported as
  * `{ reachable: false, error }`, matching the fail-open spirit of the store.
  */
-export async function probeProviderConnection(
-  rec: ProbeInput,
-  opts?: { timeoutMs?: number },
-): Promise<ProbeResult> {
+export async function probeProviderConnection(rec: ProbeInput, opts?: { timeoutMs?: number }): Promise<ProbeResult> {
   const target = buildProbeTarget(rec);
   if (!target) {
     return {

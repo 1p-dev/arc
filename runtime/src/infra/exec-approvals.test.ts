@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeSafeBins } from "./exec-approvals-allowlist.js";
-import {
-  makeMockCommandResolution,
-  makeMockExecutableResolution,
-} from "./exec-approvals-test-helpers.js";
+import { makeMockCommandResolution, makeMockExecutableResolution } from "./exec-approvals-test-helpers.js";
 import { evaluateExecAllowlist, type ExecAllowlistEntry } from "./exec-approvals.js";
 
 describe("exec approvals allowlist evaluation", () => {

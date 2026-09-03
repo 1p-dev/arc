@@ -1,16 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  BUNDLED_PLUGIN_METADATA,
-  type GeneratedBundledPluginMetadata,
-} from "./bundled-plugin-metadata.js";
+import { BUNDLED_PLUGIN_METADATA, type GeneratedBundledPluginMetadata } from "./bundled-plugin-metadata.js";
 import { clearPluginDiscoveryCache, discoverEasyPlugins } from "./discovery.js";
-import {
-  cleanupTrackedTempDirs,
-  makeTrackedTempDir,
-  mkdirSafeDir,
-} from "./test-helpers/fs-fixtures.js";
+import { cleanupTrackedTempDirs, makeTrackedTempDir, mkdirSafeDir } from "./test-helpers/fs-fixtures.js";
 
 const tempDirs: string[] = [];
 
@@ -27,14 +20,9 @@ function normalizePathForAssertion(value: string | undefined): string | undefine
   return value.replace(/\\/g, "/");
 }
 
-function hasDiagnosticSourceSuffix(
-  diagnostics: Array<{ source?: string }>,
-  suffix: string,
-): boolean {
+function hasDiagnosticSourceSuffix(diagnostics: Array<{ source?: string }>, suffix: string): boolean {
   const normalizedSuffix = normalizePathForAssertion(suffix);
-  return diagnostics.some((entry) =>
-    normalizePathForAssertion(entry.source)?.endsWith(normalizedSuffix ?? suffix),
-  );
+  return diagnostics.some((entry) => normalizePathForAssertion(entry.source)?.endsWith(normalizedSuffix ?? suffix));
 }
 
 function buildDiscoveryEnv(stateDir: string): NodeJS.ProcessEnv {
@@ -45,18 +33,11 @@ function buildDiscoveryEnv(stateDir: string): NodeJS.ProcessEnv {
   };
 }
 
-async function discoverWithStateDir(
-  stateDir: string,
-  params: Parameters<typeof discoverEasyPlugins>[0],
-) {
+async function discoverWithStateDir(stateDir: string, params: Parameters<typeof discoverEasyPlugins>[0]) {
   return discoverEasyPlugins({ ...params, env: buildDiscoveryEnv(stateDir) });
 }
 
-function writePluginPackageManifest(params: {
-  packageDir: string;
-  packageName: string;
-  extensions: string[];
-}) {
+function writePluginPackageManifest(params: { packageDir: string; packageName: string; extensions: string[] }) {
   fs.writeFileSync(
     path.join(params.packageDir, "package.json"),
     JSON.stringify({
@@ -68,9 +49,7 @@ function writePluginPackageManifest(params: {
 }
 
 function expectEscapesPackageDiagnostic(diagnostics: Array<{ message: string }>) {
-  expect(diagnostics.some((entry) => entry.message.includes("escapes package directory"))).toBe(
-    true,
-  );
+  expect(diagnostics.some((entry) => entry.message.includes("escapes package directory"))).toBe(true);
 }
 
 afterEach(() => {
@@ -114,9 +93,7 @@ describe("discoverEasyPlugins", () => {
       },
     });
 
-    expect(result.candidates.some((candidate) => candidate.idHint === "tilde-workspace")).toBe(
-      true,
-    );
+    expect(result.candidates.some((candidate) => candidate.idHint === "tilde-workspace")).toBe(true);
   });
 
   it("ignores backup and disabled plugin directories in scanned roots", async () => {
@@ -159,16 +136,8 @@ describe("discoverEasyPlugins", () => {
       packageName: "pack",
       extensions: ["./src/one.ts", "./src/two.ts"],
     });
-    fs.writeFileSync(
-      path.join(globalExt, "src", "one.ts"),
-      "export default function () {}",
-      "utf-8",
-    );
-    fs.writeFileSync(
-      path.join(globalExt, "src", "two.ts"),
-      "export default function () {}",
-      "utf-8",
-    );
+    fs.writeFileSync(path.join(globalExt, "src", "one.ts"), "export default function () {}", "utf-8");
+    fs.writeFileSync(path.join(globalExt, "src", "two.ts"), "export default function () {}", "utf-8");
 
     const { candidates } = await discoverWithStateDir(stateDir, {});
 
@@ -187,11 +156,7 @@ describe("discoverEasyPlugins", () => {
       packageName: "@openclaw/voice-call",
       extensions: ["./src/index.ts"],
     });
-    fs.writeFileSync(
-      path.join(globalExt, "src", "index.ts"),
-      "export default function () {}",
-      "utf-8",
-    );
+    fs.writeFileSync(path.join(globalExt, "src", "index.ts"), "export default function () {}", "utf-8");
 
     const { candidates } = await discoverWithStateDir(stateDir, {});
 
@@ -209,11 +174,7 @@ describe("discoverEasyPlugins", () => {
       packageName: "@openclaw/ollama-provider",
       extensions: ["./src/index.ts"],
     });
-    fs.writeFileSync(
-      path.join(globalExt, "src", "index.ts"),
-      "export default function () {}",
-      "utf-8",
-    );
+    fs.writeFileSync(path.join(globalExt, "src", "index.ts"), "export default function () {}", "utf-8");
 
     const { candidates } = await discoverWithStateDir(stateDir, {});
 
@@ -242,16 +203,8 @@ describe("discoverEasyPlugins", () => {
       extensions: ["./src/index.ts"],
     });
 
-    fs.writeFileSync(
-      path.join(elevenlabsDir, "src", "index.ts"),
-      "export default function () {}",
-      "utf-8",
-    );
-    fs.writeFileSync(
-      path.join(microsoftDir, "src", "index.ts"),
-      "export default function () {}",
-      "utf-8",
-    );
+    fs.writeFileSync(path.join(elevenlabsDir, "src", "index.ts"), "export default function () {}", "utf-8");
+    fs.writeFileSync(path.join(microsoftDir, "src", "index.ts"), "export default function () {}", "utf-8");
 
     const { candidates } = await discoverWithStateDir(stateDir, {});
 
@@ -302,9 +255,7 @@ describe("discoverEasyPlugins", () => {
     expect(bundle?.format).toBe("bundle");
     expect(bundle?.bundleFormat).toBe("codex");
     expect(bundle?.source).toBe(bundleDir);
-    expect(normalizePathForAssertion(bundle?.rootDir)).toBe(
-      normalizePathForAssertion(fs.realpathSync(bundleDir)),
-    );
+    expect(normalizePathForAssertion(bundle?.rootDir)).toBe(normalizePathForAssertion(fs.realpathSync(bundleDir)));
   });
 
   it("auto-detects manifestless Claude bundles from the default layout", async () => {
@@ -352,9 +303,7 @@ describe("discoverEasyPlugins", () => {
     fs.writeFileSync(path.join(pluginDir, ".claude-plugin", "plugin.json"), "{", "utf-8");
 
     const result = await discoverWithStateDir(stateDir, {});
-    const legacy = result.candidates.find(
-      (candidate) => candidate.idHint === "legacy-with-bad-bundle",
-    );
+    const legacy = result.candidates.find((candidate) => candidate.idHint === "legacy-with-bad-bundle");
 
     expect(legacy).toBeDefined();
     expect(legacy?.format).toBe("openclaw");
@@ -371,9 +320,7 @@ describe("discoverEasyPlugins", () => {
     const result = await discoverWithStateDir(stateDir, {
       extraPaths: [pluginDir],
     });
-    const legacy = result.candidates.find(
-      (candidate) => candidate.idHint === "legacy-with-bad-bundle",
-    );
+    const legacy = result.candidates.find((candidate) => candidate.idHint === "legacy-with-bad-bundle");
 
     expect(legacy).toBeDefined();
     expect(legacy?.format).toBe("openclaw");
@@ -520,38 +467,31 @@ describe("discoverEasyPlugins", () => {
     const result = await discoverWithStateDir(stateDir, {});
 
     expect(result.candidates).toHaveLength(0);
-    expect(result.diagnostics.some((diag) => diag.message.includes("world-writable path"))).toBe(
-      true,
-    );
+    expect(result.diagnostics.some((diag) => diag.message.includes("world-writable path"))).toBe(true);
   });
 
-  it.runIf(process.platform !== "win32")(
-    "repairs world-writable bundled plugin dirs before loading them",
-    async () => {
-      const stateDir = makeTempDir();
-      const bundledDir = path.join(stateDir, "bundled");
-      const packDir = path.join(bundledDir, "demo-pack");
-      mkdirSafe(packDir);
-      fs.writeFileSync(path.join(packDir, "index.ts"), "export default function () {}", "utf-8");
-      fs.chmodSync(packDir, 0o777);
+  it.runIf(process.platform !== "win32")("repairs world-writable bundled plugin dirs before loading them", async () => {
+    const stateDir = makeTempDir();
+    const bundledDir = path.join(stateDir, "bundled");
+    const packDir = path.join(bundledDir, "demo-pack");
+    mkdirSafe(packDir);
+    fs.writeFileSync(path.join(packDir, "index.ts"), "export default function () {}", "utf-8");
+    fs.chmodSync(packDir, 0o777);
 
-      const result = discoverEasyPlugins({
-        env: {
-          ...process.env,
-          EASY_STATE_DIR: stateDir,
-          EASY_BUNDLED_PLUGINS_DIR: bundledDir,
-        },
-      });
+    const result = discoverEasyPlugins({
+      env: {
+        ...process.env,
+        EASY_STATE_DIR: stateDir,
+        EASY_BUNDLED_PLUGINS_DIR: bundledDir,
+      },
+    });
 
-      expect(result.candidates.some((candidate) => candidate.idHint === "demo-pack")).toBe(true);
-      expect(
-        result.diagnostics.some(
-          (diag) => diag.source === packDir && diag.message.includes("world-writable path"),
-        ),
-      ).toBe(false);
-      expect(fs.statSync(packDir).mode & 0o777).toBe(0o755);
-    },
-  );
+    expect(result.candidates.some((candidate) => candidate.idHint === "demo-pack")).toBe(true);
+    expect(
+      result.diagnostics.some((diag) => diag.source === packDir && diag.message.includes("world-writable path")),
+    ).toBe(false);
+    expect(fs.statSync(packDir).mode & 0o777).toBe(0o755);
+  });
 
   it.runIf(process.platform !== "win32" && typeof process.getuid === "function")(
     "blocks suspicious ownership when uid mismatch is detected",
@@ -559,11 +499,7 @@ describe("discoverEasyPlugins", () => {
       const stateDir = makeTempDir();
       const globalExt = path.join(stateDir, "extensions");
       mkdirSafe(globalExt);
-      fs.writeFileSync(
-        path.join(globalExt, "owner-mismatch.ts"),
-        "export default function () {}",
-        "utf-8",
-      );
+      fs.writeFileSync(path.join(globalExt, "owner-mismatch.ts"), "export default function () {}", "utf-8");
 
       const actualUid = (process as NodeJS.Process & { getuid: () => number }).getuid();
       const result = await discoverWithStateDir(stateDir, { ownershipUid: actualUid + 1 });
@@ -648,11 +584,7 @@ describe("discoverEasyPlugins", () => {
     const pluginWorkspace = path.join(stateDir, "workspace-plugins");
     const pluginWorkspaceExt = path.join(pluginWorkspace, ".openclaw", "extensions");
     mkdirSafe(pluginWorkspaceExt);
-    fs.writeFileSync(
-      path.join(pluginWorkspaceExt, "gamma.ts"),
-      "export default function () {}",
-      "utf-8",
-    );
+    fs.writeFileSync(path.join(pluginWorkspaceExt, "gamma.ts"), "export default function () {}", "utf-8");
 
     const env = {
       ...buildDiscoveryEnv(stateDir),
@@ -726,9 +658,7 @@ describe("discoverEasyPlugins", () => {
     });
 
     expect(first.candidates.find((candidate) => candidate.idHint === "demo")?.source).toBe(pluginA);
-    expect(second.candidates.find((candidate) => candidate.idHint === "demo")?.source).toBe(
-      pluginB,
-    );
+    expect(second.candidates.find((candidate) => candidate.idHint === "demo")?.source).toBe(pluginB);
   });
 
   it("treats configured load-path order as cache-significant", () => {
@@ -810,13 +740,9 @@ describe("bundled plugin root completeness diagnostics", () => {
 
     const missing = missingDirDiagnostics(result.diagnostics);
     expect(missing).toHaveLength(BUNDLED_PLUGIN_METADATA.length - 1);
-    const forAbsent = missing.find((entry) =>
-      entry.message.includes(path.join(bundledRoot, absent?.dirName ?? "")),
-    );
+    const forAbsent = missing.find((entry) => entry.message.includes(path.join(bundledRoot, absent?.dirName ?? "")));
     expect(forAbsent).toBeDefined();
-    expect(forAbsent?.message).toContain(
-      `root holds 1 of ${BUNDLED_PLUGIN_METADATA.length} known bundled plugins`,
-    );
+    expect(forAbsent?.message).toContain(`root holds 1 of ${BUNDLED_PLUGIN_METADATA.length} known bundled plugins`);
   });
 
   it("stays silent when the bundled root holds every known bundled plugin", () => {
@@ -857,9 +783,7 @@ describe("bundled plugin root completeness diagnostics", () => {
     const result = discoverWithBundledRoot(bundledRoot, stateDir);
 
     const entryDiagnostic = result.diagnostics.find(
-      (entry) =>
-        entry.message.includes("bundled plugin entry not found") &&
-        entry.message.includes(hollowDir),
+      (entry) => entry.message.includes("bundled plugin entry not found") && entry.message.includes(hollowDir),
     );
     expect(entryDiagnostic).toBeDefined();
     expect(entryDiagnostic?.level).toBe("warn");

@@ -5,9 +5,7 @@ import { makeDiscordRest } from "./send.test-harness.js";
 const loadConfigMock = vi.hoisted(() => vi.fn(() => ({ session: { dmScope: "main" } })));
 
 vi.mock("../../../src/config/config.js", async () => {
-  const actual = await vi.importActual<typeof import("../../../src/config/config.js")>(
-    "../../../src/config/config.js",
-  );
+  const actual = await vi.importActual<typeof import("../../../src/config/config.js")>("../../../src/config/config.js");
   return {
     ...actual,
     loadConfig: (..._args: unknown[]) => loadConfigMock(),
@@ -29,11 +27,8 @@ describe("sendDiscordComponentMessage", () => {
   beforeEach(async () => {
     vi.resetModules();
     ({ registerDiscordComponentEntries } = await import("./components-registry.js"));
-    ({
-      editDiscordComponentMessage,
-      registerBuiltDiscordComponentMessage,
-      sendDiscordComponentMessage,
-    } = await import("./send.components.js"));
+    ({ editDiscordComponentMessage, registerBuiltDiscordComponentMessage, sendDiscordComponentMessage } =
+      await import("./send.components.js"));
     registerMock = vi.mocked(registerDiscordComponentEntries);
     vi.clearAllMocks();
   });

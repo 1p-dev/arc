@@ -9,9 +9,7 @@ import {
 
 // Shared binding record helpers used by both configured bindings and
 // runtime-created plugin conversation bindings.
-export async function createConversationBindingRecord(
-  input: SessionBindingBindInput,
-): Promise<SessionBindingRecord> {
+export async function createConversationBindingRecord(input: SessionBindingBindInput): Promise<SessionBindingRecord> {
   return await getSessionBindingService().bind(input);
 }
 
@@ -26,9 +24,7 @@ export function listSessionBindingRecords(targetSessionKey: string): SessionBind
   return getSessionBindingService().listBySession(targetSessionKey);
 }
 
-export function resolveConversationBindingRecord(
-  conversation: ConversationRef,
-): SessionBindingRecord | null {
+export function resolveConversationBindingRecord(conversation: ConversationRef): SessionBindingRecord | null {
   return getSessionBindingService().resolveByConversation(conversation);
 }
 

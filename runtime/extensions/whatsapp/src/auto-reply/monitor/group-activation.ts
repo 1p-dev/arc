@@ -1,13 +1,6 @@
 import type { loadConfig } from "easy/plugin-sdk/config-runtime";
-import {
-  resolveChannelGroupPolicy,
-  resolveChannelGroupRequireMention,
-} from "easy/plugin-sdk/config-runtime";
-import {
-  resolveGroupSessionKey,
-  resolveStorePath,
-  SessionStore,
-} from "easy/plugin-sdk/config-runtime";
+import { resolveChannelGroupPolicy, resolveChannelGroupRequireMention } from "easy/plugin-sdk/config-runtime";
+import { resolveGroupSessionKey, resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
 import { normalizeGroupActivation } from "easy/plugin-sdk/reply-runtime";
 
 export function resolveGroupPolicyFor(cfg: ReturnType<typeof loadConfig>, conversationId: string) {
@@ -16,12 +9,8 @@ export function resolveGroupPolicyFor(cfg: ReturnType<typeof loadConfig>, conver
     ChatType: "group",
     Provider: "whatsapp",
   })?.id;
-  const whatsappCfg = cfg.channels?.whatsapp as
-    | { groupAllowFrom?: string[]; allowFrom?: string[] }
-    | undefined;
-  const hasGroupAllowFrom = Boolean(
-    whatsappCfg?.groupAllowFrom?.length || whatsappCfg?.allowFrom?.length,
-  );
+  const whatsappCfg = cfg.channels?.whatsapp as { groupAllowFrom?: string[]; allowFrom?: string[] } | undefined;
+  const hasGroupAllowFrom = Boolean(whatsappCfg?.groupAllowFrom?.length || whatsappCfg?.allowFrom?.length);
   return resolveChannelGroupPolicy({
     cfg,
     channel: "whatsapp",
@@ -30,10 +19,7 @@ export function resolveGroupPolicyFor(cfg: ReturnType<typeof loadConfig>, conver
   });
 }
 
-export function resolveGroupRequireMentionFor(
-  cfg: ReturnType<typeof loadConfig>,
-  conversationId: string,
-) {
+export function resolveGroupRequireMentionFor(cfg: ReturnType<typeof loadConfig>, conversationId: string) {
   const groupId = resolveGroupSessionKey({
     From: conversationId,
     ChatType: "group",

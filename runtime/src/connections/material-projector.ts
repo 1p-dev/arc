@@ -21,19 +21,11 @@ function isGoogleWorkspaceOAuthBundle(material: Uint8Array): boolean {
   }
 }
 
-export async function projectConnectionBrokerMaterial(
-  input: ConnectionBrokerMaterialProjectionInput,
-): Promise<Buffer> {
-  if (
-    isGoogleWorkspaceOAuthBundle(input.material) &&
-    input.binding.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER
-  ) {
+export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMaterialProjectionInput): Promise<Buffer> {
+  if (isGoogleWorkspaceOAuthBundle(input.material) && input.binding.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER) {
     throw new Error("Google Workspace OAuth material requires the Google Workspace consumer");
   }
-  if (
-    isEasyTestServiceOAuthBundle(input.material) &&
-    input.binding.consumer !== EASY_TEST_SERVICE_BROKER_CONSUMER
-  ) {
+  if (isEasyTestServiceOAuthBundle(input.material) && input.binding.consumer !== EASY_TEST_SERVICE_BROKER_CONSUMER) {
     throw new Error("Easy test service OAuth material requires the easy test service consumer");
   }
 

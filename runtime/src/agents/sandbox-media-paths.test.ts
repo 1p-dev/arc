@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  createSandboxBridgeReadFile,
-  resolveSandboxedBridgeMediaPath,
-} from "./sandbox-media-paths.js";
+import { createSandboxBridgeReadFile, resolveSandboxedBridgeMediaPath } from "./sandbox-media-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 
 describe("createSandboxBridgeReadFile", () => {

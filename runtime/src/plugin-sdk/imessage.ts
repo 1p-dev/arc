@@ -26,28 +26,15 @@ export {
   resolveIMessageConfigAllowFrom,
   resolveIMessageConfigDefaultTo,
 } from "./channel-config-helpers.js";
-export {
-  looksLikeIMessageTargetId,
-  normalizeIMessageMessagingTarget,
-} from "../channels/plugins/normalize/imessage.js";
+export { looksLikeIMessageTargetId, normalizeIMessageMessagingTarget } from "../channels/plugins/normalize/imessage.js";
 
 export {
   resolveAllowlistProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
 } from "../config/runtime-group-policy.js";
-export {
-  resolveIMessageGroupRequireMention,
-  resolveIMessageGroupToolPolicy,
-} from "../channels/imessage/api.js";
+export { resolveIMessageGroupRequireMention, resolveIMessageGroupToolPolicy } from "../channels/imessage/api.js";
 export { IMessageConfigSchema } from "../config/zod-schema.providers-core.js";
 
 export { resolveChannelMediaMaxBytes } from "../channels/plugins/media-limits.js";
-export {
-  buildComputedAccountStatusSnapshot,
-  collectStatusIssuesFromLastError,
-} from "./status-helpers.js";
-export {
-  monitorIMessageProvider,
-  probeIMessage,
-  sendMessageIMessage,
-} from "../channels/imessage/runtime-stubs.js";
+export { buildComputedAccountStatusSnapshot, collectStatusIssuesFromLastError } from "./status-helpers.js";
+export { monitorIMessageProvider, probeIMessage, sendMessageIMessage } from "../channels/imessage/runtime-stubs.js";

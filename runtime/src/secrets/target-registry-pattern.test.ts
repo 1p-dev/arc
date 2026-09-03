@@ -9,19 +9,13 @@ import {
 describe("target registry pattern helpers", () => {
   it("matches wildcard and array tokens with stable capture ordering", () => {
     const tokens = parsePathPattern("agents.list[].memorySearch.providers.*.apiKey");
-    const match = matchPathTokens(
-      ["agents", "list", "2", "memorySearch", "providers", "openai", "apiKey"],
-      tokens,
-    );
+    const match = matchPathTokens(["agents", "list", "2", "memorySearch", "providers", "openai", "apiKey"], tokens);
 
     expect(match).toEqual({
       captures: ["2", "openai"],
     });
     expect(
-      matchPathTokens(
-        ["agents", "list", "x", "memorySearch", "providers", "openai", "apiKey"],
-        tokens,
-      ),
+      matchPathTokens(["agents", "list", "x", "memorySearch", "providers", "openai", "apiKey"], tokens),
     ).toBeNull();
   });
 
@@ -41,10 +35,7 @@ describe("target registry pattern helpers", () => {
 
   it("matches two wildcard captures in five-segment header paths", () => {
     const tokens = parsePathPattern("models.providers.*.headers.*");
-    const match = matchPathTokens(
-      ["models", "providers", "openai", "headers", "x-api-key"],
-      tokens,
-    );
+    const match = matchPathTokens(["models", "providers", "openai", "headers", "x-api-key"], tokens);
     expect(match).toEqual({
       captures: ["openai", "x-api-key"],
     });
@@ -53,10 +44,7 @@ describe("target registry pattern helpers", () => {
   it("expands wildcard and array patterns over config objects", () => {
     const root = {
       agents: {
-        list: [
-          { memorySearch: { remote: { apiKey: "a" } } },
-          { memorySearch: { remote: { apiKey: "b" } } },
-        ],
+        list: [{ memorySearch: { remote: { apiKey: "a" } } }, { memorySearch: { remote: { apiKey: "b" } } }],
       },
       talk: {
         providers: {
@@ -66,10 +54,7 @@ describe("target registry pattern helpers", () => {
       },
     };
 
-    const arrayMatches = expandPathTokens(
-      root,
-      parsePathPattern("agents.list[].memorySearch.remote.apiKey"),
-    );
+    const arrayMatches = expandPathTokens(root, parsePathPattern("agents.list[].memorySearch.remote.apiKey"));
     expect(
       arrayMatches.map((entry) => ({
         segments: entry.segments.join("."),

@@ -6,11 +6,7 @@ function normaliseRelativePath(value: string, errorCode: string): string {
     .trim()
     .replaceAll("\\", "/")
     .replace(/^\/+|\/+$/g, "");
-  if (
-    !path ||
-    /^[A-Za-z]:\//.test(path) ||
-    path.split("/").some((segment) => segment === "." || segment === "..")
-  ) {
+  if (!path || /^[A-Za-z]:\//.test(path) || path.split("/").some((segment) => segment === "." || segment === "..")) {
     throw new Error(errorCode);
   }
   return path;
@@ -22,9 +18,7 @@ function normaliseIndexedRoot(value: string): string {
   return normaliseRelativePath(root, "engram_indexed_root_invalid");
 }
 
-export function targetBindingFromMemorySpaceSnapshot(
-  snapshot: MemorySpaceSnapshot,
-): EngramTargetBinding {
+export function targetBindingFromMemorySpaceSnapshot(snapshot: MemorySpaceSnapshot): EngramTargetBinding {
   if (snapshot.identity.id !== snapshot.id) {
     throw new Error("memory_space_snapshot_identity_mismatch");
   }
@@ -40,9 +34,7 @@ export function targetBindingFromMemorySpaceSnapshot(
     foldEndpointUrl: snapshot.fold.endpointUrl,
     layout: snapshot.layout,
     indexedRoot: normaliseIndexedRoot(snapshot.indexedRoot),
-    excludedRoots: snapshot.nestedRoots.map((root) =>
-      normaliseRelativePath(root, "engram_nested_root_invalid"),
-    ),
+    excludedRoots: snapshot.nestedRoots.map((root) => normaliseRelativePath(root, "engram_nested_root_invalid")),
     zoneRootsExplicit: snapshot.zoneRootsExplicit !== false,
     zones: snapshot.zones.map((zone) => ({
       path: normaliseRelativePath(zone.path, "engram_zone_path_invalid"),
@@ -75,10 +67,7 @@ export function sameEngramTargetBinding(
   );
 }
 
-export function assertEngramTargetBinding(
-  snapshot: MemorySpaceSnapshot,
-  expected: EngramTargetBinding,
-): void {
+export function assertEngramTargetBinding(snapshot: MemorySpaceSnapshot, expected: EngramTargetBinding): void {
   if (!sameEngramTargetBinding(targetBindingFromMemorySpaceSnapshot(snapshot), expected)) {
     throw new Error("engram_sleep_target_binding_changed");
   }

@@ -19,9 +19,7 @@ import { EASY_PACKAGE_NAME, GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js"
 export const DEFAULT_CLI_NAME = EASY_PACKAGE_NAME;
 
 const KNOWN_CLI_NAMES = new Set<string>(GATEWAY_PACKAGE_NAMES);
-const CLI_PREFIX_RE = new RegExp(
-  `^(?:((?:pnpm|npm|bunx|npx)\\s+))?(${GATEWAY_PACKAGE_NAMES.join("|")})\\b`,
-);
+const CLI_PREFIX_RE = new RegExp(`^(?:((?:pnpm|npm|bunx|npx)\\s+))?(${GATEWAY_PACKAGE_NAMES.join("|")})\\b`);
 
 export function resolveCliName(argv: string[] = process.argv): string {
   const argv1 = argv[1];

@@ -56,26 +56,10 @@ type BivariantCallback<T extends (...args: never[]) => unknown> = {
 }["bivarianceHack"];
 
 export type ChannelSetupAdapter = {
-  resolveAccountId?: (params: {
-    cfg: EasyConfig;
-    accountId?: string;
-    input?: ChannelSetupInput;
-  }) => string;
-  resolveBindingAccountId?: (params: {
-    cfg: EasyConfig;
-    agentId: string;
-    accountId?: string;
-  }) => string | undefined;
-  applyAccountName?: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    name?: string;
-  }) => EasyConfig;
-  applyAccountConfig: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    input: ChannelSetupInput;
-  }) => EasyConfig;
+  resolveAccountId?: (params: { cfg: EasyConfig; accountId?: string; input?: ChannelSetupInput }) => string;
+  resolveBindingAccountId?: (params: { cfg: EasyConfig; agentId: string; accountId?: string }) => string | undefined;
+  applyAccountName?: (params: { cfg: EasyConfig; accountId: string; name?: string }) => EasyConfig;
+  applyAccountConfig: (params: { cfg: EasyConfig; accountId: string; input: ChannelSetupInput }) => EasyConfig;
   afterAccountConfigWritten?: (params: {
     previousCfg: EasyConfig;
     cfg: EasyConfig;
@@ -83,11 +67,7 @@ export type ChannelSetupAdapter = {
     input: ChannelSetupInput;
     runtime: RuntimeEnv;
   }) => Promise<void> | void;
-  validateInput?: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    input: ChannelSetupInput;
-  }) => string | null;
+  validateInput?: (params: { cfg: EasyConfig; accountId: string; input: ChannelSetupInput }) => string | null;
 };
 
 export type ChannelConfigAdapter<ResolvedAccount> = {
@@ -95,30 +75,20 @@ export type ChannelConfigAdapter<ResolvedAccount> = {
   resolveAccount: (cfg: EasyConfig, accountId?: string | null) => ResolvedAccount;
   inspectAccount?: (cfg: EasyConfig, accountId?: string | null) => unknown;
   defaultAccountId?: (cfg: EasyConfig) => string;
-  setAccountEnabled?: (params: {
-    cfg: EasyConfig;
-    accountId: string;
-    enabled: boolean;
-  }) => EasyConfig;
+  setAccountEnabled?: (params: { cfg: EasyConfig; accountId: string; enabled: boolean }) => EasyConfig;
   deleteAccount?: (params: { cfg: EasyConfig; accountId: string }) => EasyConfig;
   isEnabled?: (account: ResolvedAccount, cfg: EasyConfig) => boolean;
   disabledReason?: (account: ResolvedAccount, cfg: EasyConfig) => string;
   isConfigured?: (account: ResolvedAccount, cfg: EasyConfig) => boolean | Promise<boolean>;
   unconfiguredReason?: (account: ResolvedAccount, cfg: EasyConfig) => string;
   describeAccount?: (account: ResolvedAccount, cfg: EasyConfig) => ChannelAccountSnapshot;
-  resolveAllowFrom?: (params: {
-    cfg: EasyConfig;
-    accountId?: string | null;
-  }) => Array<string | number> | undefined;
+  resolveAllowFrom?: (params: { cfg: EasyConfig; accountId?: string | null }) => Array<string | number> | undefined;
   formatAllowFrom?: (params: {
     cfg: EasyConfig;
     accountId?: string | null;
     allowFrom: Array<string | number>;
   }) => string[];
-  resolveDefaultTo?: (params: {
-    cfg: EasyConfig;
-    accountId?: string | null;
-  }) => string | undefined;
+  resolveDefaultTo?: (params: { cfg: EasyConfig; accountId?: string | null }) => string | undefined;
 };
 
 export type ChannelGroupAdapter = {
@@ -180,9 +150,7 @@ export type ChannelOutboundAdapter = {
   }) => { ok: true; to: string } | { ok: false; error: Error };
   sendPayload?: (ctx: ChannelOutboundPayloadContext) => Promise<OutboundDeliveryResult>;
   sendFormattedText?: (ctx: ChannelOutboundFormattedContext) => Promise<OutboundDeliveryResult[]>;
-  sendFormattedMedia?: (
-    ctx: ChannelOutboundFormattedContext & { mediaUrl: string },
-  ) => Promise<OutboundDeliveryResult>;
+  sendFormattedMedia?: (ctx: ChannelOutboundFormattedContext & { mediaUrl: string }) => Promise<OutboundDeliveryResult>;
   sendText?: (ctx: ChannelOutboundContext) => Promise<OutboundDeliveryResult>;
   sendMedia?: (ctx: ChannelOutboundContext) => Promise<OutboundDeliveryResult>;
   sendPoll?: (ctx: ChannelPollContext) => Promise<ChannelPollResult>;
@@ -196,14 +164,8 @@ export type ChannelStatusAdapter<ResolvedAccount, Probe = unknown, Audit = unkno
     defaultAccountId: string;
     snapshot: ChannelAccountSnapshot;
   }) => Record<string, unknown> | Promise<Record<string, unknown>>;
-  probeAccount?: (params: {
-    account: ResolvedAccount;
-    timeoutMs: number;
-    cfg: EasyConfig;
-  }) => Promise<Probe>;
-  formatCapabilitiesProbe?: BivariantCallback<
-    (params: { probe: Probe }) => ChannelCapabilitiesDisplayLine[]
-  >;
+  probeAccount?: (params: { account: ResolvedAccount; timeoutMs: number; cfg: EasyConfig }) => Promise<Probe>;
+  formatCapabilitiesProbe?: BivariantCallback<(params: { probe: Probe }) => ChannelCapabilitiesDisplayLine[]>;
   auditAccount?: (params: {
     account: ResolvedAccount;
     timeoutMs: number;
@@ -342,12 +304,7 @@ export type ChannelLogoutContext<ResolvedAccount = unknown> = {
 export type ChannelPairingAdapter = {
   idLabel: string;
   normalizeAllowEntry?: (entry: string) => string;
-  notifyApproval?: (params: {
-    cfg: EasyConfig;
-    id: string;
-    accountId?: string;
-    runtime?: RuntimeEnv;
-  }) => Promise<void>;
+  notifyApproval?: (params: { cfg: EasyConfig; id: string; accountId?: string; runtime?: RuntimeEnv }) => Promise<void>;
 };
 
 export type ChannelGatewayAdapter<ResolvedAccount = unknown> = {
@@ -359,10 +316,7 @@ export type ChannelGatewayAdapter<ResolvedAccount = unknown> = {
     timeoutMs?: number;
     verbose?: boolean;
   }) => Promise<ChannelLoginWithQrStartResult>;
-  loginWithQrWait?: (params: {
-    accountId?: string;
-    timeoutMs?: number;
-  }) => Promise<ChannelLoginWithQrWaitResult>;
+  loginWithQrWait?: (params: { accountId?: string; timeoutMs?: number }) => Promise<ChannelLoginWithQrWaitResult>;
   logoutAccount?: (ctx: ChannelLogoutContext<ResolvedAccount>) => Promise<ChannelLogoutResult>;
 };
 
@@ -416,9 +370,7 @@ export type ChannelDirectoryAdapter = {
   listPeersLive?: (params: ChannelDirectoryListParams) => Promise<ChannelDirectoryEntry[]>;
   listGroups?: (params: ChannelDirectoryListParams) => Promise<ChannelDirectoryEntry[]>;
   listGroupsLive?: (params: ChannelDirectoryListParams) => Promise<ChannelDirectoryEntry[]>;
-  listGroupMembers?: (
-    params: ChannelDirectoryListGroupMembersParams,
-  ) => Promise<ChannelDirectoryEntry[]>;
+  listGroupMembers?: (params: ChannelDirectoryListGroupMembersParams) => Promise<ChannelDirectoryEntry[]>;
 };
 
 export type ChannelResolveKind = "user" | "group";
@@ -442,10 +394,7 @@ export type ChannelResolverAdapter = {
 };
 
 export type ChannelElevatedAdapter = {
-  allowFromFallback?: (params: {
-    cfg: EasyConfig;
-    accountId?: string | null;
-  }) => Array<string | number> | undefined;
+  allowFromFallback?: (params: { cfg: EasyConfig; accountId?: string | null }) => Array<string | number> | undefined;
 };
 
 export type ChannelCommandAdapter = {
@@ -460,11 +409,7 @@ export type ChannelLifecycleAdapter = {
     accountId: string;
     runtime: RuntimeEnv;
   }) => Promise<void> | void;
-  onAccountRemoved?: (params: {
-    prevCfg: EasyConfig;
-    accountId: string;
-    runtime: RuntimeEnv;
-  }) => Promise<void> | void;
+  onAccountRemoved?: (params: { prevCfg: EasyConfig; accountId: string; runtime: RuntimeEnv }) => Promise<void> | void;
 };
 
 export type ChannelExecApprovalAdapter = {
@@ -580,9 +525,7 @@ export type ChannelConfiguredBindingProvider = {
 };
 
 export type ChannelSecurityAdapter<ResolvedAccount = unknown> = {
-  resolveDmPolicy?: (
-    ctx: ChannelSecurityContext<ResolvedAccount>,
-  ) => ChannelSecurityDmPolicy | null;
+  resolveDmPolicy?: (ctx: ChannelSecurityContext<ResolvedAccount>) => ChannelSecurityDmPolicy | null;
   collectWarnings?: (ctx: ChannelSecurityContext<ResolvedAccount>) => Promise<string[]> | string[];
   /**
    * Evaluate a synthetic inbound identity with this adapter's authoritative

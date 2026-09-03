@@ -72,13 +72,7 @@ describe("phase hooks merger", () => {
       () => ({ prependContext: "context A", systemPrompt: "system A" }),
       10,
     );
-    addTypedHook(
-      registry,
-      "before_prompt_build",
-      "low",
-      () => ({ prependContext: "context B" }),
-      1,
-    );
+    addTypedHook(registry, "before_prompt_build", "low", () => ({ prependContext: "context B" }), 1);
 
     const runner = createHookRunner(registry);
     const result = await runner.runBeforePromptBuild({ prompt: "test", messages: [] }, {});
@@ -120,11 +114,7 @@ describe("phase hooks merger", () => {
   });
 
   it("targets prompt output by exact loaded plugin identity", async () => {
-    const trusted = addPlugin(
-      registry,
-      "team-orchestration",
-      "/configured/team-orchestration/index.ts",
-    );
+    const trusted = addPlugin(registry, "team-orchestration", "/configured/team-orchestration/index.ts");
     const sameIdImpostor = addPlugin(
       registry,
       "team-orchestration",
@@ -156,11 +146,7 @@ describe("phase hooks merger", () => {
 
     expect(result?.systemPrompt).toBe("trusted prompt");
     await expect(
-      createHookRunner(registry).runBeforePromptBuildForPlugin(
-        sameIdImpostor,
-        { prompt: "test", messages: [] },
-        {},
-      ),
+      createHookRunner(registry).runBeforePromptBuildForPlugin(sameIdImpostor, { prompt: "test", messages: [] }, {}),
     ).resolves.toBeUndefined();
   });
 
@@ -178,11 +164,7 @@ describe("phase hooks merger", () => {
     );
 
     await expect(
-      createHookRunner(registry).runBeforePromptBuildForPlugin(
-        trusted,
-        { prompt: "test", messages: [] },
-        {},
-      ),
+      createHookRunner(registry).runBeforePromptBuildForPlugin(trusted, { prompt: "test", messages: [] }, {}),
     ).rejects.toThrow("prompt unavailable");
   });
 });

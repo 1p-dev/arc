@@ -97,11 +97,7 @@ describe("the Fold layer across the plugin loader's second graph", () => {
     // Change the file. Neither graph re-reads: the answer is fixed for the life
     // of the process, and with two caches the runtime would now read the NEW
     // value while the plugin kept the old one.
-    await writeFile(
-      configPath,
-      JSON.stringify({ fold: { url: "https://second.example/fold" } }),
-      "utf8",
-    );
+    await writeFile(configPath, JSON.stringify({ fold: { url: "https://second.example/fold" } }), "utf8");
 
     expect(getFoldBaseUrl()).toBe("https://first.example/fold");
     expect(isFoldConfigured()).toBe(true);
@@ -112,10 +108,7 @@ describe("the Fold layer across the plugin loader's second graph", () => {
     // The plugin graph has evaluated the module, so the record exists. Asking
     // for it again must hand back that record rather than build the sentinel.
     const sentinel = { migrationPromise: null, mutationQueue: Promise.resolve(), sentinel: true };
-    const record = resolveGlobalSingleton(
-      Symbol.for("easy.knowledge.fold-source-credentials.state"),
-      () => sentinel,
-    );
+    const record = resolveGlobalSingleton(Symbol.for("easy.knowledge.fold-source-credentials.state"), () => sentinel);
 
     expect(record, "a second graph built its own credential-store state").not.toBe(sentinel);
 
@@ -128,10 +121,7 @@ describe("the Fold layer across the plugin loader's second graph", () => {
 
   it("holds the endpoint migration guard and its report in one record", () => {
     const sentinel = { migrationPromise: null, latestReport: null, sentinel: true };
-    const record = resolveGlobalSingleton(
-      Symbol.for("easy.knowledge.fold-endpoint-credentials.state"),
-      () => sentinel,
-    );
+    const record = resolveGlobalSingleton(Symbol.for("easy.knowledge.fold-endpoint-credentials.state"), () => sentinel);
 
     expect(record, "a second graph built its own endpoint-migration state").not.toBe(sentinel);
   });

@@ -25,10 +25,7 @@ function getAssistantToolCallBlocks(messages: AgentMessage[]) {
 }
 
 describe("sanitizeToolUseResultPairing", () => {
-  const buildDuplicateToolResultInput = (opts?: {
-    middleMessage?: unknown;
-    secondText?: string;
-  }): AgentMessage[] =>
+  const buildDuplicateToolResultInput = (opts?: { middleMessage?: unknown; secondText?: string }): AgentMessage[] =>
     castAgentMessages([
       {
         role: "assistant",
@@ -103,10 +100,7 @@ describe("sanitizeToolUseResultPairing", () => {
   });
 
   it("drops duplicate tool results for the same id within a span", () => {
-    const input = castAgentMessages([
-      ...buildDuplicateToolResultInput(),
-      { role: "user", content: "ok" },
-    ]);
+    const input = castAgentMessages([...buildDuplicateToolResultInput(), { role: "user", content: "ok" }]);
 
     const out = sanitizeToolUseResultPairing(input);
     expect(out.filter((m) => m.role === "toolResult")).toHaveLength(1);
@@ -561,9 +555,7 @@ describe("dropFailedAssistantTurns", () => {
       .map((message) => String((message as { toolCallId?: unknown }).toolCallId));
 
   const failedTurnsIn = (messages: AgentMessage[]): AgentMessage[] =>
-    messages.filter((message) =>
-      isFailedAssistantMessage(message as unknown as Record<string, unknown>),
-    );
+    messages.filter((message) => isFailedAssistantMessage(message as unknown as Record<string, unknown>));
 
   it("removes a failed partial that is not the last message", () => {
     // The #510 witness: an attempt fails part-way, a retry answers, and the

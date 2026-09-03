@@ -1,8 +1,5 @@
 import { analyzeBootstrapBudget } from "../../agents/bootstrap-budget.js";
-import {
-  resolveBootstrapMaxChars,
-  resolveBootstrapTotalMaxChars,
-} from "../../agents/pi-embedded-helpers.js";
+import { resolveBootstrapMaxChars, resolveBootstrapTotalMaxChars } from "../../agents/pi-embedded-helpers.js";
 import { buildSystemPromptReport } from "../../agents/system-prompt-report.js";
 import type { SessionSystemPromptReport } from "../../config/sessions/types.js";
 import type { ReplyPayload } from "../types.js";
@@ -42,9 +39,7 @@ function formatListTop(
   return { lines, omitted };
 }
 
-async function resolveContextReport(
-  params: HandleCommandsParams,
-): Promise<SessionSystemPromptReport> {
+async function resolveContextReport(params: HandleCommandsParams): Promise<SessionSystemPromptReport> {
   const existing = params.sessionEntry?.systemPromptReport;
   if (existing && existing.source === "run") {
     return existing;
@@ -109,10 +104,7 @@ export async function buildContextReply(params: HandleCommandsParams): Promise<R
 
   if (sub !== "list" && sub !== "show" && sub !== "detail" && sub !== "deep") {
     return {
-      text: [
-        "Unknown /context mode.",
-        "Use: /context, /context list, /context detail, or /context json",
-      ].join("\n"),
+      text: ["Unknown /context mode.", "Use: /context, /context list, /context detail, or /context json"].join("\n"),
     };
   }
 
@@ -130,16 +122,10 @@ export async function buildContextReply(params: HandleCommandsParams): Promise<R
   const skillNames = Array.from(skillNameSet);
   const toolNames = report.tools.entries.map((t) => t.name);
   const formatNameList = (names: string[], cap: number) =>
-    names.length <= cap
-      ? names.join(", ")
-      : `${names.slice(0, cap).join(", ")}, … (+${names.length - cap} more)`;
+    names.length <= cap ? names.join(", ") : `${names.slice(0, cap).join(", ")}, … (+${names.length - cap} more)`;
   const skillsLine = `Skills list (system prompt text): ${formatCharsAndTokens(report.skills.promptChars)} (${skillNameSet.size} skills)`;
-  const skillsNamesLine = skillNameSet.size
-    ? `Skills: ${formatNameList(skillNames, 20)}`
-    : "Skills: (none)";
-  const toolsNamesLine = toolNames.length
-    ? `Tools: ${formatNameList(toolNames, 30)}`
-    : "Tools: (none)";
+  const skillsNamesLine = skillNameSet.size ? `Skills: ${formatNameList(skillNames, 20)}` : "Skills: (none)";
+  const toolsNamesLine = toolNames.length ? `Tools: ${formatNameList(toolNames, 30)}` : "Tools: (none)";
   const systemPromptLine = `System prompt (${report.source}): ${formatCharsAndTokens(report.systemPrompt.chars)} (Project Context ${formatCharsAndTokens(report.systemPrompt.projectContextChars)})`;
   const workspaceLabel = report.workspaceDir ?? params.workspaceDir;
   const bootstrapMaxChars =
@@ -176,9 +162,7 @@ export async function buildContextReply(params: HandleCommandsParams): Promise<R
     { perFile: 0, total: 0 },
   );
   const truncationCauseParts = [
-    truncationCauseCounts.perFile > 0
-      ? `${truncationCauseCounts.perFile} file(s) exceeded max/file`
-      : null,
+    truncationCauseCounts.perFile > 0 ? `${truncationCauseCounts.perFile} file(s) exceeded max/file` : null,
     truncationCauseCounts.total > 0 ? `${truncationCauseCounts.total} file(s) hit max/total` : null,
   ].filter(Boolean);
   const bootstrapWarningLines =

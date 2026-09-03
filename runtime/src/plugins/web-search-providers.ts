@@ -2,10 +2,7 @@ import { listBundledWebSearchProviders as listBundledWebSearchProviderEntries } 
 import { resolveEffectiveEnableState } from "./config-state.js";
 import type { PluginLoadOptions } from "./loader.js";
 import type { PluginWebSearchProviderEntry } from "./types.js";
-import {
-  resolveBundledWebSearchResolutionConfig,
-  sortWebSearchProviders,
-} from "./web-search-providers.shared.js";
+import { resolveBundledWebSearchResolutionConfig, sortWebSearchProviders } from "./web-search-providers.shared.js";
 
 function listBundledWebSearchProviders(): PluginWebSearchProviderEntry[] {
   return sortWebSearchProviders(listBundledWebSearchProviderEntries());

@@ -60,8 +60,6 @@ describe("PlivoProvider", () => {
     );
 
     expect(result.events).toHaveLength(1);
-    expect(requireEvent(result.events[0], "expected verified Plivo event").dedupeKey).toBe(
-      "plivo:v3:verified",
-    );
+    expect(requireEvent(result.events[0], "expected verified Plivo event").dedupeKey).toBe("plivo:v3:verified");
   });
 });

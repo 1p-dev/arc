@@ -20,10 +20,7 @@ function hasGoogleVertexAdc(env: NodeJS.ProcessEnv): boolean {
     : existsSync(join(homedir(), ".config", "gcloud", "application_default_credentials.json"));
 }
 
-export function resolveEnvApiKey(
-  provider: string,
-  env: NodeJS.ProcessEnv = process.env,
-): EnvApiKeyResult | null {
+export function resolveEnvApiKey(provider: string, env: NodeJS.ProcessEnv = process.env): EnvApiKeyResult | null {
   const normalized = normalizeProviderIdForAuth(provider);
   const applied = new Set(getShellEnvAppliedKeys());
   const pick = (envVar: string): EnvApiKeyResult | null => {
@@ -55,8 +52,7 @@ export function resolveEnvApiKey(
       return explicitApiKey;
     }
     const hasProject = Boolean(
-      normalizeOptionalSecretInput(env.GOOGLE_CLOUD_PROJECT) ||
-      normalizeOptionalSecretInput(env.GCLOUD_PROJECT),
+      normalizeOptionalSecretInput(env.GOOGLE_CLOUD_PROJECT) || normalizeOptionalSecretInput(env.GCLOUD_PROJECT),
     );
     const hasLocation = Boolean(normalizeOptionalSecretInput(env.GOOGLE_CLOUD_LOCATION));
     if (hasGoogleVertexAdc(env) && hasProject && hasLocation) {

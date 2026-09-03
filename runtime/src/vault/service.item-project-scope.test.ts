@@ -101,8 +101,8 @@ describe("vault authorization ignores the Project the item is filed under", () =
       principalId: "project-a",
       actions: ["discover", "use"],
     });
-    await expect(
-      service.checkItemAccess(workerContext("project-c"), { itemId, mode: "use" }),
-    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    await expect(service.checkItemAccess(workerContext("project-c"), { itemId, mode: "use" })).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
   });
 });

@@ -5,8 +5,7 @@ import { fileExists } from "./archive.js";
 import { assertCanonicalPathWithinBase } from "./install-safe-path.js";
 
 const INSTALL_BASE_CHANGED_ERROR_MESSAGE = "install base directory changed during install";
-const INSTALL_BASE_CHANGED_ABORT_WARNING =
-  "Install base directory changed during install; aborting staged publish.";
+const INSTALL_BASE_CHANGED_ABORT_WARNING = "Install base directory changed during install; aborting staged publish.";
 const INSTALL_BASE_CHANGED_BACKUP_WARNING =
   "Install base directory changed before backup cleanup; leaving backup in place.";
 
@@ -55,10 +54,7 @@ async function sanitizeManifestForNpmInstall(targetDir: string): Promise<void> {
   await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf-8");
 }
 
-async function assertInstallBoundaryPaths(params: {
-  installBaseDir: string;
-  candidatePaths: string[];
-}): Promise<void> {
+async function assertInstallBoundaryPaths(params: { installBaseDir: string; candidatePaths: string[] }): Promise<void> {
   for (const candidatePath of params.candidatePaths) {
     await assertCanonicalPathWithinBase({
       baseDir: params.installBaseDir,
@@ -69,19 +65,14 @@ async function assertInstallBoundaryPaths(params: {
 }
 
 function isRelativePathInsideBase(relativePath: string): boolean {
-  return (
-    Boolean(relativePath) && relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`)
-  );
+  return Boolean(relativePath) && relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`);
 }
 
 function isInstallBaseChangedError(error: unknown): boolean {
   return error instanceof Error && error.message === INSTALL_BASE_CHANGED_ERROR_MESSAGE;
 }
 
-async function assertInstallBaseStable(params: {
-  installBaseDir: string;
-  expectedRealPath: string;
-}): Promise<void> {
+async function assertInstallBaseStable(params: { installBaseDir: string; expectedRealPath: string }): Promise<void> {
   const baseLstat = await fs.lstat(params.installBaseDir);
   if (!baseLstat.isDirectory() || baseLstat.isSymbolicLink()) {
     throw new Error(INSTALL_BASE_CHANGED_ERROR_MESSAGE);

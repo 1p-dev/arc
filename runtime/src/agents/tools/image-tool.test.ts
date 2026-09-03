@@ -77,14 +77,11 @@ vi.mock("../../media-understanding/runner.js", async (importOriginal) => {
 });
 
 vi.mock("../../media-understanding/provider-registry.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../media-understanding/provider-registry.js")>();
+  const actual = await importOriginal<typeof import("../../media-understanding/provider-registry.js")>();
   return {
     ...actual,
-    getMediaUnderstandingProvider: (
-      id: string,
-      registry: Map<string, MediaUnderstandingProvider>,
-    ) => imageProviderHarness.getMediaUnderstandingProvider(id, registry),
+    getMediaUnderstandingProvider: (id: string, registry: Map<string, MediaUnderstandingProvider>) =>
+      imageProviderHarness.getMediaUnderstandingProvider(id, registry),
   };
 });
 
@@ -297,9 +294,7 @@ function createMinimaxImageConfig(): EasyConfig {
 // Expected refs derive from the curated catalogue — never pin model ids in
 // tests; the catalogue is the only source of model truth.
 function curatedImageChainFor(providers: string[]): string[] {
-  return curatedMediaFallbackChain("image").filter((ref) =>
-    providers.includes(ref.slice(0, ref.indexOf("/"))),
-  );
+  return curatedMediaFallbackChain("image").filter((ref) => providers.includes(ref.slice(0, ref.indexOf("/"))));
 }
 
 function createDefaultImageFallbackExpectation(primary: string, authedProviders: string[]) {
@@ -340,11 +335,8 @@ const minimaxProvider = {
   },
 } satisfies MediaUnderstandingProvider;
 
-async function describeMoonshotImage(
-  params: ImageDescriptionRequest,
-): Promise<{ text: string; model: string }> {
-  const baseUrl =
-    params.cfg.models?.providers?.moonshot?.baseUrl?.trim() ?? "https://api.moonshot.ai/v1";
+async function describeMoonshotImage(params: ImageDescriptionRequest): Promise<{ text: string; model: string }> {
+  const baseUrl = params.cfg.models?.providers?.moonshot?.baseUrl?.trim() ?? "https://api.moonshot.ai/v1";
   await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers: {
@@ -372,9 +364,7 @@ async function describeMoonshotImage(
   return { text: "ok moonshot", model: params.model };
 }
 
-async function describeMoonshotImages(
-  params: ImagesDescriptionRequest,
-): Promise<{ text: string; model: string }> {
+async function describeMoonshotImages(params: ImagesDescriptionRequest): Promise<{ text: string; model: string }> {
   const [first] = params.images;
   if (!first) {
     return { text: "", model: params.model };
@@ -399,10 +389,8 @@ function installImageUnderstandingProviderStubs(...providers: MediaUnderstanding
   __testing.setProviderDepsForTest({
     buildProviderRegistry: (overrides?: Record<string, MediaUnderstandingProvider>) =>
       imageProviderHarness.buildProviderRegistry(overrides),
-    getMediaUnderstandingProvider: (
-      id: string,
-      registry: Map<string, MediaUnderstandingProvider>,
-    ) => imageProviderHarness.getMediaUnderstandingProvider(id, registry),
+    getMediaUnderstandingProvider: (id: string, registry: Map<string, MediaUnderstandingProvider>) =>
+      imageProviderHarness.getMediaUnderstandingProvider(id, registry),
   });
 }
 
@@ -463,9 +451,7 @@ async function withTempSandboxState(
   }
 }
 
-async function withMinimaxImageToolFromTempAgentDir(
-  run: (tool: ImageToolInstance) => Promise<void>,
-) {
+async function withMinimaxImageToolFromTempAgentDir(run: (tool: ImageToolInstance) => Promise<void>) {
   await withTempAgentDir(async (agentDir) => {
     const cfg = createMinimaxImageConfig();
     await run(createRequiredImageTool({ config: cfg, agentDir }));
@@ -577,10 +563,7 @@ describe("image tool implicit imageModel config", () => {
         },
       };
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        createDefaultImageFallbackExpectation("minimax-portal/MiniMax-VL-01", [
-          "anthropic",
-          "openai",
-        ]),
+        createDefaultImageFallbackExpectation("minimax-portal/MiniMax-VL-01", ["anthropic", "openai"]),
       );
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
@@ -607,9 +590,7 @@ describe("image tool implicit imageModel config", () => {
       // (00e694ae0) is exactly that row, so the configured zai provider now
       // pairs with its OWN vision model and only then falls back. Derived from
       // the catalogue, never pinned, so the next zai vision row cannot break it.
-      const zaiVision = CURATED.zai.find(
-        (model) => model.api && model.input.includes("image"),
-      );
+      const zaiVision = CURATED.zai.find((model) => model.api && model.input.includes("image"));
       expect(zaiVision, "zai must still carry a curated vision row").toBeTruthy();
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
         createDefaultImageFallbackExpectation(`zai/${zaiVision!.id}`, ["anthropic", "openai"]),
@@ -632,10 +613,7 @@ describe("image tool implicit imageModel config", () => {
           providers: {
             acme: {
               baseUrl: "https://example.com",
-              models: [
-                makeModelDefinition("text-1", ["text"]),
-                makeModelDefinition("vision-1", ["text", "image"]),
-              ],
+              models: [makeModelDefinition("text-1", ["text"]), makeModelDefinition("vision-1", ["text", "image"])],
             },
           },
         },
@@ -691,9 +669,7 @@ describe("image tool implicit imageModel config", () => {
       });
       const tool = createImageTool({ config: cfg, agentDir, modelHasVision: true });
       expect(tool).not.toBeNull();
-      expect(tool?.description).toContain(
-        "Only use this tool when images were NOT already provided",
-      );
+      expect(tool?.description).toContain("Only use this tool when images were NOT already provided");
     });
   });
 
@@ -771,9 +747,7 @@ describe("image tool implicit imageModel config", () => {
         properties?: Record<string, unknown>;
       };
       const imageSchema = schema.properties?.image as { type?: unknown } | undefined;
-      const imagesSchema = schema.properties?.images as
-        | { type?: unknown; items?: unknown }
-        | undefined;
+      const imagesSchema = schema.properties?.images as { type?: unknown; items?: unknown } | undefined;
       const imageItems = imagesSchema?.items as { type?: unknown } | undefined;
 
       expect(imageSchema?.type).toBe("string");
@@ -893,9 +867,7 @@ describe("image tool implicit imageModel config", () => {
         const outsideImage = path.join(outsideDir, "secret.png");
         await fs.writeFile(outsideImage, Buffer.from(ONE_PIXEL_PNG_B64, "base64"));
         try {
-          await expect(
-            tool.execute("t2", { prompt: "Describe.", image: outsideImage }),
-          ).resolves.toMatchObject({
+          await expect(tool.execute("t2", { prompt: "Describe.", image: outsideImage })).resolves.toMatchObject({
             details: {
               status: "error",
               code: "local_media_path_not_allowed",
@@ -943,18 +915,13 @@ describe("image tool implicit imageModel config", () => {
         /Sandboxed image tool does not allow remote URLs/i,
       );
 
-      await expect(tool.execute("t2", { image: "../escape.png" })).rejects.toThrow(
-        /escapes sandbox root/i,
-      );
+      await expect(tool.execute("t2", { image: "../escape.png" })).rejects.toThrow(/escapes sandbox root/i);
     });
   });
 
   it("applies tools.fs.workspaceOnly to image paths in sandbox mode", async () => {
     await withTempSandboxState(async ({ agentDir, sandboxRoot }) => {
-      await fs.writeFile(
-        path.join(agentDir, "secret.png"),
-        Buffer.from(ONE_PIXEL_PNG_B64, "base64"),
-      );
+      await fs.writeFile(path.join(agentDir, "secret.png"), Buffer.from(ONE_PIXEL_PNG_B64, "base64"));
       const sandbox = createUnsafeMountedSandbox({ sandboxRoot, agentRoot: agentDir });
       const fetch = stubMinimaxOkFetch();
       const cfg: EasyConfig = {
@@ -974,9 +941,7 @@ describe("image tool implicit imageModel config", () => {
       }
       const imageTool = requireImageTool(tools.find((candidate) => candidate.name === "image"));
 
-      await expect(readTool.execute("t1", { path: "/agent/secret.png" })).rejects.toThrow(
-        /Path escapes sandbox root/i,
-      );
+      await expect(readTool.execute("t1", { path: "/agent/secret.png" })).rejects.toThrow(/Path escapes sandbox root/i);
       await expect(
         imageTool.execute("t2", {
           prompt: "Describe the image.",
@@ -1023,8 +988,7 @@ describe("image tool implicit imageModel config", () => {
 
 describe("image tool data URL support", () => {
   it("decodes base64 image data URLs", () => {
-    const pngB64 =
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
+    const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
     const out = __testing.decodeDataUrl(`data:image/png;base64,${pngB64}`);
     expect(out.kind).toBe("image");
     expect(out.mimeType).toBe("image/png");
@@ -1032,22 +996,14 @@ describe("image tool data URL support", () => {
   });
 
   it("rejects non-image data URLs", () => {
-    expect(() => __testing.decodeDataUrl("data:text/plain;base64,SGVsbG8=")).toThrow(
-      /Unsupported data URL type/i,
-    );
+    expect(() => __testing.decodeDataUrl("data:text/plain;base64,SGVsbG8=")).toThrow(/Unsupported data URL type/i);
   });
 });
 
 describe("image tool MiniMax VLM routing", () => {
-  const pngB64 =
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
+  const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
   const priorFetch = global.fetch;
-  registerImageToolEnvReset(priorFetch, [
-    "MINIMAX_API_KEY",
-    "COPILOT_GITHUB_TOKEN",
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-  ]);
+  registerImageToolEnvReset(priorFetch, ["MINIMAX_API_KEY", "COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]);
 
   beforeEach(() => {
     installImageUnderstandingProviderStubs(minimaxProvider);
@@ -1080,9 +1036,7 @@ describe("image tool MiniMax VLM routing", () => {
     const [url, init] = fetch.mock.calls[0];
     expect(String(url)).toBe("https://api.minimax.io/v1/coding_plan/vlm");
     expect(init?.method).toBe("POST");
-    expect(String((init?.headers as Record<string, string>)?.Authorization)).toBe(
-      "Bearer minimax-test",
-    );
+    expect(String((init?.headers as Record<string, string>)?.Authorization)).toBe("Bearer minimax-test");
     expect(String(init?.body)).toContain('"prompt":"Describe the image."');
     expect(String(init?.body)).toContain('"image_url":"data:image/png;base64,');
 

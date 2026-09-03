@@ -35,9 +35,7 @@ vi.mock("../../config/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../config/config.js")>();
   return {
     ...actual,
-    readConfigFileSnapshotForWrite: async (
-      ...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>
-    ) => {
+    readConfigFileSnapshotForWrite: async (...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>) => {
       const result = await actual.readConfigFileSnapshotForWrite(...args);
       baselineReadHook.calls += 1;
       baselineReadHook.afterRead?.();
@@ -77,9 +75,7 @@ function readConfigDocument(configPath: string): {
   skills?: { entries?: Record<string, Record<string, unknown>> };
   logging?: { level?: string };
 } {
-  return JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as ReturnType<
-    typeof readConfigDocument
-  >;
+  return JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as ReturnType<typeof readConfigDocument>;
 }
 
 beforeEach(() => {

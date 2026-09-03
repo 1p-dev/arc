@@ -27,10 +27,7 @@ process.env.EASY_AUTH_SINGLE_STORE = "0";
 const runEmbeddedAttemptMock = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 const { computeBackoffMock, sleepWithAbortMock } = vi.hoisted(() => ({
   computeBackoffMock: vi.fn(
-    (
-      _policy: { initialMs: number; maxMs: number; factor: number; jitter: number },
-      _attempt: number,
-    ) => 321,
+    (_policy: { initialMs: number; maxMs: number; factor: number; jitter: number }, _attempt: number) => 321,
   ),
   sleepWithAbortMock: vi.fn(async (_ms: number, _abortSignal?: AbortSignal) => undefined),
 }));
@@ -47,10 +44,8 @@ vi.mock("../infra/backoff.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../infra/backoff.js")>();
   return {
     ...actual,
-    computeBackoff: (
-      policy: { initialMs: number; maxMs: number; factor: number; jitter: number },
-      attempt: number,
-    ) => computeBackoffMock(policy, attempt),
+    computeBackoff: (policy: { initialMs: number; maxMs: number; factor: number; jitter: number }, attempt: number) =>
+      computeBackoffMock(policy, attempt),
     sleepWithAbort: (ms: number, abortSignal?: AbortSignal) => sleepWithAbortMock(ms, abortSignal),
   };
 });
@@ -133,8 +128,7 @@ const baseUsage = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-const OVERLOADED_ERROR_PAYLOAD =
-  '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}';
+const OVERLOADED_ERROR_PAYLOAD = '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}';
 const REVOKED_OAUTH_ERROR = "Encountered invalidated oauth token for user, failing request";
 
 const buildAssistant = (overrides: Partial<AssistantMessage>): AssistantMessage => ({
@@ -218,9 +212,7 @@ function makeConfig(): EasyConfig {
   } satisfies EasyConfig;
 }
 
-async function withAgentWorkspace<T>(
-  fn: (ctx: { agentDir: string; workspaceDir: string }) => Promise<T>,
-): Promise<T> {
+async function withAgentWorkspace<T>(fn: (ctx: { agentDir: string; workspaceDir: string }) => Promise<T>): Promise<T> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-model-fallback-"));
   const agentDir = path.join(root, "agent");
   const workspaceDir = path.join(root, "workspace");
@@ -488,9 +480,7 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
 
       expect(thrown).toBeInstanceOf(Error);
       expect((thrown as Error).message).toMatch(/^All models failed \(2\): /);
-      expect((thrown as Error).message).toMatch(
-        /openai\/mock-1: .* \(overloaded\) \| groq\/mock-2: .* \(overloaded\)/,
-      );
+      expect((thrown as Error).message).toMatch(/openai\/mock-1: .* \(overloaded\) \| groq\/mock-2: .* \(overloaded\)/);
 
       const usageStats = await readUsageStats(agentDir);
       // Every candidate overloaded -> the bounded summary surfaces, but no account
@@ -633,9 +623,7 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
       });
 
       expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
-      const firstCall = runEmbeddedAttemptMock.mock.calls[0]?.[0] as
-        | { provider?: string }
-        | undefined;
+      const firstCall = runEmbeddedAttemptMock.mock.calls[0]?.[0] as { provider?: string } | undefined;
       expect(firstCall?.provider).toBe("openai");
     });
   });

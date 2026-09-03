@@ -20,9 +20,7 @@ import { findEasyEnvAlias } from "../canon/env-names.js";
  * fast-path short-circuit it meant to switch off stayed on and the resolver
  * answered the old names.
  */
-function withClearedPairTwins(
-  env: Record<string, string | undefined>,
-): Record<string, string | undefined> {
+function withClearedPairTwins(env: Record<string, string | undefined>): Record<string, string | undefined> {
   const expanded: Record<string, string | undefined> = { ...env };
   for (const [key, value] of Object.entries(env)) {
     if (value !== undefined) {
@@ -83,11 +81,7 @@ function applyEnvValues(env: Record<string, string | undefined>): void {
  * `OPENCLAW_STATE_DIR` answering inside a fixture that thought it had a bare
  * home.
  */
-const PATH_RESOLUTION_OVERRIDE_NAMES = [
-  "EASY_HOME",
-  "EASY_STATE_DIR",
-  "EASY_BUNDLED_PLUGINS_DIR",
-] as const;
+const PATH_RESOLUTION_OVERRIDE_NAMES = ["EASY_HOME", "EASY_STATE_DIR", "EASY_BUNDLED_PLUGINS_DIR"] as const;
 
 const PATH_RESOLUTION_ENV_KEYS = [
   "HOME",
@@ -181,10 +175,7 @@ export function withEnv<T>(env: Record<string, string | undefined>, fn: () => T)
   }
 }
 
-export async function withEnvAsync<T>(
-  env: Record<string, string | undefined>,
-  fn: () => Promise<T>,
-): Promise<T> {
+export async function withEnvAsync<T>(env: Record<string, string | undefined>, fn: () => Promise<T>): Promise<T> {
   const values = withClearedPairTwins(env);
   const snapshot = captureEnv(Object.keys(values));
   try {

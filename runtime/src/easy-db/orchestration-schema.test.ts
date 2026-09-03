@@ -23,11 +23,7 @@ import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
 } from "./orchestration-schema.js";
-import {
-  closeOrchestrationDb,
-  getOrchestrationDb,
-  setOrchestrationDbPathForTests,
-} from "./orchestration-store.js";
+import { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } from "./orchestration-store.js";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync: Sqlite } = require("node:sqlite") as typeof import("node:sqlite");
@@ -104,18 +100,14 @@ afterEach(() => {
 function tableNames(db: DatabaseSync): string[] {
   return (
     db
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-      )
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
       .all() as { name: string }[]
   ).map((row) => row.name);
 }
 
 function schemaObjects(db: DatabaseSync): unknown[] {
   return db
-    .prepare(
-      "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
-    )
+    .prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")
     .all();
 }
 
@@ -124,9 +116,7 @@ function columns(db: DatabaseSync, table: string): string[] {
 }
 
 function hasIndex(db: DatabaseSync, name: string): boolean {
-  return Boolean(
-    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(name),
-  );
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(name));
 }
 
 function reopen(): DatabaseSync {
@@ -149,23 +139,19 @@ describe("orchestration schema: a fresh store", () => {
 
   it("stamps the flowdown schema version and seeds the main contact list", () => {
     const db = getOrchestrationDb();
-    expect(
-      db.prepare("SELECT value FROM meta WHERE key = 'flowdown_schema_version'").get(),
-    ).toEqual({
+    expect(db.prepare("SELECT value FROM meta WHERE key = 'flowdown_schema_version'").get()).toEqual({
       value: "1",
     });
-    expect(db.prepare("SELECT id, name FROM contact_lists").all()).toEqual([
-      { id: "list_main", name: "Main" },
-    ]);
+    expect(db.prepare("SELECT id, name FROM contact_lists").all()).toEqual([{ id: "list_main", name: "Main" }]);
   });
 
   it("writes exactly the store's own meta keys, and none of the retired markers", () => {
     // json_imported, title_source_backfill_v1, title_provenance_placeholder_fix,
     // engram_quieter_schedule_v1 and sync_baselines_backfill_v1 were retired on
     // 2026-08-29 (fleet floor v0.3.171); a fresh store must not acquire them.
-    const keys = (
-      getOrchestrationDb().prepare("SELECT key FROM meta ORDER BY key").all() as { key: string }[]
-    ).map((row) => row.key);
+    const keys = (getOrchestrationDb().prepare("SELECT key FROM meta ORDER BY key").all() as { key: string }[]).map(
+      (row) => row.key,
+    );
     expect(keys).toEqual([
       "agent_tags_seeded",
       "flowdown_schema_version",
@@ -190,11 +176,7 @@ describe("orchestration schema: a fresh store", () => {
       `INSERT INTO memory_systems (slug, workspace_path, system_root, created_at, updated_at)
        VALUES ('m', '/w', '/w/m', '2026-08-28', '2026-08-28')`,
     ).run();
-    expect(
-      db
-        .prepare("SELECT threshold_files, threshold_minutes FROM memory_systems WHERE slug = 'm'")
-        .get(),
-    ).toEqual({
+    expect(db.prepare("SELECT threshold_files, threshold_minutes FROM memory_systems WHERE slug = 'm'").get()).toEqual({
       threshold_files: MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
       threshold_minutes: MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
     });
@@ -300,20 +282,14 @@ describe("orchestration schema: upgrading an older store", () => {
     // Revision numbers come from the backfill at the end of the migrator;
     // supersession is derived from them and is self-healing on every open,
     // so a store that arrives without revisions is fully repaired one open later.
-    expect(
-      db.prepare("SELECT id, acceptedRevision, supersededBy FROM flow_builds ORDER BY id").all(),
-    ).toEqual([
+    expect(db.prepare("SELECT id, acceptedRevision, supersededBy FROM flow_builds ORDER BY id").all()).toEqual([
       { id: "b-new", acceptedRevision: 2, supersededBy: null },
       { id: "b-old", acceptedRevision: 1, supersededBy: null },
     ]);
 
     db = reopen();
     expect(
-      db
-        .prepare(
-          "SELECT id, acceptedRevision, supersededBy, supersededAt FROM flow_builds ORDER BY id",
-        )
-        .all(),
+      db.prepare("SELECT id, acceptedRevision, supersededBy, supersededAt FROM flow_builds ORDER BY id").all(),
     ).toEqual([
       { id: "b-new", acceptedRevision: 2, supersededBy: null, supersededAt: null },
       {
@@ -335,29 +311,21 @@ describe("orchestration schema: repairs at every open", () => {
     ).run();
     db = reopen();
     expect(
-      db
-        .prepare(
-          "SELECT status, error, completedAt FROM flow_semantic_lint_results WHERE id = 'lint-1'",
-        )
-        .get(),
+      db.prepare("SELECT status, error, completedAt FROM flow_semantic_lint_results WHERE id = 'lint-1'").get(),
     ).toMatchObject({
       status: "incomplete",
       error: "Semantic lint was interrupted before completion.",
     });
-    const row = db
-      .prepare("SELECT completedAt FROM flow_semantic_lint_results WHERE id = 'lint-1'")
-      .get() as { completedAt: number };
+    const row = db.prepare("SELECT completedAt FROM flow_semantic_lint_results WHERE id = 'lint-1'").get() as {
+      completedAt: number;
+    };
     expect(row.completedAt).toBeGreaterThan(0);
   });
 
   it("repairs the reserved System tag for every built-in agent, case-insensitively", () => {
     let db = getOrchestrationDb();
     const systemRows = () =>
-      db
-        .prepare(
-          "SELECT agentId, tag FROM agent_tags WHERE lower(tag) = 'system' ORDER BY agentId, tag",
-        )
-        .all();
+      db.prepare("SELECT agentId, tag FROM agent_tags WHERE lower(tag) = 'system' ORDER BY agentId, tag").all();
     expect(systemRows()).toEqual(
       REQUIRED_SYSTEM_AGENT_IDS.toSorted().map((agentId) => ({ agentId, tag: SYSTEM_AGENT_TAG })),
     );
@@ -374,9 +342,9 @@ describe("orchestration schema: repairs at every open", () => {
     expect(systemRows()).toEqual(
       REQUIRED_SYSTEM_AGENT_IDS.toSorted().map((agentId) => ({ agentId, tag: SYSTEM_AGENT_TAG })),
     );
-    expect(
-      db.prepare("SELECT tag, position FROM tag_order WHERE lower(tag) = 'system'").all(),
-    ).toEqual([{ tag: SYSTEM_AGENT_TAG, position: 7 }]);
+    expect(db.prepare("SELECT tag, position FROM tag_order WHERE lower(tag) = 'system'").all()).toEqual([
+      { tag: SYSTEM_AGENT_TAG, position: 7 },
+    ]);
   });
 
   it("seeds the default tag layout once, and never resurrects a tag the operator removed", () => {
@@ -388,9 +356,7 @@ describe("orchestration schema: repairs at every open", () => {
     ]);
     expect(
       db
-        .prepare(
-          "SELECT agentId, tag FROM agent_tags WHERE tag IN ('Management', 'Workers') ORDER BY tag, agentId",
-        )
+        .prepare("SELECT agentId, tag FROM agent_tags WHERE tag IN ('Management', 'Workers') ORDER BY tag, agentId")
         .all(),
     ).toEqual([
       { agentId: "coordinator", tag: "Management" },
@@ -407,12 +373,8 @@ describe("orchestration schema: repairs at every open", () => {
     db = reopen();
     // The marker is the whole point: a seed that re-ran would put a deleted
     // grouping back on every boot.
-    expect(
-      db.prepare("SELECT 1 AS hit FROM tag_order WHERE tag = 'Management'").get(),
-    ).toBeUndefined();
-    expect(
-      db.prepare("SELECT 1 AS hit FROM agent_tags WHERE tag = 'Management'").get(),
-    ).toBeUndefined();
+    expect(db.prepare("SELECT 1 AS hit FROM tag_order WHERE tag = 'Management'").get()).toBeUndefined();
+    expect(db.prepare("SELECT 1 AS hit FROM agent_tags WHERE tag = 'Management'").get()).toBeUndefined();
     expect(db.prepare("SELECT tag FROM tag_order WHERE tag = 'Workers'").get()).toEqual({
       tag: "Workers",
     });

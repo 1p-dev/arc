@@ -165,10 +165,7 @@ function parseModel(model: OpenRouterApiModel): OpenRouterModelCapabilities {
     reasoning: model.supported_parameters?.includes("reasoning") ?? false,
     contextWindow: model.context_length || 128_000,
     maxTokens:
-      model.top_provider?.max_completion_tokens ??
-      model.max_completion_tokens ??
-      model.max_output_tokens ??
-      8192,
+      model.top_provider?.max_completion_tokens ?? model.max_completion_tokens ?? model.max_output_tokens ?? 8192,
     cost: {
       input: parseFloat(model.pricing?.prompt || "0") * 1_000_000,
       output: parseFloat(model.pricing?.completion || "0") * 1_000_000,
@@ -282,9 +279,7 @@ export async function loadOpenRouterModelCapabilities(modelId: string): Promise<
  * If a model is not found but the cache exists, a background refresh is
  * triggered in case it's a newly added model not yet in the cache.
  */
-export function getOpenRouterModelCapabilities(
-  modelId: string,
-): OpenRouterModelCapabilities | undefined {
+export function getOpenRouterModelCapabilities(modelId: string): OpenRouterModelCapabilities | undefined {
   ensureOpenRouterModelCache();
   const result = cache?.get(modelId);
 

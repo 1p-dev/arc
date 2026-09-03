@@ -15,9 +15,7 @@ export function resolveEmbeddedAgentRunTimeoutMs(
   timeoutMs: number,
   agentId: string | undefined,
 ): number {
-  return lane?.trim() === AGENT_LANE_ENGRAM && agentId === "engram"
-    ? UNBOUNDED_AGENT_RUN_TIMEOUT_MS
-    : timeoutMs;
+  return lane?.trim() === AGENT_LANE_ENGRAM && agentId === "engram" ? UNBOUNDED_AGENT_RUN_TIMEOUT_MS : timeoutMs;
 }
 
 export function isAgentRunTimeoutUnbounded(timeoutMs: number): boolean {

@@ -31,11 +31,7 @@ import {
   type InputImageLimits,
   type InputImageSource,
 } from "../media/input-files.js";
-import {
-  getGatewayDrainCause,
-  isGatewayDraining,
-  isGatewayDrainingError,
-} from "../process/command-queue.js";
+import { getGatewayDrainCause, isGatewayDraining, isGatewayDrainingError } from "../process/command-queue.js";
 import { defaultRuntime } from "../runtime.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
@@ -44,11 +40,7 @@ import type { ResolvedGatewayAuth } from "./auth.js";
 import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
-import {
-  resolveGatewayRequestContext,
-  resolveQualifiedModelOverride,
-  wireHeaderReader,
-} from "./http-utils.js";
+import { resolveGatewayRequestContext, resolveQualifiedModelOverride, wireHeaderReader } from "./http-utils.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
   CreateResponseBodySchema,
@@ -118,10 +110,7 @@ function createResponseSessionScope(params: {
   });
 }
 
-function matchesResponseSessionScope(
-  entry: ResponseSessionEntry,
-  scope: ResponseSessionScope,
-): boolean {
+function matchesResponseSessionScope(entry: ResponseSessionEntry, scope: ResponseSessionScope): boolean {
   return (
     entry.agentId === scope.agentId &&
     entry.user === scope.user &&
@@ -153,12 +142,7 @@ function evictOverflowResponseSessions() {
   }
 }
 
-function storeResponseSession(
-  responseId: string,
-  sessionKey: string,
-  scope: ResponseSessionScope,
-  now = Date.now(),
-) {
+function storeResponseSession(responseId: string, sessionKey: string, scope: ResponseSessionScope, now = Date.now()) {
   // Reinsert existing keys so the map stays ordered by freshest timestamp.
   responseSessionMap.delete(responseId);
   responseSessionMap.set(responseId, { ...scope, sessionKey, ts: now });
@@ -224,18 +208,14 @@ type ResolvedResponsesLimits = {
   images: InputImageLimits;
 };
 
-function resolveResponsesLimits(
-  config: GatewayHttpResponsesConfig | undefined,
-): ResolvedResponsesLimits {
+function resolveResponsesLimits(config: GatewayHttpResponsesConfig | undefined): ResolvedResponsesLimits {
   const files = config?.files;
   const images = config?.images;
   const fileLimits = resolveInputFileLimits(files);
   return {
     maxBodyBytes: config?.maxBodyBytes ?? DEFAULT_BODY_BYTES,
     maxUrlParts:
-      typeof config?.maxUrlParts === "number"
-        ? Math.max(0, Math.floor(config.maxUrlParts))
-        : DEFAULT_MAX_URL_PARTS,
+      typeof config?.maxUrlParts === "number" ? Math.max(0, Math.floor(config.maxUrlParts)) : DEFAULT_MAX_URL_PARTS,
     files: {
       ...fileLimits,
       urlAllowlist: normalizeInputHostnameAllowlist(files?.urlAllowlist),
@@ -255,10 +235,10 @@ function extractClientTools(body: CreateResponseBody): ClientToolDefinition[] {
   return (body.tools ?? []) as ClientToolDefinition[];
 }
 
-function applyToolChoice(params: {
+function applyToolChoice(params: { tools: ClientToolDefinition[]; toolChoice: CreateResponseBody["tool_choice"] }): {
   tools: ClientToolDefinition[];
-  toolChoice: CreateResponseBody["tool_choice"];
-}): { tools: ClientToolDefinition[]; extraSystemPrompt?: string } {
+  extraSystemPrompt?: string;
+} {
   const { tools, toolChoice } = params;
   if (!toolChoice) {
     return { tools };
@@ -332,9 +312,7 @@ function extractUsageFromResult(result: unknown): Usage {
   const meta = (result as { meta?: { agentMeta?: { usage?: unknown } } } | null)?.meta;
   const usage = meta && typeof meta === "object" ? meta.agentMeta?.usage : undefined;
   return toUsage(
-    usage as
-      | { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; total?: number }
-      | undefined,
+    usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; total?: number } | undefined,
   );
 }
 
@@ -502,9 +480,7 @@ export async function handleOpenResponsesHttpRequest(
   const markUrlPart = () => {
     urlParts += 1;
     if (urlParts > limits.maxUrlParts) {
-      throw new Error(
-        `Too many URL-based input sources: ${urlParts} (limit: ${limits.maxUrlParts})`,
-      );
+      throw new Error(`Too many URL-based input sources: ${urlParts} (limit: ${limits.maxUrlParts})`);
     }
   };
   try {
@@ -519,8 +495,7 @@ export async function handleOpenResponsesHttpRequest(
                 data?: string;
                 media_type?: string;
               };
-              const sourceType =
-                source.type === "base64" || source.type === "url" ? source.type : undefined;
+              const sourceType = source.type === "base64" || source.type === "url" ? source.type : undefined;
               if (!sourceType) {
                 throw new Error("input_image must have 'source.url' or 'source.data'");
               }
@@ -552,8 +527,7 @@ export async function handleOpenResponsesHttpRequest(
                 media_type?: string;
                 filename?: string;
               };
-              const sourceType =
-                source.type === "base64" || source.type === "url" ? source.type : undefined;
+              const sourceType = source.type === "base64" || source.type === "url" ? source.type : undefined;
               if (!sourceType) {
                 throw new Error("input_file must have 'source.url' or 'source.data'");
               }
@@ -641,10 +615,7 @@ export async function handleOpenResponsesHttpRequest(
   });
   // Resolve session key: reuse previous_response_id only when it matches the
   // same agent/user/requested-session scope as the current request.
-  const previousSessionKey = lookupResponseSession(
-    payload.previous_response_id,
-    responseSessionScope,
-  );
+  const previousSessionKey = lookupResponseSession(payload.previous_response_id, responseSessionScope);
   const sessionKey = previousSessionKey ?? resolved.sessionKey;
   const messageChannel = resolved.messageChannel;
 
@@ -655,12 +626,7 @@ export async function handleOpenResponsesHttpRequest(
   const toolChoiceContext = toolChoicePrompt?.trim();
 
   // Handle instructions + file context as extra system prompt
-  const extraSystemPrompt = [
-    payload.instructions,
-    prompt.extraSystemPrompt,
-    toolChoiceContext,
-    fileContext,
-  ]
+  const extraSystemPrompt = [payload.instructions, prompt.extraSystemPrompt, toolChoiceContext, fileContext]
     .filter(Boolean)
     .join("\n\n");
 
@@ -682,16 +648,12 @@ export async function handleOpenResponsesHttpRequest(
   // that intra-response disagreement is the accepted gap, priced by the
   // operator ("just return the last model that served the request - if there's
   // a gap, that's fine"). Do not add buffering to close it.
-  const activeModelLabel = () =>
-    resolveActiveModelLabel({ requested: model, context: getAgentRunContext(responseId) });
-  const rememberResponseSession = () =>
-    storeResponseSession(responseId, sessionKey, responseSessionScope);
+  const activeModelLabel = () => resolveActiveModelLabel({ requested: model, context: getAgentRunContext(responseId) });
+  const rememberResponseSession = () => storeResponseSession(responseId, sessionKey, responseSessionScope);
   const outputItemId = `msg_${randomUUID()}`;
   const deps = createDefaultDeps();
   const streamParams =
-    typeof payload.max_output_tokens === "number"
-      ? { maxTokens: payload.max_output_tokens }
-      : undefined;
+    typeof payload.max_output_tokens === "number" ? { maxTokens: payload.max_output_tokens } : undefined;
 
   if (!stream) {
     try {
@@ -816,9 +778,7 @@ export async function handleOpenResponsesHttpRequest(
         model: responseModel,
         status: "completed",
         emptyReason,
-        output: [
-          createAssistantOutputItem({ id: outputItemId, text: content, status: "completed" }),
-        ],
+        output: [createAssistantOutputItem({ id: outputItemId, text: content, status: "completed" })],
         usage,
       });
 
@@ -924,8 +884,7 @@ export async function handleOpenResponsesHttpRequest(
       status: finalizeRequested.status,
       output: [completedItem],
       usage,
-      emptyReason:
-        streamEmptyReason ?? (finalizeRequested.text.trim().length === 0 ? "no_output" : undefined),
+      emptyReason: streamEmptyReason ?? (finalizeRequested.text.trim().length === 0 ? "no_output" : undefined),
     });
 
     rememberResponseSession();
@@ -1041,12 +1000,7 @@ export async function handleOpenResponsesHttpRequest(
       const meta = resultAny.meta;
       const { stopReason, pendingToolCalls } = resolveStopReasonAndPendingToolCalls(meta);
 
-      if (
-        !closed &&
-        stopReason === "tool_calls" &&
-        pendingToolCalls &&
-        pendingToolCalls.length > 0
-      ) {
+      if (!closed && stopReason === "tool_calls" && pendingToolCalls && pendingToolCalls.length > 0) {
         const functionCall = pendingToolCalls[0];
         const usage = finalUsage ?? createEmptyUsage();
         const finalText =

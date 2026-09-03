@@ -8,11 +8,7 @@
 //   3. Reply-To / Sender contains an address not in From
 
 import { describe, expect, it } from "vitest";
-import {
-  canonicaliseSenders,
-  checkAllowList,
-  extractRawAddresses,
-} from "../src/security/sender-canonical.js";
+import { canonicaliseSenders, checkAllowList, extractRawAddresses } from "../src/security/sender-canonical.js";
 
 describe("extractRawAddresses", () => {
   it("picks up bracketed addresses", () => {

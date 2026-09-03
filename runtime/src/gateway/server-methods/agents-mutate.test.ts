@@ -66,9 +66,7 @@ vi.mock("../../agents/agent-scope.js", () => ({
 }));
 
 vi.mock("../../agents/workspace.js", async () => {
-  const actual = await vi.importActual<typeof import("../../agents/workspace.js")>(
-    "../../agents/workspace.js",
-  );
+  const actual = await vi.importActual<typeof import("../../agents/workspace.js")>("../../agents/workspace.js");
   return {
     ...actual,
     ensureAgentWorkspace: mocks.ensureAgentWorkspace,
@@ -97,8 +95,7 @@ vi.mock("../session-utils.js", () => ({
 }));
 
 vi.mock("../../infra/fs-safe.js", async () => {
-  const actual =
-    await vi.importActual<typeof import("../../infra/fs-safe.js")>("../../infra/fs-safe.js");
+  const actual = await vi.importActual<typeof import("../../infra/fs-safe.js")>("../../infra/fs-safe.js");
   return {
     ...actual,
     writeFileWithinRoot: mocks.writeFileWithinRoot,
@@ -186,11 +183,7 @@ function makeFileStat(params?: {
   } as unknown as import("node:fs").Stats;
 }
 
-function mockWorkspaceStateRead(params: {
-  setupCompletedAt?: string;
-  errorCode?: string;
-  rawContent?: string;
-}) {
+function mockWorkspaceStateRead(params: { setupCompletedAt?: string; errorCode?: string; rawContent?: string }) {
   agentsTesting.setDepsForTests({
     isWorkspaceSetupCompleted: async () => {
       if (params.errorCode) {
@@ -199,9 +192,7 @@ function mockWorkspaceStateRead(params: {
       if (typeof params.rawContent === "string") {
         throw new SyntaxError("Expected property name or '}' in JSON");
       }
-      return (
-        typeof params.setupCompletedAt === "string" && params.setupCompletedAt.trim().length > 0
-      );
+      return typeof params.setupCompletedAt === "string" && params.setupCompletedAt.trim().length > 0;
     },
   });
   mocks.isWorkspaceSetupCompleted.mockImplementation(async () => {
@@ -428,9 +419,7 @@ describe("agents.create", () => {
     });
     await promise;
 
-    expect(callOrder.indexOf("ensureAgentWorkspace")).toBeLessThan(
-      callOrder.indexOf("writeConfigFile"),
-    );
+    expect(callOrder.indexOf("ensureAgentWorkspace")).toBeLessThan(callOrder.indexOf("writeConfigFile"));
   });
 
   it("rejects creating an agent with reserved 'main' id", async () => {
@@ -624,11 +613,7 @@ describe("agents.delete", () => {
     });
     await promise;
 
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      { ok: true, agentId: "test-agent", removedBindings: 2 },
-      undefined,
-    );
+    expect(respond).toHaveBeenCalledWith(true, { ok: true, agentId: "test-agent", removedBindings: 2 }, undefined);
     expect(mocks.writeConfigFile).toHaveBeenCalledWith(
       expect.any(Object),
       expect.objectContaining({ agentFileDeleteIds: ["test-agent"] }),
@@ -813,16 +798,13 @@ describe("agents.files.get/set symlink safety", () => {
   it.each([
     { method: "agents.files.get" as const, expectNoOpen: false },
     { method: "agents.files.set" as const, expectNoOpen: true },
-  ])(
-    "rejects $method when allowlisted file symlink escapes workspace",
-    async ({ method, expectNoOpen }) => {
-      mockWorkspaceEscapeSymlink();
-      await expectUnsafeWorkspaceFile(method);
-      if (expectNoOpen) {
-        expect(mocks.fsOpen).not.toHaveBeenCalled();
-      }
-    },
-  );
+  ])("rejects $method when allowlisted file symlink escapes workspace", async ({ method, expectNoOpen }) => {
+    mockWorkspaceEscapeSymlink();
+    await expectUnsafeWorkspaceFile(method);
+    if (expectNoOpen) {
+      expect(mocks.fsOpen).not.toHaveBeenCalled();
+    }
+  });
 
   it("allows in-workspace symlink reads and writes through symlink aliases", async () => {
     const workspace = "/workspace/test-agent";
@@ -906,14 +888,11 @@ describe("agents.files.get/set symlink safety", () => {
   it.each([
     { method: "agents.files.get" as const, expectNoOpen: false },
     { method: "agents.files.set" as const, expectNoOpen: true },
-  ])(
-    "rejects $method when allowlisted file is a hardlinked alias",
-    async ({ method, expectNoOpen }) => {
-      mockHardlinkedWorkspaceAlias();
-      await expectUnsafeWorkspaceFile(method);
-      if (expectNoOpen) {
-        expect(mocks.fsOpen).not.toHaveBeenCalled();
-      }
-    },
-  );
+  ])("rejects $method when allowlisted file is a hardlinked alias", async ({ method, expectNoOpen }) => {
+    mockHardlinkedWorkspaceAlias();
+    await expectUnsafeWorkspaceFile(method);
+    if (expectNoOpen) {
+      expect(mocks.fsOpen).not.toHaveBeenCalled();
+    }
+  });
 });

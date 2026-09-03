@@ -63,10 +63,7 @@ describe("resolveCompactionPolicy", () => {
         retainedTurns: 1,
       },
     });
-    expect(result.clamps.map((clamp) => clamp.field)).toEqual([
-      "reserveTokens",
-      "keepRecentTokens",
-    ]);
+    expect(result.clamps.map((clamp) => clamp.field)).toEqual(["reserveTokens", "keepRecentTokens"]);
   });
 
   it("never cuts through a complete turn", () => {
@@ -188,9 +185,7 @@ describe("resolveCompactionPolicy", () => {
     });
 
     expect(result).toMatchObject({ ok: true, effectiveKeepRecentTokens: 2_500 });
-    expect(result.clamps.some((clamp) => clamp.reason === "protected_incomplete_turn_suffix")).toBe(
-      true,
-    );
+    expect(result.clamps.some((clamp) => clamp.reason === "protected_incomplete_turn_suffix")).toBe(true);
   });
 
   it("returns base_prompt_exceeds_model_window before inspecting history", () => {
@@ -423,9 +418,7 @@ describe("resolveCompactorInputBudget", () => {
       physicalOutputLimitTokens: 40_000,
     });
     expect(result.physicalOutputLimitTokens).toBeGreaterThan(
-      result.checkpointOutputAllowanceTokens +
-        result.reportOutputAllowanceTokens +
-        result.outputFramingAllowanceTokens,
+      result.checkpointOutputAllowanceTokens + result.reportOutputAllowanceTokens + result.outputFramingAllowanceTokens,
     );
   });
 
@@ -452,9 +445,7 @@ describe("resolveCompactorInputBudget", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(
-      result.checkpointOutputAllowanceTokens + result.reportOutputAllowanceTokens,
-    ).toBeLessThanOrEqual(2_000);
+    expect(result.checkpointOutputAllowanceTokens + result.reportOutputAllowanceTokens).toBeLessThanOrEqual(2_000);
     expect(
       result.fixedInputTokens +
         result.inputBudgetTokens +
@@ -472,9 +463,7 @@ describe("resolveCompactorInputBudget", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.inputBudgetTokens).toBeGreaterThanOrEqual(
-      32_000 * MIN_COMPACTOR_SOURCE_INPUT_RATIO,
-    );
+    expect(result.inputBudgetTokens).toBeGreaterThanOrEqual(32_000 * MIN_COMPACTOR_SOURCE_INPUT_RATIO);
     expect(result.reportOutputAllowanceTokens).toBe(0);
     expect(result.checkpointOutputAllowanceTokens).toBeGreaterThan(0);
     expect(

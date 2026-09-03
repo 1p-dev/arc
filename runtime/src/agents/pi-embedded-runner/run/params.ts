@@ -1,8 +1,8 @@
-import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ReasoningLevel, ThinkLevel, VerboseLevel } from "../../../auto-reply/thinking.js";
 import type { ReplyPayload } from "../../../auto-reply/types.js";
 import type { EasyConfig } from "../../../config/config.js";
+import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { enqueueCommand } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../../sessions/system-entry.js";
@@ -82,10 +82,7 @@ export type RunEmbeddedPiAgentParams = {
   /** Authoritative prompt usage reported by a completed provider call.
    * `measuredOn` names the model whose tokenizer produced the count (#503);
    * the attempt-level invoker omits it and the runner wraps in the model. */
-  onProviderPromptTokens?: (
-    promptTokens: number,
-    measuredOn?: { provider: string; model: string },
-  ) => void;
+  onProviderPromptTokens?: (promptTokens: number, measuredOn?: { provider: string; model: string }) => void;
   /** Requested model replaced before dispatch; recorded without marking this attempt as a retry. */
   preDispatchFallbackTransition?: ModelFallbackTransition;
   /** Typed model transition appended before a fallback candidate starts. */
