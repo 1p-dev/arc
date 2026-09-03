@@ -70,6 +70,54 @@ describe("createModelSelectionState catalog loading", () => {
     expect(loadModelCatalog).not.toHaveBeenCalled();
   });
 
+  // The messaging path's own rung of the ladder ({971}, before v0.3.186): this
+  // is the consumer the two live probes on mai went through, and the only one
+  // that had no ladder case of its own.
+  it("takes the routing entry's level for the model it is about to run", async () => {
+    const cfg = {
+      agents: {
+        defaults: {
+          thinkingDefault: "high",
+          models: { "easy-dev-fake/echo-32k": { params: { thinking: "medium" } } },
+        },
+        list: [{ id: "main", thinkingDefault: "minimal" }],
+      },
+    } as unknown as EasyConfig;
+    const route = {
+      source: "rule",
+      matchedRuleId: "probe",
+      thinking: { "easy-dev-fake/echo-32k": "low" },
+    } as never;
+
+    const withEntry = await createModelSelectionState({
+      cfg,
+      agentId: "main",
+      agentCfg: cfg.agents?.defaults,
+      defaultProvider: "easy-dev-fake",
+      defaultModel: "echo-32k",
+      provider: "easy-dev-fake",
+      model: "echo-32k",
+      hasModelDirective: false,
+      route,
+    });
+    await expect(withEntry.resolveDefaultThinkingLevel()).resolves.toBe("low");
+
+    // Same everything, a model the chain does not name: the per-agent default
+    // takes its ruled slot below the entry and above the per-model default.
+    const withoutEntry = await createModelSelectionState({
+      cfg,
+      agentId: "main",
+      agentCfg: cfg.agents?.defaults,
+      defaultProvider: "easy-dev-fake",
+      defaultModel: "echo-64k",
+      provider: "easy-dev-fake",
+      model: "echo-64k",
+      hasModelDirective: false,
+      route,
+    });
+    await expect(withoutEntry.resolveDefaultThinkingLevel()).resolves.toBe("minimal");
+  });
+
   it("prefers per-agent thinkingDefault over model and global defaults", async () => {
     vi.mocked(loadModelCatalog).mockClear();
     const cfg = {
