@@ -1,10 +1,37 @@
 import { z } from "zod";
+import { CHAIN_ENTRY_THINKING_LEVELS, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 
 // Write-boundary validators for the Model Router. Routing data lives in the
 // runtime-owned SQLite store (src/agents/routing/store.ts), NOT in config --
 // these schemas validate RPC/tool payloads and row JSON before they are
 // persisted. Shape doc + rationale: types.model-routing.ts. Strict: unknown
 // keys are rejected, so additions must land in types + schema together.
+
+/**
+ * One chain entry: `provider/model[@profile][ [level] ]` (canon/chain-entry.ts).
+ * A bracketed token outside the level vocabulary is refused HERE, before the
+ * write, because the router would otherwise drop the entry as unparseable at
+ * resolution and the operator would learn of the typo from a shrunken chain.
+ */
+const ChainEntrySchema = z
+  .string()
+  .min(1)
+  .superRefine((value, ctx) => {
+    const { ref, invalidThinking } = splitTrailingThinkingLevel(value);
+    if (invalidThinking !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          `"${value}": "${invalidThinking}" is not a thinking level. ` +
+          `Use one of ${CHAIN_ENTRY_THINKING_LEVELS.join(", ")}, or omit the brackets for the default.`,
+      });
+    } else if (!ref) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `"${value}": a thinking level needs a model in front of it.`,
+      });
+    }
+  });
 
 const RoutingPredicateSchema = z
   .object({
@@ -16,14 +43,14 @@ const RoutingPredicateSchema = z
 
 const RoutingListRefSchema = z.union([
   z.object({ list: z.string().min(1) }).strict(),
-  z.object({ models: z.array(z.string()) }).strict(),
+  z.object({ models: z.array(ChainEntrySchema) }).strict(),
   z.object({ role: z.string().min(1), provider: z.string().min(1).optional() }).strict(),
 ]);
 
 const RoutingListSchema = z
   .object({
     label: z.string().optional(),
-    models: z.array(z.string()),
+    models: z.array(ChainEntrySchema),
   })
   .strict();
 

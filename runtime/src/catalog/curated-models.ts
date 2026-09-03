@@ -728,6 +728,11 @@ const OPENAI_LARGE_CONTEXT = 1_050_000;
 const OPENAI_LARGE_MAX = 128_000;
 
 const OPENAI_API_COSTS = {
+  // Standard tier. The published Batch and Flex tiers are half of these and the
+  // Fast tier is double, but the flat shape holds one rate, so the durable
+  // standard rate is what the row carries. No cache-write fee is published for
+  // this model, hence 0 rather than the 5.6 line's 1.25x.
+  "gpt-6-astra": { input: 10, output: 50, cacheRead: 1, cacheWrite: 0 },
   "gpt-5.6-sol": { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25 },
   "gpt-5.6-terra": { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 3.125 },
   "gpt-5.6-luna": { input: 1, output: 6, cacheRead: 0.1, cacheWrite: 1.25 },
@@ -773,6 +778,31 @@ const openaiRow = (id: string, name: string, large: boolean, meta: CuratedModelM
 // medium and self-calibrates. Pro tiers floor at medium. "fast" = the priority
 // service tier (where offered); "verbosity" = text.verbosity.
 const OPENAI: CuratedModel[] = [
+  // Deliberately NOT `recommended`: gpt-5.6-terra keeps the default. Astra is
+  // 4x Terra's input price and 2x Sol's, so it must not become the silent
+  // default for every session. It stays selectable and routable for work that
+  // earns it, which is the same treatment Fable 5.1 gets on the Anthropic side.
+  {
+    ...openaiRow("gpt-6-astra", "GPT-6 Astra", true, {
+      releasedAt: "2026-09-03",
+      tokenUsage: "high",
+      tagline: "OpenAI's GPT-6 frontier tier, at 4x Terra's price",
+      description:
+        "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is twice Sol and four times Terra, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
+    }),
+    capabilities: { coding: "native" },
+    // No "off": the Responses API exposes low through max for this model with
+    // no "none", so reasoning cannot be disabled. `native` is OpenAI's
+    // conventional reasoning default, NOT a documented one -- the model page
+    // lists the supported values but never states the default. Correct it if a
+    // measurement disagrees.
+    effort: {
+      levels: ["low", "medium", "high", "xhigh", "max"],
+      native: "medium",
+      default: "high",
+      toggles: { fast: true },
+    },
+  },
   {
     ...openaiRow("gpt-5.6-sol", "GPT-5.6 Sol", true, {
       releasedAt: "2026-07-09",

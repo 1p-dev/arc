@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  CALLER_UNKNOWN_NUMBER,
-  formatCallerLabel,
   formatSystemEntryText,
   normalizeSystemEntryMeta,
-  readCallerEntryData,
   SYSTEM_ENTRY_TYPE_VALUES,
   SYSTEM_EVENT_TEXT_PREFIX,
   systemForwardingPolicy,
@@ -60,19 +57,8 @@ describe("normalizeSystemEntryMeta", () => {
     });
   });
 
-  it("accepts a caller entry and reads its call id and number", () => {
-    const meta = normalizeSystemEntryMeta({
-      type: "caller",
-      data: { callId: "call-1", from: " +44 20 7946 0000 " },
-    });
-    expect(meta).toMatchObject({ type: "caller", severity: "info", forwardToModel: true });
-    expect(readCallerEntryData(meta!)).toEqual({ callId: "call-1", from: "+44 20 7946 0000" });
-  });
-
-  it("reads no caller data off another entry type or a caller entry without its call id", () => {
-    expect(readCallerEntryData({ type: "mode-change", data: { callId: "call-1", from: "+1" } })).toBeUndefined();
-    expect(readCallerEntryData({ type: "caller", data: { from: "+1" } })).toBeUndefined();
-    expect(readCallerEntryData({ type: "caller", data: { callId: "call-2" } })).toEqual({ callId: "call-2" });
+  it("refuses the retired caller entry kind: a caller's words are an ordinary user turn", () => {
+    expect(normalizeSystemEntryMeta({ type: "caller", data: { callId: "call-1" } })).toBeUndefined();
   });
 
   it("accepts the typed Engram session context entry", () => {
@@ -161,23 +147,5 @@ describe("normalizeSystemEntryMeta", () => {
     expect(normalizeSystemEntryMeta({ type: "context-overflow" })?.forwardToModel).toBe(true);
     expect(normalizeSystemEntryMeta({ type: "system-notice", forwardToModel: false })?.forwardToModel).toBe(true);
     expect(normalizeSystemEntryMeta({ type: "rate-limit" })?.forwardToModel).toBe(true);
-  });
-});
-
-describe("formatCallerLabel", () => {
-  it("names the caller by number", () => {
-    expect(formatCallerLabel("+44 20 7946 0000")).toBe("Caller (+44 20 7946 0000)");
-  });
-
-  it("reads a withheld number as unknown", () => {
-    expect(formatCallerLabel(undefined)).toBe(`Caller (${CALLER_UNKNOWN_NUMBER})`);
-    expect(formatCallerLabel("   ")).toBe(`Caller (${CALLER_UNKNOWN_NUMBER})`);
-  });
-
-  it("keeps caller id to one line and says so when it cuts it", () => {
-    expect(formatCallerLabel("+1 555\n0100\tAcme")).toBe("Caller (+1 555 0100 Acme)");
-    const label = formatCallerLabel("x".repeat(400));
-    expect(label).not.toContain("x".repeat(65));
-    expect(label).toContain("truncated at 64 characters");
   });
 });

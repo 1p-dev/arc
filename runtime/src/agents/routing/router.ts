@@ -1,4 +1,5 @@
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
@@ -13,6 +14,7 @@ import {
   modelKey,
   normalizeProviderIdForAuth,
   resolveModelRefFromString,
+  type ThinkLevel,
 } from "../model-selection.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
@@ -114,6 +116,15 @@ export type ResolvedRoute = {
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];
   /**
+   * The thinking level each chain entry carries (`provider/model[level]`,
+   * canon/chain-entry.ts), keyed by normalised model key; absent when no entry
+   * carries one. Keyed by model rather than by position so it survives the
+   * fallback walk and sticky promotion: the attempt asks for the level of the
+   * model it is about to try (`agents/thinking-resolution.ts`). `fallbacks`
+   * stays the clean list of keys the fallback runner reads.
+   */
+  thinking?: Record<string, ThinkLevel>;
+  /**
    * Quarantined models appended to the END of `fallbacks` as a last resort
    * (absent when none). Present so an operator can tell a run that fell back
    * onto a flagged model from a clean one. See `appendLastResortQuarantined`.
@@ -127,6 +138,13 @@ type CompiledChain = {
   raw: string[];
   /** Configured entries this chain lost at compile time. */
   dropped: RouteDroppedModel[];
+  /**
+   * The level each configured entry carried, keyed by normalised model key,
+   * recorded for every parseable entry (dropped ones included, so a quarantined
+   * model restored as a last resort keeps its level). Absent on chains the
+   * router builds itself (the implicit default).
+   */
+  thinking?: ReadonlyMap<string, ThinkLevel>;
 };
 
 type CompiledRule = {
@@ -386,13 +404,22 @@ function compileChain(params: {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
   const dropped: RouteDroppedModel[] = [];
+  const thinking = new Map<string, ThinkLevel>();
   const seen = new Set<string>();
   for (const [index, value] of params.models.entries()) {
-    const resolved = resolveModelRefFromString({
-      raw: value ?? "",
-      defaultProvider: DEFAULT_PROVIDER,
-      aliasIndex: params.aliasIndex,
-    });
+    // The entry's own thinking level comes off first (canon/chain-entry.ts),
+    // so aliasing, dedupe and every drop reason below see the plain ref. A
+    // token outside the vocabulary makes the entry unparseable, the reason
+    // that already exists for an entry the router cannot read.
+    const entry = splitTrailingThinkingLevel(value ?? "");
+    const resolved =
+      entry.invalidThinking === undefined
+        ? resolveModelRefFromString({
+            raw: entry.ref,
+            defaultProvider: DEFAULT_PROVIDER,
+            aliasIndex: params.aliasIndex,
+          })
+        : null;
     if (!resolved) {
       announceOnce(params.cacheKey, `unparseable model ${JSON.stringify(value)}`, params.where);
       dropped.push({
@@ -407,6 +434,9 @@ function compileChain(params: {
       continue;
     }
     seen.add(key);
+    if (entry.thinking) {
+      thinking.set(key, entry.thinking);
+    }
     if (primedCatalog && !primedCatalog.known.has(key)) {
       announceOnce(params.cacheKey, `model ${key} not in catalogue; skipping`, params.where);
       // An instance primes only the providers it holds credentials for, so
@@ -471,7 +501,7 @@ function compileChain(params: {
     refs.push(resolved.ref);
     raw.push(key);
   }
-  return { refs, raw, dropped };
+  return { refs, raw, dropped, ...(thinking.size > 0 ? { thinking } : {}) };
 }
 
 /**
@@ -842,7 +872,9 @@ function restrictToConnectedProviders(params: {
       });
     }
   }
-  return refs.length === params.chain.refs.length ? params.chain : { refs, raw, dropped };
+  return refs.length === params.chain.refs.length
+    ? params.chain
+    : { refs, raw, dropped, ...(params.chain.thinking ? { thinking: params.chain.thinking } : {}) };
 }
 
 function implicitDefaultChain(
@@ -996,6 +1028,7 @@ function toResolved(params: {
     matchedRuleId: params.matchedRuleId,
     ...(params.voiceSpecific ? { voiceSpecific: true } : {}),
     ...(chain.dropped.length > 0 ? { dropped: chain.dropped } : {}),
+    ...(chain.thinking && chain.thinking.size > 0 ? { thinking: Object.fromEntries(chain.thinking) } : {}),
   };
   if (route.role) {
     const grade = assessModelForRole(getPrimedCapabilities(primary.provider, primary.model), route.role);

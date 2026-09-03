@@ -160,14 +160,13 @@ describe("resolveTelephonyTurn: first turn", () => {
       firstTurn: true,
       greeting: false,
       bargeIn: false,
-      message: "I would like to book an appointment.",
+      words: "I would like to book an appointment.",
+      senderLabel: "Caller (+447700900123)",
     });
-    expect(plan.input).toMatchObject({
-      type: "caller",
-      text: "I would like to book an appointment.",
-      data: { callId: "vapi-1", from: "+447700900123" },
-    });
-    expect(plan.input.idempotencyKey).toMatch(/^caller:vapi-1:1:/);
+    // The run's message is the untrusted-sender envelope, then the words.
+    expect(plan.message).toContain("Sender (untrusted metadata):");
+    expect(plan.message).toContain('"label": "Caller (+447700900123)"');
+    expect(plan.message.endsWith("I would like to book an appointment.")).toBe(true);
     expect(d.touchVoiceSession).not.toHaveBeenCalled();
     expect(d.stampCallTurn).not.toHaveBeenCalled();
   });
@@ -249,8 +248,9 @@ describe("resolveTelephonyTurn: first turn", () => {
     expect(d.startVoiceSession).not.toHaveBeenCalled();
     expect(d.appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
     expect(plan).toMatchObject({ kind: "turn", sessionKey: "agent:main:main", firstTurn: true, greeting: true });
-    // The callee is the caller on an outbound call, so a later utterance carries their number.
-    expect(plan.kind === "turn" && plan.input.type).toBe("system-notice");
+    // Nobody has spoken, so the greeting turn carries the instruction and no sender.
+    expect(plan.kind === "turn" && plan.message).toBe(TELEPHONY_GREETING_TEXT);
+    expect(plan.kind === "turn" && plan.senderLabel).toBeUndefined();
   });
 
   it("refuses a token or a call id that belongs to another line", async () => {
@@ -296,9 +296,8 @@ describe("resolveTelephonyTurn: every later turn", () => {
     expect(d.startVoiceSession).not.toHaveBeenCalled();
     expect(d.insertCall).not.toHaveBeenCalled();
     expect(d.appendSystemEntryInSessionLane).not.toHaveBeenCalled();
-    expect(plan).toMatchObject({ kind: "turn", firstTurn: false, greeting: false, message: "second thing" });
-    expect(plan.kind === "turn" && plan.input).toMatchObject({ type: "caller", text: "second thing" });
-    expect(plan.kind === "turn" && plan.input.idempotencyKey).toMatch(/^caller:vapi-1:2:/);
+    expect(plan).toMatchObject({ kind: "turn", firstTurn: false, greeting: false, words: "second thing" });
+    expect(plan.kind === "turn" && plan.message.endsWith("second thing")).toBe(true);
   });
 
   it("keeps a control URL the provider reports later", async () => {
@@ -322,12 +321,8 @@ describe("resolveTelephonyTurn: every later turn", () => {
       body: vapiBody({ messages: [{ role: "system", content: "sys" }] }),
       deps: d,
     });
-    expect(plan).toMatchObject({ kind: "turn", greeting: true });
-    expect(plan.kind === "turn" && plan.input).toMatchObject({
-      type: "system-notice",
-      text: TELEPHONY_GREETING_TEXT,
-      data: { source: "telephony", event: "greeting", callId: "vapi-1" },
-    });
+    expect(plan).toMatchObject({ kind: "turn", greeting: true, message: TELEPHONY_GREETING_TEXT });
+    expect(plan.kind === "turn" && plan.words).toBeUndefined();
   });
 
   it("writes the interruption entry for the shape mai captured: 38 spoken characters, 10 heard", async () => {

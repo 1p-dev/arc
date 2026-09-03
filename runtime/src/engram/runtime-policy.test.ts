@@ -105,9 +105,6 @@ describe("Engram runtime policy", () => {
       // The operator pressed Clean up storage: a tool-free turn here would be
       // an agent that can only apologise. Engram still gets no exception.
       "storage-cleanup-requested",
-      // A telephone caller spoke: the agent acts for them with its ordinary
-      // role-scoped tools on a non-owner turn.
-      "caller",
     ] as const) {
       expect(
         resolveSystemEntryToolDisable({

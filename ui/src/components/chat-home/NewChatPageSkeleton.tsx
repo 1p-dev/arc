@@ -1,34 +1,7 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { ExamplePromptBoxSkeleton } from "@/components/chat-home/ExamplePromptBoxSkeleton";
 
-const AGENT_CARD_COUNT = 3;
 const QUICK_ACTION_COUNT = 3;
-
-export function NewChatAgentStripSkeleton() {
-  return (
-    <div
-      data-skeleton="agent-strip"
-      className="mx-auto flex min-h-[56px] w-full max-w-[795px] items-center px-3"
-      aria-hidden="true"
-    >
-      <div className="flex w-full gap-2">
-        {Array.from({ length: AGENT_CARD_COUNT }, (_, index) => (
-          <div
-            key={index}
-            data-skeleton="agent-card"
-            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2"
-          >
-            <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <Skeleton className="h-3 w-2/3 rounded-md" />
-              <Skeleton className="h-2.5 w-full rounded-md" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function NewChatQuickActionsSkeleton() {
   return (
@@ -83,10 +56,12 @@ export function NewChatPageSkeleton() {
       <span className="sr-only">Loading new chat</span>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-none md:overflow-visible">
         <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
-          <NewChatAgentStripSkeleton />
+          {/* The hero h1 alone: 2.28rem x 1.08 and 3.2rem x 1.04. The quick-
+              switch agent strip that led this stack, and the tagline that added
+              a gap and a line under the h1, are parked (./parked). */}
           <div
             data-layout-reservation="hero-copy"
-            className="h-[75px] w-full sm:h-[89px]"
+            className="h-[39px] w-full sm:h-[53px]"
             aria-hidden="true"
           />
         </div>

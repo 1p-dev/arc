@@ -105,8 +105,9 @@ describe("the first request of a call", () => {
     }
     expect(plan.firstTurn).toBe(true);
     expect(plan.greeting).toBe(false);
-    expect(plan.input).toMatchObject({ type: "caller", text: "What model are you running on?" });
-    expect(plan.input.text).not.toBe(TELEPHONY_GREETING_TEXT);
+    expect(plan.words).toBe("What model are you running on?");
+    expect(plan.message).not.toBe(TELEPHONY_GREETING_TEXT);
+    expect(plan.message.endsWith("What model are you running on?")).toBe(true);
     const session = h.started()!;
     expect(readTelephonyCallMetadata(session)?.providerGreeted).toBe(true);
     const started = buildVoiceCallStartedEntry(session);
@@ -128,7 +129,8 @@ describe("the first request of a call", () => {
       return;
     }
     expect(plan.greeting).toBe(true);
-    expect(plan.input).toMatchObject({ type: "system-notice", text: TELEPHONY_GREETING_TEXT });
+    expect(plan.message).toBe(TELEPHONY_GREETING_TEXT);
+    expect(plan.words).toBeUndefined();
     const session = h.started()!;
     expect(readTelephonyCallMetadata(session)?.providerGreeted).toBeUndefined();
     const started = buildVoiceCallStartedEntry(session);

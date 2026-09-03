@@ -48,6 +48,10 @@ import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
 import { resolveUserPath } from "../../../utils.js";
 import { normalizeMessageChannel } from "../../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../../utils/provider-utils.js";
+import {
+  telephonyModelCaptureEnabled,
+  wrapStreamFnTelephonyModelCapture,
+} from "../../../voice/telephony/model-capture.js";
 import { makeAbortReason, readAbortReason } from "../../abort-reason.js";
 import { resolveEasyCodingAgentDir } from "../../agent-paths.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
@@ -2714,6 +2718,20 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       } else {
         // Force the stable runtime-owned API-registry stream reference.
         activeSession.agent.streamFunction = streamSimple;
+      }
+
+      // The model-bound messages of a chat the operator has named
+      // (EASY_TELEPHONY_MODEL_CAPTURE=<sessionKey>, or 1 for every run),
+      // written to the journal so a live phone call can be read. Innermost on
+      // purpose: every wrapper installed below transforms the context on its
+      // way in, so this is the last view before the provider. It logs roles
+      // plus a 120-character prefix, never a whole message. Off unless the
+      // variable is set. See voice/telephony/model-capture.ts.
+      if (telephonyModelCaptureEnabled(params.sessionKey)) {
+        activeSession.agent.streamFunction = wrapStreamFnTelephonyModelCapture(activeSession.agent.streamFunction, {
+          runId: params.runId,
+          ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+        });
       }
 
       // Ollama with OpenAI-compatible API needs num_ctx in payload.options.

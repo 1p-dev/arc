@@ -1,10 +1,13 @@
 // A telephone caller's words in the chat, in the agent entry's exact shape:
 // the identity row above (the phone glyph in the agent avatar's slot, then
-// "Caller · <number>" in the agent's name-row classes, AssistantMessage.tsx),
-// and below it the voice panel the agent's spoken words wear
-// (components/chat/VoicePanel.tsx) in the other party's colour, with the same
-// header, the waveform and "Spoken". The number lives in the identity row, the
-// way the agent's name does, never inside the bubble.
+// "Caller · <number>", or "Caller" when the number was withheld, in the
+// agent's name-row classes, AssistantMessage.tsx), and below it the voice
+// panel the agent's spoken words wear (components/chat/VoicePanel.tsx) in the
+// other party's colour, with the same header, the waveform and "Spoken". The
+// number lives in the identity row, the way the agent's name does, never
+// inside the bubble. The turn itself is an ordinary user message the runtime
+// stamped `senderLabel` on; UserMessage.tsx routes it here ahead of the
+// operator bubble (lib/message-converter.ts lifts the stamp as `caller`).
 
 import { useContext } from "react";
 import { AudioLines, Phone } from "lucide-react";
@@ -25,13 +28,13 @@ function CallerGlyph({ className }: { className: string }) {
   );
 }
 
-export function CallerEntryBubble({ from, text }: { from?: string; text: string }) {
+export function CallerEntryBubble({ number, text }: { number?: string; text: string }) {
   // Squeezed side-chat (next to a wide preview): the assistant drops its
   // avatar there and keeps the name; the caller row does the same.
   const squeezed = useContext(CompactLayoutContext);
   const words = text.trim();
   if (!words) return null;
-  const identity = callerIdentityLabel(from);
+  const identity = callerIdentityLabel(number);
   return (
     <div className="flex items-start gap-3" data-caller-entry="true">
       {!squeezed && <CallerGlyph className="hidden md:flex mt-3 -ml-11" />}

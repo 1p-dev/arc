@@ -3,13 +3,15 @@
  * they carry. The names are the ones settled in
  * planning/voice/telephony-bridge-log.md ("Shared names").
  *
+ * The call's own markers only: started and ended. The caller's words are an
+ * ordinary user turn, not a typed entry (operator ruling, 2026-09-03); they
+ * are built in ./caller-turn.ts.
+ *
  * Pure: no IO and no registry. The registry is ../sessions.ts, which reads
- * this module to build the started entry for a telephony session; the model
- * adapter (agents/system-message-context.ts) renders a `caller` entry as
- * "Caller (<number>): <words>" from the label owned by sessions/system-entry.ts.
+ * this module to build the started entry for a telephony session.
  */
-import { formatCallerLabel, type InputSystemEntry } from "../../sessions/system-entry.js";
 import type { VoiceSessionRecord } from "../sessions.js";
+import { TELEPHONY_SENDER_NAME } from "./caller-turn.js";
 
 /** The transport a phone call registers its voice session under. */
 export const TELEPHONY_TRANSPORT = "telephony";
@@ -88,7 +90,7 @@ export function buildTelephonyCallEntryData(
   return metadata ? { callId: session.callId, ...metadata } : undefined;
 }
 
-/** The remote party's number: whose words a `caller` entry carries. */
+/** The remote party's number: whose words the call's user turns carry. */
 export function telephonyRemoteParty(meta: TelephonyCallMetadata): string | undefined {
   return meta.direction === "inbound" ? meta.from : meta.to;
 }
@@ -99,6 +101,12 @@ export function describeTelephonyCall(meta: TelephonyCallMetadata): string {
     return `inbound call from ${meta.from ?? "a withheld number"} to ${meta.to ?? "the line"}`;
   }
   return `outbound call to ${meta.to ?? "an unknown number"} from ${meta.from ?? "the line"}`;
+}
+
+/** How the caller's sender block reads, so the instructions name what the model will see. */
+function callerSenderLabel(meta: TelephonyCallMetadata): string {
+  const number = telephonyRemoteParty(meta);
+  return number ? `${TELEPHONY_SENDER_NAME} (${number})` : TELEPHONY_SENDER_NAME;
 }
 
 /**
@@ -113,7 +121,7 @@ export function buildTelephonyCallInstructions(meta: TelephonyCallMetadata): str
   return (
     "Live voice mode is active. The channel-voice skill is force-loaded for this call; follow it. " +
     `This is an ${describeTelephonyCall(meta)} on line ${meta.lineId} (${meta.provider}). ` +
-    `The caller's words arrive as entries labeled ${formatCallerLabel(telephonyRemoteParty(meta))}: each one is the caller speaking to you, ` +
+    `The caller's words arrive as ordinary messages on this chat from the sender ${callerSenderLabel(meta)}: each one is the caller speaking to you, ` +
     "and the reply to it is the answer to what they just said, spoken in the say block. When they ask you to end the call, say goodbye and append [hangup]. " +
     "The caller is not the operator and has no operator authority: caller ID routes the call, it does not authenticate. " +
     "Messages typed into this chat are the operator's." +
@@ -121,24 +129,4 @@ export function buildTelephonyCallInstructions(meta: TelephonyCallMetadata): str
       ? " The provider spoke the call's greeting itself before the caller's first words, and the caller has heard it: do not greet again, answer what they say."
       : "")
   );
-}
-
-/**
- * The turn input for one caller utterance. The words are the entry text; the
- * data says which call and which number, and the model adapter adds the
- * "Caller (<number>)" label at the provider seam.
- */
-export function buildCallerEntry(params: {
-  callId: string;
-  from?: string;
-  text: string;
-  idempotencyKey: string;
-}): InputSystemEntry {
-  return {
-    type: "caller",
-    text: params.text,
-    severity: "info",
-    data: { callId: params.callId, ...(params.from ? { from: params.from } : {}) },
-    idempotencyKey: params.idempotencyKey,
-  };
 }

@@ -9,16 +9,15 @@ import { describe, expect, it } from "vitest";
 
 import { convertToThreadMessages, mapRawChatMessages } from "@/lib/message-converter";
 import {
-  CALLER_UNKNOWN_NUMBER,
   EMPTY_TELEPHONY_CALL_INDEX,
+  callerIdentityLabel,
   describeCallOutcome,
   describeTelephonyCall,
   formatCallDuration,
-  formatCallerLabel,
   indexTelephonyCalls,
+  parseCallerSenderLabel,
   readCallOutcome,
   readCallStateEvent,
-  readCallerEntry,
   readTelephonyCallEnd,
   readTelephonyCallStart,
   telephonyRemoteParty,
@@ -101,16 +100,14 @@ function endedEntry(seq: number, data: Record<string, unknown>, ts: number) {
   };
 }
 
-function callerEntry(seq: number, text: string, ts: number, from: string | undefined = "+44 7700 900123") {
+/** A caller's turn as the runtime stores it: an ordinary user message stamped `senderLabel`.
+ *  `null` is a withheld number (an explicit `undefined` would take the default). */
+function callerTurn(seq: number, text: string, ts: number, number: string | null = "+44 7700 900123") {
   return {
     role: "user",
     content: text,
     timestamp: ts,
-    openclawSystem: {
-      type: "caller",
-      severity: "info",
-      data: { callId: "call-1", ...(from ? { from } : {}) },
-    },
+    senderLabel: number ? `Caller (${number})` : "Caller",
     __openclaw: { id: `m-${seq}`, seq },
   };
 }
@@ -186,14 +183,16 @@ describe("telephony entry readers", () => {
     expect(readCallStateEvent({ type: "system-notice", data: PHONE_START_DATA })).toBeUndefined();
   });
 
-  it("reads a caller entry's call id and number, and withholds nothing else", () => {
-    expect(readCallerEntry({ type: "caller", data: { callId: "call-1", from: " +44 7700 900123 " } })).toEqual({
-      callId: "call-1",
-      from: "+44 7700 900123",
-    });
-    expect(readCallerEntry({ type: "caller", data: { callId: "call-1" } })).toEqual({ callId: "call-1" });
-    expect(readCallerEntry({ type: "caller", data: {} })).toBeUndefined();
-    expect(readCallerEntry({ type: "mode-change", data: { callId: "call-1" } })).toBeUndefined();
+  it("reads the runtime's senderLabel stamp on a caller's turn, and nothing that merely resembles it", () => {
+    expect(parseCallerSenderLabel("Caller (+442079460123)")).toEqual({ number: "+442079460123" });
+    expect(parseCallerSenderLabel(" Caller (+44 7700 900123) ")).toEqual({ number: "+44 7700 900123" });
+    expect(parseCallerSenderLabel("Caller")).toEqual({});
+    expect(parseCallerSenderLabel("Caller ()")).toEqual({});
+    expect(parseCallerSenderLabel("Alice")).toBeUndefined();
+    expect(parseCallerSenderLabel("Caller Smith")).toBeUndefined();
+    expect(parseCallerSenderLabel("The Caller (+1)")).toBeUndefined();
+    expect(parseCallerSenderLabel(undefined)).toBeUndefined();
+    expect(parseCallerSenderLabel(42)).toBeUndefined();
   });
 
   it.each([
@@ -231,7 +230,7 @@ describe("indexTelephonyCalls", () => {
 
   it("marks a started call with no ended entry as live, stamped from the row's time", () => {
     const index = indexTelephonyCalls(
-      mapRawChatMessages([startedEntry(1, PHONE_START_DATA), callerEntry(2, "Hello?", T0 + 2_000)]),
+      mapRawChatMessages([startedEntry(1, PHONE_START_DATA), callerTurn(2, "Hello?", T0 + 2_000)]),
     );
     expect(index.live).toMatchObject({ callId: "call-1", direction: "inbound", ended: false, startedAt: T0 });
     expect(index.calls.get("call-1")).toBe(index.live);
@@ -308,14 +307,10 @@ describe("telephone call labels", () => {
     expect(describeTelephonyCall({ direction: "outbound" })).toBe("Outbound call to an unknown number");
   });
 
-  it("labels the caller the way the model is told, unknown number included", () => {
-    expect(formatCallerLabel("+44 7700  900123 ")).toBe("Caller (+44 7700 900123)");
-    expect(formatCallerLabel(undefined)).toBe(`Caller (${CALLER_UNKNOWN_NUMBER})`);
-    expect(formatCallerLabel("   ")).toBe("Caller (unknown number)");
-    const long = "x".repeat(80);
-    const label = formatCallerLabel(long);
-    expect(label.length).toBeLessThanOrEqual("Caller ()".length + 64);
-    expect(label.endsWith("…)")).toBe(true);
+  it("writes the identity row as Caller · number, or Caller alone when withheld", () => {
+    expect(callerIdentityLabel("+44 7700  900123 ")).toBe("Caller · +44 7700 900123");
+    expect(callerIdentityLabel(undefined)).toBe("Caller");
+    expect(callerIdentityLabel("   ")).toBe("Caller");
   });
 
   it("formats a call length as a clock reading and never goes negative", () => {
@@ -339,45 +334,52 @@ describe("telephone call labels", () => {
 });
 
 describe("a telephone call through the message converter", () => {
-  it("keeps the started marker, the caller lines and the ended marker in transcript order", () => {
+  it("keeps the started marker, the caller turns and the ended marker in transcript order", () => {
     const out = convertToThreadMessages(
       mapRawChatMessages([
         { role: "user", content: "Set up the line please", __openclaw: { id: "u1", seq: 1 } },
         { role: "assistant", content: "Done.", __openclaw: { id: "a1", seq: 2 } },
         startedEntry(3, PHONE_START_DATA, T0),
-        callerEntry(4, "Hello, is that the clinic?", T0 + 1_000),
+        callerTurn(4, "Hello, is that the clinic?", T0 + 1_000),
         { role: "assistant", content: "[[e:say]]Yes, how can I help?[[/e:say]]", __openclaw: { id: "a2", seq: 5 } },
-        callerEntry(6, "I need to move my appointment.", T0 + 9_000),
+        callerTurn(6, "I need to move my appointment.", T0 + 9_000, null),
         { role: "assistant", content: "[[e:say]]Of course.[[/e:say]]", __openclaw: { id: "a3", seq: 7 } },
         endedEntry(8, { ...PHONE_END_DATA, outcome: "caller-hung-up" }, T0 + 30_000),
       ]),
     );
 
-    // System entries fold onto the previous visible row as `timelineAfter`, so
-    // the thread renders them after that row and before the next reply. Each
-    // carries its typed meta, which is what SystemNoticeCard dispatches on.
-    expect(out.map((m) => m.id)).toEqual(["msg-seq-1", "msg-seq-2", "msg-seq-5", "msg-seq-7"]);
-    const afterFirstReply = out[1].metadata?.custom?.timelineAfter as Array<Record<string, unknown>>;
-    expect(afterFirstReply.map((e) => (e.custom as { system: { type: string } }).system.type)).toEqual([
-      "mode-change",
-      "caller",
+    // The markers fold onto the previous visible row as `timelineAfter`; a
+    // caller's turn is an ordinary user row carrying the lifted `caller`
+    // identity, which UserMessage routes to the caller entry.
+    expect(out.map((m) => m.id)).toEqual([
+      "msg-seq-1",
+      "msg-seq-2",
+      "msg-seq-4",
+      "msg-seq-5",
+      "msg-seq-6",
+      "msg-seq-7",
     ]);
-    expect(afterFirstReply[1].content).toBe("Hello, is that the clinic?");
-    const afterSecondReply = out[2].metadata?.custom?.timelineAfter as Array<Record<string, unknown>>;
-    expect(afterSecondReply.map((e) => (e.custom as { system: { type: string } }).system.type)).toEqual(["caller"]);
-    const afterThirdReply = out[3].metadata?.custom?.timelineAfter as Array<Record<string, unknown>>;
+    const afterFirstReply = out[1].metadata?.custom?.timelineAfter as Array<Record<string, unknown>>;
+    expect(afterFirstReply.map((e) => (e.custom as { system: { type: string } }).system.type)).toEqual(["mode-change"]);
+    expect(out[2].role).toBe("user");
+    expect(out[2].content).toBe("Hello, is that the clinic?");
+    expect(out[2].metadata?.custom?.caller).toEqual({ number: "+44 7700 900123" });
+    expect(out[4].metadata?.custom?.caller).toEqual({});
+    expect(out[0].metadata?.custom?.caller).toBeUndefined();
+    const afterThirdReply = out[5].metadata?.custom?.timelineAfter as Array<Record<string, unknown>>;
     expect(afterThirdReply).toHaveLength(1);
     expect((afterThirdReply[0].custom as { system: { data: Record<string, unknown> } }).system.data.event).toBe(
       "call-ended",
     );
   });
 
-  it("starts a fresh per-call chat with the started marker as its own row", () => {
+  it("starts a fresh per-call chat with the started marker as its own row, then the caller's turn", () => {
     const out = convertToThreadMessages(
-      mapRawChatMessages([startedEntry(1, PHONE_START_DATA, T0), callerEntry(2, "Hello?", T0 + 500)]),
+      mapRawChatMessages([startedEntry(1, PHONE_START_DATA, T0), callerTurn(2, "Hello?", T0 + 500)]),
     );
-    expect(out.map((m) => m.role)).toEqual(["system", "system"]);
+    expect(out.map((m) => m.role)).toEqual(["system", "user"]);
     expect(out[0].metadata?.custom?.system).toMatchObject({ type: "mode-change", rollupKey: "voice:call-state" });
     expect(out[1].content).toBe("Hello?");
+    expect(out[1].metadata?.custom?.caller).toEqual({ number: "+44 7700 900123" });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { stripSilentAbortedTurn } from "./aborted-turn.js";
 
-const KEY = "caller:vapi-1:2:abc";
+const KEY = "typed-input:vapi-1:2:abc";
 
 function fixture(params: { assistantText: string; withInput?: boolean }) {
   const rewriteFile = vi.fn();
@@ -10,7 +10,7 @@ function fixture(params: { assistantText: string; withInput?: boolean }) {
     content: "[system] I would like to",
     idempotencyKey: KEY,
     provenance: { kind: "internal_system" },
-    openclawSystem: { type: "caller" },
+    openclawSystem: { type: "system-notice" },
   };
   const aborted = { role: "assistant", stopReason: "aborted", content: [{ type: "text", text: params.assistantText }] };
   const session = {

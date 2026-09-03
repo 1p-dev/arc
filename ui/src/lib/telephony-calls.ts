@@ -1,13 +1,14 @@
 /**
  * Telephone calls as the chat sees them.
  *
- * A phone call writes three kinds of typed entry into its chat (the shapes are
- * settled in planning/voice/telephony-bridge-log.md, "Shared names"): a
- * `mode-change` started marker carrying the line, direction, numbers and
- * provider; one `caller` entry per utterance with the words in the body; and a
+ * A phone call writes two typed markers into its chat (the shapes are settled
+ * in planning/voice/telephony-bridge-log.md, "Shared names"): a `mode-change`
+ * started marker carrying the line, direction, numbers and provider, and a
  * `mode-change` ended marker paired to the start by `callId`. This module reads
- * those entries back into one record per call so the card, the badge and the
- * composer hint agree on which call is live and when it started.
+ * those markers back into one record per call so the cards, the badge and the
+ * live banner agree on which call is live and when it started. The caller's
+ * words are ordinary user turns stamped `senderLabel` by the runtime's
+ * chat-sanitize.ts (Lane A2, 2026-09-03), read by parseCallerSenderLabel.
  *
  * Pure: no React and no gateway. AgentRuntimeProvider derives the index from
  * the loaded transcript once; components read it from TelephonyCallsContext
@@ -25,10 +26,6 @@ import type { RawChatMessage } from "@/lib/message-converter";
 
 export const TELEPHONY_TRANSPORT = "telephony";
 export const CALL_STATE_ROLLUP_KEY = "voice:call-state";
-/** Mirrors the runtime's CALLER_UNKNOWN_NUMBER (sessions/system-entry.ts). */
-export const CALLER_UNKNOWN_NUMBER = "unknown number";
-/** Mirrors the runtime's CALLER_LABEL_MAX_CHARS: caller ID is a number or a short name. */
-const CALLER_LABEL_MAX_CHARS = 64;
 
 export type TelephonyCallDirection = "inbound" | "outbound";
 /** The runtime's TELEPHONY_OUTCOME_BY_REASON values plus TELEPHONY_OUTCOME_PROVIDER_REFUSED
@@ -148,13 +145,27 @@ export function readTelephonyCallEnd(
   return outcome ? { callId: state.callId, outcome } : { callId: state.callId };
 }
 
-/** The typed data of a `caller` entry; undefined for any other entry, or one without its call id. */
-export function readCallerEntry(system: SystemEntryLike): { callId: string; from?: string } | undefined {
-  if (system.type !== "caller") return undefined;
-  const callId = cleanString(system.data?.callId);
-  if (!callId) return undefined;
-  const from = cleanString(system.data?.from);
-  return from ? { callId, from } : { callId };
+/** A caller turn's identity. The number is absent when the provider withheld it. */
+export type CallerSender = { number?: string };
+
+const CALLER_SENDER_LABEL_RE = /^Caller(?:\s*\((.*)\))?$/;
+
+/**
+ * The runtime stamps a caller's user turn with `senderLabel` exactly
+ * `Caller (<number>)`, or `Caller` alone when the number was withheld: the
+ * label comes from `resolveSenderLabel` (runtime/src/channels/sender-label.ts)
+ * and is stamped on the stored message by `stripEnvelopeFromMessage`
+ * (runtime/src/gateway/chat-sanitize.ts) when it strips the untrusted-sender
+ * envelope for display. Anything else, including a channel sender merely
+ * named with the word, is not a caller.
+ */
+export function parseCallerSenderLabel(label: unknown): CallerSender | undefined {
+  const cleaned = cleanString(label);
+  if (!cleaned) return undefined;
+  const match = CALLER_SENDER_LABEL_RE.exec(cleaned);
+  if (!match) return undefined;
+  const number = cleanString(match[1]);
+  return number ? { number } : {};
 }
 
 /**
@@ -255,30 +266,10 @@ export function telephonyRemoteParty(start: Pick<TelephonyCallStart, "direction"
   return start.direction === "inbound" ? start.from : start.to;
 }
 
-/**
- * The label a caller's words carry, mirroring the runtime's formatCallerLabel
- * so the operator reads the same name the model does. The runtime clips an
- * over-long caller ID with a model-facing sentence; here it is an ellipsis.
- */
-export function formatCallerLabel(from: string | undefined): string {
-  const cleaned = (from ?? "").replace(/\s+/g, " ").trim();
-  const shown = !cleaned
-    ? CALLER_UNKNOWN_NUMBER
-    : cleaned.length > CALLER_LABEL_MAX_CHARS
-      ? `${cleaned.slice(0, CALLER_LABEL_MAX_CHARS - 1)}…`
-      : cleaned;
-  return `Caller (${shown})`;
-}
-
-/** The number alone, in the label's wording: the cleaned caller ID, or the unknown-number phrase. */
-export function callerNumberLabel(from: string | undefined): string {
-  const label = formatCallerLabel(from);
-  return label.slice("Caller (".length, -1);
-}
-
-/** The caller entry's identity row, "Caller · +44 ...", the unknown-number wording kept. */
-export function callerIdentityLabel(from: string | undefined): string {
-  return `Caller · ${callerNumberLabel(from)}`;
+/** The caller entry's identity row: "Caller · +44 ...", or "Caller" alone when the number was withheld. */
+export function callerIdentityLabel(number: string | undefined): string {
+  const cleaned = (number ?? "").replace(/\s+/g, " ").trim();
+  return cleaned ? `Caller · ${cleaned}` : "Caller";
 }
 
 /** "Inbound call from +44…" / "Outbound call to +44…", with the unknown-number wording spelt out. */

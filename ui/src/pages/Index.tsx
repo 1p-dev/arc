@@ -99,152 +99,6 @@ function AcpHarnessBadge({ sessionKey }: { sessionKey: string }) {
   );
 }
 
-const PHRASES = [
-  "All the LLMs you can swing a cat at",
-  "The easiest way to take over the world",
-  "Raw agent power, tamed and accessible",
-  "More power than a Ducati but with less noise",
-  "Your agents, actually doing what you asked",
-  "Like herding cats, except the cats are helpful",
-  "World domination, one polite request at a time",
-  "Finally, middle management for robots",
-  "Less clicking, more delegating",
-  "Skynet, but polite",
-  "Your to-do list's worst nightmare",
-  "AI that actually turns up to work",
-  "The robots are here and they brought ui",
-  "Quietly replacing spreadsheets since 2026",
-  "More agents than MI5",
-  "Like Slack, but things actually get done",
-  "Delegation at the speed of thought",
-  "The inbox dictatorship you never knew you needed",
-  "Your personal Jarvis, minus the billionaire",
-  "Too many agents? No such thing",
-  "Automate the boring bits, keep the glory",
-  "Runs best when you're not looking",
-  "A thousand monkeys, but they all have PhDs",
-  "Ask nicely and watch it happen",
-  "The back office nobody told you about",
-  "Surprisingly good at following instructions",
-  "Not quite sentient, but very keen",
-  "Intelligence sold separately. Just kidding",
-  "More intelligence per square pixel",
-  "Putting the smart in smart casual",
-  "Brains on tap, ego not included",
-  "Clever enough to help, wise enough to ask first",
-  "Won't tell you your idea is brilliant when it isn't",
-  "AI that occasionally says no",
-  "All signal, no sycophancy",
-  "Helpful without the grovelling",
-  "Board-room power in bedroom slippers",
-  "All the capability, none of the PowerPoint",
-  "Like a Fortune 500 but in pyjamas",
-  "Corporate intelligence without the corporate",
-  "The curiosity of a five-year-old with a research grant",
-  "Childlike wonder, grown-up résumé",
-  "Enthusiastic as a puppy, smart as a professor",
-  "Asks why five times then solves it anyway",
-  "Usually right, always confident",
-  "Wrong sometimes, but fast about it",
-  "Your excuse to leave early",
-  "Does the work while you take the credit",
-  "Finally, a reason to stop pretending to be busy",
-  "HAL 9000 but with less of the crazy",
-  "Less Terminator, more personal assistant",
-  "Ships on Tuesday, not next quarter",
-  "Think bigger, type less"
-];
-
-const FLAP = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#@*&!?/\\|";
-
-function flapChar(ref: string) {
-  if (!/[a-zA-Z0-9]/.test(ref)) return ref;
-  return FLAP[Math.floor(Math.random() * FLAP.length)];
-}
-
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-function RotatingPhrase() {
-  const [order] = useState(() => shuffle(PHRASES));
-  const [index, setIndex] = useState(0);
-  const [display, setDisplay] = useState<string[]>([]);
-  const phrase = order[index];
-
-  useEffect(() => {
-    const target = phrase.split("");
-    const len = target.length;
-    const settled = new Array<boolean>(len).fill(false);
-    const current = target.map((c) => (/[a-zA-Z0-9]/.test(c) ? flapChar(c) : c));
-    setDisplay([...current]);
-
-    let tick = 0;
-    const interval = setInterval(() => {
-      tick++;
-      const settleUpTo = tick;
-      let done = true;
-
-      for (let i = 0; i < len; i++) {
-        if (settled[i]) continue;
-        if (!/[a-zA-Z0-9]/.test(target[i])) {
-          settled[i] = true;
-          current[i] = target[i];
-          continue;
-        }
-        if (i <= settleUpTo) {
-          settled[i] = true;
-          current[i] = target[i];
-        } else {
-          done = false;
-          current[i] = flapChar(target[i]);
-        }
-      }
-
-      setDisplay([...current]);
-      if (done) clearInterval(interval);
-    }, 25);
-
-    const revealMs = len * 25 + 200;
-    const next = setTimeout(
-      () => setIndex((prev) => (prev + 1) % order.length),
-      revealMs + 10000,
-    );
-
-    return () => { clearInterval(interval); clearTimeout(next); };
-  }, [index, phrase, order.length]);
-
-  const words = phrase.split(" ");
-  let offset = 0;
-
-  return (
-    <span className="inline-flex flex-wrap justify-center gap-x-[0.35em] font-mono tracking-wide" aria-label={phrase}>
-      {words.map((word, wi) => {
-        const start = offset;
-        offset += word.length + 1;
-        return (
-          <span key={wi} className="inline-flex">
-            {word.split("").map((targetChar, ci) => (
-              <span key={ci} className="inline-block relative">
-                <span className="invisible" aria-hidden="true">{targetChar}</span>
-                <span className="absolute inset-0 flex items-center justify-center">
-                  {display[start + ci] ?? "\u00A0"}
-                </span>
-              </span>
-            ))}
-          </span>
-        );
-      })}
-    </span>
-  );
-}
-
-
 const AGENT_COLOURS = [
   "bg-sky-100 text-[hsl(var(--status-running))]", "bg-teal-100 text-teal-700",
   "bg-purple-100 text-brand-icon", "bg-amber-100 text-[hsl(var(--status-warn))]",
@@ -267,157 +121,6 @@ function agentSubtitle(agent: AgentEntry): string {
   return agent.id;
 }
 
-/** One-line description for an agent card -- prefers the profile blurb. */
-function agentCardDescription(agent: AgentEntry): string {
-  return (
-    agent.profile?.strengths ||
-    agent.profile?.description ||
-    agent.profile?.domain ||
-    agentSubtitle(agent)
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Last-used agents row (above the home tabs)
-// ---------------------------------------------------------------------------
-
-const RECENT_VISIBLE = 3; // best-N agents shown in the quick-switch row
-
-// Survives the ChatArtifactWorkspace remount that an agent switch triggers
-// (the runtime key changes), so we can bounce in ONLY the card that just
-// (re)entered the row and leave the rest sitting still.
-let prevVisibleAgentIds: string[] = [];
-
-/**
- * Animate a small avatar clone from a recent-agent card up to the composer's
- * agent avatar, so picking an agent reads as "this one jumped into the chat".
- * Pure DOM + Web Animations API -- there's no animation library in the project.
- * The clone lives inside a fixed, viewport-clipped layer so it can never extend
- * the document and trigger a scrollbar / page jump on mobile.
- */
-function flyAvatarToComposer(sourceEl: HTMLElement | null, avatarSrc: string) {
-  if (!sourceEl) return;
-  const target = document.querySelector<HTMLElement>("[data-agent-avatar-target]");
-  if (!target) return;
-  const from = sourceEl.getBoundingClientRect();
-  const to = target.getBoundingClientRect();
-  if (from.width === 0 || to.width === 0) return;
-
-  const layer = document.createElement("div");
-  Object.assign(layer.style, {
-    position: "fixed",
-    inset: "0",
-    overflow: "hidden",
-    pointerEvents: "none",
-    zIndex: "9999",
-  } satisfies Partial<CSSStyleDeclaration>);
-
-  const clone = document.createElement("img");
-  clone.src = avatarSrc;
-  Object.assign(clone.style, {
-    position: "absolute",
-    left: `${from.left}px`,
-    top: `${from.top}px`,
-    width: `${from.width}px`,
-    height: `${from.height}px`,
-    borderRadius: "9999px",
-    objectFit: "cover",
-    boxShadow: "0 6px 20px -6px rgba(0,0,0,0.35)",
-  } satisfies Partial<CSSStyleDeclaration>);
-  layer.appendChild(clone);
-  document.body.appendChild(layer);
-
-  const dx = to.left + to.width / 2 - (from.left + from.width / 2);
-  const dy = to.top + to.height / 2 - (from.top + from.height / 2);
-  const endScale = to.width / from.width;
-
-  const anim = clone.animate(
-    [
-      { transform: "translate(0,0) scale(1)", opacity: 1 },
-      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 28}px) scale(${(1 + endScale) / 2})`, opacity: 1, offset: 0.55 },
-      { transform: `translate(${dx}px, ${dy}px) scale(${endScale})`, opacity: 0.15 },
-    ],
-    { duration: 540, easing: "cubic-bezier(0.34, 1.3, 0.64, 1)" },
-  );
-  const cleanup = () => layer.remove();
-  anim.onfinish = cleanup;
-  anim.oncancel = cleanup;
-}
-
-/**
- * A short horizontal strip of the best recently-used agents, shown above the
- * ChatHomeTabs on the new-chat empty state. Each card (avatar + name +
- * description) re-points the composer at that agent when clicked, with the
- * picked avatar flying up to the composer and its replacement bouncing in.
- * The container reserves its height so the row never pushes the rest of the
- * empty state around as cards swap. Only the freshly-(re)entered card animates
- * in; the cards that were already shown stay put.
- */
-function LastUsedAgentsRow({
-  recent,
-  onPick,
-}: {
-  recent: AgentEntry[];
-  onPick: (agent: AgentEntry, sourceEl: HTMLElement | null) => void;
-}) {
-  // After each render, remember what's currently shown so the NEXT mount (an
-  // agent switch remounts this subtree) can tell which card is freshly entered.
-  useEffect(() => {
-    prevVisibleAgentIds = recent.map((a) => a.id);
-  });
-
-  // Zoom + bounce a card in on mount, but only if it wasn't already on screen
-  // before this render pass. Driven by the Web Animations API rather than a
-  // Tailwind keyframe so it's reliable without a dev-server restart, and so it
-  // works across the ChatArtifactWorkspace remount that a switch forces. Stable
-  // ref => fires once per card mount (surviving cards don't re-animate).
-  const bounceIn = useCallback((el: HTMLButtonElement | null) => {
-    if (!el) return;
-    const id = el.dataset.agentId || "";
-    if (prevVisibleAgentIds.includes(id)) return; // already shown -> stay still
-    el.animate(
-      [
-        { opacity: 0, transform: "scale(0.3)" },
-        { opacity: 1, transform: "scale(1.12)", offset: 0.55 },
-        { transform: "scale(0.96)", offset: 0.78 },
-        { opacity: 1, transform: "scale(1)" },
-      ],
-      { duration: 420, easing: "ease-out" },
-    );
-  }, []);
-
-  return (
-    <div className="w-full max-w-[795px] mx-auto px-3 min-h-[56px] flex items-center">
-      <div className="flex gap-2 w-full">
-        {recent.map((agent) => {
-          const aName = agentDisplayName(agent);
-          return (
-            <button
-              key={agent.id}
-              ref={bounceIn}
-              data-agent-id={agent.id}
-              type="button"
-              onClick={(e) => onPick(agent, e.currentTarget.querySelector("img"))}
-              title={`Chat with ${aName}`}
-              className="flex items-center gap-2.5 flex-1 min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-left transition-colors hover:border-brand-icon/40"
-            >
-              <img
-                src={getAgentAvatarUrl(agent)}
-                onError={handleAvatarError(agent)}
-                alt={aName}
-                className="w-9 h-9 rounded-full object-cover shrink-0"
-              />
-              <div className="min-w-0">
-                <div className="text-[13px] font-semibold text-foreground truncate">{aName}</div>
-                <div className="text-[11px] text-muted-foreground truncate">{agentCardDescription(agent)}</div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 
 
@@ -904,7 +607,7 @@ export default function Dashboard() {
   const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.
-  const { usage, ready: agentUsageReady } = useAgentUsage();
+  const { usage } = useAgentUsage();
   // Hold the serif hero hidden until Instrument Serif is loaded, then fade it
   // in, so the font swap doesn't reflow the heading after first paint.
   const serifReady = useSerifReady();
@@ -1127,16 +830,11 @@ export default function Dashboard() {
   const selected = safeIndex >= 0 ? agents[safeIndex] : undefined;
   const name = selected ? agentDisplayName(selected) : "Agent";
 
-  // Quick-switch row: the best agents by usage (main pinned first), minus the
-  // current agent -- so the one you're on is the one that "jumped" into the
-  // composer and the next-best pops into the row.
-  const recentAgents = useMemo(() => {
-    // Before any usage builds up, lead the row with the standard trio.
-    return rankAgentsByUsage(agents, usage, ["main", "general", "passthrough"])
-      .filter((a) => a.id !== selected?.id)
-      .slice(0, RECENT_VISIBLE);
-  }, [agents, usage, selected?.id]);
-  const newChatAgentRowReady = !agentsLoading && projectAgentsReady && agentUsageReady;
+  // The landing paints once the agent list is known. It used to wait for the
+  // usage figures as well, because the quick-switch agent row ranked by them;
+  // that row is parked (components/chat-home/parked) and nothing left on the
+  // first paint reads usage -- the pickers rank by it only once opened.
+  const newChatLandingReady = !agentsLoading && projectAgentsReady;
 
   // Build the runtime key -- changes when agent or session changes so the runtime remounts.
   // Include chatNonce so that resetChat() without an active session still remounts.
@@ -1257,7 +955,7 @@ export default function Dashboard() {
     return { workspaceId: flowEditWsId, path: flowEditPath, flowName: flowEditName ?? undefined };
   }, [flowEditPath, flowEditWsId, flowEditName]);
   const newChatLandingLoading =
-    !sessionKeyFromPath && !isForgeSession && !flowEditTarget && !newChatAgentRowReady;
+    !sessionKeyFromPath && !isForgeSession && !flowEditTarget && !newChatLandingReady;
 
   // Operator clicked the Run button on an llm-stepped flow in the
   // library. The library opens this chat (the agent IS the driver for
@@ -1469,56 +1167,29 @@ export default function Dashboard() {
                 </div>
               </div>
             ) : (
-              // Equidistant stack: every block (cards, tabs, phrase) and the gap
-              // down to the composer share the same spacing. The generous value
-              // also lifts the cards up the vertically-centred page.
+              // The hero on its own. The quick-switch agent row that sat above
+              // it and the rotating tagline beneath it are parked
+              // (components/chat-home/parked); the stack keeps its spacing so
+              // the hero sits where it did relative to the composer.
               <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
                 <HomeAnnouncementModal />
-                <LastUsedAgentsRow
-                  recent={recentAgents}
-                  onPick={(agent, sourceEl) => {
-                    const idx = agents.findIndex((a) => a.id === agent.id);
-                    if (idx < 0) return;
-                    // Lift the avatar up to the composer and fade the card out in
-                    // place, then commit the switch so the replacement bounces in
-                    // once the old card has visibly left.
-                    flyAvatarToComposer(sourceEl, getAgentAvatarUrl(agent));
-                    const card = sourceEl?.closest("button");
-                    card?.animate(
-                      [
-                        { opacity: 1, transform: "scale(1)" },
-                        { opacity: 0, transform: "scale(0.8)" },
-                      ],
-                      { duration: 110, easing: "ease-in", fill: "forwards" },
-                    );
-                    window.setTimeout(() => handleAgentSelect(idx), 100);
-                  }}
-                />
                 {/* Hero: big serif greeting with the current agent's name as a
-                    clickable, underlined picker; the rotating blurb sits just
-                    beneath it (paired). */}
-                <div className="space-y-4">
-                  <div className="w-full max-w-[795px] mx-auto px-3 text-center">
-                    <h1 className={cn(
-                      "font-serif font-normal tracking-[-0.01em] text-foreground text-[2.28rem] leading-[1.08] sm:text-[3.2rem] sm:leading-[1.04]",
-                      !serifReady ? "opacity-0" : playHeroIntro ? "animate-hero-pop" : "opacity-100",
-                    )}>
-                      How can{" "}
-                      <AgentNamePicker
-                        agents={agents}
-                        selectedIndex={safeIndex}
-                        onSelect={handleAgentSelect}
-                        usage={usage}
-                        name={name}
-                      />{" "}
-                      help today?
-                    </h1>
-                  </div>
-                  <div className="w-full max-w-[795px] mx-auto px-3 text-center">
-                    <h2 className="text-sm font-medium text-muted-foreground">
-                      <RotatingPhrase />
-                    </h2>
-                  </div>
+                    clickable, underlined picker. */}
+                <div className="w-full max-w-[795px] mx-auto px-3 text-center">
+                  <h1 className={cn(
+                    "font-serif font-normal tracking-[-0.01em] text-foreground text-[2.28rem] leading-[1.08] sm:text-[3.2rem] sm:leading-[1.04]",
+                    !serifReady ? "opacity-0" : playHeroIntro ? "animate-hero-pop" : "opacity-100",
+                  )}>
+                    How can{" "}
+                    <AgentNamePicker
+                      agents={agents}
+                      selectedIndex={safeIndex}
+                      onSelect={handleAgentSelect}
+                      usage={usage}
+                      name={name}
+                    />{" "}
+                    help today?
+                  </h1>
                 </div>
               </div>
             )
@@ -1565,7 +1236,7 @@ export default function Dashboard() {
                 ? "Edit this flow..."
                 : acpChatSession && renderSessionKey
                   ? `Message ${acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))}...`
-                  : `Ask ${name} something...`
+                  : `Ask ${name}...`
           }
         />
       ) : selected ? (

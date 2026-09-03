@@ -200,19 +200,22 @@ const ChatCompactionContext = createContext<boolean>(false);
 export function useChatIsCompacting() { return useContext(ChatCompactionContext); }
 
 /**
- * True when the live compaction banner above the composer is on screen.
+ * True when the live compaction banner is on screen.
  *
  * The same "Compacting the conversation" pill has two sources: this live one,
- * pinned above the composer, and the durable `compaction` system entry sitting
- * in transcript position. Both were right on their own -- the banner exists
- * because the durable entry usually lands only after the run ends -- but while
- * a reply was still streaming the durable row was kept AND the banner was up,
- * so the operator saw the pill twice.
+ * and the durable `compaction` system entry sitting in transcript position.
+ * Both were right on their own -- the live one exists because the durable
+ * entry usually lands only after the run ends -- but while a reply was still
+ * streaming the durable row was kept AND the banner was up, so the operator
+ * saw the pill twice.
  *
- * The banner wins, because it stays visible when the transcript is scrolled,
- * which is the whole reason it was added. The durable row reads this to stand
- * down, and still renders when the banner cannot: a read-only transcript, a
- * reconnect, a runtime whose live event never arrived.
+ * The live banner wins because it tracks the run as it happens, where the
+ * durable row is written after the fact. (It used to win for a second reason,
+ * that it was pinned above the composer and so survived scrolling; it now
+ * renders at the end of the transcript, so that no longer applies.) The
+ * durable row reads this to stand down, and still renders when the banner
+ * cannot: a read-only transcript, a reconnect, a runtime whose live event
+ * never arrived.
  *
  * Deliberately a second value rather than folding readOnly into
  * `useChatIsCompacting`: that one also guards a STALE durable row, and must
