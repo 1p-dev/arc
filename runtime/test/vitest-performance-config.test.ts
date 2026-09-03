@@ -1,5 +1,6 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadVitestExperimentalConfig } from "../vitest.performance-config.ts";
+import { loadVitestExperimentalConfig, resolveVitestCompileCacheDir } from "../vitest.performance-config.ts";
 
 describe("loadVitestExperimentalConfig", () => {
   it("enables the filesystem module cache by default", () => {
@@ -43,5 +44,29 @@ describe("loadVitestExperimentalConfig", () => {
         printImportBreakdown: true,
       },
     });
+  });
+});
+
+describe("resolveVitestCompileCacheDir", () => {
+  const expected = path.join("/repo", "node_modules", ".cache", "node-compile-cache");
+
+  it("puts the compile cache under the package's own node_modules by default", () => {
+    expect(resolveVitestCompileCacheDir({}, "/repo")).toBe(expected);
+  });
+
+  it("honours an explicit NODE_COMPILE_CACHE rather than overwriting it", () => {
+    expect(resolveVitestCompileCacheDir({ NODE_COMPILE_CACHE: "/somewhere/else" }, "/repo")).toBe("/somewhere/else");
+    expect(resolveVitestCompileCacheDir({ NODE_COMPILE_CACHE: "  " }, "/repo")).toBe(expected);
+  });
+
+  it("turns off for EASY_TEST_NO_COMPILE_CACHE, explicit dir or not", () => {
+    expect(resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "1" }, "/repo")).toBeNull();
+    expect(resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "true" }, "/repo")).toBeNull();
+    expect(
+      resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "1", NODE_COMPILE_CACHE: "/elsewhere" }, "/repo"),
+    ).toBeNull();
+    // Anything else is not an opt-out: "0", "off" and an empty value all keep it on.
+    expect(resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "0" }, "/repo")).toBe(expected);
+    expect(resolveVitestCompileCacheDir({ EASY_TEST_NO_COMPILE_CACHE: "" }, "/repo")).toBe(expected);
   });
 });
