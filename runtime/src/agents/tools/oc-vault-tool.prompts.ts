@@ -1,6 +1,7 @@
 // Split out of `oc-vault-tool.ts` by chunk 18 (the operator-visible wording).
 // Bodies are the original lines, unchanged.
 
+import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../../canon/env-names.js";
 import { getProject } from "../../projects/store.js";
 import type { VaultToolContext } from "../../vault/access.js";
 import type { VaultSearchResult } from "../../vault/service.js";
@@ -53,7 +54,7 @@ export const VAULT_AGENT_BINDING_SCOPE =
 
 export function vaultReviewUrl(requestId: string): string {
   const path = vaultReviewPath(requestId);
-  const origin = process.env.OPENCLAW_GATEWAY_URL?.trim();
+  const origin = readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
   if (!origin) return path;
   try {
     return new URL(path, origin).toString();

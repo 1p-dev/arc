@@ -1,5 +1,5 @@
+import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import { getVaultService } from "../vault/runtime.js";
-import { connectionVisibleToProject } from "./project-visibility.js";
 import {
   VaultAccessDeniedError,
   type VaultSearchResult,
@@ -27,6 +27,7 @@ import {
   uniqueStrings,
 } from "./google-workspace-config.js";
 import { fetchBoundedWithTimeout, oauthCompletionHtml } from "./oauth-utils.js";
+import { connectionVisibleToProject } from "./project-visibility.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
   ConnectionAccess,
@@ -152,7 +153,7 @@ function callbackUrl(deps: EasyTestServiceConnectionAdapterDependencies): string
   const raw =
     env.EASY_GATEWAY_PUBLIC_URL?.trim() ||
     env.EASY_PUBLIC_URL?.trim() ||
-    env.OPENCLAW_GATEWAY_URL?.trim();
+    readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
   if (!raw) throw new Error("This Easy instance has no public gateway URL for OAuth callbacks");
   return validateCallbackUrl(new URL(CALLBACK_PATH, `${raw.replace(/\/+$/u, "")}/`).toString());
 }
@@ -817,7 +818,8 @@ async function connectionStatus(
       return { status: "not_found" };
     }
     const intent = deps.store.get(EASY_TEST_SERVICE_ADAPTER_ID, id);
-    if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) return { status: "not_found" };
+    if (!intent || !connectionVisibleToProject(intent.projectId, projectId))
+      return { status: "not_found" };
     return {
       status: intent.status,
       connectionId: intent.id,

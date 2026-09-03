@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import type { EasyConfig } from "../config/config.js";
 import {
   loadConfig,
@@ -234,7 +235,7 @@ export function buildGatewayConnectionDetails(
       ? optionUrlOverride
       : cliUrlOverride
         ? undefined
-        : trimToUndefined(process.env.OPENCLAW_GATEWAY_URL);
+        : readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
   const allowPrivateWs = process.env.EASY_ALLOW_INSECURE_PRIVATE_WS === "1";
   // OPENCLAW_GATEWAY_URL is the gateway's PUBLIC origin, set on every deployment so
   // the UI/sidecar and external links can reach the gateway. It must NOT be used as a
@@ -363,7 +364,7 @@ function resolveGatewayCallContext(opts: CallGatewayBaseOptions): ResolvedGatewa
   const cliUrlOverride = trimToUndefined(opts.url);
   const envUrlOverride = cliUrlOverride
     ? undefined
-    : trimToUndefined(process.env.OPENCLAW_GATEWAY_URL);
+    : readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
   const urlOverride = cliUrlOverride ?? envUrlOverride;
   const urlOverrideSource = cliUrlOverride ? "cli" : envUrlOverride ? "env" : undefined;
   const remoteUrl = trimToUndefined(remote?.url);
