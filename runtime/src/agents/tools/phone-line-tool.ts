@@ -16,6 +16,7 @@ import {
 import { readTelephonyCallMetadata, TELEPHONY_TRANSPORT } from "../../voice/telephony/entries.js";
 import {
   getPhoneLine,
+  insertCall,
   listPhoneLines,
   PHONE_LINE_MODES,
   type PhoneLineRecord,
@@ -104,6 +105,7 @@ export type PhoneLineToolDependencies = {
   startVoiceSession: typeof startVoiceSession;
   armVoiceSessionPreparationLease: typeof armVoiceSessionPreparationLease;
   runPhoneLineControl: typeof runPhoneLineControl;
+  insertCall: typeof insertCall;
 };
 
 const DEFAULT_DEPENDENCIES: PhoneLineToolDependencies = {
@@ -119,6 +121,7 @@ const DEFAULT_DEPENDENCIES: PhoneLineToolDependencies = {
   startVoiceSession,
   armVoiceSessionPreparationLease,
   runPhoneLineControl,
+  insertCall,
 };
 
 /** What the tool shows about a line. Never the key hash, never the webhook secret. */
@@ -296,6 +299,22 @@ export function createPhoneLineTool(
             },
           });
           dependencies.armVoiceSessionPreparationLease(session, PHONE_CALL_IDLE_LEASE_MS);
+          try {
+            const now = Date.now();
+            dependencies.insertCall({
+              id: `call_${randomBytes(8).toString("hex")}`,
+              callToken,
+              lineId: line.lineId,
+              sessionKey,
+              transport: TELEPHONY_TRANSPORT,
+              direction: "outbound",
+              ...(line.numbers[0] ? { from: line.numbers[0] } : {}),
+              startedAt: now,
+              lastTurnAt: now,
+            });
+          } catch {
+            // The durable copy is best effort; the registry holds the call.
+          }
           return jsonResult({
             callToken,
             lineId: line.lineId,

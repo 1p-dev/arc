@@ -1771,6 +1771,38 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     endVoiceSession({ callId });
   });
 
+  it("strips [hangup] from what the provider speaks and ends the call after the goodbye", async () => {
+    const callId = `vapi-${Date.now()}-e`;
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: { runId: string }) =>
+      buildAssistantDeltaResult({
+        opts,
+        emit: emitAgentEvent,
+        deltas: ["Bye for ", "now. [hang", "up]"],
+        text: "Bye for now. [hangup]",
+      })) as never);
+    const res = await postChatCompletions(
+      enabledPort,
+      { ...vapiBody(callId, "+447700900125", ["goodbye"]), stream: true },
+      { authorization: `Bearer ${lineKey}` },
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const content = parseSseDataLines(text)
+      .filter((d) => d !== "[DONE]")
+      .map((d) => JSON.parse(d) as { choices?: Array<{ delta?: { content?: string } }> })
+      .flatMap((c) => c.choices ?? [])
+      .map((choice) => choice.delta?.content)
+      .filter((v): v is string => typeof v === "string")
+      .join("");
+    expect(content).toBe("Bye for now. ");
+    expect(text).not.toContain("[hangup]");
+    expect(getVoiceSession({ callId })?.transport).toBe("telephony");
+    // The goodbye plays first: 800 ms plus 60 ms a character, then the exit.
+    await new Promise((resolve) => setTimeout(resolve, 800 + 13 * 60 + 400));
+    expect(getVoiceSession({ callId })).toBeUndefined();
+  });
+
   it("refuses a request that carries no call id", async () => {
     agentCommand.mockClear();
     const res = await postChatCompletions(

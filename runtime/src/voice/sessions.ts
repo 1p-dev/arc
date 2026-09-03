@@ -121,6 +121,8 @@ type VoiceSessionState = {
     }
   >;
   endedMarkerRetries: Map<string, Array<ReturnType<typeof setTimeout>>>;
+  /** Told once per ended call, after the registry row is gone; telephony closes its durable copy here. */
+  endedListeners: Set<(session: VoiceSessionRecord) => void>;
 };
 
 const voiceState = resolveGlobalSingleton<VoiceSessionState>(Symbol.for("easy.voice.session-state"), () => ({
@@ -129,6 +131,7 @@ const voiceState = resolveGlobalSingleton<VoiceSessionState>(Symbol.for("easy.vo
   primeRuns: [],
   preparationLeases: new Map(),
   endedMarkerRetries: new Map(),
+  endedListeners: new Set(),
 }));
 
 const sessionsBySessionKey = voiceState.sessionsBySessionKey;
@@ -662,8 +665,27 @@ export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ run
  * voice-bot both signal end, and the first writer wins. Detaches the presence
  * record too (idempotent with endVoiceSession, whichever runs first).
  */
+/**
+ * Be told when a call ends, whichever exit ended it (the orb's hang-up, the
+ * voice-bot, a lease, a phone provider's webhook). The listener runs once per
+ * `recordVoiceCallEnded` and must not throw; the registry does not wait for it.
+ */
+export function onVoiceCallEnded(listener: (session: VoiceSessionRecord) => void): () => void {
+  voiceState.endedListeners.add(listener);
+  return () => {
+    voiceState.endedListeners.delete(listener);
+  };
+}
+
 export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
   detachSurface(session.sessionKey, "voice", session.callId);
+  for (const listener of voiceState.endedListeners) {
+    try {
+      listener(session);
+    } catch {
+      // A listener's failure is its own; the ended marker below still lands.
+    }
+  }
   // No skill to unpin: ending the call removes it from the registry
   // (endVoiceSession), so hasActiveVoiceCall goes false and the prompt builder
   // simply stops force-loading channel-voice on the next turn.

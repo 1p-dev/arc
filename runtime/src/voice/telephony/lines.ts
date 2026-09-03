@@ -110,9 +110,9 @@ export type PhoneLineReceipt = {
 };
 
 function armWebhookCallback(lineId: string): void {
-  registerSubscriptionCallback(phoneLineWebhookCallbackId(lineId), (args) =>
-    handlePhoneLineWebhook({ line: getPhoneLine(lineId), lineId, args }),
-  );
+  registerSubscriptionCallback(phoneLineWebhookCallbackId(lineId), async (args) => {
+    await handlePhoneLineWebhook({ line: getPhoneLine(lineId), lineId, args });
+  });
 }
 
 /**

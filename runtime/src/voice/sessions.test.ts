@@ -60,6 +60,7 @@ import {
   getVoiceSession,
   hasActiveVoiceCall,
   isVoiceSessionKey,
+  onVoiceCallEnded,
   rebindVoiceSessionCall,
   recordVoiceCallEnded,
   startVoiceSession,
@@ -480,6 +481,32 @@ describe("voice call marker text", () => {
         idempotencyKey: `voice-end:${session.instanceId}`,
       }),
     );
+  });
+
+  it("tells ended-call listeners once per exit, and a listener's failure does not stop the marker", async () => {
+    vi.useFakeTimers();
+    const callId = uniqueCallId("listener");
+    const sessionKey = `agent:main:chat:${callId}`;
+    const session = startVoiceSession({ sessionKey, callId, transport: "telephony" });
+    endVoiceSession({ sessionKey });
+    appendSystemEntryInSessionLane.mockClear();
+    appendSystemEntryInSessionLane.mockResolvedValue({ ok: true, messageId: "m1" });
+    const heard: string[] = [];
+    const off = onVoiceCallEnded((ended) => heard.push(ended.callId));
+    const offThrowing = onVoiceCallEnded(() => {
+      throw new Error("listener broke");
+    });
+    try {
+      recordVoiceCallEnded(session);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(heard).toEqual([callId]);
+      expect(appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+      offThrowing();
+    }
+    recordVoiceCallEnded({ ...session, instanceId: `${session.instanceId}-2` });
+    expect(heard).toEqual([callId]);
   });
 
   it("pins the call-ended entry the model sees", async () => {

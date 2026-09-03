@@ -6,7 +6,11 @@
  */
 import type { ConsumerCallbackArgs } from "../../flowdown/ingress/subscription-consumers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getVoiceSession } from "../sessions.js";
+import { readTelephonyCallMetadata } from "./entries.js";
+import { endTelephonyCall } from "./exit.js";
 import type { PhoneLineRecord } from "./line-store.js";
+import { firstString } from "./request.js";
 
 const log = createSubsystemLogger("phone-lines");
 
@@ -65,6 +69,37 @@ export function presentsPhoneLineWebhookSecret(line: PhoneLineRecord, event: Pho
   return false;
 }
 
+/** Where an end-of-call event names its call; Vapi nests the call under `message`. */
+export const END_OF_CALL_ID_PATHS = ["message.call.id", "call.id", "message.callId", "callId", "call_id"] as const;
+const EVENT_TYPE_PATHS = ["message.type", "type", "event", "message.event"] as const;
+const EVENT_STATUS_PATHS = ["message.status", "status", "message.call.status", "call.status"] as const;
+
+export type EndOfCallEvent = { callId: string; kind: string; reason?: string };
+
+/**
+ * Is this an end-of-call event, and for which call? Vapi sends
+ * `message.type: "end-of-call-report"` (and a `status-update` with status
+ * `ended`); any provider whose event type says "end" or whose status says
+ * ended is read the same way. Anything else (transcripts, status updates
+ * mid-call, tool calls) is not an end.
+ */
+export function readEndOfCallEvent(body: unknown): EndOfCallEvent | undefined {
+  const callId = firstString(body, END_OF_CALL_ID_PATHS)?.value;
+  if (!callId) {
+    return undefined;
+  }
+  const type = firstString(body, EVENT_TYPE_PATHS)?.value.toLowerCase();
+  const status = firstString(body, EVENT_STATUS_PATHS)?.value.toLowerCase();
+  const reason = firstString(body, ["message.endedReason", "endedReason", "message.reason", "reason"])?.value;
+  if (type && /\b(end|ended|hangup|hang-up|completed)\b|end-of-call/.test(type)) {
+    return { callId, kind: type, ...(reason ? { reason } : {}) };
+  }
+  if (status && /^(ended|completed|hangup|finished)$/.test(status)) {
+    return { callId, kind: `status:${status}`, ...(reason ? { reason } : {}) };
+  }
+  return undefined;
+}
+
 /** The top-level keys of the body, for a log line that never carries content. */
 export function describePhoneLineWebhookBody(body: unknown): string {
   if (isRecord(body)) {
@@ -73,22 +108,47 @@ export function describePhoneLineWebhookBody(body: unknown): string {
   return `type=${Array.isArray(body) ? "array" : typeof body}`;
 }
 
+export type PhoneLineWebhookDeps = {
+  getVoiceSession: typeof getVoiceSession;
+  endTelephonyCall: typeof endTelephonyCall;
+};
+
+const DEFAULT_WEBHOOK_DEPS: PhoneLineWebhookDeps = { getVoiceSession, endTelephonyCall };
+
 /**
- * The line's webhook consumer. Build step 3 takes delivery and says so in the
- * log; build step 5 adds the end-of-call trigger.
+ * The line's webhook consumer. An end-of-call event ends the call through the
+ * one exit, without asking the provider (it has already ended it). Trust is
+ * either the line's secret on the request, or a call id that resolves to a
+ * live call on this very line: that id is known only to the provider and to
+ * us, and the worst a guess could do is end a call early.
  */
 export async function handlePhoneLineWebhook(params: {
   line: PhoneLineRecord | undefined;
   lineId: string;
   args: ConsumerCallbackArgs;
-}): Promise<void> {
+  deps?: Partial<PhoneLineWebhookDeps>;
+}): Promise<{ handled: "ended" | "ignored" | "refused" | "unknown-line" }> {
+  const deps: PhoneLineWebhookDeps = { ...DEFAULT_WEBHOOK_DEPS, ...params.deps };
   const event = readPhoneLineWebhookEvent(params.lineId, params.args);
   if (!params.line) {
     log.warn(`phone-line webhook for unknown line ${params.lineId} (${describePhoneLineWebhookBody(event.body)})`);
-    return;
+    return { handled: "unknown-line" };
   }
   const authentic = presentsPhoneLineWebhookSecret(params.line, event);
+  const end = readEndOfCallEvent(event.body);
   log.info(
-    `phone-line webhook ${params.lineId}: ${describePhoneLineWebhookBody(event.body)} secret=${authentic ? "ok" : "absent"}`,
+    `phone-line webhook ${params.lineId}: ${describePhoneLineWebhookBody(event.body)} secret=${authentic ? "ok" : "absent"} end=${end ? end.kind : "no"}`,
   );
+  if (!end) {
+    return { handled: "ignored" };
+  }
+  const session = deps.getVoiceSession({ callId: end.callId });
+  const meta = session ? readTelephonyCallMetadata(session) : undefined;
+  if (!session || !meta || meta.lineId !== params.line.lineId) {
+    // No live call by that id on this line: nothing to end, and an outsider
+    // learns nothing from the refusal.
+    return { handled: authentic ? "ignored" : "refused" };
+  }
+  await deps.endTelephonyCall({ session, reason: "webhook", askProvider: false });
+  return { handled: "ended" };
 }

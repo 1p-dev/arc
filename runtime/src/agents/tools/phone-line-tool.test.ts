@@ -57,6 +57,7 @@ function deps(overrides: Partial<PhoneLineToolDependencies> = {}): PhoneLineTool
     ),
     armVoiceSessionPreparationLease: vi.fn(),
     runPhoneLineControl: vi.fn(async () => ({ ok: true as const, status: 200, response: "ok" })),
+    insertCall: vi.fn(),
     ...overrides,
   };
 }
@@ -200,6 +201,27 @@ describe("phone_line prepare", () => {
     ];
     expect(session.callId).toBe(token);
     expect(delay).toBe(180_000);
+    expect(d.insertCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        callToken: token,
+        lineId: line.lineId,
+        sessionKey: "agent:main:main",
+        transport: "telephony",
+        direction: "outbound",
+        from: "+442079460000",
+      }),
+    );
+  });
+
+  it("still prepares when the durable copy cannot be written", async () => {
+    const d = deps({
+      insertCall: vi.fn(() => {
+        throw new Error("phone line store unavailable");
+      }),
+    });
+    const result = await run(createPhoneLineTool(caller, d), { action: "prepare" });
+    expect(String(result.callToken)).toMatch(/^ct_/);
+    expect(d.startVoiceSession).toHaveBeenCalled();
   });
 
   it("refuses when a call is already live on this chat, and needs a chat at all", async () => {

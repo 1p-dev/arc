@@ -26,9 +26,11 @@ import { GatewayDrainingError, getGatewayDrainCause, isGatewayDraining } from ".
 import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
+import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import { getPhoneLineByApiKeyId } from "../voice/telephony/line-store.js";
 import { describeTelephonyRequestForDebug } from "../voice/telephony/request.js";
 import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
+import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import { buildAgentMessageFromConversationEntries, type ConversationEntry } from "./agent-prompt.js";
@@ -1103,10 +1105,18 @@ export async function handleOpenAiHttpRequest(
         return true;
       }
 
-      const content = agentResponseTextOrEmpty(result);
+      let content = agentResponseTextOrEmpty(result);
       const usage = extractAgentUsage(result);
       if (telephony) {
+        // The provider speaks this verbatim: take the in-band tags out, keep
+        // what was actually said for the barge-in check, and hang up after
+        // the goodbye when the agent asked to.
+        const spoken = filterSpokenText(content);
+        content = spoken.text;
         recordTelephonyReply(telephony.sessionKey, content);
+        if (spoken.state.hangup) {
+          scheduleTelephonyHangup({ session: telephony.session, spokenChars: spoken.state.spokenChars });
+        }
       }
 
       // An abort resolves the run rather than rejecting it, so a turn ended by
@@ -1185,6 +1195,10 @@ export async function handleOpenAiHttpRequest(
   let wroteRole = false;
   let sawAssistantDelta = false;
   let closed = false;
+  // A phone call's stream is spoken as it arrives: in-band tags come out
+  // before the provider hears them, buffered across chunk boundaries.
+  const spokenFilter = telephony ? createSpokenStreamFilter() : undefined;
+  let spokenText = "";
 
   // Voice transport: a run that ends after `tools_load` schedules an
   // auto-bump continuation -- a NEW run on the same session that carries the
@@ -1231,6 +1245,21 @@ export async function handleOpenAiHttpRequest(
       continuationTimer = null;
     }
     unsubscribe();
+    if (spokenFilter && telephony) {
+      const tail = spokenFilter.finish();
+      if (tail) {
+        if (!wroteRole) {
+          wroteRole = true;
+          writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
+        }
+        spokenText += tail;
+        writeAssistantContentChunk(res, { runId, model: chunkModel(runId), content: tail, finishReason: null });
+      }
+      recordTelephonyReply(telephony.sessionKey, spokenText);
+      if (spokenFilter.state.hangup) {
+        scheduleTelephonyHangup({ session: telephony.session, spokenChars: spokenFilter.state.spokenChars });
+      }
+    }
     writeDone(res);
     res.end();
   };
@@ -1335,17 +1364,22 @@ export async function handleOpenAiHttpRequest(
       if (proxyMode) {
         return;
       }
-      const content = resolveAssistantStreamDeltaText(evt) ?? "";
-      if (!content) {
+      const rawContent = resolveAssistantStreamDeltaText(evt) ?? "";
+      if (!rawContent) {
         return;
       }
+      const content = spokenFilter ? spokenFilter.push(rawContent) : rawContent;
+      sawAssistantDelta = true;
+      if (!content) {
+        // Held back (a possible tag straddling this chunk) or a tag itself.
+        return;
+      }
+      spokenText += content;
 
       if (!wroteRole) {
         wroteRole = true;
         writeAssistantRoleChunk(res, { runId, model: chunkModel(evt.runId) });
       }
-
-      sawAssistantDelta = true;
       if (continuationTimer) {
         armContinuationTimer();
       }
@@ -1389,9 +1423,6 @@ export async function handleOpenAiHttpRequest(
     try {
       const result = await runAgent();
       recordCompletionUsage(clientTag, result);
-      if (telephony) {
-        recordTelephonyReply(telephony.sessionKey, agentResponseTextOrEmpty(result));
-      }
 
       if (closed) {
         return;
@@ -1435,7 +1466,9 @@ export async function handleOpenAiHttpRequest(
             writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
           }
 
-          const content = agentResponseTextOrEmpty(result);
+          const wholeReply = agentResponseTextOrEmpty(result);
+          const content = spokenFilter ? spokenFilter.push(wholeReply) : wholeReply;
+          spokenText += content;
 
           sawAssistantDelta = true;
           writeAssistantContentChunk(res, {
