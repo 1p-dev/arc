@@ -81,7 +81,7 @@ ever applies to the default account. `defaultAccount` stays whatever it was.
 
 **Finding the operator's Telegram user id**, which `allowFrom` needs and they
 almost never know: have them DM the bot once, then read `from.id` from
-`openclaw logs --follow`. That beats sending them to a third-party id bot,
+`easy logs --follow`. That beats sending them to a third-party id bot,
 which hands their identity to a stranger. `@username` is not an id: a
 username left in `allowFrom` authorises nobody -- it is ignored, with one
 warning in the logs -- so replace any you find with the numeric id.

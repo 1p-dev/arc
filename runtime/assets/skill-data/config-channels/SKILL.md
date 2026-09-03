@@ -293,7 +293,7 @@ The operator supplies the link, because nothing records that a new account id is
 "the same bot" as an old one:
 
 ```
-openclaw agents pin-delivery --session <old session key> --channel <channel> --to <peer> --account <new account id>
+easy agents pin-delivery --session <old session key> --channel <channel> --to <peer> --account <new account id>
 ```
 
 Ask them which conversation belongs to the new account rather than inferring it.

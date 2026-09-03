@@ -161,7 +161,7 @@ gateway.nodes.allowCommands[] -- extra node.invoke commands beyond defaults (sec
 gateway.nodes.denyCommands[]  -- exact command-name block (does not inspect shell text)
 ```
 
-`openclaw security audit` flags `allowCommands` entries as risky overrides.
+`easy security audit` flags `allowCommands` entries as risky overrides.
 
 ## `gateway.push`
 

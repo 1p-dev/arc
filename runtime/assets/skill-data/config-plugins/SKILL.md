@@ -1,6 +1,6 @@
 ---
 name: config-plugins
-description: "Writing to `plugins.*` -- enabling/disabling extensions, allow/deny lists, load paths, plugin-managed slots (memory, contextEngine), per-plugin config payloads, plugin hooks policy, subagent model-override trust, and the install records that `openclaw plugins update` reads. Read before enabling, configuring, or upgrading any plugin."
+description: "Writing to `plugins.*` -- enabling/disabling extensions, allow/deny lists, load paths, plugin-managed slots (memory, contextEngine), per-plugin config payloads, plugin hooks policy, subagent model-override trust, and the install records that `easy plugins update` reads. Read before enabling, configuring, or upgrading any plugin."
 parent: config-safety
 metadata:
   easy:
@@ -55,7 +55,7 @@ Setting `plugins.entries.<id>.enabled: true` only works if:
 2. The plugin is not in `plugins.deny[]`.
 3. If `plugins.allow[]` is set, the plugin id is in it.
 
-If the plugin is not discovered, enablement fails at load. Use `openclaw plugins list` (or the `/plugins` chat command if enabled) to see what's available.
+If the plugin is not discovered, enablement fails at load. Use `easy plugins list` (or the `/plugins` chat command if enabled) to see what's available.
 
 ## `plugins.slots` -- exclusive ownership
 
@@ -105,7 +105,7 @@ plugins.installs.<id>.installedAt      -- ISO timestamp
 plugins.installs.<id>.marketplaceName / marketplaceSource / marketplacePlugin
 ```
 
-**Don't write these by hand.** They are managed by `openclaw plugins install` and `openclaw plugins update`. Editing them invites version drift -- the install command will fight your edits.
+**Don't write these by hand.** They are managed by `easy plugins install` and `easy plugins update`. Editing them invites version drift -- the install command will fight your edits.
 
 ## Common writes
 

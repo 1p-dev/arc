@@ -1,6 +1,6 @@
 ---
 name: config-safety
-description: "MANDATORY before any write to `openclaw.json` -- agent file-edit, `openclaw config set`, runtime `config.patch`/`config.apply` RPC, or any other path that mutates the config file. Read this skill AND the relevant `config-<section>` child skill BEFORE the write, not after. The schema is strict (`.strict()` zod on every section) -- one unknown key, one wrong enum value, and the runtime fails to start on next restart, taking the platform offline until someone with shell access edits the file by hand."
+description: "MANDATORY before any write to `openclaw.json` -- agent file-edit, `easy config set`, runtime `config.patch`/`config.apply` RPC, or any other path that mutates the config file. Read this skill AND the relevant `config-<section>` child skill BEFORE the write, not after. The schema is strict (`.strict()` zod on every section) -- one unknown key, one wrong enum value, and the runtime fails to start on next restart, taking the platform offline until someone with shell access edits the file by hand."
 tier: deferred
 tags: [config, openclaw, schema, validation, safety, providers, models]
 metadata:
@@ -27,7 +27,7 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 
 ## The non-negotiables
 
-1. **Use the sanctioned writer.** `site_admin` (action `update_config` / `update_agent` / `batch`) validates against the schema, takes a lock, snapshots a backup, atomically rewrites, and returns the diff. It is the only writer that survives in v0.2.29+. Don't try to shell out to `openclaw config set` (that CLI isn't available in the container) and don't try to `write`/`edit` the file (deny rule).
+1. **Use the sanctioned writer.** `site_admin` (action `update_config` / `update_agent` / `batch`) validates against the schema, takes a lock, snapshots a backup, atomically rewrites, and returns the diff. It is the only writer that survives in v0.2.29+. Don't try to shell out to `easy config set` (that CLI isn't available in the container) and don't try to `write`/`edit` the file (deny rule).
 2. **Strict mode means unknown keys are fatal.** Every zod schema uses `.strict()`. If you add a property that isn't in the schema for that section, the runtime refuses to start. There is no "merge tolerant of extra fields" mode. The #63 case was exactly this: an `output` key on a model entry that the schema does not accept.
 3. **Enums are closed.** If a field has a fixed set of values (provider `api`, `gateway.bind`, `logging.level`, `queue.mode`, etc.) and you write a value outside the enum, the runtime refuses to start. Look up the enum in the child skill for that section before guessing.
 4. **Restart is implicit.** Most config changes apply via the reload watcher in hybrid mode -- if the change is "hot-safe" it applies in-process; otherwise the runtime restarts. Either way, expect a restart window. Tell the operator first.
@@ -83,7 +83,7 @@ The flag is not a substitute for the rest of this skill -- dry-run, operator con
 - To change a nested key, send the full object from the root down. Set `channels.email.accounts.gmail.address`: send `{"channels":{"email":{"accounts":{"gmail":{"address":"..."}}}}}` -- **not** a bare `{"address":"..."}` with `path:"channels.email.accounts.gmail"`.
 - To delete, merge-patch treats `null` as removal: `{"channels":{"email":{"accounts":{"gmail":null}}}}` drops that account and leaves its siblings intact. This is true of `config.patch` / `config.apply` ONLY -- `site_admin update_config` ignores nulls and cannot delete (see below).
 
-`openclaw config set <path> <value>` is the path-addressed surface; `config.patch` / `config.apply` are root-merge surfaces. Don't confuse the two.
+`easy config set <path> <value>` is the path-addressed surface; `config.patch` / `config.apply` are root-merge surfaces. Don't confuse the two.
 
 ### What the `site_admin` writer does for you (#73)
 
@@ -130,7 +130,7 @@ If the operator hasn't already confirmed this specific change in this conversati
 2. State the restart impact ("the runtime will restart and reconnect").
 3. State the failure mode ("if this is wrong, the runtime won't start and recovery needs shell on the host").
 4. Get explicit `yes` via `user_prompt` -- not a casual "ok?".
-5. **Only then** call `config.patch` / `openclaw config set` / file-edit.
+5. **Only then** call `config.patch` / `easy config set` / file-edit.
 
 Routing rule from [nano-config-safety](../nano-config-safety/SKILL.md): if the operator is not technically advanced or hasn't been directed to make this change by an admin, **do not write**. Refer them to their admin.
 
@@ -179,8 +179,8 @@ The full per-section gotcha list lives in each child skill.
 ## After a write
 
 1. If you used `config.patch` RPC -- the runtime already validated and applied. Done.
-2. If you used `openclaw config set` -- the CLI already validated. Done.
-3. If you direct-edited the file -- run `openclaw config validate --json` IMMEDIATELY. If `ok` is false, revert your edit before any restart.
+2. If you used `easy config set` -- the CLI already validated. Done.
+3. If you direct-edited the file -- run `easy config validate --json` IMMEDIATELY. If `ok` is false, revert your edit before any restart.
 4. State to the operator: "Wrote `<path>`. Runtime is restarting -- if your UI shows reconnecting for more than ~60s, ping me to roll back."
 
 ## Source of truth
@@ -197,7 +197,7 @@ If this skill or its children disagree with the actual schema, the schema wins. 
 - [openclaw/src/config/zod-schema.agent-runtime.ts](../../../openclaw/src/config/zod-schema.agent-runtime.ts) -- tools, agent runtime, heartbeat
 - [openclaw/src/config/types.openclaw.ts](../../../openclaw/src/config/types.openclaw.ts) -- root TypeScript type with the 35 top-level sections
 - [openclaw/src/config/schema.help.ts](../../../openclaw/src/config/schema.help.ts) -- per-field human-readable help (1639 entries)
-- [openclaw/docs/cli/config.md](../../../openclaw/docs/cli/config.md) -- full CLI reference for `openclaw config get/set/unset/validate`
+- [openclaw/docs/cli/config.md](../../../openclaw/docs/cli/config.md) -- full CLI reference for `easy config get/set/unset/validate`
 - [openclaw/docs/gateway/configuration.md](../../../openclaw/docs/gateway/configuration.md) -- hot reload and `config.patch`/`config.apply` RPC docs
 
 ## Recovery -- if it's already broken

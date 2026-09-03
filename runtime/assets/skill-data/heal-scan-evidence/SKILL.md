@@ -241,7 +241,7 @@ A scheduled task can be fired on demand — the cleanest way to confirm "does th
 
 - **Agent tool `oc_cron`** — the in-tenant agent tool that wraps the cron RPCs. Actions: `status`, `list`, `add`, `update`, `remove`, `run`, `wake`, `runs`. To fire a job: `oc_cron(action: "run", jobId: "...", runMode: "force")`. `runMode: "force"` runs even if disabled or not due (the default); `runMode: "due"` only fires if the scheduler considers it due now.
 - **Runtime RPC `cron.run`** — the underlying RPC. Params `{ jobId, mode: "force" | "due" }`. Write-scope — a bare shared-token `ws-rpc.cjs` client gets `operator.read` only and will be rejected; needs a paired Ed25519 device identity (e.g. via `easy-test`).
-- **CLI `openclaw cron run <jobId>`** — equivalent to `mode: "force"`. Available if the `openclaw` binary is on PATH inside the container.
+- **CLI `easy cron run <jobId>`** — equivalent to `mode: "force"`. Available if the `openclaw` binary is on PATH inside the container.
 
 Companion reads (read-scope, all available via `oc_cron` actions or the matching RPCs):
 

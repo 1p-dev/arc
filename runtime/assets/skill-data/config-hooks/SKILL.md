@@ -137,7 +137,7 @@ hooks.gmail.thinking                    -- "off" | "minimal" | "low" | "medium" 
 
 `entries.<id>` uses `.passthrough()` for the inner config so handler-defined keys are accepted without schema churn.
 
-`load.extraDirs` and `installs` come from `openclaw hooks install` / similar CLI ops.
+`load.extraDirs` and `installs` come from `easy hooks install` / similar CLI ops.
 
 ## `approvals.exec` (related)
 
