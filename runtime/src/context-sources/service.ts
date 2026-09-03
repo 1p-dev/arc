@@ -659,6 +659,8 @@ export function getContextSourceResourceSnapshot(
       primaryOwner: access.primaryOwner,
       legacyNamedOverlay: access.legacyNamedOverlay,
       legacyOwnerOverlay: access.legacyOwnerOverlay,
+      ownerScoped: system.access_json.owners.length > 0,
+      publicAudience: system.access_json.audience === "public",
       priority,
     });
   }

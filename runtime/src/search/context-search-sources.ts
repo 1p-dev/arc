@@ -356,6 +356,8 @@ export function formatSourceRejections(
     unsupported_source_type: "unsupported source type",
     memory_not_in_project: "backing Memory Space is outside the current project",
     memory_auto_access_denied: "Memory Space is not enabled for automatic search",
+    memory_owned_by_another_agent:
+      "Memory Space belongs to another agent; automatic search covers shared Spaces only, pin it by name to search it",
     memory_read_access_denied: "no read access to the backing Memory Space",
     workspace_not_in_project: "backing Workspace is outside the current project",
     resource_source_derived: "resource-derived sources are managed through project Memory Space/Workspace links",

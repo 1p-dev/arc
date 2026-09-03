@@ -39,6 +39,8 @@ function memory(
     primaryOwner: false,
     legacyNamedOverlay: false,
     legacyOwnerOverlay: false,
+    ownerScoped: false,
+    publicAudience: false,
     priority: 2,
     ...overrides,
   };
@@ -121,6 +123,58 @@ describe("effective context source resolver", () => {
     ]);
     expect(result.allowedSourceIds).not.toContain("fold:project");
     expect(result.allowedSourceIds).not.toContain("fold:ordinary");
+  });
+
+  // "Ownership also beats membership: an agent's primary Memory Space and
+  // canonical Workspace follow that agent" (docs/technical/subsystems/projects.md).
+  // A legacy engram carries its owner in access.json rather than in
+  // `space_kind`, so membership alone used to hand it to every project agent.
+  it("keeps an owned Memory Space out of another agent's automatic set", () => {
+    const result = resolveEffectiveContextSources({
+      sources,
+      projectScope: scope("fold:project"),
+      memoryBindings: [memory("fold:project", { ownerScoped: true })],
+      workspaceBindings: [],
+      selection: { kind: "automatic" },
+    });
+
+    expect(result.allowedSourceIds).toEqual([]);
+    expect(result.rejected).toEqual([
+      { sourceId: "fold:project", reason: "memory_owned_by_another_agent", projectRelations: ["direct"] },
+    ]);
+  });
+
+  it("keeps that Space explicitly selectable by name", () => {
+    const result = resolveEffectiveContextSources({
+      sources,
+      projectScope: scope("fold:project"),
+      memoryBindings: [memory("fold:project", { ownerScoped: true })],
+      workspaceBindings: [],
+      selection: { kind: "explicit", sourceIds: ["fold:project"] },
+    });
+
+    expect(result.allowedSourceIds).toEqual(["fold:project"]);
+    expect(result.rejected).toEqual([]);
+  });
+
+  it("keeps it automatic for its own owner, and for a named grant or a public audience", () => {
+    for (const overrides of [
+      { ownerScoped: true, legacyOwnerOverlay: true },
+      { ownerScoped: true, primaryOwner: true },
+      { ownerScoped: true, legacyNamedOverlay: true },
+      { ownerScoped: true, publicAudience: true },
+      { ownerScoped: true, global: true },
+    ]) {
+      const result = resolveEffectiveContextSources({
+        sources,
+        projectScope: scope("fold:project"),
+        memoryBindings: [memory("fold:project", overrides)],
+        workspaceBindings: [],
+        selection: { kind: "automatic" },
+      });
+
+      expect(result.allowedSourceIds, JSON.stringify(overrides)).toEqual(["fold:project"]);
+    }
   });
 
   it("fails closed for project-only and ordinary sources without matching scope", () => {
