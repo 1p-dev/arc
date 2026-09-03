@@ -62,7 +62,7 @@ During the interactive build chat, call `flowdown_check_readiness` with the same
 }
 ```
 
-The report checks the configured account, runtime health, adapter-owned admission, exact trigger compatibility and bounded gateway evidence. A provider row marked active proves configuration only; it does not prove an IMAP connection, sender admission or trigger coverage.
+The report checks the configured account, runtime health, adapter-owned admission, exact trigger compatibility and bounded runtime evidence. A provider row marked active proves configuration only; it does not prove an IMAP connection, sender admission or trigger coverage.
 
 ## Inbound shape
 

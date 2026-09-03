@@ -68,7 +68,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `flowdown_check_capabilities` | Verify a Flowdown flow's required tools and skills are available. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `flowdown_check_readiness` | Non-mutating phased Flowdown external-readiness preflight. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `flowdown_lint` | Validate a Flowdown FLOW.md and sibling REVIEW.md. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
-| `flowdown_prepare_local_tests` | Replace a flow directory's local flowdown-runtime with the gateway's current shipped runtime before local business and scenario tests. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
+| `flowdown_prepare_local_tests` | Replace a flow directory's local flowdown-runtime with the runtime's current shipped copy before local business and scenario tests. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `flowdown_scan_scripts` | Static scan of helper scripts a flow shells out to (Check 1 + Check 3 from the pre-flight contract). | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `fold_indexing` | Pause or resume background indexing for one search index or all accessible indexes, or queue indexing for one index. | deferred | - | main | - |
 | `fold_relocate` | Move a memory system's Fold project to a new on-disk location WITHOUT re-indexing, preserves every memory, vector and embedding. | deferred | - | main | - |

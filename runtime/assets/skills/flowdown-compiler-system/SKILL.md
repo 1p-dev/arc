@@ -78,7 +78,7 @@ The coordinator and planner are reasoning work. The artifact compiler is coding 
 - A safe, reversible default may be recorded and used.
 - A known roster, recipient, account, permission or business choice is resolved interactively in build chat before the job exists. `flowdown_check_capabilities.readyForJobDispatch`, its operator-preflight record, exact readiness record and single-use dispatch permit are enforced by `job_create` and `task_spawn_worker`. A foreseeable miss returns `preflight_incomplete`. A genuinely new operator-only decision may be escalated only by the active coordinator, using the `activityId` from a post-seal `task_log` entry on a task in its current run.
 - The compiler never invents recipients, widens an allowlist, weakens webhook authentication or stores a secret.
-- Check bounded gateway evidence before escalating an unexplained runtime failure. Until evidence identifies the precise mechanism, say it *might* be a platform issue. Once known, name that mechanism; never state the generic platform-issue label as fact.
+- Check bounded runtime evidence before escalating an unexplained runtime failure. Until evidence identifies the precise mechanism, say it *might* be a platform issue. Once known, name that mechanism; never state the generic platform-issue label as fact.
 
 ## Operator language
 

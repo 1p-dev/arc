@@ -1,6 +1,6 @@
 # Easy runtime
 
-This directory is the gateway runtime of the Easy platform: a hard fork of
+This directory is the runtime of the Easy platform: a hard fork of
 [OpenClaw](https://github.com/openclaw/openclaw), maintained as part of this
 repository.
 

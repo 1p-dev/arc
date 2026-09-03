@@ -36,7 +36,7 @@ Use this workflow whenever an agent-controlled process needs secret-backed autho
 
 `easy-vault` substitutes each authorised argument or ENV reference in the child, or writes file-mode material to an owner-only temporary directory for the lifetime of that child. The child and same-identity or privileged OS observers can therefore access the value. The supervisor removes exact raw values from stdout and stderr, but transformed, partial or encoded forms are outside that filter. Prefer a structured broker consumer when destination-level enforcement matters.
 
-The protected child keeps interactive terminal behaviour, signals and exit status. It runs under the agent's private, durable runtime HOME rather than the gateway's shared HOME, so caches and setup performed by a vault-backed command persist, but unrelated CLI logins or config from the ordinary exec identity are not inherited. Keep non-secret portable config in the workspace or initialise it inside the same protected flow.
+The protected child keeps interactive terminal behaviour, signals and exit status. It runs under the agent's private, durable runtime HOME rather than the runtime's shared HOME, so caches and setup performed by a vault-backed command persist, but unrelated CLI logins or config from the ordinary exec identity are not inherited. Keep non-secret portable config in the workspace or initialise it inside the same protected flow.
 
 Analysable top-level chains and pipelines are supported when every `vault:{...}` reference remains inside its own `easy-vault` command segment. Heredocs, redirects, malformed shell, strict inline evaluation and obfuscation still fail immediately; simplify the shape or put the complete flow inside one quoted `easy-vault sh -c '...'` command.
 

@@ -80,7 +80,7 @@ These are fixed in the runtime build (dispatch + display read the same source), 
 
 All of these are cleared in one shot by `oc_flush_model_caches` (below):
 
-- **Gateway, in-memory:** auth-profile snapshots, the model catalogue, provider runtime hooks, the plugin manifest registry, model pricing, the per-provider model caches, and the custom-provider discovery cache. These reload from disk / re-discover on the next request after a flush. The custom-provider discovery cache also self-invalidates the model catalogue when it lands new models, so a custom provider re-appears within a few seconds of a gateway restart without a manual flush.
+- **Runtime, in-memory:** auth-profile snapshots, the model catalogue, provider runtime hooks, the plugin manifest registry, model pricing, the per-provider model caches, and the custom-provider discovery cache. These reload from disk / re-discover on the next request after a flush. The custom-provider discovery cache also self-invalidates the model catalogue when it lands new models, so a custom provider re-appears within a few seconds of a gateway restart without a manual flush.
 - There is no plugin-side on-disk catalogue cache any more — curated display data comes straight from the runtime catalogue. If you find stale `~/.openclaw/<provider>-catalog.json` files on an older host, they are harmless leftovers (nothing reads them).
 
 ## The tool

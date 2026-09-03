@@ -1,6 +1,6 @@
 ---
 name: flowdown-tools
-description: The Flowdown tool surface — runtime verbs for artifacts (SDK / CLI / gateway RPC), gateway management methods for the build chat and coordinator, provider lifecycle, build/run management, diagnostics.
+description: The Flowdown tool surface — runtime verbs for artifacts (SDK / CLI / runtime RPC), runtime management methods for the build chat and coordinator, provider lifecycle, build/run management, diagnostics.
 color: slate
 emoji: "🛠️"
 vibe: The control surface for Flowdown builds, runs, providers, and runtime diagnostics.
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 # Flowdown Tools — surface reference
 
-Single source of truth for the Flowdown runtime + gateway control surface. Other skills link here. If a smoke / invocation / exit-code rule lives elsewhere, this file overrides.
+Single source of truth for the Flowdown runtime plus the runtime control surface. Other skills link here. If a smoke / invocation / exit-code rule lives elsewhere, this file overrides.
 
 ## v6: one tool surface, two layers
 
@@ -54,7 +54,7 @@ Three surfaces:
 - **Runtime verbs** — what artifacts use. The same 12 verb groups exposed three ways:
   - `rt.*` methods on the `FlowdownRuntime` SDK
   - `flowdown <verb>` CLI (for language-agnostic artifacts or debugging)
-  - `flow.runtime.<verb>` gateway RPC (canonical wire; SDK + CLI both speak this)
+  - `flow.runtime.<verb>` runtime RPC (canonical wire; SDK + CLI both speak this)
 - **Runtime management methods** — RPCs the build chat, coordinator, UI, and tests use. NOT for use from inside an artifact.
 
 For authenticated external calls, artifacts use `rt.credentials.request/use/release` with an opaque broker binding derived from durable assignment. They never read credentials from files or environment variables.
@@ -246,7 +246,7 @@ Read run status and saved result separately:
 - A flow obligation failure has runtime status `completed` but saves `ok:false`.
 - An execution fault has runtime status `failed`, `stopped` or `cancelled`, or records an artifact exception, timeout or fixture/grant failure.
 
-Do not call an execution fault a platform issue until gateway and runtime evidence identifies a platform-owned mechanism. Until then, it might be a platform issue.
+Do not call an execution fault a platform issue until runtime and flow-runtime evidence identifies a platform-owned mechanism. Until then, it might be a platform issue.
 
 Missing agent fixture, wait payload or human reply rejects the affected case with its exact marker.
 
@@ -401,7 +401,7 @@ A `kind: "cron"` row is the scheduler's: `schedule` is a five-field cron express
 
 ## Local-only CLI commands
 
-No gateway, no runtime bridge. Safe from any dev shell or agent's `exec`.
+No runtime, no bridge. Safe from any dev shell or agent's `exec`.
 
 | Command | Purpose |
 |---|---|

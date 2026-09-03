@@ -46,7 +46,7 @@ The URL is `${EASY_PUBLIC_URL}/webhooks/{name}`. `name` is a 22-char URL-safe ra
 
 ## Is the feature available?
 
-Webhooks need the gateway to know its own externally-reachable URL. If the operator has not set `EASY_PUBLIC_URL`, registration returns a structured failure rather than throwing, and the gateway logs one warning at boot (look for `[runtime] feature "webhooks" is unavailable`).
+Webhooks need the runtime to know its own externally-reachable URL. If the operator has not set `EASY_PUBLIC_URL`, registration returns a structured failure rather than throwing, and the gateway logs one warning at boot (look for `[runtime] feature "webhooks" is unavailable`).
 
 To check from any context:
 
@@ -304,7 +304,7 @@ Three places to look when a webhook didn't fire:
 | Symptom | Where to look |
 |---|---|
 | Artifact never resumed | `sqlite3 "${EASY_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
-| External service POSTed but row didn't see it | `logs_query` filtered to the delivery window, looking for `[runtime webhook]` and the `name`. The handler logs every call. `journalctl` is not available on container tenants. Also check Traefik / reverse-proxy logs to confirm the request actually reached the gateway. |
+| External service POSTed but row didn't see it | `logs_query` filtered to the delivery window, looking for `[runtime webhook]` and the `name`. The handler logs every call. `journalctl` is not available on container tenants. Also check Traefik / reverse-proxy logs to confirm the request actually reached the runtime. |
 | `register()` returned `{ok:false}` | Read `result.error` and `result.reason`. `feature_unavailable` means `EASY_PUBLIC_URL` isn't set; `invalid_input` means `expiryMs` was missing/invalid; `name_in_use` is essentially impossible (collision on 16 bytes of entropy) but indicates retry. |
 
 ## Operator-facing reference

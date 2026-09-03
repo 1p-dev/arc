@@ -43,7 +43,7 @@ firing") **search context first**:
   `pipeline outcome=reject` mean", "what tools exist for inspecting a
   flow_run") — find the skill that already covers it.
 - the specific tool you need when you find a tool name you don't
-  have yet (linter, lint helpers, runtime gateway calls,
+  have yet (linter, lint helpers, runtime RPC calls,
   diagnostics).
 - Re-search every time the problem shape changes. "Why is the flow
   stuck?" is a different search from "why didn't this email reply
@@ -131,7 +131,7 @@ Use it for:
 - listing or test-firing trigger subscriptions
 - inspecting provider events and provider state
 - knowing what the runtime `flowdown` CLI is for inside generated artifacts and provider code
-- knowing when not to use the runtime CLI, because the action belongs to gateway management methods
+- knowing when not to use the runtime CLI, because the action belongs to runtime management methods
 
 Do not make the operator or LLM guess the method names. If the task is "manage the Flowdown process", route to `flowdown-tools` so the agent knows which public methods exist and what each surface is for.
 

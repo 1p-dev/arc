@@ -1,7 +1,7 @@
 ---
 name: fold-tools
 parent: fold-api
-description: "Easy's Fold layer: the fold_status and fold_indexing tools, fold.* gateway RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Easy and the raw Fold API."
+description: "Easy's Fold layer: the fold_status and fold_indexing tools, fold.* runtime RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Easy and the raw Fold API."
 metadata:
   openclaw:
     emoji: "🔧"
@@ -23,7 +23,7 @@ The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Eas
 | **Agent, runtime read/control** | the `fold_status` tool and the `fold_indexing` tool | Health, indexed counts, token usage, pause, resume, incremental indexing and confirmed full re-index. See the `fold-api-runtime` skill. |
 | **Agent, direct API work** | Fold HTTP API | Raw search, project administration or memory writes. See the `fold-api-*` child skills. |
 
-The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Easy `runtime_id` and never expose credentials or endpoints. Attaching or detaching a workspace remains an operator action through the Control UI or the `fold.attach` and `fold.detach` gateway methods because those methods keep Easy's binding state in sync.
+The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Easy `runtime_id` and never expose credentials or endpoints. Attaching or detaching a workspace remains an operator action through the Control UI or the `fold.attach` and `fold.detach` runtime methods because those methods keep Easy's binding state in sync.
 
 ## Workspace attachment state (the part the raw API can't see)
 

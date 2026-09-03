@@ -20,7 +20,7 @@ disable-model-invocation: true
 | Surface | Authority | Recovery rule |
 | --- | --- | --- |
 | Transcript JSONLs | Message content and generation lineage | The session header `id` must match the filename generation ID. Reset, deleted and live variants can all belong to one chat lifetime. |
-| `sessions.db` through the gateway SessionStore | Current sessionKey to sessionId routing, runtime metadata and parent links | Use gateway session RPCs. Never read or edit a retired `sessions.json` file as current state. |
+| `sessions.db` through the runtime SessionStore | Current sessionKey to sessionId routing, runtime metadata and parent links | Use runtime session RPCs. Never read or edit a retired `sessions.json` file as current state. |
 | `$EASY_STATE_DIR/easy.db` | Active chat catalogue, project membership and immutable typed Trash records | `session_index`, `session_projects` and `trash_index` are runtime-owned. Use catalogue or Trash APIs and lifecycle RPCs. |
 | In-process binding cache | Current runtime transcript-path bindings | `oc_sessions_reload` clears it; `oc_sessions_repoint` clears it as part of an identity change. SIGUSR1 does not. |
 
@@ -45,7 +45,7 @@ If ordinary permanent deletion finds that the session key now belongs to a diffe
 ## Tool routing
 
 - `oc_sessions_repoint({ key, sessionId })` reconnects a stable sessionKey to a proven live transcript generation, clears stale `sessionFile` compatibility data and the binding cache, and emits `sessions.changed`.
-- `oc_sessions_adopt({ key, sessionId })` recreates a missing runtime row from an existing, verified JSONL and imports its metadata into the gateway chat catalogue.
+- `oc_sessions_adopt({ key, sessionId })` recreates a missing runtime row from an existing, verified JSONL and imports its metadata into the runtime chat catalogue.
 - `oc_sessions_restore_from_archive({ key, archive, sessionId })` verifies an archived JSONL header, renames that exact generation into place and adopts it. It rolls the rename back if the runtime write fails.
 - `oc_sessions_restore_from_trash({ key })` restores the complete immutable Trash subtree, including child chats and parent links.
 - `oc_sessions_delete({ key })` moves the complete chat tree to Trash. `mode: "permanent"` is irreversible and requires verified deletion of every captured generation before Trash markers are removed. Use `mode: "force_permanent"` only after the operator explicitly approves deleting a broken Trash record; it preserves any different current generation at the same key.

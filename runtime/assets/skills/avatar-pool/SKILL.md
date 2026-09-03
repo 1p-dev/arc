@@ -72,7 +72,7 @@ image. **The pool's own FirstName labels are NOT reliable** -- always trust the
   `plugin/scripts/build-avatar-pool-index.mjs` from the catalogue
   `planning/agent-template-catalogue/avatar-gender-pool.json`. `avatar_browse`
   reads this index; it never walks the image dir.
-- At runtime the gateway serves each image at **`/__avatar-pool__/<slug>`**
+- At run time the runtime serves each image at **`/__avatar-pool__/<slug>`**
   (`plugin/src/register/http-routes.ts`, `image/webp`, kebab-slug whitelist +
   path-traversal guard), which is what `imageUrl` points to. To add avatars: drop
   new `<slug>.webp` files in and rebuild the index.

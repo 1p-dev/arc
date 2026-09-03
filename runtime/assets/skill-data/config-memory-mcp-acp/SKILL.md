@@ -50,7 +50,7 @@ Stay on `"builtin"` unless the operator has deployed QMD on this host.
 mcp.servers.<name>                        -- named MCP server definition
 ```
 
-Each entry has a runtime-validated shape (transport, command, args, env, headers, etc.) that the consuming runtime adapter checks. The gateway stores them in its own config; embedded Pi and other runtime adapters decide which transports they support.
+Each entry has a runtime-validated shape (transport, command, args, env, headers, etc.) that the consuming runtime adapter checks. The runtime stores them in its own config; embedded Pi and other runtime adapters decide which transports they support.
 
 Treat each server entry as a small contract -- get the shape right by referring to the adapter docs (e.g. for stdio MCP, you typically need `{command, args, env}`; for SSE/HTTP, `{url, headers}`).
 
@@ -139,6 +139,6 @@ Memory backend switch is a hard restart -- in-memory indexes are rebuilt. MCP se
 ## Failure modes
 
 - **`memory.qmd.paths` with relative paths.** Path resolution becomes ambiguous. Use absolute or `~/`-relative.
-- **QMD enabled without the binary on PATH.** Memory operations fail at runtime; gateway still starts. Verify `qmd --version` works first.
+- **QMD enabled without the binary on PATH.** Memory operations fail at run time; the runtime still starts. Verify `qmd --version` works first.
 - **`acp.backend` typo.** All ACP turns fail. Default to `acpx` and confirm registration.
 - **MCP server with wrong transport shape.** Adapter rejects; the server doesn't load. Other servers still work.

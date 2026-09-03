@@ -123,7 +123,7 @@ Notes for you (don't narrate):
 
 The `password` field's response includes a `persisted.password.secretRef` you drop into the `pass` slots below. Build the account config and apply:
 
-**What a `pass` slot accepts.** A vault `secretRef` (`{source, provider, id}`) is the shape to write, and the gateway resolves it before the channel reads its config. The older `{type: "env"|"file"|"exec"}` refs still work for accounts configured that way, so leave them alone unless you are deliberately moving an account onto the vault. The channel is the gateway's bundled `email` extension (`runtime/extensions/email`), and its account schema, `pass` slots included, is that extension's `src/config-schema.ts`.
+**What a `pass` slot accepts.** A vault `secretRef` (`{source, provider, id}`) is the shape to write, and the runtime resolves it before the channel reads its config. The older `{type: "env"|"file"|"exec"}` refs still work for accounts configured that way, so leave them alone unless you are deliberately moving an account onto the vault. The channel is the runtime's bundled `email` extension (`runtime/extensions/email`), and its account schema, `pass` slots included, is that extension's `src/config-schema.ts`.
 
 ```
 runtime({ action: "config.patch", raw: JSON.stringify({

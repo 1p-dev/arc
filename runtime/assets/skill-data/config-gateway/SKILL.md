@@ -138,7 +138,7 @@ gateway.tailscale.resetOnExit (default: true)
 
 ## `gateway.remote`
 
-For split-host topology where this gateway proxies to another runtime host.
+For split-host topology where this runtime proxies to another host.
 
 ```
 gateway.remote.transport -- "direct" | "ssh"

@@ -23,7 +23,7 @@ You're an agent running inside the runtime container. You do not have the source
 
 | Path | What's there |
 | --- | --- |
-| The State directory in your system prompt (`$EASY_STATE_DIR` when set) | Gateway runtime: config, sessions, transcripts, jobs DB, plugin state and cron state. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as authoritative. |
+| The State directory in your system prompt (`$EASY_STATE_DIR` when set) | Runtime state: config, sessions, transcripts, jobs DB, plugin state and cron state. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as authoritative. |
 | `$HOME/.openclaw` | Intentional home-managed data such as workspaces, installed skills and the canonical auth store, plus legacy copies awaiting checked recovery. Never keep using a legacy copy after recovering a missing file into its resolved location. |
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (runtime) | The runtime WS endpoint (your own process) |
@@ -52,7 +52,7 @@ logs_query(level: "warn", since: "1d", until: "12h")
 
 **Raw process logs (for unstructured or companion-service output):**
 
-The exact command depends on how this instance is deployed. Find the gateway and Fold process logs through the runtime's journald unit, container stdout or log files under `/var/log`. Look for:
+The exact command depends on how this instance is deployed. Find the runtime and Fold process logs through the runtime's journald unit, container stdout or log files under `/var/log`. Look for:
 
 - `[event-loop] blocked for Nms` — event loop stalls. No `[event-loop]` lines at all = fully blocked.
 - `[ws]` / `closed before connect` — WebSocket failures, 1006 closures.

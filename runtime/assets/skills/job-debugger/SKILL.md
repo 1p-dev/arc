@@ -49,7 +49,7 @@ debug_job_trace(jobId: "abc123", includeTokenAnalysis: true, includeSystemPrompt
 
 ### logs_query
 
-Read structured Easy log lines from the gateway's active log source. Lines emitted by the orchestrator, the health-check RPC, the coordinator runtime, and task-recovery paths carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) so you can pinpoint exactly what the platform decided and when -- without grepping by hand on the host. Time and level queries also include ordinary untagged gateway records.
+Read structured Easy log lines from the runtime's active log source. Lines emitted by the orchestrator, the health-check RPC, the coordinator runtime, and task-recovery paths carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) so you can pinpoint exactly what the platform decided and when -- without grepping by hand on the host. Time and level queries also include ordinary untagged runtime records.
 
 ```
 logs_query(job: "474d0ec4")                                       -- everything about one job in the last hour

@@ -90,7 +90,7 @@ oc_acp_test({ agent: "claude" })
 - **PASS** (`ok: true`: a normal model reply AND `backendRegistered: true`) → done.
   Tell the user Claude Code is ready.
 - **`backendRegistered: false`** (`harnessOk` may still be true) → the binary and login
-  work, but the running gateway has not loaded the ACP runtime yet: the restart from
+  work, but the running runtime has not loaded the ACP runtime yet: the restart from
   step 2 has not landed. Wait for it (`oc_acpx_setup` shows whether one is pending;
   `site_admin restart` if none is), then re-test. This is not a pass.
 - **"Authentication required"** → the login isn't valid. Most common cause: an older
@@ -114,7 +114,7 @@ Drive Claude Code with `claude --print` (no PTY). The flags below are **confirme
 - **`--output-format stream-json` requires `--verbose`** (else the CLI errors). Add
   **`--include-partial-messages`** for live token streaming.
 - **In chat (ACP runtime), the platform picks the model for you.** On the
-  `sessions_spawn runtime:"acp"` path the gateway resolves the recommended Anthropic coding
+  `sessions_spawn runtime:"acp"` path the runtime resolves the recommended Anthropic coding
   model from the catalogue and injects it as the acpx claude tier (`opus`), at high reasoning
   — operator-overridable via a `scope=harness:claude` routing rule (see `config-routing` →
   "Coding-harness model selection"). Don't set `--model` there.

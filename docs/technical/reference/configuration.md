@@ -46,7 +46,7 @@ The Applies column has three values, decided by `runtime/src/gateway/config-relo
 | [`diagnostics`](#diagnostics) | Targeted tracing, OpenTelemetry export, cache tracing and debug flags. |
 | [`discovery`](#discovery) | How this installation advertises and finds other nodes on the network. |
 | [`env`](#env) | Environment import from the login shell and explicit variable injection into the runtime process. |
-| [`gateway`](#gateway) | The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HTTP endpoints, nodes, push and reload behaviour. The most dangerous section to edit, because a wrong bind or auth value locks every client out. |
+| [`gateway`](#runtime) | The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HTTP endpoints, nodes, push and reload behaviour. The most dangerous section to edit, because a wrong bind or auth value locks every client out. |
 | [`hooks`](#hooks) | Inbound webhook and event mappings, mail push subscriptions, and typed handler modules loaded from disk. |
 | [`logging`](#logging) | Log level, output style and destination, and the redaction applied to logged values. |
 | [`mcp`](#mcp) | Global MCP server definitions that the embedded runner and other adapters consume. |
