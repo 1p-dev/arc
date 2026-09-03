@@ -31,7 +31,7 @@ let dir = "";
 const log = { info: vi.fn(), warn: vi.fn() };
 
 /** The real bundled script, resolved the way the module resolves it. */
-const BUNDLED = path.join(process.cwd(), "..", "plugin", "scripts", "sandbox-agent.sh");
+const BUNDLED = path.join(process.cwd(), "..", "runtime", "scripts", "sandbox-agent.sh");
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "sandbox-cli-"));

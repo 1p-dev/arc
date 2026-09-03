@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
-const sandboxScript = path.join(repoRoot, "plugin", "scripts", "sandbox-agent.sh");
+const sandboxScript = path.join(repoRoot, "runtime", "scripts", "sandbox-agent.sh");
 
 /**
  * Issue #669. The boot sweep (`sandbox-users: ensured jail users for N/M`) runs

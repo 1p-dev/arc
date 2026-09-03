@@ -9,7 +9,7 @@
  * dir) that are not this fact.
  *
  * The one copy that cannot import this module is pinned by a source-reading
- * parity test in config-path.test.ts: `plugin/scripts/docker-setup.mjs`, a boot
+ * parity test in config-path.test.ts: `ops/deploy/docker-setup.mjs`, a boot
  * script that runs before any TypeScript exists. Its two KNOWN divergences --
  * no legacy candidates, and its own `/data/state` default -- are pinned AS
  * divergences: closing them is a separate ruled fix (defect candidate 3 in

@@ -1,7 +1,7 @@
 /**
  * Boot-time self-install of the sandbox-agent CLI.
  *
- * The CLI (`plugin/scripts/sandbox-agent.sh`) must live at
+ * The CLI (`runtime/scripts/sandbox-agent.sh`) must live at
  * /usr/local/bin/sandbox-agent on every host that provisions sandboxed agents
  * (agent-create.ts hard-fails without it). Containers get it baked by the
  * Dockerfile; bare-metal hosts have no other delivery path, so this module is
@@ -40,16 +40,18 @@ type Logger = { info: (m: string) => void; warn: (m: string) => void };
  * In a built runtime `dir` is the package's own `dist/`, and the script sits
  * beside the chunk this module compiles into -- that is the candidate that
  * fires on every deploy. Unbundled (dev, jiti, vitest) `dir` is this file's
- * directory in the runtime source tree and the script is still in the plugin
- * package, so the search walks upward for a checkout rather than counting
- * directories: a fixed `../../scripts` rung was correct only while this file
- * lived in `plugin/src`, and after the move it quietly resolved to nothing.
+ * directory in the runtime source tree and the script is at
+ * `<checkout>/runtime/scripts/`, so the search walks upward for a checkout
+ * rather than counting directories: a fixed relative rung was correct only
+ * while this file lived in `plugin/src`, and after that move it quietly
+ * resolved to nothing. The rung named the plugin package until 2026-09-03,
+ * when the helper pair moved into runtime/scripts.
  */
 async function resolveShippedCli(dir: string): Promise<{ path: string | null }> {
   const candidates = [path.join(dir, CLI_NAME)];
   let cursor = dir;
   for (let depth = 0; depth < 8; depth += 1) {
-    candidates.push(path.join(cursor, "plugin", "scripts", CLI_NAME));
+    candidates.push(path.join(cursor, "runtime", "scripts", CLI_NAME));
     const parent = path.dirname(cursor);
     if (parent === cursor) {
       break;

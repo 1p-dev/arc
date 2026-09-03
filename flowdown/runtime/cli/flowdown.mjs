@@ -649,8 +649,8 @@ async function cmdLint(args) {
   // `flowdown lint <path> [--flows-dir PATH]`
   //
   // Pure local static check on a FLOW.md file. Imports the bundled lint
-  // subset of the flowdown TS lib (`./lib/lint.mjs`, produced by
-  // plugin/scripts/build.mjs) and runs parser + pass1 + format
+  // subset of the flowdown TS lib (`./lib/lint.mjs`, produced by the
+  // runtime build) and runs parser + pass1 + format
   // in-process. No transport, no runtime, no env vars — works from the
   // agent's exec tool or a plain dev shell, even when the runtime is
   // down. The runtime RPC handler at plugin/src/tools/flowdown-lint.ts
@@ -718,7 +718,7 @@ async function loadLocalLintLib() {
   }
   throw new CliError(
     `flowdown lint library bundle not found. Tried: ${candidates.join(", ")}. ` +
-    `Rebuild via plugin/scripts/build.mjs and redeploy.`,
+    `Rebuild the runtime and redeploy.`,
     EXIT_RUNTIME_FAILURE,
   );
 }

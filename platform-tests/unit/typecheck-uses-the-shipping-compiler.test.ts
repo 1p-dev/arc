@@ -25,8 +25,8 @@ import { describe, expect, it } from "vitest";
 const REPO = path.resolve(__dirname, "..", "..");
 
 /** Files that invoke a type-checker, and the commands inside them. */
-// plugin/package.json left this list with the flip retirement: no sources,
-// no tsconfig, no typecheck script.
+// The plugin package left this list with the flip retirement (no sources, no
+// tsconfig, no typecheck script) and the directory itself is gone now.
 const SOURCES = [
   "runtime/package.json",
   "platform-tests/package.json",

@@ -5,12 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerSetupShim, dockerSetupTsxBin } from "../helpers/docker-setup-shim.js";
-import { resolveContainerConfigFile } from "../../plugin/scripts/docker-setup.mjs";
+import { resolveContainerConfigFile } from "../../ops/deploy/docker-setup.mjs";
 
 /**
  * The container pre-flight's config-file NAME decision.
  *
- * `plugin/scripts/docker-setup.mjs` seeds a config before any runtime exists,
+ * `ops/deploy/docker-setup.mjs` seeds a config before any runtime exists,
  * so the name it picks is the name a tenant is born with and keeps: the
  * runtime's own resolver runs afterwards, finds that file, and agrees with it.
  * The rule is the canon's (`runtime/src/canon/config-path.ts`) and the plan's

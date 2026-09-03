@@ -126,7 +126,7 @@ command -v "$CONTAINER_RUNTIME" >/dev/null 2>&1 || fail "container runtime not f
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 UNIT_SOURCE="${SCRIPT_DIR}/../ops/deploy/systemd/easy-vault.service"
-RUNTIME_HELPER_SOURCE="${SCRIPT_DIR}/../plugin/scripts/runtime-principal.sh"
+RUNTIME_HELPER_SOURCE="${SCRIPT_DIR}/../runtime/scripts/runtime-principal.sh"
 [[ -f "$UNIT_SOURCE" ]] || fail "systemd unit is missing: $UNIT_SOURCE"
 [[ -f "$RUNTIME_HELPER_SOURCE" ]] || fail "runtime principal helper is missing: $RUNTIME_HELPER_SOURCE"
 

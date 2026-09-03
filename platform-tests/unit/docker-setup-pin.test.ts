@@ -11,11 +11,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pinBundledPlugins } from "../../plugin/scripts/pin-bundled-plugins.mjs";
+import { pinBundledPlugins } from "../../ops/deploy/pin-bundled-plugins.mjs";
 
 // Unit coverage for the issue #76 guard: the image-bundled plugin must always
 // win over any stale copy left on the PVC by a failed upgrade. See
-// plugin/scripts/pin-bundled-plugins.mjs.
+// ops/deploy/pin-bundled-plugins.mjs.
 
 let root: string;
 let imageRoot: string;

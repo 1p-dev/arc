@@ -14,7 +14,6 @@
 #   runtime         pnpm --dir runtime install --frozen-lockfile
 #   runtime_build   pnpm --dir runtime run build  (produces runtime/dist)
 #   ui              npm --prefix ui ci
-#   plugin          npm --prefix plugin ci
 #   platform_tests  npm --prefix platform-tests ci
 #   search_indexer  npm --prefix services/search-indexer ci
 #   artefacts       scripts/ci/battery-artefacts.sh build && ... verify
@@ -29,7 +28,6 @@ fi
 runtime=0
 runtime_build=0
 ui=0
-plugin=0
 platform_tests=0
 search_indexer=0
 artefacts=0
@@ -44,11 +42,11 @@ case "$LANE" in
   tests-unit)
     # runtime/dist because platform-tests/vitest.config.ts resolves eight
     # plugin-sdk subpaths through it (the rest go to runtime SOURCE via the
-    # catch-all, which needs no build). plugin/node_modules because
-    # easy-package-rename.test.ts runs the real esbuild from there.
+    # catch-all, which needs no build). easy-package-rename.test.ts runs the
+    # real esbuild, and takes it from this lane's own node_modules since the
+    # plugin package it used to borrow from was retired.
     runtime=1
     runtime_build=1
-    plugin=1
     platform_tests=1
     artefacts=1
     ;;
@@ -77,7 +75,6 @@ esac
 echo "runtime=$runtime"
 echo "runtime_build=$runtime_build"
 echo "ui=$ui"
-echo "plugin=$plugin"
 echo "platform_tests=$platform_tests"
 echo "search_indexer=$search_indexer"
 echo "artefacts=$artefacts"

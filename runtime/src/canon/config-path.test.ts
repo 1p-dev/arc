@@ -218,7 +218,7 @@ describe("canon config-path: the split-spelling valve says so out loud", () => {
   });
 });
 
-// The container preflight (plugin/scripts/docker-setup.mjs) runs before the
+// The container preflight (ops/deploy/docker-setup.mjs) runs before the
 // runtime, so the config file it seeds is the one a tenant is born with. It no
 // longer carries a copy of the naming rule: it IMPORTS this module through the
 // `state-paths` seam, which the image resolves to the built dist. What is
@@ -226,7 +226,7 @@ describe("canon config-path: the split-spelling valve says so out loud", () => {
 // so closing one fails here and forces a conscious canon update (defect
 // candidate 3 in planning/single-source-of-truth/config-write-map.md).
 describe("canon config-path: container preflight source pin", () => {
-  const source = readRepoFile("plugin/scripts/docker-setup.mjs");
+  const source = readRepoFile("ops/deploy/docker-setup.mjs");
 
   it("asks the canon for the config filename rather than hardcoding one", () => {
     expect(source).toContain('from "easy/plugin-sdk/state-paths"');

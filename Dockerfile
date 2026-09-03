@@ -1,5 +1,5 @@
 # Easy - Gateway Image
-# Easy runtime (gateway, built from source) + Plugin in one container
+# Easy runtime (gateway, built from source) in one container
 # UI is served separately (see Dockerfile.ui)
 #
 # Build:
@@ -108,14 +108,12 @@ RUN --mount=type=cache,id=runtime-pnpm-store,target=/root/.local/share/pnpm/stor
 
 COPY runtime/ ./
 
-# The sandbox provisioning CLI, which the gateway ships as dist/sandbox-agent.sh
-# so bare-metal hosts have a delivery path at all (scripts/copy-sandbox-cli.ts,
-# #669 follow-up). Its home is plugin/scripts, beside runtime-principal.sh, and
-# this stage carries runtime/ alone -- so it is copied in at the same position
-# relative to the workdir the build step reads it from (/app/.. is /). Drop this
-# line and the step fails inside the image only, which is the deploy-40 / #584
-# class of defect.
-COPY plugin/scripts/sandbox-agent.sh /plugin/scripts/sandbox-agent.sh
+# (The sandbox provisioning CLI needs no COPY of its own any more. Its home is
+# runtime/scripts, beside runtime-principal.sh, so `COPY runtime/ ./` above
+# already puts it where scripts/copy-sandbox-cli.ts reads it from during
+# build:docker. While it lived outside the package this stage had to copy it in
+# at the right relative position, and forgetting that line failed inside the
+# image only -- the deploy-40 / #584 class of defect.)
 
 # Normalize extension paths now so runtime COPY preserves safe modes
 # without adding a second full extensions layer.
@@ -273,7 +271,7 @@ RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
 # CLIs (claude / codex / gemini) are NOT baked -- the <harness>-setup skills install
 # them ON DEMAND into the persistent /data/state/tools area (so users bring their
 # own, on their own subscription). Keep this version aligned with the
-# extensions/acpx dependencies.acpx pin. See plugin/skills + acp-router.
+# extensions/acpx dependencies.acpx pin. See the bundled skills + acp-router.
 RUN npm install -g acpx@0.12.1 && npm cache clean --force
 
 # Install mcporter (MCP CLI) so agents can call MCP servers like Context7 over
@@ -294,7 +292,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 # plus shared workspaces via Linux groups. Ordinary runtime principals reuse
 # the same local SSH and ACL boundary. See
 # planning/sandbox-agent-runtime/README.md for the design, and
-# plugin/skills/sandbox-admin/SKILL.md for the main-agent surface.
+# runtime/assets/skills/sandbox-admin/SKILL.md for the main-agent surface.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     acl bash coreutils diffutils findutils libc-bin mawk \
     openssh-client openssh-server passwd procps sudo util-linux \
@@ -353,8 +351,8 @@ RUN chmod +x /usr/local/bin/claw-stream
 # Root-owned principal provisioning helpers. The gateway invokes only these
 # exact paths through passwordless sudo; agent processes never receive either
 # grant.
-COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
-COPY plugin/scripts/runtime-principal.sh /usr/local/bin/runtime-principal
+COPY runtime/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
+COPY runtime/scripts/runtime-principal.sh /usr/local/bin/runtime-principal
 RUN chmod 0755 /usr/local/bin/sandbox-agent /usr/local/bin/runtime-principal \
     && chown root:root /usr/local/bin/sandbox-agent /usr/local/bin/runtime-principal
 
@@ -392,8 +390,8 @@ RUN for command_name in \
     && test -x /usr/local/bin/runtime-principal \
     && /usr/sbin/sshd -t
 
-# (The plugin's lockfile-keyed npm ci layer retired with THE FLIP, chunk 23:
-# /app/team-orchestration ships CONTENT only -- no bundle is built here.)
+# (The plugin's lockfile-keyed npm ci layer retired with THE FLIP, chunk 23,
+# and the directory it installed for is gone entirely -- nothing is built here.)
 
 # ── Volatile content (changes every release; keep LAST) ─────────────
 
@@ -428,10 +426,12 @@ RUN ln -s /app/dist/extensions /app/extensions \
 
 ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
-# The plugin directory's CONTENT moved to /app/assets with ruling R4 (see the
-# assets COPY above); what remains here is the pre-flight tooling: start.sh
-# runs /app/team-orchestration/scripts/docker-setup.mjs before the gateway.
-COPY --chown=node:node plugin /app/team-orchestration
+# (The plugin directory is GONE, and with it /app/team-orchestration. Its
+# TypeScript moved into the runtime with THE FLIP, its content to /app/assets
+# with ruling R4, its container pre-flight to /app/deploy and its sandbox shell
+# helpers into the runtime package. Tenants already drop the load path at boot
+# -- the retirement scrub in container-bootstrap.ts, which acts on persisted
+# config and stays.)
 # (The flowdown compiler-library shadow copies and the plugin bundle build
 # retired with THE FLIP, chunk 23: the flipped wiring compiles inside the
 # gateway's own build, which inlines runtime/src/flowdown/lib and the Entry
@@ -442,15 +442,11 @@ COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 # /app/team-orchestration/version-updates -- ship at /app/assets/version-updates
 # since ruling R4, riding the assets COPY above.)
 
-# The node_modules/easy symlink stays for ONE consumer: scripts/docker-setup.mjs
-# still resolves `easy/plugin-sdk/easy-filesystem-migrations` through it at
-# container pre-flight (both spellings realpath to /app, one module instance).
-# The skills-index bake moved into the gateway build chain (pnpm build:docker,
-# ruling R4), so nothing is built here any more.
-RUN cd /app/team-orchestration \
-    && mkdir -p node_modules \
-    && ln -sfn /app node_modules/easy \
-    && ln -sfn /app node_modules/openclaw
+# (The node_modules/easy symlink retired with the pre-flight's move: its one
+# consumer was docker-setup.mjs, and at /app/deploy the script sits INSIDE the
+# `easy` package, so Node answers `easy/plugin-sdk/...` by self-reference
+# through /app/package.json's exports map. The skills-index bake moved into the
+# gateway build chain with ruling R4, so nothing is built here any more.)
 
 # easy-models is a bundled gateway extension (runtime/extensions/easy-models):
 # compiled into /app/dist/extensions/easy-models by the runtime build above,

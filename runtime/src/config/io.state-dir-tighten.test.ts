@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createConfigIO, tightenStateDirPermissionsIfNeeded } from "./io.js";
 
 // The state dir on Linux hosts carries POSIX ACLs: runtime principals get
-// named `user:ocr-*:--x` traverse grants (plugin/scripts/runtime-principal.sh),
+// named `user:ocr-*:--x` traverse grants (runtime/scripts/runtime-principal.sh),
 // and the directory's group permission bits are then the ACL mask. A config
 // write must never rewrite that octet -- chmod'ing it recalculates the mask and
 // silently revokes the effective rights of every named entry (live incident,

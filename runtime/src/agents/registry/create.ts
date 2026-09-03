@@ -81,7 +81,7 @@ async function provisionSandbox(params: {
 /**
  * Deprovision an agent's OS-level sandbox: removes the Unix user, its home,
  * the SSH authorized-keys + sshd drop-in, and the sandbox-keys pair (see the
- * `agent delete` path in plugin/scripts/sandbox-agent.sh). `--no-unregister`
+ * `agent delete` path in runtime/scripts/sandbox-agent.sh). `--no-unregister`
  * leaves openclaw.json / per-agent config alone -- the caller owns that.
  * Idempotent + best-effort (safe if the sandbox is already gone). Used both by
  * create-rollback and by agent.delete (so deleting a sandboxed agent doesn't

@@ -27,7 +27,6 @@ docs/
 **/tmp
 
 # Build outputs rebuilt inside the images
-plugin/dist
 ui/dist
 runtime/dist
 runtime/dist-runtime

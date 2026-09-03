@@ -3,7 +3,7 @@ node_modules/
 # ...and node_modules as a SYMLINK, which the pattern above does not match: a
 # trailing slash means "directory", and a symlink to one is not a directory to
 # git. `scripts/lane-worktree.sh` wires every lane worktree's node_modules that
-# way, so without this line `plugin/node_modules` and `platform-tests/node_modules` show
+# way, so without this line `runtime/node_modules` and `platform-tests/node_modules` show
 # as untracked in every lane and a `git add -A` commits the links.
 # (`ui/` and `runtime/` are already covered by their own ignore files, which
 # spell it without the slash.)
@@ -45,7 +45,7 @@ dev-certs/
 # Claude Code local state
 .claude/
 
-# Easy local config (symlinks to plugin/)
+# Easy local config
 .openclaw/
 .local*
 
@@ -68,7 +68,6 @@ runtime/.state/
 .tmp*
 services/voice-bot/.venv*
 *__pycache__*
-plugin/registry.db
 runtime/assets/skills-index.json
 .playwright-mcp*
 ui/tsconfig.app.tsbuildinfo

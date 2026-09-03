@@ -11,7 +11,6 @@ Paths are quoted exactly as they appear in the tree. The runtime lives in `runti
 | `runtime/` | The runtime: server, agent runtime, CLI, tools, bundled extensions and all shipped content. Builds the runtime image from the root `Dockerfile`. | `runtime/README.md`, then `runtime/AGENTS.md` |
 | `ui/` | The web front end: React 18 and TypeScript on Vite, Tailwind CSS and shadcn/ui. Builds from `Dockerfile.ui` into an nginx image. | `ui/AGENTS.md` |
 | `flowdown/` | The Flowdown library shared by both images: the linter, the capability check, the visual graph dump, and the JavaScript runtime and entry-point schema under `flowdown/runtime/js/`. | `flowdown/lint.ts` |
-| `plugin/` | A retired package. Its TypeScript moved into `runtime/src/` and its content into `runtime/assets/`. What remains is container pre-flight tooling in `plugin/scripts/` and a holding area of skills that need the operator's own local network. | `plugin/package.json` |
 | `services/` | Five small deployables and one submodule, each with its own build and none of them part of the runtime's compile. | the table below |
 | `platform-tests/` | The platform's own test package: the `unit/` battery, the `smoke/` harness that drives a running runtime, the shared fixtures and helpers, and the RPC test framework in `platform-tests/easy-test/`. | `platform-tests/README.md` |
 | `evals/` | Model-facing evaluation suites and the hand-run scenario drivers behind them. Every one talks to a live runtime with a real model, so none of them belongs in a battery. | `evals/README.md` |
@@ -37,7 +36,7 @@ The runtime image copies in:
 - `flowdown/runtime/` as `/app/flowdown/runtime`
 - `ops/deploy/` as `/app/deploy`
 - `services/easy-docs/` as `/opt/easy-docs`
-- three shell wrappers into `/usr/local/bin/`: `scripts/claw-stream.sh`, `plugin/scripts/sandbox-agent.sh` and `plugin/scripts/runtime-principal.sh`
+- three shell wrappers into `/usr/local/bin/`: `scripts/claw-stream.sh`, `runtime/scripts/sandbox-agent.sh` and `runtime/scripts/runtime-principal.sh`
 
 The UI image builds `ui/` and serves the result from nginx. Its build stage also reads `runtime/src/flowdown/lib` and `flowdown/runtime/js/entry-point-schema.mjs`, so the front end compiles against the same Flowdown schema as the runtime.
 

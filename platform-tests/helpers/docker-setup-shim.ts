@@ -7,11 +7,12 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 /**
  * Every plugin-SDK seam the container pre-flight imports.
  *
- * `plugin/scripts/docker-setup.mjs` runs before the runtime and resolves these
- * the way the image does: `/app/team-orchestration/node_modules/easy -> /app`,
- * whose `exports` map points at the built dist. A source checkout has neither
- * the link nor the dist, so a test that spawns the script builds the shim
- * below instead. Keep this list in step with the script's imports -- a seam
+ * `ops/deploy/docker-setup.mjs` runs before the runtime and resolves these
+ * the way the image does: the script sits at `/app/deploy`, inside the `easy`
+ * package, so Node answers the bare specifier by SELF-REFERENCE through
+ * `/app/package.json`'s `exports` map, which points at the built dist. A source
+ * checkout has neither that layout nor the dist, so a test that spawns the
+ * script builds the shim below instead. Keep this list in step with the script's imports -- a seam
  * missing here fails the spawn with a resolution error rather than anything
  * that names the real cause.
  */
@@ -49,7 +50,7 @@ export function createDockerSetupShim(root: string): string {
   }
   // The script must sit inside the shim's node_modules scope to resolve it.
   for (const file of ["docker-setup.mjs", "pin-bundled-plugins.mjs"]) {
-    fs.copyFileSync(path.join(repoRoot, "plugin", "scripts", file), path.join(scriptDir, file));
+    fs.copyFileSync(path.join(repoRoot, "ops", "deploy", file), path.join(scriptDir, file));
   }
   return scriptDir;
 }

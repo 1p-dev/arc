@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 function writeSource(text: string): string {
-  const dir = path.join(root, "plugin", "scripts");
+  const dir = path.join(root, "runtime", "scripts");
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "sandbox-agent.sh");
   writeFileSync(file, text);
@@ -46,9 +46,9 @@ function writeSource(text: string): string {
 }
 
 describe("the copy into dist", () => {
-  it("reads the plugin-side script and writes dist/sandbox-agent.sh", () => {
+  it("reads the package's own script and writes dist/sandbox-agent.sh", () => {
     const { source, destination } = getSandboxCliAssetPath(path.join(root, "runtime"));
-    expect(source).toBe(path.join(root, "plugin", "scripts", "sandbox-agent.sh"));
+    expect(source).toBe(path.join(root, "runtime", "scripts", "sandbox-agent.sh"));
     expect(destination).toBe(path.join(root, "runtime", "dist", "sandbox-agent.sh"));
   });
 
@@ -73,9 +73,8 @@ describe("the copy into dist", () => {
   });
 
   it("fails loudly when the source is absent, rather than shipping nothing", async () => {
-    // The image's runtime-build stage carries `runtime/` alone. If the COPY
-    // that puts the script at the mirrored path is ever dropped, this step must
-    // break the build -- a skip would ship the silent-unavailable runtime again.
+    // If the source ever goes missing from the package, this step must break
+    // the build -- a skip would ship the silent-unavailable runtime again.
     await expect(copySandboxCli(getSandboxCliAssetPath(path.join(root, "runtime")))).rejects.toThrow();
   });
 });
@@ -105,22 +104,25 @@ describe("the image", () => {
   const dockerfile = readFileSync(path.join(repoRoot, "Dockerfile"), "utf8");
   const lines = dockerfile.split("\n");
 
-  it("gives the runtime-build stage the script at its repo-relative path", () => {
-    // WORKDIR is /app, so the build step resolves /app/../plugin/scripts.
-    const copyAt = lines.findIndex((line) =>
-      line.startsWith("COPY plugin/scripts/sandbox-agent.sh /plugin/scripts/sandbox-agent.sh"),
-    );
+  it("gives the runtime-build stage the script through the package COPY", () => {
+    // The script is package-internal now (runtime/scripts), so `COPY runtime/`
+    // is its only delivery into the build stage and it must land before the
+    // build step that reads it. The old mirrored COPY out of the plugin package
+    // is gone, and must not come back: a second source is a second truth.
+    const copyAt = lines.findIndex((line) => line.startsWith("COPY runtime/ ./"));
     expect(copyAt, "the runtime-build stage has no source for copy-sandbox-cli").toBeGreaterThan(-1);
 
     const buildAt = lines.findIndex((line) => line.includes("pnpm build:docker"));
     expect(buildAt).toBeGreaterThan(-1);
     expect(copyAt, "the COPY must precede the build that reads it").toBeLessThan(buildAt);
+
+    expect(dockerfile).not.toMatch(/^COPY .*\bplugin\/.*sandbox-agent\.sh/mu);
   });
 
   it("still bakes /usr/local/bin/sandbox-agent (the container's own delivery)", () => {
     // Control: the image path is untouched by this series. A container arrives
     // with the CLI already installed, so its reconcile is hash-equal and quiet.
-    expect(dockerfile).toContain("COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent");
-    expect(dockerfile).toContain("COPY plugin/scripts/runtime-principal.sh /usr/local/bin/runtime-principal");
+    expect(dockerfile).toContain("COPY runtime/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent");
+    expect(dockerfile).toContain("COPY runtime/scripts/runtime-principal.sh /usr/local/bin/runtime-principal");
   });
 });

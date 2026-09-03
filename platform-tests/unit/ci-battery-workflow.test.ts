@@ -374,7 +374,6 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
       expect(Object.keys(needs).sort(), lane).toEqual([
         "artefacts",
         "platform_tests",
-        "plugin",
         "runtime",
         "runtime_build",
         "search_indexer",
