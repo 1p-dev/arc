@@ -229,18 +229,22 @@ describe("canon config-path: the split-spelling valve says so out loud", () => {
   });
 });
 
-// The container preflight (plugin/scripts/docker-setup.mjs) runs before any
-// TypeScript exists, so it cannot import this module. Pin its copy of the fact
-// by source, patch-pin style, including its KNOWN divergences -- so closing a
-// divergence fails here and forces a conscious canon update (defect candidate 3
-// in planning/single-source-of-truth/config-write-map.md).
+// The container preflight (plugin/scripts/docker-setup.mjs) runs before the
+// gateway, so the config file it seeds is the one a tenant is born with. It no
+// longer carries a copy of the naming rule: it IMPORTS this module through the
+// `state-paths` seam, which the image resolves to the built dist. What is
+// pinned here is that it keeps doing so -- and its remaining KNOWN divergences,
+// so closing one fails here and forces a conscious canon update (defect
+// candidate 3 in planning/single-source-of-truth/config-write-map.md).
 describe("canon config-path: container preflight source pin", () => {
   const source = readRepoFile("plugin/scripts/docker-setup.mjs");
 
-  it("agrees on the config filename and the env variable names", () => {
-    expect(source).toContain(
-      `process.env.EASY_CONFIG_PATH || path.join(STATE_DIR, "${CONFIG_FILENAME}")`,
-    );
+  it("asks the canon for the config filename rather than hardcoding one", () => {
+    expect(source).toContain('from "easy/plugin-sdk/state-paths"');
+    expect(source).toContain("resolveConfigFilenameIn");
+    // The hardcode this replaced. A fresh k8s tenant was born on the legacy
+    // name because this line ran before the resolver ever did.
+    expect(source).not.toContain(`path.join(STATE_DIR, "${CONFIG_FILENAME}")`);
   });
 
   it('PINNED DIVERGENCE: defaults the state dir to "/data/state" (the gateway default is home-derived)', () => {
@@ -264,6 +268,8 @@ describe("canon config-path: container preflight source pin", () => {
     for (const legacyName of [EASY_STATE_DIR_ENV.legacy, EASY_CONFIG_PATH_ENV.legacy]) {
       expect(source).not.toContain(legacyName);
     }
+    // And no hardcoded Easy config filename either: the preflight imports the
+    // constant from the canon, so the fresh-install name has exactly one home.
     expect(source).not.toContain(EASY_CONFIG_FILENAME);
     expect(readRepoFile("ops/deploy/start.sh")).toContain("docker-setup.mjs");
   });

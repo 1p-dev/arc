@@ -11,7 +11,7 @@ import path from "node:path";
 
 const [, , shape, root] = process.argv;
 if (!shape || !root) {
-  console.error("usage: fixtures.mjs <tenant171|fresh|baremetal> <fixtureRoot>");
+  console.error("usage: fixtures.mjs <tenant171|tenant-fresh|fresh|baremetal> <fixtureRoot>");
   process.exit(2);
 }
 
@@ -108,14 +108,38 @@ function tenant171() {
  * itself decides the names, and the canon resolver's fresh-install default is
  * the Easy one.
  *
- * Home-default rather than a fresh k8s tenant on purpose: a container's
- * pre-flight (`plugin/scripts/docker-setup.mjs`) copies the shipped seed to
- * `<stateDir>/openclaw.json` by hardcoded name before the gateway runs, so a
- * fresh TENANT is born on the legacy name whatever the resolver would have
- * chosen. That is the tenant fleet's deliberate position (tenants keep the old
- * names until infra moves the chart), and it is not what this shape asks.
+ * The k8s equivalent is `tenant-fresh` below, which is a different question:
+ * there the config file is seeded by the container pre-flight before any
+ * gateway exists, so it is the PRE-FLIGHT's answer that decides the name, not
+ * the resolver's.
  */
 function fresh() {
+  fs.mkdirSync(path.join(root, "home"), { recursive: true });
+}
+
+/**
+ * A brand-new k8s TENANT: both chart-owned roots present and empty.
+ *
+ * The layout is `tenant171`'s exactly -- the PVC home bind-mounted at
+ * `/home/node/.openclaw`, the state dir bind-mounted at `/data/state` and
+ * env-pinned by the image -- with nothing in either. That is what a tenant
+ * provisioned today looks like on its first boot, and it is a different
+ * question from the home-default `fresh` shape: here the container pre-flight
+ * (`plugin/scripts/docker-setup.mjs`) seeds a config from the shipped
+ * `/app/deploy` template BEFORE the gateway runs, so the name the pre-flight
+ * chooses is the name the resolver then finds and agrees with for the life of
+ * the install.
+ *
+ * Until 2026-09-03 that name was hardcoded to the legacy one, so a fresh tenant
+ * was born on it whatever the resolver would have chosen. The pre-flight now
+ * asks the canon, and this shape is what proves it end to end.
+ *
+ * The mounted home keeps the name the CHART gives it: nothing in the container
+ * may rename a mountpoint, and the 1.1 ruling leaves that to infra. What this
+ * shape asserts about the home is only that nothing new appears beside it.
+ */
+function tenantFresh() {
+  fs.mkdirSync(path.join(root, "state"), { recursive: true });
   fs.mkdirSync(path.join(root, "home"), { recursive: true });
 }
 
@@ -151,7 +175,7 @@ function baremetal() {
   });
 }
 
-const builders = { tenant171, fresh, baremetal };
+const builders = { tenant171, "tenant-fresh": tenantFresh, fresh, baremetal };
 const builder = builders[shape];
 if (!builder) {
   console.error(`unknown shape: ${shape}`);
