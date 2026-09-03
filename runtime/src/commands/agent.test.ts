@@ -3316,6 +3316,70 @@ describe("agentCommand", () => {
     });
   });
 
+  describe("chain entry thinking levels", () => {
+    // Each entry in a chain carries its own level (`provider/model[level]`,
+    // canon/chain-entry.ts). The attempt asks the ladder for the model it is
+    // about to try, so the fallback runs at its own entry's level, and the
+    // chat's own level wins over any entry (planning/models/routing-thinking-level.md).
+    afterEach(() => {
+      resetModelFallbackFixture();
+      delete process.env.EASY_DEV_RATELIMIT_MODELS;
+    });
+
+    const catalogue = [
+      { id: "claude-opus-4-5", name: "Opus", provider: "anthropic", reasoning: true },
+      { id: "claude-sonnet-4-6", name: "Sonnet", provider: "anthropic", reasoning: true },
+    ];
+    const allowed = { "anthropic/claude-opus-4-5": {}, "anthropic/claude-sonnet-4-6": {} };
+    const chain = ["anthropic/claude-opus-4-5[low]", "anthropic/claude-sonnet-4-6[medium]"];
+
+    it("runs the primary at its entry's level", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        seedRoutingDefaultChain(chain);
+        mockConfig(home, store, { models: allowed });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
+
+        await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);
+        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        expect(getLastEmbeddedCall()?.thinkLevel).toBe("low");
+      });
+    });
+
+    it("runs the fallback at its own entry's level when the primary fails", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        seedRoutingDefaultChain(chain);
+        mockConfig(home, store, { models: allowed });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
+        // The dev hook throws a rate-limit failover for the primary, so the
+        // walk lands on the fallback the way a real limit would.
+        process.env.EASY_DEV_RATELIMIT_MODELS = "anthropic/claude-opus-4-5";
+
+        await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);
+        expectLastRunProviderModel("anthropic", "claude-sonnet-4-6");
+        expect(getLastEmbeddedCall()?.thinkLevel).toBe("medium");
+      });
+    });
+
+    it("lets the chat's own level win over the entry", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:main";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: { sessionId: "session-own-level", updatedAt: Date.now(), thinkingLevel: "high" },
+        });
+        seedRoutingDefaultChain(chain);
+        mockConfig(home, store, { models: allowed });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
+
+        await agentCommand({ message: "hi", sessionKey }, runtime);
+        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        expect(getLastEmbeddedCall()?.thinkLevel).toBe("high");
+      });
+    });
+  });
+
   it("prints JSON payload when requested", async () => {
     await withTempHome(async (home) => {
       vi.mocked(runEmbeddedPiAgent).mockResolvedValue(

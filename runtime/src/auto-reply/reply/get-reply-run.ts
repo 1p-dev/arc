@@ -417,6 +417,10 @@ export async function runPreparedReply(
   let prefixedCommandBody = mediaNote
     ? [mediaNote, mediaReplyHint, prefixedBody ?? ""].filter(Boolean).join("\n").trim()
     : prefixedBody;
+  // The chat's own level (a /think directive or the session's stored level)
+  // is the ladder's session input; each attempt below resolves its own level
+  // from it and the chain entry for the model it tries.
+  const sessionThinkLevel = resolvedThinkLevel;
   if (!resolvedThinkLevel) {
     resolvedThinkLevel = await modelState.resolveDefaultThinkingLevel();
   }
@@ -563,6 +567,7 @@ export async function runPreparedReply(
       authProfileId,
       authProfileIdSource,
       thinkLevel: resolvedThinkLevel,
+      attemptThinking: { route: modelState.route, agentId, session: sessionThinkLevel },
       fastMode: resolveFastModeState({
         cfg,
         provider,

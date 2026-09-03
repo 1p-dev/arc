@@ -81,7 +81,6 @@ import {
   parseModelRef,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
-  resolveThinkingDefault,
 } from "../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
@@ -111,7 +110,6 @@ import {
   formatThinkingLevels,
   normalizeThinkLevel,
   normalizeVerboseLevel,
-  reconcileThinkLevel,
   type ThinkLevel,
   type VerboseLevel,
 } from "../auto-reply/thinking.js";
@@ -135,6 +133,7 @@ function routeDroppedTraceSteps(
     };
   });
 }
+import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { resolveCommandSecretRefsViaGateway } from "../cli/command-secret-gateway.js";
 import { getAgentRuntimeCommandSecretTargetIds } from "../cli/command-secret-targets.js";
@@ -1350,13 +1349,18 @@ async function agentCommandInternalAdmitted(
       });
     }
 
-    // A telephone turn thinks as little as its model allows unless the command
-    // was given a one-shot level; the reconciliation below clamps "off" to the
-    // model's lowest level where it cannot switch reasoning off, and the
-    // session's own level is untouched because it never matched this value.
-    const telephonyThinkOnce =
-      thinkOnce === undefined && isTelephonyRoutingScope(opts.runContext?.routing?.scope) ? "off" : undefined;
-    let resolvedThinkLevel = thinkOnce ?? telephonyThinkOnce ?? thinkOverride ?? persistedThinking;
+    // The session-level inputs of the thinking ladder (canon/thinking-precedence.ts).
+    // A telephone turn thinks as little as its model allows: its forced "off"
+    // sits above the chat's own level, so a caller never inherits "high" from
+    // the chat, and below an explicit level on the command. The clamp below
+    // turns "off" into the model's lowest level where reasoning cannot be
+    // switched off, and the session's own level is untouched because it never
+    // matched this value. The level itself is resolved per attempt, once the
+    // model being tried is known (thinkingFor, below).
+    const telephonyThinkLevel: ThinkLevel | undefined = isTelephonyRoutingScope(opts.runContext?.routing?.scope)
+      ? "off"
+      : undefined;
+    const sessionLevelThinking = thinkOnce ?? thinkOverride ?? telephonyThinkLevel ?? persistedThinking;
     const resolvedVerboseLevel =
       verboseOverride ?? persistedVerbose ?? (agentCfg?.verboseDefault as VerboseLevel | undefined);
 
@@ -1796,25 +1800,32 @@ async function agentCommandInternalAdmitted(
       }
     }
 
-    if (!resolvedThinkLevel) {
-      let catalogForThinking = modelCatalog ?? allowedModelCatalog;
-      if (!catalogForThinking || catalogForThinking.length === 0) {
-        modelCatalog = await loadModelCatalog({ config: cfg });
-        catalogForThinking = modelCatalog;
-      }
-      resolvedThinkLevel = resolveThinkingDefault({
-        cfg,
-        provider,
-        model,
-        catalog: catalogForThinking,
-      });
+    // Every attempt asks the one ladder for the model it is about to try
+    // (agents/thinking-resolution.ts): a chain entry's level rides with its
+    // model, so the primary and the fallback that replaces it may legitimately
+    // run at different levels, and a sticky-promoted fallback keeps its level
+    // on the next turn because the lookup is by model key. The catalogue is
+    // loaded only when no session-level input decides, as before.
+    let catalogForThinking = modelCatalog ?? allowedModelCatalog;
+    if (!sessionLevelThinking && (!catalogForThinking || catalogForThinking.length === 0)) {
+      modelCatalog = await loadModelCatalog({ config: cfg });
+      catalogForThinking = modelCatalog;
     }
-    const reconciledThink = reconcileThinkLevel({
-      level: resolvedThinkLevel,
-      provider,
-      model,
-    });
-    if (reconciledThink.changed) {
+    const thinkingFor = (attemptProvider: string, attemptModel: string) =>
+      resolveAttemptThinking({
+        cfg,
+        provider: attemptProvider,
+        model: attemptModel,
+        catalog: catalogForThinking,
+        route,
+        agentId: sessionAgentId,
+        once: thinkOnce,
+        explicit: thinkOverride,
+        telephony: telephonyThinkLevel,
+        session: persistedThinking,
+      });
+    const primaryThinking = thinkingFor(provider, model);
+    if (primaryThinking.requested !== undefined) {
       // A model that doesn't enumerate the requested level is a HARD error only
       // for an interactive, override-capable caller (the CLI --think flag;
       // operator decision 2026-07-05 to keep erroring there and converge the
@@ -1825,18 +1836,16 @@ async function agentCommandInternalAdmitted(
       // else. (Regression fix: the throw had widened from xhigh-only to every
       // out-of-spec level, so e.g. a voice agent pinned to gpt-5.5-pro — whose
       // spec omits "low" — hard-failed every turn.)
-      const explicitThink = Boolean(thinkOnce || thinkOverride);
+      const explicitThink = primaryThinking.source === "once" || primaryThinking.source === "explicit";
       const interactiveOverride = opts.allowModelOverride !== false;
       if (explicitThink && interactiveOverride) {
         throw new Error(
-          `Thinking level "${resolvedThinkLevel}" is not supported for this model. Available: ${reconciledThink.allowed.join(", ")}.`,
+          `Thinking level "${primaryThinking.requested}" is not supported for this model. Available: ${primaryThinking.allowed.join(", ")}.`,
         );
       }
-      const previousLevel = resolvedThinkLevel;
-      resolvedThinkLevel = reconciledThink.level;
-      if (sessionEntry && sessionStore && sessionKey && sessionEntry.thinkingLevel === previousLevel) {
+      if (sessionEntry && sessionStore && sessionKey && sessionEntry.thinkingLevel === primaryThinking.requested) {
         const entry = sessionEntry;
-        entry.thinkingLevel = reconciledThink.level;
+        entry.thinkingLevel = primaryThinking.level;
         entry.updatedAt = Date.now();
         await persistSessionEntry({
           sessionStore,
@@ -1979,7 +1988,7 @@ async function agentCommandInternalAdmitted(
               authProfileId: sessionEntryForRun?.authProfileOverride,
               authProfileIdSource: sessionEntryForRun?.authProfileOverrideSource,
             }).authProfileId,
-            thinkLevel: resolvedThinkLevel,
+            thinkLevel: thinkingFor(candidate.provider, candidate.model).level,
             tokenBudget: candidate.contextWindowTokens,
             force: true,
             trigger: "local_easy",
@@ -2060,7 +2069,7 @@ async function agentCommandInternalAdmitted(
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             preDispatchFallbackTransition: isFirstDispatchedCandidate ? preDispatchFallbackTransition : undefined,
             fallbackTransition: runOptions?.fallbackTransition,
-            resolvedThinkLevel,
+            resolvedThinkLevel: thinkingFor(providerOverride, modelOverride).level,
             timeoutMs,
             runId,
             opts,

@@ -51,7 +51,11 @@ import type { TemplateContext } from "../templating.js";
 import type { VerboseLevel } from "../thinking.js";
 import { SENTRY_TOKEN, isSilentReplyPrefixText, isSilentReplyText, SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
-import { buildEmbeddedRunExecutionParams, resolveModelFallbackOptions } from "./agent-runner-utils.js";
+import {
+  buildEmbeddedRunExecutionParams,
+  resolveModelFallbackOptions,
+  resolveRunAttemptThinkLevel,
+} from "./agent-runner-utils.js";
 import { type BlockReplyPipeline } from "./block-reply-pipeline.js";
 import type { FollowupRun } from "./queue.js";
 import { createBlockReplyDeliveryHandler } from "./reply-delivery.js";
@@ -335,7 +339,7 @@ async function runAgentTurnWithFallbackUnchecked(
           params.opts?.onModelSelected?.({
             provider,
             model,
-            thinkLevel: params.followupRun.run.thinkLevel,
+            thinkLevel: resolveRunAttemptThinkLevel(params.followupRun.run, provider, model),
           });
 
           if (isCliProvider(provider, params.followupRun.run.config)) {
@@ -373,7 +377,7 @@ async function runAgentTurnWithFallbackUnchecked(
                   prompt: timedPrompt,
                   provider,
                   model,
-                  thinkLevel: params.followupRun.run.thinkLevel,
+                  thinkLevel: resolveRunAttemptThinkLevel(params.followupRun.run, provider, model),
                   timeoutMs: params.followupRun.run.timeoutMs,
                   abortSignal: combineModelFallbackAbortSignals(params.opts?.abortSignal, runOptions?.signal),
                   runId,

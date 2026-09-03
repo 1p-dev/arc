@@ -58,6 +58,16 @@ export type AttemptThinkingParams = {
   telephony?: ThinkLevel;
 };
 
+/**
+ * The inputs that do not depend on the model being attempted: what a caller
+ * gathers once per turn and hands to every attempt (the messaging path
+ * carries them on its queued run object).
+ */
+export type AttemptThinkingInputs = Pick<
+  AttemptThinkingParams,
+  "route" | "agentId" | "once" | "explicit" | "session" | "telephony"
+>;
+
 export type AttemptThinking = {
   /** The level to dispatch, after the clamp. */
   level: ThinkLevel;
@@ -105,7 +115,9 @@ export function resolveAttemptThinking(params: AttemptThinkingParams): AttemptTh
     catalogue: resolveThinkingDefaultForModel({
       provider: params.provider,
       model: params.model,
-      catalog: params.catalog,
+      // Callers hand over whatever catalogue they hold; only a real list can
+      // answer the uncurated-model question, anything else is "no catalogue".
+      catalog: Array.isArray(params.catalog) ? params.catalog : undefined,
     }),
   });
   const reconciled = reconcileThinkLevel({ level: chosen.level, provider: params.provider, model: params.model });

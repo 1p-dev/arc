@@ -1,4 +1,3 @@
-import { resolveAgentConfig } from "../../agents/agent-scope.js";
 import { clearSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { lookupContextTokens } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
@@ -12,8 +11,9 @@ import {
   normalizeProviderId,
   resolveModelRefFromString,
   resolveReasoningDefault,
-  resolveThinkingDefault,
 } from "../../agents/model-selection.js";
+import type { ResolvedRoute } from "../../agents/routing/router.js";
+import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { EasyConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -41,6 +41,8 @@ type ModelSelectionState = {
   /** Default reasoning level from model capability: "on" if model has reasoning, else "off". */
   resolveDefaultReasoningLevel: () => Promise<"on" | "off">;
   needsModelCatalog: boolean;
+  /** The route the default model came from, for its per-entry thinking levels. */
+  route?: ResolvedRoute;
 };
 
 function shouldLogModelSelectionTiming(): boolean {
@@ -239,6 +241,8 @@ export async function createModelSelectionState(params: {
   /** True when heartbeat.model was explicitly resolved for this run.
    *  In that case, skip session-stored overrides so the heartbeat selection wins. */
   hasResolvedSentryModelOverride?: boolean;
+  /** The route `provider`/`model` came from (directive-handling.defaults.ts), for its per-entry thinking levels. */
+  route?: ResolvedRoute;
 }): Promise<ModelSelectionState> {
   const timingEnabled = shouldLogModelSelectionTiming();
   const startMs = timingEnabled ? Date.now() : 0;
@@ -281,7 +285,6 @@ export async function createModelSelectionState(params: {
   let allowedModelCatalog: ModelCatalog = configuredModelCatalog;
   let modelCatalog: ModelCatalog | null = null;
   let resetModelOverride = false;
-  const agentEntry = params.agentId ? resolveAgentConfig(cfg, params.agentId) : undefined;
 
   if (needsModelCatalog) {
     modelCatalog = await (await loadModelCatalogRuntime()).loadModelCatalog({ config: cfg });
@@ -392,15 +395,18 @@ export async function createModelSelectionState(params: {
       logStage("catalog-loaded-for-thinking", `entries=${modelCatalog.length}`);
       catalogForThinking = modelCatalog;
     }
-    const resolved = resolveThinkingDefault({
+    // The one ladder (agents/thinking-resolution.ts) with no session input:
+    // the chain entry's level for this model, then the per-agent default (its
+    // ruled slot, below the entry and above the per-model default), then the
+    // Effort tab defaults, then the catalogue.
+    defaultThinkingLevel = resolveAttemptThinking({
       cfg,
       provider,
       model,
       catalog: catalogForThinking,
-    });
-    const agentThinkingDefault = agentEntry?.thinkingDefault as ThinkLevel | undefined;
-    defaultThinkingLevel =
-      agentThinkingDefault ?? resolved ?? (agentCfg?.thinkingDefault as ThinkLevel | undefined) ?? "off";
+      route: params.route,
+      agentId: params.agentId,
+    }).level;
     return defaultThinkingLevel;
   };
 
@@ -427,6 +433,7 @@ export async function createModelSelectionState(params: {
     resolveDefaultThinkingLevel,
     resolveDefaultReasoningLevel,
     needsModelCatalog,
+    route: params.route,
   };
 }
 

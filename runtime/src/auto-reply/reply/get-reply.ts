@@ -113,7 +113,7 @@ export async function getReplyFromConfig(
   const resolvedOpts = mergedSkillFilter !== undefined ? { ...opts, skillFilter: mergedSkillFilter } : opts;
   const agentCfg = cfg.agents?.defaults;
   const sessionCfg = cfg.session;
-  const { defaultProvider, defaultModel, aliasIndex } = resolveDefaultModel({
+  const { defaultProvider, defaultModel, aliasIndex, route } = resolveDefaultModel({
     cfg,
     agentId,
     sessionKey: agentSessionKey,
@@ -276,6 +276,7 @@ export async function getReplyFromConfig(
     defaultProvider,
     defaultModel,
     aliasIndex,
+    route,
     provider,
     model,
     hasResolvedSentryModelOverride,

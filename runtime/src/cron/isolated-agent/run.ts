@@ -27,11 +27,12 @@ import {
   resolveSessionActiveModelCandidate,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
-import { isCliProvider, resolveThinkingDefault } from "../../agents/model-selection.js";
+import { isCliProvider } from "../../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
+import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import {
   deriveLastCallOutputTokens,
@@ -40,7 +41,7 @@ import {
   hasNonzeroUsage,
 } from "../../agents/usage.js";
 import { ensureAgentWorkspace } from "../../agents/workspace.js";
-import { normalizeThinkLevel, normalizeVerboseLevel, supportsXHighThinking } from "../../auto-reply/thinking.js";
+import { normalizeThinkLevel, normalizeVerboseLevel } from "../../auto-reply/thinking.js";
 import type { CliDeps } from "../../cli/outbound-send-deps.js";
 import type { EasyConfig } from "../../config/config.js";
 import {
@@ -348,26 +349,34 @@ export async function runCronIsolatedAgentTurn(params: {
     logWarn(resolvedModelSelection.warning);
   }
 
-  // Resolve thinking level - job thinking > hooks.gmail.thinking > model/global defaults
+  // The thinking level, per attempt (agents/thinking-resolution.ts): the job's
+  // own level, then the gmail hook's, take the explicit slot; below them sit
+  // the chain entry's level for the model being tried and then the defaults;
+  // the clamp comes last and replaces the old xhigh-only downgrade.
   const hooksGmailThinking = isGmailHook ? normalizeThinkLevel(params.cfg.hooks?.gmail?.thinking) : undefined;
   const jobThink = normalizeThinkLevel(
     (params.job.payload.kind === "agentTurn" ? params.job.payload.thinking : undefined) ?? undefined,
   );
-  let thinkLevel = jobThink ?? hooksGmailThinking;
-  if (!thinkLevel) {
-    thinkLevel = resolveThinkingDefault({
+  const explicitThink = jobThink ?? hooksGmailThinking;
+  const thinkingCatalog = explicitThink ? undefined : await loadCatalog();
+  const thinkLevelFor = (attemptProvider: string, attemptModel: string) => {
+    const resolved = resolveAttemptThinking({
       cfg: cfgWithAgentDefaults,
-      provider,
-      model,
-      catalog: await loadCatalog(),
+      provider: attemptProvider,
+      model: attemptModel,
+      catalog: thinkingCatalog,
+      route: resolvedModelSelection.route,
+      agentId,
+      explicit: explicitThink,
     });
-  }
-  if (thinkLevel === "xhigh" && !supportsXHighThinking(provider, model)) {
-    logWarn(
-      `[cron:${params.job.id}] Thinking level "xhigh" is not supported for ${provider}/${model}; downgrading to "high".`,
-    );
-    thinkLevel = "high";
-  }
+    if (resolved.requested !== undefined) {
+      logWarn(
+        `[cron:${params.job.id}] Thinking level "${resolved.requested}" is not supported for ${attemptProvider}/${attemptModel}; running at "${resolved.level}".`,
+      );
+    }
+    return resolved.level;
+  };
+  const thinkLevel = thinkLevelFor(provider, model);
 
   const timeoutMs = resolveAgentTimeoutMs({
     cfg: cfgWithAgentDefaults,
@@ -621,7 +630,7 @@ export async function runCronIsolatedAgentTurn(params: {
               prompt: promptText,
               provider: providerOverride,
               model: modelOverride,
-              thinkLevel,
+              thinkLevel: thinkLevelFor(providerOverride, modelOverride),
               timeoutMs,
               abortSignal: combineModelFallbackAbortSignals(abortSignal, runOptions?.signal),
               runId,
@@ -665,7 +674,7 @@ export async function runCronIsolatedAgentTurn(params: {
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             fallbackTransition: runOptions?.fallbackTransition,
             ...resolveCronCandidateAuthProfile(providerOverride),
-            thinkLevel,
+            thinkLevel: thinkLevelFor(providerOverride, modelOverride),
             fastMode: resolveFastModeState({
               cfg: cfgWithAgentDefaults,
               provider: providerOverride,

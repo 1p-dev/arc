@@ -1,5 +1,6 @@
 import type { ExecToolDefaults } from "../../../agents/bash-tools.js";
 import type { SkillSnapshot } from "../../../agents/skills.js";
+import type { AttemptThinkingInputs } from "../../../agents/thinking-resolution.js";
 import type { EasyConfig } from "../../../config/config.js";
 import type { SessionEntry } from "../../../config/sessions.js";
 import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
@@ -111,6 +112,13 @@ export type FollowupRun = {
     authProfileId?: string;
     authProfileIdSource?: "auto" | "user";
     thinkLevel?: ThinkLevel;
+    /**
+     * The inputs each fallback candidate resolves its own level from
+     * (agents/thinking-resolution.ts): the route's per-entry levels and the
+     * session-level inputs. `thinkLevel` stays the primary's level for readers
+     * that want one number; when this is present the attempt asks per model.
+     */
+    attemptThinking?: AttemptThinkingInputs;
     verboseLevel?: VerboseLevel;
     reasoningLevel?: ReasoningLevel;
     elevatedLevel?: ElevatedLevel;

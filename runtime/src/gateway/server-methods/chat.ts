@@ -972,6 +972,7 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     entry,
     agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
     catalog: await context.loadGatewayModelCatalog(),
+    sessionKey,
   });
 
   return {
@@ -991,6 +992,12 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     modelOverride: entry?.modelOverride ?? null,
     thinkingLevel: activityThinking.level,
     thinkingLevelIsOverride: activityThinking.isOverride,
+    // Which tier of the ladder answered, and the route's per-entry levels, so
+    // the chip can say "route" and the picker can show what each model would
+    // land on (planning/models/routing-thinking-level.md, P2).
+    thinkingLevelSource: activityThinking.source,
+    thinkingLevelRuleId: activityThinking.ruleId ?? null,
+    routeThinking: activityThinking.routeThinking ?? null,
     fastMode: entry?.fastMode ?? null,
     // Transient fallback in effect: the SELECTED model could not answer and
     // runs are landing on another one (fallback-state.ts notice fields —
@@ -1079,6 +1086,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       entry,
       agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
       catalog: await context.loadGatewayModelCatalog(),
+      sessionKey,
     });
     const verboseLevel = entry?.verboseLevel ?? cfg.agents?.defaults?.verboseDefault;
 
@@ -1124,6 +1132,9 @@ export const chatHandlers: GatewayRequestHandlers = {
       messages: rawMessages,
       thinkingLevel: thinking.level,
       thinkingLevelIsOverride: thinking.isOverride,
+      thinkingLevelSource: thinking.source,
+      thinkingLevelRuleId: thinking.ruleId ?? null,
+      routeThinking: thinking.routeThinking ?? null,
       fastMode: entry?.fastMode,
       verboseLevel,
       status,
