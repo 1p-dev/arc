@@ -91,7 +91,7 @@ if (process.getMaxListeners() > 0 && process.getMaxListeners() < TEST_PROCESS_MA
   process.setMaxListeners(TEST_PROCESS_MAX_LISTENERS);
 }
 
-// IMPORTANT: this setup file must not STATICALLY import runtime OpenClaw
+// IMPORTANT: this setup file must not STATICALLY import runtime Easy
 // modules (anything under src/ with runtime exports). Setup executes before
 // each test file registers its vi.mock factories, so a static import here
 // instantiates the module's entire dependency graph UNMOCKED; call sites
@@ -111,7 +111,7 @@ import type { OutboundSendDeps } from "../src/infra/outbound/deliver.js";
 import type { PluginRegistry } from "../src/plugins/registry.js";
 import { withIsolatedTestHome } from "./test-env.js";
 
-// Set HOME/state isolation before importing any runtime OpenClaw modules.
+// Set HOME/state isolation before importing any runtime Easy modules.
 const testEnv = withIsolatedTestHome();
 
 afterAll(() => {

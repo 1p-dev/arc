@@ -1346,7 +1346,7 @@ describe("gateway restart reporting", () => {
 
     expect(res.status).toBe(503);
     expect(body.error?.code).toBe("gateway_restarting");
-    expect(JSON.stringify(body)).not.toContain("No response from OpenClaw.");
+    expect(JSON.stringify(body)).not.toContain("No response from Easy.");
     await resetDraining();
   });
 
@@ -1529,7 +1529,7 @@ describe("empty-turn reporting", () => {
       { payloads: [], meta: { stopReason: "tool_calls" } },
     ]) {
       const { body } = await emptyTurnBody(result);
-      expect(JSON.stringify(body)).not.toContain("No response from OpenClaw");
+      expect(JSON.stringify(body)).not.toContain("No response from Easy");
     }
   });
 });

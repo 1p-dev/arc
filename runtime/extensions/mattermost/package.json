@@ -1,7 +1,7 @@
 {
   "name": "@openclaw/mattermost",
   "version": "2026.3.22",
-  "description": "OpenClaw Mattermost channel plugin",
+  "description": "Easy Mattermost channel plugin",
   "type": "module",
   "dependencies": {
     "@sinclair/typebox": "0.34.48",

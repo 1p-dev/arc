@@ -2,7 +2,7 @@
   "name": "@openclaw/sglang-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw SGLang provider plugin",
+  "description": "Easy SGLang provider plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

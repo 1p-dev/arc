@@ -2,7 +2,7 @@
   "name": "@openclaw/google-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw Google plugin",
+  "description": "Easy Google plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

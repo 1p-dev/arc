@@ -1,5 +1,5 @@
 /**
- * WebSocket + HTTP client for the OpenClaw gateway.
+ * WebSocket + HTTP client for the Easy runtime.
  *
  * Handles device auth (Ed25519), the v3 protocol handshake,
  * request/response RPC, event subscription, and HTTP tool invocation.

@@ -259,7 +259,7 @@ export function centraliseAuth(options = {}) {
 // ── Workspace template seeding ─────────────────────────────────────
 //
 // Seeds custom templates before the runtime creates defaults.
-// writeFileIfMissing in OpenClaw means our files take precedence if
+// writeFileIfMissing in Easy means our files take precedence if
 // placed first. Skip BOOTSTRAP.md if onboarding is already complete.
 
 function seedTemplates() {

@@ -2025,7 +2025,7 @@ export async function runEmbeddedAttempt(
           modelProvider: params.model.provider,
           modelId: params.modelId,
           // pi 0.82 narrows Model.compat to per-API pi compat shapes; our runtime
-          // values still carry the OpenClaw compat fields this config type names.
+          // values still carry the Easy compat fields this config type names.
           modelCompat: params.model.compat as ModelCompatConfig | undefined,
           modelContextWindowTokens: params.model.contextWindow,
           modelAuthMode: resolveModelAuthMode(params.model.provider, params.config),

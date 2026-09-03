@@ -423,7 +423,7 @@ describe("createEasyCodingTools", () => {
     const tools = createEasyCodingTools({
       config: { tools: { profile: "messaging" } },
     });
-    // Core OpenClaw tools carry the oc_ prefix unless they are on KEEP_NAMES.
+    // Core Easy tools carry the oc_ prefix unless they are on KEEP_NAMES.
     const names = new Set(tools.map((tool) => tool.name));
     expect(names.has("oc_message")).toBe(true);
     expect(names.has("oc_sessions_send")).toBe(true);

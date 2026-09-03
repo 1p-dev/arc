@@ -1,7 +1,7 @@
 {
   "name": "@openclaw/msteams",
   "version": "2026.3.22",
-  "description": "OpenClaw Microsoft Teams channel plugin",
+  "description": "Easy Microsoft Teams channel plugin",
   "type": "module",
   "dependencies": {
     "@microsoft/agents-hosting": "^1.5.3",

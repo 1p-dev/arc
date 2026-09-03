@@ -1250,7 +1250,7 @@ describe("gateway restart reporting", () => {
 
     expect(res.status).toBe(503);
     expect(body.error?.code).toBe("gateway_restarting");
-    expect(JSON.stringify(body)).not.toContain("No response from OpenClaw.");
+    expect(JSON.stringify(body)).not.toContain("No response from Easy.");
     await resetDraining();
   });
 
@@ -1299,7 +1299,7 @@ describe("empty-turn reporting", () => {
     const body = (await res.json()) as { easy_empty_reason?: string; status?: string };
     expect(body.easy_empty_reason).toBe("interrupted");
     expect(body.status).toBe("completed");
-    expect(JSON.stringify(body)).not.toContain("No response from OpenClaw");
+    expect(JSON.stringify(body)).not.toContain("No response from Easy");
   });
 
   it("says no_output when the run simply produced nothing", async () => {

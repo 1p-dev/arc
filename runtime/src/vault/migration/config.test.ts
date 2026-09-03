@@ -26,7 +26,7 @@ const operator: VaultAuthorizationContext = {
   operator: true,
 };
 
-describe("OpenClaw config vault migration", () => {
+describe("Easy config vault migration", () => {
   let root: string;
   let configPath: string;
   let previousStateDir: string | undefined;

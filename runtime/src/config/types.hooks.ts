@@ -124,7 +124,7 @@ export type HooksConfig = {
   token?: SecretInput;
   /**
    * Default session key used for hook agent runs when no request/mapping session key is used.
-   * If omitted, OpenClaw generates `hook:<uuid>` per request.
+   * If omitted, Easy generates `hook:<uuid>` per request.
    */
   defaultSessionKey?: string;
   /**

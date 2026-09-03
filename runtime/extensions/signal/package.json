@@ -2,7 +2,7 @@
   "name": "@openclaw/signal",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw Signal channel plugin",
+  "description": "Easy Signal channel plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

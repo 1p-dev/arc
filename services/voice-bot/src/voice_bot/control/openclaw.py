@@ -22,7 +22,7 @@ async def _tunnel_request(session: SessionDescriptor, action: str, payload: dict
     from voice_bot.tunnel.registry import get_registry
 
     if not session.gateway_id:
-        raise EasyControlError("gateway_id is required for OpenClaw control operations")
+        raise EasyControlError("gateway_id is required for Easy control operations")
 
     tunnel = get_registry().get(session.gateway_id)
     if tunnel is None:
@@ -91,7 +91,7 @@ async def start_voice_session(session: SessionDescriptor, config: AppConfig) -> 
     result = await _tunnel_request(session, "start", _session_payload(session))
     session_payload = result.get("session") if isinstance(result, dict) else None
     if not isinstance(session_payload, dict):
-        raise EasyControlError("OpenClaw voice session start returned no session payload.")
+        raise EasyControlError("Easy voice session start returned no session payload.")
     runtime_payload = result.get("runtime") if isinstance(result, dict) else None
     if isinstance(runtime_payload, dict):
         session_payload = {

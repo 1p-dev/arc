@@ -2,7 +2,7 @@
   "name": "@openclaw/chutes-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw Chutes.ai provider plugin",
+  "description": "Easy Chutes.ai provider plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

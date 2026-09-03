@@ -2,7 +2,7 @@
   "name": "@openclaw/fal-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw fal provider plugin",
+  "description": "Easy fal provider plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

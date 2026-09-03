@@ -2,7 +2,7 @@
   "name": "@openclaw/qianfan-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw Qianfan provider plugin",
+  "description": "Easy Qianfan provider plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

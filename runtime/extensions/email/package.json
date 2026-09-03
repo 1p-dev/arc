@@ -35,7 +35,7 @@
       "selectionLabel": "Email (IMAP + SMTP)",
       "docsPath": "/channels/email",
       "docsLabel": "email",
-      "blurb": "Receive and send email as a first-class OpenClaw channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
+      "blurb": "Receive and send email as a first-class Easy channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
       "order": 95
     }
   }

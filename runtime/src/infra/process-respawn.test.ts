@@ -188,7 +188,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
-  it("returns supervised when OpenClaw gateway task markers are set on Windows", () => {
+  it("returns supervised when Easy runtime task markers are set on Windows", () => {
     clearSupervisorHints();
     setPlatform("win32");
     process.env.EASY_SERVICE_MARKER = "openclaw";

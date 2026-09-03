@@ -402,7 +402,7 @@ describe("matrix legacy encrypted-state migration", () => {
       const detection = detectLegacyMatrixCrypto({ cfg, env: process.env });
       expect(detection.plans).toHaveLength(0);
       expect(detection.warnings).toContain(
-        `Legacy Matrix encrypted state path exists but is not a directory: ${path.join(stateDir, "matrix", "crypto")}. OpenClaw skipped automatic crypto migration for that path.`,
+        `Legacy Matrix encrypted state path exists but is not a directory: ${path.join(stateDir, "matrix", "crypto")}. Easy skipped automatic crypto migration for that path.`,
       );
     });
   });

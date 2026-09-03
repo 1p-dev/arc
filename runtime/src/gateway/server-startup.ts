@@ -121,7 +121,7 @@ export async function startGatewaySidecars(params: {
     params.log.warn(`voice runtime install failed (voice calls degraded): ${String(err)}`);
   }
 
-  // Start OpenClaw browser control server (unless disabled via config).
+  // Start Easy browser control server (unless disabled via config).
   let browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> = null;
   try {
     browserControl = await startBrowserControlServerIfEnabled();

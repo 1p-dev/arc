@@ -2388,7 +2388,7 @@ describe("dispatchReplyFromConfig", () => {
     expect(replyResolver).not.toHaveBeenCalled();
   });
 
-  it("falls back to OpenClaw once per startup when a bound plugin is missing", async () => {
+  it("falls back to Easy once per startup when a bound plugin is missing", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) =>
@@ -2441,7 +2441,7 @@ describe("dispatchReplyFromConfig", () => {
 
     const firstNotice = (firstDispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock
       .calls[0]?.[0] as ReplyPayload | undefined;
-    expect(firstNotice?.text).toContain("Routing this message to OpenClaw instead.");
+    expect(firstNotice?.text).toContain("Routing this message to Easy instead.");
     expect(firstNotice?.text).toContain("/codex_detach");
     expect(replyResolver).toHaveBeenCalledTimes(1);
     expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
@@ -2532,18 +2532,18 @@ describe("dispatchReplyFromConfig", () => {
       });
 
       // The IIFE ran (no runner method), recognised the core-owned id as
-      // never-missing, and the dispatch fell back to OpenClaw without a
+      // never-missing, and the dispatch fell back to Easy without a
       // crash -- the notice and the resolver prove the whole path executed.
       const notice = (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock
         .calls[0]?.[0] as ReplyPayload | undefined;
-      expect(notice?.text).toContain("Routing this message to OpenClaw instead.");
+      expect(notice?.text).toContain("Routing this message to Easy instead.");
       expect(replyResolver).toHaveBeenCalledTimes(1);
     } finally {
       hookMocks.runner.runInboundClaimForPluginOutcome = savedOutcomeMethod;
     }
   });
 
-  it("falls back to OpenClaw when the bound plugin is loaded but has no inbound_claim handler", async () => {
+  it("falls back to Easy when the bound plugin is loaded but has no inbound_claim handler", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) =>
@@ -2596,7 +2596,7 @@ describe("dispatchReplyFromConfig", () => {
     const notice = (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
       | ReplyPayload
       | undefined;
-    expect(notice?.text).toContain("Routing this message to OpenClaw instead.");
+    expect(notice?.text).toContain("Routing this message to Easy instead.");
     expect(replyResolver).toHaveBeenCalledTimes(1);
     expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
   });

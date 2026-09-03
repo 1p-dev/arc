@@ -1,5 +1,5 @@
 #!/bin/bash
-# convert-sessions.sh - Batch convert OpenClaw JSONL sessions to clean markdown
+# convert-sessions.sh - Batch convert Easy JSONL sessions to clean markdown
 # Usage: convert-sessions.sh [--all | --recent N] [sessions_dir] [output_dir]
 
 set -euo pipefail

@@ -13,7 +13,7 @@ import { EASY_PACKAGE_NAME, GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js"
  *
  * Both bin names stay recognised. Someone who typed `openclaw` gets examples
  * they can paste back, rather than examples for a command they did not run.
- * The pair itself is the canon's (`canon/env-names.ts`), so the OpenClaw
+ * The pair itself is the canon's (`canon/env-names.ts`), so the Easy
  * spelling leaves this file at the cut along with everything else.
  */
 export const DEFAULT_CLI_NAME = EASY_PACKAGE_NAME;

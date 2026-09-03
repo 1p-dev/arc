@@ -455,7 +455,7 @@ function buildChatCommands(): ChatCommandDefinition[] {
     defineChatCommand({
       key: "mcp",
       nativeName: "mcp",
-      description: "Show or set OpenClaw MCP servers.",
+      description: "Show or set Easy MCP servers.",
       textAlias: "/mcp",
       category: "management",
       args: [

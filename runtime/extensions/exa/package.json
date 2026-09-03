@@ -2,7 +2,7 @@
   "name": "@openclaw/exa-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw Exa plugin",
+  "description": "Easy Exa plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

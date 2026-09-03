@@ -1815,7 +1815,7 @@ async def _run_voice_session_pipeline(
         flush_state, session, config, system_message,
     )
 
-    # OpenClaw owns conversation history via the session key.  Reset the
+    # Easy owns conversation history via the session key.  Reset the
     # local LLMContext after each turn so only the current user message is
     # sent to /v1/chat/completions on the next request.
     context_reset = ContextResetProcessor(
@@ -2135,7 +2135,7 @@ def _consume_gateway_end_task(task: asyncio.Task) -> None:
     except asyncio.CancelledError:
         pass
     except Exception:
-        logger.exception("background OpenClaw voice-session cleanup failed")
+        logger.exception("background Easy voice-session cleanup failed")
 
 
 async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
@@ -2151,14 +2151,14 @@ async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
                 await asyncio.sleep(0.15)
                 continue
             logger.warning(
-                "timed out ending OpenClaw voice session agent=%s session_key=%s",
+                "timed out ending Easy voice session agent=%s session_key=%s",
                 session.agent_id,
                 session.session_key,
             )
         except EasyControlError as exc:
             if exc.status_code == 404:
                 logger.debug(
-                    "OpenClaw voice session already absent agent=%s session_key=%s",
+                    "Easy voice session already absent agent=%s session_key=%s",
                     session.agent_id,
                     session.session_key,
                 )
@@ -2167,7 +2167,7 @@ async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
                 await asyncio.sleep(0.15)
                 continue
             logger.error(
-                "failed to end OpenClaw voice session agent=%s session_key=%s status=%s",
+                "failed to end Easy voice session agent=%s session_key=%s status=%s",
                 session.agent_id,
                 session.session_key,
                 exc.status_code,
@@ -2184,7 +2184,7 @@ async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
                 await asyncio.sleep(0.15)
                 continue
             logger.error(
-                "unexpected failure ending OpenClaw voice session agent=%s "
+                "unexpected failure ending Easy voice session agent=%s "
                 "session_key=%s type=%s",
                 session.agent_id,
                 session.session_key,
@@ -2242,7 +2242,7 @@ async def run_voice_session(
             await _end_gateway_session_safely(session)
         elif config.chat.target == "openclaw":
             logger.info(
-                "preserving OpenClaw voice session for local cleanup session_key=%s",
+                "preserving Easy voice session for local cleanup session_key=%s",
                 session.session_key,
             )
 

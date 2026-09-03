@@ -7,7 +7,7 @@ import {
 } from "./provider-attribution.js";
 
 describe("provider attribution", () => {
-  it("resolves the canonical OpenClaw product and runtime version", () => {
+  it("resolves the canonical Easy product and runtime version", () => {
     const identity = resolveProviderAttributionIdentity({
       EASY_VERSION: "2026.3.99",
     });

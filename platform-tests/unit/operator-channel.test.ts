@@ -3,7 +3,7 @@
  *
  * Uses an in-memory SQLite via setDbPathForTests. Injects stub outbound
  * sender, config reader, and source callbacks so the tests don't depend on
- * OpenClaw's runtime.
+ * Easy's runtime.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
