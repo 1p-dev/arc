@@ -2,8 +2,8 @@
 //
 // This is the half of the move that a unit test would otherwise never see. The
 // plugin inlined these templates into its bundle through an esbuild define; the
-// gateway reads them off disk. The image ships `dist/` and NOT `assets/`, so a
-// template that is only in `assets/` is a file the running gateway cannot open
+// runtime reads them off disk. The image ships `dist/` and NOT `assets/`, so a
+// template that is only in `assets/` is a file the running runtime cannot open
 // -- and the failure would surface as every coordinator spawn throwing, in
 // production, with nothing red beforehand.
 //

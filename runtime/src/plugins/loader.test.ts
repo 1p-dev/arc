@@ -1400,7 +1400,7 @@ module.exports = {
   it("[BEHAVIOUR] serves every gateway binding mode from ONE registration, not one per mode", () => {
     // The binding flags have been no-ops since the plugin runtime became
     // late-binding for every caller (plugins/runtime/index.ts), but the cache
-    // key still partitioned on them, so the gateway's boot pass and every
+    // key still partitioned on them, so the runtime's boot pass and every
     // caller with a different flag set ran register() again for every plugin:
     // four passes per boot on mai (operator ruling 2026-08-30: register once).
     useNoBundledPlugins();

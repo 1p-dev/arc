@@ -1,7 +1,7 @@
 // Shared agent-template defaults used by the forge UI surfaces.
 //
 // Both `CreateAgentModal` and the `AgentForge` page render the same gallery
-// of bundled templates when the gateway hasn't returned a list yet (cold
+// of bundled templates when the runtime hasn't returned a list yet (cold
 // start, offline). They previously kept identical copies of this data
 // inline, which drifted (e.g. the page had four extra category colours the
 // modal lacked). Centralising here keeps the two surfaces in lock-step.

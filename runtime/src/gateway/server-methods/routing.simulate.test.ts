@@ -118,7 +118,7 @@ describe("routing.test simulator", () => {
 
     const context = { agentId: "simulator-probe" };
     const simulated = await simulate(context);
-    // The same question asked directly of the router the gateway dispatches
+    // The same question asked directly of the router the runtime dispatches
     // through. Both sides read the same config and the same stores, so any
     // difference is the handler doing its own thinking.
     const canonical = resolveRoute({ cfg: loadConfig(), context });

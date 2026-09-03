@@ -9,10 +9,10 @@ import {
 } from "../../runtime/src/agents/registry/agent-workspace-bootstrap.js";
 
 /**
- * THE GUARD FOR MOVING `agent-workspace-bootstrap.ts` INTO THE GATEWAY.
+ * THE GUARD FOR MOVING `agent-workspace-bootstrap.ts` INTO THE RUNTIME.
  *
  * ORIGINALLY the guard for moving `agent-workspace-bootstrap.ts` into the
- * gateway: the module found its content with
+ * runtime: the module found its content with
  * `path.resolve(dirname(import.meta.url), "..", "workspace-templates")`, a
  * directory relative to its own file, which landed on
  * `plugin/workspace-templates` from both `plugin/src/` and the bundled
@@ -38,7 +38,7 @@ import {
 
 /** The templates as they sit in the repository, read independently of the
  *  module under test so the two can be compared rather than assumed equal. */
-// Repointed by coordinator ruling B2 (2026-08-29): the templates are gateway
+// Repointed by coordinator ruling B2 (2026-08-29): the templates are runtime
 // ASSETS now (`runtime/assets/workspace-templates/`, copied into `dist/` by
 // both build lines), located by the canon fact
 // `runtime/src/canon/workspace-template-assets.ts`. This constant is the

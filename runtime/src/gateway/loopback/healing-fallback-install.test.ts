@@ -84,7 +84,7 @@ describe("the loopback healing fallback registration", () => {
   });
 
   /**
-   * The gateway boot registers this at module evaluation and can be re-entered
+   * The runtime boot registers this at module evaluation and can be re-entered
    * in one process. A repeat is a no-op on the slot, never a throw: a slot that
    * refused its second registration is what took mai down on deploy 63.
    */

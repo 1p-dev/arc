@@ -22,7 +22,7 @@ import { recordLlmInput, recordLlmOutput } from "../agents/pi-embedded-runner/tu
 
 /**
  * Moved out of `plugin/src/hooks/llm-capture.ts` by plugin-migration chunk 09
- * series B, body verbatim. The gateway has no core-side typed-hook
+ * series B, body verbatim. The runtime has no core-side typed-hook
  * registration -- chunk 22 decides that for every remaining hook -- so
  * `plugin/index.ts` still calls this installer, through
  * `easy/plugin-sdk/easy-session-index`, from the same line it always did. The

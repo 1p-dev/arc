@@ -22,7 +22,7 @@ The page updates live when the coordinator scans, queues, starts, checks or sett
 
 ## Safety model
 
-An active run must answer periodic gateway health checks through its structured checkpoint tool and must finish through its verified completion tool. An absent reply, an unverified ending or no reduction in pending work is a suspicious failure.
+An active run must answer periodic runtime health checks through its structured checkpoint tool and must finish through its verified completion tool. An absent reply, an unverified ending or no reduction in pending work is a suspicious failure.
 
 Only a confirmed permanent fault confined to one Memory Space switches sleep off for that space. Overview shows that the space was switched off, and an expanded History row shows the recorded classification so the operator can repair and re-enable that target without stopping healthy siblings.
 

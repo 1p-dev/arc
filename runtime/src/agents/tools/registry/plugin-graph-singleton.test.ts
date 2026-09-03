@@ -24,7 +24,7 @@ import { getTool, listTools, recordPluginTool } from "./catalog.js";
  * it with a jiti instance of its own, so every module behind the seam is
  * evaluated a second time in a registry the core graph cannot see. For the
  * catalog that would mean the tools the plugin's boot wrapper records land
- * in one Map while a gateway reader lists the other; for the tool-config
+ * in one Map while a runtime reader lists the other; for the tool-config
  * store it would mean a `setAgentToolConfig` through the seam leaves the
  * core copy serving whatever it loaded at boot. Neither fails loudly.
  *

@@ -3,7 +3,7 @@ import { toGatewayAttachment } from "./gateway-attachment";
 
 describe("toGatewayAttachment", () => {
   it("keeps origin on a recording reference", () => {
-    // Dropping this field made the gateway read a voice note as paperclip
+    // Dropping this field made the runtime read a voice note as paperclip
     // audio, which is deliberately not transcribed. The recording was then
     // delivered as a silent .webm with no error, because nothing had failed.
     expect(
@@ -27,7 +27,7 @@ describe("toGatewayAttachment", () => {
 
   it("omits origin when the file has none", () => {
     // Paperclip audio must stay untranscribed, so absence has to remain
-    // absence rather than becoming an empty value the gateway might read.
+    // absence rather than becoming an empty value the runtime might read.
     const result = toGatewayAttachment({
       mimeType: "audio/mpeg",
       fileName: "interview.mp3",

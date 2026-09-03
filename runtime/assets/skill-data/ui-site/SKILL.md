@@ -1,6 +1,6 @@
 ---
 name: ui-site
-description: "Two Admin pages: Branding (/admin/branding -- the instance name and description, display logo and app icon, topbar/accent/topbar-icon colours) and User (/admin/user -- the operator's own name, role and avatar, plus the browser-local theme). The config-safety skill governs any branding/name write. Toggles, cache flush, restart and versions live on Admin → Gateway, which the ui-gateway skill covers."
+description: "Two Admin pages: Branding (/admin/branding -- the instance name and description, display logo and app icon, topbar/accent/topbar-icon colours) and User (/admin/user -- the operator's own name, role and avatar, plus the browser-local theme). The config-safety skill governs any branding/name write. Toggles, cache flush, restart and versions live on Admin → Runtime, which the ui-gateway skill covers."
 parent: ui-admin
 metadata:
   openclaw:
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 Two separate pages, because they answer different questions. **Branding** (`/admin/branding`) is how the instance looks to everyone: its name and description, its two brand images and the three colours. **User** (`/admin/user`) is who the operator is here: their own name, role badge and avatar, plus the light or dark **theme**, which is browser-local and changes nothing anyone else sees.
 
-They were one page with two tabs until 2026-08-17. The old `/admin/branding/user` redirects to `/admin/user`, so links already written into transcripts still land, but say **User** when telling an operator where to go. The Advanced and Development toggles, Flush Caches, Restart Gateway and the component versions are on **Admin → Gateway**, not on either.
+They were one page with two tabs until 2026-08-17. The old `/admin/branding/user` redirects to `/admin/user`, so links already written into transcripts still land, but say **User** when telling an operator where to go. The Advanced and Development toggles, Flush Caches, Restart Runtime and the component versions are on **Admin → Runtime**, not on either.
 
 ## You can act on these
 
@@ -25,7 +25,7 @@ Branding is two sections: **Identity** (name, description, the two images and a 
 
 Common destinations from here, shown to the operator as readable labels, never bare paths; or use the `page.navigate` panel command when they ask to be taken there:
 
-- Gateway (toggles, cache flush, restart, versions) -- `/admin/gateway`
+- Runtime (toggles, cache flush, restart, versions) -- `/admin/gateway`
 - Providers -- `/admin/providers`
 - Models default chain -- `/admin/models`
 - Chat Index -- `/admin/search`
@@ -40,4 +40,4 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 ## Not on this page
 
-Flush Caches, Restart Gateway, the Advanced and Development toggles and the component versions all live on **Admin → Gateway** (`/admin/gateway`). Send the operator there rather than describing them as if they were here.
+Flush Caches, Restart Runtime, the Advanced and Development toggles and the component versions all live on **Admin → Runtime** (`/admin/gateway`). Send the operator there rather than describing them as if they were here.

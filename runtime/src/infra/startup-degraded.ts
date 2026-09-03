@@ -1,7 +1,7 @@
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
 /**
- * Process-level record of why the gateway booted in a *degraded* state -- it
+ * Process-level record of why the runtime booted in a *degraded* state -- it
  * came up and can serve, but something non-fatal was tolerated rather than
  * bricking boot (a config that had to be sanitized, a channel secret that could
  * not be resolved, etc.). Each entry is logged as a single `[STARTUP_DEGRADED]`
@@ -9,7 +9,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
  * "up but degraded" apart from "crash-looping" and stop re-rolling the pod.
  *
  * This is intentionally a small in-process singleton: it is cleared and
- * recomputed at the start of every gateway boot (including in-process restarts).
+ * recomputed at the start of every runtime boot (including in-process restarts).
  */
 
 const log = createSubsystemLogger("startup");
@@ -22,7 +22,7 @@ export type StartupDegradedCode =
   | "WEB_SEARCH_SECRET_UNRESOLVED"
   | "WEB_FETCH_SECRET_UNRESOLVED"
   | "CREDENTIAL_UNRESOLVED"
-  // Boot could not rehydrate the in-flight flow runs. The gateway serves, but
+  // Boot could not rehydrate the in-flight flow runs. The runtime serves, but
   // suspended campaigns (quorum waits, approval waits, deadline timers) did not
   // come back -- and a tenant that had none looks identical from outside, which
   // is exactly what this surface exists to separate.

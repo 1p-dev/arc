@@ -226,9 +226,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       options: {
         now?: number;
         deliveryId?: string;
-        /** Trusted gateway stamp. This is deliberately separate from caller params. */
+        /** Trusted runtime stamp. This is deliberately separate from caller params. */
         runAuthority?: SessionInputRunAuthority;
-        /** Trusted gateway stamp for an authorised session model override. */
+        /** Trusted runtime stamp for an authorised session model override. */
         modelOverrideAuthorized?: true;
       } = {},
     ): DeliverSessionInputResult {
@@ -365,7 +365,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           }
           const item = fromRow(row);
           if (item.payload.consumeOnClaim) {
-            // Receipt + deletion share this claim transaction. A gateway crash
+            // Receipt + deletion share this claim transaction. A runtime crash
             // can therefore happen before both or after both, never between them.
             settleClaimed({
               deliveryId: item.deliveryId,

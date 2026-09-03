@@ -197,7 +197,7 @@ function NotesListView({
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-[15rem] text-xs">
-              Shared with all users on this gateway
+              Shared with all users on this runtime
             </TooltipContent>
           </Tooltip>
           <div className="flex-1" />

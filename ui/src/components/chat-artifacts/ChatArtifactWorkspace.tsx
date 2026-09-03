@@ -714,7 +714,7 @@ function ChatArtifactWorkspaceView({
   /**
    * Why a chat mutation was refused, in the operator's words.
    *
-   * The gateway's RespondFn is (ok, payload, error), and these handlers report
+   * The runtime's RespondFn is (ok, payload, error), and these handlers report
    * a refusal as `respond(false, { error: code, message: "..." })` -- so the
    * explanation arrives in `payload`, and the protocol `error` field is empty.
    * Reading only `res.error.message` meant every refusal fell through to a

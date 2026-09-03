@@ -309,7 +309,7 @@ export const BedrockDiscoverySchema = z
 
 // NOTE: model routing deliberately does NOT live in config -- rules, lists,
 // per-chat routes, activations, and availability flags are rows in the
-// gateway-owned routing store (src/agents/routing/store.ts). See
+// runtime-owned routing store (src/agents/routing/store.ts). See
 // planning/models/model-router.md.
 export const ModelsConfigSchema = z
   .object({

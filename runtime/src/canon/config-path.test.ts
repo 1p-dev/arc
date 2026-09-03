@@ -230,7 +230,7 @@ describe("canon config-path: the split-spelling valve says so out loud", () => {
 });
 
 // The container preflight (plugin/scripts/docker-setup.mjs) runs before the
-// gateway, so the config file it seeds is the one a tenant is born with. It no
+// runtime, so the config file it seeds is the one a tenant is born with. It no
 // longer carries a copy of the naming rule: it IMPORTS this module through the
 // `state-paths` seam, which the image resolves to the built dist. What is
 // pinned here is that it keeps doing so -- and its remaining KNOWN divergences,

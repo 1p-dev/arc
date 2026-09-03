@@ -15,7 +15,7 @@ const JobCancelInput = {
  *
  * Every rule about what cancelling a job does -- the order of the durable
  * writes, the cooperative stops, what the response may honestly claim -- lives
- * in `jobs/lifecycle/cancel.ts`, shared with the `job.cancel` gateway method
+ * in `jobs/lifecycle/cancel.ts`, shared with the `job.cancel` runtime method
  * the job page calls. This file is the tool schema, the description the agent
  * reads, and the JSON envelope.
  */

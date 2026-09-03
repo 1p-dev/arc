@@ -35,7 +35,7 @@ import {
  *     plus one; smaller growth is printed as a note, because polled and
  *     event-driven fetches jitter with timing).
  *
- * It needs a live UI over a live gateway, so it is opt-in:
+ * It needs a live UI over a live runtime, so it is opt-in:
  *
  *   PLAYWRIGHT_WS_HOT_PATH=1 PLAYWRIGHT_NO_WEB_SERVER=1 \
  *   PLAYWRIGHT_BASE_URL=https://localhost:3248 npm run e2e -- ws-hot-path.spec.ts

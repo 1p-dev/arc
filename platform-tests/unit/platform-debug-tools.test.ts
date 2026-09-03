@@ -9,7 +9,7 @@
  * The doubles name the REAL modules rather than the plugin-sdk seams these
  * files currently import through. The seams re-export with live bindings, so
  * the same doubles bite after the move -- this file needs no repointing when
- * the tools become gateway modules.
+ * the tools become runtime modules.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

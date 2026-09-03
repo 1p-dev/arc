@@ -69,7 +69,7 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
 
   it("is a second evaluation, not the same module object", () => {
     expect(pluginGraph.loadSecretStoreCache).not.toBe(
-      // The gateway's own binding, reached the ordinary way.
+      // The runtime's own binding, reached the ordinary way.
       (globalThis as never, resetDynamicToolSecretStoreForTests),
     );
     // The state lives on the well-known slot, which a module-scoped `let`
@@ -84,11 +84,11 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
     // The primer runs on the OTHER graph and claims the one-shot.
     pluginGraph.loadSecretStoreCache();
 
-    // Read back through the gateway's own slot: one claim, not two.
+    // Read back through the runtime's own slot: one claim, not two.
     const claimed = slot()?.legacyMigration;
     expect(claimed).not.toBeNull();
 
-    // And the gateway's reset reaches what the plugin graph set, which is what
+    // And the runtime's reset reaches what the plugin graph set, which is what
     // makes it one claim rather than two that happen to look alike.
     resetDynamicToolSecretStoreForTests();
     expect(slot()?.legacyMigration).toBeNull();

@@ -24,7 +24,7 @@ import {
 beforeEach(() => {
   callGatewayMock.mockReset();
   // Inject the mock through the deps seam as well: the vi.mock above does not
-  // reliably intercept this module's transitive gateway import in every
+  // reliably intercept this module's transitive runtime import in every
   // environment, and injection keeps these tests deterministic.
   __testing.setDepsForTest({ callGateway: callGatewayMock as never });
 });

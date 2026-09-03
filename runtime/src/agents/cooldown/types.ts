@@ -1,7 +1,7 @@
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 
 /**
- * Per-account cooldowns -- the gateway cools one ACCOUNT (auth profile) when it
+ * Per-account cooldowns -- the runtime cools one ACCOUNT (auth profile) when it
  * is over its usage limit (Claude / ChatGPT meter at 100%) or has been genuinely
  * rate-limited too many times (everyone else). The cooldown is written to the
  * existing auth-profile store (`usageStats[profileId].usageCooldownUntil`), so

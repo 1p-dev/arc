@@ -12,7 +12,7 @@
  *               email subject. A reference, NOT an auth token.
  *
  * The invariant is that `runKey` is never hydrated onto the FlowRun object, so
- * it cannot ride along into a gateway or UI response; `getRunKey` is the only
+ * it cannot ride along into a runtime or UI response; `getRunKey` is the only
  * way to read it. Nothing asserted that before this suite.
  *
  * The subject is `plugin/src/flowRegistry.ts`, pinned where it sits before it

@@ -1,6 +1,6 @@
 /**
  * The per-agent tool-allowlist reader: THE answer to "is tool X available to
- * agent Y", owned by the gateway.
+ * agent Y", owned by the runtime.
  *
  * One reader, used by BOTH `tools_load` (the load-time
  * `unavailable_for_agent` check) and the dispatch-time failure classifier
@@ -70,7 +70,7 @@ export function toolPolicyFromConfig(
  * visibility tiers all consume, so a name here reaches the agent; a name only
  * in the visibility predicates is advertised and then refused by the loader,
  * which is how operator_notify stayed blocked on the live re-run of #339 after
- * the first two fixes (the gateway rule in
+ * the first two fixes (the runtime rule in
  * runtime/src/agents/required-runtime-tools.ts and the visibility floor were
  * both right, and this reader was the layer the loader asked). The floor
  * predicates in `visibility.ts` decide the same thing for advertisement;

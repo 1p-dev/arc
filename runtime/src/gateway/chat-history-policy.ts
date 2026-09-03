@@ -199,7 +199,7 @@ function extractAssistantTextForSilentCheck(message: unknown): string | undefine
   return texts.length > 0 ? texts.join("\n") : undefined;
 }
 
-/** Apply the gateway's canonical display and metadata policy to history rows. */
+/** Apply the runtime's canonical display and metadata policy to history rows. */
 export function sanitizeChatHistoryMessages(messages: unknown[]): unknown[] {
   const stripped = stripEnvelopeFromMessages(messages);
   if (stripped.length === 0) {

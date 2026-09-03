@@ -5,7 +5,7 @@
  * `usageStats` is the authoritative state and `cooldowns.list` is the source of
  * truth; this is just a nudge to refetch/grey now.
  *
- * The gateway (`server.impl`) wires the sink to `broadcast("cooldowns.changed",
+ * The runtime (`server.impl`) wires the sink to `broadcast("cooldowns.changed",
  * ...)`. The cooldown coordinator emits on `set`; the `cooldowns.clear` RPC
  * emits on `cleared`. Natural expiry needs no event -- the UI already holds
  * `until` and un-greys itself once `now > until`.
@@ -18,7 +18,7 @@ type CooldownEventSink = (event: CooldownEvent) => void;
 
 let sink: CooldownEventSink | null = null;
 
-/** Wire the broadcast (gateway). Pass null to detach (also the test seam). */
+/** Wire the broadcast (runtime). Pass null to detach (also the test seam). */
 export function setCooldownEventSink(fn: CooldownEventSink | null): void {
   sink = fn;
 }

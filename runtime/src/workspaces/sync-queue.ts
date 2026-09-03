@@ -39,7 +39,7 @@ type SyncQueueState = {
  *
  * Plugin code reaches this module through `easy/plugin-sdk/easy-workspaces`,
  * which the plugin loader evaluates in its own graph, so the module object the
- * plugin binds is not the one the gateway's own importers bind. Module-scoped
+ * plugin binds is not the one the runtime's own importers bind. Module-scoped
  * arrays would give each graph its own queue: the instance-wide cap would
  * silently become one transfer per graph, and same-key exclusion would stop
  * excluding, which is precisely the pile-up of concurrent rclone passes over one

@@ -1,16 +1,16 @@
 /**
  * Where the bundled agent template gallery is.
  *
- * The gallery is CONTENT and content ships as gateway assets (ruling R4), so
+ * The gallery is CONTENT and content ships as runtime assets (ruling R4), so
  * it is not under the state dir or the config home the way the rest of
- * `paths.ts` is: it is `<gateway package root>/assets/templates` in every
+ * `paths.ts` is: it is `<runtime package root>/assets/templates` in every
  * layout -- the repo's `runtime/assets/templates` in a source checkout,
  * `/app/assets/templates` in the image, the installed package's `assets/`
  * on bare metal.
  *
  * WHY THIS IS NOT ADJACENCY. The loader used to find the gallery with
  * `import.meta.url` plus `..`, which works only while the loader lives inside
- * the plugin bundle. Compiled into the gateway the same trick resolves a
+ * the plugin bundle. Compiled into the runtime the same trick resolves a
  * directory no tenant has, and the miss is SILENT: a missing templates dir is
  * legitimately "no templates" to the loader, so the Forge would simply show an
  * empty gallery and nothing would fail. `shipped-notes.ts` carries the same
@@ -33,7 +33,7 @@ type Env = NodeJS.ProcessEnv;
 export const BUNDLED_TEMPLATES_DIRNAME = "templates";
 
 /**
- * The candidate gallery directories for a given gateway package root -- one
+ * The candidate gallery directories for a given runtime package root -- one
  * per layout the content fact knows, which since ruling R4 is one:
  * `<package root>/assets/templates`.
  *

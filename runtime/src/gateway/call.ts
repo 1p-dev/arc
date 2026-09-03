@@ -192,7 +192,7 @@ export function ensureExplicitGatewayAuth(params: {
 /**
  * True when a ws/wss/http/https URL targets a loopback host (127.0.0.1, ::1,
  * localhost, and mapped forms). Used to keep embedded self-connections on
- * loopback even when OPENCLAW_GATEWAY_URL names the gateway's public origin.
+ * loopback even when OPENCLAW_GATEWAY_URL names the runtime's public origin.
  */
 function isLoopbackWebSocketUrl(url: string): boolean {
   try {
@@ -237,16 +237,16 @@ export function buildGatewayConnectionDetails(
         ? undefined
         : readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
   const allowPrivateWs = process.env.EASY_ALLOW_INSECURE_PRIVATE_WS === "1";
-  // OPENCLAW_GATEWAY_URL is the gateway's PUBLIC origin, set on every deployment so
-  // the UI/sidecar and external links can reach the gateway. It must NOT be used as a
-  // self-connection target: embedded agents and plugins run inside the gateway process
+  // OPENCLAW_GATEWAY_URL is the runtime's PUBLIC origin, set on every deployment so
+  // the UI/sidecar and external links can reach the runtime. It must NOT be used as a
+  // self-connection target: embedded agents and plugins run inside the runtime process
   // and have to self-connect via loopback. On Kubernetes a public https/wss endpoint
   // hairpins back to the pod's own ingress, where the WebSocket upgrade returns HTTP 200
   // instead of a 101 and the connection dies with a 1006 abnormal closure -- so every
   // job/coordinator spawn fails. (The earlier isSecureWebSocketUrl gate did not help:
   // it normalizes https:// to wss:// and returns true.) Honor the env override only when
   // it is secure AND either we are in genuine remote mode -- where the env var legitimately
-  // names a remote gateway -- or it already targets a loopback host; otherwise fall back
+  // names a remote runtime -- or it already targets a loopback host; otherwise fall back
   // to localUrl (127.0.0.1). CLI --url overrides are unaffected.
   const envUrlOverride =
     rawEnvUrl && isSecureWebSocketUrl(rawEnvUrl, { allowPrivateWs })

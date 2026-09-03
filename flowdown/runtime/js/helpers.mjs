@@ -152,7 +152,7 @@ export function interpolate(template, values = {}) {
 // sanitiseAgentText — defence-in-depth scrub for LLM responses that reach
 // a human-visible surface (Zendesk note, email body, Slack message, draft
 // reply). Strips tool-call markup the model occasionally echoes back, JSON
-// envelopes, markdown fences, and the auto-prepend framing the gateway
+// envelopes, markdown fences, and the auto-prepend framing the runtime
 // adds when `skills: [...]` is passed.
 //
 // Usage:
@@ -162,7 +162,7 @@ export function interpolate(template, values = {}) {
 //
 // The primary leak vector (a <skills_load> directive in the prompt that the
 // model echoes back as literal text) was closed by passing `skills:` into
-// callAgentText so the gateway auto-prepends bodies instead — see
+// callAgentText so the runtime auto-prepends bodies instead — see
 // flowdown-compiler-credentials § 6 and
 // engram/inbox/2026-05-18-skills-as-runtime-injection.md. This helper stays
 // as defence-in-depth for the cases the new shape doesn't cover: JSON
@@ -179,10 +179,10 @@ export function interpolate(template, values = {}) {
 // validateEntryPointInput — artifact-side schema validation
 //
 // When the source FLOW.md declares a `## Entry Point`, the compiler embeds
-// the parsed JSON Schema on the manifest. The gateway also validates input
+// the parsed JSON Schema on the manifest. The runtime also validates input
 // in flow_runs_start before spawning, but the artifact should re-validate
 // at the top of main() to:
-//   - catch direct artifact invocations that bypassed the gateway
+//   - catch direct artifact invocations that bypassed the runtime
 //   - apply defaults for optional fields with `default <value>` modifiers
 //   - give the artifact a typed, validated input object to work with
 //
@@ -217,7 +217,7 @@ export function sanitiseAgentText(text, opts = {}) {
   out = out.replace(/<skills_load\b[^>]*\/?>/gi, "").trim();
   out = out.replace(/<skill_load\b[^>]*\/?>/gi, "").trim();
 
-  // 2. Strip the gateway's skill-body auto-prepend framing if the model
+  // 2. Strip the runtime's skill-body auto-prepend framing if the model
   // echoed it (rare but possible). The framing is:
   //   <<< SKILL: <name> (<source>) >>>
   //   <body>

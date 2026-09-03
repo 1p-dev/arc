@@ -23,7 +23,7 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
 
-// surface-presence is gateway-owned now and imports the writer directly, so the
+// surface-presence is runtime-owned now and imports the writer directly, so the
 // seam mock above no longer covers it. Without this the real writer loads, and
 // with it the channel extensions, which this lane cannot resolve.
 vi.mock("../../runtime/src/gateway/system-entry.js", () => ({

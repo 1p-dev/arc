@@ -2,7 +2,7 @@
  * The sync engine, driven end to end through its boot entry point.
  *
  * Matrix rows C3, C4 and C6 of .local/plugin-migration/10-skills/TESTS.md, owed
- * by the move that brought this file into the gateway. They are pinned through
+ * by the move that brought this file into the runtime. They are pinned through
  * `ensureOrchestrationSkills` rather than against the internals, because the
  * ORDER is part of the contract: the prune runs before discovery so a removed
  * top-level shadow lets its child resolve afterwards, and the orphan merge runs

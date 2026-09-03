@@ -12,7 +12,7 @@
  *     `fireCompiledTrigger` and update `lastFiredAt` so we don't
  *     re-fire the same slot on the next tick.
  *   - Single fire per missed slot. We do not catch up multiple missed
- *     fires from a long downtime — if the gateway was down across a
+ *     fires from a long downtime — if the runtime was down across a
  *     day's worth of slots, we fire the most recent due slot only.
  *
  * Runs single-instance via `_running` guard. Timer is unref'd so it
@@ -155,7 +155,7 @@ export async function runFlowCronTick(api: EasyPluginApi): Promise<void> {
 
 export function startFlowCronScheduler(api: EasyPluginApi): void {
   if (_timer) return;
-  // Run once shortly after startup so a freshly-restarted gateway
+  // Run once shortly after startup so a freshly-restarted runtime
   // picks up missed slots without waiting for the first interval.
   setTimeout(() => { void tick(api); }, 5_000).unref?.();
   _timer = setInterval(() => { void tick(api); }, TICK_INTERVAL_MS);

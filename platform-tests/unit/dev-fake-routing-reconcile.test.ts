@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * `dev-fake/routing.ts` (gateway-owned since chunk 11) had no coverage. It is the one boot step of
+ * `dev-fake/routing.ts` (runtime-owned since chunk 11) had no coverage. It is the one boot step of
  * this fixture that talks to the router, and it runs on EVERY boot -- including
  * with the flag off, where its job is to remove the fake routes. Two properties
  * matter and neither was held:
@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    `b720494af`);
  *  - it never throws into boot. The router RPC is not up when the plugin boots,
  *    so the retry loop is the normal path, and its exhaustion has to warn and
- *    return rather than take the gateway down with it.
+ *    return rather than take the runtime down with it.
  */
 
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -19,7 +19,7 @@ let table: Record<string, unknown> = {};
 let failuresRemaining = 0;
 
 /**
- * The reconcile moved to the gateway in chunk 11 and imports the loopback
+ * The reconcile moved to the runtime in chunk 11 and imports the loopback
  * client DIRECTLY, so mocking `easy/plugin-sdk/easy-gateway` would be INERT --
  * and not silently: every case would spend its six retries against a real
  * connection before failing. Enumerated rather than spread over

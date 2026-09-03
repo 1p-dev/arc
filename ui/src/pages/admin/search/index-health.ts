@@ -74,7 +74,7 @@ export function indexHealth(
   if (!status) {
     return loading
       ? { tone: "unknown", label: "Checking…", detail: null }
-      : { tone: "unknown", label: "Unknown", detail: "The gateway has not answered yet." };
+      : { tone: "unknown", label: "Unknown", detail: "The runtime has not answered yet." };
   }
   if (!status.configured) {
     return {

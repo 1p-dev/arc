@@ -129,7 +129,7 @@ async function waitForRun(
       if (result.waitExpired !== true) {
         throw new Error(result.error || "prepared_agent_task_run_timed_out");
       }
-      // A defensive macrotask yield prevents a malformed or old gateway from
+      // A defensive macrotask yield prevents a malformed or old runtime from
       // turning immediately-resolved wait slices into a promise microtask spin.
       await new Promise<void>((resolve) => setImmediate(resolve));
       continue;

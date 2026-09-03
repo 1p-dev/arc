@@ -30,7 +30,7 @@ import {
   type ConfigDiff,
 } from "./config-diff.js";
 
-// The config path is resolved lazily through the gateway canon so it honours
+// The config path is resolved lazily through the runtime canon so it honours
 // EASY_CONFIG_PATH and EASY_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
 // at every read/write site, never cache the value.
@@ -49,10 +49,10 @@ function configPath(): string { return resolveEasyConfigPath(); }
 function backupDir(): string { return path.join(resolveEasyStateDir(), "config-backups"); }
 
 /**
- * Validate a config object against the gateway's Zod schema by writing it
+ * Validate a config object against the runtime's Zod schema by writing it
  * to a temporary file and running the SDK's snapshot reader against it.
  *
- * Uses EASY_CONFIG_PATH override so the gateway's reader parses our
+ * Uses EASY_CONFIG_PATH override so the runtime's reader parses our
  * temp file instead of the live config. Returns null if valid, or an
  * array of issue strings if invalid. Falls back gracefully if the SDK
  * import fails (e.g. version mismatch).
@@ -103,7 +103,7 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
     // Schema validator unavailable. Mark this distinctly from real schema
     // errors so the writer can offer the operator a dangerous-override path.
     // The old behaviour silently returned null (treated as valid) which let
-    // bad configs land on disk and crash-loop the gateway at next restart.
+    // bad configs land on disk and crash-loop the runtime at next restart.
     const msg = err instanceof Error ? err.message : String(err);
     console.warn(`[site_admin] config validator unavailable: ${msg}`);
     return [`${VALIDATOR_UNAVAILABLE_PREFIX} ${msg}`];
@@ -280,7 +280,7 @@ function writeFailurePayload(error: unknown): WriteFailurePayload {
 }
 
 /**
- * Write config safely (#73). Validates the candidate against the gateway's Zod
+ * Write config safely (#73). Validates the candidate against the runtime's Zod
  * schema first (live file untouched on failure), then under a cross-process
  * lock: snapshots the live file to a date-stamped .bak, writes atomically
  * (temp file + rename, so a crash or race never leaves trailing garbage), and
@@ -400,12 +400,12 @@ async function writeConfig(
       return noWriteResult(beforeComposed);
     }
     // Persist via openclaw's writeConfigFile rather than a raw atomic write so
-    // the change is visible to the RUNNING gateway immediately -- not just on
+    // the change is visible to the RUNNING runtime immediately -- not just on
     // disk until a restart. writeConfigFile writes atomically to the resolved
     // config path (the $EASY_STATE_DIR real file; the ~/.openclaw symlink is
     // left intact, same as the old realpath dance) AND re-pins the in-process
     // runtime config snapshot. A raw file write leaves the edit invisible to the
-    // live gateway because loadConfig() serves a pinned snapshot and the
+    // live runtime because loadConfig() serves a pinned snapshot and the
     // config-file watcher does not fire on k8s volumes (atomic writes onto
     // /data/state deliver no fs events). `config` is the full disk-read config,
     // so the merge never drops agents a stale snapshot is missing; SecretRefs
@@ -640,7 +640,7 @@ function toolPolicyAuthorityError(keys: string[]): {
 }
 
 // Display/identity fields that the UI picks up live via an agents.updated nudge
-// (no gateway restart, no page refresh). Used to give the agent an accurate
+// (no runtime restart, no page refresh). Used to give the agent an accurate
 // "applied live" vs "restart may be needed" message after update_agent.
 const LIVE_AGENT_FIELDS = new Set([
   "name", "emoji",
@@ -762,7 +762,7 @@ export function applyConfigOp(
   if (existing && typeof existing === "object" && !Array.isArray(existing)) {
     for (const [key, value] of Object.entries(updates)) {
       // A null or absent value is IGNORED, never deleted: update_config has no
-      // removal path. The gateway's config.patch is RFC 7386 and DOES delete on
+      // removal path. The runtime's config.patch is RFC 7386 and DOES delete on
       // null, so the two writers disagree -- record the skip rather than let the
       // caller believe the key was written.
       if (value === undefined || value === null) {
@@ -1213,12 +1213,12 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         case "restart": {
-          // Ask the gateway's own restart scheduler for an in-process restart --
-          // the plugin runs INSIDE the gateway process. The run loop's SIGUSR1
-          // handler re-runs gateway start(): it re-reads openclaw.json from disk
+          // Ask the runtime's own restart scheduler for an in-process restart --
+          // the plugin runs INSIDE the runtime process. The run loop's SIGUSR1
+          // handler re-runs runtime start(): it re-reads openclaw.json from disk
           // (rebuilding a stale runtime config snapshot, so agents added since
           // boot reappear) and recreates the server, plugins and channels. Same
-          // path config.patch and the core `gateway` tool use; works identically
+          // path config.patch and the core `runtime` tool use; works identically
           // on k8s and bare-metal, no process-exit/supervisor dependency.
           // Requires commands.restart !== false (the default).
           //

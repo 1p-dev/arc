@@ -1,4 +1,4 @@
-// Boot-time cleanup for the Model Router migration: once the gateway has
+// Boot-time cleanup for the Model Router migration: once the runtime has
 // migrated the legacy model config into the routing store (routing.db's
 // `migratedFrom` setting is present), the deprecated keys
 // `agents.defaults.model` and `agents.list[].model` are dead weight in
@@ -42,7 +42,7 @@ export async function cleanupLegacyModelKeys(params: { logger: Logger }): Promis
   }
 
   // Locked read-modify-write with a runtime snapshot refresh (#139): a raw
-  // disk write here was invisible to the running gateway (pinned snapshot) and
+  // disk write here was invisible to the running runtime (pinned snapshot) and
   // its next own write resurrected the just-removed legacy keys, so this
   // cleanup silently re-ran every boot. Fail-open: an unreadable config or a
   // lock timeout is deferred to the next boot, never fatal.

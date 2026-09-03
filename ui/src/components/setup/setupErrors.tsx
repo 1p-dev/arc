@@ -8,7 +8,7 @@ export interface ErrorInfo {
 }
 
 export const INSTANCE_UNAVAILABLE: ErrorInfo = {
-  title: "Your instance is temporarily unavailable",
+  title: "Your installation is temporarily unavailable",
   description:
     "It should connect automatically, but this can take up to 10 minutes. Contact support if it doesn't resolve itself.",
 };
@@ -22,7 +22,7 @@ export const INSTANCE_UNAVAILABLE: ErrorInfo = {
  * `tone="info"` -- nothing is broken, so it should not read like an alert.
  */
 export const INSTANCE_RECONNECTING: ErrorInfo = {
-  title: "Your instance may be updating, or restarting",
+  title: "Your installation may be updating, or restarting",
   description: "You'll be connected as soon as it is back online.",
 };
 
@@ -63,7 +63,7 @@ function getHttpErrorInfo(err: EasyAuthHttpError): ErrorInfo {
       return {
         title: "Wrong server address",
         description:
-          "This address isn't recognised as your instance. If you're using a custom URL, double-check it; otherwise contact support.",
+          "This address isn't recognised as your installation. If you're using a custom URL, double-check it; otherwise contact support.",
       };
     case 429:
       return {
@@ -87,15 +87,15 @@ function getMessageInfo(message: string): ErrorInfo {
   const lower = message.toLowerCase();
 
   // Token-specific errors before the generic "unauthorized" bucket — the
-  // gateway reports close-code 1008 with reason "unauthorized: gateway
+  // runtime reports close-code 1008 with reason "unauthorized: runtime
   // token mismatch …", which the previous logic mis-attributed to a
   // generic "session expired" or worse, fell through to "temporarily
   // unavailable". Give the operator a clear, fixable message.
   if (lower.includes("token mismatch") || lower.includes("token_mismatch")) {
     return {
-      title: "Wrong gateway token",
+      title: "Wrong runtime token",
       description:
-        "The token doesn't match what the gateway expects. Open Settings → Gateway and paste the correct token (the operator who set up this dashboard can share it). Or click 'Login again' to start over.",
+        "The token doesn't match what the runtime expects. Open Settings → Runtime and paste the correct token (the operator who set up this dashboard can share it). Or click 'Login again' to start over.",
     };
   }
 

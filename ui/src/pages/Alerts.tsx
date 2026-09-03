@@ -93,7 +93,7 @@ type ChannelSpec = {
 };
 
 // Channels listed here are supported by the Easy plugin runtime shipped
-// with this gateway build. To add a new channel, verify the runtime exposes
+// with this runtime build. To add a new channel, verify the runtime exposes
 // `api.runtime.channel.<id>.sendMessage<Channel>(to, text, opts?)` and add
 // both here and to CHANNEL_SEND_FN in plugin/index.ts.
 const CHANNEL_CATALOGUE: ChannelSpec[] = [
@@ -126,7 +126,7 @@ type ChannelTarget = Record<string, string>;
 /**
  * Canonical shape: each channel id maps to an ARRAY of targets. In-app has an
  * empty array (no target fields). Legacy single-object configs arrive
- * normalised from the gateway.
+ * normalised from the runtime.
  */
 type ChannelTargets = Record<string, ChannelTarget[]>;
 type Routing = Partial<Record<"default" | Tier["key"], string[]>>;
@@ -213,7 +213,7 @@ export default function Alerts() {
     const errMsg = errPayload.message
       ?? errPayload.error
       ?? (res.error as { message?: string } | undefined)?.message
-      ?? "Save failed. The gateway may not have the operator.setConfig method -- try restarting it after rebuilding the plugin.";
+      ?? "Save failed. The runtime may not have the operator.setConfig method -- try restarting it after rebuilding the plugin.";
     setSaveError(errMsg);
     return false;
   }, [gw]);

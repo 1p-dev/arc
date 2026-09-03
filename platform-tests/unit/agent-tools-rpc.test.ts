@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   mutateResults: [] as unknown[],
 }));
 
-// Doubles follow the code: the moved module imports the gateway modules
+// Doubles follow the code: the moved module imports the runtime modules
 // directly, so a double on the seam it no longer uses would be inert.
 vi.mock("../../runtime/src/agents/tools/registry/agent-tool-config.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -42,7 +42,7 @@ vi.mock("../../runtime/src/agents/tools/registry/agent-tool-config.js", async (i
   };
 });
 
-// Doubles follow the code: the moved module imports the gateway modules
+// Doubles follow the code: the moved module imports the runtime modules
 // directly, so a double on the seam it no longer uses would be inert.
 vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();

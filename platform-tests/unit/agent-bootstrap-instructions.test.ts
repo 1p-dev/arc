@@ -128,7 +128,7 @@ describe("the shared exclusion predicate", () => {
 
 describe("instruction size ceilings", () => {
   it("keeps the prompt render ceiling in step with the write ceiling", () => {
-    // The gateway refuses a write above INSTRUCTION_FILE_MAX_BYTES, and the
+    // The runtime refuses a write above INSTRUCTION_FILE_MAX_BYTES, and the
     // prompt truncates above INSTRUCTION_RENDER_MAX_CHARS. If the render
     // ceiling drifts below the write ceiling, a file the service happily
     // accepted would silently arrive truncated; if it drifts above, a file

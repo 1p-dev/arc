@@ -9,12 +9,12 @@ export { FlowdownVaultClient } from "./vault.mjs";
 const DEFAULT_TIMEOUT_MS = Number(globalThis.process?.env?.FLOWDOWN_RUNTIME_TIMEOUT_MS) || 30_000;
 
 // flow.runtime.callAgent is the one RPC that legitimately blocks for the
-// caller-supplied timeoutMs (the gateway holds the request open while a
+// caller-supplied timeoutMs (the runtime holds the request open while a
 // possibly tool-using subagent runs, then returns a structured result — a
 // timed_out status is a SUCCESSFUL return, not a transport error). The
 // transport timer must therefore outlast that wait, or it kills the child
-// before the gateway can answer. For every other RPC the base timeout stands.
-// Margin covers gateway round-trip + subagent teardown after its own deadline.
+// before the runtime can answer. For every other RPC the base timeout stands.
+// Margin covers runtime round-trip + subagent teardown after its own deadline.
 const CALL_AGENT_TIMEOUT_MARGIN_MS = 30_000;
 function transportTimeoutFor(base, method, params) {
   if (
@@ -197,7 +197,7 @@ export class FlowdownRuntime {
     const prompt = requiredString(options.prompt, "prompt");
     const responseFormat = normaliseResponseFormat(options);
     const agentId = optionalString(options.agentId);
-    // `skills`: optional array of skill names. The gateway resolves each to
+    // `skills`: optional array of skill names. The runtime resolves each to
     // its SKILL.md body and auto-prepends an instructional preamble to the
     // prompt. Replaces the older "tell the LLM to call skills_load" pattern
     // (which leaked <skills_load> tags into agent output -- see
@@ -227,7 +227,7 @@ export class FlowdownRuntime {
    *   { skills: [{ name, source, content }, ...] }
    *
    * For most artifacts you should just pass `skills: config.skills` into
-   * `callAgent` / `callAgentText` / `callAgentJson` -- the gateway will
+   * `callAgent` / `callAgentText` / `callAgentJson` -- the runtime will
    * resolve and auto-prepend. Use this lower-level call only when you
    * want to inspect / cache / template the skill body yourself.
    */
@@ -295,7 +295,7 @@ export class FlowdownRuntime {
   // Flow Runtime v4 verbs
   // ---------------------------------------------------------------------------
   // The fifteen v4 verbs (SURFACE.md § 3) layered on top of the v3
-  // transport. Each returns the gateway's payload as-is so the artifact
+  // transport. Each returns the runtime's payload as-is so the artifact
   // can branch on `correlationId`, `error`, etc. without further
   // unwrapping. SDK-side ergonomic helpers (sync wrappers that combine
   // fire+await) live below the raw bindings — they call the same
@@ -393,7 +393,7 @@ export class FlowdownRuntime {
   /** WEBHOOK — register a one-shot URL the artifact can hand to an external
    *  service. Resolves with `{ok:true, name, url, correlationId, expiresAt}`
    *  on success, or `{ok:false, error, reason, feature?}` on failure (e.g.
-   *  EASY_PUBLIC_URL not configured on this gateway).
+   *  EASY_PUBLIC_URL not configured on this runtime).
    *
    *  Caller-supplied `correlationId` is what the matching `await({kind:"webhook",
    *  correlationId})` registers against. The runtime publishes a
@@ -445,7 +445,7 @@ export class FlowdownRuntime {
 
   // SURFACE.md verb names (snake_case) as aliases. The JS SDK's
   // canonical method names are camelCase; the verb names mirror the
-  // gateway-side RPC labels so templates/examples can stay readable
+  // runtime-side RPC labels so templates/examples can stay readable
   // and language-agnostic-looking. Both forms are supported.
   ask_agent(options) {
     return this.askAgent(options);
@@ -638,7 +638,7 @@ export class CliGatewayTransport {
   async request(method, params = {}) {
     const { spawn } = await import("node:child_process");
     const spawnImpl = this.spawnImpl ?? spawn;
-    // For a blocking callAgent the child CLI's own gateway request must also
+    // For a blocking callAgent the child CLI's own runtime request must also
     // outlast the agent run, so propagate the effective timeout down via env
     // (the CLI reads FLOWDOWN_RUNTIME_TIMEOUT_MS). Give the parent a small
     // head-start margin over the child so the child returns a clean error or
@@ -731,7 +731,7 @@ export class WebSocketGatewayTransport {
       }, this.timeoutMs);
 
       ws.onopen = () => {
-        // The gateway should send connect.challenge next. Some adapters may
+        // The runtime should send connect.challenge next. Some adapters may
         // accept connect immediately, so we wait for either challenge or close.
       };
 

@@ -32,7 +32,7 @@ describe("workspace mount progress", () => {
   });
 
   function progressHandler(): (request: any) => Promise<void> {
-    // The gateway's own handler table since chunk 08 moved these three methods
+    // The runtime's own handler table since chunk 08 moved these three methods
     // out of the plugin; the cases below are unchanged.
     return workspaceMountActionHandlers["workspace.mount.progress"] as unknown as (
       request: any,

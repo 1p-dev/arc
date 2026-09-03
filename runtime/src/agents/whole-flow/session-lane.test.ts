@@ -7,7 +7,7 @@
  * the user's "forget it" queues BEHIND the very work it should stop, which then
  * runs 12m44s to completion. These tests pin the mechanics of that behaviour at
  * the seam where they live -- `src/process/command-queue.ts` -- with no model,
- * no gateway, and ~30ms tasks.
+ * no runtime, and ~30ms tasks.
  *
  * L1/L3/L4 are pins-current: they document the queue as it stands. L2 was the
  * pins-current record of the #481 silence -- the only wait hook (`onWait`)

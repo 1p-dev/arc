@@ -502,7 +502,7 @@ function buildAgentAvatarUrl(
     // path.resolve normalises ".." but does not follow symlinks, so a lexical
     // check alone passes for a link whose own path sits inside the workspace
     // while its target does not. An agent can write that link itself, which
-    // would hand the route any file the gateway can read. Compare real paths.
+    // would hand the route any file the runtime can read. Compare real paths.
     const realWorkspace = tryResolveExistingPath(workspace);
     const realResolved = tryResolveExistingPath(resolved);
     if (realWorkspace && realResolved) {
@@ -1279,7 +1279,7 @@ export function loadSessionGroup(sessionKey: string): SessionGroupResult | null 
 }
 
 /**
- * Resolve a group without monopolising the gateway event loop. This is the RPC
+ * Resolve a group without monopolising the runtime event loop. This is the RPC
  * path: each graph node remains a bounded point/index lookup, and control
  * returns to HTTP and websocket handling between nodes.
  */
@@ -1486,7 +1486,7 @@ export function listSessionsFromStore(params: ListSessionsFromStoreParams): Sess
 }
 
 /**
- * List sessions without monopolising the gateway event loop. This is the RPC
+ * List sessions without monopolising the runtime event loop. This is the RPC
  * path: an unfiltered listing over a large store used to block the loop for
  * the whole build (15.8 s observed in issue #372), timing out every other
  * client call in flight; yielding between row batches keeps HTTP and websocket

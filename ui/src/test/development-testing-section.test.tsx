@@ -139,7 +139,7 @@ describe("DevelopmentTestingSection", () => {
     expect(mocks.request).not.toHaveBeenCalled();
   });
 
-  it("uses the gateway set and clear contracts and refreshes the shared monitor", async () => {
+  it("uses the runtime set and clear contracts and refreshes the shared monitor", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     mocks.request.mockImplementation(async (method: string) => ({
       ok: true,

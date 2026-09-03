@@ -212,7 +212,7 @@ describe("subagent announce timeout config", () => {
     // Superseded contract: this case once asserted no retry for externally
     // delivered completion announces, on the premise that a retry could
     // double-send to the user. Announce agent calls now carry a deterministic
-    // idempotency key that is IDENTICAL across attempts, so the gateway
+    // idempotency key that is IDENTICAL across attempts, so the runtime
     // dedupes retries and the transient-error retry loop is safe for external
     // delivery too. What is worth guarding now is exactly that: every attempt
     // must reuse the same key, or retries become duplicates again.

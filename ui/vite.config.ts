@@ -30,10 +30,10 @@ try {
   }
 } catch { /* missing .git — leave commit blank */ }
 
-// When VITE_SIDECAR_URL points the dev UI at a REMOTE instance, the gateway
-// proxies below must target that instance rather than the loopback gateway.
+// When VITE_SIDECAR_URL points the dev UI at a REMOTE instance, the runtime
+// proxies below must target that instance rather than the loopback runtime.
 // (A deployed instance's login returns an empty gatewayUrl, so the UI falls
-// back to wss://<dev-host>/ws — which has to reach the remote gateway.)
+// back to wss://<dev-host>/ws — which has to reach the remote runtime.)
 // Read it directly from the shell env or ui/.env so we don't need loadEnv here.
 let remoteInstance = (process.env.VITE_SIDECAR_URL ?? "").trim();
 if (!remoteInstance) {
@@ -45,7 +45,7 @@ if (!remoteInstance) {
     }
   } catch { /* ignore */ }
 }
-// http(s) origin for gateway HTTP routes; ws(s) origin for the gateway socket.
+// http(s) origin for runtime HTTP routes; ws(s) origin for the runtime socket.
 const gatewayHttpTarget = remoteInstance || "http://127.0.0.1:19001";
 const gatewayWsTarget = remoteInstance ? remoteInstance.replace(/^http/i, "ws") : "ws://127.0.0.1:19001";
 
@@ -93,17 +93,17 @@ export default defineConfig(({ mode }) => ({
     allowedHosts: true,
     https: process.env.VITE_NO_HTTPS ? undefined : loadDevCerts(mode),
     proxy: {
-      // Gateway WebSocket. A deployed instance's login returns an empty
+      // Runtime WebSocket. A deployed instance's login returns an empty
       // gatewayUrl, so the UI connects to wss://<dev-host>/ws -- forward that
-      // to the gateway (the remote instance when VITE_SIDECAR_URL is set,
-      // otherwise the loopback gateway).
+      // to the runtime (the remote instance when VITE_SIDECAR_URL is set,
+      // otherwise the loopback runtime).
       "/ws": {
         target: gatewayWsTarget,
         ws: true,
         changeOrigin: true,
         secure: true,
       },
-      // Phase 49 (same-origin gateway proxy): the UI connects to
+      // Phase 49 (same-origin runtime proxy): the UI connects to
       // ws://<page-host>:3248/gateway and vite forwards the WS upgrade
       // to the openclaw gateway on loopback. Lets the dashboard work
       // from anywhere that can reach this dev server (Cloudflare Tunnel,
@@ -114,7 +114,7 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/gateway/, ""),
       },
-      // Gateway HTTP endpoints (chat attachments, branding favicons, etc.)
+      // Runtime HTTP endpoints (chat attachments, branding favicons, etc.)
       // also flow through the same origin so the Bearer-token + CORS-free
       // fetch path is identical regardless of where the dashboard is opened.
       "/__jobs__": {

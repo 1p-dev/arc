@@ -82,7 +82,7 @@ export function useExecApprovals() {
         sortedActive(rows.map(readPendingApproval).filter(Boolean) as PendingExecApproval[]),
       );
     } catch {
-      // Older gateways have no snapshot method. Live events and /approve remain available.
+      // Older runtimes have no snapshot method. Live events and /approve remain available.
     }
   }, [gateway]);
 

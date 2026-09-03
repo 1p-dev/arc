@@ -211,7 +211,7 @@ export async function uploadChatAttachment(
 }
 
 /**
- * Wait for the gateway to reach "connected" status (up to ~10 s).
+ * Wait for the runtime to reach "connected" status (up to ~10 s).
  * Resolves immediately if already connected; rejects on abort or timeout.
  */
 function waitForGatewayConnection(
@@ -223,7 +223,7 @@ function waitForGatewayConnection(
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       cleanup();
-      reject(new Error("Gateway connection timed out — cannot upload attachments."));
+      reject(new Error("Runtime connection timed out — cannot upload attachments."));
     }, timeoutMs);
 
     const onAbort = () => {
@@ -266,7 +266,7 @@ async function uploadWorkspaceFileHttp(
   const base = gateway.httpBaseUrl;
   const token = gateway.token;
   if (!base || !token) {
-    throw new Error("Gateway not connected — cannot upload attachments.");
+    throw new Error("Runtime not connected — cannot upload attachments.");
   }
 
   let uploadId = input.checkpoint?.uploadId;

@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
 }));
 
-// Chunk 09 series B re-aim: the three chat methods are core gateway handlers
+// Chunk 09 series B re-aim: the three chat methods are core runtime handlers
 // now, so every double names the module the handler imports. Left at the seam
 // they would all have gone inert and the real modules would have run.
 vi.mock("../../runtime/src/sessions/transcript-append.js", () => ({
@@ -42,7 +42,7 @@ vi.mock("../../runtime/src/sessions/chat-attachment-manifest.js", () => ({
 }));
 
 vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
-  // A bare factory, not importOriginal: the real module reaches the gateway's
+  // A bare factory, not importOriginal: the real module reaches the runtime's
   // system-entry writer and, through it, the channel extensions, which the
   // plugin test lane cannot resolve. So every export is named here with an
   // inert default and the cases below override what they need.
@@ -112,7 +112,7 @@ afterEach(() => {
 });
 
 /**
- * The gateway request context each core handler is given. Injected by the
+ * The runtime request context each core handler is given. Injected by the
  * wrapper rather than written into every call site, so the cases below are
  * byte-identical to the ones that drove the plugin registration.
  */

@@ -25,7 +25,7 @@ import { registerSkillNotesRpc } from "./rpc-notes.js";
 import type { BundledRoots } from "./sync.js";
 
 /**
- * What the gateway cannot reach for itself. `resolveAgentWorkspaceDir` is the
+ * What the runtime cannot reach for itself. `resolveAgentWorkspaceDir` is the
  * plugin's role resolver (chunk 13), and only the plugin knows where its own
  * bundled content sits, so the roots come in the same way every other skills
  * entry point takes them.
@@ -46,7 +46,7 @@ export type RegisterGatewayMethod = (
 ) => void;
 
 /**
- * Register the `skills.*` gateway methods used by the UI skill
+ * Register the `skills.*` runtime methods used by the UI skill
  * picker, preview modal, and operator inspectors:
  *   - skills.content — bulk-fetch SKILL.md bodies (with frontmatter
  *     stripped) for up to 50 names, searching the synced skills dir
@@ -475,7 +475,7 @@ export function registerSkillsRpcs(
  * Core handlers since plugin-migration chunk 23 (cutover batch 1): the
  * skills.* and project.skills.* names in one map, bodies verbatim through the
  * registrar above. `deps` exists for the contract suites; production takes
- * the defaults -- the canon's bundled root (the roots step), the gateway's
+ * the defaults -- the canon's bundled root (the roots step), the runtime's
  * own workspace resolver and a subsystem logger.
  */
 export function buildSkillsHandlers(deps: Partial<SkillsRpcDeps> = {}): GatewayRequestHandlers {

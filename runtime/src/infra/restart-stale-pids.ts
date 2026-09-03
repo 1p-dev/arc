@@ -79,7 +79,7 @@ function parsePidsFromLsofOutput(stdout: string): number[] {
 }
 
 /**
- * Find PIDs of gateway processes listening on the given port using synchronous lsof.
+ * Find PIDs of runtime processes listening on the given port using synchronous lsof.
  * Returns only PIDs that belong to openclaw gateway processes (not the current process).
  */
 export function findGatewayPidsOnPortSync(
@@ -179,7 +179,7 @@ function pollPortOnce(port: number): PollResult {
 }
 
 /**
- * Synchronously terminate stale gateway processes.
+ * Synchronously terminate stale runtime processes.
  * Callers must pass a non-empty pids array.
  * Sends SIGTERM, waits briefly, then SIGKILL for survivors.
  */
@@ -246,7 +246,7 @@ function waitForPortFreeSync(port: number): void {
 }
 
 /**
- * Inspect the gateway port and kill any stale gateway processes holding it.
+ * Inspect the runtime port and kill any stale runtime processes holding it.
  * Blocks until the port is confirmed free (or the poll budget expires) so
  * the supervisor (systemd / launchctl) does not race a zombie process for
  * the port and enter an EADDRINUSE restart loop.

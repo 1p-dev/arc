@@ -19,12 +19,12 @@ export type SessionCatalogEntry = {
    * session's reports on every pass -- one round trip per session per hour,
    * regardless of what changed (#518).
    *
-   * `null` means the gateway did not tell us, and the only safe reading of that
+   * `null` means the runtime did not tell us, and the only safe reading of that
    * is "assume they moved": the sync refreshes and banks nothing. It is
    * deliberately NOT a parse error. A missing field aborting the sweep is how
    * full reindex died silently for twelve days on 2026-08-04, and losing a
    * cheap skip is worth far less than losing the sweep. The shared contract
-   * test is what keeps the gateway honest about emitting it.
+   * test is what keeps the runtime honest about emitting it.
    */
   reportsRev: string | null;
   lineage: string | null;
@@ -336,7 +336,7 @@ function requestJson(params: {
   });
 }
 
-/** Read the gateway-owned credential immediately before each request so rotation is live. */
+/** Read the runtime-owned credential immediately before each request so rotation is live. */
 export function readGatewayApiKeyFile(filePath: string): string {
   try {
     const stat = fs.lstatSync(filePath);

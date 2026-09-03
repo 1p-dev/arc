@@ -46,7 +46,7 @@ import { ensureGatewayStartupAuth } from "./startup-auth.js";
  * (registry.boot.test.ts precedent) while the behaviour runs here against
  * real fs, real config io, real reconcile and the real migration runner.
  * The config-guard half of the jump (an invalid config must not kill the
- * gateway before the repair) is pinned with the verbatim container argv in
+ * runtime before the repair) is pinned with the verbatim container argv in
  * cli/program/config-guard.test.ts.
  *
  * `OPENCLAW_DISABLE_CONFIG_CACHE=1` is set because two boots share this test
@@ -140,7 +140,7 @@ async function bootOnce(): Promise<{
   /**
    * The startup-auth persist (server.impl.ts `prepareGatewayStartupConfig` ->
    * `ensureGatewayStartupAuth`, persist: true): a token-less config generates
-   * a gateway token on its FIRST boot and persists it. The 1.1 matrix's F2
+   * a runtime token on its FIRST boot and persists it. The 1.1 matrix's F2
    * (vr11-c2-boot1 + vr11-c3-boot1, 2026-09-02): the writer's CAS baseline
    * was captured BEFORE the reconcile wrote to disk, so a token-less config
    * plus a config-changing reconcile in the same boot died once with

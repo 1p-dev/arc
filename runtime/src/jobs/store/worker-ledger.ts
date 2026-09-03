@@ -437,7 +437,7 @@ export function pruneOldTerminalWorkerRuns(retentionDays = 30): {
 }
 
 /**
- * Terminalise phantom-active rows left behind by a dead gateway process (#112).
+ * Terminalise phantom-active rows left behind by a dead runtime process (#112).
  * Workers are in-process subagent runs, so after a restart every row still in
  * `spawning`/`running` is a carcass -- there is no process that could bump it
  * again -- yet the durable ledger carried them as active indefinitely (the

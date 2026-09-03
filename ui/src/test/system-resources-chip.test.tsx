@@ -159,7 +159,7 @@ function renderChip(gateway: MockGatewayClient) {
 describe("SystemResourcesChip", () => {
   // Order matters: the lazy-start flag in monitors/hooks.ts is module-level,
   // so the "renders nothing" case must run before the monitor ever starts.
-  it("renders nothing when the gateway lacks the capability (no data)", async () => {
+  it("renders nothing when the runtime lacks the capability (no data)", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["health"], events: [] };
     const { queryByLabelText } = renderChip(gateway);

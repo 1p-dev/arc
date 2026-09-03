@@ -42,7 +42,7 @@ export type AgentProtectedPathSpec = {
 export type AgentProtectedPathPolicyOptions = {
   /** Explicit file-capability roots, normally the current agent workspace and media roots. */
   capabilityRoots?: readonly string[];
-  /** Gateway-owned paths outside the standard state layout, such as a custom agentDir. */
+  /** Runtime-owned paths outside the standard state layout, such as a custom agentDir. */
   additionalProtectedPaths?: readonly (string | AgentProtectedPathSpec)[];
   env?: NodeJS.ProcessEnv;
   homedir?: () => string;
@@ -258,7 +258,7 @@ function buildDefaultProtectedPathSpecs(params: {
   ];
 }
 
-/** Register a gateway-owned path once so every existing and future agent policy sees it. */
+/** Register a runtime-owned path once so every existing and future agent policy sees it. */
 export function registerAgentProtectedPath(spec: AgentProtectedPathSpec): () => void {
   if (!spec.path.trim()) {
     throw new Error("Protected path registration requires a path");

@@ -33,7 +33,7 @@ type GatewayRunSignalAction = "stop" | "restart";
  * Crash-only policy for failed in-process restarts (#416, decided 2026-08-18).
  * Degradable subsystem failures (channels, discovery, tailscale, plugins) are
  * caught inside startup and log-and-continue, so an error that escapes
- * startGatewayServer means the boot could not produce a working gateway:
+ * startGatewayServer means the boot could not produce a working runtime:
  * startup has no rollback handle, and a partially-started process serving
  * traffic is the #393/#394 zombie. Under a supervisor (Kubernetes injects
  * KUBERNETES_SERVICE_HOST; the tenant wrapper sets EASY_SUPERVISED=1)
@@ -59,7 +59,7 @@ export async function runGatewayLoop(params: {
   // True while params.start() is in flight. A restart that lands in that window
   // has no server to close and no loop iteration ahead of it, so it must wait
   // for the start to finish rather than run the drain/close/restart sequence
-  // against a half-started gateway (#539).
+  // against a half-started runtime (#539).
   let starting = false;
   let restartRequestedDuringStart: string | null = null;
 
@@ -137,7 +137,7 @@ export async function runGatewayLoop(params: {
       // command-queue draining flag and start() is still running. Acting now
       // would re-mark the queue as draining, find no server to close, and hand
       // the restart promise a resolver the loop is no longer waiting on -- the
-      // gateway then comes up listening but rejects every task until the next
+      // runtime then comes up listening but rejects every task until the next
       // restart. Remember the request and replay it once start() returns.
       if (restartRequestedDuringStart) {
         gatewayLog.info(`received ${signal} during startup; restart already queued`);
@@ -178,7 +178,7 @@ export async function runGatewayLoop(params: {
         // in-flight caller received nothing at all and why "shutdown timed
         // out; exiting without full cleanup" was the normal ending of any
         // stop with a turn in flight (#509). Aborting unwinds each request
-        // through its own error path, where a draining gateway now reports
+        // through its own error path, where a draining runtime now reports
         // 503 rather than a silence the caller cannot tell from an answer.
         markGatewayDraining(isRestart ? "restart" : "stop");
         if (!isRestart) {
@@ -320,7 +320,7 @@ export async function runGatewayLoop(params: {
       } catch (err) {
         starting = false;
         // On initial startup, let the error propagate so the outer handler
-        // can report "Gateway failed to start" and exit non-zero. Only
+        // can report "Runtime failed to start" and exit non-zero. Only
         // swallow errors on subsequent in-process restarts to keep the
         // process alive (a crash would lose macOS TCC permissions). (#35862)
         if (isFirstStart) {
@@ -337,8 +337,8 @@ export async function runGatewayLoop(params: {
           exitProcess(1);
           return;
         }
-        // Release the gateway lock so that `daemon restart/stop` (which
-        // discovers PIDs via the gateway port) can still manage the process.
+        // Release the runtime lock so that `daemon restart/stop` (which
+        // discovers PIDs via the runtime port) can still manage the process.
         // Without this, the process holds the lock but is not listening,
         // forcing manual cleanup. (#35862)
         await releaseLockIfHeld();

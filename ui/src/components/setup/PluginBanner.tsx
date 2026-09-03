@@ -42,7 +42,7 @@ export function PluginBanner() {
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
               Jobs, workspaces, and team features require the orchestration plugin.
-              The gateway will restart automatically once installed.
+              The runtime will restart automatically once installed.
             </p>
             <button
               onClick={() => setExpanded((v) => !v)}
@@ -53,12 +53,12 @@ export function PluginBanner() {
             </button>
             {expanded && (
               <div className="mt-3 space-y-2 text-xs text-muted-foreground">
-                <p>On the gateway host, run:</p>
+                <p>On the runtime host, run:</p>
                 <code className="block bg-muted rounded px-3 py-2 font-mono text-foreground text-xs">
                   openclaw plugins install team-orchestration
                 </code>
                 <p>
-                  Then restart the gateway. The UI will detect the plugin automatically.
+                  Then restart the runtime. The UI will detect the plugin automatically.
                 </p>
               </div>
             )}

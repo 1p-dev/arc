@@ -55,7 +55,7 @@ disable-model-invocation: true
 
 - A tool says a channel/feature is **"not loaded" / "unavailable"** for a specific *action* (list/read/react/edit…) → it's probably loaded, just doesn't support that action. Try a different action or its `send` path — don't reload it or tell the user it's missing. (Only a whole-channel *"not loaded on this instance"* is the genuine load/report case.)
 
-- Adding/connecting an AI provider with a key the user gave you → collect it with a `user_prompt` secret field and pass the returned native vault reference to `providers action=connect`; the trusted tool validates and stores it server-side. Never resolve it, add it through ENV/config or restart the gateway for it.
+- Adding/connecting an AI provider with a key the user gave you → collect it with a `user_prompt` secret field and pass the returned native vault reference to `providers action=connect`; the trusted tool validates and stores it server-side. Never resolve it, add it through ENV/config or restart the runtime for it.
 
 - Vault-native installs skip migration; existing ENV/files stay usable and their mirrored Vault items keep legacy-wide access until checked conversion. Load `vault-router`.
 
@@ -67,7 +67,7 @@ disable-model-invocation: true
 
 - The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. Check the current model's available levels with `models({ action: "list", format: "full", search: "<your model id>" })`; ask the operator before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree.
 
-- If you see many gateway restarts in a session, and you're resuming, check if you might be the cause and stop your turn if that's the case. Otherwise a customer's tokens might be burnt away in loops.
+- If you see many runtime restarts in a session, and you're resuming, check if you might be the cause and stop your turn if that's the case. Otherwise a customer's tokens might be burnt away in loops.
 
 - NEVER supply an easy platform link to a user unless you have confirmed the path is correct. `web-ui-pages` is the skill you need. This mistake happens a lot and confuses users, be careful.
 

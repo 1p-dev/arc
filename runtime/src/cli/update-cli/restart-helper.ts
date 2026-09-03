@@ -50,7 +50,7 @@ function resolveWindowsTaskName(env: NodeJS.ProcessEnv): string {
 }
 
 /**
- * Prepares a standalone script to restart the gateway service.
+ * Prepares a standalone script to restart the runtime service.
  * This script is written to a temporary directory and does not depend on
  * the installed package files, ensuring restart capability even if the
  * update process temporarily removes or corrupts installation files.

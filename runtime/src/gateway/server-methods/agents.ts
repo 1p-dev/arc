@@ -821,7 +821,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
     });
 
     // The baseline read is above, before the `loadConfig()` this candidate came
-    // from. It exists at all because on a gateway `loadConfig()` returns the
+    // from. It exists at all because on a runtime `loadConfig()` returns the
     // runtime snapshot, which carries no read provenance, so spreading it into
     // `applyAgentConfig` preserves nothing and the writer refuses the result
     // (#439).

@@ -4,7 +4,7 @@
  * Exercises the data layer the v4 ask_human / notify_human paths
  * sit on top of. Verifies list-based partitioning, primary-per-(list,kind)
  * uniqueness, channel cascade-delete, and the reverse-lookup path
- * (findChannelByAddress) used by inbound enrichment + the gateway-
+ * (findChannelByAddress) used by inbound enrichment + the runtime-
  * exposed flow.runtime.contacts.findByAddress verb.
  *
  * Note: workspace scoping was removed from contacts 2026-05-17.

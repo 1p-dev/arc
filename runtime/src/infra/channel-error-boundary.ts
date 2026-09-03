@@ -28,8 +28,8 @@ export function withChannelErrorBoundary<T>(boundary: ChannelErrorBoundary, run:
 
 /**
  * Routes a process-level error to its owning channel account when async context
- * is available. Returns false for gateway-owned work or if the boundary itself
- * is broken, preserving the gateway's normal fatal-error policy in both cases.
+ * is available. Returns false for runtime-owned work or if the boundary itself
+ * is broken, preserving the runtime's normal fatal-error policy in both cases.
  */
 export function handleScopedChannelError(reason: unknown, origin: ChannelErrorOrigin): boolean {
   const boundary = channelErrorBoundary.getStore();

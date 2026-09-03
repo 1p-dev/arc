@@ -357,7 +357,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       (session) => session.key.toLowerCase() === activeKey,
     );
     if (activeRow) return folders.folderOf(activeRow.key, activeRow.projectId);
-    // The open chat's row is usually NOT loaded: the gateway keeps foldered
+    // The open chat's row is usually NOT loaded: the runtime keeps foldered
     // chats out of Recent, only the first ten folders prefetch, and a collapsed
     // folder never pages in. Requiring a row therefore lost the "this folder
     // holds the chat you are reading" highlight for everything below the tenth

@@ -1,19 +1,19 @@
 /**
  * env_info -- a debug tool that surfaces the SAFE, non-secret environment of
- * this gateway instance: its public URL (which reveals the tenant), the
+ * this runtime instance: its public URL (which reveals the tenant), the
  * PaaS-provided instance metadata when present, and the build version. It is
  * retained as an approved target for explicitly narrowed dynamic aliases; role
  * policy intentionally does not expose it as a direct agent tool.
  *
  * SECURITY -- read before adding a field. This returns a STRICT, hardcoded
  * allowlist of non-sensitive values. It must NEVER read or echo arbitrary
- * `process.env`: tokens, API keys, JWT/HMAC secrets, passwords, gateway tokens
+ * `process.env`: tokens, API keys, JWT/HMAC secrets, passwords, runtime tokens
  * and the like must never reach an agent or a chat. There is no passthrough --
  * every returned field is named explicitly below, and adding one is a
  * deliberate decision that the value is safe to expose. Keep it that way.
  *
  * Reuses the canonical accessors (`getPublicBaseUrl`, `getBuildInfo`) rather
- * than re-reading env, so this never drifts from how the rest of the gateway
+ * than re-reading env, so this never drifts from how the rest of the runtime
  * resolves its public URL / version.
  */
 
@@ -42,7 +42,7 @@ export function createEnvInfoTool() {
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>) {
       try {
-        // The externally-reachable base URL of this gateway -- the single thing
+        // The externally-reachable base URL of this runtime -- the single thing
         // that identifies the tenant ("the URL shows us their instance").
         const publicUrl = getPublicBaseUrl();
         let domainFromUrl: string | null = null;

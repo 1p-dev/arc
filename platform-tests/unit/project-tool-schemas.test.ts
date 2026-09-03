@@ -19,7 +19,7 @@ import { createWorkspaceCreateTool } from "../../runtime/src/workspaces/create-t
  * on its workers' word alone.
  *
  * Note what the removal does and does not do. These schemas do not set
- * `additionalProperties`, and the gateway's normaliser leaves the key absent for
+ * `additionalProperties`, and the runtime's normaliser leaves the key absent for
  * a schema that already has `type` + `properties`
  * (`runtime/src/agents/pi-tools.schema.ts`), so JSON Schema's permissive
  * default applies: a model that still emits `project_id` gets **no error**. It

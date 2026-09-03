@@ -1,4 +1,4 @@
-// Tests for the loopback gateway client and the subagent backend fallback.
+// Tests for the loopback runtime client and the subagent backend fallback.
 //
 // The case this file exists for is the one that broke production: the client
 // must ALWAYS dial 127.0.0.1 and must never honour OPENCLAW_GATEWAY_URL. On k8s

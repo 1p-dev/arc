@@ -1524,7 +1524,7 @@ describe("releaseWsSession / hasWsSession", () => {
 // In-flight WebSocket failures
 //
 // Regression cover for the defect a customer hit on 2026-08-23 (prod tenant
-// 5e6f7082, session agent:main:aa:bf6dc9c5…, gateway v0.3.171 / bc11799cd):
+// 5e6f7082, session agent:main:aa:bf6dc9c5…, runtime v0.3.171 / bc11799cd):
 // after `response.create` was sent, an OpenAI error frame ended the turn with
 // `OpenAI WebSocket error: undefined (code=undefined)` — the payload was read
 // from the wrong place, and auto mode never fell back to HTTP on this leg.

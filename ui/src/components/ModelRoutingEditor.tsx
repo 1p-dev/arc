@@ -30,7 +30,7 @@ interface ModelRoutingEditorProps {
   modelList: string[];
   /** Called when the list changes. */
   onChange: (list: string[]) => void;
-  /** All available models from the gateway. */
+  /** All available models from the runtime. */
   connectedModels: ModelChoice[];
   /** Connected provider metadata. */
   connectedProviders?: ProviderMeta[];
@@ -65,7 +65,7 @@ interface ModelRoutingEditorProps {
    * silently shrink and an operator only finds out when a provider cooldown
    * has nothing to fail over to. A flag is the ONLY trigger: the old
    * "resolves to no connected model" heuristic was removed (it false-positived
-   * on alias/bare-id entries the gateway resolves fine).
+   * on alias/bare-id entries the runtime resolves fine).
    */
   unavailableModels?: RoutingUnavailableModel[];
 }
@@ -130,7 +130,7 @@ export function ModelRoutingEditor({
 
   // Capability grade of a row's model for the chain's serving role. Absent
   // capabilities or an undeclared role = unknown = no badge (same leniency
-  // the gateway applies).
+  // the runtime applies).
   const resolveRoleGrade = (id: string): "limited" | "unsupported" | undefined => {
     if (!role) return undefined;
     const m = connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
@@ -157,7 +157,7 @@ export function ModelRoutingEditor({
     return parts.length >= 2 ? parts[0] : undefined;
   };
 
-  // Timed windows expire by read-side derivation only (no gateway event):
+  // Timed windows expire by read-side derivation only (no runtime event):
   // one timer on the nearest deadline re-renders so a lapsed cooldown or
   // timed disable does not show as standing indefinitely.
   const [, setAvailabilityTick] = useState(0);

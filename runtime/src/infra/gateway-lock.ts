@@ -246,9 +246,9 @@ export async function acquireGatewayLock(
             stale = now() - st.mtimeMs > staleMs;
           } catch {
             // On Windows or locked filesystems we may be unable to stat the
-            // lock file even though the existing gateway is still healthy.
+            // lock file even though the existing runtime is still healthy.
             // Treat the lock as non-stale so we keep waiting instead of
-            // forcefully removing another gateway's lock.
+            // forcefully removing another runtime's lock.
             stale = false;
           }
         }

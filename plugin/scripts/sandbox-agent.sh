@@ -56,8 +56,8 @@
 #   SANDBOX_GID_MAX     default 21999
 #   SANDBOX_SHARES_ROOT default /var/sandbox/shares
 #   SANDBOX_KEY_DIR     explicit override; default is derived from the
-#                       gateway user's home: <gw-home>/.openclaw/sandbox-keys
-#   GATEWAY_USER        gateway uid check target; default $SUDO_USER,
+#                       runtime user's home: <gw-home>/.openclaw/sandbox-keys
+#   GATEWAY_USER        runtime uid check target; default $SUDO_USER,
 #                       falling back to $USER
 #
 # IDEMPOTENCE
@@ -71,11 +71,11 @@ SANDBOX_UID_MAX="${SANDBOX_UID_MAX:-20999}"
 SANDBOX_GID_MIN="${SANDBOX_GID_MIN:-21000}"
 SANDBOX_GID_MAX="${SANDBOX_GID_MAX:-21999}"
 SANDBOX_SHARES_ROOT="${SANDBOX_SHARES_ROOT:-/var/sandbox/shares}"
-# Empty means "derive from the gateway user's home" (resolve_key_dir); only
+# Empty means "derive from the runtime user's home" (resolve_key_dir); only
 # an explicit env value overrides. $HOME is NOT a safe default here: under
-# sudo it is /root, which the gateway user can neither write nor read.
+# sudo it is /root, which the runtime user can neither write nor read.
 SANDBOX_KEY_DIR="${SANDBOX_KEY_DIR:-}"
-# Under sudo, $USER is root; the invoking user (SUDO_USER) is the gateway.
+# Under sudo, $USER is root; the invoking user (SUDO_USER) is the runtime.
 # `id -un` is the last resort, not $USER: a bare `kubectl exec` (and any other
 # non-login context) sets neither SUDO_USER nor USER, and under `set -u` a bare
 # $USER aborts the whole script with "USER: unbound variable" before it can
@@ -177,7 +177,7 @@ allocate_gid() {
 
 # Detect openclaw.json path in priority order. NO hardcoded usernames:
 # this script runs on every deployment (bare-metal, docker, k8s tenants)
-# and the gateway user differs per host.
+# and the runtime user differs per host.
 detect_easy_config() {
   if [ -n "${EASY_CONFIG_PATH:-}" ] && [ -f "$EASY_CONFIG_PATH" ]; then
     echo "$EASY_CONFIG_PATH"; return 0
@@ -188,14 +188,14 @@ detect_easy_config() {
   if [ -n "${EASY_STATE_DIR:-}" ] && [ -f "${EASY_STATE_DIR%/}/openclaw.json" ]; then
     echo "${EASY_STATE_DIR%/}/openclaw.json"; return 0
   fi
-  # Under sudo, the invoking user IS the gateway user -- probe their home.
+  # Under sudo, the invoking user IS the runtime user -- probe their home.
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
     local sudo_home; sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)
     if [ -n "$sudo_home" ] && [ -f "$sudo_home/.openclaw/openclaw.json" ]; then
       echo "$sudo_home/.openclaw/openclaw.json"; return 0
     fi
   fi
-  # Direct-root runs (no SUDO_USER): accept a UNIQUE gateway home on this
+  # Direct-root runs (no SUDO_USER): accept a UNIQUE runtime home on this
   # host. Ambiguity (two homes with configs) falls through to $HOME.
   local matches=() home
   for home in /home/*/ /root/; do
@@ -207,10 +207,10 @@ detect_easy_config() {
   return 1
 }
 
-# Resolve the gateway user's HOME -- the anchor for sandbox-keys and the
+# Resolve the runtime user's HOME -- the anchor for sandbox-keys and the
 # identityFile/workspace paths written to openclaw.json. Under sudo $HOME
 # is /root, so it must never be used directly: keys written there are
-# unreadable by the gateway (live failure shape: ssh-keygen "Saving key
+# unreadable by the runtime (live failure shape: ssh-keygen "Saving key
 # ... Permission denied" during provisioning). Priority: SUDO_USER's home,
 # then the config owner's passwd home, then a legacy config grandparent when
 # it really is a .openclaw directory, then $HOME. Optional $1: an
@@ -238,7 +238,7 @@ resolve_gateway_home() {
 }
 
 # Key dir: explicit SANDBOX_KEY_DIR env override wins; otherwise derive
-# from the gateway user's home. Optional $1: known config path.
+# from the runtime user's home. Optional $1: known config path.
 resolve_key_dir() {
   if [ -n "$SANDBOX_KEY_DIR" ]; then echo "$SANDBOX_KEY_DIR"; return 0; fi
   echo "$(resolve_gateway_home "${1:-}")/.openclaw/sandbox-keys"
@@ -294,7 +294,7 @@ _dir_is() {
 # changed in a new image re-provisions instead of being skipped over.
 #
 # Every artefact create writes is checked, including the two directories whose
-# MODE it repairs on every run (the gateway key dir and /etc/ssh/authorized_keys)
+# MODE it repairs on every run (the runtime key dir and /etc/ssh/authorized_keys)
 # -- otherwise a jail that is intact but a key dir that is world-readable would
 # be skipped over for ever.
 #
@@ -370,13 +370,13 @@ cmd_agent_create() {
   local workspace="$home_dir/workspace"
   local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
 
-  # Resolve the gateway's key directory via the shared helper (SUDO_USER's
+  # Resolve the runtime's key directory via the shared helper (SUDO_USER's
   # home first). An explicit legacy --config is only a read-only path hint.
   local key_dir; key_dir=$(resolve_key_dir "$config_path")
-  # The key's OWNER is the owner of the resolved gateway home -- NOT
+  # The key's OWNER is the owner of the resolved runtime home -- NOT
   # `${SUDO_USER:-$USER}`: on a direct-root run that is root, and the
-  # `install -d -o` below would re-chown the gateway's EXISTING key dir
-  # to root, locking the gateway out of every identity key it has.
+  # `install -d -o` below would re-chown the runtime's EXISTING key dir
+  # to root, locking the runtime out of every identity key it has.
   local gw_home; gw_home=$(resolve_gateway_home "$config_path")
   local gw_user; gw_user=$(stat -c %U "$gw_home")
   local policy; policy=$(sandbox_sshd_policy "$user")
@@ -403,7 +403,7 @@ cmd_agent_create() {
   # 1. User. `-p '*'` sets the shadow password field to `*` (a valid,
   # disabled entry -- no password can ever authenticate) rather than
   # useradd's default `!` (LOCKED). This matters where sshd runs with
-  # `UsePAM no` (the gateway container's /etc/ssh/sshd_config.d/50-sandbox.conf):
+  # `UsePAM no` (the runtime container's /etc/ssh/sshd_config.d/50-sandbox.conf):
   # without PAM, sshd does its own account-validity check and treats a
   # `!`-locked account as an "invalid user", rejecting even pubkey auth
   # ("userauth_pubkey: disabled because of invalid user"). `*` is the standard
@@ -420,8 +420,8 @@ cmd_agent_create() {
   sudo install -d -m 700 -o "$user" -g "$user" "$home_dir"
   sudo install -d -m 700 -o "$user" -g "$user" "$workspace"
 
-  # 3. SSH key on gateway side -- lives in the gateway user's home,
-  # owned by the gateway user ($gw_user, resolved above) so they can
+  # 3. SSH key on runtime side -- lives in the runtime user's home,
+  # owned by the runtime user ($gw_user, resolved above) so they can
   # read it.
   sudo install -d -m 700 -o "$gw_user" -g "$gw_user" "$key_dir"
   if [ ! -f "$key_dir/$agent_id" ]; then
@@ -445,7 +445,7 @@ cmd_agent_create() {
   fi
 
   # Emit the full picture. Registration is deliberately absent: the plugin or
-  # gateway commits it under the shared config transaction before/after this OS
+  # runtime commits it under the shared config transaction before/after this OS
   # provisioning step as appropriate for the caller's rollback protocol.
   _emit_created_agent "$agent_id" "$make_admin"
 }
@@ -517,7 +517,7 @@ _emit_agent_info() {
   local uid; uid=$(echo "$row" | cut -d: -f3)
   local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
 
-  # Resolve the true key dir (gateway user's home, not root's under sudo).
+  # Resolve the true key dir (runtime user's home, not root's under sudo).
   local key_dir; key_dir=$(resolve_key_dir)
 
   local rw_shares=() ro_shares=()
@@ -1068,7 +1068,7 @@ cmd_check() {
   sudo sshd -t 2>/dev/null \
     || issues+=("$(_issue error global sshd "sshd -t failed" false)")
 
-  # Resolve key dir for agent-identity-file checks (must be gateway user's
+  # Resolve key dir for agent-identity-file checks (must be runtime user's
   # home, not root's under sudo). Keep the resolved config: the per-agent
   # loop below consults it for each agent's sandbox backend.
   local _rc; _rc=$(detect_easy_config 2>/dev/null || true)
@@ -1194,7 +1194,7 @@ PY
     # A scoped repair touches ONLY the named agent. `check <agent-id>` still
     # reports tenant-wide gateway/global/share/orphan findings, and acting on
     # them would make `repair <agent-id>` change things the caller never named
-    # -- most sharply, chmod 700 on the gateway home. Skip, and say so.
+    # -- most sharply, chmod 700 on the runtime home. Skip, and say so.
     if [ -n "$agent_filter" ] \
        && { [ "$itype" != "agent" ] || [ "$resource" != "$agent_filter" ]; }; then
       skipped+=("$(repair_entry "$itype:$resource" reason "out of scope for agent '$agent_filter'")")
@@ -1304,7 +1304,7 @@ main() {
       esac ;;
     share)
       # DEPRECATED (2026-04-16): the pkg-style named-share + ACL-group system
-      # has been superseded by the gateway's named-workspace model. New sharing
+      # has been superseded by the runtime's named-workspace model. New sharing
       # flows should use the `sandbox_workspace_share` plugin tool (a pure
       # access grant; the agent reads via sandbox_search_get_file). This
       # subcommand is retained for backwards compatibility on existing

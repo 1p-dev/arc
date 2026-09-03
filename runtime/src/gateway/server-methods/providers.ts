@@ -89,7 +89,7 @@ export function providerConnectErrorShape(error: unknown): ErrorShape {
   );
 }
 
-// Providers store control plane. Provider CONNECTION lives in the gateway-owned
+// Providers store control plane. Provider CONNECTION lives in the runtime-owned
 // SQLite store (no config writes, no restarts): the connection overlay merges it
 // into `cfg.models.providers` at config resolution, so a store edit is picked up
 // within the cache TTL. `providers.set` validates through the strict Zod

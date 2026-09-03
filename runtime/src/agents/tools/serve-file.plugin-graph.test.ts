@@ -6,7 +6,7 @@
  * That is the production shape, and here it is load-bearing rather than
  * theoretical. The backup export mints a download token through
  * `serveFilePath`, and it does so in the PLUGIN's graph even though the backup
- * layer is gateway code: the plugin registers the backup RPCs through
+ * layer is runtime code: the plugin registers the backup RPCs through
  * `easy/plugin-sdk/easy-backup`, so `serve-file.ts` is reached along that
  * aliased path. Chunk 23's `/__files__` route serves the token from the other
  * side. If the two graphs held separate token stores,

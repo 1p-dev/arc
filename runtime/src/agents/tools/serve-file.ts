@@ -4,7 +4,7 @@
  * Serves ephemeral, short-lived URLs for temporary content (QR codes, one-time
  * previews). Files are accessible at /__files__/<token>/<filename> with no
  * additional auth (the token IS the auth). Auto-expires after a configurable TTL
- * (max 60 min) and is lost on gateway restart.
+ * (max 60 min) and is lost on runtime restart.
  *
  * NOT for delivering persistent content to users. For documents, images, videos,
  * audio, and anything the user should keep or revisit, use workspace_write_file
@@ -183,7 +183,7 @@ export async function serveFileHttpHandler(req: any, res: any) {
   }
 
   // Stream the file to the client instead of reading it whole. This served a
-  // 500 MB asset by holding all 500 MB in the gateway, synchronously, blocking
+  // 500 MB asset by holding all 500 MB in the runtime, synchronously, blocking
   // the event loop for the duration. Streaming imposes no size limit -- it just
   // stops the file passing through memory in one piece.
   let stat: fsSync.Stats;

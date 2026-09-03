@@ -5,7 +5,7 @@
  * exercises createAsk / touchIdleDeadline / extendHardDeadline /
  * markCompleted / findDueTimeouts / listOpenAsksForMediator, and
  * verifies the invariants the Pattern A wiring depends on. No
- * gateway, no LLM, no SSH.
+ * runtime, no LLM, no SSH.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";

@@ -108,7 +108,7 @@ describe("browser tab ownership across chats", () => {
     mockPlaywrightPages([page("TAB_HUMAN", "https://human.example")]);
     const { remote } = createRemoteRouteHarness();
 
-    // A tab opened by a person (or before a gateway restart) has no owner, so a
+    // A tab opened by a person (or before a runtime restart) has no owner, so a
     // chat may still address it; the first chat to use it claims it.
     const a = await withAgentBrowserExecution(CHAT_A, () =>
       remote.ensureTabAvailable("TAB_HUMAN"),

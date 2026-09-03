@@ -2,10 +2,10 @@
  * The one migrator for the orchestration store: every table, every column
  * added since, the repairs that run at every open, and the seeds.
  *
- * DDL for `orchestration.db` runs here and nowhere else, in the gateway
+ * DDL for `orchestration.db` runs here and nowhere else, in the runtime
  * process, from `getOrchestrationDb()` on first open (the migration
  * programme's database rule: one migrator per file). This file is the staging
- * ground: each domain that moves into the gateway carves its own table group
+ * ground: each domain that moves into the runtime carves its own table group
  * out of it and becomes the writer of record for those tables, until nothing
  * is left here but the store's own bookkeeping.
  *
@@ -826,10 +826,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
 
   // Migrations for existing databases
   // Legacy message_offset_index/message_offsets tables are intentionally left
-  // in place for rollback safety. The gateway now owns its derived index in
+  // in place for rollback safety. The runtime now owns its derived index in
   // easy.db, and new plugin databases no longer create these tables.
   // Legacy context_sources/agent_context_defaults follow the same rule: the
-  // plugin imports them once into gateway-owned fold_sources/project_fold_sources
+  // plugin imports them once into runtime-owned fold_sources/project_fold_sources
   // in easy.db, then stops reading or writing them during normal operation.
   // Memory sleep columns. The durable start/run/fault fields close the
   // restart and failed-launch gaps left by the original in-process-only gate.

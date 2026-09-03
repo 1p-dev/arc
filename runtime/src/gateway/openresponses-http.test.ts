@@ -1193,7 +1193,7 @@ describe("refused model reporting", () => {
 /** #509 on this surface: a stop mid-turn reaches the caller as a restart. */
 describe("gateway restart reporting", () => {
   // Unconditional: a test that fails before its own cleanup would otherwise
-  // leave the gateway draining and break the next one for the wrong reason.
+  // leave the runtime draining and break the next one for the wrong reason.
   afterEach(async () => {
     const { resetAllLanes } = await import("../process/command-queue.js");
     resetAllLanes();

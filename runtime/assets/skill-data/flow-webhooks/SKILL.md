@@ -1,6 +1,6 @@
 ---
 name: flow-webhooks
-description: "Inbound webhooks for flow runs — register a one-shot URL from inside an artifact, hand it to an external service (Stripe, GitHub, Twilio, an internal microservice), wait for the callback, resume the flow. Use when: a flow needs to call an outside service that promises to call back, when authoring a `webhook-then-approve`-shaped flow, when checking whether webhooks are available on this gateway, or when debugging why a registered webhook never fired."
+description: "Inbound webhooks for flow runs — register a one-shot URL from inside an artifact, hand it to an external service (Stripe, GitHub, Twilio, an internal microservice), wait for the callback, resume the flow. Use when: a flow needs to call an outside service that promises to call back, when authoring a `webhook-then-approve`-shaped flow, when checking whether webhooks are available on this runtime, or when debugging why a registered webhook never fired."
 metadata:
   openclaw:
     emoji: "🪝"
@@ -46,7 +46,7 @@ The URL is `${EASY_PUBLIC_URL}/webhooks/{name}`. `name` is a 22-char URL-safe ra
 
 ## Is the feature available?
 
-Webhooks need the gateway to know its own externally-reachable URL. If the operator has not set `EASY_PUBLIC_URL`, registration returns a structured failure rather than throwing, and the gateway logs one warning at boot (look for `[runtime] feature "webhooks" is unavailable`).
+Webhooks need the runtime to know its own externally-reachable URL. If the operator has not set `EASY_PUBLIC_URL`, registration returns a structured failure rather than throwing, and the gateway logs one warning at boot (look for `[runtime] feature "webhooks" is unavailable`).
 
 To check from any context:
 
@@ -199,7 +199,7 @@ The HTTP route at `/webhooks/{name}` looks up matching rows in three tables, in 
 2. `flow_trigger_state` filtered by `eventType:"webhook.fired"` (persistent flow triggers)
 3. `subscription_registrations` filtered by `eventType:"webhook.fired"` (non-flow consumers; this section)
 
-A given `name` should appear in only one table at a time, but if it doesn't, all matching consumers fire independently. The gateway returns 200 if at least one fired ok; 500 if all fired and all failed; 404 if no row matched in any table.
+A given `name` should appear in only one table at a time, but if it doesn't, all matching consumers fire independently. The runtime returns 200 if at least one fired ok; 500 if all fired and all failed; 404 if no row matched in any table.
 
 Files involved:
 - [plugin/src/webhooks/webhook.ts](../../../plugin/src/webhooks/webhook.ts) — one-shot registry
@@ -262,7 +262,7 @@ rt.input.payload.webhook = {
 rt.input.trigger = { kind: "webhook", name };
 ```
 
-The artifact's job: verify provider signatures (Stripe's `Stripe-Signature`, GitHub's `X-Hub-Signature-256` etc — the gateway only does basic HMAC; provider-specific schemes need the provider's library), pull the bits the business cares about, run the action.
+The artifact's job: verify provider signatures (Stripe's `Stripe-Signature`, GitHub's `X-Hub-Signature-256` etc — the runtime only does basic HMAC; provider-specific schemes need the provider's library), pull the bits the business cares about, run the action.
 
 ### Cleanup
 
@@ -277,7 +277,7 @@ Persistent webhook triggers go away the same way other trigger subscriptions do:
 | Each POST does | Wakes the artifact's open `await({kind:"webhook"})` | `flow.runs.start` for a NEW run |
 | Stored in | `webhook_registrations` table | `flow_trigger_state` table |
 | Fires when matched by | Dispatcher matching on correlationId | `fireCompiledTrigger` call |
-| HMAC verify | Trusted provider integration | At gateway via `signingSecretRef` for simple HMAC; trusted verifier for provider-specific schemes |
+| HMAC verify | Trusted provider integration | At runtime via `signingSecretRef` for simple HMAC; trusted verifier for provider-specific schemes |
 | Path is the secret? | Yes (16 bytes entropy) | Yes by default; HMAC if configured |
 | Use case | "Stripe will tell me when this charge clears" | "Every GitHub push, run the deploy flow" |
 
@@ -285,7 +285,7 @@ Both share `/webhooks/{name}`, the HTTP route, the capability gate, and the smok
 
 ## Known limits
 
-- **Body size up to the configured `maxBytes`.** Small payloads (under 32KB serialised) are passed to the artifact inline via `EASY_FLOW_INPUT_JSON`; anything larger is written to a temp file under `<State dir>/flowdown-app-data/<workspace>/<flow>/spawn-inputs/<runId>.input.<ts>.json` with `0o600` perms, and the artifact reads it via `EASY_FLOW_INPUT_PATH` (the SDK handles both forms transparently). 400KB payloads verified end-to-end; the practical ceiling is the configured `maxBytes` (default 1MB) and the reverse proxy in front of the gateway.
+- **Body size up to the configured `maxBytes`.** Small payloads (under 32KB serialised) are passed to the artifact inline via `EASY_FLOW_INPUT_JSON`; anything larger is written to a temp file under `<State dir>/flowdown-app-data/<workspace>/<flow>/spawn-inputs/<runId>.input.<ts>.json` with `0o600` perms, and the artifact reads it via `EASY_FLOW_INPUT_PATH` (the SDK handles both forms transparently). 400KB payloads verified end-to-end; the practical ceiling is the configured `maxBytes` (default 1MB) and the reverse proxy in front of the runtime.
 
 - **Traefik may reject before us.** Bodies >2MB sometimes get rejected by the reverse proxy with `502 Bad Gateway` before reaching the gateway. The configured `maxBytes` is the gateway's view; infrastructure between the caller and us may impose its own.
 
@@ -304,9 +304,9 @@ Three places to look when a webhook didn't fire:
 | Symptom | Where to look |
 |---|---|
 | Artifact never resumed | `sqlite3 "${EASY_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
-| External service POSTed but row didn't see it | `logs_query` filtered to the delivery window, looking for `[runtime webhook]` and the `name`. The handler logs every call. `journalctl` is not available on container tenants. Also check Traefik / reverse-proxy logs to confirm the request actually reached the gateway. |
+| External service POSTed but row didn't see it | `logs_query` filtered to the delivery window, looking for `[runtime webhook]` and the `name`. The handler logs every call. `journalctl` is not available on container tenants. Also check Traefik / reverse-proxy logs to confirm the request actually reached the runtime. |
 | `register()` returned `{ok:false}` | Read `result.error` and `result.reason`. `feature_unavailable` means `EASY_PUBLIC_URL` isn't set; `invalid_input` means `expiryMs` was missing/invalid; `name_in_use` is essentially impossible (collision on 16 bytes of entropy) but indicates retry. |
 
 ## Operator-facing reference
 
-For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the gateway knows its own public URL — the operator sets `EASY_PUBLIC_URL` once per deployment (see `dev-skills/operations/SKILL.md` → Public URL configuration). After that, any flow that needs a callback works.
+For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the runtime knows its own public URL — the operator sets `EASY_PUBLIC_URL` once per deployment (see `dev-skills/operations/SKILL.md` → Public URL configuration). After that, any flow that needs a callback works.

@@ -109,7 +109,7 @@ export async function runCreateExport(
     const msg = err instanceof Error ? err.message : String(err);
     toast.error(
       /unknown method/i.test(msg)
-        ? "Backup isn't available on this gateway — rebuild the Easy plugin and restart the gateway."
+        ? "Backup isn't available on this runtime — rebuild the Easy plugin and restart the runtime."
         : msg,
     );
     return false;
@@ -298,7 +298,7 @@ function ExportRow({ rec, onChange }: { rec: ExportRecord; onChange: () => void 
     });
   }, [api, rec.id, rec.status]);
 
-  // SAME-ORIGIN relative path: served by the gateway origin in prod, proxied by
+  // SAME-ORIGIN relative path: served by the runtime origin in prod, proxied by
   // Vite in dev. An absolute httpBaseUrl URL is cross-origin and CORS-blocked.
   const partUrl = (token: string, filename: string): string =>
     `/__files__/${token}/${encodeURIComponent(filename)}`;

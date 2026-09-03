@@ -89,7 +89,7 @@ describe("message-converter hidden input acknowledgements", () => {
 });
 
 describe("message-converter transcript entry locators", () => {
-  it("threads gateway entry stamps into rendered card metadata", () => {
+  it("threads runtime entry stamps into rendered card metadata", () => {
     const raw = {
       role: "user",
       content: "Find this exact message.",
@@ -1085,7 +1085,7 @@ describe("message-converter team-chat identity", () => {
   });
 
   it("never emits duplicate ids for two durable rows sharing one exchange tuple", () => {
-    // The gateway mints teamChat.runId per exchange, so durable rows should
+    // The runtime mints teamChat.runId per exchange, so durable rows should
     // never share the whole tuple in practice -- this pins the converter's
     // defensive guard for malformed or future wire shapes.
     const teamChat = {
@@ -1461,14 +1461,14 @@ describe("message-converter system entries", () => {
     ]);
   });
 
-  it("keeps a gateway restart card after an empty failed assistant row", () => {
+  it("keeps a runtime restart card after an empty failed assistant row", () => {
     const out = convertToThreadMessages(
       mapRawChatMessages([
         { role: "user", content: "Start", __openclaw: { id: "u-restart", seq: 73 } },
         { role: "assistant", content: [], __openclaw: { id: "a-failed", seq: 74 } },
         {
           role: "user",
-          content: "[system] The gateway restarted while this conversation was mid-response.",
+          content: "[system] The runtime restarted while this conversation was mid-response.",
           openclawSystem: { type: "gateway-restart", severity: "warn" },
           __openclaw: { id: "gateway-restart", seq: 75 },
         },
@@ -1480,7 +1480,7 @@ describe("message-converter system entries", () => {
     expect(out[0].metadata?.custom?.timelineAfter).toMatchObject([
       {
         id: "msg-seq-75",
-        content: "The gateway restarted while this conversation was mid-response.",
+        content: "The runtime restarted while this conversation was mid-response.",
         custom: { system: { type: "gateway-restart", severity: "warn" } },
       },
     ]);

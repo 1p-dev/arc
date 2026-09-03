@@ -3,7 +3,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 const log = createSubsystemLogger("catalog-events");
 
 /**
- * Model/provider CATALOGUE-changed signal. ONE sink, set by the gateway at boot
+ * Model/provider CATALOGUE-changed signal. ONE sink, set by the runtime at boot
  * (wired to its broadcast). Emitted whenever the lists the model picker reads
  * could have changed:
  *   - the providers STORE changes (connect / set / delete / enable / reorder),
@@ -17,7 +17,7 @@ const log = createSubsystemLogger("catalog-events");
  *
  * The providers store + the in-memory catalogue caches are separate from
  * openclaw.json, so these changes emit no config.changed of their own; this sink
- * bridges them. The gateway wires it to a `config.changed` broadcast -- the event
+ * bridges them. The runtime wires it to a `config.changed` broadcast -- the event
  * the picker already listens for -- so no client change is needed. Unset sink =
  * log-only; the subsystem never depends on a listener being present (mirrors
  * routing/events.ts).

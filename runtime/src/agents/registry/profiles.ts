@@ -29,7 +29,7 @@ import { BUILTIN_PROFILES, type AgentProfile } from "./builtin-profiles.js";
 // the coordinator's agent-selection block and context_search's `agents`
 // provider reported that agent as non-existent until the next restart, while
 // agents_list (which re-reads config every call) listed it correctly. Profiles
-// now come from the gateway registry, which revalidates each profile.json by
+// now come from the runtime registry, which revalidates each profile.json by
 // stat on every read. Do not reintroduce a cache at this layer.
 
 function currentConfig(): Record<string, any> | null {

@@ -300,7 +300,7 @@ function usageCooldownReasonLabel(reason: string | undefined): string {
  * One user-facing sentence naming WHO is usage-limited and WHEN it resets,
  * e.g. `Your Claude account (<signed-in email>) hit its 5-hour usage limit;
  * it is usable again in about 25 minutes (09:55 UTC).` -- instead of an opaque
- * "provider is not available". Relative time first because the gateway clock's
+ * "provider is not available". Relative time first because the runtime clock's
  * timezone is not the user's; the absolute time is pinned as UTC. Returns null
  * when nothing is usage-cooled (callers fall back to their generic copy).
  */

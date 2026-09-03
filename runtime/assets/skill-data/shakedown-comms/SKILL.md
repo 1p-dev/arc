@@ -42,7 +42,7 @@ C.5 is the one that has actually broken: an inbound reply attributed to our own 
 | W.4 | Inbound hooks switched off in config | the tool reports **unavailable to the agent**, not only in the UI |
 | W.5 | Delete at cleanup | the URL stops resolving |
 
-W.1 is a prefix question, not a routing-code question. A hook that works on the gateway directly and 404s publicly means the prefix and the ingress disagree.
+W.1 is a prefix question, not a routing-code question. A hook that works on the runtime directly and 404s publicly means the prefix and the ingress disagree.
 
 ## Cron
 

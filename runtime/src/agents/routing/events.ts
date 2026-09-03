@@ -3,7 +3,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 const log = createSubsystemLogger("model-router");
 
 /**
- * Model Router events. One sink, set by the gateway at boot (wired to its
+ * Model Router events. One sink, set by the runtime at boot (wired to its
  * event bus / system-transcript writers). Unset sink = log-only; the
  * subsystem never depends on a listener being present.
  */

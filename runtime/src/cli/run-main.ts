@@ -121,7 +121,7 @@ export async function runCli(argv: string[] = process.argv) {
     // Global error handlers to prevent silent crashes from unhandled rejections/exceptions.
     // These log the error and exit gracefully instead of crashing without trace. Transient
     // network errors (e.g. a socket ECONNRESET emitted as an unhandled 'error' event) are
-    // logged and tolerated rather than crashing the gateway.
+    // logged and tolerated rather than crashing the runtime.
     installUnhandledRejectionHandler();
     installUncaughtExceptionHandler();
 

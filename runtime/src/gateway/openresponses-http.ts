@@ -425,7 +425,7 @@ async function runResponsesAgentCommand(params: {
       deliver: false,
       messageChannel: params.messageChannel,
       bestEffortDeliver: false,
-      // HTTP API callers are authenticated operator clients for this gateway context.
+      // HTTP API callers are authenticated operator clients for this runtime context.
       senderIsOwner: true,
       allowModelOverride: true,
       // #562: the field was read for an `agent:<id>` prefix and otherwise

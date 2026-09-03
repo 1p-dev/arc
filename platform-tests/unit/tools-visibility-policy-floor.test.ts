@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
-// speak-back mode from the gateway module directly; the seam double it used
+// speak-back mode from the runtime module directly; the seam double it used
 // to carry would be inert against it.
 vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),
@@ -82,7 +82,7 @@ describe("ordinary runtime-tool visibility floor", () => {
   it("keeps operator_notify visible under an exclusive allowlist that omits it", () => {
     // #339: the agent most likely to need the operator route is the one held to
     // a public/support surface, so an exclusive `allow` must not be able to
-    // remove it. This is the layer that decides -- the gateway's matching rule
+    // remove it. This is the layer that decides -- the runtime's matching rule
     // protects the name from its own filter but cannot attach what this filter
     // dropped, which is why the first fix did not hold.
     fs.writeFileSync(
@@ -111,7 +111,7 @@ describe("ordinary runtime-tool visibility floor", () => {
   });
 
   it("does not give operator_notify to a deny-all or sandboxed agent", () => {
-    // The carve-outs the gateway states: deny "*" still yields a toolless
+    // The carve-outs the runtime states: deny "*" still yields a toolless
     // agent, and a sandboxed agent carries the tool on its jail floor instead.
     expect(requiresOperatorNotifyTool("relay", false, { profile: "minimal", deny: ["*"] })).toBe(
       false,

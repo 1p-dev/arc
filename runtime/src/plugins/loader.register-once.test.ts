@@ -6,12 +6,12 @@
  * model-catalogue snapshot after the first catalogue build, the web-search
  * snapshot and the last full wiring before listening each ran every plugin's
  * `register()` again: four passes per boot on mai, four `inbound_claim` hooks,
- * and a process-wide slot that threw on the second pass took the gateway down
+ * and a process-wide slot that threw on the second pass took the runtime down
  * (deploy 63). The four caller shapes below are those four, in one process.
  *
  * What is pinned: one `register()` call across the four; the registration
  * ENTRIES the views hand out are the same objects (the tool factory, the typed
- * hook handler, the route, the gateway method handler), so a hook runner, a
+ * hook handler, the route, the runtime method handler), so a hook runner, a
  * tool list, a route table or a method table built from any view is the one
  * built from the registration; a scoped view holds only the plugins it asked
  * for; a caller owning a core handler of the same name has the plugin's copy
@@ -25,7 +25,7 @@
  *      suppressed (the rebuild that installs them);
  *   2. an activating caller with `cache: false` (fresh discovery after a
  *      runtime install);
- *   3. the deferred-configured-channel full load: the gateway's boot pass
+ *   3. the deferred-configured-channel full load: the runtime's boot pass
  *      loads with `preferSetupRuntimeForChannelPlugins: true` so configured
  *      channel plugins register setup-runtime and listen comes up fast, and
  *      the reload before sidecars (`server.impl.ts`, "the last full wiring")
@@ -101,7 +101,7 @@ function registers(counter: string): number {
  * A plugin whose register() records a background service, counting both the
  * registration and every service start -- the shape of the orchestration
  * service in `plugin/index.ts` (moved there from `boot/init.ts` when the boot
- * sequence became gateway boot, chunk 23).
+ * sequence became runtime boot, chunk 23).
  */
 function writeServicePlugin(
   dir: string,
@@ -163,7 +163,7 @@ describe("the plugin loader registers each plugin once per process", () => {
     fs.mkdirSync(workspaceDir, { recursive: true });
     const coreGatewayHandlers = { health: () => undefined };
 
-    // 1. The gateway's boot pass: scoped to the startup ids, gateway-bindable,
+    // 1. The runtime's boot pass: scoped to the startup ids, gateway-bindable,
     //    owning the core handlers, activating.
     const boot = loadEasyPlugins({
       config,
@@ -327,7 +327,7 @@ describe("the plugin loader registers each plugin once per process", () => {
     // `plugin/index.ts` warns that its orchestration-service
     // registration must not be process-global guarded, because under the OLD
     // loader the first evaluation could belong to a short-lived registry the
-    // gateway never starts. Under the generation model a scoped pass and the
+    // runtime never starts. Under the generation model a scoped pass and the
     // boot's unscoped pass extend ONE shared registry: the service the scoped
     // pass recorded IS in the registry the boot call serves, register() does
     // not run again for it, and `startPluginServices` over the served view
@@ -359,7 +359,7 @@ describe("the plugin loader registers each plugin once per process", () => {
   });
 
   it("treats the deferred-channel reload as its own generation: the named third registration", () => {
-    // The gateway's boot pass prefers setup-runtime for configured channel
+    // The runtime's boot pass prefers setup-runtime for configured channel
     // plugins (listen first), and the reload before sidecars asks for the full
     // modes. The flag decides each candidate's registrationMode and mode is
     // baked into a generation's shared records, so the reload is a second
@@ -376,7 +376,7 @@ describe("the plugin loader registers each plugin once per process", () => {
     const reload = loadEasyPlugins({ config });
     expect(registers(counter)).toBe(2);
     expect(reload).not.toBe(bootPass);
-    // The reload's generation is what the gateway serves from here on.
+    // The reload's generation is what the runtime serves from here on.
     expect(getActivePluginRegistry()).toBe(reload);
 
     // Stable: the reload's shape again -- and the boot shape again -- register

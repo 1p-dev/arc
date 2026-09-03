@@ -24,7 +24,7 @@ import { checkOnboardStatus } from "../../runtime/src/agents/auth-profiles/onboa
  *  1. A STATUS READ MUST NOT WRITE. This is operator ruling 1 in one sentence.
  *     The plugin reads the auth store with a raw `readFileSync` -- no
  *     validation, no external-CLI sync, no reconcile -- so it cannot write by
- *     construction. The gateway's loader can: its default mode syncs external
+ *     construction. The runtime's loader can: its default mode syncs external
  *     CLI credentials and persists them as a side effect. The ruling is that
  *     the onboard handlers use `canonical-no-external-sync`, and this is what
  *     that buys, asserted on the bytes rather than on the mode argument.

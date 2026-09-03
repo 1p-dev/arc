@@ -10,7 +10,7 @@ import { isSubscriptionServed } from "./model-billing.js";
  *
  * In the plugin this suite got that for free: it imported the path helper
  * through `easy/plugin-sdk/agent-runtime`, and the plugin harness aliases every
- * seam subpath to a `vi.fn()` mock. In the gateway the module is real, so the
+ * seam subpath to a `vi.fn()` mock. In the runtime the module is real, so the
  * mock has to be stated -- otherwise `vi.mocked(...)` throws and, worse, a
  * version that merely stopped throwing would read the DEVELOPER'S OWN auth
  * store. Only the path is stubbed; the reading and the classification are the

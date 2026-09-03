@@ -162,7 +162,7 @@ function severityFor(data: VaultApprovalEntryData): SystemSeverity {
 }
 
 /**
- * Injection seam, registered at gateway boot rather than imported here.
+ * Injection seam, registered at runtime boot rather than imported here.
  *
  * This module must not reach the agent session-input stack in the module
  * graph, statically OR through a dynamic `import()`: the graph guard follows
@@ -171,7 +171,7 @@ function severityFor(data: VaultApprovalEntryData): SystemSeverity {
  * fork. A lazy import of `system-delivery.runtime.js` did exactly that and
  * took `extensions/anthropic` from its budget of 4200 modules to 8670,
  * dragging in the embeddings stack and the node-llama and reflink native
- * bindings. So the gateway installs the real emitters and the vault side holds
+ * bindings. So the runtime installs the real emitters and the vault side holds
  * only a function reference.
  *
  * Nothing registered is a no-op by design: a provider fork has no chat to
@@ -217,7 +217,7 @@ const registry = resolveGlobalSingleton<{ current?: VaultApprovalEntryEmitters }
   () => ({}),
 );
 
-/** Install the gateway-side emitters. Returns an unregister function. */
+/** Install the runtime-side emitters. Returns an unregister function. */
 export function registerVaultApprovalEmitters(next: VaultApprovalEntryEmitters): () => void {
   registry.current = next;
   return () => {

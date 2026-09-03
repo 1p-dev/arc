@@ -121,7 +121,7 @@ function collectImportBindings(sourceFile: ts.SourceFile): Map<string, ImportBin
 
 function resolveSourceModule(fromFile: string, moduleSpecifier: string): string | undefined {
   // A migration seam is a real source file, not an external package: the
-  // plugin reaches a tool the gateway now owns through
+  // plugin reaches a tool the runtime now owns through
   // `easy/plugin-sdk/<subpath>`, which is `runtime/src/plugin-sdk/<subpath>.ts`.
   // Resolving it keeps this inventory deriving tool names from the factory's
   // own source. The alternative -- an EXTERNAL_FACTORY_NAMES entry per tool --
@@ -205,8 +205,8 @@ function staticStrings(
  * name. A wrapper is the other shape: it declares the factory, so the hop above
  * does not fire, but the body is `return someImportedFactory(...)` with a
  * policy argument threaded in and no tool name of its own. `skills-search.ts`
- * is exactly that -- the tool moved to the gateway and what stayed behind is
- * the hint policy the gateway may not import.
+ * is exactly that -- the tool moved to the runtime and what stayed behind is
+ * the hint policy the runtime may not import.
  *
  * Following the delegation keeps the tool NAME declared in one place. The
  * alternative -- restating `name: "skills_search"` in the wrapper so this
@@ -399,7 +399,7 @@ function staticRegisteredPluginToolNames(): Set<string> {
 /**
  * Where an `api.registerTool(` call site can legitimately live. It was
  * `plugin/` alone while every registration was the plugin's; the dynamic-tool
- * registrar is a gateway module now, so its home is a root too. The point of
+ * registrar is a runtime module now, so its home is a root too. The point of
  * the scan is to catch a registration site nobody added to the two inventories
  * above, so a root has to be added whenever registration moves -- not the file.
  */
@@ -518,7 +518,7 @@ describe("agent tool reachability inventory", () => {
   it("keeps every required-runtime floor name a registered plugin tool", () => {
     // The floor (tools_load, teammate, operator_notify) is a promise that no
     // policy can remove these. A promise about a name nothing registers is
-    // worthless and invisible: the gateway would protect it, the plugin would
+    // worthless and invisible: the runtime would protect it, the plugin would
     // keep it visible, and the model would find nothing to call. Renaming any
     // of the three without updating both layers fails here, not in a chat.
     // teammate is gateway-native (registered with source "openclaw"), the other

@@ -1,6 +1,6 @@
 /**
  * Projecting a freshly connected credential into the external CLIs (Claude
- * Code, Codex) so they sign in as the same account the gateway just connected.
+ * Code, Codex) so they sign in as the same account the runtime just connected.
  *
  * Best effort by design: a CLI that is not installed, or a profile the operator
  * has not selected, is a reason to skip, never a reason to fail a sign-in that

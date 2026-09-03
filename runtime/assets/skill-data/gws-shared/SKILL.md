@@ -24,7 +24,7 @@ If the npm-installed binary is incompatible with the image, install the matching
 
 ## Connected OAuth
 
-New connections use the tenant's Google Workspace OAuth app. The encrypted vault stores only the durable client ID, client secret, refresh token and granted scopes. The trusted gateway refreshes short-lived access tokens in memory and projects only the current token into authorised Google API requests. The child process receives a harmless marker in `GOOGLE_WORKSPACE_CLI_TOKEN`, never the real token or refresh bundle.
+New connections use the tenant's Google Workspace OAuth app. The encrypted vault stores only the durable client ID, client secret, refresh token and granted scopes. The trusted runtime refreshes short-lived access tokens in memory and projects only the current token into authorised Google API requests. The child process receives a harmless marker in `GOOGLE_WORKSPACE_CLI_TOKEN`, never the real token or refresh bundle.
 
 Completing a connection does not alter a standalone `gws` keyring or ordinary shell environment. A bare `gws` command may therefore select stale local state and is never a valid connected operation; every schema or API command must use the structured execution fields below.
 

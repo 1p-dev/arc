@@ -206,7 +206,7 @@ function profileMatches(tracked: TrackedSessionBrowserTab, profile?: string): bo
  * Which session owns this browser target, if any.
  *
  * Untracked targets return undefined and stay usable by anyone: tabs a person
- * opened, tabs from before a gateway restart and tabs created outside the agent
+ * opened, tabs from before a runtime restart and tabs created outside the agent
  * tool have no owner, and refusing those would break more than it protects.
  */
 export function findSessionKeyForTrackedTarget(params: {

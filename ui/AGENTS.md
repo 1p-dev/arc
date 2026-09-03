@@ -82,7 +82,7 @@ src/
 │   ├── assistant-ui/        # AI assistant thread components
 │   └── setup/               # Onboarding/pairing flow
 ├── contexts/                # React context providers
-├── gateway/                 # WebSocket client, types, store, hooks
+├── runtime/                 # WebSocket client, types, store, hooks
 ├── monitors/                # Agent/resource monitoring
 ├── hooks/                   # Custom React hooks
 ├── lib/

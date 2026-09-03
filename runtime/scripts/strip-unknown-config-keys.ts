@@ -4,7 +4,7 @@
  * Strip config keys the schema no longer recognises.
  *
  * A version bump can rename or drop config keys. The old keys stay in openclaw.json and
- * fail validation, which blocks gateway startup. This removes exactly those keys and
+ * fail validation, which blocks runtime startup. This removes exactly those keys and
  * nothing else.
  *
  * This used to run automatically inside `openclaw doctor --fix` during updates. Doctor is

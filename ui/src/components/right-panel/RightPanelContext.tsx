@@ -33,7 +33,7 @@ export interface ForgeFilter {
  * Minimal snapshot of the template currently being previewed or built.
  * Set when the operator clicks a gallery tile so the extraSystemPrompt
  * rider can tell the LLM exactly which character the operator is looking
- * at -- name, role, description -- without a separate gateway lookup.
+ * at -- name, role, description -- without a separate runtime lookup.
  */
 export interface ForgeSelectedTemplate {
   id: string;

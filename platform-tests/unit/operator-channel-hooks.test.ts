@@ -34,10 +34,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // The doubles name the modules the code under test actually imports. The
-// eleven handlers are gateway modules now and reach the store, the project
+// eleven handlers are runtime modules now and reach the store, the project
 // lookup, the outbound send and the conversation locks DIRECTLY; a `vi.mock`
 // of `easy/plugin-sdk/easy-operator-channel` would be inert against them and
-// the real store would read this machine's operator.json. Mocking the gateway
+// the real store would read this machine's operator.json. Mocking the runtime
 // modules covers the plugin registrar too, because the seam re-exports them.
 vi.mock("../../runtime/src/flowdown/runtime/provider-events.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,

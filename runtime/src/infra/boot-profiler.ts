@@ -1,6 +1,6 @@
 /**
  * Boot profiler -- one place that records where startup time, CPU, and memory
- * go, so we can optimise the gateway boot sequence (issue #89: the gateway
+ * go, so we can optimise the runtime boot sequence (issue #89: the runtime
  * grows past its memory request at boot and we need to know which subsystem
  * dominates -- workspace watcher, skills-sync, search-doc build, etc.).
  *
@@ -26,9 +26,9 @@
  *     never timestamped -- no archive accumulates).
  *
  * State lives on globalThis: the plugin modules that still call in are
- * evaluated several times per process (hook ctx vs gateway ctx vs each agent
+ * evaluated several times per process (hook ctx vs runtime ctx vs each agent
  * ctx), so the profiler must be a process singleton -- the same pattern the
- * plugin's boot-era `__*` guards used (the boot sequence is gateway-owned
+ * plugin's boot-era `__*` guards used (the boot sequence is runtime-owned
  * now, `src/gateway/easy-boot.ts`).
  * Each unique span name is recorded only the FIRST time it completes, so the
  * report stays a clean cold-boot picture despite register() firing ~6 times.
@@ -362,7 +362,7 @@ export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: num
 // ---------------------------------------------------------------------------
 // Bounded-concurrency boot scheduler
 // ---------------------------------------------------------------------------
-// Gateway boot (easy-boot.ts) + register() fire ~12 heavy async tasks at once. Unbounded,
+// Runtime boot (easy-boot.ts) + register() fire ~12 heavy async tasks at once. Unbounded,
 // they saturate the event loop and inflate every wall time 3-5x (the #89 live
 // trace shows nearly every task starting at ~+98s and running 38-95s under
 // mutual contention). Routing the heavy ones through the shared request-gate
@@ -427,7 +427,7 @@ function emitReport(reason: string): void {
 }
 
 /** Final wind-down: write the last report and stop the sampler/timers so the
- *  profiler doesn't tick for the life of a long-lived gateway process. */
+ *  profiler doesn't tick for the life of a long-lived runtime process. */
 function stopProfiler(st: ProfilerState, why: string): void {
   if (st.stopped) return;
   st.stopped = true;

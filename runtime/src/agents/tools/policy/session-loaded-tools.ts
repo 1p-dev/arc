@@ -6,7 +6,7 @@
  * allow list is the role's force-loaded set plus these. The G1 fork extension
  * that adds the field is in `src/config/sessions/types.ts`.
  *
- * The store is the agent's own session store, resolved by the gateway's
+ * The store is the agent's own session store, resolved by the runtime's
  * resolver (`resolveDefaultSessionStorePath`) -- the same file and the same
  * key the post-run merge writes, so a load and the run-end write meet on one
  * entry rather than in two namespaces.
@@ -15,7 +15,7 @@
  * while gathering and must not become async for it. Writes go through
  * `SessionStore.update`, which holds a file lock and merges atomically.
  *
- * Gateway-owned since chunk 07 stage two; the plugin's tools-visibility,
+ * Runtime-owned since chunk 07 stage two; the plugin's tools-visibility,
  * tools_search and tools_list reach these through
  * `easy/plugin-sdk/easy-tool-visibility`.
  */

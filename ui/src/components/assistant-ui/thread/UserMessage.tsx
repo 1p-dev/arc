@@ -110,7 +110,7 @@ export const UserMessage = memo(function UserMessage() {
   // Decide the avatar entrance ONCE, at mount. `createdAt` is not stable for a
   // user message: the optimistic row is written with a client timestamp and
   // then reconciled against the durable transcript row, which carries the
-  // gateway's. Recomputing the class on every render re-added it when that
+  // runtime's. Recomputing the class on every render re-added it when that
   // second timestamp landed, so writing a message popped the avatar, then
   // popped it again about a second later. Same latch, and same reason, as
   // AssistantMessage's senderAvatarPopClass and Thread's withBounceIn.
@@ -268,7 +268,7 @@ export const UserMessage = memo(function UserMessage() {
   }
 
   // Gateway-restart resume nudge injected by the webchat client after a
-  // mid-task gateway restart. Render a compact "Gateway restarted" pill
+  // mid-task runtime restart. Render a compact "Runtime restarted" pill
   // with a link back to the task; the human-readable instruction after
   // the marker is the LLM's copy, not operator content.
   const gatewayRestart = parseGatewayRestartMarker(rawText);
@@ -361,7 +361,7 @@ export const UserMessage = memo(function UserMessage() {
   }
 
   // Team chat: another agent sent this message into the session
-  // (sessions_send / A2A reply steps). The converter carries the gateway's
+  // (sessions_send / A2A reply steps). The converter carries the runtime's
   // `provenance.kind === "inter_session"` through metadata. Render it under
   // the sending agent's identity -- NEVER as an operator bubble (customers
   // reported the agent "posting messages as me"). Checked after the marker

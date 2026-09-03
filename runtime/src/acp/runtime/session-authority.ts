@@ -8,7 +8,7 @@ import {
 } from "../../routing/session-key.js";
 
 /**
- * ACP key shape is routing metadata, not authority. Generic gateway surfaces
+ * ACP key shape is routing metadata, not authority. Generic runtime surfaces
  * may address an ACP chat only after the trusted ACP runtime has initialized
  * matching metadata on an existing session entry.
  */

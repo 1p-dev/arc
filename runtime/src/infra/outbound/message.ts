@@ -160,8 +160,8 @@ function resolveRequiredPlugin(channel: string, cfg: EasyConfig) {
 }
 
 function resolveGatewayOptions(opts?: MessageGatewayOptions) {
-  // Security: backend callers (tools/agents) must not accept user-controlled gateway URLs.
-  // Use config-derived gateway target only.
+  // Security: backend callers (tools/agents) must not accept user-controlled runtime URLs.
+  // Use config-derived runtime target only.
   const url =
     opts?.mode === GATEWAY_CLIENT_MODES.BACKEND ||
     opts?.clientName === GATEWAY_CLIENT_NAMES.GATEWAY_CLIENT

@@ -14,7 +14,7 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 // ONE lock table per process, and the reason is the whole point of the module.
 // The plugin loader evaluates every module behind a seam a second time, so a
-// module-scoped Map gives the gateway's orchestrator one table and the job
+// module-scoped Map gives the runtime's orchestrator one table and the job
 // tools still inside the plugin another. Two callers mutating the same job
 // would each hold "the" lock, neither would wait, and the interleaved
 // read-modify-write is exactly the lost update this file exists to prevent --
@@ -55,7 +55,7 @@ export async function withJobLock<T>(jobId: string, fn: () => Promise<T>): Promi
 /**
  * Drop every queued lock. TEST ONLY, and deliberately NOT on the plugin-sdk
  * seam: the table is process-wide, so a plugin file that could clear it would
- * release a lock the gateway's orchestrator is mid-cycle on. `resetModules()`
+ * release a lock the runtime's orchestrator is mid-cycle on. `resetModules()`
  * hands a suite a fresh module but the same table, so a suite that needs a
  * clean one asks for it here.
  */

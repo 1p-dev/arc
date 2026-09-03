@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * agency-agent#643: `memory_system_delete` unregistered a Memory Space and
- * trashed its folder but never told the gateway coordinator, so the
+ * trashed its folder but never told the runtime coordinator, so the
  * `engram_memory_settings` row outlived the Space forever -- still marked
  * sleep-enabled, because unlike the `memory_systems.delete` RPC this path did
  * not even call the old `disableCoordinatedSleepForDeletion` half-measure.
@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *
  * Moved with the module in chunk 08 series 08x. All three doubles below were
  * repointed with it: they named plugin-sdk seams the module no longer imports
- * now that it is gateway code, and a double of a module the code does not call
+ * now that it is runtime code, and a double of a module the code does not call
  * is inert -- `calls` would stay empty and the suite would fail for the wrong
  * reason, or worse, an assertion of absence would pass for the wrong one.
  */

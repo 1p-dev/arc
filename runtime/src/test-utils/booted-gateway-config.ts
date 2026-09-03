@@ -11,7 +11,7 @@
 //   reload the config and retry.
 //
 // The same call site on the CLI reads from disk, gets a stamped object, and
-// works -- which is why the class is gateway-only and why the CLI-facing suites
+// works -- which is why the class is runtime-only and why the CLI-facing suites
 // never saw it. A suite that wants to see it must install the runtime snapshot
 // the way boot does, which is what `withBootedGateway` is for.
 //
@@ -135,7 +135,7 @@ export async function withBootedGateway(
   }
 }
 
-/** Every refusal a gateway handler produced, whatever its cause. */
+/** Every refusal a runtime handler produced, whatever its cause. */
 export function respondRefusals(respond: { mock: { calls: unknown[][] } }): string[] {
   return respond.mock.calls
     .filter((call) => call[0] === false)

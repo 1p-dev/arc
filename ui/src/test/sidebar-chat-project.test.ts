@@ -41,7 +41,7 @@ describe("sidebar chat project", () => {
     const outcome = await ensureSidebarChatInDefaultProject(
       {
         loadEntry: async () => {
-          throw new Error("gateway unreachable");
+          throw new Error("runtime unreachable");
         },
         assign,
       },

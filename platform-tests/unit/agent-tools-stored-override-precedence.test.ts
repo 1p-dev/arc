@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   mutations: 0,
 }));
 
-// Doubles follow the code: the moved module imports the gateway modules
+// Doubles follow the code: the moved module imports the runtime modules
 // directly, so a double on the seam it no longer uses would be inert.
 vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();

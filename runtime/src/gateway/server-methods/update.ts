@@ -92,7 +92,7 @@ export const updateHandlers: GatewayRequestHandlers = {
       sentinelPath = null;
     }
 
-    // Only restart the gateway when the update actually succeeded.
+    // Only restart the runtime when the update actually succeeded.
     // Restarting after a failed update leaves the process in a broken state
     // (corrupted node_modules, partial builds) and causes a crash loop.
     const restart =

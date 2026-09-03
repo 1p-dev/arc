@@ -908,7 +908,7 @@ const resolvedOverride =
 const parallelGatewayEnabled =
   !isMacMiniProfile &&
   (process.env.OPENCLAW_TEST_PARALLEL_GATEWAY === "1" || (!isCI && highMemLocalHost));
-// Keep gateway serial by default except when explicitly requested or on high-memory local hosts.
+// Keep runtime serial by default except when explicitly requested or on high-memory local hosts.
 const keepGatewaySerial =
   isWindowsCi ||
   process.env.OPENCLAW_TEST_SERIAL_GATEWAY === "1" ||

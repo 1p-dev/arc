@@ -52,7 +52,7 @@ import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
 import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
-// The plugin-sdk alias for `writeAgentProfile`; gateway code uses the real name.
+// The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { writeAgentProfile } from "../agent-registry.js";
 import type { ProvisionDeps, ProvisionLogger } from "./provision-types.js";
 import {
@@ -265,7 +265,7 @@ export async function ensureDebuggerAgent(
   // Existence pre-check on a composed read; the registration itself happens
   // under the shared config lock below (#139), re-checked against the fresh
   // in-lock config, so it can neither clobber nor be clobbered by concurrent
-  // writers -- and the running gateway sees the new agent immediately.
+  // writers -- and the running runtime sees the new agent immediately.
   let config: Record<string, any>;
   try {
     config = composeAgentsIntoConfig(
@@ -702,8 +702,8 @@ export async function ensureCoreAgents(
     // Under the shared config lock with a fresh in-lock read and a runtime
     // snapshot refresh (#139). This replaces a hand-rolled fresh-re-read merge
     // that still raced other writers between its read and its raw write, and
-    // whose disk-only write left the gateway's pinned snapshot stale -- the
-    // #137 clobber class: the gateway's next own config write reverted the
+    // whose disk-only write left the runtime's pinned snapshot stale -- the
+    // #137 clobber class: the runtime's next own config write reverted the
     // sweep's tool/identity sync until the following restart.
     try {
       const outcome = await mutateConfigFile((fresh) => {

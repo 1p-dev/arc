@@ -1,4 +1,4 @@
-// The green "Easy gateway is working" header shown above a provider-side
+// The green "Easy runtime is working" header shown above a provider-side
 // failure. Kept as a shared component so every error surface that needs to
 // reassure the user -- Easy itself is healthy, the fault is upstream at their
 // model / LLM provider -- renders the identical block. Pair it with a divider
@@ -22,7 +22,7 @@ const GatewayOkSign = ({ className }: { className?: string }) => (
   </svg>
 );
 
-/** Green reassurance header: a big success badge, an "Easy gateway is working"
+/** Green reassurance header: a big success badge, an "Easy runtime is working"
  *  title and a one-line description, laid out exactly like the error row beneath
  *  it (same 9x9 icon, same title/description rhythm). The caller decides when to
  *  show it -- only on failures that are genuinely the provider's fault, never an

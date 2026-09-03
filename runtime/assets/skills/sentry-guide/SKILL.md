@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Sentry Guide
 
-Sentry is the **approximate / ambient** timing lane. On a coarse interval (default 1h) the gateway wakes your main session, you run the checks in `SENTRY.md`, and you either surface something worth the interruption or reply with the ack token only and stay silent. Its sibling is `cron-scheduling` (the **precise** lane); `schedule-router` chooses between them.
+Sentry is the **approximate / ambient** timing lane. On a coarse interval (default 1h) the runtime wakes your main session, you run the checks in `SENTRY.md`, and you either surface something worth the interruption or reply with the ack token only and stay silent. Its sibling is `cron-scheduling` (the **precise** lane); `schedule-router` chooses between them.
 
 ## SENTRY.md is the on/off switch
 
@@ -38,7 +38,7 @@ When the ask is ambiguous ("remind me later"), confirm whether they need a speci
 
 - Each beat runs in an **isolated session by default** (`agents.defaults.sentry.isolatedSession: true`): a fresh session that sees only its bootstrap context, not the whole transcript, so it stays cheap. Set `lightContext: true` to trim that further to just `SENTRY.md`. Set `isolatedSession: false` only if a beat genuinely needs the live conversation.
 - Keep the interval coarse (the 1h default). Finer intervals mean more beats; if you need precision you are in the wrong lane (use cron).
-- Editing `agents.defaults.sentry.*` in `openclaw.json` hot-reloads -- it does not restart the gateway.
+- Editing `agents.defaults.sentry.*` in `openclaw.json` hot-reloads -- it does not restart the runtime.
 - Kill switch: the `set-sentry` RPC disables all Sentry; `every: "0m"` disables it for one agent.
 
 ## When to surface vs stay quiet

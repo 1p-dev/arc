@@ -36,7 +36,7 @@ trap 'rm -rf "$WORK"' EXIT INT TERM
 chmod 755 "$WORK"
 FAILED=0
 
-# The gateway runs as `node`, uid 1000. A bare-metal host has no such account, so
+# The runtime runs as `node`, uid 1000. A bare-metal host has no such account, so
 # fall back to the numeric id: the predicates in start.sh are numeric anyway.
 if id -u node >/dev/null 2>&1; then OWNER="node:node"; else OWNER="1000:1000"; fi
 echo "Testing $START_SH   (chown target: $OWNER)"

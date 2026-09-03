@@ -12,7 +12,7 @@
  * skill update clears it; otherwise the entry expires on the short TTL.
  *
  * Storage: in-memory Map keyed by sessionKey. Survives within a process,
- * lost on gateway restart. That's fine -- the goal is to nudge the agent
+ * lost on runtime restart. That's fine -- the goal is to nudge the agent
  * within the same conversation, not across cold boots.
  */
 
@@ -118,14 +118,14 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
  * "Tool X not found" / "is not available" — the model called a tool that is not
  * loaded in this session. This is NOT a save-the-lesson moment: there is nothing
  * to learn (the fix is "load it or stop calling it"), and the dedicated
- * consecutive-failure loop tracker (the gateway's failure-loop-tracker.ts)
+ * consecutive-failure loop tracker (the runtime's failure-loop-tracker.ts)
  * already owns this case with a targeted STOP directive on the tool-result
  * channel. Classifying it exploratory here suppresses the redundant
  * save-the-lesson ceremony that otherwise fired on every iteration of a
  * not-found loop (it both wasted Opus turns and competed with the real STOP
  * message). See the 440x `process`-not-found incident. The regex shape lives in
- * the gateway's not-found.ts (TOOL_NOT_FOUND_MESSAGE_REGEX), imported from its
- * owner rather than through the plugin-sdk seam -- a gateway module reading a
+ * the runtime's not-found.ts (TOOL_NOT_FOUND_MESSAGE_REGEX), imported from its
+ * owner rather than through the plugin-sdk seam -- a runtime module reading a
  * seam carries the seam's whole graph (chunk 22 measured +19 modules on two
  * unrelated seams when this one grew), and the seam is for plugin callers.
  */
@@ -156,7 +156,7 @@ function coerceErrorKind(value: unknown): string | undefined {
 
 /**
  * Abort synthetics: when a run is aborted mid-call (user Stop, a superseding
- * message, sessions_yield, a timeout) the gateway pairs each pending tool call
+ * message, sessions_yield, a timeout) the runtime pairs each pending tool call
  * with a synthetic error result -- "Not run: <reason-specific guidance>" or
  * the bare legacy "Aborted". Producer: runtime/src/agents/pi-tools.abort.ts
  * (message shape mirrored here, not imported -- the plugin bundle cannot reach

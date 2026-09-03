@@ -29,8 +29,8 @@ Use the `edit` tool for targeted changes to existing files -- do not rewrite the
 **Always patch at root level.** Pass the section name as a key inside the `raw` object -- do NOT use `path` with the section's children as `raw`. The `path` param is for reading subsections, not for scoping writes.
 
 ```
-✅ gateway config.patch raw: {"hooks": {"enabled": true, "token": "..."}}
-❌ gateway config.patch path: "hooks" raw: {"enabled": true, "token": "..."}
+✅ runtime config.patch raw: {"hooks": {"enabled": true, "token": "..."}}
+❌ runtime config.patch path: "hooks" raw: {"enabled": true, "token": "..."}
 ```
 
 The second form fails with "Unrecognized keys" because it tries to validate the children against root schema.

@@ -107,7 +107,7 @@ describe("sessions_send gateway loopback", () => {
     const firstCall = spy.mock.calls[0]?.[0] as
       | { lane?: string; inputProvenance?: { kind?: string; sourceTool?: string } }
       | undefined;
-    // The tool no longer pins the dispatch to the nested lane; the gateway only
+    // The tool no longer pins the dispatch to the nested lane; the runtime only
     // reroutes there while the resource governor is actively shedding
     // (server-methods/agent.ts). A plain send therefore runs on the default lane.
     expect(firstCall?.lane).toBeUndefined();

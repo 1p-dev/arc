@@ -72,7 +72,7 @@ describe("the voice-note attachment manifest", () => {
 
   it("round-trips through the manifest the agent actually reads", () => {
     // End to end over the artefact: build the refs, append the manifest, and
-    // read it back the way the gateway does.
+    // read it back the way the runtime does.
     const text = appendAttachmentManifest("", buildAttachmentManifestRefs([INVOICE, RECORDING]));
     const parsed = extractAttachmentManifest(text);
 

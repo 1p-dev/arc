@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import os from "node:os";
-// The gateway's own prompt hooks register onto the hook runner from here (plugin-migration
+// The runtime's own prompt hooks register onto the hook runner from here (plugin-migration
 // chunk 22): this is the module that asks the runner for `before_prompt_build`, and no
 // plugin-sdk seam reaches it, so the builder's cone stays out of every plugin's graph.
 import "../../prompt/register-core-hooks.js";
@@ -1665,7 +1665,7 @@ export async function resolvePromptBuildHookResult(params: {
     // through. Only meaningful on the "tools" phase; ignored elsewhere.
     tools: promptBuildResult?.tools,
     // Tool-visibility inputs gathered by the plugin on the "tools" phase; the
-    // gateway decides from them (resolveTurnAllowList) at the attempt site.
+    // runtime decides from them (resolveTurnAllowList) at the attempt site.
     toolVisibilityInputs: promptBuildResult?.toolVisibilityInputs,
   };
 }
@@ -2097,7 +2097,7 @@ export async function runEmbeddedAttempt(
           log.warn(`before_prompt_build (tools phase) failed: ${String(err)}`);
           return undefined as unknown as PluginHookBeforePromptBuildResult;
         });
-    // The gateway is the ONE decider of the per-turn allow list: the plugin's
+    // The runtime is the ONE decider of the per-turn allow list: the plugin's
     // tools phase gathers visibility inputs and the decision happens here
     // (agents/tools/policy/turn-allow-list.ts). An empty decider output means
     // "no filter from the visibility decider", exactly the old `return {}`.
@@ -2829,7 +2829,7 @@ export async function runEmbeddedAttempt(
         // streamAnthropic for GCP IAM auth instead of Anthropic API keys.
         activeSession.agent.streamFunction = createAnthropicVertexStreamFnForModel(params.model);
       } else {
-        // Force the stable gateway-owned API-registry stream reference.
+        // Force the stable runtime-owned API-registry stream reference.
         activeSession.agent.streamFunction = streamSimple;
       }
 
@@ -2895,7 +2895,7 @@ export async function runEmbeddedAttempt(
         effectiveWorkspace,
       );
 
-      // The loopback harness control plane scripts and captures by real gateway
+      // The loopback harness control plane scripts and captures by real runtime
       // session/run identifiers. Attach them out of band so test directives do
       // not need to pollute user messages or transcripts.
       activeSession.agent.streamFunction = createTestHarnessContextWrapper(
@@ -2997,7 +2997,7 @@ export async function runEmbeddedAttempt(
         // Stop, timeout) would otherwise let the loop run one more full LLM
         // round-trip before unwinding -- fresh loops kicked by agent-session's
         // continue() included. runAbortController is per-attempt and sticky
-        // (it only ever aborts to end the attempt: yield, timeout, gateway
+        // (it only ever aborts to end the attempt: yield, timeout, runtime
         // abort), so this closes that window without touching the vendored
         // loop.
         if (signal.aborted) {
@@ -4120,7 +4120,7 @@ export async function runEmbeddedAttempt(
             // against an operator who did nothing (#547).
             //
             // Attributed POSITIVELY from the abort-reason vocabulary rather
-            // than inferred from a missing gateway cause. Inferring would read
+            // than inferred from a missing runtime cause. Inferring would read
             // "no cause recorded" as "the operator did it", and a cause is
             // exactly what is missing on any path that never marked one --
             // SIGTERM was such a path until ae9f1635c. `readAbortReason`

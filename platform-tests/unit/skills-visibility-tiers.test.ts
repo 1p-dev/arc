@@ -7,7 +7,7 @@
  * plugin resolver had before the move; nothing here asserts what the code
  * SHOULD do.
  *
- * The policy is an INPUT to the gateway module, so most cases hand it in
+ * The policy is an INPUT to the runtime module, so most cases hand it in
  * directly and the suite says exactly what it is testing. The last block drives
  * the plugin caller instead, to prove it gathers the right inputs -- the half a
  * pure-function test cannot see.
@@ -24,7 +24,7 @@
  *    `os.homedir()` mock (AGENTS.md rule 4, and the reason T1's handed-in
  *    `legacy-memory-style-skills` case was red).
  *
- * What is stubbed, and why: the three modules the gateway resolver IMPORTS that
+ * What is stubbed, and why: the three modules the runtime resolver IMPORTS that
  * reach disk or process state -- the precedence chain (`./resolution.js`), the
  * session loaded-skills accessor (`sessions/session-skill-state.js`) and the
  * project skills config (`projects/skills-store.js`). They are mocked at those
@@ -100,7 +100,7 @@ vi.mock("../../runtime/src/projects/skills-store.js", async (importOriginal) => 
   readProjectSkillsConfig: async () => stubs.projectConfig,
 }));
 
-// Doubles follow the code: the wrapper moved into the gateway and imports
+// Doubles follow the code: the wrapper moved into the runtime and imports
 // these modules directly, so a double on the seam it no longer uses is inert.
 vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -108,7 +108,7 @@ vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOri
 }));
 
 // The wrapper reached these through the plugin's skills-sync, which only
-// RE-EXPORTED them; it now imports the gateway module they live in.
+// RE-EXPORTED them; it now imports the runtime module they live in.
 vi.mock("../../runtime/src/agents/skills/sync.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSearchIndex: () => stubs.searchIndex,
@@ -119,7 +119,7 @@ vi.mock("../../runtime/src/agents/skills/sync.js", async (importOriginal) => ({
   discoverProjectSkills: async () => stubs.projectSkills,
 }));
 
-// `easy-voice` was one specifier over TWO gateway modules, so the single
+// `easy-voice` was one specifier over TWO runtime modules, so the single
 // double becomes two -- one per module the wrapper now imports from.
 vi.mock("../../runtime/src/voice/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -153,7 +153,7 @@ import { resolveSkillVisibility } from "../../runtime/src/agents/skills/visibili
 const BARE_AGENT = "engram";
 
 /**
- * Drive the gateway resolver with the same arguments the plugin caller takes,
+ * Drive the runtime resolver with the same arguments the plugin caller takes,
  * so each case reads as the behaviour it pins rather than as input plumbing.
  * The policy comes from the REAL prompt-config, and the live-mode names are
  * assembled exactly as the caller assembles them.
@@ -748,7 +748,7 @@ describe("skills-visibility: notes stay off the prompt path", () => {
 });
 
 /**
- * The gateway resolver is pure with respect to where its inputs came from, so a
+ * The runtime resolver is pure with respect to where its inputs came from, so a
  * pure-function test cannot see the half that matters in production: whether
  * the plugin caller gathers the RIGHT inputs. These drive
  * `plugin/src/skills-visibility.ts` itself.

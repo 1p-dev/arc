@@ -8,7 +8,7 @@ import { deleteAgentToolConfig, getAgentToolConfig, getAllAgentToolConfigs, load
 /**
  * Chunk 05 characterisation: the per-agent tool-config store in
  * plugin-state.json (`toolConfig[agentId]` + `toolConfigVersion`), pinned
- * before it moves to the gateway.
+ * before it moves to the runtime.
  *
  * TOOL_CONFIG_VERSION is the destructive one: a stored version below it wipes
  * every operator override on the next load (agent-tool-groups.md, "what a

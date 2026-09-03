@@ -3,7 +3,7 @@
  *
  * A canonical session key (`agent:main:aa:<uuid>`) is a *routing identity*: it
  * is what `teammate(action="send")` delivers to. The settled team-chat contract
- * is that the only authoritative route for a reply is the one the gateway
+ * is that the only authoritative route for a reply is the one the runtime
  * attaches to the incoming message; keys found in prose are untrusted.
  *
  * Search results broke that in practice. Citing a source chat as

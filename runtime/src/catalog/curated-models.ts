@@ -1,10 +1,10 @@
-// THE curated model catalogue -- the gateway-owned single source of truth.
+// THE curated model catalogue -- the runtime-owned single source of truth.
 //
 // This lives in the gateway (runtime) and is exposed to plugins via the
 // plugin-SDK subpath `easy/plugin-sdk/curated-models`. Every consumer reads
-// THIS file (directly inside the gateway, or through that subpath):
+// THIS file (directly inside the runtime, or through that subpath):
 //
-//   dispatch -- the gateway's per-run ModelRegistry construction registers the
+//   dispatch -- the runtime's per-run ModelRegistry construction registers the
 //               curated providers (src/catalog/register-curated-providers.ts,
 //               model-system v2) from this file via `toModelDefinition`, so a
 //               curated id resolves with no openclaw.json row. (The old boot
@@ -36,13 +36,13 @@
 // Every row is FULLY fleshed out: real context windows, cost, capability
 // grades, release date, tagline (one-liner under the model in the chat
 // picker) and description (expandable detail in the model adder). These flow
-// through registry rows / catalog hooks onto the gateway model
+// through registry rows / catalog hooks onto the runtime model
 // catalogue and out over the wire, so the UI no longer needs a hand-synced
 // id-keyed metadata map for curated models (the old ui/src/components/modelMeta.ts
 // was deleted on 2026-06-18 -- uncurated / discovery / dev-fake rows simply show
 // name + context, which is the intended behaviour).
 //
-// `capabilities` grades a model per routing role (see the gateway's
+// `capabilities` grades a model per routing role (see the runtime's
 // src/agents/routing/roles.ts). Absent role = unknown = allowed without
 // badges. Grade only where it informs: e.g. Haiku is a fine chat/passthrough
 // model but weak for tool-heavy agent loops, so it carries explicit grades
@@ -180,7 +180,7 @@ export const EFFORT_LEVEL_ORDER: readonly EffortLevel[] = [
  * THE per-model effort surface — the catalogue-owned single source of truth for
  * which effort levels a model distinguishes, what the provider does when we send
  * nothing, and which extra toggles exist. Everything reads THIS (UI level lists,
- * gateway validation/clamping, default resolution, dispatch translation); do NOT
+ * runtime validation/clamping, default resolution, dispatch translation); do NOT
  * reintroduce hardcoded per-model level tables elsewhere (the pre-2026-07
  * xhigh id lists in auto-reply/thinking.shared.ts were exactly that trap).
  * Facts per model are verified in planning/models/effort-control-research.md.
@@ -963,7 +963,7 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 // 5.6 ids -- until it catches up, keep an operator route `harness:codex ->
 // openai-codex/gpt-5.5` on live instances so the codex coding harness stays
 // on a model its adapter can set (the chat/dispatch path is unaffected: the
-// gateway's openai-codex-responses adapter talks to the backend directly).
+// runtime's openai-codex-responses adapter talks to the backend directly).
 const CODEX_56_CONTEXT_TOKENS = 372_000;
 
 const CODEX: CuratedModel[] = [

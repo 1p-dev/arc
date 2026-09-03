@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
-// speak-back mode from the gateway module directly; the seam double it used
+// speak-back mode from the runtime module directly; the seam double it used
 // to carry would be inert against it.
 vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),

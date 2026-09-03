@@ -23,7 +23,7 @@ import {
  * guard rather than a setter -- the DELETE is taskId-scoped, the plan bind is
  * first-writer-wins, and the clear returns its rows because the caller has
  * sessions to retire with them (#458). Written before the module moves to the
- * gateway, so the move has something to be behaviour-preserving AGAINST.
+ * runtime, so the move has something to be behaviour-preserving AGAINST.
  */
 let directory: string;
 

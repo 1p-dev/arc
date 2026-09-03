@@ -1,7 +1,7 @@
 /**
  * The tool catalog: every tool an agent can discover, with the metadata
  * `tools_search`, `context_search`'s tool source, the `agent.tools.catalogue`
- * RPC and the not-found classifier read. Gateway-owned (plugin migration,
+ * RPC and the not-found classifier read. Runtime-owned (plugin migration,
  * chunk 05); the plugin reaches it through `easy/plugin-sdk/easy-tool-registry`.
  *
  * Plugin tools are registered via `api.registerTool(factory)`. The plugin's
@@ -34,7 +34,7 @@ import { teachOwnerOnlyToolName } from "../policy/owner-only.js";
 // Owner-only is NOT catalogue metadata: "is this NAME owner-only" has one
 // owner, ../policy/owner-only.ts, which this catalogue teaches when a plugin
 // tool registers with `ownerOnly: true` (below). A hand-kept flag here was a
-// mirror of the gateway's set and drifted (whatsapp_login was never in it).
+// mirror of the runtime's set and drifted (whatsapp_login was never in it).
 interface ToolEntry {
   name: string;
   label?: string;

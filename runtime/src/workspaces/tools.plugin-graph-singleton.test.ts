@@ -11,7 +11,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  *
  * `register-agent-tools.ts` builds these fifteen tools from
  * `easy/plugin-sdk/easy-workspaces`, which the loader evaluates in its own
- * module graph, while the gateway imports the module directly. A module-scoped
+ * module graph, while the runtime imports the module directly. A module-scoped
  * lock would therefore be two locks: a write and an edit arriving on one file
  * from the two sides would each take "the" lock, both read the same bytes, and
  * the second to finish would write over the first. Nothing throws -- the file
@@ -84,7 +84,7 @@ describe("the workspace file lock is one across the plugin loader's second graph
     // staying quiet is the queue holding it rather than the scheduler not
     // having got there yet.
     await new Promise((resolve) => { setTimeout(resolve, 0); });
-    // The slot's lock is the same object the gateway's wrapper uses -- so the
+    // The slot's lock is the same object the runtime's wrapper uses -- so the
     // second body waits. Two locks would let it run immediately, which is
     // exactly the lost update this guards.
     expect(order).toEqual(["gateway-in"]);

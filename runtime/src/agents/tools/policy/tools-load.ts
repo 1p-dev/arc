@@ -9,7 +9,7 @@
  *   tools_load({ toolsets: ["job-admin", "workspace-use"] })
  *   tools_load({ tools: ["site_admin"], toolsets: ["job-admin"] })
  *
- * Loaded tools attach to the LIVE run: the gateway (pi 0.8x) appends the new
+ * Loaded tools attach to the LIVE run: the runtime (pi 0.8x) appends the new
  * definitions to the running agent's tool state when this result lands, so
  * the model keeps its current turn and can call the new tools immediately.
  * The old auto-bump continuation ([[oc:tools-loaded]] wake-up message,
@@ -19,7 +19,7 @@
  * Loads PERSIST for the rest of the session. Re-loading an already-loaded
  * tool is a no-op -- detected and skipped.
  *
- * Gateway-owned since chunk 07 stage two, beside the policy it enforces: the
+ * Runtime-owned since chunk 07 stage two, beside the policy it enforces: the
  * hard exclusions, the per-agent allowlist and the owner-only names are all
  * this directory's. The plugin still REGISTERS the tool (`api.registerTool`
  * with this factory, through `easy/plugin-sdk/easy-tool-visibility`), so what
@@ -46,7 +46,7 @@ function err(code: string, message: string) {
 
 // The auto-bump continuation machinery (bump budget, [[oc:tools-loaded]]
 // delivery, yield settle) went when tool loading became live-attach: the
-// gateway appends loaded definitions to the running agent, so there is no
+// runtime appends loaded definitions to the running agent, so there is no
 // follow-up turn to schedule. Its delivery runtime (`configureToolsLoadRuntime`,
 // `deliverToolsLoadContinuation` and the `__g1_toolLoadDeliveryRuntime`
 // candidate store) survived because registration still wired it into a factory
@@ -82,7 +82,7 @@ function asStringArray(value: unknown): string[] {
     .filter(Boolean);
 }
 
-// readAgentToolAllowlist is the gateway's reader, shared with the dispatch-time
+// readAgentToolAllowlist is the runtime's reader, shared with the dispatch-time
 // not-found classifier, so load-time and dispatch-time verdicts about "is this
 // tool policy-denied" can never diverge.
 
@@ -192,7 +192,7 @@ export function createToolsLoadTool(
         // change that could never take effect (#515), and loading it wrote a
         // name that came back `alreadyPresent` while never dispatching (#513).
         // isSandbox is false here: a sandboxed agent has no tools_load
-        // (requiresToolLoader), and the gateway's own dispatch gate stays
+        // (requiresToolLoader), and the runtime's own dispatch gate stays
         // fail-closed regardless of what this loader accepts.
         let toLoadAll = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
         const hardExcluded = toLoadAll.flatMap((name) => {
@@ -244,7 +244,7 @@ export function createToolsLoadTool(
         // a name that returns "Tool X not found" at call time forever, and a
         // recovery tools_load then no-ops on alreadyPresent -> permanent deadlock
         // (the live bug). Refuse the load up-front instead of lying with
-        // status:ok. The verdict is the gateway's one owner-only name source
+        // status:ok. The verdict is the runtime's one owner-only name source
         // (agents/tools/policy/owner-only.ts, through the tool-policy seam):
         // the same set dispatch strips by, taught by every tool that declares
         // itself owner-only, so this refusal and the dispatch gate cannot
@@ -334,7 +334,7 @@ export function createToolsLoadTool(
         // Loaded tools are deliberately absent from the base system prompt
         // (listing them there would rewrite the cached system segment on every
         // load), so this result is the model's durable announcement of what
-        // just became available. The gateway attaches the definitions to the
+        // just became available. The runtime attaches the definitions to the
         // LIVE run when this result lands (live-tool-attach), so the model can
         // call them immediately -- no continuation is scheduled.
         const nowAvailableLines = diff.added.map((name) => {

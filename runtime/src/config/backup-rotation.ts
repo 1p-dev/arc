@@ -154,7 +154,7 @@ function goodBackupDateStamp(now: Date): string {
  * Writing at most once per day makes the depth immune to write churn: four
  * copies are four days, however busy the instance has been.
  *
- * A word on "good". This copies the config the running gateway had already
+ * A word on "good". This copies the config the running runtime had already
  * loaded, which is a stronger claim than "it parsed" but weaker than "every
  * secret in it resolves" -- the corruption that motivated this was perfectly
  * valid on its face. The value here is time-depth, not verification: a copy

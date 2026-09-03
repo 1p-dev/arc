@@ -39,7 +39,7 @@ For how the `context_search` tool works and which Fold items feed it, see the `e
 | Check health, indexed counts or token usage; pause, resume or index | the `fold-api-runtime` skill |
 | Verify authentication or understand 401, 403 and 404 | the `fold-api-auth` skill |
 | Diagnose an empty search, unavailable service or indexing fault | the `fold-api-troubleshooting` skill |
-| Use Easy's `fold.*` gateway methods or manage workspace attachment state | the `fold-tools` skill |
+| Use Easy's `fold.*` runtime methods or manage workspace attachment state | the `fold-tools` skill |
 
 If a request straddles two (e.g. "search is empty because the project never indexed"), load both. They're short.
 
@@ -53,7 +53,7 @@ These skills need two non-secret values and one vault item:
 
 ### Where the values come from on Easy
 
-Read the Fold URL from the configured integration metadata or `fold-tools`. Search vault metadata for the existing Fold item. Never inspect gateway ENV, `openclaw.json` or a process environment for the bearer value.
+Read the Fold URL from the configured integration metadata or `fold-tools`. Search vault metadata for the existing Fold item. Never inspect runtime ENV, `openclaw.json` or a process environment for the bearer value.
 
 Child examples use `$FOLD_TOKEN` as a visual placeholder. Execute them by prefixing `curl` with `easy-vault` and replacing the whole bearer value with the literal `vault:{item-id}` reference. If Fold is not configured, say so rather than trying to mint or recover a token.
 

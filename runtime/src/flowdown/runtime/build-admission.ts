@@ -6,7 +6,7 @@
  * silently unavailable.
  *
  * A sibling of `build-gateway.ts`, split under rule 10: every declaration is
- * exported here, and what is INTERNAL to the build gateway is internal by
+ * exported here, and what is INTERNAL to the build runtime is internal by
  * being absent from that entry point's surface rather than by a keyword.
  */
 
@@ -30,7 +30,7 @@
  * The credential executor moved as a unit -- variable, setter and reader --
  * because a setter split from its reader is two variables and an executor that
  * is silently unavailable. It is on a process-wide slot for the same reason
- * every other crossing registry in this chunk is: the loader evaluates gateway
+ * every other crossing registry in this chunk is: the loader evaluates runtime
  * modules a second time, and the plugin's boot writes through the seam.
  */
 import { randomUUID } from "crypto";
@@ -195,7 +195,7 @@ export interface FlowRuntimeCredentialExecutorInput {
   run?: FlowRun;
   bindingName: string;
   runtimeIdentity: string;
-  /** Trusted gateway memory only. Never return or log this capability. */
+  /** Trusted runtime memory only. Never return or log this capability. */
   capability: string;
   sessionId: string;
   /** Mirrors the approved broker binding width so FIFO admission never exceeds it. */
@@ -210,7 +210,7 @@ export type FlowRuntimeCredentialExecutor = (
 /**
  * The trusted credential-execution seam, on a process-wide slot rather than a
  * module variable. The plugin installs it at boot through the seam and every
- * reader here is gateway-side; the loader evaluates this module a second time,
+ * reader here is runtime-side; the loader evaluates this module a second time,
  * so a module variable would leave the installer writing one copy and the
  * readers finding none.
  */

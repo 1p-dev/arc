@@ -16,7 +16,7 @@ const log = createSubsystemLogger("secrets");
 // card; the agent sees the entry on replay. The operator notification (inbox
 // plus external channels) is the plugin's job, subscribed to the same event.
 //
-// Lives gateway-side so secrets/ stays free of gateway imports; wired from
+// Lives runtime-side so secrets/ stays free of runtime imports; wired from
 // server.impl.ts next to the resource-pressure notices.
 
 function titleCase(segment: string): string {
@@ -50,7 +50,7 @@ const CHANNEL_LABELS: Record<string, string> = {
  * A short human label for the consumer at a config path, used as the card's
  * provider name: `channels.telegram.accounts.main.botToken` becomes
  * "Telegram (main)", `channels.slack.botToken` becomes "Slack",
- * `gateway.auth.token` becomes "Gateway auth", `models.providers.openai.apiKey`
+ * `gateway.auth.token` becomes "Runtime auth", `models.providers.openai.apiKey`
  * becomes "OpenAI" style provider names. Unknown shapes fall back to the path
  * minus its credential field, which is still readable.
  */

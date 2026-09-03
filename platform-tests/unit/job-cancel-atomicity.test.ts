@@ -23,7 +23,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const activity = vi.hoisted(() => ({ shouldThrow: false }));
-// job_cancel is gateway code now and binds `appendActivity` from the store
+// job_cancel is runtime code now and binds `appendActivity` from the store
 // module directly, so a double aimed at the `easy-jobs` seam is inert against
 // it -- the audit line would have been written for real and the throw never
 // reached the tool.

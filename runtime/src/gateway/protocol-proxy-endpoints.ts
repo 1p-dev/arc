@@ -1,7 +1,7 @@
 /**
  * Descriptor for the scoped OpenAI-compatible endpoint.
  *
- * Both the HTTP auth wrapper and gateway RPC layer read this so its paths and
+ * Both the HTTP auth wrapper and runtime RPC layer read this so its paths and
  * labels have one source of truth.
  */
 

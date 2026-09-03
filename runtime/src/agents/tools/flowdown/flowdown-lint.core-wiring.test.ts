@@ -35,7 +35,7 @@ import {
 import { coreToolFactories } from "../../../plugins/core-registrations.js";
 
 // Side-effect import: the module calls `installCoreAgentTools()` at the bottom,
-// which is exactly how the gateway installs these tools (server.impl.ts).
+// which is exactly how the runtime installs these tools (server.impl.ts).
 import "../../../agents/tools/core-tools-install.js";
 
 const SOURCE = `# Flow: core-wiring-lint

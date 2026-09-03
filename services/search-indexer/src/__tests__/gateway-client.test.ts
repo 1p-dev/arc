@@ -62,7 +62,7 @@ describe("GatewayHistoryReader", () => {
         return;
       }
       if (url.pathname.endsWith("/reports")) {
-        // The gateway's record shape: native-compaction sourced, so no
+        // The runtime's record shape: native-compaction sourced, so no
         // reportEntryId and a fully nullable covered range.
         sendJson(response, {
           sessionKey: "session:a",
@@ -120,7 +120,7 @@ describe("GatewayHistoryReader", () => {
 
   it("accepts detail-less reports and skips malformed rows instead of failing the page", async () => {
     // Regression for report_entry_id_invalid (shakedown-20260816-2000): the
-    // gateway stopped serving reportEntryId when reports became derived from
+    // runtime stopped serving reportEntryId when reports became derived from
     // native compaction entries, and the old strict parse failed the whole
     // page -- which aborted every full reindex that touched a session with a
     // compaction report.

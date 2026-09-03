@@ -1,5 +1,5 @@
 /**
- * Characterisation of the gateway boot sequence's OWN logic -- the decisions
+ * Characterisation of the runtime boot sequence's OWN logic -- the decisions
  * `runEasyBootSequence` makes rather than the steps it delegates (each step
  * module carries its own suite). Pinned here:
  *
@@ -10,11 +10,11 @@
  *    (workspace-state.json `setupCompletedAt`, else a MISSING BOOTSTRAP.md
  *    means a legacy completed install);
  *  - the update gate's seed-vs-check branch riding on that decision, with the
- *    gateway's shipped-notes dir;
+ *    runtime's shipped-notes dir;
  *  - what boot publishes into `src/infra/boot-state.ts`: the update-gate
  *    target, the prompt suppress-sections set, and a profiles gate that is
  *    ARMED synchronously and resolves once hydration lands;
- *  - the warm-up host asserting gateway ownership (`isGateway: true`).
+ *  - the warm-up host asserting runtime ownership (`isGateway: true`).
  *
  * The delayed passes (core memory at 500ms, the fold backfill at 3s, the
  * fold heal at 10s) run under fake timers; `waitForFold` answers false so the

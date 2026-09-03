@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getEasyDb } from "../easy-db/database.js";
 
-// Scoped gateway API keys for service HTTP endpoints. Tokens are
+// Scoped runtime API keys for service HTTP endpoints. Tokens are
 // shown in plaintext exactly once at creation; only the sha256/base64url hash
 // persists in easy.db (api_keys table, easy-db/schema.ts).
 //

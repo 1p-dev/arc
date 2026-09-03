@@ -378,7 +378,7 @@ export function listSessionCompactionReports(sessionKeyValue: string): Compactio
  * Reports have no revision of their own, so the search indexer used to re-read
  * every session's reports on every hourly delta pass — one HTTP round trip per
  * session per hour, whether or not anything had changed. On a tenant with 6,317
- * sessions that was ~20 minutes of synchronous gateway main-thread work every
+ * sessions that was ~20 minutes of synchronous runtime main-thread work every
  * hour (see #518). The catalog already does a bulk header lookup to build `rev`;
  * this rides along the same way so the consumer gets the answer for free.
  *
@@ -447,7 +447,7 @@ let reportRevWarnAt = 0;
 /**
  * One line per five minutes. This runs once per catalog page, so an unlogged
  * failure is invisible and a logged one un-throttled would be a flood -- and a
- * log flood on a gateway whose event loop is already the scarce resource is its
+ * log flood on a runtime whose event loop is already the scarce resource is its
  * own outage.
  */
 function warnReportRevLookupFailed(error: unknown): void {

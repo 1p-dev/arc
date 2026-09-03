@@ -15,7 +15,7 @@ import {
 /**
  * The plugin loader compiles `easy/plugin-sdk/*` with a jiti instance of its
  * own, so this module is evaluated a second time in a registry the core graph
- * cannot see. The gateway's boot registers the entry points in ONE of those
+ * cannot see. The runtime's boot registers the entry points in ONE of those
  * graphs and `oc_vault_manage` reads them from the other. Held at module scope
  * the slot would be per-graph: boot would register into a copy nothing reads,
  * and every migration action would refuse with the wiring-fault message while

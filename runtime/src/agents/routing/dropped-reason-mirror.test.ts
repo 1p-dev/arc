@@ -4,10 +4,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * The UI keeps a hand-written mirror of the gateway's RouteDroppedModel reason
+ * The UI keeps a hand-written mirror of the runtime's RouteDroppedModel reason
  * union (ui/src/gateway/routing.ts). Each package's label maps are exhaustive
  * against its OWN union via Record<Reason, string>, so a missing label breaks
- * that package's type-check -- but nothing breaks when the gateway union gains
+ * that package's type-check -- but nothing breaks when the runtime union gains
  * a member and the UI mirror is forgotten: the UI still compiles and renders
  * an undefined label at runtime. This is exactly the edit the #345 work made
  * (adding "provider_not_connected"), caught then only by remembering.

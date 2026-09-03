@@ -8,8 +8,8 @@ const log = createSubsystemLogger("providers-store");
 
 /**
  * One-shot, fail-open seeding of provider CONNECTION from openclaw.json into the
- * gateway-owned providers store. Mirrors the Model Router's
- * migrateLegacyRoutingIntoStore exactly: the GATEWAY seeds its store and stamps
+ * runtime-owned providers store. Mirrors the Model Router's
+ * migrateLegacyRoutingIntoStore exactly: the RUNTIME seeds its store and stamps
  * a `migratedFrom` marker; it does NOT write the config, and nothing does: the
  * plugin boot step that removed the now-redundant `models.providers` connection
  * blocks was retired, so a block an operator wrote stays where they wrote it.
@@ -19,10 +19,10 @@ const log = createSubsystemLogger("providers-store");
  * Run-once via the marker; seeding itself is idempotent (skips ids already in
  * the store), so an operator who populated providers directly via the RPC is
  * never overwritten. Fail-open: any error leaves the store untouched and the
- * connection stays in config -- the gateway must boot regardless.
+ * connection stays in config -- the runtime must boot regardless.
  *
- * Designed to run from gateway boot beside initModelRouter (gateway-only: only
- * the gateway may seed, so CLI tooling / unit tests resolving synthetic configs
+ * Designed to run from runtime boot beside initModelRouter (runtime-only: only
+ * the runtime may seed, so CLI tooling / unit tests resolving synthetic configs
  * never write a developer's real providers.db).
  */
 export function migrateProvidersStore(cfg: EasyConfig): {

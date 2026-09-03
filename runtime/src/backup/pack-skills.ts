@@ -114,7 +114,7 @@ export const projectSkillPacker: EntityPacker = {
  *
  * They used to be handed in by `plugin/index.ts`, which built them as
  * `os.homedir()` + a hard-coded `.openclaw` segment. That is the same fact the
- * gateway's own skill catalogue resolves through `resolveEasyConfigHome()` and
+ * runtime's own skill catalogue resolves through `resolveEasyConfigHome()` and
  * `resolveEasyCustomSkillsDir()` (`agents/skills/catalog/wiring.ts`), so this
  * reads it from there instead of taking a second answer on trust.
  *

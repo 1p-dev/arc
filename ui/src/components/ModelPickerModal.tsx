@@ -59,7 +59,7 @@ function credTypeBadge(meta: ProviderMeta): string {
  * catalogue's `recommended` flag (one row per provider, over the wire) -- NEVER
  * a hardcoded model id. Pinning a specific id here is exactly the drift that
  * left this badge stuck on Opus 4.8 after Opus 5 shipped as the recommended
- * default: the gateway curated-models.ts is the sole source of the default pick.
+ * default: the runtime curated-models.ts is the sole source of the default pick.
  */
 export function getRecommendation(
   model: Pick<ModelChoice, "recommended" | "tagline">,
@@ -82,7 +82,7 @@ export function getRecommendation(
 /**
  * Estimate-error cushion for moves to a smaller or unknown-current window.
  * Equal-or-larger-window moves use physical fit only. Keep this value in
- * lockstep with `MODEL_FIT_DOWNSIZE_MARGIN` in the gateway model-fit guard.
+ * lockstep with `MODEL_FIT_DOWNSIZE_MARGIN` in the runtime model-fit guard.
  */
 const MODEL_FIT_DOWNSIZE_MARGIN = 1.05;
 
@@ -120,9 +120,9 @@ export function getModelFitStatus(
   // measures roughly 44% larger on the newer side; a thread sized on one side
   // would be flagged "too small" for a model that would hold it comfortably.
   // This outranks the numeric verdict rather than adjusting it, because there
-  // is no correction factor we trust. The gateway admits the switch and the
+  // is no correction factor we trust. The runtime admits the switch and the
   // provider decides; the picker's job is to warn, not to block.
-  // Mirror the gateway's curatedTokenizerFamily fallback: an absent family
+  // Mirror the runtime's curatedTokenizerFamily fallback: an absent family
   // means "this provider's own", so a cross-PROVIDER switch is cross-family
   // too. Without this, only the Anthropic 4.7 split would ever warn, and
   // Anthropic to OpenAI -- a genuine tokeniser change -- would sail through.
@@ -246,11 +246,11 @@ export function modelVersion(m: { id: string }): number {
 // Model freshness filter -- hide outdated models per provider
 // ---------------------------------------------------------------------------
 
-// Curation now lives at the GATEWAY, not here. The easy-models plugin curates
+// Curation now lives at the RUNTIME, not here. The easy-models plugin curates
 // anthropic / openai / openai-codex / xai / google via suppressBuiltInModel, so
 // models.list is already the curated set. All UI-side freshness/allowlist
 // "stopgaps" were removed deliberately: the picker must show EXACTLY what the
-// gateway returns, so a curation gap is visible instead of masked. isModelFresh
+// runtime returns, so a curation gap is visible instead of masked. isModelFresh
 // stays as a no-op (empty rules) so existing call sites don't need touching.
 //
 // OpenRouter is not yet gateway-curated; when it is, curate it in easy-models
@@ -328,7 +328,7 @@ export function ModelPickerModal({
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
   // Row whose full information modal is open (Info button on each row).
   const [infoModel, setInfoModel] = useState<ModelChoice | null>(null);
-  // Availability windows expire by read-side derivation with no gateway event,
+  // Availability windows expire by read-side derivation with no runtime event,
   // so one timer on the nearest deadline re-derives rather than showing a
   // lapsed cooldown indefinitely (this modal can stay open a long time).
   // Account-level truth for the group headers. Same source the main header
@@ -414,7 +414,7 @@ export function ModelPickerModal({
   }, [models]);
 
   // Filtered models (provider filter + search only). No client-side curation --
-  // the gateway is the sole curator.
+  // the runtime is the sole curator.
   const filtered = useMemo(() => {
     let list = models.filter(isModelFresh);
     if (providerFilter) {

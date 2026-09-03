@@ -185,8 +185,8 @@ export function useMemorySystemList(): MemorySystemRow[] {
 
 // Like the skills monitor, started LAZILY on first use (topbar chip / System
 // page mount) -- but ALSO capability-gated: `system.resources.status` only
-// exists on gateways that ship the resource sampler, so against an older
-// gateway the monitor never starts, the chip renders null, and no failed RPCs
+// exists on runtimes that ship the resource sampler, so against an older
+// runtime the monitor never starts, the chip renders null, and no failed RPCs
 // are issued. The gate re-checks on every status flip because `features` is
 // only populated after hello-ok.
 let systemResourcesMonitorStarted = false;
@@ -476,7 +476,7 @@ export interface ModelChoice {
   /** Public release date (YYYY-MM-DD). Drives the picker sort order so
    *  newer models surface above older ones in the same family. Optional
    *  — the picker falls back to a version-from-id heuristic when this
-   *  isn't set yet (e.g. before the gateway plugin is rebuilt to
+   *  isn't set yet (e.g. before the runtime plugin is rebuilt to
    *  populate it). */
   releasedAt?: string;
   /** Model Router role suitability grades from the curated catalogue.
@@ -499,7 +499,7 @@ export interface ModelChoice {
    *  advance and warns instead. Compare for equality only — never parse it. */
   tokenizerFamily?: string;
   /** Per-model effort surface from the curated catalogue (UI mirror of the
-   *  gateway EffortSpec). Absent on uncurated models — treat as a generic
+   *  runtime EffortSpec). Absent on uncurated models — treat as a generic
    *  binary surface derived from `reasoning`. */
   effort?: ModelEffortSpec;
   /** Effective instance default for this model after per-model and global
@@ -509,21 +509,21 @@ export interface ModelChoice {
    *  model (rule chain, catch-all default, or implicit provider-flagship
    *  default). false = manual selection only; the chat picker shows a
    *  "manual only" chip so excluding a model from routing doesn't read as a
-   *  bug when it stays selectable (#181). Absent = unknown (older gateway or
+   *  bug when it stays selectable (#181). Absent = unknown (older runtime or
    *  routing state unavailable) — show nothing. */
   routed?: boolean;
-  /** From models.list: the gateway has a usable auth source for this provider.
+  /** From models.list: the runtime has a usable auth source for this provider.
    * Runtime-only providers use this because they have no onboard.status row. */
   connected?: boolean;
   /** From models.list (ruling 23): why this entry is not freely choosable, at
    * the level the reason lives (model ignored / accounts off / cooling), plus
    * the provider intent-off marker. Stamped only when something blocks;
-   * absent = usable-as-today (older gateways too) — show nothing. Rendering
+   * absent = usable-as-today (older runtimes too) — show nothing. Rendering
    * rules live in `@/lib/modelAvailability`. */
   availability?: ModelAvailabilityInfo;
 }
 
-/** UI mirror of the gateway's catalogue EffortSpec (curated-models.ts). */
+/** UI mirror of the runtime's catalogue EffortSpec (curated-models.ts). */
 export interface ModelEffortSpec {
   /** Levels this model distinguishes, ascending; "adaptive" last when present. */
   levels: string[];
@@ -618,7 +618,7 @@ export interface ConnectedModelsResult {
 // divergent lists. Previously each call site was an independent hook instance
 // with its own fetch + state, so after a curation change one could refresh while
 // the other stayed stale ("two separate lists"). Now they all read the same
-// cached result; a refetch (first mount, gateway reconnect, or explicit refresh)
+// cached result; a refetch (first mount, runtime reconnect, or explicit refresh)
 // updates everyone via the subscriber set.
 let connectedState: ConnectedModelsResult = { models: [], providers: [], loading: true, error: null };
 let connectedInflight: Promise<void> | null = null;
@@ -662,7 +662,7 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
       const allModels = (modelsRes.payload as ModelsListPayload).models ?? [];
       const providerInfos = (statusRes.payload as { providers?: ProviderMeta[] }).providers ?? [];
 
-      // Connection truth is projected by the gateway for every model.
+      // Connection truth is projected by the runtime for every model.
       const filtered = allModels.filter((model) => model.connected === true);
       connectedSnapshotRevision = catalogRevision;
       publishConnected({ models: filtered, providers: providerInfos, loading: false, error: null });
@@ -729,7 +729,7 @@ export function useConnectedModels(opts: { autoFetch?: boolean } = {}): Connecte
         refreshConnectedModels(gw);
       }
     });
-    // Refetch when the gateway hot-applies a config change (provider add/remove,
+    // Refetch when the runtime hot-applies a config change (provider add/remove,
     // model order/fallbacks, auth) -- a hot change has no reconnect, so without
     // this the model/provider lists go stale until a manual page reload. Gated on
     // already-loaded for the same reason as the reconnect handler.
@@ -872,7 +872,7 @@ export function useSingleModel(provider: string | null, modelId: string | null):
  * the dial teleported (e.g. 397k <-> 196k <-> red) on a healthy thread.
  *
  * This RPC instead divides the model-reported last-turn prompt size by the
- * window the GATEWAY actually resolved for THIS session (its recorded
+ * window the RUNTIME actually resolved for THIS session (its recorded
  * `contextTokens` + any per-session model override), so the reading is stable
  * and authoritative. Refreshes on the `session_index.updated` push (fires after
  * each `llm_output` / compaction for this session), so it tracks turns live
@@ -1106,7 +1106,7 @@ export function useSessionGroup(
   // coalesced (scheduleFetch) so a job's burst of subagent messages collapses to a
   // single read; refetch only issues read RPCs, so it can never loop or cascade.
   //
-  // Subscribe ONCE per gateway with a ref-held handler: pinning the effect to [gw]
+  // Subscribe ONCE per runtime with a ref-held handler: pinning the effect to [gw]
   // keeps a single stable subscription while the handler body always reads the
   // latest closure via the ref. Going through the shared useOrchestrationEvents
   // hook re-subscribed on every handler-identity change -- and because this
@@ -1144,7 +1144,7 @@ export function useSessionGroup(
 }
 
 // ---------------------------------------------------------------------------
-// Agent sessions (on-demand fetch via gateway)
+// Agent sessions (on-demand fetch via runtime)
 // ---------------------------------------------------------------------------
 
 export interface SessionRow {
@@ -1458,7 +1458,7 @@ export function useRecentSessions(
   };
 }
 
-/** One message in a session's tail preview (mirrors the gateway type). */
+/** One message in a session's tail preview (mirrors the runtime type). */
 export type SessionPreviewItem = {
   role: "user" | "assistant" | "tool" | "system" | "other";
   text: string;
@@ -1466,7 +1466,7 @@ export type SessionPreviewItem = {
 
 /**
  * Fetches the last few messages of each given session via `sessions.preview`.
- * The gateway reads only the TAIL of each transcript (not the whole file) and
+ * The runtime reads only the TAIL of each transcript (not the whole file) and
  * batches every key into one round-trip, so the homepage can show a per-chat
  * preview without pulling full histories. Returns a key -> items map.
  */
@@ -1857,7 +1857,7 @@ export interface SkillNoteSource {
 }
 
 export interface SkillNotes {
-  /** The agent whose own notes were read, when the gateway can name it. */
+  /** The agent whose own notes were read, when the runtime can name it. */
   agentId?: string;
   /** Newest entry first within each source; empty when nothing was collected. */
   sources: SkillNoteSource[];
@@ -1881,7 +1881,7 @@ export async function fetchSkillNotes(
 }
 
 // ---------------------------------------------------------------------------
-// Agent files (per-agent, on-demand fetch via gateway)
+// Agent files (per-agent, on-demand fetch via runtime)
 // ---------------------------------------------------------------------------
 
 export interface AgentFileEntry {
@@ -1949,7 +1949,7 @@ async function fetchAgentFiles(
 
 /**
  * Fetch all workspace files for a specific agent.
- * Re-fetches when agentId changes or gateway reconnects.
+ * Re-fetches when agentId changes or runtime reconnects.
  */
 export function useAgentFiles(agentId: string | undefined): AgentFilesResult {
   const gw = useContext(GatewayContext);
@@ -1986,7 +1986,7 @@ export function useAgentFiles(agentId: string | undefined): AgentFilesResult {
   useEffect(() => {
     doFetch();
 
-    // Re-fetch when gateway reconnects
+    // Re-fetch when runtime reconnects
     const unsub = gw.onStatus((status) => {
       if (status === "connected") doFetch();
     });

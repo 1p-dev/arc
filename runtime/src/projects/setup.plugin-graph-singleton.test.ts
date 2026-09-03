@@ -13,7 +13,7 @@ import { canonicalProjectWorkspacePath } from "./setup.js";
  * been different callers, and the seam puts them in different module graphs:
  * the plugin's boot registers the reconciler, while `tools/project-admin.ts`
  * provisions through the same functions -- and so does the backup importer,
- * which is gateway code as of chunk 21 but is still reached in the plugin's
+ * which is runtime code as of chunk 21 but is still reached in the plugin's
  * graph, because the plugin registers the backup RPCs through
  * `easy/plugin-sdk/easy-backup`. Split the pair
  * and both guards fail open together -- the reconciler starts a second

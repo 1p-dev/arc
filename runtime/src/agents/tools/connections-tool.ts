@@ -171,7 +171,7 @@ export function createConnectionsTool(
     label: "Connections",
     ownerOnly: true,
     description:
-      "Set up and manage tenant-owned external connections through one gateway-owned catalogue. Start with catalogue, then render each selected adapter setup step through user_prompt at the stated stage. Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Easy owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
+      "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then render each selected adapter setup step through user_prompt at the stated stage. Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Easy owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
     parameters: ConnectionsInput,
     async execute(_id, args) {
       if (caller.agentId !== "main" || caller.senderIsOwner !== true) {

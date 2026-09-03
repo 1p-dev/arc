@@ -41,7 +41,7 @@ const log = createSubsystemLogger("resource-safe-mode");
  *
  * FAIL OPEN EVERYWHERE: any read/parse/write error resolves to a NORMAL
  * boot with one warning. This runs before most infrastructure is up and a
- * throw here would brick the gateway.
+ * throw here would brick the runtime.
  */
 
 export const CLEAN_SHUTDOWN_FILENAME = "clean-shutdown.json";

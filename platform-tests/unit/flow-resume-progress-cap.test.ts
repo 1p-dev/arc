@@ -142,7 +142,7 @@ function makeApi() {
       handlers.set(name, handler);
     },
     runtime: {
-      // The gateway registration reads this slot on the way in; nothing in
+      // The runtime registration reads this slot on the way in; nothing in
       // these pins reaches a connection.
       connections: undefined,
       subagent: {

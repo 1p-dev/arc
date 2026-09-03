@@ -30,7 +30,7 @@ import {
 } from "./broker-control.js";
 
 // startVaultBrokerControl left the easy-flowdown-tools seam with chunk 23's
-// boot move (gateway boot calls vault/broker-control.ts directly); the proof
+// boot move (runtime boot calls vault/broker-control.ts directly); the proof
 // loads the module by path in the loader's jiti.
 type PluginSdkFlowdownTools = typeof import("./broker-control.js");
 
@@ -104,7 +104,7 @@ describe("the vault broker control client is one client per process", () => {
    * the module to call it directly.
    */
   it("keeps the test lever (and the boot starter) off the flowdown-tools seam", async () => {
-    // The module itself carries both -- the starter for gateway boot and the
+    // The module itself carries both -- the starter for runtime boot and the
     // lever for its colocated suite.
     expect(Object.keys(pluginGraph)).toContain("startVaultBrokerControl");
     expect(Object.keys(pluginGraph)).toContain("resetVaultBrokerControlForTests");

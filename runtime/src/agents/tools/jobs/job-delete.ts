@@ -16,7 +16,7 @@
 //     mid-batch failure / skip does not abort the rest. Returns a
 //     per-job result list plus a summary.
 //
-// The matching gateway RPC `job.delete` is what the UI's three-dots
+// The matching runtime RPC `job.delete` is what the UI's three-dots
 // "Delete" button calls; this tool gives an LLM-callable surface with
 // safety pre-checks and batch support that the raw RPC lacks.
 

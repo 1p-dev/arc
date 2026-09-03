@@ -200,7 +200,7 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
 });
 
 /**
- * Agents run their gateway commands as their own Linux user, so a node-owned tool
+ * Agents run their runtime commands as their own Linux user, so a node-owned tool
  * tree blocks every agent install (#300). The easy-tools group is the narrow grant
  * that fixes it, and these guard the parts that are easy to get subtly wrong.
  */

@@ -12,7 +12,7 @@ import { resolveConfigDir } from "../utils.js";
 import { easyConfigHomeUnder, resolveEasyConfigHome } from "./paths.js";
 
 /**
- * The gateway's own restatements of the config home are IMPORTERS.
+ * The runtime's own restatements of the config home are IMPORTERS.
  *
  * Five places used to build `<home>/.openclaw/...` by hand. Each one is now a
  * caller of the canon, and each case below pins the answer they must give --

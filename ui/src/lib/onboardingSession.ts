@@ -5,7 +5,7 @@
 // instead of starting over, and so the hand-off into the full app lands on a
 // deterministic URL.
 //
-// The gateway starts the first turn with a durable `onboarding-kickoff` system
+// The runtime starts the first turn with a durable `onboarding-kickoff` system
 // entry. It can safely recover a terminal first-run failure without depending
 // on browser-local auto-send state.
 

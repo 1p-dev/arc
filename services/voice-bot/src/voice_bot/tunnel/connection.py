@@ -31,7 +31,7 @@ class TunnelConnection:
         self._lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
-    # Sending requests to the gateway
+    # Sending requests to the runtime
     # ------------------------------------------------------------------
 
     async def send_request(
@@ -89,7 +89,7 @@ class TunnelConnection:
         self._streams.pop(correlation_id, None)
 
     # ------------------------------------------------------------------
-    # Receiving messages from the gateway
+    # Receiving messages from the runtime
     # ------------------------------------------------------------------
 
     async def dispatch(self, raw: str) -> None:
@@ -126,7 +126,7 @@ class TunnelConnection:
                 await queue.put(None)  # sentinel
             return
 
-        # Handle incoming requests from the gateway (e.g. health.ping).
+        # Handle incoming requests from the runtime (e.g. health.ping).
         if msg_type == "request" and correlation_id:
             method = msg.get("method", "")
             if method == "health.ping":

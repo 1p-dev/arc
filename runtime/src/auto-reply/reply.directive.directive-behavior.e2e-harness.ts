@@ -64,7 +64,7 @@ export function mockEmbeddedTextResult(text = "done") {
 
 /**
  * The model chain lives in the Model Router's routing store, not in config:
- * `agents.defaults.model` is legacy and the gateway migrates it into the store
+ * `agents.defaults.model` is legacy and the runtime migrates it into the store
  * once at startup (`migrateLegacyRoutingIntoStore`). These fixtures still
  * express the chain the legacy way, so replay that same migration for the
  * config under test -- without it the router ignores the fixture's model and

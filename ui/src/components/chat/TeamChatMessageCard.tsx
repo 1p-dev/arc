@@ -6,7 +6,7 @@
 // and a "from conversation" footer link (in the model-name slot, before the copy
 // button) to the sender's session. Avatars and names open the AGENT's page;
 // only the footer link routes to the session. Routed here by UserMessage via
-// `metadata.custom.interSession` (gateway `provenance.kind === "inter_session"`).
+// `metadata.custom.interSession` (runtime `provenance.kind === "inter_session"`).
 import { memo, useContext, useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { MessagePrimitive } from "@assistant-ui/react";

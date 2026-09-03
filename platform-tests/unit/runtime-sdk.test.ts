@@ -4,7 +4,7 @@
  * Verifies that:
  *   - the v4 verbs (askAgent/askHuman/askFlow/notifyHuman/asksList/
  *     awaitMatch/touch/extend, state.*, contacts.*) call the right
- *     gateway methods with the right params;
+ *     runtime methods with the right params;
  *   - the snake_case aliases (ask_human, ask_agent, ask_flow,
  *     notify_human, asks_list, await) delegate to their canonical
  *     camelCase counterparts;
@@ -14,7 +14,7 @@
  *
  * Uses a stub transport that records every (method, params) so the
  * assertion is "did the SDK shape the call I expected?" rather than
- * "did the gateway answer correctly?".
+ * "did the runtime answer correctly?".
  */
 
 import { describe, it, expect, afterEach } from "vitest";

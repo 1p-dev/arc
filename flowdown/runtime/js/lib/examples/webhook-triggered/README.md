@@ -50,7 +50,7 @@ Provider retries of the same event id are deduped via a state ledger.
 ## Expressing the persistent trigger in the manifest
 
 The operator's `## Trigger` becomes a `triggerSubscriptions` entry the
-compiler emits. The gateway's HTTP ingress at `/webhooks/{name}` looks it
+compiler emits. The runtime's HTTP ingress at `/webhooks/{name}` looks it
 up and starts a new run per delivery:
 
 ```json
@@ -68,7 +68,7 @@ up and starts a new run per delivery:
 `name` (and `filter.name`) is the path segment after `/webhooks/`. For a
 provider that signs deliveries with simple HMAC, add a native
 `signingSecretRef`, `signingHeader`, and `signingAlgorithm`. Grant the
-`flow-webhook:<workspaceId>:<flowName>:<name>` integration `use`; the gateway
+`flow-webhook:<workspaceId>:<flowName>:<name>` integration `use`; the runtime
 verifies without exposing the value. Legacy `signingSecretEnv` requires
 `heal-vault-migration`.
 

@@ -81,11 +81,11 @@ Never include health or medical information, payment or financial-account data, 
 
 ## Technical evidence examples
 
-For tool or system failures, include a separate `Technical evidence` section. Copy facts from visible tool results, system entries, the prompt's `Component versions` block or bounded read-only evidence. For service, channel and flow failures, check bounded gateway logs around the event with `logs_query` before selecting the report path. Never infer missing values.
+For tool or system failures, include a separate `Technical evidence` section. Copy facts from visible tool results, system entries, the prompt's `Component versions` block or bounded read-only evidence. For service, channel and flow failures, check bounded runtime logs around the event with `logs_query` before selecting the report path. Never infer missing values.
 
 ```text
 Technical evidence:
-- Easy version: Gateway v0.3.95
+- Easy version: Runtime v0.3.95
 - Failure time: 2026-07-25T14:07:31+02:00
 - Tool or subsystem: browser human takeover
 - Operation: transfer control to the operator
@@ -96,6 +96,6 @@ Technical evidence:
   2026-07-25T14:08:04+02:00 [browser] retry ended with the same failure
 ```
 
-Use the running version shown in the current `Component versions` prompt block. For component-specific failures, include the relevant Gateway, Fold, Voice or Search version. A version recalled by the user is useful context but is not a verified running component version. Record timestamps as ISO 8601 with `Z` or an explicit UTC offset. If an exact time or version is unavailable, write `Unavailable` and state which source was checked. Omit the `Technical evidence` section for a pure feature request with no tool or system failure.
+Use the running version shown in the current `Component versions` prompt block. For component-specific failures, include the relevant Runtime, Fold, Voice or Search version. A version recalled by the user is useful context but is not a verified running component version. Record timestamps as ISO 8601 with `Z` or an explicit UTC offset. If an exact time or version is unavailable, write `Unavailable` and state which source was checked. Omit the `Technical evidence` section for a pure feature request with no tool or system failure.
 
 Include only the smallest log window that proves the failure. Keep timestamps, component, event name, tool name, status or error code and sanitised error text. Logs are not user-volunteered private context: remove credentials, tokens, request bodies, prompts, conversation text, file contents, names, contact details, private paths, URLs and user or tenant identifiers. Do not read a full session or transcript to build a report; use an exact event or narrow time range. Full transcript access requires the user's explicit confirmation.

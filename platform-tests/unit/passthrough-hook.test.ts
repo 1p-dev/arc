@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const notifySiteAssist = vi.hoisted(() => vi.fn());
 
-// The double follows the code: the installer is a gateway module now and
+// The double follows the code: the installer is a runtime module now and
 // imports the registry directly, so a mock of the seam would be inert and the
 // real notification would be minted against a real database.
 vi.mock("../../runtime/src/channels/operator/registry.js", async (importOriginal) => ({

@@ -106,7 +106,7 @@ describe("sidebarTitlePatchFromIndexEvent", () => {
   });
 
   it("ignores events that cannot carry a safe title", () => {
-    // An older gateway omits the title field; that must not clear labels.
+    // An older runtime omits the title field; that must not clear labels.
     expect(sidebarTitlePatchFromIndexEvent({
       type: "session_index.updated",
       entityId: "agent:main:a",

@@ -3,7 +3,7 @@ import { logAcceptedEnvOption } from "../infra/env.js";
 import { parseBooleanValue } from "../utils/boolean.js";
 
 /**
- * Gateway WebSocket frame compression.
+ * Runtime WebSocket frame compression.
  *
  * `permessage-deflate` (RFC 7692) is the ONLY compression extension the
  * WebSocket protocol defines, and the only one `ws` implements. There is no
@@ -17,7 +17,7 @@ import { parseBooleanValue } from "../utils/boolean.js";
  * compression-DoS shapes. We default it ON in the G1 fork but in a
  * memory-bounded mode that closes that surface.
  *
- * Controlled by env (gateway restart to apply):
+ * Controlled by env (runtime restart to apply):
  *   EASY_GATEWAY_WS_COMPRESSION
  *     unset / "deflate" / "on" / "1" / "true" / "yes" -> bounded deflate (default)
  *     "max" / "deflate-max"                           -> max-ratio deflate
@@ -64,7 +64,7 @@ function resolveThreshold(raw: string | undefined, fallback: number): number {
 }
 
 /**
- * Build the `perMessageDeflate` option for the gateway `WebSocketServer`.
+ * Build the `perMessageDeflate` option for the runtime `WebSocketServer`.
  * Returns `false` when compression is disabled.
  *
  * Memory is bounded two ways, independent of how many clients connect:

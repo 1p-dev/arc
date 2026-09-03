@@ -3,7 +3,7 @@
  *
  * Stores each agent's group assignment and per-agent allow/deny overrides
  * in `plugin-state.json` under `toolConfig[agentId]`. We never write this
- * to openclaw.json -- the gateway's strict schema rejects unknown keys.
+ * to openclaw.json -- the runtime's strict schema rejects unknown keys.
  *
  * The resolved tool config (profile/alsoAllow/deny) is written to
  * openclaw.json by the provisioning sweep; this file only holds the
@@ -122,7 +122,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *   authenticated UI transport. Remove the stale agent management tool while
  *   retaining `oc_vault` for search, local sharing and access requests.
  * v8 → v9 (2026-07-20): `connections` added to `TOOLS_PROVISIONING` for the
- *   gateway-owned, tenant-specific OAuth setup flow. Re-resolve existing main
+ *   runtime-owned, tenant-specific OAuth setup flow. Re-resolve existing main
  *   agents so the Google Workspace skill can call it without self-granting.
  * v9 → v10 (2026-07-21): guarded `workspace_move_file` and
  *   `workspace_delete_file` added to the ordinary Workspace file surface so

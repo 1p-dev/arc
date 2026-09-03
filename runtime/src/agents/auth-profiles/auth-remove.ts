@@ -1,7 +1,7 @@
 /**
  * `onboard.auth.remove`: delete a stored credential and every trace of it.
  *
- * Two stores to keep in step -- the auth-profile store and gateway config -- and
+ * Two stores to keep in step -- the auth-profile store and runtime config -- and
  * the handler FAILS CLOSED between them: if the store cannot be read or its lock
  * cannot be taken, config is left untouched rather than stripped of references
  * to a credential that is still on disk (#351).
@@ -85,7 +85,7 @@ function removeProfileReferencesFromConfig(config: any, profileId: string): bool
  * Handle `onboard.auth.remove` RPC.
  *
  * Removes a profile from auth-profiles.json across all agents and from
- * gateway config files. Then restarts via SIGUSR1.
+ * runtime config files. Then restarts via SIGUSR1.
  */
 export async function handleOnboardAuthRemove(params: {
   profileId?: unknown;
@@ -103,7 +103,7 @@ export async function handleOnboardAuthRemove(params: {
   if (profileId.startsWith("env:")) {
     const envVar = profileId.slice(4); // strip "env:" prefix
     // Canonical config under the lock with a snapshot refresh (#139): a raw
-    // removal was invisible to the running gateway and its next own write
+    // removal was invisible to the running runtime and its next own write
     // could resurrect the deleted credential on disk.
     const canonicalPath = getConfigPath();
     try {
@@ -198,10 +198,10 @@ export async function handleOnboardAuthRemove(params: {
   // Drop any in-memory backfill cooldown so a re-add re-collects immediately.
   accountBackfillAttempts().delete(profileId);
 
-  // Remove auth profile entry from gateway config files. Model routing owns the
+  // Remove auth profile entry from runtime config files. Model routing owns the
   // next model choice; provider removal must not write stale default model IDs.
   // Canonical config under the lock with a snapshot refresh (#139): a raw
-  // removal was invisible to the running gateway and its next own write could
+  // removal was invisible to the running runtime and its next own write could
   // resurrect the deleted profile entry on disk.
   const canonicalConfigPath = getConfigPath();
   try {

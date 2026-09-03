@@ -907,7 +907,7 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
       const { FailoverError } = await import("../agents/failover-error.js");
 
       // Rate-limit: client should see 429 / rate_limit_error so it can back off,
-      // not a generic 500 that looks like a gateway bug.
+      // not a generic 500 that looks like a runtime bug.
       agentCommand.mockClear();
       agentCommand.mockRejectedValueOnce(
         new FailoverError("upstream is rate limited", {
@@ -1271,7 +1271,7 @@ describe("refused model reporting", () => {
  */
 describe("gateway restart reporting", () => {
   // Unconditional: a test that fails before its own cleanup would otherwise
-  // leave the gateway draining and break the next one for the wrong reason.
+  // leave the runtime draining and break the next one for the wrong reason.
   afterEach(async () => {
     const { resetAllLanes } = await import("../process/command-queue.js");
     resetAllLanes();

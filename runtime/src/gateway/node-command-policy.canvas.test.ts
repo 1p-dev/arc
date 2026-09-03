@@ -3,8 +3,8 @@ import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "./node-comman
 
 // The canvas verbs a paired node may be sent. The Canvas A2UI removal (operator
 // ruling 2026-08-30) takes the three `canvas.a2ui.*` verbs out of the policy:
-// the page they pushed into was served by the gateway route that went with the
-// bundle, so the gateway stops offering them and a shipped app that still sends
+// the page they pushed into was served by the runtime route that went with the
+// bundle, so the runtime stops offering them and a shipped app that still sends
 // one gets the policy's ordinary refusal. The canvas HOST verbs stay.
 const CANVAS_HOST_VERBS = [
   "canvas.present",

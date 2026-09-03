@@ -123,9 +123,9 @@ export function createDebugSessionReadTool() {
         result.provider = (meta as any).modelProvider;
       }
 
-      // One shared mapper with the debug.session.read gateway RPC -- surfaces
+      // One shared mapper with the debug.session.read runtime RPC -- surfaces
       // compaction summaries, system entries (openclawSystem), real per-message
-      // usage, and metadata. See mapTranscriptEntryForDebug in the gateway (sessions/transcript-read.ts).
+      // usage, and metadata. See mapTranscriptEntryForDebug in the runtime (sessions/transcript-read.ts).
       result.messages = entries.map((entry, idx) =>
         mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx),
       );

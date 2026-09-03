@@ -1,10 +1,10 @@
 /**
- * Stop and Resume on the job page, as gateway methods.
+ * Stop and Resume on the job page, as runtime methods.
  *
  * The job page (ui commit 5ebb96833) offers Stop, Resume and Close, and calls
  * `job.cancel`, `job.resume` and `job.close` for them. Only `job.close`
  * existed: cancel and resume were agent tools and nothing else, so two of the
- * three buttons reported the gateway's "unknown method" back to the operator.
+ * three buttons reported the runtime's "unknown method" back to the operator.
  *
  * What is pinned here is the pair of RPCs AND the fact that they are not a
  * second implementation. Cancelling a job is a sequence -- durable writes
@@ -35,7 +35,7 @@ let handlers: Map<string, (ctx: any) => unknown>;
 let deliver: ReturnType<typeof vi.fn>;
 
 /**
- * A connected gateway client, as the request layer hands one to a handler. The
+ * A connected runtime client, as the request layer hands one to a handler. The
  * caller identity a `job.cancel` reports is read off this, so the pins that
  * care about it have to supply one.
  */

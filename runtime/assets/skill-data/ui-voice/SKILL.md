@@ -13,7 +13,7 @@ disable-model-invocation: true
 Two things on this tab, and neither is the real per-agent voice config:
 
 - **Voice Defaults** -- the default speech-to-text / text-to-speech provider and model, plus capture options (streaming and silence detection). These are saved **in the operator's browser** (local to this device), as is the microphone choice made from the recorder or a live call -- none of them follow the operator to another machine. You cannot read or write them; they are a per-browser preference. If the operator wants to change a default here, tell them it is set on this form, on this device. The model a call speaks with is decided by the routing rules for the voice surface -- the `ui-models` skill covers that page.
-- **Voice Health** -- a panel that traces the real voice path (the gateway's tunnel to the shared voice-bot) and reports whether it is configured, connected, responding, and whether voice credentials are stored. The checks run from the page; you can read a failing check and explain what to fix (the tunnel is not configured or not connected, or no credentials are saved), but you do not run them.
+- **Voice Health** -- a panel that traces the real voice path (the runtime's tunnel to the shared voice-bot) and reports whether it is configured, connected, responding, and whether voice credentials are stored. The checks run from the page; you can read a failing check and explain what to fix (the tunnel is not configured or not connected, or no credentials are saved), but you do not run them.
 
 ## Where the real voice work happens
 

@@ -254,7 +254,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
 
   // ── TEMPORARY (#74 session-recovery cleanup) ─────────────────────────
   // These three tools wrap the new sessions.repoint / reload / cache_status
-  // gateway RPCs only because the bundled Easy `gateway` tool's action
+  // runtime RPCs only because the bundled Easy `runtime` tool's action
   // enum doesn't include them. Once the v0.2.15 update has propagated and
   // either the gateway-tool enum is extended (g1 fork) or a plugin RPC
   // namespace replaces them, delete this toolset and the three

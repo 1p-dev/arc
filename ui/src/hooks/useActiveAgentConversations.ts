@@ -168,7 +168,7 @@ export function useActiveAgentConversations(): {
   const refresh = useCallback(async () => {
     if (status !== "connected") {
       setLoading(false);
-      setError("Waiting for the gateway connection.");
+      setError("Waiting for the runtime connection.");
       return;
     }
     const sequence = ++requestSequence.current;

@@ -67,7 +67,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     expect(screen.getByText("Compacting the conversation")).toBeInTheDocument();
   });
 
-  it("renders concise operator copy for a gateway restart", () => {
+  it("renders concise operator copy for a runtime restart", () => {
     const modelFacingText =
       "Resume the interrupted task after checking any work that the restart may have interrupted.";
 
@@ -80,7 +80,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
 
     expect(
       screen
-        .getByText("The gateway restarted mid-response, the agent is aware of the situation")
+        .getByText("The runtime restarted mid-response, the agent is aware of the situation")
         .closest("div.my-2"),
     ).not.toBeNull();
     expect(screen.queryByText(modelFacingText)).not.toBeInTheDocument();

@@ -53,7 +53,7 @@ const healingRequests = new Set<string>();
  * on its failure path, and a healing analysis can take minutes, so the outcome
  * is observed detached: `healing_completed` / `healing_failed` /
  * `healing_timed_out` land on the trail later, from {@link observeHealingOutcome}.
- * If the gateway restarts while the observer is waiting, the observer dies with
+ * If the runtime restarts while the observer is waiting, the observer dies with
  * it and the trail keeps `healing_requested` with no successor -- exactly the
  * pre-#479 shape, and the one reading that still means "unknown".
  */
@@ -155,9 +155,9 @@ export async function requestFlowRunHealing(
       idempotencyKey: `flow-healing:${run.id}:${event.id}:${newId()}`,
     };
     // The last-resort backend, read from the slot rather than imported: the
-    // loopback gateway client and its ~300-module tail are the gateway's, and
+    // loopback runtime client and its ~300-module tail are the runtime's, and
     // importing them here put every one of them on `easy/plugin-sdk/easy-flowdown`
-    // for the sake of one fallback. Registered from the gateway's own boot.
+    // for the sake of one fallback. Registered from the runtime's own boot.
     const fallback = getFlowRuntimeHealingFallbackBackend();
     let backend: SubagentBackend = host.createSubagentBackend();
     let started: { runId: string };

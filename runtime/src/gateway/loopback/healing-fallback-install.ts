@@ -5,7 +5,7 @@ import {
 } from "./subagent-backend.js";
 
 /**
- * The healing pass's last-resort subagent backend: the loopback gateway.
+ * The healing pass's last-resort subagent backend: the loopback runtime.
  *
  * REGISTRY INVERSION, like the core commands and the core tools. Nothing in
  * `flowdown/runtime/` names this module; the gateway boot imports it for its
@@ -20,7 +20,7 @@ import {
  * the seam's graph stops at `healing-host.ts`.
  *
  * `handles` is the same predicate `healing.ts` called inline, unwrapped: the
- * in-process backend has no gateway request scope, which is exactly the
+ * in-process backend has no runtime request scope, which is exactly the
  * situation the loopback client exists for.
  */
 export function installFlowRuntimeHealingLoopbackFallback(): void {

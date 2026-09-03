@@ -15,7 +15,7 @@ const log = createSubsystemLogger("gateway/liveness");
 // entry so diagnostics can take care of it - if you really want to put a
 // notice in the web ui notifications." So: no main-session transcript card
 // (the first cut wrote a connection-status card here; removed). A web-UI
-// notification would need a new gateway event plus a plugin subscriber, which
+// notification would need a new runtime event plus a plugin subscriber, which
 // is new plumbing for an optional nicety; it is filed as a follow-up, not
 // built here.
 //

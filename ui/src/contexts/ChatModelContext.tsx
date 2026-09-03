@@ -11,11 +11,11 @@ import { useGateway } from "@/gateway/hooks";
  * - `effectiveModel`: resolved model (session override > per-agent > global default)
  * - `activeEffort` / `activeFast`: the session's EFFECTIVE thinking level and
  *   fast-mode flag (server value from chat.activity, corrected by every patch
- *   response — the gateway clamps levels to the model's catalogue effort spec)
+ *   response — the runtime clamps levels to the model's catalogue effort spec)
  *
  * Live sessions represent changes as one typed turn-boundary control, including
  * while idle. The control stays visible until the next message consumes it, so
- * later messages cannot overtake the selected model or settings. The gateway
+ * later messages cannot overtake the selected model or settings. The runtime
  * announces applied changes to the agent and the transcript grows a divider
  * when the new setting takes effect. Not-yet-started chats defer picks into a
  * SessionOverridesDraft that the first `agent` call carries as sessionOverrides.
@@ -28,7 +28,7 @@ type QueueSessionSettingsFn = (patch: SessionOverridesDraft) => boolean;
  * Session-mode overrides deferred until the first message of a brand-new chat.
  * The runtime layer drains these and sends them as the `agent` RPC's
  * `sessionOverrides` bag, so the session is born already in the chosen mode.
- * Keys mirror the gateway's validated override set (model, thinkingLevel,
+ * Keys mirror the runtime's validated override set (model, thinkingLevel,
  * fastMode, ...) and the bag is open for future options.
  */
 export interface SessionOverridesDraft {
@@ -67,7 +67,7 @@ function sameSessionOverrides(
   );
 }
 
-/** "Selected X, running on Y" — the gateway's transient-fallback notice
+/** "Selected X, running on Y" — the runtime's transient-fallback notice
  *  (chat.activity `modelFallback` / lifecycle fallback frames). Both refs are
  *  "provider/model" strings. */
 export interface ModelFallbackNotice {
@@ -240,7 +240,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     effortIsOverride: boolean | null;
     fast: boolean | null;
   }>({ model: null, effort: null, effortIsOverride: null, fast: null });
-  // Gateway WebSocket handlers run concurrently. Serialise live picker patches
+  // Runtime WebSocket handlers run concurrently. Serialise live picker patches
   // and expose the tail as a send barrier so a turn cannot overtake its model.
   const liveSettingsPatchTailRef = useRef<Promise<boolean>>(Promise.resolve(true));
   const agents = useAgentList();
@@ -312,7 +312,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const modelReady = activeModel != null || (defaultFetched && (!agentId || routedFetched));
 
   // Apply a settings patch to the live session. The response entry carries the
-  // gateway's truth (levels clamped to the model's catalogue effort spec, fit
+  // runtime's truth (levels clamped to the model's catalogue effort spec, fit
   // guard applied to model switches), so state is corrected from it.
   const applyPatch = useCallback(
     async (

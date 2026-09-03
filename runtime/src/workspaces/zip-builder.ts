@@ -2,7 +2,7 @@
  * Minimal ZIP writer in pure Node.js (no external deps).
  *
  * Used to stream a workspace directory into a single zip buffer for the
- * `job.workspace.download` gateway method. Only supports the subset of the
+ * `job.workspace.download` runtime method. Only supports the subset of the
  * ZIP format actually needed: local file headers + central directory +
  * EOCD, with raw deflate compression (or stored if deflate doesn't help).
  */

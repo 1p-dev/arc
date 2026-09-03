@@ -5,12 +5,12 @@
  *
  * These three tools (oc_sessions_repoint, oc_sessions_reload,
  * oc_sessions_cache_status) exist for one reason: the v0.2.15 update flow
- * needs the LLM to call the new gateway RPCs sessions.repoint, sessions.reload,
- * and sessions.cache_status, and the bundled Easy `gateway` tool's
+ * needs the LLM to call the new runtime RPCs sessions.repoint, sessions.reload,
+ * and sessions.cache_status, and the bundled Easy `runtime` tool's
  * GATEWAY_ACTIONS enum (in openclaw/src/agents/tools/gateway-tool.ts) is a
  * fixed allowlist that doesn't include them. Driving the same RPCs from
  * a node script via the loopback WebSocket proved unreliable (connection
- * races, auth-challenge edge cases on a freshly-restarted gateway), so we
+ * races, auth-challenge edge cases on a freshly-restarted runtime), so we
  * register them as proper plugin tools that share the well-tested
  * LoopbackGatewayClient.
  *
@@ -101,12 +101,12 @@ const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Prom
   withLoopbackGateway(fn);
 
 /**
- * Populate the gateway-owned chat catalogue immediately after a transcript is
+ * Populate the runtime-owned chat catalogue immediately after a transcript is
  * adopted into the authoritative runtime store. The normal
  * session_start/message hooks do not run for an imported transcript, so
  * without this step the chat exists but remains invisible to catalogue
  * consumers. sessions.list supplies the
- * gateway's canonical classification/title fields; the transcript read gives
+ * runtime's canonical classification/title fields; the transcript read gives
  * us the real message count required by the sidebar's minMessages=1 filter.
  */
 async function indexAdoptedSession(
@@ -1252,7 +1252,7 @@ export function createSessionsRestoreFromArchiveTool() {
         return err("rename_failed", e instanceof Error ? e.message : String(e));
       }
 
-      // Now adopt via sessions.repoint with create:true. If that gateway write
+      // Now adopt via sessions.repoint with create:true. If that runtime write
       // fails, roll back the rename so the operator can investigate. Once the
       // store write succeeds the file must stay in place, even if the separate
       // chat-catalogue import fails.
@@ -1347,7 +1347,7 @@ export function createSessionsDeleteTool() {
       if (!key) return err("missing_argument", "Pass `key` (the sessionKey to delete).");
       try {
         // A Trash move only changes the shared Trash and chat indexes. A
-        // permanent delete also removes the gateway store/transcript first.
+        // permanent delete also removes the runtime store/transcript first.
         const { canonicalKey, storeDeleted, indexDeleted, alreadyAbsent } = await withGateway((c) =>
           runDeleteOp(c, key, mode),
         );
@@ -1456,7 +1456,7 @@ export function createSessionsCacheStatusTool() {
 // to `<oldId>.jsonl.reset.<ts>` and a fresh EMPTY stub is slotted in under the
 // same sessionKey -- root entry is a gateway-injected ack ("Model set to ..."
 // / "Model reset to default ..."), `parentId:null`, header `cwd:"/app"` (the
-// gateway process dir, not the agent workspace). The four-surface scan reports
+// runtime process dir, not the agent workspace). The four-surface scan reports
 // GREEN because sessions.db + the easy.db catalogue + the binding cache all agree on
 // the stub -- they just agree on the wrong file. The chat opens blank and the
 // real conversation sits untouched in the archive next to it.

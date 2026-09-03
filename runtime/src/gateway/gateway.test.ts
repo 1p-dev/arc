@@ -22,7 +22,7 @@ import { buildMockOpenAiResponsesProvider } from "./test-openai-responses-model.
 let writeConfigFile: typeof import("../config/config.js").writeConfigFile;
 let resolveConfigPath: typeof import("../config/config.js").resolveConfigPath;
 // The repo-wide default (vitest.config.ts testTimeout), not the tighter 90s
-// this file carried from June: these are FULL gateway boots, and since the
+// this file carried from June: these are FULL runtime boots, and since the
 // chunk-23 flip (cdcf1ddd7) every boot also runs the easy boot sequence
 // (skills sync into the temp HOME, skill-catalog scan, agent provisioning).
 // Measured in a contended 16-file batch on 2026-09-01: boot completed at

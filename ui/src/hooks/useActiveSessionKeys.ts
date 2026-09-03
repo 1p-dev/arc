@@ -20,7 +20,7 @@ function sessionKeysFromPayload(payload: unknown): Set<string> {
 }
 
 /**
- * Read the gateway's current-process run authority without enriching chats.
+ * Read the runtime's current-process run authority without enriching chats.
  * It is enabled only while sidebar selection exists, so ordinary navigation
  * does not add another permanent poll.
  */
@@ -38,7 +38,7 @@ export function useActiveSessionKeys(enabled: boolean): {
 
   const refresh = useCallback(async () => {
     if (status !== "connected") {
-      throw new Error("The gateway is not connected, so running chats could not be checked.");
+      throw new Error("The runtime is not connected, so running chats could not be checked.");
     }
     const sequence = ++sequenceRef.current;
     setLoading(true);

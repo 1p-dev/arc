@@ -139,7 +139,7 @@ describe("#604 credential identity in the sealed workflow", () => {
 
     it("fails open when the catalogue cannot be read", () => {
       // An empty catalogue means "cannot tell", not "none are catalogue-backed".
-      // Refusing here would block every build whenever the gateway facade is
+      // Refusing here would block every build whenever the runtime facade is
       // absent. The acceptance dry-open (part 2) is the guard for that case.
       expect(
         checkFlowdownCredentialIdentities([WHAT_GOT_ACCEPTED_AND_DENIED], { catalogueAdapters: [] })

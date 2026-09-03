@@ -822,7 +822,7 @@ describe("header chips follow the operator's provider order", () => {
   it("leaves the built-in sequence alone when no order is configured", () => {
     const chips = [chip("Claude", "anthropic"), chip("ChatGPT", "openai-codex")];
 
-    // An older gateway, or a routing store that did not answer. Shuffling
+    // An older runtime, or a routing store that did not answer. Shuffling
     // toward some default would be worse than doing nothing.
     expect(sortHeaderChipsByProviderOrder(chips, [])).toBe(chips);
   });

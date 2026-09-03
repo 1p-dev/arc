@@ -4,7 +4,7 @@
  *
  * It lives in the resolved state directory as `operator.json` and NOT in
  * `openclaw.json`: the root config schema is strict, and an unknown key there
- * crash-loops the gateway.
+ * crash-loops the runtime.
  *
  * Moved from the plugin in plugin-migration chunk 16
  * (`src/operator-channel-store.ts`); the bodies are the plugin's, and both
@@ -12,7 +12,7 @@
  * a lookalike: `statePath`/`configHomePath` were the `easy-paths` seam's names
  * for `easyStatePath`/`easyConfigHomePath` in the canon, and
  * `writeJsonFileAtomic` is chunk 11's `migrations/filesystem-migrations.ts`,
- * reached directly here because a gateway module must never import through a
+ * reached directly here because a runtime module must never import through a
  * plugin seam.
  */
 import fs from "node:fs";

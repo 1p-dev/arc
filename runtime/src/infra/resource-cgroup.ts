@@ -55,7 +55,7 @@ export interface ContainerMemory {
    * Definitive rather than inferred: a non-zero count is the kernel stating
    * that it killed something here, with no threshold, sample or heuristic in
    * between. Note it counts kills of any process in the cgroup, so a killed
-   * CHILD raises it without the gateway itself having died.
+   * CHILD raises it without the runtime itself having died.
    */
   oomKillCount: number | null;
 }
@@ -165,7 +165,7 @@ export class CgroupReader {
    * Inside a container the cgroup namespace mounts our own cgroup at the
    * root; on a bare host the process lives in a subtree named by
    * /proc/self/cgroup. Prefer the subtree when it carries memory files so
-   * a host-run gateway measures itself, not the whole machine.
+   * a host-run runtime measures itself, not the whole machine.
    */
   private resolveV2Dir(): string {
     const selfCgroup = readText(path.join(this.procRoot, "self", "cgroup"));
@@ -400,7 +400,7 @@ export class CgroupReader {
   }
 
   /**
-   * Dev fallback envelope for hosts without cgroups: the gateway process RSS
+   * Dev fallback envelope for hosts without cgroups: the runtime process RSS
    * against total system memory, so thresholds and the UI remain exercisable.
    */
   static devFallbackMemory(): ContainerMemory {
@@ -424,7 +424,7 @@ export class CgroupReader {
 /**
  * Product-facing process names: the platform is "easy"; the binary still
  * titles itself openclaw-*. /proc comm is truncated to 15 chars, so the
- * gateway reads as "openclaw-gatewa" — special-case it, then swap the prefix
+ * runtime reads as "openclaw-gatewa" — special-case it, then swap the prefix
  * for anything else in the family. Display only: kills/attribution use PIDs.
  */
 function friendlyProcessName(name: string): string {

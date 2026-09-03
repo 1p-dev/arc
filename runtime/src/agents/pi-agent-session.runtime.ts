@@ -16,7 +16,7 @@ function loadPiSessionSdk(): Promise<PiSessionSdk> {
 
 /**
  * Load Pi's patched headless SDK only when an embedded turn needs a session.
- * Catalogue construction and gateway boot must not evaluate the session or TUI graph.
+ * Catalogue construction and runtime boot must not evaluate the session or TUI graph.
  */
 export async function createHeadlessAgentSession(
   options: CreateAgentSessionOptions,

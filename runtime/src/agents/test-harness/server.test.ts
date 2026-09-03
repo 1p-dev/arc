@@ -543,7 +543,7 @@ describe("test harness HTTP provider", () => {
   // tool call's arguments at content_block_stop with whatever the input_json_delta
   // buffer accumulated. A relay that ships the whole input on content_block_start
   // and streams no delta leaves that buffer empty, so every parameterised call
-  // reached the gateway as `{}`.
+  // reached the runtime as `{}`.
   it.each(["delta" as const, "inline" as const])(
     "preserves Anthropic tool arguments delivered as %s",
     async (delivery) => {
@@ -849,7 +849,7 @@ describe("test harness HTTP provider", () => {
   });
 
   // Compaction. The harness answers an Easy compaction request with a
-  // checkpoint the gateway's own decoder and validator accept, by default and
+  // checkpoint the runtime's own decoder and validator accept, by default and
   // without a posted scenario, so any harness model is a compaction fixture.
   describe("compaction requests", () => {
     const nonce = "abcd1234";

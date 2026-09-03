@@ -121,7 +121,7 @@ export async function signDevicePayload(
 }
 
 /**
- * Build the pipe-delimited payload string that the gateway expects
+ * Build the pipe-delimited payload string that the runtime expects
  * to be signed by the device's private key.
  *
  * Must match `buildDeviceAuthPayload` in openclaw/src/gateway/device-auth.ts.
@@ -152,7 +152,7 @@ export function buildDeviceAuthPayload(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Device token storage (tokens issued by the gateway after pairing)
+// Device token storage (tokens issued by the runtime after pairing)
 // ---------------------------------------------------------------------------
 
 // Renamed from the legacy "agency-device-auth-v1" so device tokens stored before
@@ -219,9 +219,9 @@ export function clearAllDeviceTokens(): void {
 }
 
 /**
- * Remove the stored device identity (keypair). Called when the gateway reports
+ * Remove the stored device identity (keypair). Called when the runtime reports
  * this browser was revoked: regenerating the identity yields a NEW deviceId that
- * is not on the gateway's revoked denylist, so the next login pairs cleanly
+ * is not on the runtime's revoked denylist, so the next login pairs cleanly
  * instead of looping on "device revoked".
  */
 export function clearDeviceIdentity(): void {

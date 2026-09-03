@@ -7,7 +7,7 @@ import {
   parseTerminalModelFailure,
 } from "@/lib/llm-error-classifier";
 
-// The exact string the gateway surfaced for the bug this work fixes: a
+// The exact string the runtime surfaced for the bug this work fixes: a
 // tool_result block with no matching tool_use. It arrives with backticks around
 // the tokens, which is why we strip them before matching.
 const TOOL_RESULT_MISMATCH =
@@ -16,7 +16,7 @@ const TOOL_RESULT_MISMATCH =
   "have a corresponding `tool_use` block in the previous message.";
 
 describe("parseModelFailureSummary", () => {
-  it("preserves every provider and model error in gateway order", () => {
+  it("preserves every provider and model error in runtime order", () => {
     const raw =
       "All models failed (4): " +
       "openai-codex/gpt-5.6-terra: API Error: server is overloaded (overloaded) | " +
@@ -58,7 +58,7 @@ describe("parseModelFailureSummary", () => {
 });
 
 describe("parseTerminalModelFailure", () => {
-  it("accepts the gateway's safe presentation contract", () => {
+  it("accepts the runtime's safe presentation contract", () => {
     expect(
       parseTerminalModelFailure({
         reason: "auth",
@@ -108,7 +108,7 @@ describe("classifyLLMError — transcript corruption", () => {
     expect(classifyLLMError(raw)?.type).toBe("transcript_corrupt");
   });
 
-  it("classifies the gateway's already-rewritten corruption copies", () => {
+  it("classifies the runtime's already-rewritten corruption copies", () => {
     expect(classifyLLMError("Session history looks corrupted (tool call input missing). Use /new.")?.type)
       .toBe("transcript_corrupt");
     expect(classifyLLMError("Message ordering conflict - please try again.")?.type)
@@ -146,8 +146,8 @@ describe("classifyLLMError — overloaded", () => {
       .toBe("rate_limit");
   });
 
-  it("classifies the gateway's transient-throttle copy as overloaded (provider-side)", () => {
-    // The gateway rewrites Anthropic's bare "Rate limited" throttle to this copy;
+  it("classifies the runtime's transient-throttle copy as overloaded (provider-side)", () => {
+    // The runtime rewrites Anthropic's bare "Rate limited" throttle to this copy;
     // the UI must read it as an overload (provider busy), not the user's limit, so
     // the "Easy is working" reassurance and a calm retry treatment apply.
     const msg =
@@ -172,7 +172,7 @@ describe("classifyLLMError — aborts", () => {
     expect(cat?.type).toBe("aborted");
   });
 
-  it("classifies the gateway interrupt notice and extracts the reason", () => {
+  it("classifies the runtime interrupt notice and extracts the reason", () => {
     const userStop = classifyLLMError("[Response interrupted by user]");
     expect(userStop?.type).toBe("aborted");
     expect(userStop?.type === "aborted" && userStop.reason).toMatch(/stopped/i);
@@ -198,7 +198,7 @@ describe("classifyLLMError — aborts", () => {
 
 describe("classifyLLMError — detail-less run failure (run_incomplete)", () => {
   // Retain compatibility with older client-only fallback copy while the
-  // durable gateway entry uses the final string below.
+  // durable runtime entry uses the final string below.
   const FALLBACKS = [
     "The agent run failed. The server session activity is `failed`, but no detailed lifecycle error reached this browser.",
     "The agent run failed. The server session status is `failed`, but no detailed lifecycle error reached this browser.",
@@ -226,8 +226,8 @@ describe("classifyLLMError — detail-less run failure (run_incomplete)", () => 
     expect(classifyLLMError("API rate limit reached. Please try again later.")?.type).toBe("rate_limit");
   });
 
-  it("classifies the gateway's persisted run-incomplete entry text (cross-layer contract)", () => {
-    // The gateway now persists a `run-incomplete` system entry with this exact
+  it("classifies the runtime's persisted run-incomplete entry text (cross-layer contract)", () => {
+    // The runtime now persists a `run-incomplete` system entry with this exact
     // text; the UI must map it to run_incomplete so the card + Continue render.
     expect(classifyLLMError("The agent run failed. No detailed error was captured.")?.type).toBe(
       "run_incomplete",

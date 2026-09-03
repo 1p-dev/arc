@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
- * The Workspace path guard, pinned before it moves into the gateway.
+ * The Workspace path guard, pinned before it moves into the runtime.
  *
  * Lexical containment is not physical containment: a path can stay under the
  * authorised Workspace string while a symlink resolves outside it. Every rule

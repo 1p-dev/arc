@@ -72,7 +72,7 @@ type PrepareAgentExecRuntimeParams = {
  * Is `child` the same directory as `parent`, or inside it?
  *
  * Resolved through realpath first, because a tenant reaches the same tree by
- * more than one root: a workspace the gateway calls
+ * more than one root: a workspace the runtime calls
  * `/home/node/.openclaw/workspaces/x` is `/data/workspaces/x` to other
  * services, and on k8s one is a symlink to the other. A textual compare would
  * call those different directories and, below, grant a workspace it did not
@@ -266,7 +266,7 @@ export async function prepareAgentExecRuntime(
   // defaults to exactly such a directory, so EVERY harness failed there, on
   // both bare metal and k8s, however healthy it actually was.
   //
-  // Grant traverse on the gateway-owned ancestors and rwx on the directory
+  // Grant traverse on the runtime-owned ancestors and rwx on the directory
   // itself, the same shape the credential-bundle grant uses. Fails soft: the
   // spawn then hits the same EACCES it would have anyway.
   if (!isInside(workspaceRoot, params.workdir)) {

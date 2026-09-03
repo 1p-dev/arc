@@ -86,7 +86,7 @@ export function useFlowdownFile(
     if (!hasLoadedOnce.current) setLoading(true);
     setError(null);
 
-    // `flow.path` is stored absolute on disk; older gateways join it
+    // `flow.path` is stored absolute on disk; older runtimes join it
     // against the workspace root, producing a doubled prefix. Strip
     // any absolute prefix down to the workspace-relative tail (the
     // first `flows/...` segment for FLOW.md files) before sending.

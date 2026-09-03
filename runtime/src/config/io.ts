@@ -788,7 +788,7 @@ async function maintainConfigBackupsFromRaw(params: {
     // Do not mutate the existing ring until the immediate predecessor is
     // durable. A temp-write/fsync failure must leave every existing backup
     // byte-identical.
-    // Dated copies first: this captures the predecessor the gateway actually
+    // Dated copies first: this captures the predecessor the runtime actually
     // loaded, before the ring shifts and starts losing time-depth.
     await retainDatedConfigBackup({ configPath: params.configPath, ioFs });
     await rotateConfigBackups(params.configPath, ioFs);
@@ -1175,7 +1175,7 @@ function resolveConfigForRead(
   }
 
   // Collect missing env var references as warnings instead of throwing,
-  // so non-critical config sections with unset vars don't crash the gateway.
+  // so non-critical config sections with unset vars don't crash the runtime.
   const envWarnings: EnvSubstitutionWarning[] = [];
   return {
     resolvedConfigRaw: resolveConfigEnvVars(resolvedIncludes, env, {
@@ -1652,7 +1652,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       const readResolution = resolveConfigForRead(resolved, deps.env);
 
       // Convert missing env var references to config warnings instead of fatal errors.
-      // This allows the gateway to start in degraded mode when non-critical config
+      // This allows the runtime to start in degraded mode when non-critical config
       // sections reference unset env vars (e.g. optional provider API keys).
       const envVarWarnings = readResolution.envWarnings.map((w) => ({
         path: w.configPath,
@@ -1779,7 +1779,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       let message: string;
       if (nodeErr?.code === "EACCES") {
         // Permission denied — common in Docker/container deployments where the
-        // config file is owned by root but the gateway runs as a non-root user.
+        // config file is owned by root but the runtime runs as a non-root user.
         const uid = process.getuid?.();
         const uidHint = typeof uid === "number" ? String(uid) : "$(id -u)";
         message = [
@@ -1883,7 +1883,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
   }
 
   // Boot-only read: if the on-disk config is schema-invalid, try to sanitize it
-  // (strip the offending paths) so the gateway can start degraded instead of
+  // (strip the offending paths) so the runtime can start degraded instead of
   // crash-looping. Returns a normal valid snapshot with `sanitized: true` +
   // `droppedPaths` set, or the unchanged invalid snapshot when it cannot be
   // salvaged (the caller then fails fatally, as before). The strict read paths
@@ -2434,7 +2434,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           // extra applyDefaults step", not "return what I gave you". Adopting it
           // wrote those defaults to disk, which is how configs accumulated
           // fields nobody chose and how a later change to a default stopped
-          // reaching any config a gateway had written (#454).
+          // reaching any config a runtime had written (#454).
           //
           // `persistCandidate` is built from `snapshot.resolved`, which is the
           // post-include, post-env, PRE-defaults document -- the same shape the
@@ -3010,7 +3010,7 @@ let configCache: {
 } | null = null;
 // Stat-validated source-snapshot cache. readConfigFileSnapshot[ForWrite] runs the
 // full read+parse+include+envsub+validate+defaults pipeline on every call, and the
-// gateway calls it once PER TURN (prepareAgentCommandExecution); on a network PVC
+// runtime calls it once PER TURN (prepareAgentCommandExecution); on a network PVC
 // that is tens of ms of uncached I/O+CPU on an UNCHANGING file. This memoises the
 // last VALID result keyed on configPath+mtime+size, so a byte-stable config collapses
 // the call to a single fs.stat + a structured clone. Invalidated automatically by any

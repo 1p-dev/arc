@@ -102,7 +102,7 @@ function aliasTargetCheck(def: DynamicToolDefinition) {
  * Returns `undefined` on any read or parse failure, exactly as before: the
  * predicate treats an absent config as "not jailed", so a `tool_reachable`
  * call on an unreadable config reports reachable rather than throwing. The
- * return type is named now only because the gateway's predicate is typed,
+ * return type is named now only because the runtime's predicate is typed,
  * where the plugin-sdk declaration took `unknown`.
  */
 function loadComposedConfig(): EasyConfig | undefined {

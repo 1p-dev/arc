@@ -58,7 +58,7 @@ export type BrowserConfig = {
   noSandbox?: boolean;
   /** If true: never launch; only attach to an existing browser. Default: false */
   attachOnly?: boolean;
-  /** Starting local CDP port for auto-assigned browser profiles. Default derives from gateway port. */
+  /** Starting local CDP port for auto-assigned browser profiles. Default derives from runtime port. */
   cdpPortRangeStart?: number;
   /** Default profile to use when profile param is omitted. Default: "chrome" */
   defaultProfile?: string;

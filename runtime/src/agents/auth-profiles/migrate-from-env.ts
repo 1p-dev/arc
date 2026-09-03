@@ -46,8 +46,8 @@ export type MigrateProviderResult =
 
 /**
  * Move a provider's LEGACY env-var credential onto the modern store:
- *   1. read the live key from process.env (the plugin shares the gateway's env),
- *   2. store it via the gateway's providers.connect over loopback (auth-profiles
+ *   1. read the live key from process.env (the plugin shares the runtime's env),
+ *   2. store it via the runtime's providers.connect over loopback (auth-profiles
  *      + providers.db -- the same locked, credential-gated path the Settings
  *      "add provider" card uses; base URL / api / discovery come from
  *      KNOWN_PROVIDERS), then

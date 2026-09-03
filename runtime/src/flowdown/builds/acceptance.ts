@@ -181,7 +181,7 @@ export function resolveAcceptanceSmokeCases(
 
 /**
  * Read exact, structured agent replies from one smoke case's tape. Once a
- * modern smoke case reaches an agent call, the gateway uses only this set and
+ * modern smoke case reaches an agent call, the runtime uses only this set and
  * never falls through to a provider.
  */
 export function resolveAcceptanceAgentFixtures(tape: unknown): AcceptanceAgentFixture[] {

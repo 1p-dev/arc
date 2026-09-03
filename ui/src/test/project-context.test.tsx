@@ -119,7 +119,7 @@ beforeEach(() => {
 afterEach(() => localStorage.clear());
 
 describe("ProjectProvider", () => {
-  it("capability-gates project mode and does not start the monitor on older gateways", () => {
+  it("capability-gates project mode and does not start the monitor on older runtimes", () => {
     state.features = { methods: ["health"], events: [] };
     const { result, unmount } = renderHook(() => useProject(), { wrapper });
     expect(result.current.enabled).toBe(false);
@@ -203,7 +203,7 @@ describe("ProjectProvider", () => {
     expect(fetchForScope).not.toHaveBeenCalled();
   });
 
-  it("keeps scope unresolved until gateway capabilities resolve", () => {
+  it("keeps scope unresolved until runtime capabilities resolve", () => {
     state.features = null;
     const { result } = renderHook(() => useProject(), { wrapper });
     expect(result.current.scope).toEqual({ kind: "unresolved" });
@@ -215,7 +215,7 @@ describe("ProjectProvider", () => {
   // `unresolved` is a boot state: everything gated on `ready` (the chat-surface
   // route guard, seven page bodies, the sidebar's pinned/folder chrome, every
   // project action guard) unmounts and loses its state when it re-appears, and
-  // the gateway clears `features` on every disconnect, so re-resolving from
+  // the runtime clears `features` on every disconnect, so re-resolving from
   // scratch tore the app down on each blip.
   it("keeps the resolved scope and its project list across a reconnect", () => {
     const consumeScope = vi.fn();
@@ -746,7 +746,7 @@ describe("ProjectProvider", () => {
     warn.mockRestore();
   });
 
-  it("optimistically persists project pins through the gateway", async () => {
+  it("optimistically persists project pins through the runtime", async () => {
     const { result } = renderHook(() => useProject(), { wrapper });
 
     await act(() => result.current.setProjectPinned(DEFAULT_PROJECT_ID, true));

@@ -104,7 +104,7 @@ export { VAULT_ITEM_KINDS } from "../vault/types.js";
 export { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../vault/migration/ids.js";
 // The four boot-migration entry points come from the chunk-18 registry, the
 // same refuse-by-name route `easy-vault-tools` has used since deploy 52: the
-// gateway's boot registers them (`registerVaultMigrationEntryPointsFromBoot`)
+// runtime's boot registers them (`registerVaultMigrationEntryPointsFromBoot`)
 // and an action arriving before that is refused by name, never a silent empty
 // scan. The lazy `await import()` wrappers this replaces still carried the
 // migration modules' NAMES, and the import-graph guard counts a dynamic
@@ -156,7 +156,7 @@ export type {
 // Credential degradation (#442): the secrets runtime announces consumers it
 // had to disable because their credential (vault item, channel or provider
 // secret) did not resolve. Plugins subscribe to page the operator. State is a
-// globalThis singleton shared with the gateway chunks; `replayStartup` hands a
+// globalThis singleton shared with the runtime chunks; `replayStartup` hands a
 // late subscriber this boot's retained startup event. Feature-detect at
 // runtime: older gateways ship this subpath without these exports.
 export {

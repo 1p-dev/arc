@@ -9,7 +9,7 @@
  *     outbound, or when a flow processes an inbound. Sets/extends the
  *     lock for the chat.
  *   - setConversationLockBindingId — paired with the Easy
- *     session-binding the gateway creates alongside the lock, so we
+ *     session-binding the runtime creates alongside the lock, so we
  *     can later unbind precisely instead of waiting for Easy's
  *     own binding TTL.
  *   - isConversationLocked — called from inbound_claim to decide
@@ -164,7 +164,7 @@ export function acquireConversationLock(params: ConversationLockKey & {
   const ttl = Math.max(60_000, params.ttlMs ?? DEFAULT_TTL_MS);
   const expiresAt = now + ttl;
   // ON CONFLICT preserves any bindingId already attached (from a
-  // previous acquire on this chat). The gateway calls
+  // previous acquire on this chat). The runtime calls
   // setConversationLockBindingId after a fresh bind succeeds.
   getDb().prepare(`
     INSERT INTO flow_conversation_locks (channel, accountId, conversationId, flowName, runId, acquiredAt, expiresAt, reason, bindingId)

@@ -314,7 +314,7 @@ export async function runGatewayUpdateCheck(params: {
   // the platform version against the UPSTREAM "openclaw" npm package -- a
   // meaningless comparison for the fork, and with update.auto enabled it
   // would npm-install upstream openclaw OVER the fork. Updates ship via the
-  // platform release pipeline (gateway image tags), never via npm. Tests keep
+  // platform release pipeline (runtime image tags), never via npm. Tests keep
   // exercising the legacy machinery via allowInTests.
   if (FORK_NPM_UPDATE_CHECK_DISABLED && !params.allowInTests) {
     return;
@@ -512,7 +512,7 @@ export function scheduleGatewayUpdateCheck(params: {
     try {
       await runGatewayUpdateCheck(params);
     } catch {
-      // Intentionally ignored: update checks should never crash the gateway loop.
+      // Intentionally ignored: update checks should never crash the runtime loop.
     } finally {
       running = false;
     }

@@ -138,7 +138,7 @@ Everything the operator configures or supervises about their instance lives unde
 | `/admin` | Admin | The Admin landing page, and a directory of every page under it. |
 | `/admin/providers` | Providers | Connect AI providers (OAuth or API key) and manage their accounts. Drag to set the order, which decides which is tried first. |
 | `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing` and `simulate` are their own routes. |
-| `/admin/gateway` | Gateway | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Gateway, and component versions. |
+| `/admin/gateway` | Runtime | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
 | `/admin/resources` | Resources | Live machine health: memory, CPU, storage, pressure, browser and top processes. Where to look when something feels slow or full. |
 | `/admin/usage` | Usage | Where the spend is going: totals and breakdowns by model and agent on Overview, and the individual external API calls on its API calls tab. |
 | `/admin/branding` | Branding | The instance name, logo, app icon and colours: what everyone sees. |

@@ -7,7 +7,7 @@
  * replaces whole, and the tags a filtered search matches on. A drift in any of
  * those is invisible until a search stops finding something.
  *
- * The job- and workspace-store readers are doubled at the REAL gateway modules,
+ * The job- and workspace-store readers are doubled at the REAL runtime modules,
  * not at their `easy/plugin-sdk/*` seams, so the same doubles bite after
  * `search-documents.ts` moves and imports them directly.
  */

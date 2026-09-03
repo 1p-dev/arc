@@ -1,5 +1,5 @@
 /**
- * Gateway RPC handlers for per-agent tool configuration.
+ * Runtime RPC handlers for per-agent tool configuration.
  *
  * Exposes three methods used by the UI Tools tab on AgentDetail:
  * - `agent.tools.get` -- read stored group + overrides + resolved config

@@ -5,7 +5,7 @@ import { isToolAllowed } from "./tool-policy.js";
 
 /**
  * Whether a jailed (sandboxed) agent may reach `toolName`. This is the single
- * source of truth for the sandbox tool boundary: the gateway `/tools/invoke`
+ * source of truth for the sandbox tool boundary: the runtime `/tools/invoke`
  * call-time gate AND the plugin's tool-reachability verify both call it, so the
  * two can never disagree.
  *

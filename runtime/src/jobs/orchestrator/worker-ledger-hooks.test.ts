@@ -12,7 +12,7 @@
  *     made -- and the two are guarded separately, because a release failure
  *     must not cost the ledger its record.
  *   - The startup prune and reap run ONCE per process. The reap is #112: rows
- *     still spawning or running belong to the previous gateway process and can
+ *     still spawning or running belong to the previous runtime process and can
  *     never progress, so they are terminalised rather than resurfacing as
  *     phantom-active workers after every restart.
  */

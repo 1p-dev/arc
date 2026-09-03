@@ -146,7 +146,7 @@ describe("plugin runtime command execution", () => {
   it("late-binds the gateway subagent by default, even for runtimes created first (#326)", async () => {
     // Regression for #194/#326: a plugin runtime created without the old
     // allowGatewaySubagentBinding opt-in (any forgotten entry point) must still
-    // resolve the gateway subagent once the gateway has registered it.
+    // resolve the runtime subagent once the runtime has registered it.
     const run = vi.fn().mockResolvedValue({ runId: "run-1" });
     const send = vi.fn().mockResolvedValue({
       status: "accepted",

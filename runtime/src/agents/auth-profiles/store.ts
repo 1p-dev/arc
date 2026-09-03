@@ -38,7 +38,7 @@ function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions)
 
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
 
-/** Top-level auth-store keys the gateway owns and rewrites on save. */
+/** Top-level auth-store keys the runtime owns and rewrites on save. */
 const GATEWAY_STORE_KEYS = new Set([
   "version",
   "profiles",
@@ -49,7 +49,7 @@ const GATEWAY_STORE_KEYS = new Set([
 ]);
 
 /**
- * Top-level keys the gateway does not own -- e.g. the agency-agent plugin's
+ * Top-level keys the runtime does not own -- e.g. the agency-agent plugin's
  * `accounts` map of parsed sign-in identities, written into the same file by
  * an out-of-process writer. Every load/save here must carry them through
  * untouched, or the next usage-stats save erases that writer's data.
@@ -201,7 +201,7 @@ export async function updateAuthProfileStoreWithLock(params: {
       agentDir: params.agentDir,
       task: async () => {
         // Locked writers must reload from disk, not from any runtime snapshot.
-        // Otherwise a live gateway can overwrite fresher CLI/config-auth writes
+        // Otherwise a live runtime can overwrite fresher CLI/config-auth writes
         // with stale in-memory auth state during usage/cooldown updates.
         const loaded = loadAuthProfileStoreForAgentDetailed(
           params.agentDir,

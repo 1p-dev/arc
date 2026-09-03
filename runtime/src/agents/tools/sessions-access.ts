@@ -101,7 +101,7 @@ export function resolveSandboxedSessionToolContext(params: {
 }
 
 /**
- * The tool-less proxy/fallback agent (the gateway's FALLBACK_AGENT_ID). It
+ * The tool-less proxy/fallback agent (the runtime's FALLBACK_AGENT_ID). It
  * strips its system prompt and denies all tools, so it can never initiate
  * cross-agent messaging; this id check also rejects anyone from TARGETING a
  * passthrough session. One source of truth instead of scattered "passthrough"
@@ -195,7 +195,7 @@ function a2aDisabledMessage(action: SessionAccessAction): string {
 
 // Name the concrete missing side(s): a bare "denied by policy" sent a real
 // operator down the wrong fix (they added the TARGET agent to the allow list
-// when the REQUESTER was the blocked side, then restarted the gateway for
+// when the REQUESTER was the blocked side, then restarted the runtime for
 // nothing -- 2026-07-10 incident).
 export function a2aDeniedMessage(params: {
   action: SessionAccessAction;
@@ -325,7 +325,7 @@ export async function createSessionVisibilityGuard(params: {
 
     if (params.visibility === "tree" && targetSessionKey !== params.requesterSessionKey) {
       // Fail closed when the spawned-session listing failed, but say so --
-      // a transient gateway error must not masquerade as a policy denial.
+      // a transient runtime error must not masquerade as a policy denial.
       if (spawnedKeys === null) {
         return {
           allowed: false,

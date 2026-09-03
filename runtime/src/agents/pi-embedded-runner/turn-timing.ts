@@ -3,7 +3,7 @@
 // env test when disabled.
 //
 // Logs one `[turn-timing]` line per pipeline stage so a "delay before the
-// response starts" can be attributed from the gateway journal:
+// response starts" can be attributed from the runtime journal:
 //
 //   gateway-entry->run-enqueued  chat.send handler work (validation,
 //                                attachments, session entry load) until the
@@ -19,7 +19,7 @@
 // `[turn-timing]` prefix and the same env flag.
 //
 // State lives on globalThis keyed by session key: the marks are written from
-// the gateway method handler and read from the embedded runner, which are
+// the runtime method handler and read from the embedded runner, which are
 // different modules in the same process.
 
 import type { StreamFn } from "@earendil-works/pi-agent-core";
@@ -27,7 +27,7 @@ import { EASY_TURN_TIMING_ENV, readEasyEnv } from "../../canon/env-names.js";
 import { log } from "./logger.js";
 
 type TurnTimingMarks = {
-  /** Date.now() when the gateway chat.send handler started. */
+  /** Date.now() when the runtime chat.send handler started. */
   gatewayEntryAt?: number;
   /** Date.now() when runEmbeddedPiAgent was called (about to enqueue). */
   runEnqueuedAt?: number;
@@ -58,7 +58,7 @@ function entryFor(sessionKey: string): TurnTimingMarks {
   let e = m.get(sessionKey);
   if (!e) {
     // Bound the map: turns that never reach the runner (validation failures,
-    // aborts) would otherwise accumulate for the life of the gateway.
+    // aborts) would otherwise accumulate for the life of the runtime.
     if (m.size >= MAX_ENTRIES) {
       const oldest = m.keys().next().value;
       if (oldest !== undefined) m.delete(oldest);
@@ -75,7 +75,7 @@ function sessionTag(sessionKey: string | undefined): string {
   return s.length > 28 ? `…${s.slice(-28)}` : s;
 }
 
-/** Mark the start of gateway turn processing (chat.send handler entry). */
+/** Mark the start of runtime turn processing (chat.send handler entry). */
 export function markGatewayEntry(sessionKey: string | undefined): void {
   if (!turnTimingEnabled() || !sessionKey) return;
   entryFor(sessionKey).gatewayEntryAt = Date.now();
@@ -95,7 +95,7 @@ export function aliasGatewayEntry(
   }
 }
 
-/** Mark the embedded run about to enqueue on its lanes; logs gateway-side prep time. */
+/** Mark the embedded run about to enqueue on its lanes; logs runtime-side prep time. */
 export function markRunEnqueued(sessionKey: string | undefined): void {
   if (!turnTimingEnabled() || !sessionKey) return;
   const e = entryFor(sessionKey);

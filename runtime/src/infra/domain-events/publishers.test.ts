@@ -10,7 +10,7 @@
  * event is published, nothing throws, and one surface simply stops refreshing.
  *
  * These cases pin the emitted shape of each publisher, exactly as the plugin
- * emits it today, so the move into the gateway cannot change any of them.
+ * emits it today, so the move into the runtime cannot change any of them.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -266,7 +266,7 @@ describe("session-index publishers", () => {
 /**
  * A passthrough run must not drive session-index consumers.
  *
- * Fold's file summaries execute as `agent:passthrough:*` through the gateway's
+ * Fold's file summaries execute as `agent:passthrough:*` through the runtime's
  * /v1/chat/completions. One reindex burst on instance.example.com produced ~70 of
  * them in seven minutes, and each fired session_start / message / session_end,
  * so every connected client refetched its whole sessions list per event and the

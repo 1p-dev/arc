@@ -9,7 +9,7 @@ export async function startBrowserControlServerIfEnabled(): Promise<BrowserContr
     return null;
   }
   // Lazy import: keeps startup fast, but still bundles for the embedded
-  // gateway (bun --compile) via the static specifier path.
+  // runtime (bun --compile) via the static specifier path.
   const override = process.env.EASY_BROWSER_CONTROL_MODULE?.trim();
   const mod = override ? await import(override) : await import("../browser/server.js");
   const start =

@@ -303,7 +303,7 @@ export async function configureGatewayForSetup(
     tailscaleBin,
   });
 
-  // If this is a new gateway setup (no existing gateway settings), start with a
+  // If this is a new runtime setup (no existing runtime settings), start with a
   // denylist for high-risk node commands. Users can arm these temporarily via
   // /phone arm ... (phone-control plugin).
   if (

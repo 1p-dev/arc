@@ -357,12 +357,12 @@ export function resolveSubagentSpawnModelSelection(params: {
 }
 
 /**
- * Build the selectable model set from the gateway catalogue plus explicit
+ * Build the selectable model set from the runtime catalogue plus explicit
  * config-only references.
  *
  * `agents.defaults.models` is a legacy allowlist, but it also carries aliases
  * and per-model settings. Provider setup may seed only its recommended model.
- * Those entries can extend the gateway catalogue, but must never narrow it.
+ * Those entries can extend the runtime catalogue, but must never narrow it.
  */
 export function buildAllowedModelSet(params: {
   cfg: EasyConfig;
@@ -399,7 +399,7 @@ export function buildAllowedModelSet(params: {
     };
   }
 
-  // The gateway catalogue is the platform-owned availability boundary. Keep
+  // The runtime catalogue is the platform-owned availability boundary. Keep
   // every catalogue row selectable even when agents.defaults.models contains
   // only a default, alias, or effort setting for one model.
   const allowedKeys = new Set(catalogKeys);
@@ -462,7 +462,7 @@ export function buildAllowedModelSet(params: {
   return { allowAny: false, allowedCatalog, allowedKeys };
 }
 
-// Curated models the gateway owns unconditionally for dispatch (anthropic /
+// Curated models the runtime owns unconditionally for dispatch (anthropic /
 // openai / openai-codex), sourced from curated-models.ts (THE one catalogue).
 // The boot injector that used to write these rows into every config is REMOVED;
 // this snapshot is what keeps the configured catalogue (and the non-directive
@@ -505,7 +505,7 @@ export function readOperatorIgnoredModelKeys(): ReadonlySet<string> {
 
 /** The one calm sentence for a refused switched-off provider (#488). Every
  * surface that refuses -- the run-primary gate, the session patch, the /model
- * directive, the agent tool relaying the gateway -- says exactly this, so the
+ * directive, the agent tool relaying the runtime -- says exactly this, so the
  * operator meets one voice and the remedy by name. Callers pass already-
  * sanitised ids where the text reaches a log. */
 export function formatProviderSwitchedOffRefusal(provider: string, model: string): string {

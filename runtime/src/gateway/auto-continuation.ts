@@ -17,7 +17,7 @@ export interface AutoContinuationPending {
  * The marker is owned by `agents/announce-suppression/auto-bump.ts`, which
  * drops it once its two-minute window has passed. This used to reach it
  * through a `globalThis` function the plugin installed, with a normaliser
- * here because the value crossed an untyped boundary; the module is gateway
+ * here because the value crossed an untyped boundary; the module is runtime
  * code now and the boundary is gone. The try/catch stays: a reader on the
  * per-turn path must not throw out of a chat turn over a missing marker.
  */

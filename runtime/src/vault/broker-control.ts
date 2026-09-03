@@ -186,7 +186,7 @@ export class VaultBrokerControlClient {
     this.#servicePromise = options.service ? Promise.resolve(options.service) : getVaultService();
     // A vault service that cannot initialise (a keyring file with group/other
     // permission bits, a missing key) rejects this promise before anything
-    // awaits it. Unobserved, that rejection killed the whole gateway at boot
+    // awaits it. Unobserved, that rejection killed the whole runtime at boot
     // (unhandledRejection -> process exit), seen live as a tenant crash loop
     // on 0.3.170. Observe it here; every real consumer still awaits the same
     // promise and receives the same error where it can fail closed.
@@ -573,7 +573,7 @@ export class VaultBrokerControlClient {
  * rather than a module `let`.
  *
  * It holds the single connection to the vault broker's unix control socket.
- * Gateway boot starts it (`src/gateway/easy-boot.ts` -> `startVaultBrokerControl`) while
+ * Runtime boot starts it (`src/gateway/easy-boot.ts` -> `startVaultBrokerControl`) while
  * five other plugin modules -- the artifact runner, the provider vault runtime,
  * `vault-exec-use` and the two vault tools -- reach it through the
  * `easy-flowdown-tools` seam with `getVaultBrokerControl()`. The plugin loader
@@ -606,7 +606,7 @@ export function getVaultBrokerControl(
 export function startVaultBrokerControl(options: VaultBrokerControlOptions = {}): void {
   const client = getVaultBrokerControl(options);
   void client.start().catch((error: unknown) => {
-    // An ERROR, not a warn: the gateway is up but every vault-backed feature
+    // An ERROR, not a warn: the runtime is up but every vault-backed feature
     // on this instance is dead until the named remedy is applied. It must not
     // read like routine noise.
     const message = `[vault] easy-vault broker unavailable; secure use will fail closed (${error instanceof Error ? error.message : String(error)})`;

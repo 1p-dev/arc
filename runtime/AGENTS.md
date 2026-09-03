@@ -2,7 +2,7 @@
 
 The runtime is the Easy platform's hard fork of OpenClaw, vendored into this
 repository (see [README.md](README.md) for history and licence). It is our own
-gateway codebase: change it directly, no upstream rebases, no patch discipline.
+runtime codebase: change it directly, no upstream rebases, no patch discipline.
 Read the repository root [AGENTS.md](../AGENTS.md) first; this file adds only
 runtime-specific rules.
 
@@ -38,7 +38,7 @@ emits both keys for one target. The pair lives in `src/canon/env-names.ts`
 - Tests: `pnpm test` (vitest). Targeted: `pnpm test -- <path> [-t "name"]` —
   use the wrapper, not raw vitest (it routes config/profile/pools). Memory
   pressure: `OPENCLAW_TEST_PROFILE=low OPENCLAW_TEST_SERIAL_GATEWAY=1 pnpm test`.
-- Run gateway from source: `pnpm gateway:dev` (or `gateway:watch`).
+- Run runtime from source: `pnpm gateway:dev` (or `gateway:watch`).
 - If you change the config schema or the public plugin SDK surface, regenerate
   the matching baseline: `pnpm config:docs:gen` / `pnpm plugin-sdk:api:gen`.
 
@@ -71,5 +71,5 @@ emits both keys for one target. The pair lives in `src/canon/env-names.ts`
   mobile/macOS apps, no Control UI, no bundled skills tree, no docs i18n.
 - Versioning: `package.json` is stamped by the Docker build
   (`scripts/write-build-info.ts`); no other version locations exist any more.
-- CI: the repository root workflows build the gateway image from this
+- CI: the repository root workflows build the runtime image from this
   directory. There is no separate runtime CI.

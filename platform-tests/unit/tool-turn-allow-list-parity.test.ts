@@ -4,12 +4,12 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Chunk 07 stage one, step 2: the gateway decider reproduces the plugin's
+ * Chunk 07 stage one, step 2: the runtime decider reproduces the plugin's
  * former tools-phase decision byte for byte.
  *
  * The plugin's before_prompt_build "tools" phase no longer computes the
  * per-turn allow list; it gathers `ToolVisibilityTurnInputs`
- * (gatherToolVisibilityTurnInputs) and the gateway decides
+ * (gatherToolVisibilityTurnInputs) and the runtime decides
  * (resolveTurnAllowList, called at the attempt-site intersection). This test
  * proves decider-over-gathered-inputs equals the resolver output the old
  * hook emitted, for every group x sandbox x speak-back combination and for
@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let speakBackEnabled = false;
 // The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
-// speak-back mode from the gateway module directly; the seam double it used
+// speak-back mode from the runtime module directly; the seam double it used
 // to carry would be inert against it.
 vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),

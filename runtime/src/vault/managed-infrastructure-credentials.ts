@@ -194,7 +194,7 @@ function managedProfileCredential(
 }
 
 /**
- * Synchronize the shared gateway Groq key into a native vault item on every
+ * Synchronize the shared runtime Groq key into a native vault item on every
  * installation. The process environment remains the infrastructure-owned
  * rotation source, but agents receive neither the variable nor a vault grant.
  */

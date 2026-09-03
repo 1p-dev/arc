@@ -2,7 +2,7 @@
 /**
  * docker-setup.mjs -- Pre-flight setup for the Easy container.
  *
- * Runs BEFORE the gateway starts (called from ops/deploy/start.sh).
+ * Runs BEFORE the runtime starts (called from ops/deploy/start.sh).
  * Handles config seeding/migration, auth centralisation, workspace
  * template seeding, and config sanitisation -- everything that used
  * to be inline shell + node -e hacks in start.sh.
@@ -12,7 +12,7 @@
  *
  * STATE DIR vs CONFIG FILE (read this before touching paths):
  *   - The "state dir" is EASY_STATE_DIR (=/data/state in the image). It is
- *     the root for gateway-owned runtime state: the config file, devices/,
+ *     the root for runtime-owned runtime state: the config file, devices/,
  *     agents/, state credentials, canvas/, cron/, identity/, sessions, etc.
  *     Workspaces, installed skills, canonical auth and legacy user-prompt
  *     credentials have intentional HOME/platform-resolved locations.
@@ -22,9 +22,9 @@
  *     `easy/plugin-sdk/state-paths` seam. NEVER hardcode a config filename
  *     here -- this script runs BEFORE the gateway, so the name it seeds is the
  *     name the resolver then finds and agrees with for the life of the install.
- *   This script used to write the config under $HOME/.openclaw while the gateway
+ *   This script used to write the config under $HOME/.openclaw while the runtime
  *   read it from $EASY_STATE_DIR -- two divergent files. CONFIG_FILE below now
- *   mirrors the gateway's resolution; mergeStateTreesOnce() reconciles the
+ *   mirrors the runtime's resolution; mergeStateTreesOnce() reconciles the
  *   legacy home path with the authoritative state copy once. NEVER hardcode
  *   $HOME/.openclaw/openclaw.json.
  */
@@ -58,15 +58,15 @@ const STATE_DIR = process.env.EASY_STATE_DIR || "/data/state";
  * older-named config keeps that name; an install with no config at all is born
  * on the Easy name.
  *
- * This runs BEFORE the gateway, and that is why it matters. The seed lands
- * first, the gateway's own resolver then finds it and agrees with it -- so a
+ * This runs BEFORE the runtime, and that is why it matters. The seed lands
+ * first, the runtime's own resolver then finds it and agrees with it -- so a
  * hardcoded name here decides the name for the life of the install. Until
  * 2026-09-03 this was `path.join(STATE_DIR, "<legacy>")`, and a fresh k8s
  * tenant was therefore born on the legacy name whatever the resolver would have
  * chosen.
  *
  * TWO roots are asked, not one. A container can hold an existing install's
- * config in the state dir the gateway reads OR in the legacy $HOME/.openclaw
+ * config in the state dir the runtime reads OR in the legacy $HOME/.openclaw
  * tree that mergeStateTreesOnce() still reconciles from (the marker-less split
  * shape, the 1.1 census's F3). An older name in EITHER means "existing
  * install", and an existing install keeps its name -- renaming a live tenant's
@@ -92,7 +92,7 @@ const SEED_CONFIG = "/app/deploy/openclaw.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
 // File-credential coding-harness homes we keep durable across pod rolls (~/.<name> ->
-// PVC). claude=Claude Code, codex=Codex CLI -- bridged from the gateway's canonical
+// PVC). claude=Claude Code, codex=Codex CLI -- bridged from the runtime's canonical
 // OAuth (see runtime claude-cli-provision.ts). gemini is NOT here: it authenticates
 // via the GEMINI_API_KEY spawn-env path (no on-disk login to persist).
 const DURABLE_CLI_HOMES = [".claude", ".codex"];
@@ -102,7 +102,7 @@ const DURABLE_CLI_HOMES = [".claude", ".codex"];
  * tenant has set that harness up (the durable dir already exists, or a real ~/.<name>
  * is present to migrate). On k8s the pod home is ephemeral, so after a roll ~/.<name>
  * is gone while <stateDir>/<name> (PVC) survives -- recreate the symlink so acpx / the
- * CLI find the login immediately, before the gateway even starts. The gateway-side
+ * CLI find the login immediately, before the runtime even starts. The runtime-side
  * bridge (provisionCliFromCanonical) creates this on first connect; this only
  * re-asserts it across rolls. Fully fault-isolated: NEVER throws out of boot (a throw
  * here would fail the whole box at start.sh).
@@ -151,7 +151,7 @@ function seedConfig() {
 
 // ── Auth profile centralisation ────────────────────────────────────
 //
-// ONE canonical file for the entire system. The gateway config uses
+// ONE canonical file for the entire system. The runtime config uses
 // agentDir under ~/.openclaw/agents/<name> while /data/state/agents/
 // <name>/agent is legacy workspace state. Both trees must resolve to
 // the same file to prevent cross-file credential divergence (Anthropic
@@ -258,7 +258,7 @@ export function centraliseAuth(options = {}) {
 
 // ── Workspace template seeding ─────────────────────────────────────
 //
-// Seeds custom templates before the gateway creates defaults.
+// Seeds custom templates before the runtime creates defaults.
 // writeFileIfMissing in OpenClaw means our files take precedence if
 // placed first. Skip BOOTSTRAP.md if onboarding is already complete.
 
@@ -383,9 +383,9 @@ const BUNDLED_PLUGIN_ROOTS = [
   // and a stale PVC copy is refused at the id level by the plugin loader's
   // RETIRED_PLUGIN_IDS guard, with container-bootstrap scrubbing its load
   // paths per boot.
-  // The email channel and easy-models are bundled gateway extensions, so the
+  // The email channel and easy-models are bundled runtime extensions, so the
   // image root the sweep keys on is their compiled dist tree, the same root the
-  // gateway's container reconcile detects them under. easy-models joined them
+  // runtime's container reconcile detects them under. easy-models joined them
   // in plugin-migration chunk 11; keying it on /app/easy-models after that
   // would stop the #76 guard quarantining a stale PVC copy, because the path
   // the guard compares against would no longer exist in the image.
@@ -396,7 +396,7 @@ const BUNDLED_PLUGIN_ROOTS = [
 // openclaw resolveConfigDir(): $EASY_STATE_DIR/extensions when the state dir
 // is set (containers -> /data/state/extensions), else $HOME/.openclaw/extensions.
 // Tracking that resolution exactly means we only ever quarantine a copy in the
-// dir the gateway would actually load from, never an unrelated tree.
+// dir the runtime would actually load from, never an unrelated tree.
 const OPENCLAW_GLOBAL_EXTENSIONS = path.join(
   process.env.EASY_STATE_DIR?.trim() || CONFIG_DIR,
   "extensions",
@@ -412,8 +412,8 @@ function pinBundledPluginsForThisHost() {
 
 // ── One-time state-tree merge ──────────────────────────────────────
 //
-// Historically docker-setup wrote the gateway config to
-// $HOME/.openclaw/openclaw.json while the gateway (with EASY_STATE_DIR set)
+// Historically docker-setup wrote the runtime config to
+// $HOME/.openclaw/openclaw.json while the runtime (with EASY_STATE_DIR set)
 // reads $STATE_DIR/openclaw.json -- two divergent config files that drifted.
 // This one-time, gated, non-destructive reconciliation keeps an existing
 // state-dir config wholly authoritative, backs up both originals, and leaves a
@@ -592,7 +592,7 @@ export function mergeStateTreesOnce(options = {}) {
 // Several older callers wrote a small number of durable files under
 // $HOME/.openclaw even when EASY_STATE_DIR pointed elsewhere. Recover only
 // paths whose old writer and new reader are both known. In particular, do not
-// copy transient active-run state, authoritative gateway databases, agent
+// copy transient active-run state, authoritative runtime databases, agent
 // sessions, or the intentional HOME credential/workspace/skills trees: doing so
 // could resurrect stale state or duplicate plaintext credentials. This is a
 // fail-open sweep: every source is preserved, destination files are never
@@ -733,7 +733,7 @@ function recoverHistoricalPathsOnce() {
 // legacy $HOME/.openclaw/jobs tree into the state dir the plugin now resolves
 // via statePath(). Hosts where $HOME/.openclaw != EASY_STATE_DIR (every k8s
 // tenant) otherwise kept this DB in a different tree from everything else the
-// gateway persists. A SQLite backup snapshot folds any committed WAL contents
+// runtime persists. A SQLite backup snapshot folds any committed WAL contents
 // into one verified database file, publishes it without clobbering a target,
 // and leaves the complete legacy family untouched. Marker-gated so it runs
 // exactly once, independent of first-run; bump the -vN suffix if a revised
@@ -910,7 +910,7 @@ async function main() {
   const isFirstRun = !fs.existsSync(SETUP_MARKER);
 
   // One-time reconciliation of the legacy $HOME/.openclaw config tree into the
-  // state-dir tree the gateway reads. Runs before seed, gated by its own
+  // state-dir tree the runtime reads. Runs before seed, gated by its own
   // marker, regardless of first-run status.
   mergeStateTreesOnce();
   // Recover files stranded by historical HOME-vs-state path bypasses. This is
@@ -958,7 +958,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     // EACCES in seedTemplates() before BOOTSTRAP.md lands makes the onboarding
     // gate read the tenant as already onboarded, so first-run setup is
     // silently skipped (tenant b4c5d6e8). Exit non-zero -- start.sh refuses
-    // to start the gateway and the container restart retries a clean boot.
+    // to start the runtime and the container restart retries a clean boot.
     console.error(`[docker-setup] FATAL: pre-flight setup failed: ${err?.stack ?? err}`);
     process.exit(1);
   }

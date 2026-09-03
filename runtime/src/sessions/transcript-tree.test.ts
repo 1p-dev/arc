@@ -20,7 +20,7 @@ import {
 
 // The mutation resolvers (chat.fork / chat.rewind / chat.deleteMessage) MUST
 // number `seq` with the same basis as the paged history index the UI reads
-// (chat.history.page / gateway chat-history-index.ts): message, compaction, and
+// (chat.history.page / runtime chat-history-index.ts): message, compaction, and
 // model/effort switch markers each take one slot; everything else takes none.
 // Regression under test (operator bug 2026-07-07, introduced by 5a00bcdd in
 // v0.3.61): the paged index started counting switch markers so dividers render,

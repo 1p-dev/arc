@@ -77,7 +77,7 @@ describe("skill config-write examples", () => {
     // These fire when something is ALREADY wrong and tell the agent what to do
     // next, so a bad example here lands at the worst possible moment.
     // The tool sources moved home with the 163 core factories (1af64c38d);
-    // the scan now covers the whole gateway tools dir, which is strictly more.
+    // the scan now covers the whole runtime tools dir, which is strictly more.
     const toolSrc = path.join(repoRoot, "runtime", "src", "agents", "tools");
     for (const file of readdirSync(toolSrc).filter((f) => f.endsWith(".ts"))) {
       const body = readFileSync(path.join(toolSrc, file), "utf8");

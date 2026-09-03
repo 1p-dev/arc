@@ -16,7 +16,7 @@ How to make a long-lived process (a daemon) survive restarts and start automatic
 
 This instance is the operator's own computer. Your system prompt's **System paths** and **What survives a restart** sections are the authority on where things live and what persists -- use those resolved directories, never guessed absolute paths.
 
-- **There is no systemd, no init.d, no cron @reboot.** The gateway process is the thing that starts on boot, and it supervises everything else.
+- **There is no systemd, no init.d, no cron @reboot.** The runtime process is the thing that starts on boot, and it supervises everything else.
 - **You run without root.** No privileged capabilities: no `/dev/net/tun`, no `NET_ADMIN`, no kernel modules.
 - **Never attempt infrastructure changes.** Kubernetes manifests, Helm charts, and tenant rolls are platform-operator territory. If a service genuinely cannot run within this model, say so and stop -- do not build workarounds.
 
@@ -24,7 +24,7 @@ This instance is the operator's own computer. Your system prompt's **System path
 
 The machine's durable storage is a persistent volume (a PVC on Kubernetes, a Docker volume elsewhere) mounted at a few locations; the rest of the filesystem is the image's ephemeral overlay, rebuilt from scratch on every restart and image roll. Your system prompt's "What survives a restart" section names the resolved locations; in shape:
 
-- **Survives**: the State directory (gateway config, agents, engram/memory, jobs -- and your per-service state dirs from Step 2), your agent Workspace, the tools directory, and platform-managed skill/credential locations.
+- **Survives**: the State directory (runtime config, agents, engram/memory, jobs -- and your per-service state dirs from Step 2), your agent Workspace, the tools directory, and platform-managed skill/credential locations.
 - **Wiped every restart**: the home directory -- including `~/.config` and `~/.local`, where most daemons put config and state by default -- plus `/tmp`, app code, the legacy `/data/tools`, and anything installed by `apt`.
 
 The home-directory line is the daemon trap: a service that "worked for weeks" then lost its identity was writing to `~/.config` and finally hit a restart. That is why Step 2 exists -- always point a daemon's state somewhere under the State directory explicitly.

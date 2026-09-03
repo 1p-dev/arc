@@ -13,7 +13,7 @@ import { cleanupLegacyModelKeys } from "./cleanup-legacy-model-keys.js";
  *
  * That rule is the whole reason this module goes through `mutateConfigFile`.
  * The raw disk write it replaced was invisible to the gateway's pinned runtime
- * snapshot, so the gateway's next own write resurrected the keys it had just
+ * snapshot, so the runtime's next own write resurrected the keys it had just
  * removed and the cleanup silently re-ran on every boot (#139).
  *
  * `boot-config-not-rewritten.test.ts` covers the other half -- that the writer
@@ -119,7 +119,7 @@ describe("cleanupLegacyModelKeys", () => {
   it("CONVERGES: a second boot over its own output writes nothing at all", async () => {
     // The rule this module exists to satisfy. Byte- AND mtime-identical,
     // because a rewrite of identical content still moves the mtime and still
-    // clears the gateway's model-catalogue cache.
+    // clears the runtime's model-catalogue cache.
     seedMigratedRoutingStore();
     writeConfig(WITH_LEGACY_KEYS);
     await cleanupLegacyModelKeys({ logger: makeLogger() });

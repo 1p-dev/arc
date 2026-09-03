@@ -26,10 +26,10 @@ import { resetFoldClientStateForTests } from "../../runtime/src/knowledge/fold-c
  *
  * The module caches its config read once and never invalidates it, so the cache
  * itself is pinned: it is observable, and a change that quietly made the read
- * repeat would change when a running gateway notices an endpoint change.
+ * repeat would change when a running runtime notices an endpoint change.
  *
  * That cache lives on the PROCESS, not in module scope, so the plugin loader's
- * second graph cannot disagree with the gateway about whether Fold is
+ * second graph cannot disagree with the runtime about whether Fold is
  * configured. `vi.resetModules()` therefore does not clear it -- it re-evaluates
  * the module and hands it back the same record -- and each case calls
  * `resetFoldClientStateForTests()` as well.
@@ -174,7 +174,7 @@ describe("resolving the Fold endpoint URL", () => {
 
     // No invalidation: an operator editing the config needs a restart. Pinned
     // as it stands, because a relocation that started re-reading would change
-    // when a running gateway notices an endpoint change.
+    // when a running runtime notices an endpoint change.
     expect(fold.getFoldBaseUrl()).toBe("https://first.example/fold");
   });
 });

@@ -29,7 +29,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
 import { checkOnboardStatus } from "../../runtime/src/agents/auth-profiles/onboard-status.js";
 
 // Issue #94: onboard.status read the raw openclaw.json only, so a provider whose
-// CONNECTION the gateway moved into providers.db (model-system v2) and the plugin
+// CONNECTION the runtime moved into providers.db (model-system v2) and the plugin
 // scrubbed out of the config read as "no credentials" -- wrongly re-triggering
 // onboarding on a fully configured tenant. checkOnboardStatus now folds the
 // enabled provider-store ids in (mirroring the runtime overlay), so a scrubbed
@@ -114,7 +114,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     writeAuthStore({ profiles });
   };
 
-  it("projects the provider switch per row, alias-normalised once gateway-side (#488)", () => {
+  it("projects the provider switch per row, alias-normalised once runtime-side (#488)", () => {
     // anthropic switched off, openai on; kimi switched off under its alias
     // spelling -- a row for the canonical id must still read as off.
     makeProvidersDb(dir, [

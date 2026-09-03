@@ -1,4 +1,4 @@
-// Gateway verbs for webhook registration.
+// Runtime verbs for webhook registration.
 //
 // Surfaces:
 //   webhook.register({runId, correlationId, expiryMs, ...})
@@ -13,7 +13,7 @@
 // Naming is feature-namespaced (`webhook.*`), not flow-namespaced —
 // the underlying registry isn't flow-specific. Flow consumers reach
 // these via `rt.webhook.*` in the runtime SDK; non-flow consumers
-// (other plugins, agent tools) call them directly via the gateway
+// (other plugins, agent tools) call them directly via the runtime
 // or in-process from `runtime/src/flowdown/ingress/webhook-registry.ts`.
 //
 // Failure-as-data: register returns {ok:false, error, reason} for
@@ -21,8 +21,8 @@
 // programmer errors throw.
 
 import type { EasyPluginApi } from "../../../plugins/types.js";
-// The unified-endpoint registry is gateway-owned (Plan 04); we read it via the
-// plugin-sdk re-export (plugin -> gateway, the allowed direction). webhook.list
+// The unified-endpoint registry is runtime-owned (Plan 04); we read it via the
+// plugin-sdk re-export (plugin -> runtime, the allowed direction). webhook.list
 // surfaces it; the lifecycle RPCs manage it.
 import { listEndpoints, revokeEndpoint, setEndpointEnabled } from "../../../infra/webhook-endpoints.js";
 import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
@@ -57,7 +57,7 @@ export function registerWebhookVerbs(api: EasyPluginApi): void {
   });
 
   // --- Unified-registry lifecycle (Plan 04, slice 2.1) ---------------------
-  // Manage `webhook_endpoints` rows (the gateway /hooks + agent/flow endpoints)
+  // Manage `webhook_endpoints` rows (the runtime /hooks + agent/flow endpoints)
   // from the UI. setEnabled is the operator override that survives a config
   // reconcile (so disabling a config-declared hook sticks without editing
   // openclaw.json). Revoke is for non-config rows; config rows should be
@@ -98,7 +98,7 @@ export function registerWebhookVerbs(api: EasyPluginApi): void {
     const baseUrl = getPublicBaseUrl();
     // Encode the segment: a stored name is a decoded string, so a legacy row named
     // e.g. "my hook" would otherwise be advertised as a literally malformed URL
-    // that no client can send as-is (#405). The gateway decodes on the way back in.
+    // that no client can send as-is (#405). The runtime decodes on the way back in.
     const urlFor = (name: string) => {
       const segment = encodeURIComponent(name);
       return baseUrl ? `${baseUrl}/webhooks/${segment}` : `/webhooks/${segment}`;
@@ -177,8 +177,8 @@ export function registerWebhookVerbs(api: EasyPluginApi): void {
       });
 
     // Unified registry view (Plan 04): every inbound endpoint as one trackable
-    // row, including the gateway `/hooks` ones the legacy arrays above cannot see.
-    // Populated by the config reconcile (gateway->plugin seam) + agent/flow
+    // row, including the runtime `/hooks` ones the legacy arrays above cannot see.
+    // Populated by the config reconcile (runtime->plugin seam) + agent/flow
     // registration. The UI prefers this; the three arrays remain for back-compat.
     const endpoints = listEndpoints().map((e) => ({
       id: e.id,

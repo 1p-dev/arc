@@ -297,7 +297,7 @@ export function selectOwnedBrowserProcesses(params: {
   /**
    * User-data directories of live sessions. Protects a live MCP server's
    * Chromium children, which share its directory but not its pid — the case an
-   * in-process gateway restart produces.
+   * in-process runtime restart produces.
    */
   excludeUserDataDirs?: Iterable<string>;
   selfPid?: number;

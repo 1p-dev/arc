@@ -249,7 +249,7 @@ type CreatedChannelPluginBase<TResolvedAccount> = Pick<
  * Canonical entry helper for channel plugins.
  *
  * This wraps `definePluginEntry(...)`, registers the channel capability, and
- * optionally exposes extra full-runtime registration such as tools or gateway
+ * optionally exposes extra full-runtime registration such as tools or runtime
  * handlers that only make sense outside setup-only registration modes.
  */
 export function defineChannelPluginEntry<TPlugin>({

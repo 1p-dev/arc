@@ -732,7 +732,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_global_links_entity_type
       ON global_links(entity_type, created_at, entity_id);
 
-    -- Gateway-owned Engram coordinator. Memory Space files remain the content
+    -- Runtime-owned Engram coordinator. Memory Space files remain the content
     -- authority; scheduling, settings, queue state and run history live here.
     CREATE TABLE IF NOT EXISTS engram_coordinator_settings (
       id                         INTEGER PRIMARY KEY CHECK (id = 1),
@@ -922,7 +922,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       SELECT RAISE(ABORT, 'engram_session_project_immutable');
     END;
 
-    -- Gateway-owned chat catalogue. Transcript files and sessions.db remain the
+    -- Runtime-owned chat catalogue. Transcript files and sessions.db remain the
     -- runtime authorities; this table owns list, title, unread and usage metadata.
     -- Project membership deliberately stays in session_projects.
     CREATE TABLE IF NOT EXISTS session_index (
@@ -1083,7 +1083,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_project_fold_sources_source
       ON project_fold_sources(source_id, project_id);
 
-    -- Disposable gateway-owned byte-offset cache for bounded chat-history paging.
+    -- Disposable runtime-owned byte-offset cache for bounded chat-history paging.
     -- Transcript JSONL files remain authoritative; these rows can always rebuild.
     CREATE TABLE IF NOT EXISTS chat_history_index (
       sessionId      TEXT PRIMARY KEY,
@@ -1235,7 +1235,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_media_audio_transcript_checkpoints_delivery
       ON media_audio_transcript_checkpoints(delivery_id);
 
-    -- Gateway-owned OAuth connection state. The opaque state token is the row
+    -- Runtime-owned OAuth connection state. The opaque state token is the row
     -- identity. Codes, client material and access or refresh tokens never enter
     -- easy.db; adapter options here are non-secret routing metadata only.
     CREATE TABLE IF NOT EXISTS connection_oauth_intents (

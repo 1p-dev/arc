@@ -7,9 +7,9 @@ const auth = vi.hoisted(() => ({
 }));
 
 /**
- * Every onboard method that changes a credential now lives in the gateway's
+ * Every onboard method that changes a credential now lives in the runtime's
  * handler map -- unit 3 took status, 4 took start, 5 took the callback, 6 the
- * last two -- so this file doubles the gateway modules, not the plugin.
+ * last two -- so this file doubles the runtime modules, not the plugin.
  * `registerOnboardRpcs` no longer exists to register anything.
  */
 vi.mock("../../runtime/src/agents/auth-profiles/oauth-callback.js", () => ({
@@ -34,7 +34,7 @@ describe("the onboard gateway methods that change credentials", () => {
   ])("broadcasts the credential change after %s succeeds", async (method, params) => {
     // The plugin-side version of this table is gone: unit 6 moved the last two
     // handlers, so `registerOnboardRpcs` registers nothing and no longer
-    // exists. Same three methods, same assertion, now against the gateway map.
+    // exists. Same three methods, same assertion, now against the runtime map.
     const { onboardHandlers } = await import(
       "../../runtime/src/gateway/server-methods/onboard.js"
     );

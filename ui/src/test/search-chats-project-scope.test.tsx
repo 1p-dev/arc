@@ -149,7 +149,7 @@ describe("Chats-mode search scope", () => {
     expect(opts?.projectId).toBe("project-a");
   });
 
-  it("leaves the browse list instance-wide when Projects are off", () => {
+  it("leaves the browse list installation-wide when Projects are off", () => {
     state.projectsEnabled = false;
     state.allProjects = true;
     renderSearch("?scope=sessions");

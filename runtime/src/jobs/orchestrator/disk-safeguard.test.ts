@@ -3,7 +3,7 @@
  *
  * One rule, and it is the whole module: null means UNKNOWN, never healthy.
  * The read used to resolve the getter through a cached, feature-detected
- * dynamic import so a plugin could run against a gateway that did not ship it;
+ * dynamic import so a plugin could run against a runtime that did not ship it;
  * both halves ship from one commit now, so what is left is the status read and
  * its refusal to throw at a prompt build.
  */

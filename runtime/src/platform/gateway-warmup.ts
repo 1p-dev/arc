@@ -1,5 +1,5 @@
 /**
- * Gateway readiness marker + model-catalog warm-up.
+ * Runtime readiness marker + model-catalog warm-up.
  *
  * On boot the model catalog is pre-compiled lazily so the first chat message
  * does not pay the compile cost. State is tracked on globalThis so repeated
@@ -53,8 +53,8 @@ import type { EasyPluginApi } from "../plugins/types.js";
 import { resolveEasyDistDir } from "./dist-path.js";
 
 /**
- * What the warm-up reads of its caller: whether the process owns the gateway
- * lifecycle, and a logger. The plugin api satisfies it; the gateway's own
+ * What the warm-up reads of its caller: whether the process owns the runtime
+ * lifecycle, and a logger. The plugin api satisfies it; the runtime's own
  * `health.ready` handler passes a host that says so directly.
  */
 export type GatewayWarmupHost = Pick<EasyPluginApi, "logger"> & {
@@ -157,7 +157,7 @@ export function getGatewayWarmupState(): GatewayWarmupState {
 }
 
 export function persistGatewayWarmupState(state: GatewayWarmupState, api?: GatewayWarmupHost): void {
-  // Readiness belongs to the gateway process. Default to no ownership so an
+  // Readiness belongs to the runtime process. Default to no ownership so an
   // accidental utility-process call cannot alter either global or file state.
   if (api?.runtime.process?.isGateway !== true) {
     return;
@@ -269,8 +269,8 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
         jitiCache,
       }, api);
       api.logger.info("[warm-up] readiness marker written to /tmp/gateway-ready");
-      // Gateway is now ready -- force the boot-timing report to emit so the
-      // summary + JSON land by the time the gateway accepts traffic.
+      // Runtime is now ready -- force the boot-timing report to emit so the
+      // summary + JSON land by the time the runtime accepts traffic.
       bootEmitNow("ready");
     } catch (err: any) {
       const elapsed = Date.now() - t0;

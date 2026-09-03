@@ -9,7 +9,7 @@ import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrches
 import { workspaceHandlers } from "../../runtime/src/gateway/server-methods/workspace.js";
 
 /**
- * The mount, sync-status and provider methods, driven through the gateway's own
+ * The mount, sync-status and provider methods, driven through the runtime's own
  * handler table.
  * Third of the three suites written before the cutover; coverage plan in
  * TESTS.md section N.

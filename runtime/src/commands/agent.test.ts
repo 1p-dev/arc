@@ -3629,7 +3629,7 @@ describe("agentCommand", () => {
     });
   });
 
-  // This is the live agent-run handler: the gateway `agent` RPC (UI / homepage
+  // This is the live agent-run handler: the runtime `agent` RPC (UI / homepage
   // chat), the CLI and HTTP ingress all arrive here. The project-owned skills
   // feature only ever patched `agents/agent-command.ts`, which engram had
   // already recorded as the dead twin six weeks earlier, so this path has never

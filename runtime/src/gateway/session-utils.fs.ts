@@ -181,7 +181,7 @@ function readThinkingMarker(parsed: Record<string, unknown>): string | null {
 /**
  * Divider text for a model switch. Carries the effective effort level when
  * known so the one squiggle tells the whole story ("Switched to X · effort
- * high") — the gateway's indexed reader emits the exact same text; keep them
+ * high") — the runtime's indexed reader emits the exact same text; keep them
  * in lockstep.
  */
 function modelSwitchText(
@@ -195,7 +195,7 @@ function modelSwitchText(
 }
 
 // Yield to the event loop every N parsed lines in the async reader, so a large
-// transcript never holds the single-threaded gateway loop for its whole parse.
+// transcript never holds the single-threaded runtime loop for its whole parse.
 const TRANSCRIPT_PARSE_YIELD_EVERY = 1000;
 interface TranscriptParseState {
   messages: unknown[];
@@ -473,7 +473,7 @@ export function readSessionMessages(
  * Async, cooperatively-yielding variant of {@link readSessionMessages}. Reads
  * the transcript with async I/O and yields to the event loop every
  * TRANSCRIPT_PARSE_YIELD_EVERY parsed lines, so opening a large chat never
- * freezes the single-threaded gateway (the chat.history hot path). Output is
+ * freezes the single-threaded runtime (the chat.history hot path). Output is
  * identical to the sync reader.
  */
 export async function readSessionMessagesAsync(

@@ -115,7 +115,7 @@ export function createEasyTools(
     spawnWorkspaceDir?: string;
     /** Callback invoked when sessions_yield tool is called. */
     onYield?: (message: string) => Promise<void> | void;
-    /** Allow plugin tools for this tool set to late-bind the gateway subagent. */
+    /** Allow plugin tools for this tool set to late-bind the runtime subagent. */
     allowGatewaySubagentBinding?: boolean;
   } & SpawnedToolContext,
 ): AnyAgentTool[] {
@@ -398,7 +398,7 @@ export function createEasyTools(
   });
 
   // [patch] Rename core tool names with oc_ prefix to avoid LLM confusion.
-  // Keep list: gateway, web_search, web_fetch, image_generate, webhook and connections stay unprefixed.
+  // Keep list: runtime, web_search, web_fetch, image_generate, webhook and connections stay unprefixed.
   const KEEP_NAMES = new Set([
     "gateway",
     "web_search",

@@ -17,7 +17,7 @@
  * sender, the return adapters, the two hooks and the timeout sweep until chunk
  * 17 frees it from `flowProviderRuntime.ts`). The bodies are the plugin's,
  * including their envelope: each answers `respond(ok, payload)` with a
- * hand-shaped payload carrying its own `error` key, never the gateway's
+ * hand-shaped payload carrying its own `error` key, never the runtime's
  * `ErrorShape`, because the operator UI reads those keys. All eleven keep the
  * WRITE scope they resolved to as unclassified plugin methods
  * (`method-scopes.ts`), and all eleven join the advertised set

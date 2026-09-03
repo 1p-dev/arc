@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Deferred = { resolve: (payload: unknown) => void };
 const pending: Deferred[] = [];
 
-// One stable gateway object. Returning a fresh one per render re-memoises
+// One stable runtime object. Returning a fresh one per render re-memoises
 // useJobsApi, which re-creates refresh, which re-runs its effect: an infinite
 // loop that OOMs the worker rather than failing.
 const GATEWAY = {

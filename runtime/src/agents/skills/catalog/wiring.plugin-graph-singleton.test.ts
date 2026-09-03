@@ -15,7 +15,7 @@ import { ensureSkillCatalog, resetSkillCatalogForTest } from "./wiring.js";
  *
  * The plugin reaches the catalog through `easy/plugin-sdk/easy-skills` ->
  * `agents/skills/resolution.ts` -> this module, which the loader evaluates in a
- * graph of its own, while the gateway's own callers import it directly. With
+ * graph of its own, while the runtime's own callers import it directly. With
  * `instance` / `initPromise` / `sweepTimer` in module scope each graph builds
  * its own catalog: the boot scan runs twice, two five-minute sweep timers run
  * forever, both write the same snapshot file, and `resetSkillCatalogForTest`
@@ -75,7 +75,7 @@ describe("the skill catalog across both module graphs", () => {
     const gateway = await ensureSkillCatalog();
     // The plugin graph's route in: the seam's resolver consults the catalog.
     await pluginGraph.catalogSkillMeta("no-such-skill");
-    // And again from the gateway, to prove nothing rebuilt in between.
+    // And again from the runtime, to prove nothing rebuilt in between.
     const gatewayAgain = await ensureSkillCatalog();
 
     const ready = log.mock.calls
@@ -93,7 +93,7 @@ describe("the skill catalog across both module graphs", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
     // Warm from the PLUGIN graph first -- the order production takes, since the
-    // prompt builder gets there before any gateway caller.
+    // prompt builder gets there before any runtime caller.
     await pluginGraph.catalogSkillMeta("no-such-skill");
     resetSkillCatalogForTest();
     await pluginGraph.catalogSkillMeta("no-such-skill");
@@ -103,7 +103,7 @@ describe("the skill catalog across both module graphs", () => {
       .filter((line) => line.includes("[skill-catalog] ready"));
     log.mockRestore();
 
-    // One build, the reset, one rebuild. A reset that reached only the gateway's
+    // One build, the reset, one rebuild. A reset that reached only the runtime's
     // half would leave the plugin graph warm and log this once.
     expect(ready).toHaveLength(2);
   });

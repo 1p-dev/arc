@@ -129,7 +129,7 @@ function snapshot(): ResourceSnapshot {
             { name: "npm-cache", bytes: 200_000_000, truncated: false },
           ],
         },
-        // Root-owned sandbox homes: present, real, and unreadable by the gateway.
+        // Root-owned sandbox homes: present, real, and unreadable by the runtime.
         {
           label: "runtime-principals",
           path: "/data/state/runtime-principals",
@@ -318,7 +318,7 @@ describe("SystemResources page", () => {
     expect(screen.queryByText("Scheduled tasks")).not.toBeInTheDocument();
   });
 
-  it("focuses section hashes and shows ownership-safe browser, gateway, and command detail", async () => {
+  it("focuses section hashes and shows ownership-safe browser, runtime, and command detail", async () => {
     renderPage();
 
     const browserSection = document.getElementById("browser-processes");
@@ -341,7 +341,7 @@ describe("SystemResources page", () => {
     expect(screen.getByText(/1 externally managed browser session is visible/)).toBeInTheDocument();
     expect(screen.getByText(/shopping/)).toBeInTheDocument();
     expect(screen.getByText(/pages closed, sign-in kept/)).toBeInTheDocument();
-    // The gateway's own footprint reads as a line of the section description
+    // The runtime's own footprint reads as a line of the section description
     // rather than its own heading.
     expect(screen.getByText(/Easy itself is using/)).toHaveTextContent(
       "Easy itself is using 476.8 MB resident memory.",
@@ -426,7 +426,7 @@ describe("SystemResources page", () => {
     expect(screen.getByText(/pages closed, sign-in kept/)).toBeInTheDocument();
   });
 
-  it("keeps a formal browser area with an honest fallback for older gateways", () => {
+  it("keeps a formal browser area with an honest fallback for older runtimes", () => {
     state.data = {
       ...resourcesState(),
       browser: null,

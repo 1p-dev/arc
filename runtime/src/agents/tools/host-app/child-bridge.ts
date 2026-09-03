@@ -1,11 +1,11 @@
 /**
- * Forward gateway termination signals to a spawned child so a pod/process
+ * Forward runtime termination signals to a spawned child so a pod/process
  * shutdown takes the managed app down with it (no orphans), and detach the
  * listeners once the child is gone.
  *
  * Ported verbatim from runtime/src/process/child-process-bridge.ts -- the
- * plugin is a separate build unit and cannot import gateway internals across
- * the SDK boundary, and this helper has no gateway dependencies.
+ * plugin is a separate build unit and cannot import runtime internals across
+ * the SDK boundary, and this helper has no runtime dependencies.
  */
 import type { ChildProcess } from "node:child_process";
 import process from "node:process";

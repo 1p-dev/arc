@@ -21,7 +21,7 @@ import type { Workspace } from "../../runtime/src/orchestration/types.js";
  * workspace_update, workspace_list_files, workspace_search and workspace_show.
  * Three of the four are the read side an agent uses constantly, and the fourth
  * is the only one of the group that demands MANAGE rather than USE. Written
- * before the module moves to the gateway.
+ * before the module moves to the runtime.
  *
  * The access decider itself is pinned in workspace-project-access.test.ts;
  * what these cases pin is which requirement each TOOL asks it for, and the

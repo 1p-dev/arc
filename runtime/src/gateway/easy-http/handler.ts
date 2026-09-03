@@ -117,7 +117,7 @@ const WORKSPACE_MIME: Record<string, string> = {
 
 // Cache the token discovered from openclaw.json so we don't hit the disk on
 // every HTTP request. `null` = checked and absent; `undefined` = not yet
-// checked. Cleared lazily — restart the gateway after rotating the file.
+// checked. Cleared lazily — restart the runtime after rotating the file.
 let cachedConfigToken: string | null | undefined;
 
 function readGatewayTokenFromConfig(): string | undefined {
@@ -173,7 +173,7 @@ function hmacHex(secret: string, message: string): string {
   return createHmac("sha256", secret).update(message).digest("hex");
 }
 
-// Resolve a device's current operator token from the gateway's paired-devices
+// Resolve a device's current operator token from the runtime's paired-devices
 // store, so signed media URLs can be verified with the PER-DEVICE token instead
 // of the shared master token (which is no longer handed to browsers). Cached
 // briefly to avoid a disk read per file request; revoked tokens are skipped (so
@@ -567,7 +567,7 @@ async function handleVoiceSession(
   try {
     if (action === "start") {
       // Reconnects of a live call (start against a registered sessionKey)
-      // skip the call-started entry, same as the gateway RPC path.
+      // skip the call-started entry, same as the runtime RPC path.
       const preexistingCall = sessionKey ? getVoiceSession({ sessionKey }) : undefined;
       const sessionInput = {
         agentId: payload?.agentId ?? payload?.agent_id,
@@ -1928,10 +1928,10 @@ const DEVICE_BOOTSTRAP_OPERATOR_SCOPES = [
 
 /**
  * Mint a short-lived, single-use device bootstrap token. A trusted caller uses
- * its gateway bearer after authenticating a user, then hands the token to that
+ * its runtime bearer after authenticating a user, then hands the token to that
  * user's browser. The browser redeems it once on connect to pair
  * its device identity and receive a durable, revocable per-device token. This is
- * how we stop handing the shared master gateway token to browsers.
+ * how we stop handing the shared master runtime token to browsers.
  */
 async function handleDeviceBootstrap(
   req: IncomingMessage,
@@ -1944,7 +1944,7 @@ async function handleDeviceBootstrap(
     return;
   }
 
-  // Bearer = gateway token. Only trusted server-side callers hold it, so
+  // Bearer = runtime token. Only trusted server-side callers hold it, so
   // possession is the authority to mint. Relay the result only to a browser
   // that caller has already authenticated.
   if (!checkAuth(req, url)) {
@@ -2030,7 +2030,7 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   }
 
   // Nothing else under the prefix is this handler's: the UI is served by the
-  // gateway's control UI, never from here, and an unmatched path is declined
-  // so the gateway answers its own not-found (#651).
+  // runtime's control UI, never from here, and an unmatched path is declined
+  // so the runtime answers its own not-found (#651).
   return false;
 }

@@ -61,7 +61,7 @@ export function installWorkerLedgerHooks(api: EasyPluginApi): void {
     api.logger.warn(`worker-ledger: prune failed: ${(err as Error)?.message ?? err}`);
   }
   // Startup reap (#112): rows still spawning/running belong to the previous
-  // gateway process and can never progress again -- terminalise them so they
+  // runtime process and can never progress again -- terminalise them so they
   // stop re-surfacing as phantom-active workers after every restart.
   try {
     const reap = reapStaleWorkerRuns();

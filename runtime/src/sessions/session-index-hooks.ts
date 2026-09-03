@@ -169,7 +169,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         .join("\n");
     }
     if (!text.trim()) return;
-    // Gateway system entries (call started/ended, errors, notices) are stored
+    // Runtime system entries (call started/ended, errors, notices) are stored
     // as user-role messages with internal_system provenance -- bookkeeping,
     // not conversation, so they must not drive titles or previews.
     const internal = (msg as { provenance?: { kind?: string } }).provenance?.kind === "internal_system";
@@ -245,10 +245,10 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
     // prompt caching each sub-call re-reports the cached prefix in `cacheRead`,
     // so `input + cacheRead + cacheWrite` over the SUM triple-counts it and
     // balloons a ~357k context to ~1M on a 3-call turn -- which then trips the
-    // gauge's over-window guard and falsely pins it to 100%. The gateway
+    // gauge's over-window guard and falsely pins it to 100%. The runtime
     // computes the last-call figure for us and ships it as
     // `lastCallPromptTokens`; fall back to normalising the raw
-    // `lastAssistant.usage` for gateways that predate that field.
+    // `lastAssistant.usage` for runtimes that predate that field.
     let lastTurnPromptTokens =
       typeof _event.lastCallPromptTokens === "number" && _event.lastCallPromptTokens > 0
         ? _event.lastCallPromptTokens
@@ -261,7 +261,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
     // Last-call trio for the per-turn columns: same reasoning as
     // lastTurnPromptTokens above -- the summed cacheRead re-counts the cached
     // prefix once per sub-call, so a two-call turn reports ~2x the real prefix.
-    // Newer gateways ship it as `lastCallUsage`; absent that, the summed
+    // Newer runtimes ship it as `lastCallUsage`; absent that, the summed
     // figures remain the (legacy, inflated) fallback below.
     const lastCall = _event.lastCallUsage as
       | { input?: number; output?: number; cacheRead?: number; cacheWrite?: number }

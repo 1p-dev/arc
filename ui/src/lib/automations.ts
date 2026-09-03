@@ -4,7 +4,7 @@
 // list of cards. Each source has its own wire shape; this module folds them
 // into a single `AutomationCard` and provides the one comparator the hub sorts
 // by (`active-order`: active first, then newest-created first). Keep this pure
-// (no React, no gateway) so it is trivially testable and reused by the hook and
+// (no React, no runtime) so it is trivially testable and reused by the hook and
 // the card alike.
 
 import type { JobSummary } from "@/gateway/jobsApi";

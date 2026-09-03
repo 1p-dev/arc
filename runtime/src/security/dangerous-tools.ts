@@ -1,8 +1,8 @@
 // Shared tool-risk constants.
-// Keep these centralized so gateway HTTP restrictions, security audits, and ACP prompts don't drift.
+// Keep these centralized so runtime HTTP restrictions, security audits, and ACP prompts don't drift.
 
 /**
- * Tools denied via Gateway HTTP `POST /tools/invoke` by default.
+ * Tools denied via Runtime HTTP `POST /tools/invoke` by default.
  * These are high-risk because they enable session orchestration, control-plane actions,
  * or interactive flows that don't make sense over a non-interactive HTTP surface.
  */
@@ -13,7 +13,7 @@ export const DEFAULT_GATEWAY_HTTP_TOOL_DENY = [
   "sessions_send",
   // Persistent automation control plane — can create/update/remove scheduled runs
   "cron",
-  // Gateway control plane — prevents gateway reconfiguration via HTTP
+  // Runtime control plane — prevents runtime reconfiguration via HTTP
   "gateway",
   // Interactive setup — requires terminal QR scan, hangs on HTTP
   "whatsapp_login",

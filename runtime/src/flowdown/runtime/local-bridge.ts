@@ -18,7 +18,7 @@ interface BridgeState {
  * OS process -- calls back into. Through the seam this module is evaluated
  * twice, and the halves sit on opposite sides of that line: the artifact runner
  * and the provider supervisor start it and register handlers, while the runtime
- * gateway and the healing sweep read what it recorded.
+ * runtime and the healing sweep read what it recorded.
  *
  * Split, every part fails differently and none of them loudly. Two `bridge`
  * slots means a SECOND HTTP server on a second port, so the endpoint handed to
@@ -156,7 +156,7 @@ export function startFlowRuntimeLocalBridge(
         // sees ok:true and returns the envelope as the success payload —
         // the artifact then destructures undefined fields out of it and
         // crashes downstream with a confusing error. Mirror the
-        // gateway-side isErrorEnvelope check in registerRuntimeMethod.
+        // runtime-side isErrorEnvelope check in registerRuntimeMethod.
         if (isErrorEnvelope(payload)) {
           writeJson(res, 500, { ok: false, error: payload });
           return;

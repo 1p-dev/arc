@@ -14,7 +14,7 @@ import {
  *
  * It used to reach a marker the plugin owned through two `globalThis`
  * functions, and normalised whatever came back because the value crossed an
- * untyped boundary. Chunk 19 moved the marker into the gateway
+ * untyped boundary. Chunk 19 moved the marker into the runtime
  * (`agents/announce-suppression/auto-bump.ts`), so these cases drive the real
  * marker and the shapes that only an untyped bridge could produce are gone
  * with the bridge.
@@ -84,7 +84,7 @@ describe("auto-continuation reader", () => {
   });
 
   test("fails open when there is no correlation state to compare against", () => {
-    // A gateway restart drops every marker: the continuation must run, not be
+    // A runtime restart drops every marker: the continuation must run, not be
     // treated as superseded.
     expect(
       classifyToolsLoadContinuation(SESSION, {

@@ -34,7 +34,7 @@ const tokenUsageCache: Map<string, TokenUsageCacheEntry> =
 _gv.__g1_tokenUsageCache = tokenUsageCache;
 
 /**
- * Register every `debug.*` gateway method used by the operator-facing
+ * Register every `debug.*` runtime method used by the operator-facing
  * /debug surface and by the UI's session-inspector pane:
  *   - debug.eventloop — measures real event-loop lag with a 0ms timer
  *   - debug.forge_search — exercises the Forge template search (used to
@@ -346,7 +346,7 @@ export const debugHandlers: GatewayRequestHandlers = {
       if (meta) {
         // This is the raw developer diagnostic. Return the complete stored
         // session record rather than maintaining a lossy projection that can
-        // drift whenever the gateway adds metadata. __agentDir is an internal
+        // drift whenever the runtime adds metadata. __agentDir is an internal
         // lookup hint injected by this module, not part of the stored record.
         const storedMeta = { ...(meta as Record<string, unknown>) };
         delete storedMeta.__agentDir;
@@ -358,7 +358,7 @@ export const debugHandlers: GatewayRequestHandlers = {
       // This handler deletes `__agentDir` from its SUCCESS payload so a caller
       // never learns where a transcript lives. A raw fs message puts it
       // straight back: `ENOENT: no such file or directory, open '<abs path>'`.
-      // The detail goes to the gateway log, where an operator can still get it.
+      // The detail goes to the runtime log, where an operator can still get it.
       context.logGateway.warn(`[debug] session read failed: ${formatForLog(err)}`);
       respond(false, { message: "Failed to read session." });
     }

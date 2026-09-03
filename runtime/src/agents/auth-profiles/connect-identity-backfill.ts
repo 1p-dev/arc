@@ -91,7 +91,7 @@ async function backfillIdentitiesForConnect(
   return wrote;
 }
 
-/** Backfill legacy identity-less profiles before the gateway allocates a slot. */
+/** Backfill legacy identity-less profiles before the runtime allocates a slot. */
 export async function backfillIdentitiesForOAuthConnect(
   provider: string,
   account: AccountProfile | undefined,

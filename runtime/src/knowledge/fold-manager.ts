@@ -56,7 +56,7 @@ export async function foldHealth(): Promise<FoldHealthResponse> {
   return client.health();
 }
 
-// Path translation between the gateway's workspace tree and the path Fold
+// Path translation between the runtime's workspace tree and the path Fold
 // sees is the canon's (runtime/src/canon/paths.ts): re-exported so the
 // consumers that reach it through this module keep working.
 import {
@@ -68,7 +68,7 @@ export { toFoldPath };
 // prefix-less deploy `toFoldPath` returns the local path verbatim — which uses
 // `\` separators on a Windows dev box. Normalising both sides to `/` before the
 // containment check keeps "content inside a claimed corpus project" detection
-// working cross-platform (a no-op on the Linux gateway, where paths are already
+// working cross-platform (a no-op on the Linux runtime, where paths are already
 // POSIX). Returns true when `child` equals or sits under `parent`.
 /**
  * Fold paths, compared through the canon API.

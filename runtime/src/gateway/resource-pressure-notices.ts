@@ -21,7 +21,7 @@ const log = createSubsystemLogger("resource-monitor");
 // pressure rose, when the system reacted, and when it cleared. The entries are
 // available to the agent on replay. The UI may show or omit them independently.
 //
-// Lives gateway-side (not in the monitor) so infra/ stays free of gateway
+// Lives runtime-side (not in the monitor) so infra/ stays free of runtime
 // imports; wired from server.impl.ts next to the other event subscriptions.
 
 function mib(bytes: number | null | undefined): string {

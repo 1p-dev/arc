@@ -75,9 +75,9 @@ export interface ProjectsState {
 
 type ProjectWire = Omit<Project, "avatar" | "defaultWorkspaceId"> & {
   avatar?: ProjectAvatar;
-  /** Compatibility with gateways from before Project Workspace defaults. */
+  /** Compatibility with runtimes from before Project Workspace defaults. */
   defaultWorkspaceId?: string | null;
-  /** Compatibility with gateways from before project avatars. */
+  /** Compatibility with runtimes from before project avatars. */
   icon?: string | null;
 };
 
@@ -226,7 +226,7 @@ export async function uploadProjectAvatar(
   if (image.type !== "image/webp") throw new Error("project_avatar_must_be_webp");
   const base = gw.httpBaseUrl;
   const token = gw.token;
-  if (!base || !token) throw new Error("Gateway not connected");
+  if (!base || !token) throw new Error("Runtime not connected");
   const url = new URL(
     `/__avatars__/projects/${encodeURIComponent(projectId)}.webp`,
     base,

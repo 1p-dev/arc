@@ -2,7 +2,7 @@
  * Agent test: recurring substantive work passes through work-router before
  * any scheduling route is chosen.
  *
- * Requires a live gateway and a real LLM call.
+ * Requires a live runtime and a real LLM call.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

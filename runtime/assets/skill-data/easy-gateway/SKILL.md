@@ -41,7 +41,7 @@ Some long calls send two replies: an immediate acknowledgement so the UI knows t
 
 ## Reach from agents
 
-Agents don't call the gateway directly — they use their tools. The gateway is the contract the **UI and voice service** speak. When a user asks "how does the UI know about this?" or "why did it just update?", the answer is almost always "the gateway pushed an event".
+Agents don't call the runtime directly — they use their tools. The runtime is the contract the **UI and voice service** speak. When a user asks "how does the UI know about this?" or "why did it just update?", the answer is almost always "the runtime pushed an event".
 
 ## Creative compositions
 

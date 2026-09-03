@@ -608,7 +608,7 @@ export async function onTimer(state: CronServiceState) {
     // still executing.  Without this, a long-running job (e.g. an agentTurn
     // exceeding MAX_TIMER_DELAY_MS) causes the clamped 60 s timer to fire
     // while `running` is true.  The early return then leaves no timer set,
-    // silently killing the scheduler until the next gateway restart.
+    // silently killing the scheduler until the next runtime restart.
     //
     // We use MAX_TIMER_DELAY_MS as a fixed re-check interval to avoid a
     // zero-delay hot-loop when past-due jobs are waiting for the current
@@ -1176,7 +1176,7 @@ export async function executeJobCore(
     }
     // Preserve the job session namespace for main-target reminders so heartbeat
     // routing can deliver follow-through in the originating channel/thread.
-    // Downstream gateway wiring canonicalizes/guards this key per agent.
+    // Downstream runtime wiring canonicalizes/guards this key per agent.
     const targetMainSessionKey = job.sessionKey;
     state.deps.enqueueSystemEvent(text, {
       agentId: job.agentId,

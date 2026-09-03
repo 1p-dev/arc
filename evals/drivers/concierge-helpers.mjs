@@ -2,7 +2,7 @@
 //
 // No secrets or operator details are baked in: everything instance-specific
 // (Brevo key, workspace id, the email account + inbox address, the IMAP password
-// file + sessions.json paths on the gateway host) comes from platform-tests/.env.test.
+// file + sessions.json paths on the runtime host) comes from platform-tests/.env.test.
 // See platform-tests/.env.test.example for the keys. Run a harness with, e.g.:
 //   node evals/drivers/concierge-e2e.mjs
 //
@@ -21,7 +21,7 @@ export const WS = process.env.TEST_WORKSPACE_ID ?? "main";
 export const EMAIL_ACCOUNT = process.env.TEST_EMAIL_ACCOUNT ?? "default"; // account id flows send on
 export const EMAIL_ADDRESS = process.env.TEST_EMAIL_ADDRESS ?? "you@example.com"; // the inbox address — REAL value comes from TEST_EMAIL_ADDRESS in .env.test (gitignored)
 export const IMAP_HOST = process.env.TEST_IMAP_HOST ?? "imap.gmail.com";
-export const IMAP_PW_FILE = process.env.TEST_IMAP_PW_FILE ?? ""; // path ON THE GATEWAY HOST
+export const IMAP_PW_FILE = process.env.TEST_IMAP_PW_FILE ?? ""; // path ON THE RUNTIME HOST
 export const SESSIONS_JSON = process.env.TEST_SESSIONS_JSON ?? ""; // agent sessions.json ON THE HOST
 
 export const log = (m, d) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`, d ?? "");
@@ -81,8 +81,8 @@ export async function brevoSend({ name, from, to = EMAIL_ADDRESS, subject, text 
   return (await res.json()).messageId ? "sent" : "FAILED";
 }
 
-// --- IMAP probe (runs on the gateway host, which holds the password + reach) ---
-// Single-pass, read-only (BODY.PEEK) so the gateway's own poll still processes
+// --- IMAP probe (runs on the runtime host, which holds the password + reach) ---
+// Single-pass, read-only (BODY.PEEK) so the runtime's own poll still processes
 // the same mail. mode "baseline" -> {uidnext}; mode "scan" + baseline ->
 // {messages:[{from,subject,snippet,cat}]} where cat = invite|reply|other.
 function buildImapPy() {

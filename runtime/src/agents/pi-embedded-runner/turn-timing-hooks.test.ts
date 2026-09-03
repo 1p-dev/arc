@@ -5,7 +5,7 @@
 // runs on the per-turn hot path and the cost when disabled must be one string
 // test. Second, the map is bounded and self-clearing -- abandoned turns
 // (provider errors, aborts) would otherwise accumulate for the life of the
-// gateway process.
+// runtime process.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {

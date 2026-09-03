@@ -246,7 +246,7 @@ export function patchSidebarScopeCacheTitles(sessionKey: string, title: string |
 
 /**
  * Extract a title change from a session_index.updated event. Only title
- * actions that carry the new title qualify: an older gateway omits the field,
+ * actions that carry the new title qualify: an older runtime omits the field,
  * and treating that as null would wrongly clear the label.
  */
 export function sidebarTitlePatchFromIndexEvent(

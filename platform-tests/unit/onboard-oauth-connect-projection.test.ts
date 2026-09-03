@@ -21,7 +21,7 @@ vi.mock("../../runtime/src/canon/paths.js", () => ({
   statePath: (...parts: string[]) => [paths.stateDir, ...parts].join("/"),
 }));
 // The consumer imports the seam now (chunk 11 moved the module to the
-// gateway), so mocking the old plugin path would be INERT.
+// runtime), so mocking the old plugin path would be INERT.
 vi.mock("../../runtime/src/agents/auth-profiles/symlinks.js", () => ({
   ensureAuthProfileSymlinks: vi.fn(),
   isAuthSingleStore: () => true,
@@ -34,7 +34,7 @@ vi.mock("../../runtime/src/config/mutate.js", () => ({
 vi.mock("../../runtime/src/config/legacy-config-copy.js", () => ({
   writeConfigAtomicSync: vi.fn(),
 }));
-// Chunk 11 unit 5 moved the OAuth callbacks into the gateway, and gateway code
+// Chunk 11 unit 5 moved the OAuth callbacks into the runtime, and runtime code
 // does not go through plugin-sdk seams: it imports canon, the auth-profile
 // store and the config writers directly. Every double below is the same double
 // as the seam ones above, re-aimed at the module the code now calls -- without

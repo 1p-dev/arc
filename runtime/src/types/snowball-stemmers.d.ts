@@ -1,7 +1,7 @@
 /**
  * `snowball-stemmers` ships no types of its own. The skills search index and
  * its scorer stem every token through the English algorithm, so the shape the
- * gateway binds is declared here.
+ * runtime binds is declared here.
  */
 declare module "snowball-stemmers" {
   interface Stemmer {

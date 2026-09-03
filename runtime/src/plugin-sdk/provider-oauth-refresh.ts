@@ -1,4 +1,4 @@
-// Gateway-owned refresh coordinator for orchestration callers.
+// Runtime-owned refresh coordinator for orchestration callers.
 
 export {
   refreshProviderOAuthProfile,

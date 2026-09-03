@@ -23,7 +23,7 @@ const CONFIG_FILENAME = "voice-config.json";
  * deterministic); local-dev falls back to `voice.botUrl` in
  * openclaw.json so `pnpm gateway:dev` — which doesn't export
  * VOICE_BOT_URL — can still bring voice up after a supervisor restart.
- * Cached after the first lookup; restart the gateway to pick up edits.
+ * Cached after the first lookup; restart the runtime to pick up edits.
  */
 type VoiceBotUrlCache = {
   botUrl?: string | null;
@@ -57,7 +57,7 @@ function readVoiceBotUrlFromConfig(): string | undefined {
 
 /**
  * Same fallback pattern as readVoiceBotUrlFromConfig but for the
- * browser-facing public URL the gateway returns to the UI. Env var wins
+ * browser-facing public URL the runtime returns to the UI. Env var wins
  * (production); local-dev falls back to `voice.publicBotUrl` in
  * openclaw.json so the Voice page can start a call without
  * an explicit VOICE_BOT_PUBLIC_URL export.
@@ -76,7 +76,7 @@ function readVoiceBotPublicUrlFromConfig(): string | undefined {
   return urlCache.publicBotUrl ?? undefined;
 }
 
-/** Clear the per-process URL memo. Tests only; the gateway restarts instead. */
+/** Clear the per-process URL memo. Tests only; the runtime restarts instead. */
 export function resetVoiceBotUrlCacheForTests(): void {
   delete urlCache.botUrl;
   delete urlCache.publicBotUrl;

@@ -158,7 +158,7 @@ const refreshSkillIndex = (log: { info: (msg: string) => void; warn: (msg: strin
  * core factory list AND records the definition into the tool registry (the
  * same stub-ctx probe the plugin's boot wrap performed, so `tools_search`
  * and `context_search` keep seeing every tool); the runtime getters read the
- * gateway's own process-global slots at call time.
+ * runtime's own process-global slots at call time.
  *
  * `preparedAgentTask` is NOT reachable from those slots -- it is built by
  * `createPluginRuntime`, over the same late-binding subagent and session-input
@@ -532,7 +532,7 @@ export function installCoreAgentTools(): void {
   // --- Tools search + load + self-management (tiered tool visibility) ---
   // sessionKey/workspaceDir/agentId are captured at registration time
   // because the per-call ctx passed to execute() does not reliably carry
-  // session context for plugin tools. tools_load is the gateway's factory
+  // session context for plugin tools. tools_load is the runtime's factory
   // (chunk 07 stage two) and the plugin registers it, so what the agent sees
   // is unchanged; the old runtime delivery argument went with the auto-bump
   // continuation live-attach replaced.
@@ -601,7 +601,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createFlowdownScanScriptsTool(ctx.workspaceDir));
 
   // --- Flowdown trigger management (the `flow-triggers` toolset) ---
-  // The tools are the gateway's; `fireCompiledTrigger` is still the plugin's,
+  // The tools are the runtime's; `fireCompiledTrigger` is still the plugin's,
   // so it is injected once here rather than imported across the boundary.
   // Module-level state, but the plugin instance is a singleton so it's fine.
   bindFlowTriggerFire(fireCompiledTrigger);

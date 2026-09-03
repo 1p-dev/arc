@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 // No `easy/plugin-sdk/provider-auth` double here any more. It re-exported the
-// real gateway implementations -- a pass-through, not a stub -- and once these
-// builders moved into the gateway they import those modules directly, so the
+// real runtime implementations -- a pass-through, not a stub -- and once these
+// builders moved into the runtime they import those modules directly, so the
 // double was unreachable. A mock nothing reaches is worse than no mock: it
 // reads as protection.
 import {

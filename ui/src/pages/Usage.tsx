@@ -801,7 +801,7 @@ export default function Usage() {
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-card-foreground">External API keys</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Apps calling this instance's LLM endpoints directly. Counted separately from
+                Apps calling this installation's LLM endpoints directly. Counted separately from
                 everything above, which covers work done by agents.
               </p>
             </div>

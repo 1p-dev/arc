@@ -74,7 +74,7 @@ function SkillRow({ skill, onOpen }: { skill: SkillEntry; onOpen: (s: SkillEntry
       .then((result) => {
         if (result.stillMissing) {
           toast.warning(`${skill.name}: command succeeded but dependencies still missing`, {
-            description: result.stderr || "The gateway may need a restart to pick up PATH changes.",
+            description: result.stderr || "The runtime may need a restart to pick up PATH changes.",
           });
         } else {
           toast.success(`${skill.name}: ${result.message}`);

@@ -377,7 +377,7 @@ export async function resetBrowserControlServerTestContext(): Promise<void> {
   state.cfgProfiles = defaultProfilesForState(state.testPort);
   state.prevGatewayPort = process.env.EASY_GATEWAY_PORT;
   process.env.EASY_GATEWAY_PORT = String(state.testPort - 2);
-  // Avoid flaky auth coupling: some suites temporarily set gateway env auth
+  // Avoid flaky auth coupling: some suites temporarily set runtime env auth
   // which would make the browser control server require auth.
   state.prevGatewayToken = process.env.EASY_GATEWAY_TOKEN;
   state.prevGatewayPassword = process.env.EASY_GATEWAY_PASSWORD;

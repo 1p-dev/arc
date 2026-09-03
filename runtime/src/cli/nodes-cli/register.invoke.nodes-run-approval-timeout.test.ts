@@ -7,13 +7,13 @@ import { parseTimeoutMs } from "../nodes-run.js";
  * `openclaw nodes run` times out after 35s because the CLI transport timeout
  * (35s default) is shorter than the exec approval timeout (120s). The
  * exec.approval.request call must use a transport timeout at least as long
- * as the approval timeout so the gateway has enough time to collect the
+ * as the approval timeout so the runtime has enough time to collect the
  * user's decision.
  *
  * The root cause: callGatewayCli reads opts.timeout for the transport timeout.
  * Before the fix, nodes run called callGatewayCli("exec.approval.request", opts, ...)
  * without overriding opts.timeout, so the 35s CLI default raced against the
- * 120s approval wait on the gateway side. The CLI always lost.
+ * 120s approval wait on the runtime side. The CLI always lost.
  *
  * The fix: override the transport timeout for exec.approval.request to be at
  * least approvalTimeoutMs + 10_000.

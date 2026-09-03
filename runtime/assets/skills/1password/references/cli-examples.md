@@ -11,7 +11,7 @@
 - `op item list --vault <vault>`
 - `op item get <item> --vault <vault> --fields label=title`
 
-Do not use value-reading, environment-injection or file-output commands from an agent session. Secret material must enter Easy through the isolated vault capture path or remain behind an operator-managed trusted gateway adapter.
+Do not use value-reading, environment-injection or file-output commands from an agent session. Secret material must enter Easy through the isolated vault capture path or remain behind an operator-managed trusted runtime adapter.
 
 ## Whoami / accounts
 

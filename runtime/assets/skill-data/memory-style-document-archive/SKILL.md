@@ -48,7 +48,7 @@ This established style has no `concepts/`. Older archive Spaces may also contain
 
 **Drop-only.** Files land in `memory/library/` directly — the operator drops them via the Files UI, or the agent copies them in with workspace file tools. Fold indexes them automatically. For an individual note, `save_memory({ target_slug })` returns the filing guide and the agent writes the file itself. The agent doesn't classify or summarise — Fold indexes the content for semantic search.
 
-The inbox normally stays empty because retained sources land in the library. When no inbox or cleanup work exists, the gateway records the scan without starting an agent turn.
+The inbox normally stays empty because retained sources land in the library. When no inbox or cleanup work exists, the runtime records the scan without starting an agent turn.
 
 ## Filing rules
 
@@ -81,4 +81,4 @@ N/A — the documents aren't authored by the agent. READ.md just describes what'
 
 ## Compatibility boundary
 
-Load this skill by exact name only when an existing legacy Space's own contract or explicit operator configuration names it. Follow that Space's `WRITE.md` for local overrides, and stop using the skill once Engram cleanup replaces the legacy contract. Sleep cadence and enablement are gateway-owned; this compatibility skill does not set them. Do not pass this skill to `memory_system_create`, generate contracts from it, or use its example folders to pre-shape a new Space.
+Load this skill by exact name only when an existing legacy Space's own contract or explicit operator configuration names it. Follow that Space's `WRITE.md` for local overrides, and stop using the skill once Engram cleanup replaces the legacy contract. Sleep cadence and enablement are runtime-owned; this compatibility skill does not set them. Do not pass this skill to `memory_system_create`, generate contracts from it, or use its example folders to pre-shape a new Space.

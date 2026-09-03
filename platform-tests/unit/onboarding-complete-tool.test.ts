@@ -7,7 +7,7 @@
  * site-admin writer, the rollback (docs restored byte for byte, a marker that
  * did not exist before is unlinked again) and the state-merge rules.
  *
- * The identity writer is doubled at its gateway owner
+ * The identity writer is doubled at its runtime owner
  * (`agents/tools/site-admin.ts`), so the same double bites after the move.
  */
 import * as fs from "node:fs";

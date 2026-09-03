@@ -92,7 +92,7 @@ describe("usage-format", () => {
 
   it("returns undefined when model pricing is not configured (and not curated)", () => {
     // Non-curated ids: no models.json, no config, no curated-catalogue cost and
-    // no gateway pricing => undefined. (Curated ids now resolve from the
+    // no runtime pricing => undefined. (Curated ids now resolve from the
     // catalogue -- see the curated-fallback test below.)
     expect(
       resolveModelCostConfig({
@@ -207,7 +207,7 @@ describe("usage-format", () => {
   });
 
   it("falls back to cached gateway pricing when no configured or curated cost exists", () => {
-    // Non-curated id so the curated-catalogue fallback misses and gateway
+    // Non-curated id so the curated-catalogue fallback misses and runtime
     // pricing is reached.
     __setGatewayModelPricingForTest([
       {
@@ -233,7 +233,7 @@ describe("usage-format", () => {
   it("resolves curated-catalogue cost when no models.json / config row exists", () => {
     // The model-system v2 fallback: after the scrub removes curated rows from
     // openclaw.json / models.json, usage cost display still resolves from the
-    // gateway catalogue, and it wins over gateway (OpenRouter) pricing for a
+    // runtime catalogue, and it wins over runtime (OpenRouter) pricing for a
     // curated model.
     // The expected price comes from the catalogue row itself, not a literal:
     // curated prices are re-audited regularly (Opus cacheWrite moved 6.25 -> 10

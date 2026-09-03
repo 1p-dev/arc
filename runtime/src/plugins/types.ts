@@ -1001,7 +1001,7 @@ export type PluginCommandContext = {
   channelId?: ChannelId;
   /** Whether the sender is on the allowlist */
   isAuthorizedSender: boolean;
-  /** Gateway client scopes for internal control-plane callers */
+  /** Runtime client scopes for internal control-plane callers */
   gatewayClientScopes?: string[];
   /** Raw command arguments after the command name */
   args?: string;
@@ -1569,7 +1569,7 @@ export type PluginHookBeforePromptBuildResult = {
    */
   appendSystemContext?: string;
   /**
-   * Appended after gateway-owned standing guidance as the final system-prompt
+   * Appended after runtime-owned standing guidance as the final system-prompt
    * section. Use only when ordering is part of the content contract.
    */
   appendFinalSystemContext?: string;
@@ -1605,7 +1605,7 @@ export type PluginHookBeforePromptBuildResult = {
   };
   /**
    * Tool-visibility INPUTS gathered by the plugin on the "tools" phase. The
-   * DECISION (which names, in which order) is owned by the gateway:
+   * DECISION (which names, in which order) is owned by the runtime:
    * `resolveTurnAllowList` in `agents/tools/policy/turn-allow-list.ts` is
    * called at the allow-order intersection site, and its output is combined
    * with any plain `tools` filters from other plugins under the same
@@ -1751,7 +1751,7 @@ export type PluginHookAgentEndEvent = {
   terminal?: boolean;
   /** Normalized terminal failure reason when the caller can classify it. */
   failureReason?: string;
-  /** The request omitted its model and used the gateway's implicit model route. */
+  /** The request omitted its model and used the runtime's implicit model route. */
   implicitModel?: boolean;
 };
 
@@ -2032,7 +2032,7 @@ export type PluginHookSubagentEndedEvent = {
   error?: string;
 };
 
-// Gateway context
+// Runtime context
 export type PluginHookGatewayContext = {
   port?: number;
 };

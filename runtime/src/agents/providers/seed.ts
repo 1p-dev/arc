@@ -14,7 +14,7 @@ import { getProvider, type ProviderRecord, upsertProvider } from "./store.js";
  *    credentials-file pattern, never here (apiKey + any credential-keyed header
  *    are dropped via isCredentialKey -- the same definition the RPC write-
  *    boundary uses).
- *  - NO model rows. Curated/discovered models come from the gateway catalogue
+ *  - NO model rows. Curated/discovered models come from the runtime catalogue
  *    and the per-run registry, not from connection.
  *
  * Behaviour-neutral by construction: the connection overlay does config-wins, so
@@ -30,7 +30,7 @@ import { getProvider, type ProviderRecord, upsertProvider } from "./store.js";
 export type ProviderSeedRecord = Omit<ProviderRecord, "position">;
 
 /**
- * Curated / cloud providers: their model lists are the gateway's STATIC
+ * Curated / cloud providers: their model lists are the runtime's STATIC
  * catalogue, so they never live-discover (decision 2 -- this explicitly
  * includes cloud-ollama, which is a static curated set, not a discovered one).
  */
@@ -166,7 +166,7 @@ export interface SeedResult {
 }
 
 /**
- * Idempotent, fail-open store seeding from config, for a SILENT gateway boot
+ * Idempotent, fail-open store seeding from config, for a SILENT runtime boot
  * step. Inserts ONLY providers the store lacks, so it never clobbers an operator
  * edit made via the UI/RPC and a re-run is a no-op. Per-provider failures are
  * swallowed (best-effort) -- seeding must never crash-loop boot. New records

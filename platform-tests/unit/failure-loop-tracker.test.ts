@@ -5,7 +5,7 @@ import { NOT_FOUND_THRESHOLD, REPEATED_FAILURE_THRESHOLD, consumeNotFoundWarning
 /**
  * Chunk 07 stage two characterisation: the per-session failure-loop tracker
  * (the loop breaker that rides the tool-result channel), pinned before it
- * moves to the gateway. The module arrived with four wording cases; the
+ * moves to the runtime. The module arrived with four wording cases; the
  * streak semantics, the two thresholds, the fingerprint rules, the expiry and
  * the cap were unpinned, and every one of them decides whether a looping
  * agent is told to STOP.

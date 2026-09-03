@@ -143,7 +143,7 @@ describe("ContextUsageIndicator", () => {
   //
   // It cannot: anthropic and o200k tokenise the same text to different counts,
   // so there is no scaling that rescues it. The window now comes from the
-  // gateway's recorded value for the measured model, so the same fixture reads
+  // runtime's recorded value for the measured model, so the same fixture reads
   // 504k / 1M -- true about the turn that was measured.
   it("divides by the measured model's window, not the newly selected one", async () => {
     state.contextUsage = {

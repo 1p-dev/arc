@@ -564,7 +564,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     let resolvedGroupSpace: string | undefined = normalizedSpawned.groupSpace;
     let spawnedByValue: string | undefined;
     // A turn carrying an accepted internal system entry is platform-generated
-    // (timer callback, exec event, voice prime, gateway restart notice), never a
+    // (timer callback, exec event, voice prime, runtime restart notice), never a
     // human typing. The synthetic client those dispatch on is role "operator"
     // with the write scope, so it matches operatorWriteClient and would default
     // to external_user -- which skips the session's owner-authority inheritance
@@ -999,7 +999,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       // lane=subagent without a registered run is a spawn (steer and announce
       // hit sessions that HAVE a registered run — those are how load gets
       // shed, never gate them). The second arm catches seam spawns (which
-      // pass no lane) by key shape, and is scoped to the gateway seam client
+      // pass no lane) by key shape, and is scoped to the runtime seam client
       // so an operator UI send into a pruned-but-reopened subagent session is
       // never misread as a spawn. Denial happens before markAcceptPending and
       // before any dedupe entry, so a retry after pressure clears
@@ -1500,7 +1500,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         senderIsOwner,
         allowModelOverride,
         allowPassthroughSession: runtimeAgentId === FALLBACK_AGENT_ID,
-        // Agent RPC runs execute inside the gateway and must use its pinned
+        // Agent RPC runs execute inside the runtime and must use its pinned
         // plugin tool registry, even if provider discovery ran more recently.
         allowGatewaySubagentBinding: true,
       },

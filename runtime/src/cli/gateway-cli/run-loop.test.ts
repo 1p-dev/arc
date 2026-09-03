@@ -417,7 +417,7 @@ describe("runGatewayLoop", () => {
       // Restart #2 lands while start() is still in flight.
       sigusr1();
       await new Promise<void>((resolve) => setImmediate(resolve));
-      // Not acted on yet: no drain re-marked against a gateway that has no server.
+      // Not acted on yet: no drain re-marked against a runtime that has no server.
       expect(markGatewayDraining).toHaveBeenCalledTimes(1);
       expect(closeSecond).not.toHaveBeenCalled();
       expect(gatewayLog.info).toHaveBeenCalledWith(
@@ -566,7 +566,7 @@ describe("runGatewayLoop", () => {
   });
 
   // #393/#394/#416 crash-only policy: any startup failure that escapes a
-  // non-first start means the boot could not produce a working gateway. Under
+  // non-first start means the boot could not produce a working runtime. Under
   // a supervisor the loop terminates for a clean relaunch; anywhere else the
   // stay-alive policy holds.
   async function runRestartIntoStartupFailure(

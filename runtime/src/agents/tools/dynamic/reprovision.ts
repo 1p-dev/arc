@@ -7,10 +7,10 @@
  * boot (`ensureCoreAgents` -> `resolveAgentTools`). So a tool authored/updated
  * after boot is hot-registered (schema loadable, owner-side `tool_test` works)
  * but the fail-closed invoke gate denies it for the target agent until
- * provisioning re-runs -- which, before this, meant a full gateway restart.
+ * provisioning re-runs -- which, before this, meant a full runtime restart.
  *
  * This recomputes JUST the named sandboxed agent's tool config and persists it
- * via `mutateConfigFile`, whose atomic write ALSO refreshes the gateway's
+ * via `mutateConfigFile`, whose atomic write ALSO refreshes the runtime's
  * in-process config snapshot (the snapshot the invoke gate reads). The tool
  * becomes dispatchable live -- no restart, no new session.
  */

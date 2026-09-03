@@ -40,7 +40,7 @@ function readSharedMap(): {
 }
 
 // Every (tool, action) pair the shared map defines, resolved through the real
-// merge with the gateway's overrides and serialised in a stable order.
+// merge with the runtime's overrides and serialised in a stable order.
 function renderResolvedSurface(): string {
   const { tools } = readSharedMap();
   const lines: string[] = [];

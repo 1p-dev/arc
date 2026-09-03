@@ -8,7 +8,7 @@ import { GatewayContext } from "@/gateway/store";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 
 /**
- * Shape returned by `debug.session.read`. The gateway flattens content into an
+ * Shape returned by `debug.session.read`. The runtime flattens content into an
  * array of `{ type: "text" | "toolCall" | ..., text?, name?, arguments? }` parts
  * (or sometimes a raw string for older transcripts).
  */
@@ -119,7 +119,7 @@ function segmentMessage(message: TranscriptMessage): SubagentSegment[] {
 /**
  * Scan every toolResult message in document order and produce one string per
  * toolCall (in the same left-to-right order as the toolCalls themselves). The
- * renderer consumes this positionally because the gateway's transcript format
+ * renderer consumes this positionally because the runtime's transcript format
  * doesn't carry a callId on toolResult parts to link them back.
  *
  * Used for two things at the render site:
@@ -285,9 +285,9 @@ function ToolStepPill({
  * nested `oc_sessions_spawn` call recursively renders the spawned child's
  * transcript right where it happens.
  *
- * Realtime path: subscribes to gateway `agent` events filtered by sessionKey
+ * Realtime path: subscribes to runtime `agent` events filtered by sessionKey
  * and renders deltas into a local overlay (liveText + liveTools) so tokens
- * appear the instant the gateway emits them. The initial `debug.session.read`
+ * appear the instant the runtime emits them. The initial `debug.session.read`
  * is just for catch-up if the operator mounts after the subagent started; the
  * final consolidating fetch fires only once on `lifecycle:end`.
  */
@@ -408,10 +408,10 @@ export function SubagentInlineTranscript({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionKey]);
 
-  // Live event subscription: piggyback on the gateway's "agent" event stream
+  // Live event subscription: piggyback on the runtime's "agent" event stream
   // and filter to this subagent's sessionKey. Each delta mutates a local
   // overlay so the operator sees token-by-token streaming + tool steps
-  // appearing the instant the gateway emits them — no 3s polling lag.
+  // appearing the instant the runtime emits them — no 3s polling lag.
   // On lifecycle:end (or any phase=="end"), do a final consolidating fetch
   // to swap the overlay for canonical messages.
   useEffect(() => {

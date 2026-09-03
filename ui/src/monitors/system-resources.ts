@@ -10,7 +10,7 @@ import { ResourceMonitor } from "./resource-monitor";
 export type PressureState = "ok" | "elevated" | "high" | "critical";
 
 /** cgroup envelope the sampler found: full v2, legacy v1, or none (non-Linux
- *  dev fallback where readings cover the gateway process only). */
+ *  dev fallback where readings cover the runtime process only). */
 export type CgroupMode = "v2" | "v1" | "none";
 
 export interface ResourceProcess {
@@ -52,7 +52,7 @@ export interface DiskMountSample {
   fraction: number;
   /** True when this mount is the same filesystem as `/`, so its unattributed
  *  remainder really does contain the operating system. Omitted by older
- *  gateways: absent means unknown, and we then decline to call it the system. */
+ *  runtimes: absent means unknown, and we then decline to call it the system. */
   sharesRootFilesystem?: boolean;
 }
 
@@ -63,11 +63,11 @@ export interface DiskUsageEntry {
   /** True when the bounded walk hit its entry budget under this label. */
   truncated: boolean;
   /** True when Easy is not permitted to read this path, so it can never be
-   *  sized. Unlike `truncated`, retrying will not help. Older gateways omit
+   *  sized. Unlike `truncated`, retrying will not help. Older runtimes omit
    *  it. */
   unreadable?: boolean;
   /** Largest contributors inside this category (which workspace, which tool).
-   *  Absent for categories that are not containers, and on older gateways. */
+   *  Absent for categories that are not containers, and on older runtimes. */
   children?: DiskUsageChild[];
 }
 
@@ -77,7 +77,7 @@ export interface DiskUsageChild {
   truncated: boolean;
 }
 
-/** Disk section (#138 Phase 5); absent on older gateways = unknown. */
+/** Disk section (#138 Phase 5); absent on older runtimes = unknown. */
 export interface DiskSnapshot {
   /** Own pressure state (worst watched mount, disk thresholds). */
   state: PressureState;
@@ -86,7 +86,7 @@ export interface DiskSnapshot {
   fraction: number | null;
   mounts: DiskMountSample[];
   /** Storage breakdown, largest first. Refreshed on a slow TTL while healthy
-   *  and faster under pressure; absent on older gateways until first measured. */
+   *  and faster under pressure; absent on older runtimes until first measured. */
   attribution?: DiskUsageEntry[];
   attributionAtMs?: number;
   selfHelpAtMs?: number;
@@ -123,7 +123,7 @@ export interface ResourceSnapshot {
     limitBytes: number | null;
     /** workingSetBytes / limitBytes in 0..1; null when there is no limit. */
     fraction: number | null;
-    /** Anonymous and reclaimable file-cache breakdown; optional on older gateways. */
+    /** Anonymous and reclaimable file-cache breakdown; optional on older runtimes. */
     anonBytes?: number | null;
     fileBytes?: number | null;
   };
@@ -140,7 +140,7 @@ export interface ResourceSnapshot {
   };
   /** Largest-RSS first, up to 8. */
   topProcesses: ResourceProcess[];
-  /** The gateway process's own runtime split; optional on older gateways. */
+  /** The runtime process's own runtime split; optional on older runtimes. */
   gateway?: GatewayMemory;
   /** Retained high-water evidence after live pressure recovers. */
   recentPressurePeak?: RecentPressurePeak;
@@ -167,7 +167,7 @@ export interface BrowserResourceStatus {
     note: string;
   }>;
   processes: {
-    /** False when the gateway could not inspect /proc; unknown is not zero. */
+    /** False when the runtime could not inspect /proc; unknown is not zero. */
     available: boolean;
     /** Ownership-proved managed browser and transport processes. */
     count: number | null;
@@ -175,7 +175,7 @@ export interface BrowserResourceStatus {
     privateBytes: number | null;
     measuredCount: number;
   };
-  /** Managed runtime profiles. Optional on older gateways. */
+  /** Managed runtime profiles. Optional on older runtimes. */
   profiles?: Array<{
     profile: string;
     transport: "cdp" | "chrome-mcp";
@@ -231,7 +231,7 @@ export interface SystemResourcesStatusPayload {
   /** Server-side staleness (sampler missed beats by the SERVER's clock). */
   stale: boolean;
   snapshot: ResourceSnapshot | null;
-  /** Distinct agents with an in-flight run in the current gateway process. */
+  /** Distinct agents with an in-flight run in the current runtime process. */
   agentsRunning?: number;
   diskSafeguard?: DiskSafeguardStatus;
   diskTestOverride?: DiskTestOverrideStatus;
@@ -273,11 +273,11 @@ export interface SystemResourcesState {
   stale: boolean;
   snapshot: ResourceSnapshot | null;
   agentsRunning: number;
-  /** Explicit top-level status from current gateways; null means unsupported. */
+  /** Explicit top-level status from current runtimes; null means unsupported. */
   diskSafeguard: DiskSafeguardStatus | null;
   /** Persistent Development Testing override; null means unsupported. */
   diskTestOverride: DiskTestOverrideStatus | null;
-  /** OOM safe-mode / breaker state; null means unsupported (older gateway). */
+  /** OOM safe-mode / breaker state; null means unsupported (older runtime). */
   safeMode: SafeModeStatus | null;
   /** Ownership-safe managed-browser inventory; null means unsupported. */
   browser: BrowserResourceStatus | null;
@@ -351,7 +351,7 @@ export function pressureTone(state: PressureState): "ok" | "warn" | "bad" {
 // Disk storage breakdown (Resources page)
 // ---------------------------------------------------------------------------
 
-/** Consumer names for the gateway's storage-breakdown labels. The wire keeps
+/** Consumer names for the runtime's storage-breakdown labels. The wire keeps
  *  the machine label; this is presentation only. */
 const DISK_CATEGORY_NAMES: Record<string, string> = {
   workspace: "Workspace",
@@ -363,7 +363,7 @@ const DISK_CATEGORY_NAMES: Record<string, string> = {
   memory: "Agent memory",
   cron: "Scheduled tasks",
   "resource-monitor": "Monitoring",
-  // The gateway derives categories from the state dirs themselves, so these
+  // The runtime derives categories from the state dirs themselves, so these
   // names cover the growers that turn up on a real instance. An unmapped
   // label still renders (title-cased) rather than disappearing.
   // NOT "caches": this is the persistent tools directory, mostly installed
@@ -403,7 +403,7 @@ export function diskCategoryColorIndex(label: string, paletteSize: number): numb
  * everything else on the box. On a dedicated data volume -- a tenant's PVC, a
  * second disk -- the OS is on another filesystem entirely, and calling this
  * "System" is what sent an agent measuring /usr and /app to explain a number
- * they contribute nothing to. An older gateway omits the flag; unknown falls
+ * they contribute nothing to. An older runtime omits the flag; unknown falls
  * back to the name that cannot be wrong.
  */
 export function residualNameForMount(mount: DiskMountSample): string {
@@ -426,7 +426,7 @@ export interface DiskMountBreakdown {
   usedBytes: number;
   /** Used bytes no entry accounts for. Rendered as "System", but named for
    *  what it is: a residual, not a measurement. It is only as honest as the
-   *  categories are complete — every grower the gateway fails to measure
+   *  categories are complete — every grower the runtime fails to measure
    *  lands here and reads as though it were not ours, which is how 14 GB of a
    *  20 GB tenant PVC once presented as system files. Check `scanTruncated`
    *  before drawing any conclusion from its size. */

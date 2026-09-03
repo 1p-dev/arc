@@ -270,11 +270,11 @@ function isTextFile(name: string): boolean {
 /**
  * Yield to the event loop every this-many directory entries scanned.
  *
- * This crawl runs IN-PROCESS (same Node process as the gateway). A previous
+ * This crawl runs IN-PROCESS (same Node process as the runtime). A previous
  * synchronous `readdirSync`/`statSync` sweep of a many-file upload -- e.g. an
  * unpacked WhatsApp export of ~1100 files on networked PVC storage -- blocked
  * the event loop for hundreds of ms per crawl, long enough to starve the
- * gateway WebSocket ping/pong and drop session RPCs with a 1006 abnormal
+ * runtime WebSocket ping/pong and drop session RPCs with a 1006 abnormal
  * closure. Switching to async fs (each await hands control back to the loop)
  * plus an explicit periodic yield keeps the loop responsive even when a
  * single directory holds thousands of non-text entries (no stat await to

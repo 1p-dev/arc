@@ -1,12 +1,12 @@
-// Plugin-side orchestration stop for the gateway's low-disk safeguard.
+// Plugin-side orchestration stop for the runtime's low-disk safeguard.
 //
-// The gateway owns run admission and process cancellation. This subscriber
+// The runtime owns run admission and process cancellation. This subscriber
 // closes the remaining plugin-owned seam by moving active jobs, runs, tasks,
 // and worker-ledger rows through the existing job_cancel service.
 //
 // It used to build that call with neither `subagentRun` nor `cancellationDeliver`,
-// on the reasoning that "non-main turns are already blocked at the gateway".
-// The gateway blocks ADMISSION; a coordinator already mid-turn is not admitted
+// on the reasoning that "non-main turns are already blocked at the runtime".
+// The runtime blocks ADMISSION; a coordinator already mid-turn is not admitted
 // again, it simply carries on -- and carries on writing to the full disk. So
 // the store rows were cancelled, nothing was told to stop, and the safeguard
 // logged `cancelled=N` regardless (#472, seen in execution during #461). The

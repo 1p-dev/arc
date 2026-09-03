@@ -17,7 +17,7 @@ const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 // workspace scan, so a fixture on disk is invisible unless the catalog resolves
 // it, and save_memory uses the same resolver as a skill-name typo guard.
 // Mocked at the catalog module itself, not at the `easy/plugin-sdk/skill-catalog`
-// seam: the resolver moved into the gateway and imports `catalog/wiring.js`
+// seam: the resolver moved into the runtime and imports `catalog/wiring.js`
 // directly, so a mock on the seam specifier is an inert double that lets every
 // case fail as "No skill matched". Mocking wiring.js covers both the direct
 // import and anything still reaching it through the seam. `importOriginal` is
@@ -35,7 +35,7 @@ vi.mock("../../runtime/src/agents/skills/catalog/wiring.js", async (importOrigin
 // Mocked at the CANON, not at the `easy-paths` seam. The seam's
 // `getCustomSkillsDir()` is a call-through to `resolveEasyCustomSkillsDir`, so
 // overriding the canon covers the plugin modules that still go through the seam
-// AND the gateway resolver, which now imports the canon directly. Overriding
+// AND the runtime resolver, which now imports the canon directly. Overriding
 // only the seam would leave the resolver reading the real custom-skills dir.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

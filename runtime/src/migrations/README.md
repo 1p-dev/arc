@@ -2,7 +2,7 @@
 
 One-time conversions of existing tenant state live here and nowhere else, under one runner, with one marker table.
 
-Before this directory existed, markers lived in four places (the orchestration store's `meta` table, `easy_meta`, marker files under the state directory's migrations folder, and the vault's own marker), and boot-time one-offs were spread across the gateway and the plugin. That is what this convention ends: a migration is a file here, listed in `registry.ts`, run by `index.ts`, marked in `easy_meta`.
+Before this directory existed, markers lived in four places (the orchestration store's `meta` table, `easy_meta`, marker files under the state directory's migrations folder, and the vault's own marker), and boot-time one-offs were spread across the runtime and the plugin. That is what this convention ends: a migration is a file here, listed in `registry.ts`, run by `index.ts`, marked in `easy_meta`.
 
 ## The convention
 
@@ -12,15 +12,15 @@ Before this directory existed, markers lived in four places (the orchestration s
 
 **`retireAfter` is `introducedIn` plus two releases**, derived by `easyMigrationRetireAfter` rather than written by hand, so it cannot drift from the version beside it. Deleting a retired migration is an ordinary change once the fleet floor is past that release: remove the file, its entry in `registry.ts`, its test, and its line in the parity test's allowlist. Nothing else.
 
-**One runner, in the gateway process only, at startup before hooks, RPCs and tools.** `runEasyMigrations()` refuses to do anything when the process owns no gateway lifecycle (`isGatewayProcess()`, fail-closed) and returns before it so much as opens the database. It is wired into gateway startup immediately before plugins load, which is the point the chat-catalogue v2 migration already relied on: migrations finish while the single JavaScript thread still holds them, so no handler, tool or RPC can observe half-converted state.
+**One runner, in the runtime process only, at startup before hooks, RPCs and tools.** `runEasyMigrations()` refuses to do anything when the process owns no runtime lifecycle (`isGatewayProcess()`, fail-closed) and returns before it so much as opens the database. It is wired into runtime startup immediately before plugins load, which is the point the chat-catalogue v2 migration already relied on: migrations finish while the single JavaScript thread still holds them, so no handler, tool or RPC can observe half-converted state.
 
 **Markers go in one table, `easy_meta`, keyed `easy_migration:<id>`, written in the same transaction as the migration's last step.** The runner opens `BEGIN IMMEDIATE`, calls `run`, writes the marker, and commits. A migration must not commit, roll back or open a nested transaction of its own. There is therefore no window where the work is committed and the marker is not, or the reverse: a throw rolls both back and the next boot starts from the state this one started from.
 
 **Every step of a migration is idempotent on its own**, because a step that throws leaves the next boot to run the whole migration again from the beginning.
 
-**A failed migration degrades one conversion, never the boot.** The runner catches, rolls back, logs, and carries on to the next one. A gateway that throws on the way up takes the entire machine away from its owner.
+**A failed migration degrades one conversion, never the boot.** The runner catches, rolls back, logs, and carries on to the next one. A runtime that throws on the way up takes the entire machine away from its owner.
 
-**The plugin never gets a migration again.** New migrations are gateway code (the migration programme's rule 2). Marker files under the state directory's migrations folder are not created any more; the ones that remain belong to code that is being deleted, not to a pattern to copy.
+**The plugin never gets a migration again.** New migrations are runtime code (the migration programme's rule 2). Marker files under the state directory's migrations folder are not created any more; the ones that remain belong to code that is being deleted, not to a pattern to copy.
 
 **A migration that renames tenant-visible state leaves a symlink or an alias at the old name for one release.** The previous image is still a rollback candidate, and it has to boot on the state this migration left behind.
 
@@ -31,7 +31,7 @@ Before this directory existed, markers lived in four places (the orchestration s
 So, in a migration's `run` and `verify`:
 
 - **Reach `easy_meta` and every other table through the existing `easy-db` module**, never by opening a database file yourself. The runner hands `run` and `verify` the connection; use it.
-- **Resolve every filesystem path through the centralized helpers** — the gateway's state-directory resolver and the equivalent config-home helpers. Never `os.homedir()`, never a hardcoded state or config directory, never a path assembled from an environment variable you read yourself.
+- **Resolve every filesystem path through the centralized helpers** — the runtime's state-directory resolver and the equivalent config-home helpers. Never `os.homedir()`, never a hardcoded state or config directory, never a path assembled from an environment variable you read yourself.
 - **A path from another service is not yours to stat.** The same directory has different names to different services; translate it, or ask that service.
 
 ## Adding one

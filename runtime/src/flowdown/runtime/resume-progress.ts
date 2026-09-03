@@ -16,7 +16,7 @@
  *
  * This is NOT the restart loop that boot rehydration bounds (`run-rehydration.ts`,
  * `MAX_REHYDRATION_ATTEMPTS`). That one needs a restart per iteration; this one
- * exists today inside one live gateway and turns over as fast as the 10s sweep.
+ * exists today inside one live runtime and turns over as fast as the 10s sweep.
  *
  * ---------------------------------------------------------------------------
  * What "progress" means here, and why it is SIX things

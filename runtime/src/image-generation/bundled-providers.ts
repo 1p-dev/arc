@@ -1,5 +1,5 @@
 // THE single, isolated place that lists the image-generation adapters shipped
-// with the gateway. The image-generation provider registry registers these as
+// with the runtime. The image-generation provider registry registers these as
 // BUILT-INS, so they are available regardless of whether the provider's plugin
 // extension is loaded at runtime -- mirroring how speech
 // (src/tts/provider-registry.ts) and media understanding register their bundled

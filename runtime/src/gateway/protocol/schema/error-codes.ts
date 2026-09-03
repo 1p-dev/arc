@@ -23,7 +23,7 @@ export function errorShape(
 }
 
 /**
- * How a gateway refusal is read back, for every caller that has to turn one
+ * How a runtime refusal is read back, for every caller that has to turn one
  * into something a person sees.
  *
  * A refusal rides one of two carriers, and both are in use.
@@ -42,7 +42,7 @@ export function errorShape(
  * Reading only the frame's object dropped every one of those sentence on the
  * floor, in two separate readers: `gateway/client.ts` showed CLI callers
  * "unknown error", and `gateway/server-plugins.ts` showed a plugin subagent
- * `Gateway method "x" failed.` -- while "unknown method" came through both.
+ * `Runtime method "x" failed.` -- while "unknown method" came through both.
  * This is the one rule, so the next reader does not have to rediscover it.
  * It sits beside `errorShape` deliberately: that function BUILDS the frame's
  * error object and this one READS a refusal back, and a new file would have

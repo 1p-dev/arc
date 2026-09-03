@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 
 import { checkAndFixModelRouting } from "./model-routing-check.js";
-// Curated id lists now live on the gateway-owned catalogue, read through the
+// Curated id lists now live on the runtime-owned catalogue, read through the
 // plugin-SDK subpath (aliased to ../runtime/dist/plugin-sdk in vitest.config).
 import { recommendedModelForProvider } from "./curated-models.js";
 
@@ -41,7 +41,7 @@ beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "model-routing-check-"));
   configPath = nodePath.join(tmpDir, "openclaw.json");
   // After the 2026-06-07 paths-central-resolver refactor, checkAndFixModelRouting
-  // resolves openclaw.json via getConfigPath() from the gateway canon (easy-paths seam),
+  // resolves openclaw.json via getConfigPath() from the runtime canon (easy-paths seam),
   // which prefers EASY_CONFIG_PATH over <stateDir>/openclaw.json. The test's
   // `stateDir` param is retained for logging only; we point the resolver at the
   // per-test tmp file by setting the env var here.

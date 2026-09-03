@@ -4,7 +4,7 @@ import { PROJECT_ENTITY_TYPES, type ProjectEntityType } from "./types.js";
 /**
  * Answers "does this entity still exist?" for one entity type.
  *
- * Membership rows are gateway-owned, but the entities they point at are not:
+ * Membership rows are runtime-owned, but the entities they point at are not:
  * jobs and contact lists live in the orchestration plugin's database, flows are
  * workspace files, scheduled tasks belong to the cron service. The store
  * therefore cannot check a reference on its own, and the owning subsystem

@@ -304,7 +304,7 @@ describe("browser orphan ownership", () => {
   });
 
   it("spares a live MCP server's Chromium children via their shared data directory", () => {
-    // In-process gateway restart: the MCP server (pid 900) is known live, but
+    // In-process runtime restart: the MCP server (pid 900) is known live, but
     // its Chromium children carry different pids. The shared user-data dir is
     // what must protect them.
     const { reap, declined } = selectOwnedBrowserProcesses({

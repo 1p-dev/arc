@@ -49,10 +49,10 @@ export * from "../infra/system-events.js";
 export * from "../infra/system-message.ts";
 export * from "../infra/tmp-openclaw-dir.js";
 export * from "../infra/transport-ready.js";
-// Unified inbound-webhook registry (Plan 04): gateway-owned, surfaced to plugins
+// Unified inbound-webhook registry (Plan 04): runtime-owned, surfaced to plugins
 // for read (webhook.list) + lifecycle (enable/disable, revoke). Deliberately a
 // NARROW re-export -- CRUD/reconcile/fire-tracking + the test hook stay internal
-// to the gateway and are NOT public plugin-sdk API.
+// to the runtime and are NOT public plugin-sdk API.
 export {
   listEndpoints,
   setEndpointEnabled,

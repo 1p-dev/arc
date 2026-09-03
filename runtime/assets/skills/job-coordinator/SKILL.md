@@ -571,7 +571,7 @@ the operator tells it to).
 
 | Type | Signal | Action |
 |---|---|---|
-| Infrastructure | Timeout, gateway restart, rate limit, model error | Resume the same worker session; use a fresh retry only if that session is unusable. |
+| Infrastructure | Timeout, runtime restart, rate limit, model error | Resume the same worker session; use a fresh retry only if that session is unusable. |
 | Capability | Agent lacks domain skills | Reassign to specialist. |
 | Task | Unclear instructions, missing inputs | Break down, clarify, or escalate. |
 | Size | Agent died mid-task; output truncated; ran out of context | Decompose (see Task size). |
@@ -720,7 +720,7 @@ Read its `attention` block before acting:
   use `job_resume(jobId, reason)` once you have a concrete reason it is safe
   to continue, or `job_cancel` / `job_close` if the operator chose that.
 
-`worker_list({ jobId, runId, includeTerminal: true })` is the canonical spawned-worker ledger. Use it after gateway restarts, ambiguous internal-completion events, and before replacing any worker. Terminal rows matter because the gateway can restart an ended session with its existing context.
+`worker_list({ jobId, runId, includeTerminal: true })` is the canonical spawned-worker ledger. Use it after runtime restarts, ambiguous internal-completion events, and before replacing any worker. Terminal rows matter because the runtime can restart an ended session with its existing context.
 
 If you are diagnosing rather than coordinating, reach for the `job-debug`
 toolset.

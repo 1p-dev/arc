@@ -21,7 +21,7 @@ const FATAL_ERROR_CODES = new Set([
 
 const CONFIG_ERROR_CODES = new Set(["INVALID_CONFIG", "MISSING_API_KEY", "MISSING_CREDENTIALS"]);
 
-// Network error codes that indicate transient failures (shouldn't crash the gateway)
+// Network error codes that indicate transient failures (shouldn't crash the runtime)
 const TRANSIENT_NETWORK_CODES = new Set([
   "ECONNRESET",
   "ECONNREFUSED",
@@ -144,7 +144,7 @@ function isConfigError(err: unknown): boolean {
 }
 
 /**
- * Checks if an error is a transient network error that shouldn't crash the gateway.
+ * Checks if an error is a transient network error that shouldn't crash the runtime.
  * These are typically temporary connectivity issues that will resolve on their own.
  */
 export function isTransientNetworkError(err: unknown): boolean {
@@ -268,12 +268,12 @@ export function installUncaughtExceptionHandler(): void {
     // Mirror the unhandledRejection policy. A transient socket error that
     // surfaces as a SYNCHRONOUS 'error' event -- e.g. an EventEmitter (ImapFlow,
     // a raw TLS socket) emitting 'error' with no listener, which Node re-throws
-    // as an uncaughtException -- must NOT take down the whole gateway, the same
+    // as an uncaughtException -- must NOT take down the whole runtime, the same
     // way the identical ECONNRESET is tolerated when it arrives as a promise
     // rejection. Without this, a single channel's transient network blip could
     // crash-loop the entire tenant. Fatal runtime failures remain process-wide;
     // channel-owned config and unknown failures are isolated below, while other
-    // gateway-owned config and unknown failures still exit.
+    // runtime-owned config and unknown failures still exit.
     // Runtime-corruption signals remain process-fatal even when a plugin created
     // them. An account boundary must never hide an exhausted or broken runtime.
     if (isFatalError(error)) {

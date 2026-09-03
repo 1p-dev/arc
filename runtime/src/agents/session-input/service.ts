@@ -405,7 +405,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   // The global concurrency slots, held only from claim until the turn is
   // DISPATCHED -- not for the whole run. This is the fix for agency-agent#595:
   // one entry used to occupy a slot for its entire run, so two 15-minute turns
-  // held both of the gateway's two slots for 15 minutes and every other
+  // held both of the runtime's two slots for 15 minutes and every other
   // session's queued delivery starved (a lint verdict waited 13m23s with
   // nothing logged). Splitting the slot's lifetime from the run's lets a long
   // run continue off the critical path while new sessions dispatch. `inFlight`
@@ -941,7 +941,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return deliver(params);
     },
 
-    /** Gateway-only authority seam. Public runtime delivery never calls this method. */
+    /** Runtime-only authority seam. Public runtime delivery never calls this method. */
     deliverWithRunAuthority(
       params: DeliverSessionInputParams,
       runAuthority: SessionInputRunAuthority,
@@ -949,7 +949,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return deliver(params, { runAuthority });
     },
 
-    /** Gateway-only authorization seam. Public runtime callers cannot stamp rows. */
+    /** Runtime-only authorization seam. Public runtime callers cannot stamp rows. */
     deliverWithModelOverrideAuthorization(
       params: DeliverSessionInputParams,
     ): DeliverSessionInputResult {

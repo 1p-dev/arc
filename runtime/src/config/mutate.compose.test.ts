@@ -24,7 +24,7 @@ import {
  * in mutate.test.ts and agent-files.read-entry.test.ts.
  *
  * The collision case pins the collapse of the plugin's former compose onto the
- * gateway's (config-write audit D6): a file-only agent whose explicit agentDir
+ * runtime's (config-write audit D6): a file-only agent whose explicit agentDir
  * collides with another agent's is skipped, as the runtime skips it.
  */
 

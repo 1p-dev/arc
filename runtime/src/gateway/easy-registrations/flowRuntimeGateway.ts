@@ -705,7 +705,7 @@ export function createFlowRuntimeHandlers(
   });
 
   // The six verbs below are the SINGLE implementations for both calling
-  // surfaces: the WebSocket gateway registry and the artifact local bridge
+  // surfaces: the WebSocket runtime registry and the artifact local bridge
   // (both are fed from this handler map; #466/#475). Grant validation per
   // surface: the bridge validates server-side before dispatch and stamps
   // __grantValidated, which short-circuits validateRuntimeGrantIfPresent;

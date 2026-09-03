@@ -7,7 +7,7 @@ export const NEW_ENGRAM_SPACE_WRITE_MARKER = "new engram space, not slept yet";
 export const MEMORY_SPACE_RECALL_READ_GUIDANCE =
   "For a quick curated overview, read [RECALL.md](RECALL.md).";
 
-/** Keep creation/save detection identical to the gateway cleanup trigger. */
+/** Keep creation/save detection identical to the runtime cleanup trigger. */
 export function writeContractRequiresEngramCleanup(writeContract: string): boolean {
   const firstLine = writeContract.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0];
   return firstLine === NEW_ENGRAM_SPACE_WRITE_MARKER;

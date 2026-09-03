@@ -190,7 +190,7 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   }
   if (outcomeInjections.length > 0) {
     // Class O is live end to end (W4 wiring 1 + 2b). In-process, the hook must
-    // be installed by us -- the gateway installs it lazily and a test IS the
+    // be installed by us -- the runtime installs it lazily and a test IS the
     // drill surface; setFault alone arranges nothing (learned the hard way in
     // injector-rotation.test.ts).
     installDispatchFaultHook();

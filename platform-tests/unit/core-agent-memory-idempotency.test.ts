@@ -13,7 +13,7 @@ const mem = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
 }));
 
-// Doubles follow the code: the moved module imports these gateway modules
+// Doubles follow the code: the moved module imports these runtime modules
 // directly, so a double on the easy-knowledge seam would be inert.
 vi.mock("../../runtime/src/knowledge/memory-systems.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

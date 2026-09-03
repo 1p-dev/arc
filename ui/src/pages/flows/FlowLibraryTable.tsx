@@ -314,7 +314,7 @@ function ResolvedFlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
       setLatestBuilds(next);
     } catch {
       // Build visibility is helpful, but the flow list should still render if
-      // this endpoint is temporarily unavailable during a gateway restart.
+      // this endpoint is temporarily unavailable during a runtime restart.
     }
   }, [gw]);
 

@@ -1,6 +1,6 @@
 /**
  * Plugin-migration chunk 22: the pure half of assistant-image handling
- * (detect, save, rewrite), pinned before it moves into the gateway. The hook
+ * (detect, save, rewrite), pinned before it moves into the runtime. The hook
  * that drives it has its own suite (assistant-images-hook.test.ts); this one
  * covers the module's logic directly, which nothing did before.
  */

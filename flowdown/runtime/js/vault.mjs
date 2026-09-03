@@ -3,7 +3,7 @@ const MAX_TIMEOUT_MS = 120_000;
 
 /**
  * Bridge-only Flowdown credential client. The names and expiry metadata are
- * informational; gateway memory remains the authority for every request.
+ * informational; runtime memory remains the authority for every request.
  */
 export class FlowdownVaultClient {
   constructor(options = {}) {

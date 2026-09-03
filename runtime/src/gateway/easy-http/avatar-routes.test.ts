@@ -78,7 +78,7 @@ function bodyLength(recorded: Recorded): number {
     : recorded.body.length;
 }
 
-/** The URL the gateway actually advertises for this agent, fingerprint and all. */
+/** The URL the runtime actually advertises for this agent, fingerprint and all. */
 function advertisedAvatarUrl(): string {
   const cfg = {
     session: { mainKey: "main" },

@@ -19,7 +19,7 @@ import { join } from "node:path";
  * applied schema defaults and the RPC did not, so the same input was two
  * different inputs depending on which validator saw it first.
  *
- * THE FLIP (chunk 23) added a second physical copy after all: the gateway
+ * THE FLIP (chunk 23) added a second physical copy after all: the runtime
  * package cannot climb out of itself (the image ships it compiled, and the
  * no-escape ratchet models exactly that), so runtime carries
  * `src/flowdown/entry-point-schema.mjs` and this suite pins it BYTE-IDENTICAL

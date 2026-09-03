@@ -5,7 +5,7 @@
  * (Telegram, Slack, etc.) and per-urgency routing. Reads and writes
  * `operator.json` in the resolved state directory, through the store beside
  * the registry -- NOT a section of `openclaw.json`, whose root schema is
- * strict and crash-loops the gateway on an unknown key.
+ * strict and crash-loops the runtime on an unknown key.
  *
  * Operations:
  *   - get: return current operator config

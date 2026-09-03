@@ -508,7 +508,7 @@ describe("fallback continuation", () => {
  * fallback threw "Fallback continuation is missing its typed system entry",
  * so one transient primary failure became "All models failed", a 24-hour
  * safety cooldown, and an unconsolidated Memory Space (2026-08-15 report;
- * reproduced live on the development gateway the same day).
+ * reproduced live on the development runtime the same day).
  */
 describe("fallbackContinuationEntryMissing", () => {
   const entryWithKey = { idempotencyKey: "fallback:run:1" };

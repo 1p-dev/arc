@@ -144,7 +144,7 @@ export async function probeProviderAccount(params: {
   try {
     const agentDir = resolveEasyCodingAgentDir();
     // Deliberately NO ensureEasyModelsJson here: the probe RPC only runs
-    // inside a live gateway whose boot already ensured models.json, and the
+    // inside a live runtime whose boot already ensured models.json, and the
     // ensure step is the probe path's biggest residual sync cost -- measured
     // 9.5s cold, and a full replan whenever its fingerprint (which includes
     // the auth store's mtime) goes stale. A missing file degrades to an

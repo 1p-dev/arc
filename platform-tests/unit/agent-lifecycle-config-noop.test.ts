@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
  * CHUNK 13 PIN -- an agent create or delete must not rewrite openclaw.json when
  * it has not changed openclaw.json.
  *
- * On mai the gateway runs files-only: an agent's registration lives in
+ * On mai the runtime runs files-only: an agent's registration lives in
  * `agents/<id>/agent.json`, and the root document has no `agents.list` to edit.
  * Both operations still went through the config write transaction, so both
  * produced a `Config overwrite` line and rotated `.bak` -- and the new file

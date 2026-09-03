@@ -16,7 +16,7 @@ but the bar is fixed: **ready to work, ready to go.** The toolkit:
 
 1. **Infra reachable.** For sandboxed agents run `sudo sandbox-agent check
    <id>` (the CLI) -- it verifies the uid, keys, and SSH path exist and
-   work. Known failure modes it catches: missing gateway identity file,
+   work. Known failure modes it catches: missing runtime identity file,
    CLI recreate wiping metadata (see the critical rules in `agent-create-sandboxed`). Always
    with `sudo`; without it the check cannot read agent homes and reports
    false "home dir missing" / "workspace missing" against a healthy agent.
@@ -39,7 +39,7 @@ but the bar is fixed: **ready to work, ready to go.** The toolkit:
 
 **A check is green when nothing in it names YOUR agent.** Both check 1 and
 check 6 report tenant-wide state alongside the agent's own: `sandbox-agent
-check` always adds `gateway`/`global`/`share`/`orphan` findings, so filter its
+check` always adds `runtime`/`global`/`share`/`orphan` findings, so filter its
 issues to `type: "agent"` + your id. A pre-existing host finding is the
 operator's item, never your agent's blocker -- and never evidence that a step of
 yours (a create, a deprovision) failed. Say which findings you are treating as

@@ -9,7 +9,7 @@ import type { NodeSession } from "./node-registry.js";
 
 // The canvas HOST verbs. `canvas.a2ui.push`, `canvas.a2ui.pushJSONL` and
 // `canvas.a2ui.reset` were here until 2026-08-30: they pushed declarative UI
-// into a page the gateway served at /__openclaw__/a2ui, and that bundle and
+// into a page the runtime served at /__openclaw__/a2ui, and that bundle and
 // route are gone (operator ruling, "we dont use canvas"). A node that still
 // implements them is refused by name -- "command not allowlisted" -- rather
 // than being sent to a renderer that no longer exists. An operator who still

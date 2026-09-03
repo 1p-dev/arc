@@ -68,14 +68,14 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `flowdown_check_capabilities` | Verify a Flowdown flow's required tools and skills are available. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `flowdown_check_readiness` | Non-mutating phased Flowdown external-readiness preflight. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `flowdown_lint` | Validate a Flowdown FLOW.md and sibling REVIEW.md. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
-| `flowdown_prepare_local_tests` | Replace a flow directory's local flowdown-runtime with the gateway's current shipped runtime before local business and scenario tests. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
+| `flowdown_prepare_local_tests` | Replace a flow directory's local flowdown-runtime with the runtime's current shipped copy before local business and scenario tests. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `flowdown_scan_scripts` | Static scan of helper scripts a flow shells out to (Check 1 + Check 3 from the pre-flight contract). | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `fold_indexing` | Pause or resume background indexing for one search index or all accessible indexes, or queue indexing for one index. | deferred | - | main | - |
 | `fold_relocate` | Move a memory system's Fold project to a new on-disk location WITHOUT re-indexing, preserves every memory, vector and embedding. | deferred | - | main | - |
 | `fold_sources` | List and manage explicitly added custom Fold sources for an Easy project. | deferred | - | coordinator, main, worker | - |
 | `fold_status` | Check one Fold search index or every accessible index Easy knows about. | deferred | - | main | - |
 | `forge_pack_open` | Open a BUNDLED PEK pack for reading/distilling (the 'hybrid' = synthesise-with-pack-inputs flow). | deferred | `agent-admin` | main | - |
-| `gateway` | Restart, apply config, or run updates on the running gateway process | core | - | main | - |
+| `gateway` | Restart, apply config, or run updates on the running runtime process | core | - | main | - |
 | `host_site` | - | deferred | - | coordinator, main, worker | - |
 | `hosting` | (Formerly named host_site, if earlier turns or memories mention host_site, this is the same tool.) Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. | deferred | - | coordinator, main, worker | - |
 | `image_generate` | Generate images with the configured image-generation model | core | `media` | coordinator, main, worker | - |
@@ -104,26 +104,26 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `memory_system_rescan` | Reconcile the memory-system registry from disk. | deferred | - | main | - |
 | `memory_system_settings_get` | Read a Memory Space's settings. | deferred | - | main | - |
 | `memory_system_settings_set` | Update sleep settings for a Memory Space. | deferred | - | main | - |
-| `memory_system_sleep_trigger` | Queue a manual sleep pass for one Memory Space through the gateway Engram coordinator. | deferred | - | main | - |
+| `memory_system_sleep_trigger` | Queue a manual sleep pass for one Memory Space through the runtime Engram coordinator. | deferred | - | main | - |
 | `memory_system_update_access` | Operator-only compatibility maintenance for an existing access.json. | deferred | - | main | - |
 | `models` | The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. | deferred | `models-providers` | main | - |
 | `oc_acp_test` | Run ONE bounded ACP turn against a coding harness via acpx and report whether it actually works, surfacing the REAL error on failure (e.g. | deferred | `agent-admin` | main | - |
 | `oc_acpx_setup` | Turn on the bundled acpx runtime for a managed coding harness the safe way: idempotently enable plugins.allow/entries.acpx + the acp config block via the sanctioned config writer, prepare the harness-specific auth bridge, then report... | deferred | `agent-admin` | main | - |
-| `oc_active_runs` | List the agent runs the gateway currently tracks as in-flight. | deferred | `sessions` | coordinator, main, worker | - |
+| `oc_active_runs` | List the agent runs the runtime currently tracks as in-flight. | deferred | `sessions` | coordinator, main, worker | - |
 | `oc_agents_list`<br>core id `agents_list` | Authoritative roster of Easy agents for teammate and task dispatch, each with role, domain and a one-line description. | core | - | coordinator, main, worker | - |
 | `oc_browser`<br>core id `browser` | Control a browser (status/start/stop/profiles/tabs/snapshot/screenshot/actions) | core | `web` | coordinator, main, worker | - |
 | `oc_context_usage` | Current prompt/window plus provider token use for the last reply and since compaction (`tokenUsage`; legacy sessions are unsupported). | deferred | - | coordinator, main, sandbox, support, worker | floor |
-| `oc_cron`<br>core id `cron` | Manage gateway cron jobs (status/list/add/update/remove/run/wake) | core | - | main, worker | - |
+| `oc_cron`<br>core id `cron` | Manage runtime cron jobs (status/list/add/update/remove/run/wake) | core | - | main, worker | - |
 | `oc_flush_model_caches` | Flush every in-process model/provider cache without restarting the gateway: auth-profile snapshots, the model catalog, provider runtime hooks, the plugin manifest registry, model pricing, the per-provider model caches, and the... | deferred | `heal-models-providers` | main | - |
 | `oc_image`<br>core id `image` | Analyze images with a vision model (single or batch up to 20) | core | `media` | coordinator, main, worker | - |
 | `oc_message`<br>core id `message` | Send, delete, and manage messages via channel plugins | core | - | coordinator, main, worker | - |
 | `oc_nodes`<br>core id `nodes` | Discover and control paired nodes (status/describe/pairing/notify/camera/photos/screen/location/notifications/run/invoke) | core | - | main | - |
 | `oc_pdf` | Analyze PDF documents with a model (single or batch up to 10) | core | `media` | coordinator, main, worker | - |
 | `oc_resource_status` | Read the container's resource envelope: memory used vs limit (cgroup-aware), pressure state, CPU, top processes by memory, disk usage per mount with a space breakdown, and a recommendation. | core | `sessions` | coordinator, main, support, worker | - |
-| `oc_session_index_repair` | Reconciles the gateway-owned chat catalogue in `easy.db` against the authoritative runtime session store in `sessions.db` for chats whose catalogue row has an empty sessionId. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
+| `oc_session_index_repair` | Reconciles the runtime-owned chat catalogue in `easy.db` against the authoritative runtime session store in `sessions.db` for chats whose catalogue row has an empty sessionId. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
 | `oc_session_status`<br>core id `session_status` | Show session status card (usage + time + cost). | core | - | coordinator, main, worker | - |
 | `oc_sessions_adopt` | Create or restore the session store entry for a sessionKey that has no live entry but has a usable JSONL on disk. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
-| `oc_sessions_batch` | Run up to ${BATCH_MAX_OPS} manually reviewed session-recovery operations on one gateway connection. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
+| `oc_sessions_batch` | Run up to ${BATCH_MAX_OPS} manually reviewed session-recovery operations on one runtime connection. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
 | `oc_sessions_cache_status` | Read-only inspection of the in-process binding cache. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
 | `oc_sessions_delete` | Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree's runtime entries, captured transcript generations, typed Trash records, parent links and chat-catalogue rows. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
 | `oc_sessions_find_reset_stubs` | Find chats that open blank because a reset, usually a `/model` switch, archived the real transcript to `.reset.<ts>` and replaced it with an empty stub. | deferred | `sessions`, `temp-session-recovery-74` | main | - |
@@ -205,7 +205,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `todo` | View or replace the TODO list for the CURRENT conversation. | deferred | - | coordinator, main, sandbox, support, worker | floor |
 | `tool_create` | Author a new dynamic tool that sandboxed agents can call. | deferred | - | main | - |
 | `tool_list` | Return the catalogue of dynamic tools currently registered, with their targeting, version, and creation metadata. | deferred | - | main | - |
-| `tool_reachable` | Deterministically check whether a sandboxed agent can reach a tool right now, composes the SAME boundary the gateway enforces (^sandbox_ + targeting + the agent's persisted allowlist, via the shared isToolReachableBySandboxAgent... | deferred | - | main | - |
+| `tool_reachable` | Deterministically check whether a sandboxed agent can reach a tool right now, composes the SAME boundary the runtime enforces (^sandbox_ + targeting + the agent's persisted allowlist, via the shared isToolReachableBySandboxAgent... | deferred | - | main | - |
 | `tool_retire` | Soft-delete a dynamic tool. | deferred | - | main | - |
 | `tool_secret_delete` | Remove a secret slot. | deferred | - | main | - |
 | `tool_secret_list` | Return the list of secret slot names currently registered, with createdAt / lastUsedAt / description. | deferred | - | main | - |
@@ -268,7 +268,7 @@ Five native tools are absent from the core catalogue and so cannot be granted by
 | `flow-runs`<br>Flow runs | Read + start + drive flow runs: list recent runs (filter by flow / status), get one run's status + output, list its event timeline (the same events the UI shows with level filter / paging), walk a run tree (parent + children spawned via RUN FLOW / ask_flow), fire a new run, describe a flow's call... | 9 |
 | `flow-triggers`<br>Flow trigger management | Manage flow trigger subscriptions (rows in `flow_trigger_state`): list, unregister-by-flow without deleting FLOW.md, pause/resume, manually fire. | 4 |
 | `flowdown-coordinator`<br>Flowdown coordinator | Extra schemas a job coordinator needs only for Flowdown compile preflight and acceptance review: contacts/list checks, flow capability/notes helpers, flow-run inspection, and trigger listing. | 15 |
-| `heal-models-providers`<br>Heal: models & providers | Flush stale model/provider caches (oc_flush_model_caches) so the gateway re-reads models, providers, auth, pricing, and the curated catalogue from disk, no restart. | 1 |
+| `heal-models-providers`<br>Heal: models & providers | Flush stale model/provider caches (oc_flush_model_caches) so the runtime re-reads models, providers, auth, pricing, and the curated catalogue from disk, no restart. | 1 |
 | `job-admin`<br>Job admin | Create, list, close, and inspect jobs. | 13 |
 | `job-debug`<br>Job debugging | Inspect prior sessions and trace job runs for diagnostics, including identifying the current chat with chat_info. | 7 |
 | `job-manage`<br>Job task management | Task lifecycle inside a job: claim, plan, log, complete, fail, and atomic claim-and-spawn for delegated workers. | 17 |
@@ -281,7 +281,7 @@ Five native tools are absent from the core catalogue and so cannot be granted by
 | `search-admin`<br>Search index admin | Inspect and rebuild the local FTS search index. | 3 |
 | `sessions`<br>Session inspection | Inspect teammate sessions, plus the operator-facing session recovery/repair surface: repoint / reload / cache_status / delete / adopt / batch / recover_all / restore_from_archive / find_reset_stubs / session_index_repair. | 21 |
 | `teammates`<br>Teammate messaging | Start or message an exact teammate session, or read the mailbox audit view. | 4 |
-| `temp-session-recovery-74`<br>TEMP: Session recovery (#74) | TEMPORARY tools that wrap the new sessions.repoint / sessions.reload / sessions.cache_status gateway RPCs. | 11 |
+| `temp-session-recovery-74`<br>TEMP: Session recovery (#74) | TEMPORARY tools that wrap the new sessions.repoint / sessions.reload / sessions.cache_status runtime RPCs. | 11 |
 | `voice`<br>Voice configuration | Configure the voice persona, defaults, and TTS for an agent. | 2 |
 | `web`<br>Web access | Search the web, fetch pages, drive a browser, and open browser handoffs in the preview pane. | 4 |
 | `workspace-cloud`<br>Workspace cloud sync | Cloud drive sync for workspaces (Google Drive / Dropbox / OneDrive / Box): see status, connect an account via browser OAuth, browse remote folders, attach/detach synced folders, trigger syncs, and read sync history. | 9 |

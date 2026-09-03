@@ -44,7 +44,7 @@ const BACKOFF_BASE_MS = 1000;
 // Cap the gap between reconnect attempts at ~7s. The early attempts still ramp
 // (1s, 2s, 4s) so a brief blip recovers fast, but steady-state we keep probing
 // every 7s rather than letting the backoff stretch to half a minute -- a
-// dropped connection should come back promptly once the gateway is reachable.
+// dropped connection should come back promptly once the runtime is reachable.
 const BACKOFF_MAX_MS = 7_000;
 
 function backoffDelay(attempt: number): number {
@@ -71,11 +71,11 @@ export class GatewayClient {
   get features(): { methods: string[]; events: string[] } | null { return this._features; }
 
   /**
-   * Token for gateway HTTP auth (chunked uploads, file/media streaming,
+   * Token for runtime HTTP auth (chunked uploads, file/media streaming,
    * branding). Prefers this device's per-device token: the shared master token
    * is no longer handed to browsers (per-device-gateway-tokens.md), so
    * `config.token` is "" in production and only set for legacy/direct-mode dev.
-   * The gateway's `checkAuth` accepts either the shared token (server-side
+   * The runtime's `checkAuth` accepts either the shared token (server-side
    * callers) or any non-revoked per-device operator token, so this resolves to
    * whichever the browser actually holds. Empty until the device is paired.
    */
@@ -117,11 +117,11 @@ export class GatewayClient {
    * cache media safely while shared caches remain disabled server-side.
    *
    * sig = HMAC-SHA256(deviceToken, "<expires>:<workspaceId>:<path>"); the URL
-   * carries deviceId so the gateway can look up this device's token to verify.
+   * carries deviceId so the runtime can look up this device's token to verify.
    */
   async signedUrl(directUrl: string): Promise<string> {
     // Sign with this device's per-device token -- the shared master token is no
-    // longer in the browser. The gateway resolves the device token by deviceId.
+    // longer in the browser. The runtime resolves the device token by deviceId.
     const identity = this.deviceIdentity;
     const secret = identity ? (loadDeviceToken(identity.deviceId) ?? "") : "";
     if (!identity || !secret) return directUrl;
@@ -231,7 +231,7 @@ export class GatewayClient {
         this.pending.delete(id);
         // Surface diagnostic state so operators can tell WHY a request timed
         // out (stuck socket, half-open TCP, event-loop block, etc.). The
-        // 'Checking gateway' UI stall was very hard to trace without this.
+        // 'Checking runtime' UI stall was very hard to trace without this.
         console.error("[gw.request] timed out", {
           method,
           id,
@@ -290,11 +290,11 @@ export class GatewayClient {
       this.clearTickTimer();
       // A response can never arrive on a closed socket. Release callers now so
       // durable UI outboxes can recover immediately instead of staying locked
-      // behind the request timeout while a new gateway connection is opening.
+      // behind the request timeout while a new runtime connection is opening.
       this.rejectPendingRequests("Connection closed");
 
       const reason = ev.reason ?? "";
-      // The operator revoked this device: the gateway force-closes the live
+      // The operator revoked this device: the runtime force-closes the live
       // socket ("device token revoked" / "device removed") and refuses
       // reconnects ("device revoked"). Do NOT reconnect -- the device is booted
       // out. Drop the identity + creds and go straight to the login screen so the
@@ -304,19 +304,19 @@ export class GatewayClient {
         return;
       }
 
-      // The gateway closes with WebSocket code 1008 (policy violation)
+      // The runtime closes with WebSocket code 1008 (policy violation)
       // and reason "pairing required" when the device identity isn't
       // approved yet. Surface this as the dedicated PairingPrompt screen
       // rather than letting it fall through to the generic
       // "Connection closed unexpectedly" error path — which is what was
       // happening before this handler started reading the close event
-      // and looked like the gateway was down to the operator.
+      // and looked like the runtime was down to the operator.
       if (ev.code === 1008 && /pairing\s*required/i.test(reason)) {
         this.setStatus("pairing-required");
         return;
       }
 
-      // No usable credential: the gateway rejects the connect with "token
+      // No usable credential: the runtime rejects the connect with "token
       // missing" (empty/absent token) or "bootstrap token invalid/expired".
       // With the shared token retired there is nothing left to authenticate
       // with, so stop looping on reconnect and route to login instead of
@@ -441,9 +441,9 @@ export class GatewayClient {
     // The single credential we present this connect, in priority order:
     //   1. a stored per-device token (already paired),
     //   2. the bootstrap token from Easy login/refresh (first pairing).
-    // The shared master gateway token is no longer handed to browsers, so there
+    // The shared master runtime token is no longer handed to browsers, so there
     // is NO shared fallback. We send exactly ONE field and sign the payload with
-    // that same value: the gateway reconstructs the signature from
+    // that same value: the runtime reconstructs the signature from
     // `auth.token ?? auth.deviceToken ?? auth.bootstrapToken`.
     let authField: { token?: string; deviceToken?: string; bootstrapToken?: string } = {};
 
@@ -468,7 +468,7 @@ export class GatewayClient {
         }
         payload = buildDeviceAuthPayload({
           deviceId: identity.deviceId,
-          // R2: the Easy spelling is what we emit. The gateway accepts the
+          // R2: the Easy spelling is what we emit. The runtime accepts the
           // OpenClaw one indefinitely (protocol/client-info.ts), so a tab still
           // running the old bundle connects and signs exactly as it did.
           clientId: "easy-control-ui",
@@ -544,7 +544,7 @@ export class GatewayClient {
    * tokens, and the Easy auth session credentials (so the browser cannot silently
    * refresh() back in -- it MUST re-enter its password). Then hand off to the
    * login screen. Triggered both by a DEVICE_REVOKED connect response and by a
-   * "device revoked/removed" socket close (the gateway's immediate force-close).
+   * "device revoked/removed" socket close (the runtime's immediate force-close).
    */
   private forceLoginAfterRevoke(): void {
     clearAllDeviceTokens();
@@ -565,13 +565,13 @@ export class GatewayClient {
    * The browser has no usable credential left and cannot reconnect: either the
    * Easy auth session was wiped by a restart (the user's "session has expired"),
    * or the bootstrap token expired with no valid device token to fall back on
-   * (the shared gateway token is retired, so there is no last resort). Stop the
+   * (the shared runtime token is retired, so there is no last resort). Stop the
    * reconnect/auto-retry loop and route to login.
    *
    * Unlike a revoke, the device was NOT booted out -- it may still be paired
    * server-side -- so we KEEP the device identity + tokens. A re-login mints a
    * fresh bootstrap and the existing pairing is reused rather than orphaned.
-   * Clearing the gateway and Easy auth credentials flips isConfigured() to false, which is
+   * Clearing the runtime and Easy auth credentials flips isConfigured() to false, which is
    * what moves SetupGate off the retrying ConnectingScreen and onto SetupForm.
    */
   private forceLoginNoCredential(): void {
@@ -610,7 +610,7 @@ export class GatewayClient {
       this.setStatus("connected");
       this.startTickTimer();
     } else if (res.error) {
-      // Operator revoked this browser: the gateway denylists the deviceId so it
+      // Operator revoked this browser: the runtime denylists the deviceId so it
       // cannot silently re-pair. Do NOT degrade or retry -- drop the device
       // identity (so a re-login mints a fresh, un-denylisted deviceId) and all
       // device tokens, then hand off to the login screen. Without clearing the

@@ -34,7 +34,7 @@ an `ask.completed` event.
 
 1. **Typed entry point.** The input contract is a JSON Schema on the
    manifest AND re-validated in `main` with `validateEntryPointInput`, so a
-   direct call that bypassed the gateway still fails fast and gets defaults.
+   direct call that bypassed the runtime still fails fast and gets defaults.
 2. **Two-stage validation.** Schema validation (shape + defaults) then
    domain validation (positivity, known enum) before computing.
 3. **Pure computation.** The quote maths is a pure function with a

@@ -2050,7 +2050,7 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
 // in `<workspace>/.trash/memory-systems/<slug>-<timestamp>/`. These helpers
 // enumerate those entries across the workspaces the caller knows about, and
 // permanently purge a single entry. Purge takes (workspacePath, dirName)
-// rather than a raw path so the gateway can validate both halves before
+// rather than a raw path so the runtime can validate both halves before
 // touching the filesystem.
 // ---------------------------------------------------------------------------
 
@@ -2154,7 +2154,7 @@ export function listTrashedMemorySystems(workspacePaths: string[]): TrashedMemor
  * Backfill the robust Fold binding (project_id / endpoint_url / token_var)
  * on memory_systems rows that have only the old slug-based fold_project set.
  *
- * Reads the gateway-owned Fold source store for each unbound row's
+ * Reads the runtime-owned Fold source store for each unbound row's
  * fold_project slug; if a
  * matching `fold:<slug>` source exists with config.projectId, copies the
  * UUID + url + tokenVar over. Runs once at boot (idempotent — a second

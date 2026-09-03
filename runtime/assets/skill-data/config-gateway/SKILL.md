@@ -10,14 +10,14 @@ disable-model-invocation: true
 
 # `gateway.*` -- networking, auth, control surfaces
 
-The gateway is the front door. A wrong write here locks every channel (UI, WebSockets, RPC). **Confirm with the operator first.**
+The runtime is the front door. A wrong write here locks every channel (UI, WebSockets, RPC). **Confirm with the operator first.**
 
 ## Restart-impact ladder (worst at top)
 
 1. `gateway.bind`, `gateway.customBindHost`, `gateway.port`, `gateway.tls.*` -- listener rebind. Active WebSockets drop. Wrong value = nothing can connect. **Always pair `bind: "custom"` with `customBindHost`.**
 2. `gateway.auth.mode`, `gateway.auth.token`, `gateway.auth.password` -- changes the auth contract. **You can lock yourself out.** A wrong token value means no further requests authenticate.
 3. `gateway.controlUi.allowedOrigins`, `gateway.controlUi.allowInsecureAuth`, `gateway.controlUi.dangerously*` -- changes browser-side trust. UI may refuse to load.
-4. `gateway.remote.*`, `gateway.mode` -- changes whether this gateway is local or proxying to a remote.
+4. `gateway.remote.*`, `gateway.mode` -- changes whether this runtime is local or proxying to a remote.
 5. `gateway.tools.allow`/`gateway.tools.deny`, `gateway.http.endpoints.*`, `gateway.push.*`, `gateway.tailscale.*`, `gateway.nodes.*` -- behavioural changes, less likely to brick.
 6. `gateway.reload.*`, `gateway.channelHealthCheckMinutes`, `gateway.channelMaxRestartsPerHour` -- tuning. Safe.
 
@@ -33,12 +33,12 @@ custom    -- requires gateway.customBindHost
 tailnet   -- Tailscale-managed
 ```
 
-If you write `bind: "custom"`, `customBindHost` must be set in the same write. Without it, the gateway has nothing to bind to.
+If you write `bind: "custom"`, `customBindHost` must be set in the same write. Without it, the runtime has nothing to bind to.
 
 ```
 site_admin({
   action: "update_config",
-  section: "gateway",
+  section: "runtime",
   updates: { bind: "custom", customBindHost: "10.0.1.5" }
 })
 ```
@@ -56,7 +56,7 @@ Integer. Any change drops active WebSockets. Coordinate with reverse-proxy confi
 
 ### `gateway.tls`
 
-Strict object. Keys: `enabled`, `autoGenerate`, `certPath`, `keyPath`, `caPath`. If you set `enabled: true`, you must provide a valid `certPath` + `keyPath` OR set `autoGenerate: true`. Wrong cert paths = gateway exits at startup.
+Strict object. Keys: `enabled`, `autoGenerate`, `certPath`, `keyPath`, `caPath`. If you set `enabled: true`, you must provide a valid `certPath` + `keyPath` OR set `autoGenerate: true`. Wrong cert paths = runtime exits at startup.
 
 ## Auth -- the lock-yourself-out section
 
@@ -118,7 +118,7 @@ Keep `hybrid` -- it applies hot edits in-process and restarts only when a key ch
 
 ## `gateway.tools`
 
-Gateway-wide tool exposure overlay -- coarser than agent/tool profiles.
+Runtime-wide tool exposure overlay -- coarser than agent/tool profiles.
 
 ```
 gateway.tools.allow[]  -- absolute allowlist (overrides profiles)
@@ -138,7 +138,7 @@ gateway.tailscale.resetOnExit (default: true)
 
 ## `gateway.remote`
 
-For split-host topology where this gateway proxies to another runtime host.
+For split-host topology where this runtime proxies to another host.
 
 ```
 gateway.remote.transport -- "direct" | "ssh"
@@ -191,19 +191,19 @@ Safe to tune. Lower the threshold for faster fault detection.
 ```
 site_admin({
   action: "update_config",
-  section: "gateway",
+  section: "runtime",
   updates: { bind: "custom", customBindHost: "10.0.1.5", port: 18789 }
 })
 ```
 
-### Set/rotate the gateway auth token
+### Set/rotate the runtime auth token
 
 Use SecretRef -- never inline the token.
 
 ```
 site_admin({
   action: "update_config",
-  section: "gateway",
+  section: "runtime",
   updates: { auth: { token: { source: "env", provider: "default", id: "GATEWAY_TOKEN" } } }
 })
 ```
@@ -213,7 +213,7 @@ site_admin({
 ```
 site_admin({
   action: "update_config",
-  section: "gateway",
+  section: "runtime",
   updates: {
     controlUi: {
       enabled: true,
@@ -226,7 +226,7 @@ site_admin({
 ## After the write
 
 Tell the operator:
-- "I'm about to restart the gateway. Existing WebSocket connections will drop and reconnect within ~10s."
+- "I'm about to restart the runtime. Existing WebSocket connections will drop and reconnect within ~10s."
 - "If reconnect doesn't happen within 60s, the new config likely broke auth -- you'll need shell on the host to revert."
 
 If you can, verify via a separate path (a probe RPC, a status endpoint) before the operator's UI tries to reconnect.

@@ -983,7 +983,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     const p = params as QueuePauseParams;
-    // In-memory by design (like the abort map): a gateway restart clears an
+    // In-memory by design (like the abort map): a runtime restart clears an
     // operator pause rather than resurrecting a forgotten one.
     setTurnBackgroundHold(
       "operator",
@@ -1728,7 +1728,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       // Race safety: if the caller asked to ADOPT (create:true) but a live
       // entry now exists with a DIFFERENT sessionId, refuse rather than
       // overwrite. This protects the case where a user opened the URL
-      // between scan and adopt -- the gateway created a fresh entry with a
+      // between scan and adopt -- the runtime created a fresh entry with a
       // new sessionId, and our scanned sessionId is now stale. Without
       // this check we'd clobber the user's just-started chat.
       // agency-agent#66 recovery safety.
@@ -1884,7 +1884,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     });
   },
   // agency-agent/agency-agent#66 -- clear the in-process binding cache without
-  // restarting the gateway. SIGUSR1 doesn't clear it; only a full process
+  // restarting the runtime. SIGUSR1 doesn't clear it; only a full process
   // restart (which drops every WebSocket) does. Use after a manual edit to
   // sessions.json or when a session appears to be reading the wrong transcript.
   "sessions.reload": async ({ params, respond }) => {

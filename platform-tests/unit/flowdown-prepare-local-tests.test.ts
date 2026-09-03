@@ -1,6 +1,6 @@
 /**
  * `flowdown_prepare_local_tests` replaces a flow directory's vendored
- * flowdown-runtime with the gateway's shipped one before local business and
+ * flowdown-runtime with the runtime's shipped one before local business and
  * scenario tests, so an older pinned harness cannot make a correct artifact
  * look broken. 116 lines, and two cases before this: the happy path and one
  * refusal. Chunk 17, lane 17B -- the pins are written against the plugin copy
@@ -209,7 +209,7 @@ describe("flowdown_prepare_local_tests: vendoring the runtime", () => {
 
   /**
    * The version is the SHIPPED runtime's, so two flows prepared from one
-   * gateway agree. If it were derived from the destination, a stale copy would
+   * runtime agree. If it were derived from the destination, a stale copy would
    * report its own staleness as a fresh version and the tool would be useless.
    */
   it("reports the same version for every flow it prepares", async () => {

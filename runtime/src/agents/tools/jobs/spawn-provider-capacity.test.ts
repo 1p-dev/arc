@@ -17,7 +17,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The gate and the tool are both gateway modules now, so this doubles the gate
+// The gate and the tool are both runtime modules now, so this doubles the gate
 // where the tool binds it. It used to run in the plugin harness and overlay the
 // seam; the subject moved, so the suite moved with it.
 const gate = vi.hoisted(() => ({

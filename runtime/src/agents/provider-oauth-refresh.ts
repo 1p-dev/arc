@@ -15,7 +15,7 @@ export class ProviderOAuthRefreshNotSupportedError extends Error {
 }
 
 /**
- * One gateway-owned dispatch point for provider refresh-token exchange.
+ * One runtime-owned dispatch point for provider refresh-token exchange.
  *
  * Provider plugins and Pi own their HTTP protocol details. Callers own only
  * refresh intent and persistence policy.

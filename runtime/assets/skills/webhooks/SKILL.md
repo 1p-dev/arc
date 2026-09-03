@@ -44,11 +44,11 @@ and `webhook action:"revoke" id:"whk_..."`.
 > rebuilding it. `hooks.path` stays the gateway's own setting and is unaffected.
 
 Notes:
-- Requires `EASY_PUBLIC_URL` on the gateway; otherwise `feature_unavailable`.
+- Requires `EASY_PUBLIC_URL` on the runtime; otherwise `feature_unavailable`.
 - The target must resolve to an already-configured channel/account -- the abuse
   guard rejects free-form recipients. Default auth is `path` (the random name is
   the secret). For signed providers, use a persistent Flowdown webhook with a
-  native `signingSecretRef`; its trusted gateway verifier holds the secret.
+  native `signingSecretRef`; its trusted runtime verifier holds the secret.
 
 **When to use config `hooks.mappings` (the rest of this skill) instead of the tool:**
 - Operator-declared hooks that should live in `openclaw.json` as part of the tenant
@@ -83,7 +83,7 @@ External service (e.g. GitHub)
 ## Prerequisites
 
 - Gateway running and reachable via HTTPS (e.g. behind Traefik/Caddy/Cloudflare)
-- A dedicated hook token in the Easy vault -- `oc_vault generate` mints one (see Quick Setup). Never reuse the gateway auth token.
+- A dedicated hook token in the Easy vault -- `oc_vault generate` mints one (see Quick Setup). Never reuse the runtime auth token.
 
 ---
 
@@ -106,7 +106,7 @@ The receipt carries the item `ref` for config and, because `reveal` was requeste
 Patch config with the returned `ref`:
 
 ```
-gateway({ action: "config.patch", raw: JSON.stringify({
+runtime({ action: "config.patch", raw: JSON.stringify({
   hooks: {
     enabled: true,
     token: <ref from the generate receipt>,
@@ -367,7 +367,7 @@ export default function transform(payload, headers) {
 ### Step 3: Add mapping to config
 
 ```
-gateway({ action: "config.patch", raw: JSON.stringify({
+runtime({ action: "config.patch", raw: JSON.stringify({
   hooks: { mappings: [
     {
       match: { path: "github" },
@@ -399,10 +399,10 @@ In the GitHub repo settings → Webhooks → Add webhook:
 **Option A — Custom header (simplest):**
 GitHub webhooks don't support custom `Authorization` headers natively. An operator may configure a separate trusted proxy that adds the bearer header, but the token must remain outside agent commands and model context.
 
-**Option B — Gateway-owned HMAC validation:**
+**Option B — Runtime-owned HMAC validation:**
 Use a persistent Flowdown webhook trigger with `signingSecretRef` and grant its
 `flow-webhook:<workspaceId>:<flowName>:<name>` integration principal permission
-to use that vault item. The gateway verifies the raw request before the payload
+to use that vault item. The runtime verifies the raw request before the payload
 reaches the transform or agent. Transform modules must never read ENV, files or
 vault values. Load `flow-webhooks` for the declaration and
 `heal-vault-migration` when converting an existing transform.
@@ -434,13 +434,13 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
 ## Security Checklist
 
 - [ ] **Strong token** — `oc_vault generate` defaults to 32 characters; raise `length` if the caller allows it. User-supplied tokens come in through `user_prompt`, never chat
-- [ ] **Dedicated token** — do NOT reuse the gateway auth token
+- [ ] **Dedicated token** — do NOT reuse the runtime auth token
 - [ ] **HTTPS only** — never expose hooks over plain HTTP
 - [ ] **Restrict agent routing** — set `allowedAgentIds` to limit which agents can be targeted
 - [ ] **Disable session key overrides** — keep `allowRequestSessionKey: false` unless needed
 - [ ] **Restrict session key prefixes** — if overrides enabled, set `allowedSessionKeyPrefixes: ["hook:"]`
 - [ ] **Keep behind proxy** — hooks should be behind Traefik/Caddy/Cloudflare, not exposed directly
-- [ ] **Validate signatures** — use the gateway-owned HMAC verifier; transforms never receive signing secrets
+- [ ] **Validate signatures** — use the runtime-owned HMAC verifier; transforms never receive signing secrets
 - [ ] **Don't trust content** — payloads are wrapped with safety boundaries by default; only set `allowUnsafeExternalContent: true` for fully trusted internal sources
 
 ---
@@ -497,7 +497,7 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
 ### Check if hooks are enabled
 
 ```
-gateway({ action: "config.get", path: "hooks" })
+runtime({ action: "config.get", path: "hooks" })
 ```
 
 `Config path not found: hooks` means the section was never configured -- hooks are simply disabled, not broken. Proceed to Quick Setup.
@@ -506,13 +506,13 @@ gateway({ action: "config.get", path: "hooks" })
 
 Use an operator-owned client or `easy-vault curl -H 'Authorization: Bearer vault:{item-id}' ...`. Do not copy the hook token into shell history, logs or model context.
 
-### Check gateway logs for hook activity
+### Check runtime logs for hook activity
 
 Use `logs_query`. The ingress logs every call under the `[runtime
 webhook]` tag: `ingress mounted at ...` at boot, then per-call
 `publishEvent failed`, `fire failed` or `subscription lookup failed`
 when a hook arrives but goes nowhere. Silence across the delivery
-window means the request never reached the gateway, so check the
+window means the request never reached the runtime, so check the
 sender's own delivery record and any reverse proxy in front.
 
 ### Verify GitHub delivery

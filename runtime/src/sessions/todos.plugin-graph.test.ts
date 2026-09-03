@@ -4,7 +4,7 @@
  * evaluated a SECOND time in a registry of its own. That second graph is not
  * hypothetical: the `todo` agent tool reaches this module through the
  * `easy-session-tools` seam (chunk 22 series 3; it rode `easy-todos` until the
- * tool became gateway code), while the `todo.get` gateway method imports it
+ * tool became runtime code), while the `todo.get` runtime method imports it
  * directly.
  * So in a live process the tool's edit runs in the plugin's graph and the web
  * card's read runs in core's.
@@ -76,7 +76,7 @@ beforeAll(async () => {
   // Under vitest the sessions store defaults to `:memory:`, one per module
   // graph, so the two graphs would never see each other's rows and every case
   // below would fail for a reason that has nothing to do with the split. Point
-  // both graphs at one file, the way one gateway process has one sessions.db.
+  // both graphs at one file, the way one runtime process has one sessions.db.
   pluginSessionsDb = (await jiti.import(
     path.join(HERE, "..", "config", "sessions", "sessions-db.ts"),
   )) as SessionsDbModule;

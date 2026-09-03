@@ -13,7 +13,7 @@ const persistGatewaySessionLifecycleEventMock = vi.fn();
 const noteGatewayInterruptedRunMock = vi.hoisted(() => vi.fn());
 const markRunEndedMock = vi.hoisted(() => vi.fn());
 
-// The auto-continuation marker is gateway state now (chunk 19 moved it out of
+// The auto-continuation marker is runtime state now (chunk 19 moved it out of
 // the plugin, and the globalThis functions it used to publish went with it),
 // so these cases double the module the reader binds rather than the bridge.
 const autoContinuation = vi.hoisted(() => ({

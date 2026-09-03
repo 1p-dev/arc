@@ -1,7 +1,7 @@
 // Centralised feature-flag computation for runtime.
 //
 // Some features need deployment-time configuration that the image can't
-// supply (a public URL the operator's reverse proxy maps to this gateway,
+// supply (a public URL the operator's reverse proxy maps to this runtime,
 // for example). Rather than scatter env-var checks across modules and
 // throw at use-time, every consumer reads through this module:
 //
@@ -14,7 +14,7 @@
 //
 // Adding a new gated feature: extend the FeatureCapabilities type, add
 // the computation in `getRuntimeCapabilities`, and the rest of the
-// pipeline (boot warning, gateway method, UI consumer) picks it up
+// pipeline (boot warning, runtime method, UI consumer) picks it up
 // without further code changes.
 
 import { loadConfig } from "../../config/io.js";
@@ -63,10 +63,10 @@ function computeWebhooksCapability(): FeatureStatus {
         "See dev-skills/operations/SKILL.md → Public URL configuration.",
     };
   }
-  // A public URL alone is not enough: with `hooks.enabled` off the gateway serves
+  // A public URL alone is not enough: with `hooks.enabled` off the runtime serves
   // no inbound webhook at all, so reporting "available" here left the Webhooks page
   // showing a live-ingress banner over endpoints that could never answer (ticket
-  // 2408). The gate is checked properly gateway-side on every create and request;
+  // 2408). The gate is checked properly runtime-side on every create and request;
   // this is the advisory copy, so a config read that fails stays out of the way
   // rather than claiming the feature is off.
   if (!areInboundHooksEnabled()) {

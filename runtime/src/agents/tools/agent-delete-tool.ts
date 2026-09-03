@@ -2,7 +2,7 @@
  * Tool: agent_delete — the SAFE way to remove an agent's registration.
  *
  * Directly editing openclaw.json is forbidden (a bad write can break the
- * gateway), and the admin TOOL surface had create/update/inspect but no
+ * runtime), and the admin TOOL surface had create/update/inspect but no
  * delete — so test/reset workflows had no legitimate teardown path (gap
  * flagged 2026-07-03 while resetting a test agent). This tool is that path,
  * and it is deliberately CONFIRM-LOCKED and conservative:
@@ -14,7 +14,7 @@
  *   - REFUSES protected agents: `main`, the config's default agent, and
  *     core-provisioned agents (`ensureCoreAgents` re-creates those every
  *     boot, so "deleting" one just resurrects it silently).
- *   - FULL teardown via the shared core (the gateway's
+ *   - FULL teardown via the shared core (the runtime's
  *     agents/registry/delete.ts — the same
  *     steps the agent.delete RPC runs): registration file + tombstone +
  *     agents.list, security-group + credentials symlink, fold detach,

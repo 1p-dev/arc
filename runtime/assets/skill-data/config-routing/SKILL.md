@@ -1,6 +1,6 @@
 ---
 name: config-routing
-description: "The Model Router -- which models serve which work, at what effort, and in what fallback order. Routing rules, model chains, per-agent / per-surface / per-task routes, per-chat routes, model roles, capability warnings, and global/per-model effort defaults. Routing lives in the gateway's routing store and is changed with the `routing` tool; effort defaults use the `models` tool. Read before designing or changing route plans, setting up routing, auditing old model references, choosing between connected providers, tuning model effort, or tuning Fold passthrough."
+description: "The Model Router -- which models serve which work, at what effort, and in what fallback order. Routing rules, model chains, per-agent / per-surface / per-task routes, per-chat routes, model roles, capability warnings, and global/per-model effort defaults. Routing lives in the runtime's routing store and is changed with the `routing` tool; effort defaults use the `models` tool. Read before designing or changing route plans, setting up routing, auditing old model references, choosing between connected providers, tuning model effort, or tuning Fold passthrough."
 parent: config-safety
 metadata:
   openclaw:
@@ -12,8 +12,8 @@ disable-model-invocation: true
 
 Model choice is owned by the Model Router. Its data is NOT in `openclaw.json`:
 rules, lists, the default chain, per-chat routes, and availability flags are
-rows in the gateway's routing store (`<state>/routing.db`). Changes apply from
-the next message -- no config write, no gateway restart, no crash-loop risk.
+rows in the runtime's routing store (`<state>/routing.db`). Changes apply from
+the next message -- no config write, no runtime restart, no crash-loop risk.
 
 The legacy keys `agents.defaults.model` and `agents.list[].model` are
 deprecated and unread; a boot migration moved them into the store. Do not
@@ -83,7 +83,7 @@ Do not confuse the ordinary `scope=coding` workload lane with a coding harness. 
 
 A coding harness (Claude Code, Codex, Gemini CLI, or any future acpx harness)
 runs its OWN turns on its OWN provider's models — it bypasses Easy's router for
-the LLM call. The gateway still decides which of that provider's models the
+the LLM call. The runtime still decides which of that provider's models the
 harness uses, and injects it. It picks, in order:
 
 1. **An operator rule on `scope = harness:<name>`** (e.g. `harness:codex`,
@@ -319,7 +319,7 @@ NON-AGENTIC model (`capabilities.agentic: "limited"`). Take it seriously:
 relay it to the operator and do not route agents/jobs/flows at such a chain
 unless that narrow use is exactly what was asked (e.g. a coding-only route).
 The tool does not warn merely because an autonomous driver is non-recommended, so enforce the driver quality floor from the live catalogue yourself.
-Related reads: `routing.flagships` (gateway RPC) returns each provider's
+Related reads: `routing.flagships` (runtime RPC) returns each provider's
 default pick -- its `recommended` model, else its first agentic model -- which
 is what the implicit default leads with per the provider order.
 
@@ -356,7 +356,7 @@ routing({ action: "set_rule", ruleId: "worker-jobs", when: [...], models: [...],
 routing({ action: "remove_rule", ruleId: "worker-jobs" })
 ```
 
-The Settings -> Routing UI edits the same store; `routing.set` (gateway RPC)
+The Settings -> Routing UI edits the same store; `routing.set` (runtime RPC)
 exists for whole-table replacement but is NOT the LLM path -- the tool's
 narrow actions preserve everything you didn't touch.
 
@@ -420,13 +420,13 @@ non-agentic `warning` the tool returns.
 - Per-chat routes and the rules table are separate: deleting a chat deletes
   its route; deleting an agent prunes its rules.
 - **NEVER write `routing.db` directly** (sqlite UPDATE/INSERT/DELETE). The
-  gateway is the single writer and its compiled-route cache keys on an
+  runtime is the single writer and its compiled-route cache keys on an
   in-process revision -- a direct write serves STALE routes until something
   else flushes. Reading the DB (read-only) for inspection is fine. If the
   routing tool lacks an action you need (e.g. provider order), use the
   Settings UI or tell the operator about the gap.
 - The `easy-dev-fake` provider + `dev-fake-*` agents are an env-gated test
-  fixture: while `EASY_DEV_FAKE_PROVIDER=1` is in the gateway env, a boot
+  fixture: while `EASY_DEV_FAKE_PROVIDER=1` is in the runtime env, a boot
   reconcile re-creates them -- deleting the provider from config will not
   stick. The switch is the env var (operator-owned).
 - Operator chats where a `/model` override is set ignore route primaries (the

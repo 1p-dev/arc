@@ -39,7 +39,7 @@ const cfg = {
 /**
  * #435's whole promise: a chat started by a channel message is filed under the
  * Project its binding names. The first implementation put the stamp on the
- * gateway RPC, behind `inputProvenance.kind === "external_user"` -- and every
+ * runtime RPC, behind `inputProvenance.kind === "external_user"` -- and every
  * producer of that provenance is webchat or a node event, so no Telegram,
  * WhatsApp or Slack message ever reached it. The resolver was unit-tested and
  * correct; nothing tested that anything CALLED it on the channel path, and the

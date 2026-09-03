@@ -508,7 +508,7 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
  * search tools; if agents cope without them, the tables should be replaced by
  * feeding the list into `context_search` rather than into every prompt.
  *
- * Env-only and read per call, so it flips with a gateway restart and no
+ * Env-only and read per call, so it flips with a runtime restart and no
  * deploy. Delete this switch once the question is settled.
  */
 export function arePromptCataloguesHidden(): boolean {
@@ -869,7 +869,7 @@ function migrateConfig(config: any): PromptConfig {
  * keeps Easy from emitting its built-in base prompt sections.
  *
  * Passthrough and Engram keep "none". Easy supplies Engram's complete
- * gateway-owned base prompt; everything else is coerced to "custom".
+ * runtime-owned base prompt; everything else is coerced to "custom".
  */
 export function coerceToCustomMode(config: PromptConfig): { config: PromptConfig; changed: boolean } {
   const mode = config.basePrompt?.mode;
@@ -1469,7 +1469,7 @@ export function invalidatePromptConfigCache(workspaceDir: string): void {
   configCache.delete(workspaceDir);
 }
 
-/** Invalidate the entire cache (e.g. on gateway restart). */
+/** Invalidate the entire cache (e.g. on runtime restart). */
 export function clearPromptConfigCache(): void {
   configCache.clear();
 }

@@ -7,7 +7,7 @@ import { migrateUsageDb } from "./schema.js";
 
 // Usage accounting lives in its own SQLite file, deliberately not in easy.db.
 //
-// usage_events is the only unbounded append table the gateway owns: a busy
+// usage_events is the only unbounded append table the runtime owns: a busy
 // proxy key writes orders of magnitude more rows than anything in the authority
 // store, SQLite files never shrink without VACUUM, and retention pruning holds
 // the write lock in batches. In its own file that churn contends with nothing;
@@ -51,7 +51,7 @@ export function getUsageDb(): DatabaseSync {
 
 /**
  * Prepared-statement cache. Every write recompiles the same two statements
- * otherwise, once per proxy call, for the life of the gateway.
+ * otherwise, once per proxy call, for the life of the runtime.
  */
 export function usageStatement(sql: string): ReturnType<DatabaseSync["prepare"]> {
   const db = getUsageDb();

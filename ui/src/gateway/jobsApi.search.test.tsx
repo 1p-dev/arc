@@ -15,7 +15,7 @@ function wrapperFor(request: GatewayClient["request"]) {
 }
 
 describe("search query failures", () => {
-  it("rejects a failed gateway response instead of returning an empty result", async () => {
+  it("rejects a failed runtime response instead of returning an empty result", async () => {
     const request = vi.fn().mockResolvedValue({
       ok: false,
       error: { code: "search_query_failed", message: "connect ECONNREFUSED" },

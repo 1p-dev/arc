@@ -65,10 +65,10 @@ export function minutesSince(iso: string, nowMs: number): number {
 }
 
 /** Serialize lock check-and-set ops so two near-simultaneous prompt builds /
- *  begin_update calls in this single-process gateway can't both read "no
+ *  begin_update calls in this single-process runtime can't both read "no
  *  lock" before either writes. Failures don't poison the chain.
  *
- *  A plain module singleton: the gateway evaluates this module once, so the
+ *  A plain module singleton: the runtime evaluates this module once, so the
  *  globalThis slot the plugin needed to defeat its own multiple evaluations is
  *  not required here. */
 let lockOpChain: Promise<unknown> = Promise.resolve();

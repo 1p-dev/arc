@@ -893,7 +893,7 @@ describe("operator-channel: notifyOpenChat agent validation (#477)", () => {
 
   it("never roster-checks the default agent", async () => {
     // Omitted agentId and the literal "main" both mean the default agent,
-    // which the gateway accepts implicitly -- a transiently unreadable roster
+    // which the runtime accepts implicitly -- a transiently unreadable roster
     // must not block default-agent nudges.
     setOpenChatAgentExistsReaderForTests(() => false);
 

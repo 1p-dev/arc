@@ -3,7 +3,7 @@ import { createCronTool } from "./cron-tool.js";
 
 // Uses the tool's dependency-injection seam (createCronTool(opts, { callGatewayTool }))
 // rather than module-mocking gateway/call.js, so the list/runs filter pass-through
-// is exercised directly and portably (the path-based gateway mock does not bind on
+// is exercised directly and portably (the path-based runtime mock does not bind on
 // every platform). See cron-tool.flat-params.test.ts for the same DI approach.
 
 const callGatewayToolMock = vi.fn();

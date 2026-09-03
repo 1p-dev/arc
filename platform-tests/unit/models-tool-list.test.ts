@@ -70,7 +70,7 @@ const CATALOG = [
 ];
 
 /**
- * ONE fake gateway behind TWO modules. The tool is a GATEWAY module since
+ * ONE fake runtime behind TWO modules. The tool is a RUNTIME module since
  * chunk 11 released it, so it imports `gateway/loopback/client.js` DIRECTLY --
  * mocking only the `easy-gateway` seam leaves `models.list` unanswered, the
  * payload undefined, and every case failing on `.find` of undefined. That is
@@ -113,7 +113,7 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
 }));
 
 /**
- * The tool is a GATEWAY module since chunk 11's unit 1 released it, so it
+ * The tool is a RUNTIME module since chunk 11's unit 1 released it, so it
  * imports these four directly and a mock of the `easy-model-tool-support` seam
  * would be INERT. Each mock follows its import.
  */

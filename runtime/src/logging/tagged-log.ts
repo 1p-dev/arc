@@ -1,5 +1,5 @@
 // Structured tagged logger. Wraps PluginLogger so every line emitted by
-// orchestration, coordination and health-check code reaches the gateway log
+// orchestration, coordination and health-check code reaches the runtime log
 // stream with a stable `key=value` shape that's grep-friendly and
 // machine-parseable.
 //
@@ -8,7 +8,7 @@
 //
 // Why this shape:
 //   - One bracketed component prefix mirrors the existing `[plugins]`,
-//     `[gateway]`, `[orch]`-style gateway log convention.
+//     `[runtime]`, `[orch]`-style runtime log convention.
 //   - key=value pairs are easy to grep (`grep ' job=474d0ec4'`), easy to
 //     parse with awk/jq-after-split, and don't drown the line when fields
 //     are missing.
@@ -101,9 +101,9 @@ let globalBase: PluginLogger | null = null;
  * threading `api` through every callsite.
  *
  * The sink is supplied rather than resolved here, and the supplier is currently
- * the plugin's entry, which hands back the very logger the gateway gave it.
+ * the plugin's entry, which hands back the very logger the runtime gave it.
  * That indirection exists only while the entry is still plugin-side; it is a
- * value passed in, never gateway code calling back into the plugin. Delete the
+ * value passed in, never runtime code calling back into the plugin. Delete the
  * setter when the boot path moves and the sink can be resolved directly.
  */
 export function setGlobalPluginLogger(logger: PluginLogger): void {
@@ -125,7 +125,7 @@ export function getTaggedLogger(component: string): TaggedLogger {
 
 /**
  * Build a TaggedLogger bound to a component name. The underlying PluginLogger
- * is the same one the gateway passes to plugins; every configured log sink sees
+ * is the same one the runtime passes to plugins; every configured log sink sees
  * the same provenance, just with structured content.
  */
 export function createTaggedLogger(base: PluginLogger, component: string): TaggedLogger {

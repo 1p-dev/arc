@@ -1,6 +1,6 @@
 ---
 name: ui-projects
-description: "The Manage Project page (/project): a project groups one initiative's work, including agents, workspaces, memories, jobs, flows, scheduled tasks, contact lists, project-owned skills and context connections. The global header selector chooses one concrete project or All projects; this page is available only for a concrete project. It has Overview, Agents, Automations, Resources, Knowledge, Instructions and Advanced tabs. Feature-gated: it may be off on a gateway."
+description: "The Manage Project page (/project): a project groups one initiative's work, including agents, workspaces, memories, jobs, flows, scheduled tasks, contact lists, project-owned skills and context connections. The global header selector chooses one concrete project or All projects; this page is available only for a concrete project. It has Overview, Agents, Automations, Resources, Knowledge, Instructions and Advanced tabs. Feature-gated: it may be off on a runtime."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -42,7 +42,7 @@ The page reflects membership changes live, so prefer making the change over desc
 
 ## Feature-gated
 
-Projects can be **switched off** on a gateway. When it is off there is no header selector and the page reads "Projects are not available on this gateway" -- the project tools will not be there either. Don't promise project scoping on an instance that doesn't have it.
+Projects can be **switched off** on a runtime. When it is off there is no header selector and the page reads "Projects are not available on this runtime" -- the project tools will not be there either. Don't promise project scoping on an instance that doesn't have it.
 
 ## Related places
 

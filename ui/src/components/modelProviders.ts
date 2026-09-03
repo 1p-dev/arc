@@ -352,7 +352,7 @@ export function compareModelsByRelease(
 }
 
 // ---------------------------------------------------------------------------
-// Model display helpers (relocated from the deleted modelMeta.ts). The gateway
+// Model display helpers (relocated from the deleted modelMeta.ts). The runtime
 // catalogue is now the sole source of per-model metadata -- tagline /
 // description / releasedAt arrive over the wire on each ModelChoice. These are
 // the remaining pure presentation helpers that aren't data.

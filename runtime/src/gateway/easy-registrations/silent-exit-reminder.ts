@@ -17,7 +17,7 @@
 // task_complete/task_fail result.
 //
 // State lives on globalThis because Easy evaluates the plugin export
-// twice per gateway start (hooks context + gateway context); module-local
+// twice per runtime start (hooks context + runtime context); module-local
 // state would split across two closure scopes and the dedup would be
 // broken. See engram/concepts/problems/openclaw-plugin-double-evaluation.md.
 
@@ -181,8 +181,8 @@ Do NOT silently end again -- the coordinator will retry the task on the next exi
 }
 
 /**
- * Install the subagent_ended hook. Idempotent: the gateway evaluates
- * the plugin export twice (hooks context + gateway context); the
+ * Install the subagent_ended hook. Idempotent: the runtime evaluates
+ * the plugin export twice (hooks context + runtime context); the
  * REMINDED Map on globalThis dedupes effects per (sessionKey, task)
  * pair across whichever invocation fires first.
  */

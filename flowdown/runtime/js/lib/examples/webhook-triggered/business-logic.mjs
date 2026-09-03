@@ -31,7 +31,7 @@ export const ACTIONABLE_EVENT_TYPES = ["form.submitted"];
 export const KNOWN_EVENT_TYPES = ["form.submitted", "form.partial", "form.viewed"];
 
 // ---------------------------------------------------------------------------
-// extractWebhookEnvelope — find the gateway's webhook envelope inside the
+// extractWebhookEnvelope — find the runtime's webhook envelope inside the
 // trigger input. The wrapper shape varies between a real persistent-trigger
 // delivery, a smoke replay, and the scenario runner's trigger sugar, so we
 // scan a few candidate locations. The envelope is the object the ingress

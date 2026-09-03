@@ -43,7 +43,7 @@ Use the existing guarded tools only after the fault is identified:
 - Workspace edit or write tools repair incorrect or missing contract files. Keep them faithful to the existing files and layout.
 - `memory_system_settings_set` repairs an incorrect per-space sleep setting or threshold when the operator intended that change.
 
-If policy withholds a repair tool, report the exact discrepancy to main or the operator. Do not bypass the gateway with raw database or unscoped filesystem edits.
+If policy withholds a repair tool, report the exact discrepancy to main or the operator. Do not bypass the runtime with raw database or unscoped filesystem edits.
 
 ## An ambiguous legacy layout
 

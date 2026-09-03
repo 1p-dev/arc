@@ -377,7 +377,7 @@ describe("2666 a reused worker that dies still releases the task it held", () =>
  * exactly the delay the wake was added to remove. Issue #652.
  *
  * These were pinned as the defect first, then flipped here. They pass `deliver`
- * in, which proves the FUNCTION and not the wiring: the gateway's ledger hook
+ * in, which proves the FUNCTION and not the wiring: the runtime's ledger hook
  * was the one caller that reached the release without one, and deploy 66 shipped
  * with the wake still silent. `jobs/orchestrator/worker-ledger-hooks.wiring.test.ts`
  * is the pin at that level.

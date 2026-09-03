@@ -3,7 +3,7 @@
  * SessionManager the agent runtime reads with, and prove it landed.
  *
  * Split out of `plugin-sdk/session-transcript.ts` by plugin-migration chunk 09
- * series B: `chat.appendMessage` became a core gateway handler and a gateway
+ * series B: `chat.appendMessage` became a core runtime handler and a runtime
  * module must not import its own plugin-sdk seam to reach the writer. The
  * subpath re-exports these three names, so the plugin boundary is unchanged.
  */

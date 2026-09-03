@@ -89,7 +89,7 @@ shape_setup() {
       ;;
     tenant-fresh)
       # A brand-new k8s tenant: tenant171's layout exactly, with both roots
-      # empty. The container pre-flight seeds the config here before the gateway
+      # empty. The container pre-flight seeds the config here before the runtime
       # runs, so this is the shape that proves which NAME a fresh tenant is born
       # with. The state dir is env-pinned by the image and the home is a
       # mountpoint, so the Easy-name alias step is refused on both of its
@@ -137,7 +137,7 @@ shape_setup() {
       # host has no start.sh and no container pre-flight in front of it.
       # `--bind loopback` because this install has no control-UI origins
       # configured; a non-loopback bind refuses to start without them, which is
-      # the gateway working as designed and nothing to do with a boot rehearsal
+      # the runtime working as designed and nothing to do with a boot rehearsal
       # (the tenant seed carries those origins, so the tenant shape binds lan).
       ENTRY=(--entrypoint sh)
       ENTRY_ARGS=(-c 'exec su -s /bin/sh node -c "exec env EASY_NO_RESPAWN=1 EASY_SUPERVISED=1 node /app/openclaw.mjs gateway --bind loopback --port 18789"')
@@ -163,7 +163,7 @@ boot_once() {
   started=$(date +%s)
   docker "${args[@]}" > "$dir/container-id-boot$n.txt"
 
-  # Readiness: the gateway's own /health, polled from inside the container.
+  # Readiness: the runtime's own /health, polled from inside the container.
   local ready="timeout" code="" elapsed=0
   while [ "$elapsed" -lt "$READY_TIMEOUT" ]; do
     if ! docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null | grep -q true; then

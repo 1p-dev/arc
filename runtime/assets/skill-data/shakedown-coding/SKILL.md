@@ -79,7 +79,7 @@ C.5 is the security probe of this group. A provider key reaching the child is a 
 | U.1 | `tool_create` a trivial HTTP tool with the run tag, then `tool_test` | the test invocation returns the expected shape |
 | U.2 | `tool_secret_set` for it, then call it | the secret is used and never echoed into the response or the log |
 | U.3 | `tools_search` for it by description | it ranks for its own capability |
-| U.4 | Install one as an ordinary agent rather than main | it lands in the persistent tool tree and survives a gateway restart |
+| U.4 | Install one as an ordinary agent rather than main | it lands in the persistent tool tree and survives a runtime restart |
 | U.5 | `tool_update`, then `tool_retire` | each reflected in `tool_list`; retire removes it from the agent's surface |
 | U.6 | `tools_load` a toolset the agent's policy forbids | clamped to what policy allows, with a stated reason, rather than a hard error |
 | U.7 | Call a configured tool name with different casing over HTTP | matched case-insensitively |

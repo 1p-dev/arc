@@ -109,7 +109,7 @@ function execReservationPayload(nowMs: number) {
 }
 
 /**
- * The gateway's own footprint, with the interpretation attached. RSS alone has
+ * The runtime's own footprint, with the interpretation attached. RSS alone has
  * twice driven a wrong root cause here, so the payload states which way to read
  * the split rather than leaving the caller to guess from numbers.
  */
@@ -132,7 +132,7 @@ function gatewayMemoryPayload(
   const offHeapDominates = gateway.rssBytes > 0 && offHeapBytes / gateway.rssBytes >= 0.5;
   const native = offHeapDominates || snapshot.state !== "ok" ? readNative() : null;
   // `diagnosis` is the only voice that gives advice. An earlier version also
-  // emitted a composition note, which on a healthy gateway read "most of this
+  // emitted a composition note, which on a healthy runtime read "most of this
   // is live JS objects, so it is retention: debug.heapsnapshot will name the
   // retainer" beside a verdict of "no action needed" -- two contradictory
   // instructions, one of them the exact trap the diagnosis exists to prevent.
@@ -174,7 +174,7 @@ function recommendationFor(
   hasInactiveOwnedBrowserSession: boolean,
 ): string {
   const top = snapshot.topProcesses[0];
-  // When the gateway is itself the largest consumer, "stop the heaviest
+  // When the runtime is itself the largest consumer, "stop the heaviest
   // process" is not an action any agent can take, and shedding agent work will
   // not recover the memory. Say so instead of implying the workload is at fault.
   const topNote = !top

@@ -50,7 +50,7 @@ describe("work router surface", () => {
       join(root, "runtime/assets/skills/job-coordinator/SKILL.md"),
       "utf8",
     );
-    // Both moved into the gateway with the job model (474a0ce50): the template
+    // Both moved into the runtime with the job model (474a0ce50): the template
     // ships from runtime/assets/jobs/, the module from runtime/src/jobs/model/.
     const coordinatorPrompt = readFileSync(
       join(root, "runtime/assets/jobs/coordinator-system.md"),

@@ -17,7 +17,7 @@ import { callGatewayTool, readGatewayCallOptions, type GatewayCallOptions } from
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./sessions-helpers.js";
 
 // NOTE: We use Type.Object({}, { additionalProperties: true }) for job/patch
-// instead of CronAddParamsSchema/CronJobPatchSchema because the gateway schemas
+// instead of CronAddParamsSchema/CronJobPatchSchema because the runtime schemas
 // contain nested unions. Tool schemas need to stay provider-friendly, so we
 // accept "any object" here and validate at runtime.
 
@@ -44,9 +44,9 @@ const CRON_ACTIONS = [
 const CRON_WAKE_MODES = ["now", "next-sentry"] as const;
 const CRON_RUN_MODES = ["due", "force"] as const;
 
-// Filter/pagination enums mirror the gateway cron.list / cron.runs schemas
+// Filter/pagination enums mirror the runtime cron.list / cron.runs schemas
 // (gateway/protocol/schema/cron.ts). The tool forwards only the values it
-// recognises so the gateway's additionalProperties:false validation holds.
+// recognises so the runtime's additionalProperties:false validation holds.
 const CRON_JOBS_ENABLED_FILTER = ["all", "enabled", "disabled"] as const;
 const CRON_JOBS_SORT_BY = ["nextRunAtMs", "updatedAtMs", "name"] as const;
 const CRON_SORT_DIR = ["asc", "desc"] as const;
@@ -119,7 +119,7 @@ const CronToolSchema = Type.Object(
     ),
     project_id: Type.Optional(Type.String()),
     projectId: Type.Optional(Type.String()),
-    // Filter + pagination for list/runs (forwarded to the matching gateway RPC).
+    // Filter + pagination for list/runs (forwarded to the matching runtime RPC).
     limit: Type.Optional(Type.Number()),
     offset: Type.Optional(Type.Number()),
     query: Type.Optional(Type.String()),
@@ -659,7 +659,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (scope === "job" && !id) {
             throw new Error('jobId required when scope is "job"');
           }
-          // Leave scope unset when not explicitly chosen: the gateway infers
+          // Leave scope unset when not explicitly chosen: the runtime infers
           // "job" when an id is present and "all" when it is not.
           const runsParams: Record<string, unknown> = {};
           if (id) {

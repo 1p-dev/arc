@@ -250,7 +250,7 @@ export async function ensureGatewayStartupAuth(params: {
    * Baseline from the boot read. `cfg` here is the runtime config, which has
    * been rebuilt on its way through boot and so carries no read provenance --
    * spreading it preserves nothing, and the writer refuses a candidate it
-   * cannot trace to a read. Without this, a gateway that has to generate and
+   * cannot trace to a read. Without this, a runtime that has to generate and
    * persist its auth token cannot start (#439).
    */
   writeOptions?: ConfigWriteOptions;

@@ -11,7 +11,7 @@
 // Why: the agents.list array in openclaw.json is one document mutated by many
 // writers -- concurrent read-modify-write cycles silently drop each other's
 // entries (arrays merge wholesale), and one malformed entry fails the whole
-// strict-schema config, crash-looping the gateway. Per-agent files make
+// strict-schema config, crash-looping the runtime. Per-agent files make
 // concurrent creates safe by construction and shrink the blast radius of a
 // bad entry to that one agent. See planning/agent-storage/agent-storage-redesign.md.
 //
@@ -106,7 +106,7 @@ export function resolveAgentsDir(env: NodeJS.ProcessEnv = process.env): string {
  * config-file cache keyed on openclaw.json alone cannot see those: creating or
  * deleting an agent leaves openclaw.json byte-stable, so a cached snapshot
  * keeps serving the old roster until something else happens to touch the config
- * -- which is how a newly created agent stays invisible to a running gateway.
+ * -- which is how a newly created agent stays invisible to a running runtime.
  *
  * Creating or removing an agent adds or removes `<state>/agents/<id>/`, which
  * moves the AGENTS DIRECTORY's own mtime. Statting that one directory therefore
@@ -503,7 +503,7 @@ export function composeAgentsListFromFiles(
   // File-only agents (not in the array). Guard the one duplicate vector that
   // would crash config load (DuplicateAgentDirError): an explicit agentDir
   // colliding with an existing entry's. Shared WORKSPACES are legitimate
-  // (e.g. a voice agent riding the main agent's workspace) and the gateway
+  // (e.g. a voice agent riding the main agent's workspace) and the runtime
   // allows them -- do not block on workspace. Id collisions are handled by
   // the replace above; default agentDirs derive from the id so they cannot
   // collide across distinct ids.

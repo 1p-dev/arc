@@ -4,7 +4,7 @@ import type { RawChatMessage } from "@/lib/message-converter";
  * Seed cache for recently closed transcripts, so switching back to a chat
  * paints its messages in the same frame as the switch (stale-while-revalidate:
  * the atomic `sessions.messages.open` still runs on every open and its
- * authoritative page replaces the seed, so the gateway's subscription,
+ * authoritative page replaces the seed, so the runtime's subscription,
  * presence and read state are untouched).
  *
  * Deliberately tiny and short-lived -- operator decision 2026-08-14: at most
@@ -13,9 +13,9 @@ import type { RawChatMessage } from "@/lib/message-converter";
  * the open response reconciles it.
  *
  * Entries are scoped by client instance (WeakMap) AND connection URL (key
- * prefix): the app's gateway client is a lifetime singleton that can
- * `connect()` to a different gateway later, and session keys like
- * `agent:main:main` exist on every gateway -- a URL-blind hit could paint
+ * prefix): the app's runtime client is a lifetime singleton that can
+ * `connect()` to a different runtime later, and session keys like
+ * `agent:main:main` exist on every runtime -- a URL-blind hit could paint
  * another tenant's transcript.
  */
 

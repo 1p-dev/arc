@@ -345,7 +345,7 @@ describe("openclaw-tools: subagents (sessions_spawn lifecycle)", () => {
 
   it("sessions_spawn announces with requester accountId", async () => {
     // The announce step reads the child transcript before triggering the main
-    // agent; without these the gateway mock answers {} and the announce aborts.
+    // agent; without these the runtime mock answers {} and the announce aborts.
     const ctx = setupSessionsSpawnGatewayMock({
       includeSessionsList: true,
       includeChatHistory: true,

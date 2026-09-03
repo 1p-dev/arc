@@ -9,7 +9,7 @@
  * outbound sender and the three return adapters through the
  * `easy-operator-channel` seam, in the PLUGIN's graph, while the eleven
  * `operator.*` core handlers call `askOperator`, `listOperatorRequests` and the
- * action-claim verbs in the gateway's.
+ * action-claim verbs in the runtime's.
  *
  * Two copies would not fail loudly, which is why this is asserted rather than
  * assumed:
@@ -100,7 +100,7 @@ beforeAll(async () => {
   // Under vitest the orchestration store defaults to `:memory:`, one per module
   // graph, so the two graphs would never see each other's rows and every case
   // below would fail for a reason that has nothing to do with the singleton.
-  // Point both graphs at one file, the way one gateway process has one
+  // Point both graphs at one file, the way one runtime process has one
   // orchestration.db.
   pluginOrchestrationDb = (await jiti.import(
     path.join(HERE, "..", "..", "easy-db", "orchestration-store.ts"),

@@ -943,7 +943,7 @@ export function isPublicCallbackUrl(value: unknown): boolean {
   }
 }
 
-// The gateway owns a fuller SSRF classifier, but that internal helper is not
+// The runtime owns a fuller SSRF classifier, but that internal helper is not
 // available through the plugin's runtime contract. Keep callback readiness
 // fail-closed for literal private/special-use networks and local DNS names.
 function isBlockedPublicCallbackHost(value: string): boolean {

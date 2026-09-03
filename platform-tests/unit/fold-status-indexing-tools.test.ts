@@ -6,7 +6,7 @@ import { createFoldStatusTool } from "../../runtime/src/knowledge/fold-runtime/s
 
 /**
  * The two Fold runtime tools that had no test naming them, pinned before they
- * move to the gateway. Both take an injectable service provider, so these cases
+ * move to the runtime. Both take an injectable service provider, so these cases
  * drive the REAL tool bodies against a hand-written service rather than mocking
  * a module.
  *

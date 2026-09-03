@@ -144,7 +144,7 @@ function getDashboardButton(projectName: string) {
 }
 
 describe("ProjectSelector", () => {
-  it("is absent when the gateway has no project capability", () => {
+  it("is absent when the runtime has no project capability", () => {
     state.value = { ...state.value, enabled: false };
     renderSelector();
     expect(screen.queryByTestId("project-selector-shell")).not.toBeInTheDocument();
@@ -372,7 +372,7 @@ describe("ProjectSelector", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("falls back safely when a pre-avatar gateway payload is rendered", () => {
+  it("falls back safely when a pre-avatar runtime payload is rendered", () => {
     const legacyProject = { ...project } as Record<string, unknown>;
     delete legacyProject.avatar;
     state.value = {
@@ -804,7 +804,7 @@ describe("ProjectSelector", () => {
     expect(localStorage.getItem("aa:pinnedProjectIds")).toBe('["project-alpha"]');
   });
 
-  it("hides pin actions when the connected gateway lacks server pinning", async () => {
+  it("hides pin actions when the connected runtime lacks server pinning", async () => {
     state.value = {
       ...state.value,
       projects: [project, { ...project, id: "project-2", name: "Second" }],

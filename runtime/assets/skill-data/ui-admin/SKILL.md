@@ -14,15 +14,15 @@ Admin is the second menu: everything the operator configures or supervises about
 
 Every page is its own route, and every tab under a page is a route too, so a link you give the operator opens exactly the view you meant. The site-context marker reads `Admin > <Page>`, so a marker is a location on a specific page.
 
-Every Admin route, including each sub-tab, is listed in the `admin-ui-pages` skill; load it rather than guessing a path. The **Advanced** toggle on the Gateway page reveals Chat Index, System Logs and the Voice Harness. **Development** mode, also on Gateway, reveals Observe and Development Testing, both hidden on production.
+Every Admin route, including each sub-tab, is listed in the `admin-ui-pages` skill; load it rather than guessing a path. The **Advanced** toggle on the Runtime page reveals Chat Index, System Logs and the Voice Harness. **Development** mode, also on Runtime, reveals Observe and Development Testing, both hidden on production.
 
 Match the page in front of the operator to its skill -- one hop, not the family:
 
 | Page | Skill | For |
 |---|---|---|
-| Overview (`/admin`) | -- (info) | the Admin landing page: instance name, gateway state and version, and a directory of every Admin page |
+| Overview (`/admin`) | -- (info) | the Admin landing page: instance name, runtime state and version, and a directory of every Admin page |
 | Resources (`/admin/resources`) | the `ui-system` skill | read-only machine health: memory vs limit, CPU, pressure and history, a storage breakdown per mount, managed browser sessions/processes, top processes |
-| Gateway (`/admin/gateway`) | the `ui-gateway` skill | the running gateway: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Gateway in the app, and component versions |
+| Runtime (`/admin/gateway`) | the `ui-gateway` skill | the running runtime: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime in the app, and component versions |
 | Branding (`/admin/branding`) | the `ui-site` skill | how the instance looks to everyone: name, logo, app icon and colours |
 | User (`/admin/user`) | the `ui-site` skill | the operator's own name, role and picture, and the browser-local theme |
 | Usage (`/admin/usage`) | -- (info) | two tabs: **Overview** (token and cost totals, an over-time chart, and breakdowns by model and by agent, over rolling Today / 7 / 30 / 90 day windows) and **API calls** (`/admin/usage/calls`, one row per call external apps made through the LLM endpoints) |

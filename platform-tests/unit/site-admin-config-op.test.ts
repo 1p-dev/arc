@@ -248,7 +248,7 @@ describe("applyConfigOp does not pretend a null deleted anything", () => {
   it("points the caller at both routes that can actually delete", () => {
     const config = slackConfig();
     const result = assertErr(applyConfigOp(config, "channels", { slack: null }));
-    // sub-map removals stay inside site_admin; section children need the gateway
+    // sub-map removals stay inside site_admin; section children need the runtime
     expect(result.message).toContain("replace:true");
     expect(result.message).toContain("config.patch");
     // and it names the key the caller actually asked about, not a placeholder

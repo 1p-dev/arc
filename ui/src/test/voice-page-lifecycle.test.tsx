@@ -167,7 +167,7 @@ describe("VoicePage call lifecycle", () => {
     expect(state.startPreparedVoiceBotSession).not.toHaveBeenCalled();
   });
 
-  it("handles a terminal provider error once and keeps the gateway instance locator", async () => {
+  it("handles a terminal provider error once and keeps the runtime instance locator", async () => {
     state.prepareVoiceSession.mockResolvedValue({
       sessionKey: "agent:main:aa:voice-page",
       callId: "call-page-terminal",

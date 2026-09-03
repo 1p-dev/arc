@@ -1,14 +1,14 @@
-// Unified inbound-webhook registry (Plan 04) -- gateway-owned.
+// Unified inbound-webhook registry (Plan 04) -- runtime-owned.
 //
 // One row per inbound endpoint, whatever it dispatches to (flow_trigger /
 // agent_turn / notify / one_shot / consumer). The single source of truth for
 // "what endpoints exist" + per-endpoint fire tracking, so /manage/webhooks can
-// show ALL of them -- including the gateway /hooks endpoints the Flowdown
+// show ALL of them -- including the runtime /hooks endpoints the Flowdown
 // webhook surfaces never saw.
 //
 // This lives in runtime (the gateway) so the gateway /hooks handler + config
 // reconcile can call it DIRECTLY -- no cross-package bridge. The table sits in
-// the orchestration store (`easy-db/orchestration-store.ts`, the gateway's one
+// the orchestration store (`easy-db/orchestration-store.ts`, the runtime's one
 // connection to `<state>/jobs/orchestration.db`); its DDL is in the store's one
 // migrator (`easy-db/orchestration-schema.ts`), and this module owns the rows.
 // The plugin's `webhook.list` reads the same rows via the plugin-sdk re-export

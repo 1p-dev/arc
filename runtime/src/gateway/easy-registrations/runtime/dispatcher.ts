@@ -571,7 +571,7 @@ function randomEvtId(): string {
   // Lightweight; events.id is for correlation, not security -- but the id
   // still comes from crypto randomness (temp-path-guard's weak-randomness
   // ratchet caught the now+Math.random idiom when this module moved into the
-  // gateway tree with the flip).
+  // runtime tree with the flip).
   return `${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
 }
 

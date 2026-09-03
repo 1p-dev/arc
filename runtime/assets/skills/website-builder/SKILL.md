@@ -113,7 +113,7 @@ not yours to assume, and it decides which path you take.
 
 **Testing (temporary).** A throwaway preview while you iterate: a `hosting`
 static `mount` or the dev-server workflow below. Tell the operator plainly that
-**it is temporary and goes away when the gateway restarts.** When they're happy,
+**it is temporary and goes away when the runtime restarts.** When they're happy,
 offer to make it permanent.
 
 **Permanent.** The site must survive restarts. Two shapes:
@@ -126,7 +126,7 @@ offer to make it permanent.
   must stay a process): `hosting host-app { workspaceId, argv | command, port,
   public: true }`. This registers a managed app that **autostarts on every
   gateway/pod restart**, **respawns on crash** (capped so a broken site can't
-  crash-loop the box), and gets a **stable public URL** via the gateway hosting API
+  crash-loop the box), and gets a **stable public URL** via the runtime hosting API
   (`public: true`). Drive it with `hosting list` (status), `logs`, `stop`,
   `restart`.
 
@@ -192,12 +192,12 @@ For single-file HTML artifacts (one-shot, no dev server needed), use `workspace_
 |---|---|---|
 | One self-contained HTML file, no sibling files | `workspace_preview` | Zero infra, one tool call |
 | Multiple files (HTML + CSS + JS + images), no npm, no HMR | `hosting` (jump to "Static multi-file via hosting" below) | Real web server, sibling refs resolve, browser-native JS — no preview-sandbox gotchas |
-| npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, gateway hosting, full toolchain |
+| npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, runtime hosting, full toolchain |
 | An already-running URL | `preview_url` | Just iframe it |
 
 ## Static multi-file via hosting
 
-When the operator wants a multi-page or asset-rich site but you do NOT need a build step, this is the lightest option. Files live in a workspace; the gateway serves them at a GUID URL on the existing `/__files__/` route (no new ingress).
+When the operator wants a multi-page or asset-rich site but you do NOT need a build step, this is the lightest option. Files live in a workspace; the runtime serves them at a GUID URL on the existing `/__files__/` route (no new ingress).
 
 ```
 workspace_create("brochure-site")
@@ -229,7 +229,7 @@ This is the only platform-specific footgun. The rest of the HTML/CSS/JS you writ
 
 - `index.html` loads by default; subdirectories with their own `index.html` work the same way (`/__files__/<guid>/blog/` serves `blog/index.html`).
 - Edits to workspace files show up on next browser reload — files are read live on each request, no rebuild step.
-- Static mounts persist across gateway restart and serve live from the workspace, but treat a plain `mount` as temporary/iterating unless the operator confirms they want it kept, then `hosting promote { id }` it (marks it permanent, drops any TTL). Pass `ttlMinutes` for an auto-expiring preview, or `hosting({ action: "unmount", id })` when done.
+- Static mounts persist across runtime restart and serve live from the workspace, but treat a plain `mount` as temporary/iterating unless the operator confirms they want it kept, then `hosting promote { id }` it (marks it permanent, drops any TTL). Pass `ttlMinutes` for an auto-expiring preview, or `hosting({ action: "unmount", id })` when done.
 - The GUID IS the access token — only hand the URL to the operator; do not paste it into shared logs.
 - JS runs normally in a real browser context, unlike `workspace_preview` where inline JS can misbehave in the preview sandbox.
 
@@ -242,7 +242,7 @@ Continue below only if the operator needs npm/HMR/framework routing.
 ## Dev-server workflow (npm / HMR / frameworks)
 
 **This path is temporary.** A dev server you start here (background process or
-direct hosting API allocation) dies on the next gateway restart and is not tracked in the hosted
+direct hosting API allocation) dies on the next runtime restart and is not tracked in the hosted
 list. It's right for *testing* and iteration. If the operator wants this kept,
 host it permanently with `hosting host-app` instead (see "Permanent or
 testing?" above), which autostarts it, respawns it, and gives it a stable URL.
@@ -283,11 +283,11 @@ Choose the argv and port, but do not start a second background process. `hosting
 
 ### 4. Expose to the operator's browser
 
-The dev server runs on the gateway host. The operator's browser reaches it through the trusted hosting tool.
+The dev server runs on the runtime host. The operator's browser reaches it through the trusted hosting tool.
 
-#### Option A: Trusted gateway hosting (preferred)
+#### Option A: Trusted runtime hosting (preferred)
 
-Never call the gateway's internal hosting API or look for its credential. Register the server with `hosting` so the trusted tool performs the binding server-side:
+Never call the runtime's internal hosting API or look for its credential. Register the server with `hosting` so the trusted tool performs the binding server-side:
 
 ```text
 hosting({
@@ -390,12 +390,12 @@ Do not use absolute production URLs (`https://example.com/styles.css`) as a work
 - Vite HMR requires WebSocket access. If behind a reverse proxy, ensure WS upgrade is allowed
 - For `npx serve`, there is no HMR -- the operator must refresh manually
 
-**Gateway hosting returns an error:**
+**Runtime hosting returns an error:**
 - Check `hosting list` and `hosting logs`
 - Check the port is not already bound to another site
 - Do not call the internal compatibility API; report a missing Easy Admin binding to the operator
 
 **npm install fails:**
-- Check network access from the gateway host
+- Check network access from the runtime host
 - Use `--prefer-offline` if packages are cached
 - For air-gapped environments, use plain HTML (no npm)

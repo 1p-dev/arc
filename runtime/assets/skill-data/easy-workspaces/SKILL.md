@@ -110,7 +110,7 @@ Publishes a workspace directory at `/__files__/<guid>/`. Multi-file HTML/CSS/JS/
 
 - **When to use over `workspace_preview`** — the page needs sibling files (CSS, JS, images, fonts) that resolve relative to each other, OR you want the page to post results back into chat.
 - **Always-relative paths** — the page lives under `/__files__/<guid>/`, not at the domain root. Every `href`, `src`, `import`, and `fetch()` must be relative (no leading slash) or it 404s.
-- **Persistent by default** — survives gateway restart, but treat a plain mount as a preview until it is promoted to permanent hosting (`hosting-router`, `website-builder`). Pass `ttlMinutes` for auto-expiry. `hosting({ action: "unmount", id })` to revoke.
+- **Persistent by default** — survives runtime restart, but treat a plain mount as a preview until it is promoted to permanent hosting (`hosting-router`, `website-builder`). Pass `ttlMinutes` for auto-expiry. `hosting({ action: "unmount", id })` to revoke.
 - **Interactive page wiring (on by default)** — the mount exposes `/__easy.js` (a generated JS shim) and `/__post__` (POST endpoint). Include `<script src="__easy.js"></script>` and the page can call `Easy.message(text, data?)` or `Easy.reply(text, data?)` to send a turn into the agent's chat session. Use for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Pass `interactive: false` for a pure static mount. Full pattern in the `interactive-page` skill.
 
 ### `workspace_show(workspaceId, path?)`

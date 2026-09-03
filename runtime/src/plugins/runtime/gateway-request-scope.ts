@@ -34,7 +34,7 @@ export function withPluginRuntimeGatewayRequestScope<T>(
 }
 
 /**
- * Runs work under the current gateway request scope while attaching plugin identity.
+ * Runs work under the current runtime request scope while attaching plugin identity.
  */
 export function withPluginRuntimePluginIdScope<T>(pluginId: string, run: () => T): T {
   const current = pluginRuntimeGatewayRequestScope.getStore();
@@ -48,7 +48,7 @@ export function withPluginRuntimePluginIdScope<T>(pluginId: string, run: () => T
 }
 
 /**
- * Returns the current plugin gateway request scope when called from a plugin request handler.
+ * Returns the current plugin runtime request scope when called from a plugin request handler.
  */
 export function getPluginRuntimeGatewayRequestScope():
   | PluginRuntimeGatewayRequestScope

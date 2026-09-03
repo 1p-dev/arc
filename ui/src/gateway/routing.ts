@@ -7,9 +7,9 @@ export {
   resolveAgentDisplayModel,
 } from "./routingDisplay";
 
-// Model Router client API. Routing data lives in the gateway's SQLite store
+// Model Router client API. Routing data lives in the runtime's SQLite store
 // (not openclaw.json), so reads/writes go through the routing.* RPCs -- no
-// config.patch, no gateway restart, changes apply on the next message.
+// config.patch, no runtime restart, changes apply on the next message.
 
 export type RoutingPredicate = {
   provider: string;
@@ -47,7 +47,7 @@ export type RoutingDiagnostic = {
   relatedRuleIndex?: number;
 };
 
-/** A configured chain entry the router's compiler skipped (see gateway router.ts). */
+/** A configured chain entry the router's compiler skipped (see runtime router.ts). */
 export type RouteDroppedModel = {
   ref: string;
   reason:
@@ -135,7 +135,7 @@ export function useRoutingApi() {
     return ((res.payload as { table?: RoutingTable }).table ?? {}) as RoutingTable;
   }, [gw]);
 
-  // getTable + the unavailable flags, one round trip. Older gateways omit
+  // getTable + the unavailable flags, one round trip. Older runtimes omit
   // `unavailable`; treat that as "no flags".
   const getRouting = useCallback(async (): Promise<{
     table: RoutingTable;

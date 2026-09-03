@@ -13,7 +13,7 @@ import { appendAttachmentManifest } from "@/lib/chat-attachment-store";
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 
 /**
- * A recording long enough to need the gateway's segmented pipeline, and so the
+ * A recording long enough to need the runtime's segmented pipeline, and so the
  * durable queue. Short voice notes deliberately take the ordinary path instead,
  * where they are decoded on arrival and steer like any other message, so the
  * durable-delivery behaviours below only apply above this line.
@@ -690,7 +690,7 @@ describe("useChatSync", () => {
     }
   });
 
-  it("persists a voice hand-off before accepting it while the gateway is disconnected", async () => {
+  it("persists a voice hand-off before accepting it while the runtime is disconnected", async () => {
     const gateway = new MockGatewayClient();
     gateway.status = "disconnected";
     const sessionKey = "agent:test:aa:voice-outbox-disconnected";
@@ -1130,7 +1130,7 @@ describe("useChatSync", () => {
     const gateway = new MockGatewayClient();
     const originalRequest = gateway.request.getMockImplementation()!;
     gateway.request.mockImplementation(async (method, params) => {
-      if (method === "chat.send") throw new Error("Gateway connection closed");
+      if (method === "chat.send") throw new Error("Runtime connection closed");
       return originalRequest(method, params);
     });
     const sessionKey = "agent:test:aa:browser-command-failure";
@@ -1371,7 +1371,7 @@ describe("useChatSync", () => {
         return {
           ok: false,
           error: {
-            message: "gateway persisted failure",
+            message: "runtime persisted failure",
             details: { chatFailurePersisted: true },
           },
         };
@@ -1630,7 +1630,7 @@ describe("useChatSync", () => {
 
     // Mid-run the message is steered into the RUNNING turn via chat.send --
     // never a fresh `agent` run -- and the row stays visible as delivering
-    // until the gateway publishes the durable transcript row.
+    // until the runtime publishes the durable transcript row.
     await waitFor(() => {
       expect(gateway.request).toHaveBeenCalledWith(
         "chat.send",
@@ -1828,7 +1828,7 @@ describe("useChatSync", () => {
     });
 
     // Both are ordinary files. They ride the fast inline route, the agent frame
-    // carries no attachment bytes, and neither is handed to gateway
+    // carries no attachment bytes, and neither is handed to runtime
     // preprocessing -- so the audio is not transcribed uninvited and the image
     // never enters the request. The manifest in the message text is how the
     // agent finds both, and it opens them only if it decides to.
@@ -1891,8 +1891,8 @@ describe("useChatSync", () => {
       }], "Voice note");
     });
 
-    // The reference must reach the gateway or the recording arrives as a file
-    // with no transcript. It carries no bytes -- decoding happens gateway-side
+    // The reference must reach the runtime or the recording arrives as a file
+    // with no transcript. It carries no bytes -- decoding happens runtime-side
     // from the workspace path.
     const agentCall = gateway.request.mock.calls.find(([method]) => method === "agent");
     expect(agentCall).toBeDefined();
@@ -1923,7 +1923,7 @@ describe("useChatSync", () => {
     });
 
     // An attached audio file is an ordinary file: the agent decides whether to
-    // transcribe it, so it must not be routed into gateway preprocessing.
+    // transcribe it, so it must not be routed into runtime preprocessing.
     expect(gateway.request).toHaveBeenCalledWith("agent", expect.anything());
     expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
   });
@@ -2035,7 +2035,7 @@ describe("useChatSync", () => {
     expect(result.current.isQueuePaused).toBe(false);
   });
 
-  it("keeps a server-receipted voice delivery owned across a gateway restart", async () => {
+  it("keeps a server-receipted voice delivery owned across a runtime restart", async () => {
     const gateway = new MockGatewayClient();
     gateway.snapshot = { bootedAtMs: 10_000 };
     const sessionKey = "agent:test:aa:durable-voice-restart";
@@ -2609,7 +2609,7 @@ describe("useChatSync", () => {
     expect(idempotencyKey).toBeTruthy();
 
     // The routing signal is deliberately absent. The accepted steer missed the
-    // final seam and the gateway started its follow-up under the stable client
+    // final seam and the runtime started its follow-up under the stable client
     // run ID before cursor repair supplied the durable user row.
     act(() => {
       gateway.emit("agent", {
@@ -4021,7 +4021,7 @@ describe("useChatSync", () => {
   });
 
   // Regression (2026-07-10, runId c872180e...): an attempt-level failover error
-  // is tagged fallbackPending by the gateway -- the model-fallback loop retries
+  // is tagged fallbackPending by the runtime -- the model-fallback loop retries
   // under the SAME runId. The UI used to treat it as terminal, painting a false
   // error card and stopping the spinner between attempts.
   describe("fallbackPending attempt-level errors", () => {
@@ -5124,7 +5124,7 @@ describe("useChatSync", () => {
     }
   });
 
-  it("retains legacy history compatibility when the gateway does not advertise the pager", async () => {
+  it("retains legacy history compatibility when the runtime does not advertise the pager", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: [], events: [] };
     gateway.historyPageSupported = false;
@@ -5281,7 +5281,7 @@ describe("useChatSync", () => {
     }
   });
 
-  it("uses a bounded message delta when an older gateway has no targeted push", async () => {
+  it("uses a bounded message delta when an older runtime has no targeted push", async () => {
     vi.useFakeTimers();
     try {
       const gateway = new MockGatewayClient();
@@ -6489,7 +6489,7 @@ describe("useChatSync", () => {
     });
   });
 
-  it("stops processing instantly when the gateway broadcasts an abort", async () => {
+  it("stops processing instantly when the runtime broadcasts an abort", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-abort";
     const { result } = renderHook(
@@ -6508,7 +6508,7 @@ describe("useChatSync", () => {
     });
     expect(result.current.isRunning).toBe(true);
 
-    // The gateway aborts the run (user Stop elsewhere, or a gateway-initiated
+    // The runtime aborts the run (user Stop elsewhere, or a gateway-initiated
     // stop) and broadcasts it on the "chat" channel with a reason. The spinner
     // must drop immediately, without waiting for a lifecycle:end.
     act(() => {
@@ -6641,7 +6641,7 @@ describe("useChatSync", () => {
     });
 
     // Run end does not prove that a deferred follow-up was persisted. Keep the
-    // row without re-sending it until the gateway publishes the durable turn.
+    // row without re-sending it until the runtime publishes the durable turn.
     expect(result.current.queuedCount).toBe(1);
     expect(result.current.queuedMessages[0]?.status).toBe("delivering");
     act(() => {
@@ -6825,7 +6825,7 @@ describe("useChatSync", () => {
 
     // A photo is now just a manifest path, so it interrupts like any text
     // message. It used to be held back for a fresh turn, which was correct only
-    // while an attachment meant inline bytes the gateway had to build a turn
+    // while an attachment meant inline bytes the runtime had to build a turn
     // around.
     await act(async () => {
       await result.current.sendMessage(
@@ -6892,7 +6892,7 @@ describe("useChatSync", () => {
 
     // Short enough to skip the segmented pipeline, so it takes the ordinary
     // path and steers. The reference travels with it -- no bytes -- because the
-    // gateway decodes it into text on arrival.
+    // runtime decodes it into text on arrival.
     await waitFor(() => {
       const steer = gateway.request.mock.calls.find(([method]) => method === "chat.send");
       expect(steer).toBeDefined();
@@ -7039,7 +7039,7 @@ describe("useChatSync", () => {
     // its "start" event missed (arrives before adoption or out of order). The
     // handler used to require the recorded start (`existing`) and silently drop
     // the completion, so the preview pane never switched to the new mount. The
-    // completion must still fire; the gateway omits args on "result", so the
+    // completion must still fire; the runtime omits args on "result", so the
     // consumer recovers the url from the result.
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-preview-no-start";
@@ -7098,7 +7098,7 @@ describe("useChatSync", () => {
   });
 
   it("propagates isError from the tool result event to onToolComplete", async () => {
-    // Regression: the gateway emits `isError` on the result event (never
+    // Regression: the runtime emits `isError` on the result event (never
     // `error`), so reading `p.data.error` made every errored tool look like a
     // success and the preview's `if (info.isError) return` guard never tripped.
     const gateway = new MockGatewayClient();

@@ -19,7 +19,7 @@
  * Usage:
  *   node runtime/scripts/build-gallery-index.mjs   (or `pnpm build:asset-indexes`)
  *
- * A gateway build step (chunk 23): run it when the bundled packs change and
+ * A runtime build step (chunk 23): run it when the bundled packs change and
  * commit the regenerated index. Neither build line runs it in the image.
  */
 
@@ -31,8 +31,8 @@ import { tmpdir } from "os";
 import { createRequire } from "module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// A GATEWAY build step since plugin-migration chunk 23 (verify-61 item 2): the
-// registry and the truncation helper it bundles are the gateway's own sources,
+// A RUNTIME build step since plugin-migration chunk 23 (verify-61 item 2): the
+// registry and the truncation helper it bundles are the runtime's own sources,
 // and since ruling R4 the CONTENT is too -- the gallery packs live at
 // `runtime/assets/templates/`, so nothing here reaches outside the package.
 // The output is committed, so the image never needs to run this.
@@ -51,7 +51,7 @@ const outputPath =
 
 const tmpFile = path.join(tmpdir(), `agency-gallery-index-${process.pid}-${Date.now()}.cjs`);
 
-// The registry resolves the USER templates dir through the gateway's path
+// The registry resolves the USER templates dir through the runtime's path
 // canon. This script runs at BUILD time, so the canon is replaced by a stub
 // whose config home is a directory that does not exist: the loader treats a
 // missing user-templates dir as "no user templates", which is the truth at
@@ -95,11 +95,11 @@ const stubEasyPathsPlugin = {
   },
 };
 
-// The truncation helper is the gateway's since chunk 07 stage two, reached
+// The truncation helper is the runtime's since chunk 07 stage two, reached
 // through `easy/plugin-sdk/easy-infra`. Unlike the path canon above it CANNOT
 // be stubbed: `buildTemplateSearchText` runs it over knowledge-file content, so
 // the bytes of the index this script writes depend on the real implementation.
-// Resolve the seam at the gateway's own module instead; esbuild bundles the one
+// Resolve the seam at the runtime's own module instead; esbuild bundles the one
 // leaf it needs and tree-shakes the rest of the seam.
 const easyInfraSrc = path.join(runtimePackageRoot, "src", "plugin-sdk", "easy-infra.ts");
 const realEasyInfraPlugin = {

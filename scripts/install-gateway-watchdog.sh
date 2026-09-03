@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install, verify or remove the gateway liveness watchdog on a bare-metal host
+# Install, verify or remove the runtime liveness watchdog on a bare-metal host
 # (agency-agent#468). Pairs with runtime/src/infra/systemd-watchdog.ts.
 #
 # What it installs, all under the invoking user's systemd --user tree:
@@ -12,15 +12,15 @@
 #       can log an ERROR line and post the operator card.
 #
 # Why NotifyAccess=all, not main: the unit's MainPID is the CLI respawn wrapper
-# (process title "openclaw"); the gateway whose event loop can wedge is its
+# (process title "openclaw"); the runtime whose event loop can wedge is its
 # child, and the heartbeat is sent by systemd-notify from its own pid. With
 # NotifyAccess=main systemd would discard every heartbeat and kill a healthy
-# gateway every window.
+# runtime every window.
 #
 # Safety: the drop-in is inert until the NEXT restart of the unit (verified on
 # systemd 255: daemon-reload does not arm WatchdogSec on a running service).
 # That restart MUST land on a build that sends heartbeats, or the watchdog kills
-# the gateway every <window> seconds. This script therefore refuses to install
+# the runtime every <window> seconds. This script therefore refuses to install
 # unless the deployed dist contains the heartbeat module, and it never restarts
 # unless told to with --restart.
 #
@@ -82,7 +82,7 @@ show_status() {
 }
 
 resolve_dist_dir() {
-  # ExecStart is "/usr/bin/node <entry> gateway ..." on mai and
+  # ExecStart is "/usr/bin/node <entry> runtime ..." on mai and
   # "node ~/openclaw-g1/openclaw.mjs gateway ..." on host.example.com; take the first
   # argument that looks like a JS entry and search its dist tree.
   local exec entry
@@ -113,10 +113,10 @@ write_hook() {
   mkdir -p "$HOOK_DIR"
   cat > "$HOOK.tmp" <<'HOOK'
 #!/bin/sh
-# ExecStopPost hook for the gateway liveness watchdog (agency-agent#468).
+# ExecStopPost hook for the runtime liveness watchdog (agency-agent#468).
 # Installed by scripts/install-gateway-watchdog.sh; do not edit by hand.
 # systemd exposes $SERVICE_RESULT only here, never to the next ExecStart, so a
-# watchdog kill is recorded in a marker the gateway consumes at its next boot
+# watchdog kill is recorded in a marker the runtime consumes at its next boot
 # (runtime/src/infra/systemd-watchdog.ts consumeWatchdogRestartMarker).
 [ "${SERVICE_RESULT:-}" = "watchdog" ] || exit 0
 [ -n "${EASY_WATCHDOG_RESTART_MARKER:-}" ] || exit 0
@@ -133,13 +133,13 @@ HOOK
 write_dropin() {
   mkdir -p "$DROPIN_DIR"
   cat > "$DROPIN.tmp" <<EOF
-# Gateway liveness watchdog (agency-agent#468).
+# Runtime liveness watchdog (agency-agent#468).
 # Installed by scripts/install-gateway-watchdog.sh; re-run it to change, --uninstall to remove.
 #
-# The gateway sends WATCHDOG=1 from a timer on its event loop every
+# The runtime sends WATCHDOG=1 from a timer on its event loop every
 # min(30s, WatchdogSec/4) via systemd-notify (runtime/src/infra/systemd-watchdog.ts).
 # Miss the whole window and systemd SIGKILLs the cgroup and Restart= brings it back.
-# NotifyAccess=all because MainPID is the CLI respawn wrapper, not the gateway
+# NotifyAccess=all because MainPID is the CLI respawn wrapper, not the runtime
 # child that beats, and systemd-notify sends from its own pid.
 # WatchdogSignal=SIGKILL: a wedged loop cannot handle a signal anyway, and SIGABRT
 # would stream a multi-hundred-MB core through the host's core handler first.

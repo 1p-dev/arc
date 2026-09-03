@@ -88,7 +88,7 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
   /**
    * "Clean up storage" on the Resources page. The operator is asking their
    * agent to do the work, so this starts a turn rather than deleting anything
-   * itself: the gateway never removes a user's files on a button press, and
+   * itself: the runtime never removes a user's files on a button press, and
    * the allowlist that decides what is reclaimable lives in the
    * `storage-cleanup` skill where the operator can read it.
    *

@@ -1,14 +1,14 @@
 // Vendored llm-stepped stepper core — for the conductor backbone artifact (Phase 2,
 // Option A: the spawned artifact owns the stepping loop). The artifact imports the
-// runtime as a bare specifier and cannot reach the gateway-side TS, so the stepping
+// runtime as a bare specifier and cannot reach the runtime-side TS, so the stepping
 // logic is vendored here, exported as `flowdown-runtime/stepper`, exactly like the
 // race / state / conversation SDK primitives.
 //
-// This MIRRORS the gateway-side copies — `flowdown/lib/stepper.ts` (resolveNextIndex,
+// This MIRRORS the runtime-side copies — `flowdown/lib/stepper.ts` (resolveNextIndex,
 // escalationFor) and `buildBranchMap` from `flowdown/lib/stateMachine.ts`. Keep the two
 // in sync; platform-tests/unit/stepper-parity.test.ts asserts they return identical results.
 //
-// The artifact does NOT re-parse the FLOW.md — the gateway parses once at spawn and
+// The artifact does NOT re-parse the FLOW.md — the runtime parses once at spawn and
 // passes the parsed `steps` (FlowStep[]) in, so only the stepping logic is vendored,
 // not the parser.
 

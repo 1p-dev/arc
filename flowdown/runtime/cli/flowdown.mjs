@@ -531,7 +531,7 @@ async function cmdAsksList(args, transport) {
 async function cmdAwait(args, transport) {
   // `flowdown await --match-json '...'` or `--match-file path`
   // Registers the wait server-side. The artifact is expected to exit 0
-  // immediately after this call returns successfully — the gateway
+  // immediately after this call returns successfully — the runtime
   // re-spawns the artifact when a matching event fires.
   const parsed = parseOptions(args, {
     values: ["match-json", "match-file", "timeout-ms"],
@@ -651,9 +651,9 @@ async function cmdLint(args) {
   // Pure local static check on a FLOW.md file. Imports the bundled lint
   // subset of the flowdown TS lib (`./lib/lint.mjs`, produced by
   // plugin/scripts/build.mjs) and runs parser + pass1 + format
-  // in-process. No transport, no gateway, no env vars — works from the
-  // agent's exec tool or a plain dev shell, even when the gateway is
-  // down. The gateway RPC handler at plugin/src/tools/flowdown-lint.ts
+  // in-process. No transport, no runtime, no env vars — works from the
+  // agent's exec tool or a plain dev shell, even when the runtime is
+  // down. The runtime RPC handler at plugin/src/tools/flowdown-lint.ts
   // still exists for the UI path; it imports the same TS sources.
   const parsed = parseOptions(args, {
     values: ["flows-dir", "workspace-id"], // workspace-id accepted for back-compat; ignored
@@ -726,7 +726,7 @@ async function loadLocalLintLib() {
 // Walk a path argument into one or more FLOW.md files.
 //   - Absolute path to a *.flow.md / FLOW.md file → that file
 //   - Directory → every FLOW.md found underneath (recursive)
-// Matches the gateway handler's behaviour.
+// Matches the runtime handler's behaviour.
 function findFlowFiles(target) {
   const stat = fs.statSync(target, { throwIfNoEntry: false });
   if (!stat) return [];

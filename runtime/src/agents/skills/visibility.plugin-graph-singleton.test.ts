@@ -18,7 +18,7 @@ import {
  *
  * The prompt builder still lives in the plugin and reaches this resolver through
  * `easy/plugin-sdk/easy-skills`, which the loader evaluates in a graph of its
- * own, while the gateway's own callers import the module directly. With the
+ * own, while the runtime's own callers import the module directly. With the
  * cache in module scope each graph would hold its own Map, so every workspace
  * would be scanned once per graph instead of once per change -- a full tree walk
  * with a frontmatter parse per SKILL.md, on the per-turn hot path this cache

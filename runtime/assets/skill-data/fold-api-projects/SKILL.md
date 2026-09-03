@@ -38,7 +38,7 @@ A Fold heal warning is only a candidate: it checks Workspace and Memory Space bi
 
 When the operator asks for orphan clean-up:
 
-1. Resolve the exact Fold UUID, then inspect current Workspace, Memory Space and standalone-source bindings. Load the `fold-tools` skill and the `context-sources` skill for the Easy side. If any registry read fails, stop rather than treating an unknown owner as absent. If a Workspace owns the project, use the `fold.detach` gateway method so the Fold project and Easy binding are cleared together; use the supported owner path for any other live binding.
+1. Resolve the exact Fold UUID, then inspect current Workspace, Memory Space and standalone-source bindings. Load the `fold-tools` skill and the `context-sources` skill for the Easy side. If any registry read fails, stop rather than treating an unknown owner as absent. If a Workspace owns the project, use the `fold.detach` runtime method so the Fold project and Easy binding are cleared together; use the supported owner path for any other live binding.
 2. Read each candidate's project record, stats, health and active jobs. Present the exact project, root, indexed-content count and anything which may contain unique knowledge.
 3. Get explicit confirmation naming the exact UUIDs to delete. If the project is still an intentional custom source, it is not an orphan; remove that Easy registration separately only when the operator asks.
 4. Delete confirmed candidates one at a time, then verify `GET /projects/$PROJECT` returns `404`:

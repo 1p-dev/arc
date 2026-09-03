@@ -5,7 +5,7 @@ import { assessMountMirror } from "../../runtime/src/workspaces/mounts.js";
 // first bisync of a pair legitimately runs `--resync`, and rclone's --resync
 // does NOT delete: it makes both sides "a matching superset", copying files
 // unique to either side to the other (rclone.org/bisync). So a pair whose pass
-// outcome is never confirmed -- recorded `unknown` after a gateway restart or a
+// outcome is never confirmed -- recorded `unknown` after a runtime restart or a
 // poll past rclone's job-expiry window -- never baselines, re-baselines on every
 // pass, and is additive for ever: deletions come back, every pass reports
 // success, and the folder only grows. This is the signal that says so.

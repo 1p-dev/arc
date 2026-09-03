@@ -8,8 +8,8 @@ import type { EasyConfig } from "./types.js";
  * The config-location fact (state dirnames, config filenames, resolution
  * algorithm) is owned by ../canon/config-path.ts -- see canon.md ruling 16.
  * This module re-exports it unchanged and keeps only what is not that fact:
- * import-time constants, Nix mode, the gateway lock dir, OAuth paths, and the
- * gateway port.
+ * import-time constants, Nix mode, the runtime lock dir, OAuth paths, and the
+ * runtime port.
  */
 export {
   resolveCanonicalConfigPath,
@@ -23,7 +23,7 @@ export {
 } from "../canon/config-path.js";
 
 /**
- * Nix mode detection: When EASY_NIX_MODE=1, the gateway is running under Nix.
+ * Nix mode detection: When EASY_NIX_MODE=1, the runtime is running under Nix.
  * In this mode:
  * - No auto-install flows should be attempted
  * - Missing dependencies should produce actionable Nix-specific error messages
@@ -47,7 +47,7 @@ export const CONFIG_PATH = resolveConfigPathCandidate();
 export const DEFAULT_GATEWAY_PORT = 18789;
 
 /**
- * Gateway lock directory (ephemeral).
+ * Runtime lock directory (ephemeral).
  * Default: os.tmpdir()/openclaw-<uid> (uid suffix when available).
  */
 export function resolveGatewayLockDir(tmpdir: () => string = os.tmpdir): string {

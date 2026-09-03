@@ -216,7 +216,7 @@ export function registerDnsCli(program: Command) {
       ].join("\n");
       writeFileSudoIfNeeded(serverPath, server);
 
-      // Ensure the gateway can write its zone file path.
+      // Ensure the runtime can write its zone file path.
       await fs.promises.mkdir(path.dirname(zonePath), { recursive: true });
       if (zoneFileNeedsBootstrap(zonePath)) {
         const y = new Date().getUTCFullYear();

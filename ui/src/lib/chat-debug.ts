@@ -2,7 +2,7 @@
  * Chat event debug logger.
  *
  * Captures every agent event with precise timing so we can see exactly what
- * the gateway sends, in what order, and how the UI processes it.
+ * the runtime sends, in what order, and how the UI processes it.
  *
  * Usage:
  *   - chatDebug.log(stream, phase, data)   -- record an event
@@ -18,7 +18,7 @@
 export interface DebugEvent {
   /** Monotonic index */
   seq: number;
-  /** Browser wall-clock time, for correlation with gateway logs. */
+  /** Browser wall-clock time, for correlation with runtime logs. */
   at: string;
   /** Browser wall-clock Unix time, in milliseconds. */
   atMs: number;
@@ -34,7 +34,7 @@ export interface DebugEvent {
   sessionKey?: string;
   /** Run ID */
   runId?: string;
-  /** Gateway seq number (if from ws event) */
+  /** Runtime seq number (if from ws event) */
   gatewaySeq?: number;
   /** Summary text */
   summary: string;

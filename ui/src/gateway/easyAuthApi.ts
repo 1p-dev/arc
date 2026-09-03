@@ -65,7 +65,7 @@ export function createEasyAuthApi(baseUrl: string, getToken: () => string): Easy
     try {
       res = await fetch(url, { ...options, headers });
     } catch (err) {
-      throw new EasyAuthNetworkError(url, `Cannot reach the Easy gateway at ${url}`, err);
+      throw new EasyAuthNetworkError(url, `Cannot reach the Easy runtime at ${url}`, err);
     }
 
     if (!res.ok) {
@@ -139,7 +139,7 @@ export function createEasyAuthApi(baseUrl: string, getToken: () => string): Easy
       try {
         return await request<{ gatewayReachable: boolean }>("/api/auth/gateway-status");
       } catch {
-        // Fail open: an unavailable gateway surfaces its own error on login.
+        // Fail open: an unavailable runtime surfaces its own error on login.
         return { gatewayReachable: true };
       }
     },

@@ -12,7 +12,7 @@
 // Bounds: a single Map capped at MAX_ENTRIES, FIFO-evicted. Force-loaded
 // skills + bootstrap files are a few dozen small files, so the cap exists
 // only as a leak guard. Stored on globalThis because the plugin entry is
-// evaluated more than once per process (hook ctx vs gateway ctx).
+// evaluated more than once per process (hook ctx vs runtime ctx).
 
 import fs from "node:fs/promises";
 

@@ -1,5 +1,5 @@
 /**
- * `project.setup.create` -- the only gateway method the project setup path
+ * `project.setup.create` -- the only runtime method the project setup path
  * registers. Moved out of `plugin/src/project-setup.ts` in chunk 08, body
  * VERBATIM; it needed nothing from the plugin runtime.
  *

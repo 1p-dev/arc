@@ -42,7 +42,7 @@ export function vaultPrincipalMatches(
   }
 }
 
-/** The gateway-side policy boundary. Tool prompts and opaque IDs never authorize access. */
+/** The runtime-side policy boundary. Tool prompts and opaque IDs never authorize access. */
 export function authorizeVaultAction(
   grants: readonly VaultGrant[],
   action: VaultAction,

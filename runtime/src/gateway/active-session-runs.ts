@@ -22,7 +22,7 @@ export function countActiveAgents(
 }
 
 /**
- * Return only runs owned by this gateway process. The abort-controller map is
+ * Return only runs owned by this runtime process. The abort-controller map is
  * the same authority used by sessions.abort, so every row represents a run
  * that is genuinely active and stoppable rather than a persisted status that
  * may have survived a restart.

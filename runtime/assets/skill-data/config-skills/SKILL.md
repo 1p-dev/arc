@@ -60,7 +60,7 @@ disable-model-invocation: true
 
 ## Per-skill credentials
 
-Store long-lived material in the encrypted Easy vault. A reviewed in-process integration may keep a native reference in `apiKey` and resolve it within the trusted gateway. For an agent-controlled CLI, SDK or MCP server, load `vault-use` and launch it through `easy-vault` with literal `vault:{item-id}` references; never persist the value through `skills.entries.<name>.env`.
+Store long-lived material in the encrypted Easy vault. A reviewed in-process integration may keep a native reference in `apiKey` and resolve it within the trusted runtime. For an agent-controlled CLI, SDK or MCP server, load `vault-use` and launch it through `easy-vault` with literal `vault:{item-id}` references; never persist the value through `skills.entries.<name>.env`.
 
 ```
 site_admin({ action: "update_config", section: "skills", updates: {
@@ -78,7 +78,7 @@ If an active skill still depends on `entries.env`, a credential file or agent-re
 
 ## Restart impact
 
-`watch: true` toggles take effect on next gateway start. Adding a skill via `extraDirs` -- if watch is on, it's hot. Otherwise restart.
+`watch: true` toggles take effect on next runtime start. Adding a skill via `extraDirs` -- if watch is on, it's hot. Otherwise restart.
 
 ## Failure modes
 

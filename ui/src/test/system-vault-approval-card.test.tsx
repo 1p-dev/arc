@@ -36,7 +36,7 @@ const boldParts = (): string[] =>
     (n) => n.textContent ?? "",
   );
 
-/** The shape written by gateways before structured ids existed. */
+/** The shape written by runtimes before structured ids existed. */
 const legacyPending = (overrides: Record<string, unknown> = {}) => ({
   source: "vault-approval",
   event: "requested",
@@ -113,7 +113,7 @@ describe("SystemNoticeCard vault approval", () => {
     expect(headline()).toBe("worker-a needs approval to use Billing API key");
   });
 
-  it("reads structured ids when the gateway sends them", () => {
+  it("reads structured ids when the runtime sends them", () => {
     renderCard(
       legacyPending({
         requestId: "req-structured",

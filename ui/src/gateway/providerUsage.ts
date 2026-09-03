@@ -67,16 +67,16 @@ export type ProviderUsageSnapshot = {
   observedAt?: number;
   /** Last successful provider observation. Retained while a later refresh fails. */
   lastSuccessAt?: number;
-  /** Earliest time the gateway will retry a failed or throttled refresh. */
+  /** Earliest time the runtime will retry a failed or throttled refresh. */
   nextRefreshAt?: number;
-  /** The gateway is currently refreshing this account's usage. */
+  /** The runtime is currently refreshing this account's usage. */
   refreshing?: boolean;
   /** The windows are retained from the last successful observation. */
   stale?: boolean;
   /** Failure from the latest refresh attempt, separate from account health. */
   refreshIssue?: ProviderUsageRefreshIssue;
   /** Stable per-account profile id (e.g. "anthropic:work"). When a provider has
-   *  more than one connected account the gateway emits one snapshot per account,
+   *  more than one connected account the runtime emits one snapshot per account,
    *  each with its own profileId -- the chip key the header renders one chip per. */
   profileId?: string;
   /** Account label (email / display name) for the chip; masked before display. */
@@ -143,7 +143,7 @@ export type ProviderHealthSummary = {
 
 const USAGE_CACHE_TTL_MS = 30_000;
 const USAGE_TIMEOUT_MS = 10_000;
-// Gateway returns { providers: [] } on the first call while Jiti plugins warm up
+// Runtime returns { providers: [] } on the first call while Jiti plugins warm up
 // (see engram/concepts/problems/jiti-warmup-blockage.md). Retry faster than the
 // normal cache TTL so the bars appear once warm-up completes.
 const USAGE_WARMUP_RETRY_MS = 3_000;
@@ -472,7 +472,7 @@ export function subscribeProviderUsageRefresh(fn: () => void): () => void {
 }
 
 /** Supersede the old credential snapshot and request the shared summary again.
- * The gateway owns account eligibility, provider floors and retry backoff. */
+ * The runtime owns account eligibility, provider floors and retry backoff. */
 export function invalidateProviderUsage(): void {
   for (const store of allProviderUsageStores) store.invalidate();
   invalidateProviderHealthCache();
@@ -492,7 +492,7 @@ export async function loadProviderUsage(
 
 /** Only a refresh-time auth failure represents account health. A transient
  * usage refresh issue leaves the last-good windows usable and must not turn
- * the account into a destructive alert. Older gateways have no refreshIssue
+ * the account into a destructive alert. Older runtimes have no refreshIssue
  * field, so retain their structured and text fallbacks. */
 export function providerUsageAccountIssue(
   provider: ProviderUsageSnapshot,

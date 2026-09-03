@@ -4,7 +4,7 @@
  * One hourly pass that bounds the two tables that grow without one and then
  * reclaims the WAL those deletes generate. It is called from the job
  * orchestrator's 30s tick and self-limits, rather than owning a timer of its
- * own, so the gateway keeps one scheduler.
+ * own, so the runtime keeps one scheduler.
  *
  * Its own module rather than a function on the domain-event store: it is not a
  * domain-events concern. It prunes `domain_events` (this chunk's table) and

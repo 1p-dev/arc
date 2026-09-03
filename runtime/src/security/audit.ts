@@ -76,7 +76,7 @@ export type SecurityAuditOptions = {
   stateDir?: string;
   /** Override config path check (default: resolveConfigPath()). */
   configPath?: string;
-  /** Time limit for deep gateway probe. */
+  /** Time limit for deep runtime probe. */
   deepTimeoutMs?: number;
   /** Dependency injection for tests. */
   plugins?: ReturnType<typeof listChannelPlugins>;
@@ -88,7 +88,7 @@ export type SecurityAuditOptions = {
   configSnapshot?: ConfigFileSnapshot | null;
   /** Optional cache for code-safety summaries across repeated deep audits. */
   codeSafetySummaryCache?: Map<string, Promise<unknown>>;
-  /** Optional explicit auth for deep gateway probe. */
+  /** Optional explicit auth for deep runtime probe. */
   deepProbeAuth?: { token?: string; password?: string };
   /** Dependency injection for tests. */
   probeGatewayFn?: ProbeGatewayFn;

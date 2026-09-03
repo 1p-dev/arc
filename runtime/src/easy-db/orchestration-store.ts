@@ -1,5 +1,5 @@
 /**
- * The orchestration store: the gateway's one connection to
+ * The orchestration store: the runtime's one connection to
  * `<stateDir>/jobs/orchestration.db`, the gate that refuses a store a newer
  * build wrote, and the open sequence that runs the one migrator.
  *
@@ -136,7 +136,7 @@ const STORE_VERSION_KEY = "store_version";
  * What `meta.store_version` holds, as three separate facts.
  *
  * `unreadable` is its own state and not a flavour of "older", which is the
- * lesson #560 paid for on the gateway stores: `Number(JSON.parse(value))` is
+ * lesson #560 paid for on the runtime stores: `Number(JSON.parse(value))` is
  * NaN for a corrupt value, `NaN < N` and `NaN > N` are both false, so a corrupt
  * version silently takes the same branch as a version this build wrote. A gate
  * that let NaN through would open exactly the store it least understands.
@@ -188,7 +188,7 @@ function readRecordedStoreVersion(db: DatabaseSync): RecordedStoreVersion {
  * A store this build must not open, and why.
  *
  * Thrown rather than emitted-and-opened, which is where this departs from the
- * gateway stores in #560. There, an unknown schema is a read the operator
+ * runtime stores in #560. There, an unknown schema is a read the operator
  * should know about; here, opening is itself the damage -- the backfills below
  * would rewrite live rows before anyone read a notice. Refusing costs an
  * outage. Opening costs the pairs, one way.
@@ -323,7 +323,7 @@ export function getOrchestrationDb(): DatabaseSync {
     conn.exec("PRAGMA synchronous = NORMAL");
   } catch (err) {
     // Pragmas are advisory. If any fail (read-only filesystem, unsupported
-    // build), log and continue with defaults; never block gateway boot.
+    // build), log and continue with defaults; never block runtime boot.
     console.warn(`[orchestration-store] failed to set SQLite pragmas: ${(err as Error).message}`);
   }
 

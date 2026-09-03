@@ -499,7 +499,7 @@ const autoplayCoordinator: AutoplayCoordinator = {
 
 /** Module-scope cache of signed URLs so a remount doesn't flash a fresh
  *  fetch + audio reload. Keyed by the gateway-URL string we'd request a
- *  signature for, so different gateways (or path changes) miss the cache
+ *  signature for, so different runtimes (or path changes) miss the cache
  *  as intended.
  *
  *  Paired in-flight map: gateway.signedUrl() is NOT idempotent (each call
@@ -585,7 +585,7 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
 
   useEffect(() => {
     // Once we have a signed URL for this component, never overwrite it. Every
-    // re-render that touches the gateway object (token rotation, stream
+    // re-render that touches the runtime object (token rotation, stream
     // chunks bumping context, etc.) used to drop us back through this effect
     // and re-set the URL, which the browser sees as a real `src` change and
     // unloads + reloads the audio -- visible as constant flicker during
@@ -615,7 +615,7 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
   }, [compact, mediaType, playableAudioUrl, playbackEvents, selectedForAutoplay, src]);
 
   if (!parsed) {
-    // Not a workspace URL -- relative gateway paths were resolved above.
+    // Not a workspace URL -- relative runtime paths were resolved above.
     const resolvedSrc = directUrl ?? src;
     const inferredMime = mime.getType(resolvedSrc.split("?")[0]) ?? (mediaType === "video" ? "video/mp4" : "audio/mpeg");
     const inferredName = resolvedSrc.split("/").pop()?.split("?")[0] ?? "";
@@ -701,9 +701,9 @@ function MarkdownAudio({
   );
 }
 
-/** Resolves relative gateway paths (`/__files__/`, `/__jobs__/`) against the
- *  gateway origin so markdown images work outside same-origin deployments
- *  (e.g. local Vite at :3248 talking to a gateway on another port). Renders an
+/** Resolves relative runtime paths (`/__files__/`, `/__jobs__/`) against the
+ *  runtime origin so markdown images work outside same-origin deployments
+ *  (e.g. local Vite at :3248 talking to a runtime on another port). Renders an
  *  inline expiry/error notice on load failure — serve-file URLs are
  *  short-lived, so a broken image otherwise becomes a permanent dead pixel in
  *  chat history. */

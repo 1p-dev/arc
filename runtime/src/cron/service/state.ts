@@ -59,7 +59,7 @@ export type CronServiceDeps = {
   sessionStorePath?: string;
   /**
    * Delay in ms between missed job executions on startup.
-   * Prevents overwhelming the gateway when many jobs are overdue.
+   * Prevents overwhelming the runtime when many jobs are overdue.
    * See: https://github.com/openclaw/openclaw/issues/18892
    */
   missedJobStaggerMs?: number;

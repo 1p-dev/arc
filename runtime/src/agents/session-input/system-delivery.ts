@@ -12,7 +12,7 @@ function getSessionInputRuntime(): PluginRuntime["sessionInput"] {
 }
 
 /**
- * Deliver a typed internal turn through the gateway's durable per-session queue.
+ * Deliver a typed internal turn through the runtime's durable per-session queue.
  * This is the shared replacement for session-scoped Sentry wakes.
  */
 export async function deliverSystemSessionInput(

@@ -2,7 +2,7 @@
  * whoami / providers_info -- let an agent see which model + provider account it
  * is actually running on, and what providers are configured on this instance.
  *
- * Deliberately thin wrappers over the same in-process functions the gateway
+ * Deliberately thin wrappers over the same in-process functions the runtime
  * already uses -- no reimplementation of model resolution or auth parsing:
  *   - getSessionContextUsage(sessionKey): the model + provider for this session
  *     (read from the session store -- the session's modelOverride when the operator
@@ -184,7 +184,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           providerTitle: display?.productTitle ?? null, // product, e.g. "ChatGPT Subscription"
           automaticRouting: automaticRoutingStatus(routingUnavailable?.reason),
           // Effective effort plus provenance. The raw session-store value is
-          // retained as a compatibility fallback for older gateways.
+          // retained as a compatibility fallback for older runtimes.
           thinkingLevel: resolvedEffort?.thinkingLevel ?? usage?.thinkingLevel ?? null,
           thinkingLevelIsOverride:
             resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),

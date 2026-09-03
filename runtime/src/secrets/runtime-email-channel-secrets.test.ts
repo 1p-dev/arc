@@ -1,4 +1,4 @@
-// Regression tests for #501: the gateway resolves canonical SecretRefs (vault
+// Regression tests for #501: the runtime resolves canonical SecretRefs (vault
 // included) configured on native email account passwords into plaintext in the
 // runtime snapshot before the email channel plugin consumes its config, and it
 // grants the account-scoped integration principal use of a vault-backed item.

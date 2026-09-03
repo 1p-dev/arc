@@ -1,6 +1,6 @@
 /**
  * The `tools` phase of `before_prompt_build`: gathers the visibility inputs
- * the gateway's decider takes, plus the jail floor for a sandboxed agent.
+ * the runtime's decider takes, plus the jail floor for a sandboxed agent.
  * Decides nothing. Split out of builder-hook.ts (plugin-migration chunk 22,
  * the large-file ruling), body verbatim by line range; the closure's captures
  * are the parameters.
@@ -34,7 +34,7 @@ export async function buildToolsPhaseResult(params: {
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
     // Loaded tools live on SessionEntry.loadedTools (G1 patch
-    // fa8aca5b5a). The session record persists across gateway
+    // fa8aca5b5a). The session record persists across runtime
     // restarts and forks, so the old transcript self-heal path
     // is no longer needed -- the store is the source of truth.
 
@@ -90,7 +90,7 @@ export async function buildToolsPhaseResult(params: {
       // The jail-floor clamp (kernel filtered to the persisted allowlist
       // with `sandbox_` dynamics kept, unioned with the persisted list,
       // minus deny) is the DECIDER's job: resolveTurnAllowList applies it
-      // in the gateway from this floor. Easy's baseTools intersection
+      // in the runtime from this floor. Easy's baseTools intersection
       // remains the backstop -- it keeps only names in the jail-filtered
       // constructed array, so the handover can never widen the jail.
       visibilityInputs.sandboxFloor = {

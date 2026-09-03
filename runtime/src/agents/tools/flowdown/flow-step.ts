@@ -147,7 +147,7 @@ const RESHOW_AFTER_MS = 2 * 60_000; // ...or this much wall-clock since the last
  * with its own jiti instance, so outside a dist runtime this module is
  * evaluated a second time in a graph of its own: `register-agent-tools.ts`
  * builds the tool through `easy/plugin-sdk/easy-flowdown-tools` while the
- * gateway's own callers reach it directly. A module-scoped Map would split into
+ * runtime's own callers reach it directly. A module-scoped Map would split into
  * two, and the split is silent in the worst way: `start` mints a runId against
  * one map and the agent's next `complete` looks it up in the other, finds
  * nothing, and answers as though the run had been forgotten -- an agent told to
@@ -688,7 +688,7 @@ export function resolveNext(
  * false, the envelope was used AS the run, and `run.flow` threw. Both refusals
  * below were unreachable and every one of them surfaced as `internal_error`
  * with a TypeError message -- which is what an agent got for any run this
- * process no longer holds, i.e. every run after a gateway restart.
+ * process no longer holds, i.e. every run after a runtime restart.
  *
  * `result` is exactly what `err()` produced before, so the bytes on the wire
  * for these two refusals are the ones the tool has always meant to send.

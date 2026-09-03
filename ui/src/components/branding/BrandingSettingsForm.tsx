@@ -398,7 +398,7 @@ export function BrandingSettingsForm({
           <div>
             <h2 className="text-base font-semibold text-foreground mb-0.5">Identity</h2>
             <p className="text-xs text-muted-foreground">
-              What this instance is called and the artwork it presents. The wide logo and the
+              What this installation is called and the artwork it presents. The wide logo and the
               square icon are used in different places, so they are set separately.
             </p>
           </div>

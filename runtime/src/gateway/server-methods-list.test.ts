@@ -21,7 +21,7 @@ import { listChannelPlugins } from "../channels/plugins/index.js";
 import { coreGatewayHandlers } from "./server-methods.js";
 import { listGatewayMethods, UNADVERTISED_METHODS } from "./server-methods-list.js";
 
-/** Every method the gateway advertises, from BASE_METHODS and the handlers. */
+/** Every method the runtime advertises, from BASE_METHODS and the handlers. */
 const ADVERTISED = [
   "agent",
   "agent-tags.bulk",
@@ -508,7 +508,7 @@ const WS_LAYER_EXTRA_HANDLERS = [
 
 describe("the gateway hello frame", () => {
   it("advertises exactly this set", () => {
-    // Control: no channel plugin contributes a gateway method in this fixture,
+    // Control: no channel plugin contributes a runtime method in this fixture,
     // so the list above is the whole answer rather than most of it.
     expect(listChannelPlugins().flatMap((plugin) => plugin.gatewayMethods ?? [])).toEqual([]);
     expect([...listGatewayMethods()].sort()).toEqual([...ADVERTISED].sort());

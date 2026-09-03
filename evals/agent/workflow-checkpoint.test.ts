@@ -2,7 +2,7 @@
  * Agent test: a workflow that pauses for external user action retains its
  * durable references in the conversation TODO instead of rediscovering them.
  *
- * Requires a live gateway and a real LLM call.
+ * Requires a live runtime and a real LLM call.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

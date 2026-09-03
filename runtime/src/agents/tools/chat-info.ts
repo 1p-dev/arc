@@ -5,9 +5,9 @@
  * This is the gap whoami does not fill. whoami reports the runtime *model +
  * account* identity; chat_info reports *which chat this is*. The session id in
  * particular is not visible to the agent any other way -- it is assigned by the
- * gateway and lives in the session store, not in the transcript the agent sees.
+ * runtime and lives in the session store, not in the transcript the agent sees.
  *
- * All metadata reads are point lookups. Transcript statistics use the gateway's
+ * All metadata reads are point lookups. Transcript statistics use the runtime's
  * byte-offset index, whose stale-index fallback streams in fixed chunks.
  */
 

@@ -75,7 +75,7 @@ function clientJson(redirectUris = [CALLBACK_URL]): Buffer {
   );
 }
 
-describe("gateway-owned Google Workspace connection journey", () => {
+describe("runtime-owned Google Workspace connection journey", () => {
   let root: string;
   let dbPath: string;
   let baseNow: number;

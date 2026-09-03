@@ -17,7 +17,7 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   // compat window lives, and at boot the alias mapping means whichever one is
   // set, both are. Composed rather than written out because a literal pair of
   // spellings on one list degenerates into a duplicate under a mechanical flip
-  // and stays green -- which is how this very list lost the legacy gateway
+  // and stays green -- which is how this very list lost the legacy runtime
   // token on 2026-09-02.
   requireEasyEnvAlias("EASY_GATEWAY_PASSWORD").legacy,
   requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy,

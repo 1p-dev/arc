@@ -40,7 +40,7 @@ export async function reapUntrackedBrowserProfiles(params: {
   // "openclaw", and chrome-mcp profiles are exactly the "existing-session" ones.
   // Their Chromium has therefore never been reaped (#273, #335). Anything of
   // ours still running with no live session behind it is left over from a
-  // previous gateway. The live-session guard matters on an in-process gateway
+  // previous runtime. The live-session guard matters on an in-process runtime
   // restart, where this runs again in a process whose chrome-mcp sessions
   // survived and must not have their browsers shot.
   try {

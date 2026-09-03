@@ -321,7 +321,7 @@ async function defaultTranscribeAudio(params: {
 function defaultDependencies(): WorkspaceAttachmentPreprocessorDependencies {
   return {
     // The plugin has already checked the opaque workspace ID against the target
-    // session. The gateway re-anchors the physical path to that session's agent
+    // session. The runtime re-anchors the physical path to that session's agent
     // workspace instead of trusting a caller-supplied local root.
     resolveAuthorizedWorkspaceRoot: ({ defaultWorkspaceRoot }) => defaultWorkspaceRoot,
     probeAudio: probeAudioSource,

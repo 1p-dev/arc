@@ -1,6 +1,6 @@
 ---
 name: config-auth
-description: "Provider/model auth -- named auth profiles, per-provider failover ordering, billing-failure cooldown tuning. NOTE: profiles + account order have MOVED to the auth-profiles store (auth-profiles.json), managed by the `providers` tool (connect / set_order) + Settings -> Providers, not `site_admin`; this section is now mainly the cooldown-tuning reference. NOT `gateway.auth.*` (gateway HTTP/WebSocket access -- that's config-gateway)."
+description: "Provider/model auth -- named auth profiles, per-provider failover ordering, billing-failure cooldown tuning. NOTE: profiles + account order have MOVED to the auth-profiles store (auth-profiles.json), managed by the `providers` tool (connect / set_order) + Settings -> Providers, not `site_admin`; this section is now mainly the cooldown-tuning reference. NOT `gateway.auth.*` (runtime HTTP/WebSocket access -- that's config-gateway)."
 parent: config-safety
 metadata:
   openclaw:
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # `auth.*` -- provider auth profiles and failover
 
-**This is provider/model auth -- not gateway auth.** For gateway HTTP/WebSocket auth (`gateway.auth.mode`, `token`, `password`, `trusted-proxy`), read `config-gateway`.
+**This is provider/model auth -- not runtime auth.** For runtime HTTP/WebSocket auth (`gateway.auth.mode`, `token`, `password`, `trusted-proxy`), read `config-gateway`.
 
 ## READ FIRST -- profiles + order moved to the auth-profiles store
 
@@ -110,4 +110,4 @@ Hot-applied. Subsequent provider calls use the new auth chain.
 
 - **Profile id in `order[]` doesn't exist in `profiles`.** That entry is skipped in failover -- no load error.
 - **All profiles for a provider in cooldown.** Provider calls fail until cooldown expires. Tune `billingBackoffHours` per provider if the limit fires too often.
-- **Confusing this with `gateway.auth`.** Different section, different purpose. `auth.*` controls how the platform authenticates to model providers; `gateway.auth.*` controls how clients authenticate to the gateway.
+- **Confusing this with `gateway.auth`.** Different section, different purpose. `auth.*` controls how the platform authenticates to model providers; `gateway.auth.*` controls how clients authenticate to the runtime.

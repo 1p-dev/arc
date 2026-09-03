@@ -40,7 +40,7 @@ Determine (in order):
 4. Network exposure (public IP, reverse proxy, tunnel).
 5. Easy gateway status and bind address.
 6. Backup system and status (e.g., Time Machine, system images, snapshots).
-7. Deployment context (local mac app, headless gateway host, remote gateway, container/CI).
+7. Deployment context (local mac app, headless runtime host, remote runtime, container/CI).
 8. Disk encryption status (FileVault/LUKS/BitLocker).
 9. OS automatic security updates status.
    Note: these are not blocking items, but are highly recommended, especially if Easy can access sensitive data.
@@ -176,7 +176,7 @@ After Easy install or first hardening pass, run at least one baseline audit and 
 - `openclaw security audit --deep`
 - `openclaw update status`
 
-Ongoing monitoring is recommended. Use the Easy cron tool/CLI to schedule periodic audits (Gateway scheduler). Do not create scheduled tasks without explicit approval. Store outputs in a user-approved location and avoid secrets in logs.
+Ongoing monitoring is recommended. Use the Easy cron tool/CLI to schedule periodic audits (Runtime scheduler). Do not create scheduled tasks without explicit approval. Store outputs in a user-approved location and avoid secrets in logs.
 When scheduling headless cron runs, include a note in the output that instructs the user to call `healthcheck` so issues can be fixed.
 
 ### Required prompt to schedule (always)
@@ -219,7 +219,7 @@ Do not invent CLI flags or imply Easy enforces host firewall/SSH policies.
 
 Record:
 
-- Gateway identity and role
+- Runtime identity and role
 - Plan ID and timestamp
 - Approved steps and exact commands
 - Exit codes and files modified (best effort)

@@ -39,7 +39,7 @@ function describePlanWarning(warning: ImportPlan["warnings"][number]): string {
         ? `‘${sourceSlug}’`
         : "this archived source";
     if (warning.code === "fold_source_missing") {
-      return `The import will skip the knowledge-source connection for ${source}: no matching Fold source exists on this instance.`;
+      return `The import will skip the knowledge-source connection for ${source}: no matching Fold source exists on this installation.`;
     }
     const candidateCount = warning.candidateSourceIds?.length;
     const matches = candidateCount
@@ -692,10 +692,10 @@ async function uploadBackupPart(
   onProgress: (fraction: number) => void,
 ): Promise<void> {
   const token = gateway.token;
-  if (!token) throw new Error("Gateway not connected");
+  if (!token) throw new Error("Runtime not connected");
 
   // Relative same-origin paths: dev Vite proxies /__jobs__ to the instance and
-  // the deployed UI shares the gateway origin, so neither needs CORS. An
+  // the deployed UI shares the runtime origin, so neither needs CORS. An
   // absolute httpBaseUrl URL (localhost:3248 -> host.example.com) is cross-origin and
   // would be blocked, exactly like the serve-file download was.
   const startRes = await fetch("/__jobs__/workspace-upload/start", {

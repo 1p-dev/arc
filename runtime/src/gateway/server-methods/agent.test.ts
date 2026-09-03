@@ -586,7 +586,7 @@ describe("gateway agent handler", () => {
     const context = makeContext();
     primeMainAgentRun();
     mocks.agentCommand.mockClear();
-    // The marker is gateway state (chunk 19 moved it out of the plugin), so
+    // The marker is runtime state (chunk 19 moved it out of the plugin), so
     // this seeds the real one rather than the globalThis bridge it used to
     // reach it through.
     markAutoContinuationPending(
@@ -2031,7 +2031,7 @@ describe("gateway agent handler", () => {
 
   it("keeps owner authority for an internal system-entry callback on the synthetic gateway client (#421)", async () => {
     // A timer callback (cron sessionInput) dispatches on the real synthetic
-    // plugin client: role "operator", operator.write scope, backend gateway
+    // plugin client: role "operator", operator.write scope, backend runtime
     // client info, with the server-granted internal system-entry permission.
     // That client shape matches the operator-write provenance default, so
     // without the system-entry carve-out the run is mislabelled external_user:
@@ -2330,7 +2330,7 @@ describe("gateway agent handler", () => {
    * describing nothing (verify-44's refusal audit).
    *
    * Nothing was relying on it: `agent.identity.get` has no caller in the
-   * gateway, the UI, the plugin, services or the browser extension. It is an
+   * runtime, the UI, the plugin, services or the browser extension. It is an
    * advertised method with no consumer, which is why the fabrication survived.
    */
   it("refuses an unknown agent id, in the sentence the other agent RPCs use", async () => {

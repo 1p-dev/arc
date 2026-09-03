@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Capture every gateway RPC the tool issues, with canned responses.
+// Capture every runtime RPC the tool issues, with canned responses.
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 
 /**
- * The tool moved to the gateway in chunk 11 and imports the loopback client
+ * The tool moved to the runtime in chunk 11 and imports the loopback client
  * DIRECTLY, so a mock of `easy/plugin-sdk/easy-gateway` would be INERT here --
  * the suite would pass while every call opened a real connection. The mock
  * follows the import.
@@ -262,7 +262,7 @@ describe("providers tool", () => {
   });
 
   // Canon sweep defect 3 (PLAN.md §8): a cooldown lift aimed at ONE account
-  // must clear only that account. The gateway RPC already distinguishes
+  // must clear only that account. The runtime RPC already distinguishes
   // profileId (one account) from provider (every account of that provider);
   // the tool only exposed `provider`, so an agent lifting one account either
   // wiped its siblings' backoff state or, passing the profileId it read from
@@ -277,7 +277,7 @@ describe("providers tool", () => {
   });
 
   it("clear_cooldown refuses a profileId-shaped value passed as provider", async () => {
-    // "openai-codex:abc" can never match a provider id in the gateway's
+    // "openai-codex:abc" can never match a provider id in the runtime's
     // clear-by-provider branch; it would clear nothing while reporting ok.
     const res = await run({ action: "clear_cooldown", provider: "openai-codex:abc-123" });
     expect(res.status).toBe("error");

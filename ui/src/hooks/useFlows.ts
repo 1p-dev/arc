@@ -1,4 +1,4 @@
-// Gateway hooks for the Flows Library (flow definitions + their
+// Runtime hooks for the Flows Library (flow definitions + their
 // registered trigger subscriptions).
 //
 // Data: `flowdown.listFlows` returns every parsed FLOW.md across every

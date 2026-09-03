@@ -36,7 +36,7 @@ type PayloadLogConfig = {
 
 // previous_message_id per session for the cache-diagnosis beta. Debug-scoped
 // and bounded: entries are tiny and the cap only matters on long-lived
-// gateways with the payload log left on.
+// runtimes with the payload log left on.
 const lastResponseIdBySession = new Map<string, string>();
 const LAST_RESPONSE_ID_CAP = 512;
 

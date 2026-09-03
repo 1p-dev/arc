@@ -1,6 +1,6 @@
 /**
  * THE FLIP (plugin-migration chunk 23): the team-orchestration plugin's
- * `register()` body, verbatim, run by the gateway itself.
+ * `register()` body, verbatim, run by the runtime itself.
  *
  * `server.impl.ts` calls `installEasyRegistrations` once per process, at the
  * exact position the plugin loader used to run `register()` -- after
@@ -28,8 +28,8 @@
  *     used, so log output is unchanged
  *   - config                 -> the startup config, as the loader passed it
  *
- * The ownership gate ("process owns no gateway lifecycle") retired with the
- * loader path: this module only runs inside the gateway process, by
+ * The ownership gate ("process owns no runtime lifecycle") retired with the
+ * loader path: this module only runs inside the runtime process, by
  * construction. Everything else in the body is VERBATIM from
  * plugin/index.ts, comments included -- where a comment says "plugin", read
  * it as this flipped registration surface.
@@ -126,7 +126,7 @@ import { createFlowPatchTool } from "./runtime/flowPatchTool.js";
 import { createFlowInstantiateTool } from "./runtime/flowInstantiateTool.js";
 import { createFlowStepTool } from "../../agents/tools/flowdown/flow-step.js";
 import { createFlowResponseTool } from "./runtime/flowResponseTool.js";
-// The sessions domain is gateway-owned (runtime src/sessions, src/chat-catalog,
+// The sessions domain is runtime-owned (runtime src/sessions, src/chat-catalog,
 // src/agents/tools/sessions); the plugin still registers its hooks and tools
 // and starts its reaper, through the migration seam, until chunks 22 and 23
 // take those registrations too.
@@ -138,7 +138,7 @@ import { sessionIndexReassignProject } from "../../chat-catalog/session-index.js
 import { createActiveRunsTool } from "../../agents/tools/active-runs.js";
 import { createSubagentRunsTool } from "../../agents/tools/subagent-runs.js";
 import { createFlushModelCachesTool, registerModelCacheFlushMethod } from "../../agents/tools/model-cache-flush.js";
-// The two ACP harness tools, now gateway-owned. oc_acp_test is the smoke test
+// The two ACP harness tools, now runtime-owned. oc_acp_test is the smoke test
 // that surfaces the real ACP error (e.g. "Authentication required") instead of
 // an opaque acpx exit code; oc_acpx_setup is the safe, idempotent config enable
 // via the sanctioned writer, plus status.
@@ -164,10 +164,10 @@ import { reconcileOrphanProjectLinks, registerOrchestrationEntityPresenceChecks 
 import { syncSystemAgentProjectPolicy } from "../../agents/tags/store.js";
 import { getEasyBuildInfo as getBuildInfo } from "../../platform/build-info.js";
 import { bootTime, bootTimeSync, bootRun } from "../../infra/boot-profiler.js";
-// Backup / Restore — selective export/import. Static imports so the gateway
+// Backup / Restore — selective export/import. Static imports so the runtime
 // methods register SYNCHRONOUSLY inside register() (see the registration block
 // below). Registering them via a deferred bootRun lost the race against the
-// gateway's one-time handler-map snapshot, which is why backup.* surfaced as
+// runtime's one-time handler-map snapshot, which is why backup.* surfaced as
 // "unknown method". Keep these eager.
 import { registerBackupGatewayMethods } from "../../backup/gateway.js";
 import { startBackupTtlCleaner } from "../../backup/ttl-cleaner.js";
@@ -181,11 +181,11 @@ type EasyRegistrationsInput = {
  * The register-once guard (deploy 63's rule: a repeat is a no-op, never a
  * throw; refusal is for cross-owner collisions). `runGatewayLoop`'s
  * in-process restart arm -- the fallback when a full process respawn fails
- * or is disabled, reachable live from config.patch/apply, the gateway tool,
+ * or is disabled, reachable live from config.patch/apply, the runtime tool,
  * site-admin and /restart -- calls `startGatewayServer` again in the SAME
  * module graph, and a second pass here would hit
  * `registerCoreGatewayHandler`'s cross-owner refusal on its own names
- * ("core gateway method already registered: platform.versions") and crash
+ * ("core runtime method already registered: platform.versions") and crash
  * the restarted boot. Module-scoped deliberately: every registry this
  * function writes (core handlers, tool factories, hooks, services, routes)
  * is module-scoped in the same graph, so guard and state live and die
@@ -240,7 +240,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
 
 
     // ── Registry-facing remnants of the old runBootSequence ─────────────
-    // The one-shot boot side effects run from the gateway now
+    // The one-shot boot side effects run from the runtime now
     // (runtime/src/gateway/easy-boot.ts, before loadGatewayPlugins), so this
     // block keeps ONLY what must be recorded on every registry generation, in
     // the same relative order the boot sequence registered it.
@@ -249,15 +249,15 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     api.logger.info(`[plugin] build: ${buildInfo.commit} @ ${buildInfo.builtAt}`);
     const stateDir = api.runtime.state.resolveStateDir();
 
-    // The `platform.versions` RPC over the gateway's component-versions cache
-    // (the cache itself starts in gateway boot).
+    // The `platform.versions` RPC over the runtime's component-versions cache
+    // (the cache itself starts in runtime boot).
     registerComponentVersionsRpc(api);
 
     // Ensure denied tools are in the config (persisted). The one-shot guard is
     // gone with the boot move: register() runs once per registry generation
     // (register-once loader), the writer is lock-serialised and SKIP_WRITE
     // idempotent, so the at-most-three sequential generation passes are safe.
-    // The whole tool-deny module moves to the gateway with the hook remnants.
+    // The whole tool-deny module moves to the runtime with the hook remnants.
     // Deliberately NOT routed through the boot limiter (bootRun): its runtime
     // is dominated by waiting its turn on the shared config lock (near-zero
     // CPU), and a lock waiter camping one of the two boot-gate slots stalls
@@ -272,10 +272,10 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     });
 
     // Do not process-global guard this registration. Under the old loader the
-    // first evaluation could belong to a short-lived registry the gateway never
+    // first evaluation could belong to a short-lived registry the runtime never
     // starts; under the generation loader (chunk 23, 2026-08-30) every register()
     // pass extends its generation's ONE shared registry, so a service recorded by
-    // an earlier scoped pass IS in the registry the gateway serves and starts --
+    // an earlier scoped pass IS in the registry the runtime serves and starts --
     // pinned by "starts a service registered by an earlier scoped pass exactly
     // once" in runtime/src/plugins/loader.register-once.test.ts. The rule stands
     // either way: register() runs once per generation, and a NEW generation
@@ -327,15 +327,15 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     // resolvePluginTools appends them after the registry's entries, and the
     // installer records each definition into the tool registry itself.
 
-    // The /trace command is the gateway's own core command
+    // The /trace command is the runtime's own core command
     // (runtime/src/agents/registry/trace-command-install.ts, chunk 23).
 
-    // Easy's HTTP surface is registered by the gateway itself as CORE routes
+    // Easy's HTTP surface is registered by the runtime itself as CORE routes
     // (runtime/src/gateway/easy-http/, chunk 23, ruling R1).
 
 
     // Keep user-facing background-work claims tied to a coordinator or helper
-    // turn that the gateway durably accepted during this conversation turn.
+    // turn that the runtime durably accepted during this conversation turn.
     installUnattendedPromiseGuard(api);
 
     // subagent_ended hook: nudge a worker that ended its run without
@@ -344,7 +344,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     installSilentExitReminderHook(api);
     installWorkerLedgerHooks(api);
 
-    // after_tool_call + llm_input + llm_output (prompt capture): a gateway
+    // after_tool_call + llm_input + llm_output (prompt capture): a runtime
     // module since chunk 09 series B, installed from here because core has no
     // typed-hook registration yet (chunk 22). Same line, same order.
     installLlmCaptureHooks(api);
@@ -414,7 +414,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     registerAskVerbsV4(api);
     registerAskHumanVerbsV4(api);
     registerContactsVerbsV4(api);
-    // UI-facing CRUD methods for the /manage/contacts page (gateway
+    // UI-facing CRUD methods for the /manage/contacts page (runtime
     // namespace `contacts.*` and `contacts.lists.*`). Mirrors the
     // agent-tool surface so the UI and the LLM stay in lockstep.
     registerContactsGatewayV4(api);
@@ -433,7 +433,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     // for ready and then for a quiet loop now, both capped, on the same
     // `waitForBootWindowToClear` the sandbox jail sweep uses (#669). Its own
     // process-global gate handles the ~7 register contexts, and it degrades
-    // loudly rather than throwing: a gateway that cannot rehydrate flow runs
+    // loudly rather than throwing: a runtime that cannot rehydrate flow runs
     // must still serve chat.
     //
     // No `bootTime`/`bootRun` wrapper: those print `[boot] start` at CALL time
@@ -461,7 +461,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
 
     // Contacts directory mutation tool. The agent runs all CRUD over
     // contacts + their channel rows through this single tool; reads
-    // go through rt.contacts.* gateway methods (callable from flows
+    // go through rt.contacts.* runtime methods (callable from flows
     // too). Workspace scoping: until multi-workspace tenancy lands,
     // we anchor everything under a stable "default" workspaceId. The
     // schema and CRUD already index on workspaceId, so swapping to a
@@ -475,8 +475,8 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
 
     // TEMPORARY-#74-RECOVERY-TOOLS -- session-recovery tools wrapping the
     // new sessions.repoint / sessions.reload / sessions.cache_status
-    // gateway RPCs. Toolset id `temp-session-recovery-74` for visual
-    // grouping. Remove once the gateway tool's enum is extended (g1 fork)
+    // runtime RPCs. Toolset id `temp-session-recovery-74` for visual
+    // grouping. Remove once the runtime tool's enum is extended (g1 fork)
     // or a plugin RPC namespace replaces them. See runtime
     // src/agents/tools/sessions/session-recovery.ts for full context.
     api.registerTool((_ctx: any) => createFlushModelCachesTool());
@@ -490,7 +490,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     api.registerTool((_ctx: any) => createSessionsRecoverAllTool());
     api.registerTool((_ctx: any) => createSessionsRestoreFromArchiveTool());
     api.registerTool((_ctx: any) => createSessionsFindResetStubsTool());
-    // Read-only view of the gateway's in-flight run set (gateway-restart
+    // Read-only view of the runtime's in-flight run set (gateway-restart
     // detection). See runtime/assets/skills/troubleshooting + skill-data/active-runs.
     api.registerTool((_ctx: any) => createActiveRunsTool());
     // Read-only view of the subagent run registry -- surfaces never-ended
@@ -512,7 +512,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     // Flow run management — exposes flow.runs.start / get as agent
     // tools so an operator can fire a v4 flow from chat and watch it.
     // Without these, an LLM trying to "run my flow" falls back to ad-hoc
-    // shell or misuses Easy's `gateway` built-in (which is for
+    // shell or misuses Easy's `runtime` built-in (which is for
     // process management, not RPC calls).
     api.registerTool((ctx: any) => createFlowRunsStartToolV4(ctx?.sessionKey));
     api.registerTool((_ctx: any) => createFlowRunsGetToolV4());
@@ -539,7 +539,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     api.registerTool((_ctx: any) => createFlowRunsTreeToolV4());
     api.registerTool((_ctx: any) => createFlowRunsClearToolV4());
     // flow_build is the v4 build acceptance gate — workers used to hand-roll
-    // a WebSocket gateway client to reach flow.build (an anti-pattern lifted
+    // a WebSocket runtime client to reach flow.build (an anti-pattern lifted
     // into flowdown-compiler-node/SKILL.md the hard way after several worker
     // sessions reinvented it). Exposing it as a plugin tool here means the
     // worker just calls it like flow_runs_start. See flowBuildTool.ts.
@@ -565,7 +565,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     // mediator-LLM action.
 
     // Flow conversation lock — note: the actual muzzle happens in the
-    // existing inbound_claim handler in the gateway's channels/operator/setup.ts.
+    // existing inbound_claim handler in the runtime's channels/operator/setup.ts.
     // When a flow's artifact calls channel_send, flowRuntimeGateway
     // both acquires the lock AND binds the conversation to our plugin
     // session via createConversationBindingRecord. Easy then fires
@@ -575,18 +575,18 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     // never sees the inbound, so it never replies. No outbound
     // intercept is needed.
 
-    // flowdown.* + provider.test UI gateway methods moved to src/rpc/flowdown-ui.ts.
+    // flowdown.* + provider.test UI runtime methods moved to src/rpc/flowdown-ui.ts.
     registerFlowdownUiRpcs(api);
 
     // ── Operator channel ────────────────────────────────────────────────
     setupOperatorChannel(api);
 
-    // before_model_resolve passthrough + voice routing moved to the gateway's
+    // before_model_resolve passthrough + voice routing moved to the runtime's
     // src/gateway/passthrough-hooks.ts (plugin-migration chunk 16).
     installPassthroughHook(api);
 
     // Passthrough session cleanup is handled by the periodic reaper the
-    // gateway boot starts (startPassthroughReaper, easy-boot.ts) -- 72h
+    // runtime boot starts (startPassthroughReaper, easy-boot.ts) -- 72h
     // retention, hourly sweep. The previous
     // agent_end hook was unreliable and left thousands of orphan transcripts.
 
@@ -670,18 +670,18 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
       }
     })();
 
-    // The voice prime runner and tunnel are the gateway's
+    // The voice prime runner and tunnel are the runtime's
     // (runtime/src/voice/gateway-install.ts via startGatewaySidecars, chunk 23);
-    // every voice.* gateway method has been core since chunk 12.
+    // every voice.* runtime method has been core since chunk 12.
 
-    // agent-usage.* are core gateway handlers
+    // agent-usage.* are core runtime handlers
     // (runtime/src/agents/usage/rpc.ts via server-methods.ts, chunk 23).
 
     // Self-heal the hosted branding assets on boot: regenerate the resized
     // logo/favicon/icon set + manifest from the current site settings if the
     // branding dir is missing or stale (fresh pod, volume reset, or a logo that
     // predates the hosted-asset pipeline). Best-effort and non-blocking — a
-    // transcode failure must never hold up gateway startup.
+    // transcode failure must never hold up runtime startup.
     //
     // Guarded so it runs ONCE per process. register() fires from ~6 plugin
     // contexts; unguarded, this re-ran the sharp transcode pipeline concurrently
@@ -705,16 +705,16 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
       })();
     }
 
-    // onboard.* gateway methods are the gateway's own as of plugin-migration
+    // onboard.* runtime methods are the runtime's own as of plugin-migration
     // chunk 11 unit 6; nothing to register here.
 
     // --- Backup / Restore ---
-    // Gateway methods register SYNCHRONOUSLY in the rpc-registration block below
+    // Runtime methods register SYNCHRONOUSLY in the rpc-registration block below
     // (next to registerJobRpcs) so they land in the shared handler map BEFORE the
-    // gateway snapshots it. Registering them via a deferred bootRun is what caused
+    // runtime snapshots it. Registering them via a deferred bootRun is what caused
     // backup.* to surface as "unknown method": the snapshot was taken first.
     // Only the process-global TTL reaper timer is deferred here — it is not a
-    // gateway handler, so it has no ordering constraint against that snapshot.
+    // runtime handler, so it has no ordering constraint against that snapshot.
     // No `__backupTtlStarted` flag any more: the reaper's timer lives on a
     // process-wide slot inside the module, so a second start is a no-op from
     // either module graph and the guard belongs where the timer is.
@@ -728,9 +728,9 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
       }
     });
 
-    // --- Gateway methods ---
-    // All job.* gateway methods + agent.tasks live in src/rpc/job.ts.
-    // All workspace.* gateway methods live in src/rpc/workspace.ts. Both
+    // --- Runtime methods ---
+    // All job.* runtime methods + agent.tasks live in src/rpc/job.ts.
+    // All workspace.* runtime methods live in src/rpc/workspace.ts. Both
     // register in-place via api.registerGatewayMethod -- ordering relative
     // to other RPC groups does not matter (each method is independent).
     // Whole RPC-group block timed as one span: each registerXxxRpcs runs its
@@ -752,38 +752,38 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
           }
         });
       }
-      // workspace.googleDrive.connect is a core gateway handler
+      // workspace.googleDrive.connect is a core runtime handler
       // (runtime/src/gateway/server-methods/workspace.ts, chunk 23); the
       // other 38 workspace methods have been core since chunk 08.
-      // project.avatar.* are core gateway handlers
+      // project.avatar.* are core runtime handlers
       // (runtime/src/gateway/server-methods/project-avatars.ts, chunk 23).
 
-      // skills.* and project.skills.* are core gateway handlers
+      // skills.* and project.skills.* are core runtime handlers
       // (runtime/src/agents/skills/rpc.ts via server-methods.ts, chunk 23).
 
       // Agent lifecycle, profiles, forge.commit, agent.delete, forge/flowEditor
       // session activation -- all moved to src/rpc/agent-management.ts.
       // agents.profiles, agent.*, forge.session.*, flowEditor.session.activate
-      // and agent.tools.* are core gateway handlers
+      // and agent.tools.* are core runtime handlers
       // (runtime/src/agents/registry/management-rpc.ts via server-methods.ts,
       // chunk 23; the roots step retired the skill-content fact this binding
       // used to carry).
 
-      // prompt-config.* (+ system-prompt) are core gateway handlers
+      // prompt-config.* (+ system-prompt) are core runtime handlers
       // (runtime/src/agents/prompt-config/rpc.ts via server-methods.ts, chunk 23).
 
       // orchestration.events.* + search.* are CORE handlers now
       // (runtime/src/gateway/server-methods/search-events.ts, chunk 20).
 
-      // fold.*, fold_sources.* and context_connections.* are core gateway
+      // fold.*, fold_sources.* and context_connections.* are core runtime
       // handlers (runtime/src/gateway/server-methods/{fold,fold-sources,
       // context-connections}.ts, chunk 23).
 
-      // onboarding.*, update.* and health.ready are core gateway handlers
+      // onboarding.*, update.* and health.ready are core runtime handlers
       // (runtime/src/gateway/server-methods/platform-status.ts, chunk 23).
 
       // backup.* — selective export/import. MUST be synchronous (here, not in a
-      // deferred bootRun) so the handlers land in the registry before the gateway
+      // deferred bootRun) so the handlers land in the registry before the runtime
       // takes its one-time handler-map snapshot. registerGatewayMethod dedups a
       // re-register, so running this on every register() pass is safe.
       // The backup layer resolves its own skill roots from the canon now. This

@@ -11,7 +11,7 @@ export type GatewayWsClient = {
   canvasHostUrl?: string;
   canvasCapability?: string;
   canvasCapabilityExpiresAtMs?: number;
-  /** Server-issued context. Gateway clients cannot supply this through connect params. */
+  /** Server-issued context. Runtime clients cannot supply this through connect params. */
   internal?: {
     allowEphemeralSessionDelete?: boolean;
     allowAcpSessionCreate?: boolean;

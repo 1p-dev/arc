@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { normaliseApiKeyUsage } from "@/lib/api-key-usage";
 
 /**
- * Per-key spend through the LLM endpoints (#427). The gateway records it; these
+ * Per-key spend through the LLM endpoints (#427). The runtime records it; these
  * cover the UI seam, where a renamed or missing field would silently render as
  * "nothing spent" rather than failing loudly.
  */

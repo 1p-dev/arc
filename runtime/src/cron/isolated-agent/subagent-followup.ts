@@ -117,7 +117,7 @@ export async function readDescendantSubagentFallbackReply(params: {
 
 /**
  * Waits for descendant subagents to complete using a push-based approach:
- * each active descendant run is awaited via `agent.wait` (gateway RPC) instead
+ * each active descendant run is awaited via `agent.wait` (runtime RPC) instead
  * of a busy-poll loop.  After all active runs settle, a short grace period
  * polls the cron agent's session for a post-orchestration synthesis message.
  */

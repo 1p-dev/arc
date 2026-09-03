@@ -7,7 +7,7 @@
  * release tag; on bare metal it was the `0.0.0` sentinel, which the plugin
  * turned into a `M.D.HHMM` build date (`8.20.1744`) at every boot, and the
  * gate wrote that date into `update-db.json` as the version last walked
- * through. The platform version is the gateway's now (`0.3.176`, or a dev
+ * through. The platform version is the runtime's now (`0.3.176`, or a dev
  * stamp `0.3.176-dev.<utc>.<sha>`), and `compareSemver` reads a date as a
  * version that is AHEAD of every real release -- so on such a host the gate
  * would never fire again. This rewrites the date to the running platform
@@ -15,7 +15,7 @@
  *
  * The file is where the gate keeps it (`update-gate/db.ts updateDbPath`, under
  * the default agent's workspace); the workspace is the config's, resolved by
- * the gateway. Nothing here is a literal path.
+ * the runtime. Nothing here is a literal path.
  */
 
 import fs from "node:fs";

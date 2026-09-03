@@ -365,7 +365,7 @@ describe("exec approvals", () => {
     expect(calls).not.toContain("exec.approval.request");
   });
 
-  // Issue #386. Elevated forces the gateway host and deliberately bypasses host
+  // Issue #386. Elevated forces the runtime host and deliberately bypasses host
   // routing, which makes it the one remaining route when the configured sandbox
   // host has no runtime for the session. Every other elevated test in this file
   // runs with no configured host, so moving the routing call ahead of the
@@ -381,7 +381,7 @@ describe("exec approvals", () => {
       approvalRunningNoticeMs: 0,
       // defaultLevel "off" makes elevation opt-in per call. With "ask", as the
       // tests above use, elevatedMode defaults to "ask" and EVERY call is
-      // elevated, which would take the plain call down the gateway path too and
+      // elevated, which would take the plain call down the runtime path too and
       // quietly void the first assertion.
       elevated: { enabled: true, allowed: true, defaultLevel: "off" },
     });

@@ -1,6 +1,6 @@
 // The two backends behind the flow-runtime and host-site fallback: the
 // in-process runtime one, and the loopback-gateway one used when the caller has
-// no gateway request scope. The client itself lives in ./client.ts.
+// no runtime request scope. The client itself lives in ./client.ts.
 import { connectGatewayClient } from "./client.js";
 
 type SubagentRunRequest = {

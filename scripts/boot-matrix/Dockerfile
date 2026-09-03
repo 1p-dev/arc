@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# The boot-matrix rehearsal image: the REAL gateway, built from source the way
+# The boot-matrix rehearsal image: the REAL runtime, built from source the way
 # the shipped image builds it, on a PUBLIC base only.
 #
 # The production `Dockerfile` at the repository root pulls two private ghcr
@@ -15,7 +15,7 @@
 #
 # Deliberately absent, and why each is irrelevant to a boot rehearsal:
 #   - claw-bin / easy-vault (private, prebuilt binaries): start.sh degrades to a
-#     warning when the broker is missing and the gateway boots without it.
+#     warning when the broker is missing and the runtime boots without it.
 #   - chromium / chrome-headless-shell / playwright, acpx, mcporter, uv: agent
 #     runtime tooling, reached long after readiness.
 #   - sshd + the sandbox agent runtime: start.sh warns and continues.

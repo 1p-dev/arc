@@ -5,7 +5,7 @@ import { isOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
 
 /**
  * Chunk 05 characterisation: the tool catalogue's contract, pinned before the
- * module moves to the gateway and kept byte-for-byte after.
+ * module moves to the runtime and kept byte-for-byte after.
  *
  * The catalogue is what `tools_search`, `context_search`'s tool source, the
  * `agent.tools.catalogue` RPC and the not-found classifier read, and its

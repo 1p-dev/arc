@@ -476,7 +476,7 @@ export function createFlowdownCheckCapabilitiesTool(
 }
 
 /**
- * Gateway method handler for flowdown.checkCapabilities -- called by the UI.
+ * Runtime method handler for flowdown.checkCapabilities -- called by the UI.
  * Accepts either an absolute path or a workspace-relative path plus
  * workspaceId. Tolerant of accidentally double-joined paths via the
  * shared resolveFlowPath helper.

@@ -20,7 +20,7 @@ const state = vi.hoisted(() => ({
   started: [] as Record<string, unknown>[],
 }));
 
-// The gateway stub lives in `vi.hoisted` because the `vi.mock` factory below is
+// The runtime stub lives in `vi.hoisted` because the `vi.mock` factory below is
 // hoisted above every top-level const; a plain `const` here is not initialised
 // by the time the factory runs.
 const gateway = vi.hoisted(() => {

@@ -180,7 +180,7 @@ export function parseSchtasksQuery(output: string): ScheduledTaskInfo {
     info.lastRunTime = lastRunTime;
   }
   // Some Windows locales/versions emit "Last Result" instead of "Last Run Result".
-  // Accept both so gateway status is not falsely reported as "unknown" (#47726).
+  // Accept both so runtime status is not falsely reported as "unknown" (#47726).
   const lastRunResult = entries["last run result"] ?? entries["last result"];
   if (lastRunResult) {
     info.lastRunResult = lastRunResult;

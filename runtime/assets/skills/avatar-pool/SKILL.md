@@ -1,6 +1,6 @@
 ---
 name: avatar-pool
-description: How to pick a face from the spare avatar pool -- for a newly forged agent, or to change YOUR OWN avatar (any agent can restyle itself; omit agentId in avatar_set). Browse with avatar_browse (filter by gender/category/text, show previews by embedding each result's imageUrl in chat markdown, never inlined bytes), assign with avatar_set source "pool:<slug>", match the persona name to the avatar's apparent gender, and how the pool is hosted (bundled images served by the /__avatar-pool__/<slug> gateway route). Load when forging a CRAFT or synthesised agent (they ship no avatar), when swapping an agent's look, or when asked to change your own avatar. Referenced by agent-router, forge, synthesise-peks.
+description: How to pick a face from the spare avatar pool -- for a newly forged agent, or to change YOUR OWN avatar (any agent can restyle itself; omit agentId in avatar_set). Browse with avatar_browse (filter by gender/category/text, show previews by embedding each result's imageUrl in chat markdown, never inlined bytes), assign with avatar_set source "pool:<slug>", match the persona name to the avatar's apparent gender, and how the pool is hosted (bundled images served by the /__avatar-pool__/<slug> runtime route). Load when forging a CRAFT or synthesised agent (they ship no avatar), when swapping an agent's look, or when asked to change your own avatar. Referenced by agent-router, forge, synthesise-peks.
 metadata:
   openclaw:
     emoji: "\U0001F5BC"
@@ -34,7 +34,7 @@ each `{ slug, name, gender, description, category, imageUrl }`:
   pool churns -- browse again for a different set; don't assume a stable order.
 - **`description`** is a one-line read of the face (age, attire, vibe, the persona
   it suits) -- use it to judge fit.
-- **`imageUrl`** is a relative gateway path (`/__avatar-pool__/<slug>`) that the
+- **`imageUrl`** is a relative runtime path (`/__avatar-pool__/<slug>`) that the
   chat UI resolves against the platform origin -- it IS the preview.
 
 **Show, don't tell.** When the operator is choosing, browse with a tight filter
@@ -72,7 +72,7 @@ image. **The pool's own FirstName labels are NOT reliable** -- always trust the
   `plugin/scripts/build-avatar-pool-index.mjs` from the catalogue
   `planning/agent-template-catalogue/avatar-gender-pool.json`. `avatar_browse`
   reads this index; it never walks the image dir.
-- At runtime the gateway serves each image at **`/__avatar-pool__/<slug>`**
+- At run time the runtime serves each image at **`/__avatar-pool__/<slug>`**
   (`plugin/src/register/http-routes.ts`, `image/webp`, kebab-slug whitelist +
   path-traversal guard), which is what `imageUrl` points to. To add avatars: drop
   new `<slug>.webp` files in and rebuild the index.

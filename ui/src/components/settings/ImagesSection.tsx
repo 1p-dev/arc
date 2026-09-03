@@ -7,7 +7,7 @@ import { groupModelsByFamily } from "@/components/modelProviders";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// The image-generation default lives in gateway config at
+// The image-generation default lives in runtime config at
 // `agents.defaults.imageGenerationModel` (a `provider/model` ref, accepted as a
 // bare string or `{ primary }`). It is the field the image_generate tool and
 // runtime already read, so a selection here flows straight through to

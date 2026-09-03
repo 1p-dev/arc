@@ -382,7 +382,7 @@ function TurnQueuePanel({
           <p className="text-sm font-medium text-foreground">{statusLine}</p>
           <p className="text-xs text-muted-foreground">
             {queue.budget !== null
-              ? `Concurrency is capped for this instance's CPU allocation; queued work runs automatically when a slot frees. ${queue.reservedInteractive} slot${queue.reservedInteractive === 1 ? " is" : "s are"} reserved for chat.`
+              ? `Concurrency is capped for this installation's CPU allocation; queued work runs automatically when a slot frees. ${queue.reservedInteractive} slot${queue.reservedInteractive === 1 ? " is" : "s are"} reserved for chat.`
               : "Queued work runs automatically when dispatch resumes."}
           </p>
         </div>
@@ -538,7 +538,7 @@ function ResolvedActiveAgents() {
       || (effectiveProjectId === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : "this project")
     : null;
   const scopeDescription = !projectsEnabled
-    ? "Live conversations on this instance."
+    ? "Live conversations on this installation."
     : effectiveAllProjects
       ? "Live conversations across all projects."
     : `Live conversations in ${selectedProjectName ?? selectedProject?.name ?? "the selected project"}.`;

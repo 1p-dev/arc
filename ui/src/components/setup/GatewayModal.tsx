@@ -10,7 +10,7 @@ import { ErrorInfoBox, getErrorInfo, INSTANCE_UNAVAILABLE } from "./setupErrors"
 export type ConnectionPhase =
   | "connecting" // first attempt / post-login handshake
   | "reconnecting" // an established connection dropped, auto-retrying
-  | "verifying" // connected, probing readiness ("Checking gateway")
+  | "verifying" // connected, probing readiness ("Checking runtime")
   | "error"; // errored, retrying with the instance-unavailable detail
 
 interface PhaseCopy {
@@ -21,7 +21,7 @@ interface PhaseCopy {
 const PHASE_COPY: Record<ConnectionPhase, PhaseCopy> = {
   connecting: { title: "Connecting", subtitle: "Establishing connection…" },
   reconnecting: { title: "Reconnecting", subtitle: "This will happen automatically." },
-  verifying: { title: "Checking gateway", subtitle: "Verifying connection…" },
+  verifying: { title: "Checking runtime", subtitle: "Verifying connection…" },
   error: { title: "Establishing Connection", subtitle: "This is done automatically." },
 };
 
@@ -82,7 +82,7 @@ interface GatewayModalProps {
   error?: unknown;
   /** First-time connect: a Cancel button back to the login form. */
   onCancel?: () => void;
-  /** Stuck/reconnect escape — wipes the saved gateway and reloads to login. */
+  /** Stuck/reconnect escape — wipes the saved runtime and reloads to login. */
   onEscape?: () => void;
   /** Hide the blocking card while leaving the current page available to read. */
   onDismiss?: () => void;
@@ -125,7 +125,7 @@ export function GatewayModal({
   return (
     // z-[10000]: the connection overlay sits above EVERYTHING -- every modal,
     // the site-assist chat (z-40) and its usage dropdowns (z-[600]), the dev
-    // debug bar (z-[9999]). When the gateway is unreachable nothing else is
+    // debug bar (z-[9999]). When the runtime is unreachable nothing else is
     // usable, so nothing may paint over it. Rendered near the App root, so it
     // competes in the root stacking context.
     <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">

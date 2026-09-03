@@ -257,7 +257,7 @@ describe("providers: the provider-level switch", () => {
       provider: "openai-codex",
       source: "profile",
       type: "oauth",
-      // The #488 projection: computed gateway-side through the canon
+      // The #488 projection: computed runtime-side through the canon
       // derivation, present on every row, consumed as-is by the UI.
       providerSwitchedOff: state.providerOff,
       // Only the FIRST account carries a disable, so a test can tell an
@@ -406,10 +406,10 @@ describe("providers: the provider-level switch", () => {
 
   it("consumes the projection as given, without re-deriving it", async () => {
     // My earlier local read matched ids by a plain lowercase compare and would
-    // have shown an ALIASED switched-off provider as on. The gateway now
+    // have shown an ALIASED switched-off provider as on. The runtime now
     // normalises once (kimi-code -> kimi) and the UI consumes the answer.
     state.accountLabels = [PROFILE_ID, SECOND_ID];
-    state.providerOff = true; // alias-normalised gateway-side now
+    state.providerOff = true; // alias-normalised runtime-side now
     render(<ProvidersSection />);
     expect(await screen.findByText("Off")).toBeInTheDocument();
   });

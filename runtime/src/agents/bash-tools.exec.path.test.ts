@@ -268,7 +268,7 @@ describe("exec host env validation", () => {
     const text = normalizeText(result.content.find((c) => c.type === "text")?.text);
     expect(text).toContain("ok");
     // The missing sandbox runtime is a standing config condition, reported once
-    // to the gateway log (#386). It must never prefix the tool output: callers
+    // to the runtime log (#386). It must never prefix the tool output: callers
     // parse that text, and a banner on every command corrupts them.
     expect(text).not.toContain("Warning:");
     expect(text).not.toContain("gateway host");
@@ -315,7 +315,7 @@ describe("exec host env validation", () => {
 
     for (const message of refusals) {
       expect(message).toBeTruthy();
-      // Pre-fix, the gateway request answered "exec host not allowed ...
+      // Pre-fix, the runtime request answered "exec host not allowed ...
       // configure tools.exec.host=sandbox", i.e. set the value already refusing
       // the call, which sent the caller back to the other refusal.
       expect(message).toContain("no supported execution route");

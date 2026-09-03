@@ -1,4 +1,4 @@
-// Gateway RPC methods for backup export/import/audit.
+// Runtime RPC methods for backup export/import/audit.
 //
 // Wire into plugin/index.ts register() with:
 //   import { registerBackupGatewayMethods } from "./src/backup/gateway.js";

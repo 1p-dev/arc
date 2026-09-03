@@ -140,7 +140,7 @@ describe("listAgentSkills", () => {
   // no skills, or the Skills tab renders an empty roster over an error.
   it("reports a failed lookup instead of an empty roster", async () => {
     const gateway = {
-      request: vi.fn().mockRejectedValue(new Error("gateway exploded")),
+      request: vi.fn().mockRejectedValue(new Error("runtime exploded")),
     };
     const { result } = renderHook(() =>
       useScopedAgentSkillList(

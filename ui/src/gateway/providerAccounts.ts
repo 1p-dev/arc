@@ -1,7 +1,7 @@
 import type { GatewayClient } from "./client";
 
 /**
- * Account identity parsed by the gateway for an OAuth provider (Claude /
+ * Account identity parsed by the runtime for an OAuth provider (Claude /
  * ChatGPT subscriptions). The access token never reaches the browser -- only
  * this parsed shape does, sourced from `onboard.status`.
  */
@@ -41,7 +41,7 @@ export type OperatorAccountDisable = {
  * Is this disable actually in force?
  *
  * THE one owner of the read-side rule, because more than one surface asks:
- * the provider account row and the header chips. The gateway derives expiry
+ * the provider account row and the header chips. The runtime derives expiry
  * at read time and never sweeps the stored entry, and no event fires at the
  * deadline -- so a lapsed disable keeps arriving on the wire, and any caller
  * testing the field for truthiness would report an account as off hours after
@@ -110,7 +110,7 @@ export type ProviderAccountsMap = {
    *  ordered profile ids. The order the operator set by dragging account cards
    *  on the Providers page, and the one the fallback engine tries. Kept so the
    *  header can list several accounts of a provider the same way that page
-   *  does; absent on an older gateway. */
+   *  does; absent on an older runtime. */
   accountOrder?: Record<string, string[]>;
 };
 

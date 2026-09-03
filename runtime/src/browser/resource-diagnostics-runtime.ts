@@ -16,7 +16,7 @@ const PROFILE_STATUS_CACHE_TTL_MS = 5_000;
 
 async function listStartedBrowserProfileStatuses(): Promise<ProfileStatus[]> {
   // Resource reads must not start the browser control service (or any browser).
-  // The gateway starts this service as part of its normal lifecycle; when it is
+  // The runtime starts this service as part of its normal lifecycle; when it is
   // absent, the process-backed diagnostics remain the complete known answer.
   if (!getBrowserControlState()) {
     return [];

@@ -19,7 +19,7 @@ import { publicSkillLocationFields } from "../output.js";
 /**
  * The agent's effective hinted skills, used only to nudge near-ties in the
  * scorer. An INPUT: the hint policy is `prompt-config.ts`'s, which stays in the
- * plugin until the operator rules on where it belongs, and the gateway never
+ * plugin until the operator rules on where it belongs, and the runtime never
  * imports from the plugin.
  */
 export type ResolveHintedSkills = (

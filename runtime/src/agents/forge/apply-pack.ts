@@ -57,7 +57,7 @@ export interface ApplyPackToAgentParams {
    * Rebuild the skill search index after a pack installs skills.
    *
    * INJECTED, because the only implementation that can answer correctly lives
-   * in the plugin: the gateway's `refreshSkillIndex` needs the roots of the
+   * in the plugin: the runtime's `refreshSkillIndex` needs the roots of the
    * bundled content, and the canon answers them for every layout
    * (`resolveEasyBundledContentDir("")` -- the chunk 23 roots step; the
    * plugin's skills-sync wrapper retired with `boot/init.ts`). Called at

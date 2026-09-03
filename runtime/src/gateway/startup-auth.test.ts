@@ -344,7 +344,7 @@ describe("ensureGatewayStartupAuth", () => {
     expect(result.cfg.gateway?.tailscale?.mode).toBe("off");
     // The second argument is the boot read's baseline. It is load-bearing: the
     // runtime config carries no read provenance of its own, so dropping it makes
-    // the writer refuse this write and the gateway cannot persist its token (#439).
+    // the writer refuse this write and the runtime cannot persist its token (#439).
     expect(mocks.writeConfigFile).toHaveBeenCalledWith(result.cfg, undefined);
     expect(warn).toHaveBeenCalledWith(
       "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",

@@ -1,7 +1,7 @@
-// Credential degradation watcher (#442). The gateway announces consumers it
+// Credential degradation watcher (#442). The runtime announces consumers it
 // had to disable because their credential did not resolve (a vault item that
 // is unavailable, a channel or provider secret that does not resolve). Before
-// this, the only trace was a gateway log line; the operator found out when
+// this, the only trace was a runtime log line; the operator found out when
 // their bots stopped answering (#441, 2026-08-19).
 //
 // This turns each announcement into one critical operator notification. The
@@ -11,7 +11,7 @@
 // operator's requirement for this alert.
 //
 // Fail-open: the SDK seam is imported dynamically and feature-detected, so a
-// plugin deployed against an older gateway simply logs once and does nothing.
+// plugin deployed against an older runtime simply logs once and does nothing.
 import type { EasyPluginApi } from "../../plugins/types.js";
 import type { CredentialDegradationEvent } from "../../secrets/degradation-events.js";
 import { askOperator, cancelOperatorRequest } from "../../channels/operator/registry.js";

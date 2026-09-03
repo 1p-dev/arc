@@ -143,7 +143,7 @@ export type ExecApprovalsResolved = {
   file: ExecApprovalsFile;
 };
 
-// Keep CLI + gateway defaults in sync.
+// Keep CLI + runtime defaults in sync.
 export const DEFAULT_EXEC_APPROVAL_TIMEOUT_MS = 120_000;
 
 const DEFAULT_SECURITY: ExecSecurity = "deny";

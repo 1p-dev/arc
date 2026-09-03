@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normaliseUsageLog } from "@/lib/usage-log";
 
-// The call log is a gateway contract read by a table that must not blank out a
+// The call log is a runtime contract read by a table that must not blank out a
 // row because one field arrived in an unexpected shape.
 
 describe("normaliseUsageLog", () => {
@@ -98,7 +98,7 @@ describe("normaliseUsageLog", () => {
     expect(normaliseUsageLog({ events: [null, 3, "x"] }).events).toEqual([]);
   });
 
-  it("does not invent a duration when the gateway did not record one", () => {
+  it("does not invent a duration when the runtime did not record one", () => {
     const [event] = normaliseUsageLog({ events: [{ id: 6 }] }).events;
 
     expect(event?.durationMs).toBeNull();

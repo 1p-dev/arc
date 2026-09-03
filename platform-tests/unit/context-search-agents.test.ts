@@ -2,7 +2,7 @@
  * Unit tests for the context_search `agents` provider scorer.
  *
  * Tests scoreAgent directly against synthetic AgentProfile objects --
- * no registry, no gateway. Mirrors forge-templates.test.ts: the two
+ * no registry, no runtime. Mirrors forge-templates.test.ts: the two
  * routing scorers share the word-start matcher and the weight tiers
  * (name/id 5, searchKeywords 4, description/strengths/domain 3,
  * capabilities 2), so their gating must behave identically.

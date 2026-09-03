@@ -4,12 +4,12 @@ The platform's own test package: the unit battery, the live smoke harness, and t
 
 ## What is here
 
-- `unit/` -- the battery. Pure in-process tests against a temp filesystem or a temp SQLite database: no gateway, no network, no model. This is the `tests-unit` lane of `scripts/test-all.sh` and the only layer here that belongs in a battery.
-- `smoke/` -- deterministic tests that drive tool endpoints and database state through a **running gateway**, with no model in the loop. They need a gateway to point at.
+- `unit/` -- the battery. Pure in-process tests against a temp filesystem or a temp SQLite database: no runtime, no network, no model. This is the `tests-unit` lane of `scripts/test-all.sh` and the only layer here that belongs in a battery.
+- `smoke/` -- deterministic tests that drive tool endpoints and database state through a **running runtime**, with no model in the loop. They need a runtime to point at.
 - `helpers/` -- scaffolding shared across the tree (prompt helpers, device auth, workspace setup). `evals/` imports these too.
 - `fixtures/` -- flow and connection fixture data read by the suites.
 - `openclaw-test/` -- the test harness package (WebSocket RPC client, agent trace collection). It is a real built package, declared as a `file:` dependency of this one and imported as `openclaw-test`; the probes under `scripts/probes/` and the suites under `evals/` consume it too.
-- `setup.ts`, `vitest.config.ts` -- the shared runner configuration, including the alias table that lets a suite import gateway source through `easy/plugin-sdk/*`.
+- `setup.ts`, `vitest.config.ts` -- the shared runner configuration, including the alias table that lets a suite import runtime source through `easy/plugin-sdk/*`.
 
 ## Running them
 
@@ -19,7 +19,7 @@ npm --prefix platform-tests run test:unit
 npm --prefix platform-tests run typecheck
 ```
 
-`test:unit` needs nothing running. `test:smoke` needs a gateway; connection settings come from `.env.test`, which is gitignored and per-developer (`.env.test.example` shows the shape).
+`test:unit` needs nothing running. `test:smoke` needs a runtime; connection settings come from `.env.test`, which is gitignored and per-developer (`.env.test.example` shows the shape).
 
 ## What is NOT here, and why
 
@@ -27,4 +27,4 @@ npm --prefix platform-tests run typecheck
 
 Catching that class needs a real model, so it lives in **`evals/`** and never runs in a battery. If a feature depends on the agent following a skill or a prompt instruction, the test that proves it belongs there, not here.
 
-Hand-run investigation tools -- the `probe-*` scripts and the gateway debug helpers -- live in **`scripts/probes/`**. They are instruments, not tests, and nothing collects them.
+Hand-run investigation tools -- the `probe-*` scripts and the runtime debug helpers -- live in **`scripts/probes/`**. They are instruments, not tests, and nothing collects them.

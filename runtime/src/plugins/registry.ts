@@ -226,7 +226,7 @@ export type PluginRegistryParams = {
   coreGatewayHandlers?: GatewayRequestHandlers;
   runtime: PluginRuntime;
   // When true, skip writing to the global plugin command registry during register().
-  // Used by non-activating snapshot loads to avoid leaking commands into the running gateway.
+  // Used by non-activating snapshot loads to avoid leaking commands into the running runtime.
   suppressGlobalCommands?: boolean;
 };
 
@@ -738,11 +738,11 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     }
 
     // For snapshot (non-activating) loads, record the command locally without touching the
-    // global plugin command registry so running gateway commands stay intact.
+    // global plugin command registry so running runtime commands stay intact.
     // We still validate the command definition so diagnostics match the real activation path.
     // NOTE: cross-plugin duplicate command detection is intentionally skipped here because
     // snapshot registries are isolated and never write to the global command table. Conflicts
-    // will surface when the plugin is loaded via the normal activation path at gateway startup.
+    // will surface when the plugin is loaded via the normal activation path at runtime startup.
     if (registryParams.suppressGlobalCommands) {
       const validationError = validatePluginCommandDefinition(command);
       if (validationError) {

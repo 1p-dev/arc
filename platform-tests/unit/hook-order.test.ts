@@ -2,7 +2,7 @@
  * Plugin-migration chunk 22: the ORDER of the typed hooks per event, pinned
  * from the plugin graph before the three prompt hooks register from core.
  *
- * The gateway's hook runner sorts a hook name's registrations by priority,
+ * The runtime's hook runner sorts a hook name's registrations by priority,
  * stable, and every registration here carries none, so the order the
  * installers register in IS the order the runner runs. `install.ts`
  * calls the installers in a fixed sequence (pinned by

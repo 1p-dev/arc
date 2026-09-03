@@ -5,10 +5,10 @@ import { isOwnerOnlyToolName } from "../policy/owner-only.js";
 import { listTools } from "./catalog.js";
 
 /**
- * The catalog's built-in mirror versus the gateway's own core tool
+ * The catalog's built-in mirror versus the runtime's own core tool
  * definitions, measured (chunk 05, 2026-08-29).
  *
- * The chunk plan listed "replace the mirror by reading the gateway catalog"
+ * The chunk plan listed "replace the mirror by reading the runtime catalog"
  * as a tightening inside the move. It is not one: the two tables disagree in
  * names (the mirror carries the registered `oc_` names plus five tools the
  * core table does not know; the core table carries six the mirror never

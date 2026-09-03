@@ -1,6 +1,6 @@
 ---
 name: heal-scan-evidence
-description: "Evidence-gathering reference for an in-container heal/debug agent. Inventories the debug surfaces available without source access: gateway and Fold logs, built-in debug tools, on-disk state, SQLite indexes, and localhost health endpoints. Read this when the operator reports something broken and you need to know where to look. Read-only."
+description: "Evidence-gathering reference for an in-container heal/debug agent. Inventories the debug surfaces available without source access: runtime and Fold logs, built-in debug tools, on-disk state, SQLite indexes, and localhost health endpoints. Read this when the operator reports something broken and you need to know where to look. Read-only."
 color: slate
 emoji: "🔎"
 vibe: You're inside the container. No source code, plenty of state. Know which surface answers which question before you start grepping.
@@ -15,7 +15,7 @@ disable-model-invocation: true
 
 # Where to look when something is broken
 
-You're an agent running inside the gateway container. You do not have the source code, but you have the running process, its logs, its on-disk state, its SQLite indexes, and a set of debug RPCs/tools registered by the plugin. This skill names those surfaces so you can pick the right one before you start digging.
+You're an agent running inside the runtime container. You do not have the source code, but you have the running process, its logs, its on-disk state, its SQLite indexes, and a set of debug RPCs/tools registered by the plugin. This skill names those surfaces so you can pick the right one before you start digging.
 
 **Always read-only.** No mutation, no restarts, no config edits. Mutation lives in the heal-* recovery skills.
 
@@ -23,12 +23,12 @@ You're an agent running inside the gateway container. You do not have the source
 
 | Path | What's there |
 | --- | --- |
-| The State directory in your system prompt (`$EASY_STATE_DIR` when set) | Gateway runtime: config, sessions, transcripts, jobs DB, plugin state and cron state. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as authoritative. |
+| The State directory in your system prompt (`$EASY_STATE_DIR` when set) | Runtime state: config, sessions, transcripts, jobs DB, plugin state and cron state. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as authoritative. |
 | `$HOME/.openclaw` | Intentional home-managed data such as workspaces, installed skills and the canonical auth store, plus legacy copies awaiting checked recovery. Never keep using a legacy copy after recovering a missing file into its resolved location. |
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
-| `localhost:18789` (gateway) | The gateway WS endpoint (your own process) |
+| `localhost:18789` (runtime) | The runtime WS endpoint (your own process) |
 | `localhost:3030` (fold) | Fold admin API (when fold is co-deployed) |
-| `localhost:8080` (gateway compatibility listener) | Gateway warm-up `/health` and Easy `/api/auth/*` |
+| `localhost:8080` (runtime compatibility listener) | Runtime warm-up `/health` and Easy `/api/auth/*` |
 | Plugin tools registered in your agent | `debug_session_list`, `debug_session_read`, `debug_job_trace`, `logs_query` |
 
 What you do NOT have: the running source, the Helm chart, the deploy manifest, anything outside the container.
@@ -37,7 +37,7 @@ What you do NOT have: the running source, the Helm chart, the deploy manifest, a
 
 ### 1 — Process logs
 
-Where the gateway and Fold write their running commentary. Best for: timeline questions ("what happened at HH:MM"), repeated error patterns and blocked-event-loop detection.
+Where the runtime and Fold write their running commentary. Best for: timeline questions ("what happened at HH:MM"), repeated error patterns and blocked-event-loop detection.
 
 **Plugin log query (preferred — structured, fielded):**
 
@@ -48,11 +48,11 @@ logs_query(component: "orch", level: "warn", since: "6h")
 logs_query(level: "warn", since: "1d", until: "12h")
 ```
 
-`logs_query` reads the same rolling Easy JSONL log as `/admin/logs` on every deployment type. Time and level queries include ordinary gateway records; plugin records also carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) for precise filtering.
+`logs_query` reads the same rolling Easy JSONL log as `/admin/logs` on every deployment type. Time and level queries include ordinary runtime records; plugin records also carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) for precise filtering.
 
 **Raw process logs (for unstructured or companion-service output):**
 
-The exact command depends on how this instance is deployed. Find the gateway and Fold process logs through the runtime's journald unit, container stdout or log files under `/var/log`. Look for:
+The exact command depends on how this instance is deployed. Find the runtime and Fold process logs through the runtime's journald unit, container stdout or log files under `/var/log`. Look for:
 
 - `[event-loop] blocked for Nms` — event loop stalls. No `[event-loop]` lines at all = fully blocked.
 - `[ws]` / `closed before connect` — WebSocket failures, 1006 closures.
@@ -76,7 +76,7 @@ debug_job_trace(jobId: "...", includeTokenAnalysis: true)
 
 Use these when the question is about a specific session or job: what did it actually see, what did it cost, where did it spawn from. See the `job-debugger` skill for workflows.
 
-**Gateway debug RPCs (callable via the WS RPC client or from a paired device):**
+**Runtime debug RPCs (callable via the WS RPC client or from a paired device):**
 
 ```
 debug.eventloop                       -- { lagMs, respondMs, uptime, memoryMB }
@@ -100,13 +100,13 @@ $EASY_STATE_DIR/agents/<agentId>/sessions/<sessionId>.jsonl
 
 JSONL: first line is the `type: "session"` header (with `id` and `createdAt`), the rest is event-by-event. To probe size and head: `wc -l <file>` then read the header line. Match a header `createdAt` against `session_index.createdAt` to identify which archive belongs to which sessionKey after a reset.
 
-**The gateway session store:**
+**The runtime session store:**
 
 ```
 $EASY_STATE_DIR/sessions.db
 ```
 
-Table `sessions` is keyed by `agent_id` plus `session_key`. Its `data_json` object holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, `systemPromptReport` and telemetry. The gateway resolves sessionKey to JSONL through this shared database. `skillsSnapshot` here is the cause of stale skill catalogues after a deploy. See dev-skills/operations/SKILL.md.
+Table `sessions` is keyed by `agent_id` plus `session_key`. Its `data_json` object holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, `systemPromptReport` and telemetry. The runtime resolves sessionKey to JSONL through this shared database. `skillsSnapshot` here is the cause of stale skill catalogues after a deploy. See dev-skills/operations/SKILL.md.
 
 **State-dir sanity check:**
 
@@ -126,7 +126,7 @@ Auth profiles hold account metadata, expiry and native vault references. Legacy 
 <stateDir>/openclaw.json
 ```
 
-The actual path is in the "System paths" block of your prompt. On k8s tenants the state dir is `EASY_STATE_DIR=/data/state`; on bare metal it is `~/.openclaw`. Channels, providers, schedules and plugin entries live here. Invalid keys can leave warm-up `/health` failing after a SIGUSR1 reload. Check the gateway logs for the rejected key.
+The actual path is in the "System paths" block of your prompt. On k8s tenants the state dir is `EASY_STATE_DIR=/data/state`; on bare metal it is `~/.openclaw`. Channels, providers, schedules and plugin entries live here. Invalid keys can leave warm-up `/health` failing after a SIGUSR1 reload. Check the runtime logs for the rejected key.
 
 **Never print `openclaw.json`, `auth-profiles.json` or vault files. Use structural checks and the redacted vault/provider tools. A legacy copy may still contain credentials.**
 
@@ -174,19 +174,19 @@ sqlite3 -header "${EASY_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" \
 
 Co-deployed HTTP surfaces exposed only inside the container. Use them when a subsystem's own health API is the fastest answer.
 
-**Gateway warm-up compatibility listener (port 8080):**
+**Runtime warm-up compatibility listener (port 8080):**
 
 ```
 curl -s http://localhost:8080/health        -- pod-level readiness signal
 ```
 
-`/health` and the primary gateway listener now run in the same Node process. Compare it with `http://localhost:18789/healthz` to distinguish warm-up readiness from shallow liveness.
+`/health` and the primary runtime listener now run in the same Node process. Compare it with `http://localhost:18789/healthz` to distinguish warm-up readiness from shallow liveness.
 
 **Fold admin API (port 3030):**
 
-Do not inspect an admin key or call this API directly from an agent process. Use the Fold tools routed by `fold-api` and the Fold service log. A `providers_unavailable` log entry with no configured embedding provider means Fold is paused; recovery is Fold-side, not gateway-side. If the trusted tools cannot expose the required health detail, hand the check to `main` or the operator.
+Do not inspect an admin key or call this API directly from an agent process. Use the Fold tools routed by `fold-api` and the Fold service log. A `providers_unavailable` log entry with no configured embedding provider means Fold is paused; recovery is Fold-side, not runtime-side. If the trusted tools cannot expose the required health detail, hand the check to `main` or the operator.
 
-**Gateway (port 18789):**
+**Runtime (port 18789):**
 
 The WS endpoint — call it via a WS RPC client (e.g. `ws-rpc.cjs`) to reach the `debug.*` RPCs above. CLI-token auth gets `operator.read`; write-scope RPCs need a paired Ed25519 device identity. See dev-skills/operations/SKILL.md for that path.
 
@@ -196,7 +196,7 @@ Scheduled tasks ("crons") have their own state tree separate from regular sessio
 
 **Schedule store — `<State dir>/cron/jobs.json`:**
 
-The canonical list of scheduled jobs. Each entry carries the `jobId`, `name`, `schedule` (`at` / `every` / `cron` + tz), `agentId` (which agent the job is bound to — may be absent, in which case the gateway falls back to the default agent), `sessionTarget` (`main` / `isolated` / `current` / `session:<custom>`), `payload` (`systemEvent` for main, `agentTurn` for isolated/custom), `delivery` (`announce` / `webhook` / `none`), and `enabled`. Edit only with the gateway stopped — the gateway loads it into memory and writes it back on changes.
+The canonical list of scheduled jobs. Each entry carries the `jobId`, `name`, `schedule` (`at` / `every` / `cron` + tz), `agentId` (which agent the job is bound to — may be absent, in which case the runtime falls back to the default agent), `sessionTarget` (`main` / `isolated` / `current` / `session:<custom>`), `payload` (`systemEvent` for main, `agentTurn` for isolated/custom), `delivery` (`announce` / `webhook` / `none`), and `enabled`. Edit only with the runtime stopped — the runtime loads it into memory and writes it back on changes.
 
 **Per-job run log — `<State dir>/cron/runs/<jobId>.jsonl`:**
 
@@ -213,7 +213,7 @@ Once you have the sessionKey from the run log, the rest of the inspection is the
 
 **Did the schedule actually fire? — cron service logs (group 1):**
 
-Look in the gateway logs for entries tagged `cron:` (or `[cron]`). The service emits at arm time ("scheduled", with next fire), at fire time, and on completion. Absence of fire-time entries near the expected timestamp means the schedule itself did not arm — typical causes are a parse error in the cron expression or `enabled: false` on the job. The schedule's `staggerMs` (up to 5 min for top-of-hour patterns) shifts fires deterministically — don't conclude the timer is broken until you've accounted for that.
+Look in the runtime logs for entries tagged `cron:` (or `[cron]`). The service emits at arm time ("scheduled", with next fire), at fire time, and on completion. Absence of fire-time entries near the expected timestamp means the schedule itself did not arm — typical causes are a parse error in the cron expression or `enabled: false` on the job. The schedule's `staggerMs` (up to 5 min for top-of-hour patterns) shifts fires deterministically — don't conclude the timer is broken until you've accounted for that.
 
 **Did the right agent run with the right skills/tools?**
 
@@ -240,7 +240,7 @@ For an internal continuation, the runner log is the dispatch authority. `tiered-
 A scheduled task can be fired on demand — the cleanest way to confirm "does this actually work?" without waiting for the next scheduled fire. Available surfaces, easiest first:
 
 - **Agent tool `oc_cron`** — the in-tenant agent tool that wraps the cron RPCs. Actions: `status`, `list`, `add`, `update`, `remove`, `run`, `wake`, `runs`. To fire a job: `oc_cron(action: "run", jobId: "...", runMode: "force")`. `runMode: "force"` runs even if disabled or not due (the default); `runMode: "due"` only fires if the scheduler considers it due now.
-- **Gateway RPC `cron.run`** — the underlying RPC. Params `{ jobId, mode: "force" | "due" }`. Write-scope — a bare shared-token `ws-rpc.cjs` client gets `operator.read` only and will be rejected; needs a paired Ed25519 device identity (e.g. via `openclaw-test`).
+- **Runtime RPC `cron.run`** — the underlying RPC. Params `{ jobId, mode: "force" | "due" }`. Write-scope — a bare shared-token `ws-rpc.cjs` client gets `operator.read` only and will be rejected; needs a paired Ed25519 device identity (e.g. via `openclaw-test`).
 - **CLI `openclaw cron run <jobId>`** — equivalent to `mode: "force"`. Available if the `openclaw` binary is on PATH inside the container.
 
 Companion reads (read-scope, all available via `oc_cron` actions or the matching RPCs):
@@ -261,7 +261,7 @@ The manual run goes through the same code path as a scheduled fire — same `run
 
 A distinctive failure: a job whose run log shows `status: error` / `error: "...timed out"` on **every** fire, each `durationMs` pinned at almost exactly `timeoutSeconds * 1000`, `deliveryStatus: unknown`, and nothing delivered — yet the cron's own session transcript shows the agent produced a complete reply in a few seconds. The agent is fine; the cron *finaliser* is stuck. It waits for any subagent descendants the run spawned before delivering, and a **stale descendant record left by an earlier run** (one that never recorded completion, e.g. a coordinator orphaned by a restart) counts as "still active" forever. The wait blocks until the job timeout, which aborts the run and discards the real reply.
 
-Confirm it with **`oc_subagent_runs`** (read-only): `oc_subagent_runs(requesterSessionKey: "agent:<agentId>:cron:<jobId>")` lists the job's descendant records. A record with `ended: false` and an `ageMs` far larger than a normal run (flagged `likelyStuck`) is the culprit. The gateway scopes each run's descendant wait to descendants started *during that run* and runs a sweeper that reaps never-ended orphans past a max-run-lifetime cap, so a healthy registry trends to empty here; a persistent `likelyStuck` entry on an up-to-date gateway is worth reporting.
+Confirm it with **`oc_subagent_runs`** (read-only): `oc_subagent_runs(requesterSessionKey: "agent:<agentId>:cron:<jobId>")` lists the job's descendant records. A record with `ended: false` and an `ageMs` far larger than a normal run (flagged `likelyStuck`) is the culprit. The runtime scopes each run's descendant wait to descendants started *during that run* and runs a sweeper that reaps never-ended orphans past a max-run-lifetime cap, so a healthy registry trends to empty here; a persistent `likelyStuck` entry on an up-to-date runtime is worth reporting.
 
 **Config knobs worth knowing about during debug:**
 
@@ -277,7 +277,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | --- | --- |
 | "Chat URL loads to empty / spinner" | `$EASY_STATE_DIR/sessions.db` + `session_index` (group 3 + 4). See `heal-chat-history`. |
 | "History gone after a reset" | session_index `createdAt`, JSONL `.reset.<ts>` archives (group 3 + 4) |
-| "Messages appear then vanish on refresh" | `sessions.data_json.sessionFile` vs `<sessionId>.jsonl` agreement (group 3). Recovery uses `oc_sessions_repoint` + `oc_sessions_reload` tools (toolset `temp-session-recovery-74`), with no gateway restart. See `heal-chat-history`. |
+| "Messages appear then vanish on refresh" | `sessions.data_json.sessionFile` vs `<sessionId>.jsonl` agreement (group 3). Recovery uses `oc_sessions_repoint` + `oc_sessions_reload` tools (toolset `temp-session-recovery-74`), with no runtime restart. See `heal-chat-history`. |
 | "Gateway alive, every request 502 / WS 1006" | Process logs for invalid config, draining or OOM (group 1); compare `/health` warm-up with `/healthz` liveness (group 5) |
 | "Everything is slow / no responses" | `debug.eventloop` first (group 2), then `[event-loop] blocked` lines (group 1), then `debug.profile.*` (group 2) |
 | "Token spend looks wrong" | `debug_job_trace` and `debug_session_read(tokenAnalysis: true)` (group 2); `.prompt-capture.json` for the literal prompt (group 3) |
@@ -289,7 +289,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Scheduled task didn't fire" | `jobs.json` (enabled? next fire? stagger?) + cron service log lines (group 1). Re-read the cron expression directly if it is suspect. |
 | "Scheduled task fired but ran wrong / no answer / wrong tools" | `runs/<jobId>.jsonl` for `sessionKey` and `status` / `error`; then `debug_session_read(sessionKey: ...)` for the actual transcript and `.prompt-capture.json` for the literal prompt + tool list. See `cron-scheduling`. |
 | "Scheduled task ran as a 'limited' / generic agent" | `jobs.json[<jobId>].agentId` (correct? exists in `openclaw.json`?) and `payload.lightContext` (true skips workspace bootstrap). |
-| "Scheduled task delivered nothing / wrong channel" | `runs/<jobId>.jsonl` `deliveryStatus` + `deliveryError`; `jobs.json[<jobId>].delivery`. Multi-channel gateways require an explicit `delivery.channel`. See `cron-scheduling`. |
+| "Scheduled task delivered nothing / wrong channel" | `runs/<jobId>.jsonl` `deliveryStatus` + `deliveryError`; `jobs.json[<jobId>].delivery`. Multi-channel runtimes require an explicit `delivery.channel`. See `cron-scheduling`. |
 
 If the symptom doesn't match anything here, look at logs (group 1) for the last 5 minutes and the running process state (group 5 `/health` and `/healthz`, group 2 `debug.eventloop`) before guessing.
 

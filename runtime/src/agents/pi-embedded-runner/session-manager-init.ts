@@ -161,7 +161,7 @@ export async function prepareSessionManagerForRun(params: {
 /**
  * Persist an explicitly injected user-only branch without fabricating an
  * assistant message. Pi normally defers every entry until the first assistant
- * arrives. Gateway recovery and typed system entries are already complete
+ * arrives. Runtime recovery and typed system entries are already complete
  * records, so they need Pi's own full-file writer immediately.
  */
 export function flushSessionManagerWithoutAssistant(sessionManager: SessionManager): boolean {

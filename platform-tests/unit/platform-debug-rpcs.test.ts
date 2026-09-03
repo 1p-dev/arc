@@ -1,5 +1,5 @@
 /**
- * Chunk 14 pin: the nine `debug.*` gateway methods at their RPC boundary.
+ * Chunk 14 pin: the nine `debug.*` runtime methods at their RPC boundary.
  *
  * Only their SCOPES were pinned (platform-rpc-scopes.test.ts); no handler had
  * coverage. They are an operator-facing diagnostic surface that reads
@@ -70,7 +70,7 @@ async function call(method: string, params?: Record<string, unknown>) {
     respond: (ok: boolean, payload: unknown) => {
       out = { ok, payload };
     },
-    // `api.logger` on the plugin side; the gateway hands the plugin registry
+    // `api.logger` on the plugin side; the runtime hands the plugin registry
     // this exact logger, so the sink is unchanged.
     context: {
       logGateway: {
@@ -297,7 +297,7 @@ describe("debug.session.read", () => {
   // `err?.message` on failure, which for a failed read is
   // `ENOENT: no such file or directory, open '<abs path>'`. It publishes
   // `transcriptFile` deliberately; the agent directory it hides is exactly what
-  // a raw fs message hands back. The detail goes to the gateway log instead.
+  // a raw fs message hands back. The detail goes to the runtime log instead.
   it("answers a sentence when the read throws, not the path it failed on", async () => {
     files.loadSessionMeta.mockResolvedValue({ sessionId: "sid" });
     files.resolveSessionFile.mockResolvedValue("/t/sid.jsonl");
@@ -313,7 +313,7 @@ describe("debug.session.read", () => {
     expect(rendered).not.toContain("/data/state");
     expect(rendered).not.toMatch(/ENOENT/);
     // Withheld from the caller, not lost: the operator can still get the path
-    // out of the gateway log.
+    // out of the runtime log.
     expect(logged.join("\n")).toContain("/data/state/agents/main/sid.jsonl");
   });
 

@@ -58,8 +58,8 @@ afterAll(() => {
 describe("utility-process plugin loading", () => {
   it("keeps sibling CLI registrars when an unowned plugin returns early", () => {
     const gatewayOnly = writePlugin({
-      id: "gateway-only",
-      body: `module.exports = { id: "gateway-only", register(api) {
+      id: "runtime-only",
+      body: `module.exports = { id: "runtime-only", register(api) {
   if (api.runtime.process?.isGateway !== true) return;
   api.registerCli(() => {}, { commands: ["gateway-only-command"] });
 } };`,

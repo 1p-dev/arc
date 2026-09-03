@@ -54,12 +54,12 @@ This safely + idempotently turns on the acpx runtime + `acp` config (via the
 sanctioned config writer — never hand-edit `openclaw.json`). **Read its `nextStep`**
 — it tells you exactly what's left (install the CLI, connect the account, or ready).
 
-Enabling acpx for the first time is a **restart-required** config change. The gateway
+Enabling acpx for the first time is a **restart-required** config change. The runtime
 schedules that restart itself and defers it while runs are in flight (up to 5 minutes).
-The result says where that stands: `backendRegistered` is whether the running gateway
+The result says where that stands: `backendRegistered` is whether the running runtime
 can serve `sessions_spawn runtime:"acp"` *right now*; `backendRegistered: false` with
 `restartRequired: true` means "written, waiting for the restart", and `restart` shows
-whether it is deferred and on how many operations. Tell the user, wait for the gateway
+whether it is deferred and on how many operations. Tell the user, wait for the runtime
 log line `acpx runtime backend ready` (or re-run setup until `backendRegistered: true`),
 and do not call it working before then. One `site_admin restart` is enough if none is
 pending; a second request joins the first rather than hurrying it.
@@ -90,7 +90,7 @@ oc_acp_test({ agent: "claude" })
 - **PASS** (`ok: true`: a normal model reply AND `backendRegistered: true`) → done.
   Tell the user Claude Code is ready.
 - **`backendRegistered: false`** (`harnessOk` may still be true) → the binary and login
-  work, but the running gateway has not loaded the ACP runtime yet: the restart from
+  work, but the running runtime has not loaded the ACP runtime yet: the restart from
   step 2 has not landed. Wait for it (`oc_acpx_setup` shows whether one is pending;
   `site_admin restart` if none is), then re-test. This is not a pass.
 - **"Authentication required"** → the login isn't valid. Most common cause: an older
@@ -114,7 +114,7 @@ Drive Claude Code with `claude --print` (no PTY). The flags below are **confirme
 - **`--output-format stream-json` requires `--verbose`** (else the CLI errors). Add
   **`--include-partial-messages`** for live token streaming.
 - **In chat (ACP runtime), the platform picks the model for you.** On the
-  `sessions_spawn runtime:"acp"` path the gateway resolves the recommended Anthropic coding
+  `sessions_spawn runtime:"acp"` path the runtime resolves the recommended Anthropic coding
   model from the catalogue and injects it as the acpx claude tier (`opus`), at high reasoning
   — operator-overridable via a `scope=harness:claude` routing rule (see `config-routing` →
   "Coding-harness model selection"). Don't set `--model` there.

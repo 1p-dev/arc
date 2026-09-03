@@ -2,10 +2,10 @@
  * Update gate: the shipped release notes the walkthrough reads.
  *
  * WHY THE DIRECTORY IS AN ARGUMENT. The notes are content, and content ships
- * as gateway assets since ruling R4 (`<package root>/assets/version-updates`,
+ * as runtime assets since ruling R4 (`<package root>/assets/version-updates`,
  * see `shipped-updates-dir.ts`). The old implementation found them by
  * ADJACENCY -- `import.meta.url` plus `..` -- which quietly depended on the
- * module living inside the plugin bundle. Compiled into the gateway the same
+ * module living inside the plugin bundle. Compiled into the runtime the same
  * trick resolves a directory no tenant has.
  *
  * That failure is silent, which is what makes it dangerous: a missing directory

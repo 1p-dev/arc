@@ -52,7 +52,7 @@ export interface AgentCallOptions {
   maxValidationAttempts?: number;
   metadata?: unknown;
   /**
-   * Optional list of skill names. The gateway resolves each to its
+   * Optional list of skill names. The runtime resolves each to its
    * SKILL.md body and auto-prepends an instructional preamble to the
    * prompt before the bound agent reads it. Use this instead of telling
    * the agent to call `skills_load` -- the body is already there.
@@ -97,7 +97,7 @@ export interface AskAgentOptions {
   metadata?: unknown;
   idempotencyKey?: string;
   /**
-   * Optional list of skill names. The gateway resolves each to its
+   * Optional list of skill names. The runtime resolves each to its
    * SKILL.md body and auto-prepends an instructional preamble to the
    * prompt before the bound agent reads it. Replaces the deprecated
    * `skillPreamble` shape — see flowdown-compiler-credentials § 6.
@@ -122,7 +122,7 @@ export interface AskHumanOptions {
   greeting?: string;
   idempotencyKey?: string;
   /**
-   * Optional list of skill names. The gateway resolves each to its
+   * Optional list of skill names. The runtime resolves each to its
    * SKILL.md body and auto-prepends an instructional preamble to the
    * goal before the mediator reads it. Replaces the deprecated
    * `skillPreamble` shape — see flowdown-compiler-credentials § 6.

@@ -14,7 +14,7 @@
  * counts a dynamic `await import()` exactly like a static one -- measured on the
  * four wrappers that already had that shape (`kind=dynamic-import`, counted).
  * Only removing the NAME removes the edge, which is what this module does: the
- * tool names this registry, and `./register.js` -- reachable from the gateway's
+ * tool names this registry, and `./register.js` -- reachable from the runtime's
  * boot and from nowhere a seam can see -- names the migrations.
  *
  * The slot is a `resolveGlobalSingleton` because the plugin loader compiles

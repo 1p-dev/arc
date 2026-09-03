@@ -17,7 +17,7 @@ import { workspaceGet } from "../workspaces/manager.js";
 /**
  * The host's method registrar, narrowed to the one call this module makes.
  *
- * It took `EasyPluginApi` in the plugin, which the gateway cannot import --
+ * It took `EasyPluginApi` in the plugin, which the runtime cannot import --
  * that is the plugin's own entry type, and depending on it here would point the
  * arrow backwards. Structural typing keeps the call site in `plugin/index.ts`
  * byte-identical: the plugin api satisfies this shape already. Same narrowing
@@ -34,7 +34,7 @@ export interface FlowdownUiRpcHost {
 }
 
 /**
- * Register the UI-facing `flowdown.*` and `provider.test` gateway methods.
+ * Register the UI-facing `flowdown.*` and `provider.test` runtime methods.
  * Two distinct concerns share this surface:
  *   - Flow runtime introspection (getRun / getRunEvents / getRunTree /
  *     listRuns / cancelRun) — read-side helpers the operator UI uses to

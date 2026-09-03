@@ -945,7 +945,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     try {
       const payload = await api.downloadNamedWorkspaceDir(namedWorkspaceId, currentPath || undefined);
       if (!payload || typeof payload.contentBase64 !== "string" || payload.contentBase64.length === 0) {
-        throw new Error("The gateway returned an empty archive. The folder may be too large to zip in one response.");
+        throw new Error("The runtime returned an empty archive. The folder may be too large to zip in one response.");
       }
       const bytes = decodeBase64(payload.contentBase64);
       if (bytes.byteLength === 0) {

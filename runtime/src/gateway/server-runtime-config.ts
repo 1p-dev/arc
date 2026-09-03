@@ -85,7 +85,7 @@ export async function resolveGatewayRuntimeConfig(params: {
   const openResponsesEnabled = params.openResponsesEnabled ?? openResponsesConfig?.enabled ?? false;
   // Unlike the legacy agent-turn endpoints (default off), the thin protocol
   // proxy defaults ON: it carries no agent machinery and auth is mandatory
-  // (scoped API key or the shared gateway bearer) on every request.
+  // (scoped API key or the shared runtime bearer) on every request.
   const protocolProxyConfig = params.cfg.gateway?.http?.endpoints?.proxy;
   const protocolProxyEnabled = params.protocolProxyEnabled ?? protocolProxyConfig?.enabled ?? true;
   const strictTransportSecurityConfig =
@@ -122,7 +122,7 @@ export async function resolveGatewayRuntimeConfig(params: {
   const hooksConfig = resolveHooksConfig(params.cfg);
   // Reflect config-declared hooks into the unified webhook registry for the UI
   // (Plan 04). Runs after plugins are loaded (so the registry bridge is set) and
-  // is fail-open: a failure here never affects gateway startup.
+  // is fail-open: a failure here never affects runtime startup.
   reconcileWebhookEndpointsFromConfig(params.cfg);
   const canvasHostEnabled =
     process.env.EASY_SKIP_CANVAS_HOST !== "1" && params.cfg.canvasHost?.enabled !== false;

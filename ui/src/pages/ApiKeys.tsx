@@ -70,8 +70,8 @@ type ApiKeyRecord = {
  * (`respond(true, { record, token }, undefined)`), pinned there by
  * runtime/src/gateway/server-methods/api-keys.test.ts and anchored from this
  * side by src/test/admin-api-keys-create.test.tsx. This page used to read
- * `res.key?.token`, a field the gateway has never sent, so every creation
- * reported "The gateway did not return a key" while the key itself was made
+ * `res.key?.token`, a field the runtime has never sent, so every creation
+ * reported "The runtime did not return a key" while the key itself was made
  * and stored (#666).
  */
 type ApiKeyCreateResponse = {
@@ -155,7 +155,7 @@ const API_KEYS_ASSIST_DEF = defineAssist({
       "The assistant can explain what a key is for, how expiry and revocation work, and what to do about a leaked one. Creating and revoking keys is an operator-only security action; no agent tool is wired for it.",
   },
   summary:
-    "Admin > API keys: the credentials external apps use to reach this instance's LLM endpoints. Each row shows " +
+    "Admin > API keys: the credentials external apps use to reach this installation's LLM endpoints. Each row shows " +
     "the key's name, its safe prefix, when it was made, when it expires, when it was last used, and what it has " +
     "spent over the last 30 days in tokens and cost. The full key is shown exactly once, at creation. Revoking " +
     "one cuts off every app using it immediately. The endpoints themselves are on Admin > LLM Endpoints.",
@@ -242,7 +242,7 @@ export default function ApiKeys() {
   const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
   const [customExpiry, setCustomExpiry] = useState("");
   const [creating, setCreating] = useState(false);
-  // The plaintext key is returned exactly once by the gateway. It lives in
+  // The plaintext key is returned exactly once by the runtime. It lives in
   // state only while the show-once dialog is open and is cleared on close.
   const [createdKey, setCreatedKey] = useState<{ name: string; token: string } | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApiKeyRecord | null>(null);
@@ -279,7 +279,7 @@ export default function ApiKeys() {
     void refresh();
   }, [refresh]);
 
-  // Live refresh: the gateway broadcasts apikeys.changed after create/revoke
+  // Live refresh: the runtime broadcasts apikeys.changed after create/revoke
   // (covers changes made from other sessions too).
   useEffect(() => {
     return gw.on("apikeys.changed", () => {
@@ -323,14 +323,14 @@ export default function ApiKeys() {
         ...(expiresAt === null ? {} : { expiresAt }),
       });
       const token = res.token;
-      if (!token) throw new Error("The gateway did not return a key.");
+      if (!token) throw new Error("The runtime did not return a key.");
       setCreateOpen(false);
       setKeyName("");
       setExpiryPreset("never");
       setCustomExpiry("");
       // The stored record names the key from here on, so the show-once dialog
       // says what the list will say. The typed name is the fallback for a
-      // gateway that answered with a token and nothing else.
+      // runtime that answered with a token and nothing else.
       setCreatedKey({ name: res.record?.name ?? name, token });
       void refresh(true);
     } catch (e) {
@@ -367,7 +367,7 @@ export default function ApiKeys() {
               title="Help with API keys"
             />
           }
-          description="The credentials external apps use to reach this instance. Each is shown in full exactly once, when you create it."
+          description="The credentials external apps use to reach this installation. Each is shown in full exactly once, when you create it."
         />
 
         {error ? (

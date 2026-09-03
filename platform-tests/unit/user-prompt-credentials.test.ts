@@ -1,6 +1,6 @@
 /**
  * Characterisation pins for the legacy plaintext `user_prompt` credential
- * store, written by chunk 18 before the module moves into the gateway. The
+ * store, written by chunk 18 before the module moves into the runtime. The
  * store had no direct suite: the only exercise was indirect, through the
  * migration fixtures, which never touched the name guard, the file modes, the
  * atomic-write recovery or the listing filters.

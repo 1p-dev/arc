@@ -2,7 +2,7 @@
  * Interrupted-turn closure for the embedded runner.
  *
  * A trailing user-role leaf at run start means the previous run died before it
- * produced an assistant reply (gateway restart/crash), or the tail is forwarded
+ * produced an assistant reply (runtime restart/crash), or the tail is forwarded
  * system entries appended between runs. The old repair branched the chain back
  * past the leaf, which silently removed the user's last message (and any
  * system entries) from the model's context -- the model then answered the next

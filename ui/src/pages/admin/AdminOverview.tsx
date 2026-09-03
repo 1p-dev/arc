@@ -20,8 +20,8 @@ const OVERVIEW_ASSIST = defineAssist({
     notes: "A directory page. The pages it links to carry their own coverage.",
   },
   summary:
-    "Admin > Overview: the landing page of the Admin menu. Shows the instance name, gateway " +
-    "connection state and gateway version, then links to every Admin page grouped as the menu " +
+    "Admin > Overview: the landing page of the Admin menu. Shows the installation name, runtime " +
+    "connection state and runtime version, then links to every Admin page grouped as the menu " +
     "groups them.",
   panel: {
     autoOpen: true,
@@ -33,7 +33,7 @@ const OVERVIEW_ASSIST = defineAssist({
 
 /**
  * The Admin landing page. Deliberately a directory, not a dashboard: it names
- * the instance, says whether the gateway is up, and lists the same groups the
+ * the instance, says whether the runtime is up, and lists the same groups the
  * menu does so the whole surface is visible in one look.
  */
 export default function AdminOverview() {
@@ -42,7 +42,7 @@ export default function AdminOverview() {
   const { developmentMode } = useDevelopmentMode();
   const { status } = useGatewayStatus();
   const serverInfo = useServerInfo();
-  // The gateway's own version, from the centralised component-versions RPC.
+  // The runtime's own version, from the centralised component-versions RPC.
   // serverInfo.version is the connected server's, which is not the same number.
   const jobsApi = useJobsApi();
   const [gatewayVersion, setGatewayVersion] = useState<string | undefined>();
@@ -67,7 +67,7 @@ export default function AdminOverview() {
         <PageHeader
           icon={LayoutDashboard}
           title="Admin"
-          description="Everything you configure or supervise about this instance."
+          description="Everything you configure or supervise about this installation."
         />
       }
     >
@@ -75,11 +75,11 @@ export default function AdminOverview() {
         <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-1">
-              <dt className="text-xs font-medium text-muted-foreground">Instance</dt>
+              <dt className="text-xs font-medium text-muted-foreground">Installation</dt>
               <dd className="text-sm text-foreground">{settings.siteName || "Easy"}</dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-xs font-medium text-muted-foreground">Gateway</dt>
+              <dt className="text-xs font-medium text-muted-foreground">Runtime</dt>
               <dd className="flex items-center gap-2 text-sm text-foreground">
                 <span
                   aria-hidden="true"

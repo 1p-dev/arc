@@ -77,7 +77,7 @@ function readToolCalls(message: Record<string, unknown>): Record<string, unknown
 /**
  * Recognise a provider-ended malformed tool call without repairing or
  * executing its incomplete arguments. Only bounded, non-argument metadata is
- * returned for the gateway recovery turn.
+ * returned for the runtime recovery turn.
  */
 export function detectMalformedToolCall(message: unknown): MalformedToolCallFailure | undefined {
   const record = asRecord(message);

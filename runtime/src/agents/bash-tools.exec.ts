@@ -302,12 +302,12 @@ async function validateScriptFileForShellBleed(params: {
  * Refuse a Vault reference handed to a child through the `env` parameter (#422).
  *
  * References are resolved from a command's ARGV, by easy-vault, and only for the
- * item ids the gateway authorised into `EASY_VAULT_REF_CAPABILITIES`. Nothing
+ * item ids the runtime authorised into `EASY_VAULT_REF_CAPABILITIES`. Nothing
  * looks at `env`, so a placeholder put there reaches the child verbatim: the
  * command then runs with a credential-shaped string that is not a credential,
  * and fails somewhere far from the cause -- or worse, proceeds unauthenticated
  * as though that were intended. There is no indirect route either, because
- * easy-vault rejects any reference the gateway did not prepare a capability for.
+ * easy-vault rejects any reference the runtime did not prepare a capability for.
  *
  * Fail at the boundary instead, naming the form that does work.
  */
@@ -555,7 +555,7 @@ export function createExecTool(
       const configuredHost =
         defaults?.host ?? (isolatedConnectionRequested ? "gateway" : "sandbox");
       let host: ExecHost = requestedHost ?? configuredHost;
-      // Elevated forces the gateway host, so it bypasses host routing entirely
+      // Elevated forces the runtime host, so it bypasses host routing entirely
       // (it is the one genuine escape from the #386 contradiction below).
       if (elevatedRequested) {
         host = "gateway";
@@ -595,7 +595,7 @@ export function createExecTool(
 
       // resolveExecHostRouting above owns every sandbox-unavailable refusal, so a
       // host of "sandbox" without a runtime can only be the tolerated implicit
-      // default, which falls through to the gateway host with a warning attached.
+      // default, which falls through to the runtime host with a warning attached.
       const sandbox = host === "sandbox" ? defaults?.sandbox : undefined;
       // A session that belongs to a project works in that project's workspace,
       // not the agent's own. An explicit `workdir` still wins -- this only
@@ -687,7 +687,7 @@ export function createExecTool(
         applyShellPath(env, shellPath);
       }
 
-      // `tools.exec.pathPrepend` is only meaningful when exec runs locally (gateway) or in the sandbox.
+      // `tools.exec.pathPrepend` is only meaningful when exec runs locally (runtime) or in the sandbox.
       // Node hosts intentionally ignore request-scoped PATH overrides, so don't pretend this applies.
       if (host === "node" && defaultPathPrepend.length > 0) {
         warnings.push(
@@ -1096,7 +1096,7 @@ export function createExecTool(
           memoryReservationId = undefined;
           memoryBudget = null;
           // Fail open: an unreadable config/cgroup must make neither the
-          // gateway nor command execution unavailable.
+          // runtime nor command execution unavailable.
           logInfo(`exec: memory budget unavailable (${String(err)})`);
         }
       }
@@ -1162,7 +1162,7 @@ export function createExecTool(
         // a process-global root (gcPersistentSignals) until the listener is
         // removed or fires. Left attached after a normal exit, this closure --
         // and through `run` and `onUpdate` the whole agent turn -- outlived
-        // the run for the life of the gateway, one leaked turn graph per exec.
+        // the run for the life of the runtime, one leaked turn graph per exec.
         const releaseAbortListener = () => {
           signal.removeEventListener("abort", onAbortSignal);
         };

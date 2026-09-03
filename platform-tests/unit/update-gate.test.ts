@@ -11,8 +11,8 @@ import {
   seedUpdateDbIfMissing,
   updateDbPath,
 } from "../../runtime/src/update-gate/index.js";
-// The gate is gateway-owned and so is resolving the shipped notes (chunk 23);
-// the notes ship as a gateway asset since ruling R4.
+// The gate is runtime-owned and so is resolving the shipped notes (chunk 23);
+// the notes ship as a runtime asset since ruling R4.
 import { easyShippedUpdatesDirCandidates } from "../../runtime/src/update-gate/shipped-updates-dir.js";
 import { resolveEasyPackageRootSync } from "../../runtime/src/infra/openclaw-root.js";
 
@@ -297,8 +297,8 @@ describe("listPendingUpdateVersions version window", () => {
 });
 
 /**
- * The gateway owns finding the notes (`resolveEasyShippedUpdatesDir`), and
- * since ruling R4 they ship as a gateway asset: one layout,
+ * The runtime owns finding the notes (`resolveEasyShippedUpdatesDir`), and
+ * since ruling R4 they ship as a runtime asset: one layout,
  * `<package root>/assets/version-updates` (the former ops/updates). Losing
  * the shape is silent -- the gate finds zero notes, auto-clears, and no
  * operator ever sees a release note again -- so the resolved dir must be the

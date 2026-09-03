@@ -81,7 +81,7 @@ export const AGENT_UPDATES_DIRNAME = "updates";
  * Where the shipped `updates/{system,agent}` trees sit for this installation:
  * the canon's three-layout answer (source checkout, image, bare metal), never a
  * walk up from this module's own location, which points at a directory no
- * tenant has once the module lives in the gateway.
+ * tenant has once the module lives in the runtime.
  */
 function defaultUpdatesDir(): string {
   return resolveEasyBundledContentDir(AGENT_UPDATES_DIRNAME);

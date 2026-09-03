@@ -19,7 +19,7 @@ import {
  * that a big file landed, and `before_prompt_build` reads it on the agent's
  * next turn. Both halves still live in the plugin and reach this module through
  * `easy/plugin-sdk/easy-workspaces`, which the loader evaluates in its own
- * graph, while the gateway's own callers import it directly.
+ * graph, while the runtime's own callers import it directly.
  *
  * Held in module scope the map would be one PER GRAPH, and the failure is
  * total silence: the upload is recorded in one map, `hasPendingLargeUploads()`
@@ -81,7 +81,7 @@ describe("the large-upload tracker is one store across the plugin loader's secon
     ).toBe(true);
 
     // This is the production shape: the RPC records in the loader's graph, and
-    // anything reading from the gateway's own graph must see it.
+    // anything reading from the runtime's own graph must see it.
     expect(hasPendingLargeUploads()).toBe(true);
     expect(getPendingLargeUploadsForDir(WORKSPACE_ROOT).map((item) => item.path)).toEqual([
       "inbox/tickets.zip",
@@ -152,7 +152,7 @@ describe("the large-upload tracker is one store across the plugin loader's secon
       sizeBytes: 1,
     });
 
-    // `clearLargeUploads` is deliberately off the seam, so the gateway is the
+    // `clearLargeUploads` is deliberately off the seam, so the runtime is the
     // only side that can clear; what it clears must be what the plugin wrote.
     clearLargeUploads(dropped);
 

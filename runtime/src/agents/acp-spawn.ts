@@ -566,8 +566,8 @@ async function initializeAcpSpawnRuntime(params: {
 
   // Seed the child transcript header with the session's ACTUAL runtime cwd
   // before any fallback writer (system entries, failed-turn persistence,
-  // history reads) creates it with the gateway process cwd. Without this, a
-  // child whose first turn fails records cwd=<gateway process cwd>, which
+  // history reads) creates it with the runtime process cwd. Without this, a
+  // child whose first turn fails records cwd=<runtime process cwd>, which
   // reads as "the spawn cwd was ignored" during incident debugging.
   const headerCwd = resolveAcpSessionCwd(initialized.meta) ?? params.cwd;
   if (sessionId && sessionEntry?.sessionFile && headerCwd) {
@@ -760,7 +760,7 @@ export async function spawnAcpDirect(
   }
 
   // Load-governor admission (#138 Phase 3). ACP spawns pre-create their
-  // session and dispatch the agent method with no lane, so the gateway
+  // session and dispatch the agent method with no lane, so the runtime
   // funnel's spawn predicate never sees them — this validation-phase check is
   // their ONLY gate (runs in dark mode too, for observation). ACP children
   // are heavier than embedded subagents.
@@ -1035,7 +1035,7 @@ export async function spawnAcpDirect(
   if (parentSessionKey) {
     if (parentRelay && childRunId !== childIdem) {
       parentRelay.dispose();
-      // Defensive fallback if gateway returns a runId that differs from idempotency key.
+      // Defensive fallback if runtime returns a runId that differs from idempotency key.
       parentRelay = startAcpSpawnParentStreamRelay({
         runId: childRunId,
         parentSessionKey,

@@ -107,7 +107,7 @@ const COMMAND_PROFILES: Record<string, CommandProfile> = {
     },
   },
   // Retired with the Canvas A2UI bundle on 2026-08-30. The app on the device
-  // may still implement these; the gateway no longer offers them, so the live
+  // may still implement these; the runtime no longer offers them, so the live
   // expectation is the allowlist refusal, not a render. INVALID_REQUEST carries
   // `node command not allowed: "<command>" is not in the allowlist for platform
   // "<platform>"`, pinned in server.roles-allowlist-update.test.ts.

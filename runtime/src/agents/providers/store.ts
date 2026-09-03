@@ -13,7 +13,7 @@ const log = createSubsystemLogger("providers-store");
  * in openclaw.json (model-system v2; see planning/providers/providers-store-design.md):
  * endpoint, api type, enabled, the discovery flag (custom-URL providers only),
  * ordering, and non-secret display metadata. SQLite via node:sqlite (sync, fast
- * point queries), file `<state>/providers.db`, gateway process the single
+ * point queries), file `<state>/providers.db`, runtime process the single
  * writer. Mirrors the Model Router store (agents/routing/store.ts).
  *
  * CREDENTIALS NEVER LIVE HERE. Keys stay in auth-profiles / the credentials-file
@@ -22,7 +22,7 @@ const log = createSubsystemLogger("providers-store");
  * Every mutation bumps `revision`; the config-resolution overlay's cache keys on
  * it. Deliberately fail-open: if SQLite is unavailable or the file is corrupt,
  * reads behave as empty (no overlaid connections -> openclaw.json behaves as it
- * does today) and writes throw -- the gateway must never crash-loop over
+ * does today) and writes throw -- the runtime must never crash-loop over
  * provider connection data.
  */
 
@@ -190,7 +190,7 @@ function open(): StoreState | null {
     // Wait for a lock rather than failing on it (#563). Every statement in
     // migrate() is a write, so any other connection holding one -- an
     // in-process restart overlapping the old process's last writes, a CLI
-    // command against a running gateway, a backup tool -- otherwise threw
+    // command against a running runtime, a backup tool -- otherwise threw
     // SQLITE_BUSY on the spot, and the fail-open catch turned a lock held for
     // a moment into a surface degraded for the life of the process.
     //
@@ -205,7 +205,7 @@ function open(): StoreState | null {
     return state;
   } catch (err) {
     // Fail-open: provider connection degrades to whatever openclaw.json carries;
-    // the gateway must keep booting.
+    // the runtime must keep booting.
     openFailed = true;
     const detail = err instanceof Error ? err.message : String(err);
     log.warn(`providers store unavailable: ${detail}`);

@@ -7,7 +7,7 @@ const defaultTools = createEasyCodingTools({ senderIsOwner: true });
 
 describe("createEasyCodingTools", () => {
   it("preserves action enums in normalized schemas", () => {
-    // gateway stays unprefixed; the rest carry the oc_ prefix createEasyCodingTools applies.
+    // runtime stays unprefixed; the rest carry the oc_ prefix createEasyCodingTools applies.
     const toolNames = ["oc_browser", "oc_nodes", "oc_cron", "gateway", "oc_message"];
 
     const collectActionValues = (schema: unknown, values: Set<string>): void => {

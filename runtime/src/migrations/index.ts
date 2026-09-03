@@ -163,7 +163,7 @@ function runOne(
     rollbackQuietly(db);
     const message = error instanceof Error ? error.message : String(error);
     // One failed migration is one degraded conversion, never a failed boot: the
-    // gateway that throws on the way up takes the whole tenant away from its
+    // runtime that throws on the way up takes the whole tenant away from its
     // owner. It retries on the next boot because no marker was written.
     logger.warn(`${migration.id}: failed and rolled back; it retries on the next boot: ${message}`);
     return { ...base, outcome: "failed", verified: null, error: message };
@@ -182,10 +182,10 @@ function runOne(
 }
 
 /**
- * Run every registered migration that this tenant has not run, once, at gateway
+ * Run every registered migration that this tenant has not run, once, at runtime
  * startup and before hooks, RPCs and tools exist.
  *
- * Gateway process only, fail-closed: a utility CLI process owns no gateway
+ * Runtime process only, fail-closed: a utility CLI process owns no runtime
  * lifecycle, so it returns before opening `easy.db` at all
  * (see engram/concepts/decisions/gateway-process-ownership.md). Idempotent: the
  * markers live in `easy_meta`, one row per migration, and a migration whose

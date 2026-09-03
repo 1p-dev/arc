@@ -4,7 +4,7 @@
  *
  * Issue #364 -- a permanent static mount that was still registered, still
  * pointing at its workspace, returned 404 through its established public URL
- * after a gateway restart, then 200 later with nothing replaced.
+ * after a runtime restart, then 200 later with nothing replaced.
  *
  * A registered mount can only 404 if the in-memory registry does not contain
  * it (a missing workspace answers 410, and a missing file 404s only when the
@@ -172,7 +172,7 @@ describe("hosting registry load faults (#364)", () => {
 
     // The reported bug: the process cached the failed read as "no mounts exist"
     // and answered 404 for every hosted site until someone restarted the
-    // gateway, which is why the URL came back on its own later.
+    // runtime, which is why the URL came back on its own later.
     const afterFault = await serve();
     expect(afterFault.handled).toBe(true);
     expect(afterFault.res.status).toBe(200);
@@ -183,7 +183,7 @@ describe("hosting registry load faults (#364)", () => {
     // A registry fault now propagates, so every fire-and-forget caller needs a
     // catch. Node turns an unhandled rejection into process exit, and both of
     // these run during register(), so a missed catch here is not a 404 -- it is
-    // a gateway that crash-loops on boot and takes the whole instance with it.
+    // a runtime that crash-loops on boot and takes the whole instance with it.
     await fs.mkdir(path.join(stateDir, "site-mounts.json"));
 
     const rejections: unknown[] = [];

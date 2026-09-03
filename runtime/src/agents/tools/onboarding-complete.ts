@@ -4,7 +4,7 @@
  * The single "finish onboarding" tool for the calling agent. In one atomic
  * step (with rollback on any failure) it:
  *   1. records completion -- writes `setupCompletedAt` into the workspace's
- *      `.openclaw/workspace-state.json` (the marker the gateway + UI read to
+ *      `.openclaw/workspace-state.json` (the marker the runtime + UI read to
  *      decide onboarding is done and to stop re-seeding the bootstrap doc),
  *   2. removes the bootstrap doc the agent was following -- `BOOTSTRAP.md`
  *      (main first-run) and/or `ONBOARDING.md` (sandboxed/support agents), and

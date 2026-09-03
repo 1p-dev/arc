@@ -183,7 +183,7 @@ async function writeCronConfig(config: unknown) {
   const configPath = process.env.EASY_CONFIG_PATH;
   expect(typeof configPath).toBe("string");
   // Register the default agent ("main") explicitly. Since the boot
-  // provisioning sweep became the gateway's (6b8977a1c, the chunk-23 flip),
+  // provisioning sweep became the runtime's (6b8977a1c, the chunk-23 flip),
   // every test boot asynchronously seeds the core-agents roster -- which does
   // not contain "main" -- into this suite-shared config file. The cron
   // service captures its default agent id from the config it booted with,

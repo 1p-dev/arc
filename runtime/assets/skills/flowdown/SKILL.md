@@ -295,7 +295,7 @@ Common English words inside backticks (`` `error` ``, `` `payload` ``, `` `webho
 
 Save: *"Operator picked Brevo as the outbound email provider for the scheduler campaign"*, *"This flow's primary operator contact is `<contact-id>` via Telegram"*.
 
-Don't save: *"I shouldn't run duplicate parallel lint calls"*, *"The CLI name `flowdown-lint` doesn't exist, only the gateway tool `flowdown_lint`"*. Mid-task self-corrections rot the skill catalogue.
+Don't save: *"I shouldn't run duplicate parallel lint calls"*, *"The CLI name `flowdown-lint` doesn't exist, only the runtime tool `flowdown_lint`"*. Mid-task self-corrections rot the skill catalogue.
 
 ## Showing a flow
 

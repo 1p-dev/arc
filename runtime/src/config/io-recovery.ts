@@ -9,15 +9,15 @@
 //
 // Recovery is a DESTRUCTIVE write (the live config is swapped for a backup
 // that is always at least one write behind), so it only runs where a dead
-// config means a dead product: the gateway process opts in at boot via
+// config means a dead product: the runtime process opts in at boot via
 // enableConfigRecoveryForThisProcess(). Every other process — including
 // read-only CLI commands like `openclaw status` — reports the invalid config
 // honestly and leaves the file alone. This matters beyond honesty: a CLI run
 // under the wrong user (e.g. root kubectl exec in a tenant pod) can fail
 // validation for purely environmental reasons (plugin ownership gate) and
-// must never "repair" a config the gateway is happily running with.
+// must never "repair" a config the runtime is happily running with.
 // EASY_CONFIG_RECOVERY overrides in both directions: 0/false/no/off
-// disables recovery even in the gateway; any other non-empty value enables it
+// disables recovery even in the runtime; any other non-empty value enables it
 // in any process (explicit operator opt-in).
 
 import path from "node:path";
@@ -29,7 +29,7 @@ export const RECOVERY_LOG_BASENAME = "config-recovery.log";
 // failure-recovery-retry sequence. Set when recovery enters, cleared by
 // the caller after a clean loadConfig() return. So:
 //  - Within one recovery: only one attempt (no infinite loop on a bad .bak).
-//  - Across the gateway lifetime: a later hot-reload corruption can still
+//  - Across the runtime lifetime: a later hot-reload corruption can still
 //    recover, because the previous successful load cleared the flag.
 //  - On process exit: cleared naturally (module re-imported in the new process).
 let recoveryAttemptedThisProcess = false;
@@ -80,7 +80,7 @@ export class ConfigRecoveryConflictError extends Error {
 }
 
 // Gateway-process opt-in. A module flag (not an env var) so the opt-in does
-// not leak into child processes the gateway spawns — those are back to
+// not leak into child processes the runtime spawns — those are back to
 // CLI-like semantics and must not run destructive recovery either.
 let processOptedIntoRecovery = false;
 
@@ -88,9 +88,9 @@ export function enableConfigRecoveryForThisProcess(): void {
   processOptedIntoRecovery = true;
 }
 
-// Recovery runs when the gateway boot opted in (see module header), unless
+// Recovery runs when the runtime boot opted in (see module header), unless
 // EASY_CONFIG_RECOVERY overrides: 0/false/no/off forces it off anywhere,
-// any other non-empty value forces it on anywhere. Rationale for the gateway
+// any other non-empty value forces it on anywhere. Rationale for the runtime
 // default: a CrashLoopBackOff on a corrupt config is worse than a backup
 // restore the operator can inspect after the fact.
 export function isConfigRecoveryEnabled(env: NodeJS.ProcessEnv): boolean {
@@ -214,7 +214,7 @@ function removeRecoveryArtifact(pathname: string, deps: ConfigRecoveryDeps): voi
  *  - Copies the current corrupt file aside (collision-safe timestamped name).
  *  - Atomically writes the candidate over configPath (tmp + rename).
  *  - Preserves the original file's uid/gid on both files (best-effort), so a
- *    recovery running as a different user never locks the gateway out of its
+ *    recovery running as a different user never locks the runtime out of its
  *    own config.
  *  - Appends a JSON-line record to <configDir>/config-recovery.log.
  *
@@ -270,7 +270,7 @@ export function recoverConfigFromBackupRing(
       try {
         deps.fs.chmodSync(brokenPath, 0o600);
         // Keep the original owner: the copy is created as the recovering
-        // process's user, which may not be the user the gateway runs as.
+        // process's user, which may not be the user the runtime runs as.
         deps.fs.chownSync(brokenPath, brokenStat.uid, brokenStat.gid);
       } catch {
         // best-effort permission hardening
@@ -307,7 +307,7 @@ export function recoverConfigFromBackupRing(
     try {
       // Restore the original uid/gid: a recovery performed by a different
       // user (root exec session, misconfigured service) must not leave the
-      // config unreadable to the gateway's own user. No-op when the owner
+      // config unreadable to the runtime's own user. No-op when the owner
       // already matches; fails silently where chown is not permitted.
       deps.fs.chownSync(configPath, brokenStat.uid, brokenStat.gid);
     } catch {

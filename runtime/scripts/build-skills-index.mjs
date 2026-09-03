@@ -14,7 +14,7 @@
  * content on a warm boot (target md5 == index md5 -> no work).
  *
  * Usage:  node runtime/scripts/build-skills-index.mjs
- * A step of the gateway build chains (`pnpm build` / `pnpm build:docker`).
+ * A step of the runtime build chains (`pnpm build` / `pnpm build:docker`).
  *
  * Workspace skills and the instance custom-skills dir are NOT indexed here --
  * they are dynamic and stay live-scanned at runtime. This index is bundled-only.
@@ -24,7 +24,7 @@ import * as crypto from "crypto";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
-// A gateway build step since ruling R4: the skill content ships as gateway
+// A runtime build step since ruling R4: the skill content ships as runtime
 // assets, and the index is written beside it so every layout reads
 // `<package root>/assets/skills-index.json`.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

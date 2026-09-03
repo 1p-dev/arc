@@ -1,8 +1,8 @@
-// v4 artifact-facing verbs as gateway RPCs.
+// v4 artifact-facing verbs as runtime RPCs.
 //
 // Each method here is what an artifact (via the flowdown CLI or the
 // FlowdownRuntime SDK) calls during an invocation. We REGISTER these on
-// the gateway api at boot; they run inside the gateway process with
+// the runtime api at boot; they run inside the runtime process with
 // access to all v4 modules.
 //
 // This file is intentionally small. Each verb is a thin adapter that:
@@ -18,7 +18,7 @@
 // rt.log / status / progress / event / result / heartbeat are NOT here:
 // those six names are also the v3 surface, and their single merged
 // implementations live in flowRuntimeGateway.ts, registered once to both
-// the WebSocket gateway and the artifact local bridge (#466, #475).
+// the WebSocket runtime and the artifact local bridge (#466, #475).
 //
 // Verbs implemented in sibling modules (registered alongside):
 //   - rt.ask_agent          → asks.ts

@@ -74,7 +74,7 @@ This controls the web channel's WebSocket lifecycle. The reconnect policy is wha
 
 ## `canvasHost.*`
 
-Serves canvas files (preview pane) from the gateway.
+Serves canvas files (preview pane) from the runtime.
 
 ```
 canvasHost.enabled
@@ -119,7 +119,7 @@ update.auto.stableJitterHours (default 12)
 update.auto.betaCheckIntervalHours (default 1)
 ```
 
-`update.auto.enabled: true` lets the gateway upgrade itself in the background. Use cautiously -- an upgrade triggers a restart. Pair with conservative `stableDelayHours` + `stableJitterHours` so the rollout is spread across a maintenance window.
+`update.auto.enabled: true` lets the runtime upgrade itself in the background. Use cautiously -- an upgrade triggers a restart. Pair with conservative `stableDelayHours` + `stableJitterHours` so the rollout is spread across a maintenance window.
 
 ## `cli.*`
 

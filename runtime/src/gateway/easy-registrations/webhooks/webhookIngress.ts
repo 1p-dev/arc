@@ -12,7 +12,7 @@
 // to a different service), but registration is blocked elsewhere so
 // no rows ever exist to match.
 //
-// Simple HMAC verification is gateway-owned and resolves a native vault
+// Simple HMAC verification is runtime-owned and resolves a native vault
 // reference through an integration grant. Provider-specific signing schemes
 // need a trusted verifier; secret material never enters the artifact.
 
@@ -37,7 +37,7 @@ const ROUTE_PREFIX = "/webhooks/";
 const MAX_BODY_TIMEOUT_MS = 30_000;
 
 export function registerWebhookIngressRoute(api: EasyPluginApi): void {
-  // `auth: "plugin"` = gateway lets the request through unauthenticated;
+  // `auth: "plugin"` = runtime lets the request through unauthenticated;
   // we verify ourselves (path-is-secret for one-shot, HMAC for named).
   // `match: "prefix"` = one route handles every name; we slice off the
   // prefix to get the registration key.
@@ -559,7 +559,7 @@ function sendJson(res: ServerResponse, statusCode: number, body: unknown): void 
 }
 
 function clientIp(req: IncomingMessage): string {
-  // X-Forwarded-For wins if the gateway is behind Traefik; fall back
+  // X-Forwarded-For wins if the runtime is behind Traefik; fall back
   // to the socket's remote address.
   const xff = req.headers["x-forwarded-for"];
   if (typeof xff === "string" && xff.length > 0) {

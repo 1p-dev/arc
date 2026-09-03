@@ -15,7 +15,7 @@ import { captureCacheKey, getLlmInputCache, setLlmInputCapture } from "./capture
  *
  * The cache itself has been on `globalThis.__llmInputCache` since 2026-05-18
  * and stays there: OpenClaw evaluates the plugin separately for hooks (the
- * agent runner) and for gateway methods (the server context), so the
+ * agent runner) and for runtime methods (the server context), so the
  * `llm_input` hook writes in one closure and the `prompt-config.system-prompt`
  * RPC reads in another. That key is named in
  * engram/concepts/problems/openclaw-plugin-double-evaluation.md and is left

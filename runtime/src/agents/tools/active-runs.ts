@@ -1,11 +1,11 @@
-// oc_active_runs -- read-only agent tool exposing the gateway's in-flight run
+// oc_active_runs -- read-only agent tool exposing the runtime's in-flight run
 // set (the same set used for gateway-restart detection; see
 // openclaw/src/gateway/active-runs.ts). Lets an agent diagnose a hung chat or
-// confirm whether a gateway restart left a run abandoned.
+// confirm whether a runtime restart left a run abandoned.
 //
 // The set lives in a small JSON file in the state dir, written on run start and
-// cleared on run end. Each entry records the gateway process `instanceId` that
-// started it, so more than one distinct instanceId means the gateway restarted
+// cleared on run end. Each entry records the runtime process `instanceId` that
+// started it, so more than one distinct instanceId means the runtime restarted
 // while runs were in flight -- entries with an older instanceId belong to a dead
 // process and will surface a `gateway-restart` system entry on that session's
 // next turn.

@@ -221,7 +221,7 @@ export async function ensureAgentWorkspaces(
   for (const agent of agents) {
     // --- Dedup pass first ------------------------------------------------
     // The plugin's register function can fire multiple times concurrently
-    // at gateway startup, so several parallel invocations of this function
+    // at runtime startup, so several parallel invocations of this function
     // may race past the "does the row exist" check and each create a fresh
     // workspace row for the same agent. Collapse any duplicates upfront so
     // we always converge on one canonical row per agent, ordered by createdAt.

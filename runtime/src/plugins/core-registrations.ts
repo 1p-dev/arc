@@ -1,10 +1,10 @@
 /**
- * Hooks the gateway registers ITSELF, without a plugin api.
+ * Hooks the runtime registers ITSELF, without a plugin api.
  *
  * Plugin-migration chunk 22. The three prompt hooks -- the `before_prompt_build`
  * builder, the `agent:bootstrap` file filter and the assistant-image
- * `llm_output` / `before_message_write` pair -- are gateway modules now, and
- * the gateway has no plugin record to hang them on. This module is the
+ * `llm_output` / `before_message_write` pair -- are runtime modules now, and
+ * the runtime has no plugin record to hang them on. This module is the
  * registry they register onto and the recorder that turns their installers
  * into hook registrations: `on` collects typed registrations into
  * `coreTypedHooks()`, which the global hook runner appends AFTER every
@@ -70,16 +70,16 @@ type LegacyRegistration = { events: string[]; handler: InternalHookHandler; name
 type CoreRegistrationsState = {
   config: EasyPluginApi["config"] | undefined;
   installers: CoreHookInstaller[];
-  /** Commands the gateway registers itself; replayed after every activating
+  /** Commands the runtime registers itself; replayed after every activating
    *  build, because each one clears the process-wide command table. */
   commands: EasyPluginCommandDefinition[];
-  /** HTTP routes the gateway registers itself; the plugins-http dispatcher
+  /** HTTP routes the runtime registers itself; the plugins-http dispatcher
    *  appends them AFTER the active registry's routes at match time. */
   httpRoutes: PluginHttpRouteRegistration[];
-  /** Tool factories the gateway registers itself; resolvePluginTools appends
+  /** Tool factories the runtime registers itself; resolvePluginTools appends
    *  them AFTER the active registry's tool entries. */
   toolFactories: Array<(ctx: unknown) => unknown>;
-  /** Services the gateway registers itself; startPluginServices appends them
+  /** Services the runtime registers itself; startPluginServices appends them
    *  AFTER the registry's entries. */
   services: Array<{
     id: string;
@@ -147,7 +147,7 @@ function build(): void {
  * Every activation pass (the plugin loader re-initialises the runner per
  * pass, and a real boot runs more than one) leaves exactly ONE registration
  * per legacy hook: what this module registered before is taken out first,
- * whether or not the internal-hook registry still holds it (the gateway's
+ * whether or not the internal-hook registry still holds it (the runtime's
  * sidecar start clears that registry), then the current handlers go in
  * under the config gate. A repeat is a no-op in effect and never a duplicate
  * -- `registerInternalHook` itself pushes without looking.
@@ -185,7 +185,7 @@ export function registerCoreHookInstallers(installers: readonly CoreHookInstalle
   installInternalHooksIfEnabled();
 }
 
-/** The typed hooks the gateway registers itself, in the installers' order. */
+/** The typed hooks the runtime registers itself, in the installers' order. */
 export function coreTypedHooks(): PluginHookRegistration[] {
   build();
   return state.typed!;
@@ -199,7 +199,7 @@ export function coreLegacyHooks(): ReadonlyArray<{ events: string[]; name: strin
 
 /**
  * Record the config the runner was initialised with and register the
- * gateway's legacy internal hooks (`agent:bootstrap`) the way the plugin path
+ * runtime's legacy internal hooks (`agent:bootstrap`) the way the plugin path
  * did: through `registerInternalHook`, once per hook, and only when the
  * config enables the internal hook system.
  */
@@ -219,9 +219,9 @@ export function resetCoreRegistrationsForTests(): void {
 }
 
 /**
- * Commands the gateway registers ITSELF (plugin-migration chunk 23, ruling
+ * Commands the runtime registers ITSELF (plugin-migration chunk 23, ruling
  * R1). Same inversion as the hooks above: the definition module registers
- * itself from a gateway-only import, nothing here names it, and the loader
+ * itself from a runtime-only import, nothing here names it, and the loader
  * replays the list through `installCoreCommands()` after every activating
  * build -- core AFTER the registry entries, so during a migration window a
  * plugin-registered copy of the same name wins exactly as it did before the
@@ -252,9 +252,9 @@ export function clearCoreCommandsForTest(): void {
 }
 
 /**
- * HTTP routes the gateway registers ITSELF (plugin-migration chunk 23, ruling
+ * HTTP routes the runtime registers ITSELF (plugin-migration chunk 23, ruling
  * R1). Same inversion as the hooks and commands: the route module registers
- * itself from a gateway-only import, nothing here names it, and the
+ * itself from a runtime-only import, nothing here names it, and the
  * plugins-http dispatcher appends `coreHttpRoutes()` AFTER the active
  * registry's routes at match time -- so during a migration window a
  * plugin-registered route on the same path wins exactly as it did before its
@@ -282,13 +282,13 @@ export function clearCoreHttpRoutesForTest(): void {
 }
 
 /**
- * Tool factories the gateway registers ITSELF (plugin-migration chunk 23,
+ * Tool factories the runtime registers ITSELF (plugin-migration chunk 23,
  * ruling R1). Unlike methods and routes, tools are NOT name-keyed at
  * registration -- a factory registered on both sides would serve the tool
  * twice in one turn -- so the cutover that populates this list deletes the
  * plugin's registrations in the same commit rather than relying on a
  * migration-window collision rule. The installer records each definition
- * into the tool registry itself (gateway-side probe), so nothing here names
+ * into the tool registry itself (runtime-side probe), so nothing here names
  * the registry's cone.
  */
 export function registerCoreToolFactory(factory: (ctx: unknown) => unknown): void {
@@ -304,7 +304,7 @@ export function clearCoreToolFactoriesForTest(): void {
 }
 
 /**
- * Services the gateway registers ITSELF (plugin-migration chunk 23, the
+ * Services the runtime registers ITSELF (plugin-migration chunk 23, the
  * flip). `startPluginServices` appends `coreServices()` after the registry's
  * entries, the same append-at-read shape as routes and tool factories: the
  * lifecycle (start under the service context, stop in reverse at shutdown)

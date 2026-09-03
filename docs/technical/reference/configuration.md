@@ -46,7 +46,7 @@ The Applies column has three values, decided by `runtime/src/gateway/config-relo
 | [`diagnostics`](#diagnostics) | Targeted tracing, OpenTelemetry export, cache tracing and debug flags. |
 | [`discovery`](#discovery) | How this installation advertises and finds other nodes on the network. |
 | [`env`](#env) | Environment import from the login shell and explicit variable injection into the runtime process. |
-| [`gateway`](#gateway) | The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HTTP endpoints, nodes, push and reload behaviour. The most dangerous section to edit, because a wrong bind or auth value locks every client out. |
+| [`gateway`](#runtime) | The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HTTP endpoints, nodes, push and reload behaviour. The most dangerous section to edit, because a wrong bind or auth value locks every client out. |
 | [`hooks`](#hooks) | Inbound webhook and event mappings, mail push subscriptions, and typed handler modules loaded from disk. |
 | [`logging`](#logging) | Log level, output style and destination, and the redaction applied to logged values. |
 | [`mcp`](#mcp) | Global MCP server definitions that the embedded runner and other adapters consume. |
@@ -451,7 +451,7 @@ Scheduled jobs and their retention.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
-| `cron.enabled` | boolean |  | Enables cron job execution for stored schedules managed by the gateway. | hot |
+| `cron.enabled` | boolean |  | Enables cron job execution for stored schedules managed by the runtime. | hot |
 | `cron.failureAlert` | object |  |  | hot |
 | `cron.failureAlert.accountId` | string |  |  | hot |
 | `cron.failureAlert.after` | integer |  |  | hot |
@@ -528,7 +528,7 @@ Environment import from the login shell and explicit variable injection into the
 | `env.vars` | record of string |  | Explicit key/value environment variable overrides merged into runtime process environment for Easy. | restart |
 | `env.vars.*` | string |  |  | restart |
 
-## gateway
+## runtime
 
 The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HTTP endpoints, nodes, push and reload behaviour. The most dangerous section to edit, because a wrong bind or auth value locks every client out.
 
@@ -579,7 +579,7 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | `gateway.nodes.denyCommands` | string[] |  | Node command names to block even if present in node claims or default allowlist (exact command-name matching only, e.g. | restart |
 | `gateway.port` | integer |  | TCP port used by the runtime listener for API, control UI, and channel-facing ingress paths. | restart |
 | `gateway.push` | object |  | Push-delivery settings used by the runtime when it needs to wake or notify paired devices. | restart |
-| `gateway.push.apns` | object |  | APNs delivery settings for iOS devices paired to this gateway. | restart |
+| `gateway.push.apns` | object |  | APNs delivery settings for iOS devices paired to this runtime. | restart |
 | `gateway.push.apns.relay` | object |  | External relay settings for relay-backed APNs sends. | restart |
 | `gateway.push.apns.relay.baseUrl` | string |  | Base HTTPS URL for the external APNs relay service used by official/TestFlight iOS builds. | restart |
 | `gateway.push.apns.relay.timeoutMs` | integer | `10000` | Timeout in milliseconds for relay send requests from the runtime to the APNs relay. | restart |

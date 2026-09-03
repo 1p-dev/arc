@@ -4,7 +4,7 @@
  * The live config has exactly one writer, the transaction behind
  * `writeConfigFile` (lease, CAS, validation, agent-file staging, backup ring,
  * runtime refresh). This helper exists only for onboarding's best-effort
- * `clawdbot.json` / secondary-state copies, which the gateway never serves on
+ * `clawdbot.json` / secondary-state copies, which the runtime never serves on
  * an Easy host, and it refuses the live config and every symlink or hard-link
  * alias of it before creating a temp file. Retiring the legacy copies
  * altogether is an input-compatibility question for the normalizer table

@@ -5,7 +5,7 @@ import { mergeBeforePromptBuildToolsFilter } from "./hooks.js";
  * The cross-plugin tools-filter contract: allow shrinks (intersection), deny
  * grows (union), and an absent filter never becomes an empty one that would
  * drop every tool. The attempt site applies this SAME exported function when
- * combining the gateway decider's allow list (from toolVisibilityInputs)
+ * combining the runtime decider's allow list (from toolVisibilityInputs)
  * with plain `tools` filters, so these cases pin both the hook-runner merge
  * and the decider combination in one place.
  */

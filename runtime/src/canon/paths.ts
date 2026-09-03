@@ -24,12 +24,12 @@
  * `./config-path.ts` owns the two "preferred when present" rules.
  *
  * A path check that passes on mai therefore proves nothing about k8s. Every
- * consumer, gateway or plugin, picks the root its artefact actually lives in
+ * consumer, runtime or plugin, picks the root its artefact actually lives in
  * through the resolvers here; nothing else derives `~/.openclaw` or
  * `<stateDir>/...` on its own. The 2026-06-14 incident (the plugin resolved
- * `os.homedir()` where the gateway read `EASY_STATE_DIR`, and put its
+ * `os.homedir()` where the runtime read `EASY_STATE_DIR`, and put its
  * database in a different tree on k8s) and the 2026-08-17 one (two writes to a
- * same-named config under the config home that the gateway never reads) are
+ * same-named config under the config home that the runtime never reads) are
  * both this fact restated by hand.
  *
  * The state dir and the config file path themselves are owned by
@@ -84,7 +84,7 @@ export function easyStatePath(...segments: string[]): string {
  * The live config file: `EASY_CONFIG_PATH` (trimmed, `~`-expanded,
  * resolved), else `<stateDir>/easy.json` where the Easy name is present and
  * `<stateDir>/openclaw.json` where only an older one is. This is the canonical answer;
- * the gateway's existing-candidate preference (`resolveConfigPathCandidate`,
+ * the runtime's existing-candidate preference (`resolveConfigPathCandidate`,
  * which also honours legacy filenames and dirs) gives the same answer on every
  * Easy layout, which `paths.test.ts` pins.
  */
@@ -182,7 +182,7 @@ export function resolveEasyWorkspaceBase(env: Env = process.env): string {
 }
 
 /**
- * Translate a workspace path into the path Fold sees. The gateway has a
+ * Translate a workspace path into the path Fold sees. The runtime has a
  * workspace at `<workspaceBase>/bay`; Fold's container mounts the same
  * directory under `FOLD_WORKSPACE_PREFIX` (for example `/data/workspaces`).
  * A path from another service is never yours to stat: anything Fold is told
@@ -218,7 +218,7 @@ export function toFoldPath(localPath: string, env: Env = process.env): string {
  * `isPathInside`, `pathIsWithin`, `isInside`, `isInsideDirectory`,
  * `relativePathInside`, `comparablePath`, `normaliseLocalPath`, `samePath`, a
  * bare `startsWith(root + sep)` -- and each answered a slightly different
- * question. Deploy 93 (mai, 2026-09-02) is what that costs: the gateway
+ * question. Deploy 93 (mai, 2026-09-02) is what that costs: the runtime
  * refused to start because ONE of them compared
  * `/home/.../.openclaw/hooks/transforms` against
  * `/home/.../.easy/hooks/transforms` and called them different directories.

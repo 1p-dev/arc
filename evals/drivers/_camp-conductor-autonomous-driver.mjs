@@ -5,7 +5,7 @@
 // reaches "completed" — all WITHOUT a harness driving flow_step explicitly.
 //
 // Prerequisite: an `conductor-e2e` llm-stepped flow with two short steps must
-// already exist on the target gateway under the workspace concierge-helpers
+// already exist on the target runtime under the workspace concierge-helpers
 // connects to. If it's missing the test will hang at "no run" until WAIT.
 import { openContext, closeContext, log, sleep } from "./concierge-helpers.mjs";
 

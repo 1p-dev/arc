@@ -249,7 +249,7 @@ any force-loaded additions beyond `sandbox-agent-core`, not hints.
   than interviewing on its behalf.)
 - **Collecting secrets before you're ready to use them** -- vault
   TTL is 1h for sandboxed callers, 24h for owner agents, and a
-  gateway restart wipes everything in memory regardless.
+  runtime restart wipes everything in memory regardless.
 - **Creating a sandboxed agent with admin rights** (`admin: true`) just
   because the operator asked for "full access" -- that grants sudoers
   to run `sandbox-agent` itself. Reserved for the main agent. For

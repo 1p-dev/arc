@@ -5,7 +5,7 @@
  *
  * The last piece of `plugin/src/flowProviderRuntime.ts` that could leave. What
  * stays there needs the plugin api: `registerFlowProviderGateway` registers
- * gateway methods, and `createFlowProviderBridgeHandlers` closes over the api
+ * runtime methods, and `createFlowProviderBridgeHandlers` closes over the api
  * for the local bridge. This function stopped needing it in series 17n, when
  * the healing backend went on a slot and `fireCompiledTrigger` -- the only
  * reason `api` was ever threaded here -- stopped taking it.

@@ -1,7 +1,7 @@
 /**
  * Characterisation pins for the pure resolvers and the approval revalidation in
  * `vault-access.ts`, written by chunk 18 before the module moves into the
- * gateway. `vault-tools.test.ts` drives this module through the two tools, so
+ * runtime. `vault-tools.test.ts` drives this module through the two tools, so
  * it covers the surface gates and one composite revalidation case; the agent
  * and project resolvers, the default-agent fallback and each of the seven
  * refusal reasons had no case of their own.

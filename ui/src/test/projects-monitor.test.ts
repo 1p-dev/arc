@@ -161,7 +161,7 @@ describe("ProjectsMonitor", () => {
     monitor.stop();
   });
 
-  it("surfaces gateway errors", async () => {
+  it("surfaces runtime errors", async () => {
     const gateway = new MockGateway();
     gateway.failMessage = "projects unavailable";
     const monitor = new ProjectsMonitor();

@@ -9,16 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * `ensureAppendableSession` and `requireChatAttachmentRefsAccess` already have
  * suites (`chat-append-session-version.test.ts`, `chat-attachment-access.test.ts`).
  * The manifest codec and the audio transcription pass had none, and the codec is
- * the wire format the UI writes and the gateway reads back: the `<chat-attachments>`
+ * the wire format the UI writes and the runtime reads back: the `<chat-attachments>`
  * block is what carries an upload from the composer to the transcript, to the
  * session-index title stripper, and to the 30 KiB inline-text cap. Its shape is a
  * contract in three places, so it is pinned here before it moves.
  *
- * `workspaceGet` and `transcribeAudioFileWithProvider` are doubled AT THE GATEWAY
+ * `workspaceGet` and `transcribeAudioFileWithProvider` are doubled AT THE RUNTIME
  * MODULE so the doubles survive the move; `resolveAgentDir` was doubled at the
  * seam before the move (`agent-runtime` is one of the seven subpaths the tests
  * lane aliases to `runtime/dist`, so a source double would not have bitten) and
- * is re-aimed at `agents/agent-scope.ts` here, which is what the gateway module
+ * is re-aimed at `agents/agent-scope.ts` here, which is what the runtime module
  * imports.
  */
 

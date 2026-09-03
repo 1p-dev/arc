@@ -62,7 +62,7 @@ During the interactive build chat, call `flowdown_check_readiness` with the same
 }
 ```
 
-The report checks the configured account, runtime health, adapter-owned admission, exact trigger compatibility and bounded gateway evidence. A provider row marked active proves configuration only; it does not prove an IMAP connection, sender admission or trigger coverage.
+The report checks the configured account, runtime health, adapter-owned admission, exact trigger compatibility and bounded runtime evidence. A provider row marked active proves configuration only; it does not prove an IMAP connection, sender admission or trigger coverage.
 
 ## Inbound shape
 
@@ -105,7 +105,7 @@ Inbound deduplication uses a persisted per-account IMAP UID cursor, not the shar
 
 Send through `HumanConversation.send` or `.ask` only. There is no flow-level SMTP or IMAP module and raw `rt.send` is WebSocket transport, not a channel API. Do not use `nodemailer`, direct SMTP, credential files or a hand-written draft path.
 
-Every outbound email must carry an intentional subject. Set it per call or as the conversation default. A reply should preserve threading with `inReplyTo` and use a single `Re:` prefix. The gateway's derived-subject fallback is defence in depth, not a compiler default.
+Every outbound email must carry an intentional subject. Set it per call or as the conversation default. A reply should preserve threading with `inReplyTo` and use a single `Re:` prefix. The runtime's derived-subject fallback is defence in depth, not a compiler default.
 
 The configured account controls the outbound `From` identity. Generated code cannot override it. It may choose the recipient, subject, text and supported threading metadata.
 
@@ -143,6 +143,6 @@ For a known sender, include both the real `message.senderId` address and resolve
 
 ## Diagnosing a missing event
 
-Run the phased readiness check and inspect its bounded gateway evidence in this order: account configured, running and connected; IMAP fetched; pipeline admitted or rejected; trigger matched or missed; attributed natural fire. Correct the owning account policy or exact trigger filter, then retry with an operator-authorised real sender.
+Run the phased readiness check and inspect its bounded runtime evidence in this order: account configured, running and connected; IMAP fetched; pipeline admitted or rejected; trigger matched or missed; attributed natural fire. Correct the owning account policy or exact trigger filter, then retry with an operator-authorised real sender.
 
 Until that evidence identifies the precise mechanism, say the problem *might* be a platform issue. Once known, name that mechanism; never state the generic platform-issue label as fact.

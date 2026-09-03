@@ -6,7 +6,7 @@
  * source: "pool:<slug>".
  *
  * Returns metadata only (slug, name, gender, description, category) plus a
- * relative `imageUrl` served by the /__avatar-pool__/<slug> gateway route --
+ * relative `imageUrl` served by the /__avatar-pool__/<slug> runtime route --
  * embed it in chat markdown (`![name](imageUrl)`) to show previews. Image
  * BYTES are never inlined in the response (no base64/data URLs): a handful of
  * previews would otherwise flood the model context -- see

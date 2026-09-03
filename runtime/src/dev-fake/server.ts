@@ -16,7 +16,7 @@
 // isLikelyContextOverflowError matches to trigger auto-compaction.
 //
 // Pure helpers are exported for unit testing; the module imports node builtins
-// only so it stays testable without a gateway.
+// only so it stays testable without a runtime.
 
 import * as http from "node:http";
 

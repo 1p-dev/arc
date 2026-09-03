@@ -211,7 +211,7 @@ describe("recovering a semantic-lint record stranded pending", () => {
     expect(first.result).toBe("PENDING");
     expect(storedStatus()).toBe("pending");
 
-    // The gateway restarts. Dropping the connection makes the next read reopen
+    // The runtime restarts. Dropping the connection makes the next read reopen
     // the store, which is where the interrupted-lint repair runs.
     closeDb();
     expect(storedStatus()).toBe("incomplete");

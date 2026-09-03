@@ -67,7 +67,7 @@ Inside an existing job task, report extra work to the parent coordinator. A nest
 ### Platform configuration
 
 - **`config.patch`** -- main, and only after reading `heal-troubleshooting` (see `nano-config-safety`).
-- **Gateway settings, env vars, restart-affecting toggles** -- main.
+- **Runtime settings, env vars, restart-affecting toggles** -- main.
 - **Harness upgrades, migrations, Docker ops** -- main (or sysadmin-as-worker when assigned, but the *decision* to run is main's).
 
 ### Cross-workspace state

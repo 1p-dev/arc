@@ -127,7 +127,7 @@ describe("plugin contract registry", () => {
   // that declares only curated-catalogue suppression hooks is force-added by
   // the loader on the "declares providers" fact -- that is what lets the
   // curated catalogues prune with no plugins.allow entry -- while owning no
-  // connectable provider type to hold to the provider contract. The gateway
+  // connectable provider type to hold to the provider contract. The runtime
   // already skips those registrations by id in the providers catalogue RPC.
   it("separates declaring providers from owning a connectable provider type", () => {
     const plugins = loadPluginManifestRegistry({}).plugins;

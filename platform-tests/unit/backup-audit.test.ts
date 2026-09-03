@@ -3,7 +3,7 @@
 // `backup/audit.ts` is 96 lines of append-only ledger with no test of its own,
 // and the audit trail is the only record of who exported or imported what. The
 // pins below are written against the plugin implementation where it sits, so
-// they must pass unchanged after the module moves into the gateway.
+// they must pass unchanged after the module moves into the runtime.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";

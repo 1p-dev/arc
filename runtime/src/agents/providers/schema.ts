@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // Write-boundary validator for the providers store (src/agents/providers/store.ts).
-// Provider CONNECTION lives in the gateway-owned SQLite store, never in config --
+// Provider CONNECTION lives in the runtime-owned SQLite store, never in config --
 // this schema validates RPC/tool payloads before they are persisted. Strict:
 // unknown top-level keys are rejected, so additions must land in the
 // ProviderRecord type + this schema together.

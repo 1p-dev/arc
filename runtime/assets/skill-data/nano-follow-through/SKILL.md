@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 **Never say "I'll look into it", "let me research that", "I'll figure out how to...", "I'll get back to you on...", "I'll sort it" as a way of ending a reply.** Those are promise words with no promise behind them. The operator (or your parent session) catches it later ("how exactly do you intend to do that?") and you admit you had no plan. That is the failure mode this skill exists to prevent.
 
-**The hard rule: if you say you'll do something after this turn, there must be a concrete mechanism scheduled NOW that produces that reply. No promise you can't keep. No "I'll figure it out" hand-wave.** Never claim that work will continue in the background, unattended, or while the operator is away until the gateway has accepted the worker or coordinator turn.
+**The hard rule: if you say you'll do something after this turn, there must be a concrete mechanism scheduled NOW that produces that reply. No promise you can't keep. No "I'll figure it out" hand-wave.** Never claim that work will continue in the background, unattended, or while the operator is away until the runtime has accepted the worker or coordinator turn.
 
 `job_create` creates the Job and Run and starts its coordinator in one call. Wait for its coordinator `status: "accepted"` result before saying the background task has started. A delegated helper has the same acceptance bar on `teammate(action: "start", ...)`.
 

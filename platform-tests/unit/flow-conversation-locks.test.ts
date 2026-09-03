@@ -10,7 +10,7 @@
  *
  * Written against the plugin implementation before the move. The binding
  * runtime (`easy/plugin-sdk/conversation-runtime`) is doubled because it
- * reaches the gateway's live binding registry; the database is real.
+ * reaches the runtime's live binding registry; the database is real.
  */
 
 import * as nodeFs from "node:fs";

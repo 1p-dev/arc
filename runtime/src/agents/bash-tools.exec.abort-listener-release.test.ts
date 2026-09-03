@@ -7,13 +7,13 @@ import {
 import { createExecTool } from "./bash-tools.exec.js";
 import { killProcessTree } from "./shell-utils.js";
 
-// Regression coverage for the dominant gateway heap leak
+// Regression coverage for the dominant runtime heap leak
 // (planning/gateway-memory-retention/findings.md, retainer 3): the exec tool
 // adds an abort listener to its per-call signal, and that signal is typically
 // an AbortSignal.any() dependent, which Node pins in a process-global root
 // (gcPersistentSignals) for as long as a listener remains. A listener left
 // behind after the process settles therefore retains the whole turn closure
-// graph for the life of the gateway. The contract under test: the listener is
+// graph for the life of the runtime. The contract under test: the listener is
 // GONE from the caller's signal once the process has settled, on every path.
 
 const BACKGROUND_HOLD_CMD = 'node -e "setTimeout(() => {}, 5000)"';

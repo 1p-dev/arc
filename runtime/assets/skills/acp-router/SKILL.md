@@ -108,7 +108,7 @@ For Claude, Codex, Gemini, Kimi or OpenCode setup, load `oc_acpx_setup` and `oc_
 
 When a Claude or Codex launch fails or account validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account most recently proven by the provider and `accountOrder` is fallback order. Then call `oc_acp_test({ agent: "<agentId>" })`; it performs the real provider/native-login check with the same router/catalogue model selection as a full ACP session, and `authProfileId` identifies the account actually tested. Use this as troubleshooting evidence, not as a routine preflight before every session.
 
-A setup config change can restart the gateway and close the current connection with WebSocket code 1012. Reconnect, then rerun setup or the smoke test once. The runtime installs and verifies its pinned plugin-local ACPX copy during startup.
+A setup config change can restart the runtime and close the current connection with WebSocket code 1012. Reconnect, then rerun setup or the smoke test once. The runtime installs and verifies its pinned plugin-local ACPX copy during startup.
 
 When `oc_sessions_spawn` reports that the ACP backend is unavailable:
 

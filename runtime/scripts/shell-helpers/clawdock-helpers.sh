@@ -228,7 +228,7 @@ clawdock-health() {
     node dist/index.js health
 }
 
-# Show gateway token
+# Show runtime token
 clawdock-token() {
   _clawdock_read_env_token
 }

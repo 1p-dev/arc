@@ -1,7 +1,7 @@
 /**
  * Lives in the UNIT lane, and the name is load-bearing: do not restore the
  * `.e2e` suffix. Nothing here is end-to-end. Every attempt is mocked, the only
- * URLs are example.com and are never dialled, and there is no gateway, network
+ * URLs are example.com and are never dialled, and there is no runtime, network
  * or tenant. The suffix used to route it to vitest.e2e.config.ts, which only
  * `test:e2e` invokes and nobody invokes, so it was collected by a lane that
  * never ran.

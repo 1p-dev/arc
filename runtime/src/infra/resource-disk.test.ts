@@ -426,7 +426,7 @@ describe("measureDiskAttribution", () => {
 
   it("reports a directory it may not read instead of letting it vanish", async () => {
     // On a tenant, runtime-principals/homes is root-owned 711 with per-principal
-    // drwx------ homes, so the gateway's own user can never size it -- 3.9 GB on
+    // drwx------ homes, so the runtime's own user can never size it -- 3.9 GB on
     // the instance that prompted this work. Swallowing the EACCES dropped the
     // label entirely and moved those bytes into the residual, where they read
     // as the machine's own files.

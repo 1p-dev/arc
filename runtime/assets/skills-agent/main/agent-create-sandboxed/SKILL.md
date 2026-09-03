@@ -61,7 +61,7 @@ Critical rules lifted from the skill so you don't miss them here:
   before touching anything else. The `sudo` is required, not decoration: the
   sudoers grant covers the `sandbox-agent` binary itself, so a bare
   `sandbox-agent check` runs unprivileged, cannot read agent homes, and
-  reports healthy agents as "home dir missing". If the gateway identity file is
+  reports healthy agents as "home dir missing". If the runtime identity file is
   missing, do `sandbox-agent agent delete && agent create` via the CLI
   to rebuild -- then **re-read the openclaw.json entry**, because the
   CLI recreate strips name / emoji / skills / custom tool config.

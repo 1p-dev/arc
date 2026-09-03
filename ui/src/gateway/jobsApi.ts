@@ -249,10 +249,10 @@ export type WorkspaceSyncStatus = {
 
 export type WorkspaceProviderStatus = {
   provider: StorageProvider;
-  /** Human name from the gateway; older gateways omit it. */
+  /** Human name from the runtime; older runtimes omit it. */
   displayName?: string;
   configured: boolean;
-  /** "oauth" (browser flow) vs "form" (credentials form); older gateways omit it. */
+  /** "oauth" (browser flow) vs "form" (credentials form); older runtimes omit it. */
   kind?: "oauth" | "form";
   /** Credential form definition, present on kind "form" entries. */
   fields?: ProviderFormField[];
@@ -503,7 +503,7 @@ export type ChatSessionMessage = {
   createdAt?: Date;
 };
 
-/** Rich message preserving full content block arrays from gateway. */
+/** Rich message preserving full content block arrays from runtime. */
 export type RichChatMessage = {
   role: "user" | "assistant" | "system";
   content: string | ChatContentBlock[];
@@ -928,7 +928,7 @@ export function useJobsApi() {
        * Settings → Site panel and the system prompt's `## Component
        * versions` block. Backed by the server-side cache in
        * `plugin/src/component-versions.ts` -- one source of truth for both
-       * surfaces. `gateway` is the single platform version (gateway and the
+       * surfaces. `runtime` is the single platform version (runtime and the
        * orchestration plugin ship one repo at one tag). Any slot is
        * `undefined` if that source isn't reachable.
        */
@@ -949,7 +949,7 @@ export function useJobsApi() {
       },
 
       /**
-       * Example prompts for the homepage "try this" rotator. The gateway picks
+       * Example prompts for the homepage "try this" rotator. The runtime picks
        * the source (the agent's own example-prompts.md, else main's default, else
        * a builtin set) and returns a shuffled batch; the UI just rotates through
        * them. Returns an empty list on failure so the box quietly hides.
@@ -2028,7 +2028,7 @@ export function useJobsApi() {
       },
 
       reindexSessions: async (): Promise<SessionIndexReindexResult> => {
-        // Step 1: fetch all sessions from the gateway
+        // Step 1: fetch all sessions from the runtime
         const listRes = await gw.request("sessions.list", {});
         const sessions = (listRes.payload as { sessions?: unknown[] })?.sessions ?? [];
         // Step 2: pass them to the session index for bulk upsert
@@ -2805,7 +2805,7 @@ export function useUsageData(
 
 /**
  * Per-key spend through the raw LLM endpoints. Pass a date range, or `days` for
- * a trailing window. Older gateways have no `usage.apiKeys` method: that
+ * a trailing window. Older runtimes have no `usage.apiKeys` method: that
  * resolves to an empty result rather than an error, so the surfaces that show
  * this alongside other data degrade to "nothing spent" instead of breaking.
  */
@@ -2941,7 +2941,7 @@ export function useUsageLog(
           if (id !== fetchRef.current) return;
           if (!res.ok || !res.payload) {
             const message = res.error?.message ?? "";
-            // An older gateway simply has no call log; that is an empty view,
+            // An older runtime simply has no call log; that is an empty view,
             // not an error the operator can act on.
             if (/unknown method|method not found|unsupported/i.test(message)) {
               setEvents([]);
@@ -3432,9 +3432,9 @@ export function useHeaderStats(agentIds: string[]): {
   }, [gw, connected]);
 
   // Fetch once on connect -- no polling interval.
-  // sessions.usage and sessions.list are extremely expensive gateway calls
+  // sessions.usage and sessions.list are extremely expensive runtime calls
   // that read every session transcript from disk. Polling them caused OOM
-  // crashes on the NAS gateway. Token counts are available on the Usage page.
+  // crashes on the NAS runtime. Token counts are available on the Usage page.
   useEffect(() => {
     void Promise.all([fetchJobs(), fetchScheduledTasks()]);
   }, [fetchJobs, fetchScheduledTasks]);
@@ -3474,7 +3474,7 @@ export function useJobHealthCheck() {
 
   // Coordinator resume is now dispatched server-side by the orchestrator
   // (plugin/src/orchestrator.ts) so jobs progress with no browser open.
-  // This hook is kept for worker-session resume nudges after a gateway
+  // This hook is kept for worker-session resume nudges after a runtime
   // restart. Only the browser-driven agent RPC has the right channel routing
   // for the worker's webchat-shaped sessionKey.
   // The `alerts` array is intentionally ignored; older server bundles may
@@ -3511,7 +3511,7 @@ export function useJobHealthCheck() {
           gw.request("agent", {
             message:
               `[[oc:gateway-restart]] ${markerPayload}\n\n` +
-              `[Gateway restart] The gateway restarted while you were working on ` +
+              `[Runtime restart] The runtime restarted while you were working on ` +
               `task "${t.taskTitle}" (${t.taskId}) in job "${t.jobTitle}". ` +
               `Your prior context is still in this session -- pick up where you left off. ` +
               `If you had already completed the work, call task_complete now; otherwise resume.`,
@@ -3520,7 +3520,7 @@ export function useJobHealthCheck() {
           });
         }
       } catch {
-        // Silently ignore when gateway is unavailable.
+        // Silently ignore when runtime is unavailable.
       }
     };
 

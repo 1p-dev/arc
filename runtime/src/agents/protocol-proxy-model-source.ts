@@ -9,7 +9,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * `gateway/protocol-proxy-inference.ts` dragged the whole model-discovery cone
  * -- provider catalogue, bundled provider extensions -- into that seam's graph.
  * Only removing the NAME removes the edge, so the inference module registers
- * its lister here at its own evaluation (the gateway always evaluates it:
+ * its lister here at its own evaluation (the runtime always evaluates it:
  * `server-methods/api-keys.ts` imports it unconditionally), and the harness
  * config reads the slot at call time. A call before registration is refused by
  * name, never answered with an empty model list -- an empty list would stage a

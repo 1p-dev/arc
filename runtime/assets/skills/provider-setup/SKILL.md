@@ -116,7 +116,7 @@ trigger-providers/<provider-name>/
 
 `cron`, `webhook` and most `channel-message` providers don't need a
 custom artifact. Use the gateway-managed webhook endpoint so signature,
-CIDR and replay checks stay in the trusted gateway. Use an existing Easy
+CIDR and replay checks stay in the trusted runtime. Use an existing Easy
 email channel for IMAP. A custom listener or non-HTTP credential needs a
 named broker adapter before compilation.
 

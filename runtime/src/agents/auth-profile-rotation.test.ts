@@ -249,7 +249,7 @@ describe("runWithAuthProfileRotation", () => {
     expect(attempt.mock.calls[0]?.[0]).toMatchObject({
       apiKey: "env-key",
       rotated: false,
-      // Untouched: nothing rotated, so the gateway credential still belongs.
+      // Untouched: nothing rotated, so the runtime credential still belongs.
       headers: { authorization: "Bearer inherited", "anthropic-beta": "oauth" },
     });
   });
@@ -310,7 +310,7 @@ describe("runWithAuthProfileRotation", () => {
   });
 
   it("keeps header credentials on the first attempt when no account was named", async () => {
-    // A gateway credential can live only in a header. Stripping it because the
+    // A runtime credential can live only in a header. Stripping it because the
     // caller had no pin would break a provider that never rotated at all.
     const attempt = vi.fn(async (_binding: AuthProfileBinding) => "summary");
     await runWithAuthProfileRotation({

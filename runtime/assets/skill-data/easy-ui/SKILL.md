@@ -42,15 +42,15 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Overview** | `/admin` | The Admin landing page: instance name, gateway connection state and version, then every Admin page grouped as the menu groups them. |
+| **Overview** | `/admin` | The Admin landing page: instance name, runtime connection state and version, then every Admin page grouped as the menu groups them. |
 
 **Instance**
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
 | **Resources** | `/admin/resources` | Read-only live resource monitor — memory vs the machine's limit, CPU, a storage breakdown per watched mount showing what is filling it, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes by memory. Where to look when "is my machine overloaded?". |
-| **Gateway** | `/admin/gateway` | Connection details, session key and language, live connection status, and Restart Gateway. Was the Settings > Gateway tab. |
-| **Branding** | `/admin/branding` | Instance identity (name, description, display logo, app icon) and colours: what everyone sees. The Advanced and Development toggles, Flush Caches, Restart Gateway and component versions are on **Gateway**, not here. |
+| **Runtime** | `/admin/gateway` | Connection details, session key and language, live connection status, and Restart Runtime. Was the Settings > Runtime tab. |
+| **Branding** | `/admin/branding` | Instance identity (name, description, display logo, app icon) and colours: what everyone sees. The Advanced and Development toggles, Flush Caches, Restart Runtime and component versions are on **Runtime**, not here. |
 | **User** | `/admin/user` | The operator's own name, role and picture, plus the browser-local light/dark theme. Was a tab on Branding; the old `/admin/branding/user` redirects here. |
 | **Usage** | `/admin/usage` | Token and cost usage, broken down by model and by agent, over rolling windows (Today, last 7 / 30 / 90 days, all time). Its **API calls** tab (`/admin/usage/calls`) lists the individual calls external apps made through the LLM endpoints. Use to answer "where is the spend going?". |
 | **Backups** | `/admin/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |

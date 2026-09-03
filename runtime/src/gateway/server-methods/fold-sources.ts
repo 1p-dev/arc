@@ -9,7 +9,7 @@ import {
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
- * The `fold_sources.*` gateway methods: manual Fold source management for the
+ * The `fold_sources.*` runtime methods: manual Fold source management for the
  * Knowledge UI's Fold Sources tab (first-class database rows with vault-native
  * credentials).
  *

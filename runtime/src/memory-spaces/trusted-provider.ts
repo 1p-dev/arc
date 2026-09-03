@@ -5,7 +5,7 @@ import {
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**
- * THE FLIP (chunk 23, deploy-76 fix): the trusted identity is the gateway's
+ * THE FLIP (chunk 23, deploy-76 fix): the trusted identity is the runtime's
  * OWN registrar, not a loaded plugin -- same re-key as the engram gate.
  */
 export const TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID = "easy-core";

@@ -121,7 +121,7 @@ describe("resource status gateway memory attribution", () => {
       rssMiB: 2210,
       heapUsedMiB: 300,
       heapLimitMiB: 4096,
-      // 2210 of a 4 GiB container: the gateway alone is over half the envelope.
+      // 2210 of a 4 GiB container: the runtime alone is over half the envelope.
       percentOfContainerLimit: 54,
     });
   });
@@ -130,7 +130,7 @@ describe("resource status gateway memory attribution", () => {
     setResourceMonitorSnapshotForTests(withGateway());
 
     // A composition note used to sit beside the diagnosis and could contradict
-    // it: on a healthy gateway it said "this is retention: debug.heapsnapshot
+    // it: on a healthy runtime it said "this is retention: debug.heapsnapshot
     // will name the retainer" next to a verdict of "no action needed".
     expect(readGatewayMemoryPayload()).not.toHaveProperty("note");
   });

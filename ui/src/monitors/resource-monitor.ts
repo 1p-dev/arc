@@ -36,14 +36,14 @@ export abstract class ResourceMonitor<T> {
 
   // -- subclass contract ----------------------------------------------------
 
-  /** Fetch the full resource state from the gateway. */
+  /** Fetch the full resource state from the runtime. */
   protected abstract fetchData(gw: GatewayClient): Promise<T>;
 
-  /** Gateway event names this monitor subscribes to. */
+  /** Runtime event names this monitor subscribes to. */
   protected abstract eventNames(): string[];
 
   /**
-   * Apply an incoming gateway event to the current state.
+   * Apply an incoming runtime event to the current state.
    * Return the new state, or `null` to signal "no change".
    */
   protected abstract applyEvent(
@@ -130,7 +130,7 @@ export abstract class ResourceMonitor<T> {
     // Clean up any previous event subscriptions (e.g. from a prior connection)
     this.teardownEvents();
 
-    // Subscribe to gateway events
+    // Subscribe to runtime events
     for (const name of this.eventNames()) {
       const unsub = gw.on(name, (payload) => {
         const next = this.applyEvent(this._data, name, payload);

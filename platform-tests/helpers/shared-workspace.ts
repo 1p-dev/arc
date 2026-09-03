@@ -48,7 +48,7 @@ async function listWorkspaces(client: GatewayTestClient): Promise<WorkspaceSumma
     const viaTool = await client.invokeTool<WorkspaceSummary[]>("workspace_list");
     if (Array.isArray(viaTool)) return viaTool;
   } catch {
-    // Older gateway builds may expose only the RPC shape.
+    // Older runtime builds may expose only the RPC shape.
   }
 
   const viaRpc = await client.request<WorkspaceSummary[]>("workspace.list", {});

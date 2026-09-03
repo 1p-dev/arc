@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
 
-// The exec host-default tests run real commands through the gateway host. On
+// The exec host-default tests run real commands through the runtime host. On
 // Linux exec refuses outright when OS identity separation is unavailable, and
 // this suite is about host-default resolution, not the identity boundary --
 // stub the runtime seam so commands run directly as the current user.

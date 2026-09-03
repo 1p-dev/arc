@@ -10,7 +10,7 @@
  * This module is the single owner of that fact for the plugin. Both the
  * advertisement gate (`resolveToolVisibility`) and the load gate (`tools_load`)
  * read it here so they cannot drift into telling an agent different stories.
- * The gateway keeps its own fail-closed dispatch gate in
+ * The runtime keeps its own fail-closed dispatch gate in
  * `runtime/src/gateway/tools-invoke-http.ts`: that one is enforcement and
  * stays independent of anything the plugin decides to advertise.
  */

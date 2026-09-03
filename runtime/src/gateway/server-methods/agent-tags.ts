@@ -20,7 +20,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  *
  * Moved from the plugin in plugin-migration chunk 14 (`src/rpc/admin.ts`, whose
  * other method, `gateway.restart`, joined `systemHandlers` beside the other
- * `gateway.*` control verbs). The bodies are the plugin's; the five methods
+ * `runtime.*` control verbs). The bodies are the plugin's; the five methods
  * keep their WRITE scope (`method-scopes.ts`). The plugin reached the store
  * through `easy/plugin-sdk/easy-projects-scope` with a per-handler
  * `await import(...)` to keep its static import surface small; on this side the

@@ -9,20 +9,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Creating an API key, end to end (#666).
  *
- * The gateway generated and returned the one-time secret correctly the whole
+ * The runtime generated and returned the one-time secret correctly the whole
  * time; the page read it out of a field that has never existed (`key.token`),
- * so every creation reported "The gateway did not return a key" while the
+ * so every creation reported "The runtime did not return a key" while the
  * record persisted and appeared in the list a moment later. Nothing covered
  * this path, which is how a contract mismatch stayed invisible in a green
  * suite: the page's own response type was the only statement of the shape, and
  * it was wrong.
  *
- * So this suite drives the real dialog against the gateway's REAL payload, and
+ * So this suite drives the real dialog against the runtime's REAL payload, and
  * anchors that payload to the handler that produces it.
  */
 
 /**
- * The gateway's answer to `apikeys.create`: the plaintext token TOP-LEVEL,
+ * The runtime's answer to `apikeys.create`: the plaintext token TOP-LEVEL,
  * beside the redacted record. Source of truth:
  * runtime/src/gateway/server-methods/api-keys.ts -> `respond(true, { record, token })`,
  * held there by runtime/src/gateway/server-methods/api-keys.test.ts
@@ -113,7 +113,7 @@ async function createKey(name = "Partner app") {
 beforeEach(() => {
   state.keys = [];
   state.createParams = null;
-  // The shape the gateway actually sends.
+  // The shape the runtime actually sends.
   state.createResponse = { ok: true, payload: { record: record(), token: TOKEN } };
   mocks.toastError.mockClear();
   mocks.toastSuccess.mockClear();
@@ -129,7 +129,7 @@ afterEach(() => {
 });
 
 describe("Admin > API keys: creating one", () => {
-  it("shows the one-time secret the gateway returned", async () => {
+  it("shows the one-time secret the runtime returned", async () => {
     await createKey();
 
     // The show-once dialog, with the secret in the field built to hold it.
@@ -148,8 +148,8 @@ describe("Admin > API keys: creating one", () => {
     await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(TOKEN));
   });
 
-  it("titles the dialog with the name the gateway stored, not the one that was typed", async () => {
-    // The gateway is the authority on what the key is called: it canonicalises
+  it("titles the dialog with the name the runtime stored, not the one that was typed", async () => {
+    // The runtime is the authority on what the key is called: it canonicalises
     // the name (a trim today) and the record it returns is what `apikeys.list`
     // will show from here on. Reading the typed string instead would leave the
     // dialog naming a key that does not exist under that name. Constructed
@@ -166,12 +166,12 @@ describe("Admin > API keys: creating one", () => {
 
   it("still refuses a response with no token, rather than opening an empty dialog", async () => {
     // The control for the assertions above: the "did not return a key" path is
-    // real and must survive: it just was not the path a healthy gateway takes.
+    // real and must survive: it just was not the path a healthy runtime takes.
     state.createResponse = { ok: true, payload: { record: record() } };
     await createKey();
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith("The gateway did not return a key."),
+      expect(mocks.toastError).toHaveBeenCalledWith("The runtime did not return a key."),
     );
     expect(screen.queryByText(/copy it now/i)).toBeNull();
   });
@@ -186,9 +186,9 @@ describe("Admin > API keys: creating one", () => {
   });
 });
 
-describe("the mocked payload is the gateway's, not a guess", () => {
+describe("the mocked payload is the runtime's, not a guess", () => {
   it("is anchored to the handler, so a contract change is discoverable from here", () => {
-    // #666 existed because nothing on the UI side could see the gateway's
+    // #666 existed because nothing on the UI side could see the runtime's
     // shape. A UI unit test cannot run the handler, so it reads it: if
     // `apikeys.create` stops answering `{ record, token }` at the top level,
     // this fails beside the mock that would otherwise quietly go stale.

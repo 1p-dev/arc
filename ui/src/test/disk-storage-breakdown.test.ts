@@ -26,15 +26,15 @@ function entry(label: string, path: string, gib: number, truncated = false): Dis
 }
 
 describe("diskCategoryName", () => {
-  it("gives consumer names to the gateway's machine labels", () => {
+  it("gives consumer names to the runtime's machine labels", () => {
     expect(diskCategoryName("sessions")).toBe("Sessions");
     expect(diskCategoryName("databases")).toBe("Databases");
     expect(diskCategoryName("resource-monitor")).toBe("Monitoring");
     expect(diskCategoryName("memory")).toBe("Agent memory");
   });
 
-  it("names the growers the gateway discovers on a real instance", () => {
-    // These were unnamed while the gateway never measured them; they are the
+  it("names the growers the runtime discovers on a real installation", () => {
+    // These were unnamed while the runtime never measured them; they are the
     // bulk of a busy tenant's disk, so an unlabelled slug is not good enough.
     // "Tool caches" was wrong and dangerous: the directory is mostly installed
     // SDKs and global packages, and the name invited an agent to reclaim them.
@@ -91,8 +91,8 @@ describe("residual naming", () => {
     ).toBe("Other storage");
   });
 
-  it("declines to claim it is the system when the gateway did not say", () => {
-    // Older gateways omit the flag. Unknown must fall back to the name that
+  it("declines to claim it is the system when the runtime did not say", () => {
+    // Older runtimes omit the flag. Unknown must fall back to the name that
     // cannot be wrong, never to the one that can.
     expect(residualNameForMount(mount("/data/state", "state", 20, 2))).toBe("Other storage");
   });

@@ -241,7 +241,7 @@ describe("composeAgentsListFromFiles", () => {
 
   it("allows file-only agents that share another agent's workspace", () => {
     // e.g. a voice agent deliberately rides the main agent's workspace --
-    // the gateway only rejects duplicate agentDirs, never shared workspaces.
+    // the runtime only rejects duplicate agentDirs, never shared workspaces.
     writeAgentFile("voice", { id: "voice", workspace: "/ws/main" });
     const cfg = {
       agents: { list: [{ id: "main", default: true, workspace: "/ws/main" }] },

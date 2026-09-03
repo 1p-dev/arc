@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Concierge RESTART-RECOVERY test: start a campaign (suspended with an open ask),
-// restart the gateway mid-flight, THEN reply — and confirm the reply still
+// restart the runtime mid-flight, THEN reply — and confirm the reply still
 // correlates and resumes the run. Proves the run + ask + state survive a restart
 // (DB pending_asks + flow_run_waits + on-disk campaign state) — the §15 durability
 // requirement.

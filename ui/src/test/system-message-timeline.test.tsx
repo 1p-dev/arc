@@ -11,7 +11,7 @@ const thread = vi.hoisted(() => ({
   isRunning: false,
 }));
 const compaction = vi.hoisted(() => ({
-  /** The gateway says a compaction is running. */
+  /** The runtime says a compaction is running. */
   live: false,
   /** The banner above the composer is on screen saying so. */
   banner: false,
@@ -76,14 +76,14 @@ describe("InlineSystemTimeline", () => {
     expect(screen.getByText("High")).toBeInTheDocument();
   });
 
-  it("renders a folded gateway restart notice", () => {
+  it("renders a folded runtime restart notice", () => {
     assistantUi.message = {
       metadata: {
         custom: {
           timelineAfter: [
             {
               id: "msg-seq-12",
-              content: "The gateway restarted while this conversation was mid-response.",
+              content: "The runtime restarted while this conversation was mid-response.",
               createdAt: new Date(0),
               custom: {
                 system: { type: "gateway-restart", severity: "warn" },
@@ -97,7 +97,7 @@ describe("InlineSystemTimeline", () => {
     render(<InlineSystemTimeline />);
 
     expect(
-      screen.getByText("The gateway restarted mid-response, the agent is aware of the situation"),
+      screen.getByText("The runtime restarted mid-response, the agent is aware of the situation"),
     ).toBeInTheDocument();
   });
 

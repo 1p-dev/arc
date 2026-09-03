@@ -40,7 +40,7 @@ export interface FlowRun {
 /**
  * Write a flow into a workspace using the V2 layout
  * (`flows/<flowName>/FLOW.md`) and hot-reload its triggers so the
- * registry picks them up without a gateway restart. Returns the
+ * registry picks them up without a runtime restart. Returns the
  * flow name so the caller can look up its subscriptions.
  */
 export async function createTestFlow(
@@ -62,7 +62,7 @@ export async function createTestFlow(
   // for flows written after boot (every test harness needs this).
   await client.request("flowdown.invalidateFlowIndex", { workspaceId }).catch(() => {});
   // Don't swallow the reregister error: if the RPC is missing on the
-  // gateway (plugin not deployed / wrong version), the test author
+  // runtime (plugin not deployed / wrong version), the test author
   // needs to know immediately rather than seeing mysterious empty
   // subscription lists later.
   const result = await client.request<{ registered: number; errors: string[] }>(
@@ -154,7 +154,7 @@ export async function killAllTriggers(client: GatewayTestClient): Promise<void> 
  * Dispatch a fake normalised channel message through the event
  * dispatcher. Exercises the matcher + fire path without needing a
  * real channel connection. Requires the `flowdown.dispatch_channel_event`
- * gateway RPC to be registered (added in Phase 2).
+ * runtime RPC to be registered (added in Phase 2).
  */
 export interface DispatchOutcome {
   subscriptionId: string;

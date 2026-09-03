@@ -1,5 +1,5 @@
 /**
- * `session_index.*` gateway methods: the chat sidebar (list / get / search /
+ * `session_index.*` runtime methods: the chat sidebar (list / get / search /
  * counts), pin and archive state, project assignment, read state, the
  * current wide preview, the stats and usage probes the dashboard reads, and
  * two operator maintenance verbs (reindex from a sessions.list snapshot,

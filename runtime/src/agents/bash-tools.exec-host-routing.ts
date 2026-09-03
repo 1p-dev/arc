@@ -67,7 +67,7 @@ export type ExecHostRoutingDecision =
       host: ExecHost;
       /**
        * Set when the resolved host is nominally the sandbox but no runtime
-       * exists, so the command actually runs on the gateway host. Long-standing
+       * exists, so the command actually runs on the runtime host. Long-standing
        * behaviour for an unconfigured host; surfaced rather than changed, so the
        * degraded isolation is at least visible in the output.
        */
@@ -136,7 +136,7 @@ function noExecutionRoute(params: {
  * and each of those would otherwise surface as a different generic refusal that
  * hides the single underlying cause.
  *
- * Elevated calls never reach here: they force the gateway host by design, which
+ * Elevated calls never reach here: they force the runtime host by design, which
  * is a genuine route and the one escape from the contradiction when the instance
  * allows it.
  */
@@ -187,7 +187,7 @@ export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostR
     }
 
     // Implicit default only: the host was never configured or requested, so the
-    // command runs on the gateway host as it always has. Warn so the degraded
+    // command runs on the runtime host as it always has. Warn so the degraded
     // isolation is visible instead of silent.
     return {
       kind: "run",

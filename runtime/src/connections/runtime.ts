@@ -40,7 +40,7 @@ export function initializeGatewayConnectionService(input: {
         `[connections] service disabled for this gateway process: ${message || "unknown error"}`,
       );
     } catch {
-      // Connection setup is fail-open for gateway boot, including logger failures.
+      // Connection setup is fail-open for runtime boot, including logger failures.
     }
     return null;
   }

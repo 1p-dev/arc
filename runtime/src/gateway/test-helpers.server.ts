@@ -201,7 +201,7 @@ export async function writeSessionStore(params: {
           });
     store[storeKey] = entry;
   }
-  // Gateway suites often reuse the same store path across tests while writing the
+  // Runtime suites often reuse the same store path across tests while writing the
   // file directly; clear the in-process cache so handlers reload the seeded state.
   clearSessionStoreCacheForTest();
   await persistTestSessionConfig();
@@ -250,7 +250,7 @@ async function repairQueueCleanupDeps(): Promise<void> {
 }
 
 async function resetGatewayTestState(options: { uniqueConfigRoot: boolean }) {
-  // Some tests intentionally use fake timers; ensure they don't leak into gateway suites.
+  // Some tests intentionally use fake timers; ensure they don't leak into runtime suites.
   vi.useRealTimers();
   setLoggerOverride({ level: "silent", consoleLevel: "silent" });
   if (!tempHome) {
@@ -884,7 +884,7 @@ export async function rpcReq<T extends Record<string, unknown>>(
   if (hasUnsyncedGatewayTestSessionConfig()) {
     await persistTestSessionConfig();
   }
-  // Gateway suites often mutate testState-backed config inputs between RPCs
+  // Runtime suites often mutate testState-backed config inputs between RPCs
   // while reusing one server instance. Flush only the config caches so the next
   // request observes the updated fixture. Do not reset the session store here:
   // Vitest uses an in-memory SQLite authority, so closing it after sessions.json
@@ -917,7 +917,7 @@ export async function rpcReq<T extends Record<string, unknown>>(
  * Resolve with the queued system events for a main session key.
  *
  * Pass `match` when waiting for a specific event: without it the first queued
- * batch wins, which races any unrelated system event the gateway emits first.
+ * batch wins, which races any unrelated system event the runtime emits first.
  */
 export async function waitForSystemEvent(
   timeoutMs = 2000,

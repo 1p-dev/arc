@@ -107,7 +107,7 @@ function resolveGatewayLiveSuiteTimeoutMs(maxModels: number): number {
   if (maxModels <= 0) {
     return GATEWAY_LIVE_UNBOUNDED_TIMEOUT_MS;
   }
-  // Gateway live runs multiple probes per model; scale timeout by model cap.
+  // Runtime live runs multiple probes per model; scale timeout by model cap.
   const estimated = 5 * 60 * 1000 + maxModels * 90 * 1000;
   return Math.max(
     GATEWAY_LIVE_DEFAULT_TIMEOUT_MS,
@@ -551,7 +551,7 @@ async function isPortFree(port: number): Promise<boolean> {
 }
 
 async function getFreeGatewayPort(): Promise<number> {
-  // Gateway uses derived ports (browser/canvas). Avoid flaky collisions by
+  // Runtime uses derived ports (browser/canvas). Avoid flaky collisions by
   // ensuring the common derived offsets are free too.
   for (let attempt = 0; attempt < 25; attempt += 1) {
     const port = await getFreePort();
@@ -879,7 +879,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
   const sanitizedStore: AuthProfileStore = {
     version: hostStore.version,
     profiles: { ...hostStore.profiles },
-    // Keep selection state so the gateway picks the same known-good profiles
+    // Keep selection state so the runtime picks the same known-good profiles
     // as the host (important when some profiles are rate-limited/disabled).
     order: hostStore.order ? { ...hostStore.order } : undefined,
     lastGood: hostStore.lastGood ? { ...hostStore.lastGood } : undefined,

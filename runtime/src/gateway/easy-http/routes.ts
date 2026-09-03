@@ -78,7 +78,7 @@ export function installEasyHttpRoutes(): void {
   });
   initHostSite(stateDir, api);
   // Autostart permanently-hosted apps so a gateway/pod restart doesn't take the
-  // operator's properties down. The container only relaunches the gateway on
+  // operator's properties down. The container only relaunches the runtime on
   // boot, so this in-process reconciler IS the autostart. Guarded so an
   // in-process SIGUSR1 restart (EASY_NO_RESPAWN=1) doesn't double-run, and
   // fired async so it never blocks plugin registration.
@@ -107,7 +107,7 @@ export function installEasyHttpRoutes(): void {
       const s = await readSiteSettings(stateDir);
       // Same client shape as the site.settings.get RPC: has* flags from the
       // materialised index, no image dataURLs. This endpoint is reachable
-      // without the gateway bearer token (favicons/manifest load pre-auth),
+      // without the runtime bearer token (favicons/manifest load pre-auth),
       // and the login screen reads it to brand itself before sign-in — the
       // raw settings must never be echoed here. helpUrl is omitted too:
       // nothing pre-auth consumes it, and this route serves with CORS *,
@@ -127,7 +127,7 @@ export function installEasyHttpRoutes(): void {
     match: "prefix",
   });
 
-  // Agent avatar HTTP route. The gateway's `agents.list` RPC used to
+  // Agent avatar HTTP route. The runtime's `agents.list` RPC used to
   // embed each agent's avatar.webp as an inline base64 data URL, which
   // broke the connection for tenants with many agents (see G1 fork patch
   // in openclaw/src/gateway/session-utils.ts). agents.list now returns a
@@ -209,7 +209,7 @@ export function createAgentAvatarHttpHandler(deps: {
       // Resolve workspace dir and join with the configured avatar filename
       // from openclaw.json. Default to 'avatar.webp' if not specified.
       //
-      // Use the gateway's explicit config override or captured stateDir first.
+      // Use the runtime's explicit config override or captured stateDir first.
       // Retain the historical HOME copy as a read-only fallback so a failed
       // one-time reconciliation cannot make existing avatars disappear.
       const easyHome = getConfigHome();
@@ -311,7 +311,7 @@ export function createAgentAvatarHttpHandler(deps: {
         // HOME-relative on purpose: agent workspaces live under
         // $HOME/.openclaw/workspaces even when EASY_STATE_DIR points
         // elsewhere (k8s /data/state) — the provisioner writes avatar.webp
-        // there (agent-provision copyAvatarToWorkspace) and the gateway
+        // there (agent-provision copyAvatarToWorkspace) and the runtime
         // resolves workspaces from HOME, never the state dir. Joining
         // stateDir here pointed at /data/state/workspaces (empty on k8s)
         // and 404'd every agent whose registration lookup missed.
@@ -329,7 +329,7 @@ export function createAgentAvatarHttpHandler(deps: {
       // The check above normalises ".." but does not follow symlinks, and an
       // agent can write a link inside its own workspace. Without this, a link
       // whose path is contained but whose target is not would be read and
-      // served -- any file the gateway can read. Compare real paths; a missing
+      // served -- any file the runtime can read. Compare real paths; a missing
       // file is left to the loader below, which falls back to avatar.webp.
       try {
         const realWorkspace = await fs.realpath(workspaceRoot);

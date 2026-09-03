@@ -414,7 +414,7 @@ export async function waitForGatewayReachable(params: {
   password?: string;
   /** Total time to wait before giving up. */
   deadlineMs?: number;
-  /** Per-probe timeout (each probe makes a full gateway health request). */
+  /** Per-probe timeout (each probe makes a full runtime health request). */
   probeTimeoutMs?: number;
   /** Delay between probes. */
   pollMs?: number;

@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Agents never receive the gateway's internal hosting credential and must not call its loopback compatibility API. Use `hosting` (the tool formerly named `host_site`); the trusted tool performs any Easy Admin calls server-side.
 
-- `host-app` with `public: true`: register a managed server, obtain a stable public URL, autostart after gateway boots and respawn failures.
+- `host-app` with `public: true`: register a managed server, obtain a stable public URL, autostart after runtime boots and respawn failures.
 - `mount`: publish a static workspace. Add `ttlMinutes` for a disposable preview; use `promote` after the operator confirms it should be permanent.
 - `list`, `logs`, `stop`, `restart`, `unmount`: inspect and control existing registrations.
 
@@ -21,4 +21,4 @@ Custom domains and low-level binding changes remain operator-owned in Easy Admin
 
 ## Operator hand-off
 
-Tell the operator whether the result is temporary or permanent. A `hosting host-app` registration and a promoted static mount survive gateway restarts. A static mount with a TTL expires automatically; `unmount` removes either kind.
+Tell the operator whether the result is temporary or permanent. A `hosting host-app` registration and a promoted static mount survive runtime restarts. A static mount with a TTL expires automatically; `unmount` removes either kind.

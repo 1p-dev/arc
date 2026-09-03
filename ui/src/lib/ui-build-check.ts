@@ -1,12 +1,12 @@
 /**
- * Detects when the gateway is serving a newer UI build than the one this tab
- * is running. After a gateway restart (e.g. a deploy), the served index.html
+ * Detects when the runtime is serving a newer UI build than the one this tab
+ * is running. After a runtime restart (e.g. a deploy), the served index.html
  * references freshly hashed /assets/ files; the tab still runs the old bundle
  * until it reloads, which is how stale-UI bugs appear right after an update.
  *
  * Strategy: snapshot the hashed /assets/ references from the static document
  * at boot, then on demand re-fetch index.html from the page origin (the
- * gateway serves it with Cache-Control: no-store) and compare the reference
+ * runtime serves it with Cache-Control: no-store) and compare the reference
  * sets. Branding rewrites (sendIndexHtml) never touch /assets/ tags, so any
  * difference means a new UI build is being served.
  *
@@ -39,15 +39,15 @@ export function uiBuildKnownStale(): boolean {
  * The three honest outcomes of the probe.
  *
  * `unknown` exists because the probe used to collapse "I could not tell" into
- * "fresh". That answer is wrong in exactly the situation it matters: a gateway
- * busy enough to time out a 5s request for `/` is also a gateway that has just
+ * "fresh". That answer is wrong in exactly the situation it matters: a runtime
+ * busy enough to time out a 5s request for `/` is also a runtime that has just
  * been rolled, so the tab most likely IS stale and the operator was told
  * nothing. Callers must treat `unknown` as doubt, not as an all-clear.
  */
 export type UiBuildStatus = "stale" | "fresh" | "unknown";
 
 /**
- * Asks the gateway which UI build it is currently serving and compares it to
+ * Asks the runtime which UI build it is currently serving and compares it to
  * the build this tab loaded.
  *
  * `fresh` is reported only when the comparison actually succeeded, or when the

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export type BrowserAgentActivity = {
-  /** Persistent gateway automation transports currently attached to the profile. */
+  /** Persistent runtime automation transports currently attached to the profile. */
   connectionCount: number;
   /** Browser operations currently executing for an agent. */
   activeCalls: number;
@@ -41,7 +41,7 @@ function cleanupProfile(profile: string): void {
 }
 
 /**
- * Associate a live gateway-owned CDP connection with its managed profile.
+ * Associate a live runtime-owned CDP connection with its managed profile.
  * A noVNC observer never calls this, so viewer presence is not agent activity.
  */
 export function markBrowserAgentConnectionAttached(profile: string, cdpUrl: string): void {

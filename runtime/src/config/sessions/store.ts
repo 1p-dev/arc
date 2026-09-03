@@ -772,7 +772,7 @@ export function getSessionEntryStrict(
  * `loadSessionStore` + `resolveSessionStoreEntry`: in DB mode it is an exact point
  * query (O(1)) and, only on a miss, a single case-insensitive SQLite lookup (key
  * scan, one row deserialised) -- never a whole-store read + JSON.parse of every row.
- * A miss is authoritative (the session genuinely has no row), so gateway callers no
+ * A miss is authoritative (the session genuinely has no row), so runtime callers no
  * longer fall back to a whole-store scan on lookups for absent/legacy-cased keys.
  * Falls back to the degraded whole-file read only when SQLite is unavailable.
  */
@@ -799,7 +799,7 @@ export function resolveSessionEntryByKey(
 /**
  * Point-query a SMALL fixed set of keys in one round-trip (O(k)). Mirrors
  * `getSessionEntry`'s per-key resolution (normalised first, trimmed fallback) but
- * batched, so callers that probe a bounded candidate set of key spellings (gateway
+ * batched, so callers that probe a bounded candidate set of key spellings (runtime
  * alias/legacy variants, `sessions.preview`) never materialise the whole map.
  * Returns a Map keyed by the ORIGINAL requested key. Only existing keys appear.
  */

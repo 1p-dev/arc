@@ -109,7 +109,7 @@ Acceptance gives each `flow_build` attempt fresh app data while sharing that dat
 
 ## 6. Test locally
 
-Call `flowdown_prepare_local_tests` once immediately before the first local test command and require `prepared: true`. It replaces any older pinned `node_modules/flowdown-runtime` with the gateway's current shipped runtime. Do this even when the local package already exists; its presence does not prove it matches the current test harness.
+Call `flowdown_prepare_local_tests` once immediately before the first local test command and require `prepared: true`. It replaces any older pinned `node_modules/flowdown-runtime` with the runtime's current shipped copy. Do this even when the local package already exists; its presence does not prove it matches the current test harness.
 
 Run one focused command covering the reference-derived business and scenario tests. Add cases for every material business branch, idempotent duplicate and unhappy result. Fix failures before preflight.
 

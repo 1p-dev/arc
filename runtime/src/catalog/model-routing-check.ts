@@ -195,9 +195,9 @@ export async function checkAndFixModelRouting(params: {
   // EASY_CONFIG_PATH wins -- params.stateDir is retained on the signature
   // for logging/scoping), reads fresh under the shared lock, composes the
   // per-agent registration files, and persists via the SDK writeConfigFile so
-  // the running gateway sees the rewritten pins immediately. The raw write it
+  // the running runtime sees the rewritten pins immediately. The raw write it
   // replaces was invisible to the pinned runtime snapshot and could be
-  // clobbered by the gateway's next own write. Dry-run and no-edit passes map
+  // clobbered by the runtime's next own write. Dry-run and no-edit passes map
   // to SKIP_WRITE (no write at all). Fail-open: any error defers to the next
   // boot.
   const edits: Edit[] = [];

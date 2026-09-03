@@ -1,5 +1,5 @@
 /**
- * The three mount-level gateway methods the workspaces UI drives:
+ * The three mount-level runtime methods the workspaces UI drives:
  *
  *   workspace.mount.progress -- live transfer stats for a running sync
  *   workspace.mount.resync   -- an operator-requested full re-baseline

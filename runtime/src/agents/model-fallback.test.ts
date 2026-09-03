@@ -105,7 +105,7 @@ describe("shouldFlagRouteCandidateUnavailable", () => {
 });
 
 describe("run-level fallback failure event", () => {
-  // #542 (tenant-2b3c4d5f, 0.3.168): while the gateway was draining for a
+  // #542 (tenant-2b3c4d5f, 0.3.168): while the runtime was draining for a
   // restart, every candidate was rejected by the queue with GatewayDrainingError.
   // That is not a FailoverError, so each attempt recorded `unknown`, the walk
   // burned the whole chain ("All models failed (2)"), and the customer was shown

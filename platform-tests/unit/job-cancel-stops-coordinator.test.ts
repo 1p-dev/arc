@@ -12,7 +12,7 @@
  *   - the signal is delivered with `steerMode: "interrupt"`, because the
  *     coordinator is typically mid-turn at exactly this moment and a queued
  *     turn would arrive after the damage;
- *   - it is typed `job-cancelled-stop`, which is absent from the gateway's
+ *   - it is typed `job-cancelled-stop`, which is absent from the runtime's
  *     tool-capable system-entry list, so a turn STARTED by it is tool-free.
  *     That is not a lock: an interrupt joins a running turn and keeps that
  *     turn's tools (measured on mai, 2026-08-16). It tells the agent to stop.

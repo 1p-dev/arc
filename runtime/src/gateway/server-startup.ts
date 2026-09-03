@@ -182,7 +182,7 @@ export async function startGatewaySidecars(params: {
     params.logHooks.error(`failed to load hooks: ${String(err)}`);
   }
 
-  // Launch configured channels so gateway replies via the surface the message came from.
+  // Launch configured channels so runtime replies via the surface the message came from.
   // Tests can opt out via EASY_SKIP_CHANNELS (or legacy EASY_SKIP_PROVIDERS).
   const skipChannels =
     isTruthyEnvValue(process.env.EASY_SKIP_CHANNELS) ||

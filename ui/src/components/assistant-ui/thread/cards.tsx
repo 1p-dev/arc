@@ -507,7 +507,7 @@ function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): Mo
  *  Friendly copy: developer-facing provider text (e.g. the transcript-
  *  corruption dump "messages.4.content.0: unexpected tool_use_id ...") is
  *  replaced with a human sentence from `describeLLMError`, and the raw detail is
- *  tucked behind a "Details" toggle. Categories the gateway already returns as
+ *  tucked behind a "Details" toggle. Categories the runtime already returns as
  *  clean prose (rate limit, quota, context overflow) are shown verbatim.
  *
  *  Recovery, matched to the failure:
@@ -537,7 +537,7 @@ const WarningSign = ({ className }: { className?: string }) => (
   </svg>
 );
 
-/** The gateway prefixes some error copy with a ⚠️ emoji; the card supplies its
+/** The runtime prefixes some error copy with a ⚠️ emoji; the card supplies its
  *  own (better) icon, so strip the leading emoji from display text. */
 function stripLeadingWarningEmoji(text: string): string {
   // Strips whitespace, U+26A0 (warning sign) and U+FE0F (variation selector)
@@ -589,7 +589,7 @@ const ErrorBubbleCard = ({
   // record, so keep it compact and offer a simple continuation action.
   const isIncomplete = category?.type === "run_incomplete";
   // Provider overload / transient throttle ("temporarily limiting requests",
-  // 529, etc.): the gateway usually retries and recovers, and so does a manual
+  // 529, etc.): the runtime usually retries and recovers, and so does a manual
   // continue. Offer Continue here too (alongside switch-model), so the user can
   // just resume rather than only switching provider.
   const isOverloaded = category?.type === "overloaded";
@@ -629,9 +629,9 @@ const ErrorBubbleCard = ({
       modelFailure?.reason === "overloaded" ||
       modelFailure?.reason === "rate_limit") &&
     !!chatModel;
-  // The gateway's own title wins whenever it sent one; this literal is the
+  // The runtime's own title wins whenever it sent one; this literal is the
   // fallback for a summary with no structured modelFailure. It is a UI COPY of
-  // the gateway's wording for the same situation (model-fallback-failure.ts,
+  // the runtime's wording for the same situation (model-fallback-failure.ts,
   // the `unknown` arm) -- keep the two in step.
   const headline =
     modelFailure?.title ??
@@ -1001,7 +1001,7 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const expiresAtMs =
     typeof system.data?.expiresAtMs === "number" ? system.data.expiresAtMs : undefined;
 
-  // The gateway sends structured ids; entries written before it did carry only
+  // The runtime sends structured ids; entries written before it did carry only
   // a composed "<id> in <project>" label. Transcripts are durable, so the old
   // shape has to keep rendering -- split it back rather than show a raw label
   // with a project UUID glued on in the headline.
@@ -1254,16 +1254,16 @@ const DISK_SAFEGUARD_NOTICE_BODY =
  */
 const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   restart:
-    "The gateway restarted mid-response. The agent knows what happened, and you can send again in a moment.",
+    "The runtime restarted mid-response. The agent knows what happened, and you can send again in a moment.",
   stop:
-    "The instance stopped mid-response, so this turn was cut short. The agent knows what happened. It will answer when the instance is running again.",
+    "The installation stopped mid-response, so this turn was cut short. The agent knows what happened. It will answer when the installation is running again.",
 } as const;
 
 /** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
  *  they are already sitting in transcripts. They keep the original wording
  *  rather than being retro-labelled with a cause nobody recorded. */
 const GATEWAY_RESTART_NOTICE_TEXT =
-  "The gateway restarted mid-response, the agent is aware of the situation";
+  "The runtime restarted mid-response, the agent is aware of the situation";
 
 function gatewayInterruptionText(data: Record<string, unknown> | undefined): string {
   const interruptedBy = data?.interruptedBy;
@@ -1283,7 +1283,7 @@ type ModelFallbackNoticeParts = {
    *  the operator asked for it there ("it shuold say want went wrong"), and
    *  removing it -- which is what e2999abaf did while fixing a raw string
    *  leaking into the title -- took information off the card instead of
-   *  composing it. Presentability of this string is the gateway's job, not the
+   *  composing it. Presentability of this string is the runtime's job, not the
    *  UI's; a surface that hides data it distrusts is fixing the wrong layer. */
   reason: string;
   /** The provider's / router's raw string, for the disclosure only. */
@@ -1337,9 +1337,9 @@ function splitModelFallbackNotice(
   // Operator intent gets calm substitution framing, never recovery language:
   // "Attempting model fallback" on a model the operator deliberately ignored
   // presented a working substitution as an outage (#496). Keyed on structured
-  // data, not prose, so a reworded gateway sentence cannot re-alarm the card.
+  // data, not prose, so a reworded runtime sentence cannot re-alarm the card.
   if (from && to && readFallbackDataString(data, "cause") === "operator_intent") {
-    // The SENTENCE comes from the gateway (`detail`, owned once in canon), not
+    // The SENTENCE comes from the runtime (`detail`, owned once in canon), not
     // from the UI reconstructing prose out of a cause code. The old hard-coded
     // "you've ignored ${from}" was keyed on cause alone, so a provider-off
     // displacement -- also operator intent, different reason -- wore the ignore
@@ -1391,14 +1391,14 @@ function splitModelFallbackNotice(
   const reason = stripLeadingWarningEmoji(withoutFinalPeriod.slice(reasonStart + 2, -1)).trim();
   // Legacy prose with no structured data: `to` is unknown, so the face cannot
   // be recomposed as "Fallen back to X" without inventing a model. The
-  // gateway's own transition sentence stands, and the reason goes back beside
+  // runtime's own transition sentence stands, and the reason goes back beside
   // it where it was before e2999abaf.
   return transition && reason ? { transition, reason, technical: reason, served: "" } : null;
 }
 
 /** A non-error system entry (model-fallback, gateway-restart, notice): a small
  *  muted strip with a severity-toned icon. */
-/** One row of the per-turn candidate walk. Rendered in the order the gateway
+/** One row of the per-turn candidate walk. Rendered in the order the runtime
  *  gives it and never re-sorted: the order IS the information -- it is what
  *  was tried, in the sequence it was tried. */
 type FallbackTraceRow = {
@@ -1894,7 +1894,7 @@ function InlineUserTurnRejectedCard({ data }: { data?: Record<string, unknown> }
   );
 }
 
-/** Render a structured system entry (gateway `__openclaw.kind:"system"`) only
+/** Render a structured system entry (runtime `__openclaw.kind:"system"`) only
  *  when that type has an explicit UI treatment. Model-only and unknown entries
  *  stay in transcript context without appearing in the chat. */
 /** The displacement card. Its own component because naming the served model in
@@ -1927,7 +1927,7 @@ const ModelFallbackNoticeCard = ({
       technical={parts.technical === parts.reason ? undefined : parts.technical}
     />
   ) : (
-    // Unparsed: `text` is the gateway's whole sentence, which is the most human
+    // Unparsed: `text` is the runtime's whole sentence, which is the most human
     // thing available. The title still belongs -- it is the family's name, not
     // a summary of this row.
     <SystemNoticeStrip
@@ -1942,7 +1942,7 @@ const ModelFallbackNoticeCard = ({
 export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
   // Voice interruptions already render beside the caller's next message using
   // the authoritative [[e:voice-interrupt]] marker. Hide the duplicate system
-  // entry here; the gateway model-context adapter omits that same duplicate.
+  // entry here; the runtime model-context adapter omits that same duplicate.
   if (system.data?.source === "voice" && system.data?.event === "interrupted") {
     return null;
   }

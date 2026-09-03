@@ -58,7 +58,7 @@ export function validateEntryPointInput<T = Record<string, unknown>>(
 
 /**
  * Defence-in-depth scrub for LLM responses that reach a human-visible
- * surface. Strips `<skills_load>` / `<skill_load>` markup, the gateway's
+ * surface. Strips `<skills_load>` / `<skill_load>` markup, the runtime's
  * `<<< SKILL: ... >>>` auto-prepend framing if echoed back, JSON envelopes
  * (with configurable field list), and surrounding markdown fences.
  *

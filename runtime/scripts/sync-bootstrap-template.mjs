@@ -5,7 +5,7 @@
  *
  * Why this exists: BOOTSTRAP.md is the lead agent's first-run playbook. The
  * operator edits ONE copy (ops/deploy/templates/BOOTSTRAP.md); docker-setup.mjs
- * seeds it into the workspace on the container (first-run only). The gateway's
+ * seeds it into the workspace on the container (first-run only). The runtime's
  * own workspace bootstrap (ensureAgentWorkspace -> loadTemplate) needs a
  * BOOTSTRAP template in its packaged bootstrap-templates dir for bare-metal
  * fresh installs, so we COPY the canonical one here at build time instead of
@@ -15,7 +15,7 @@
  * runtime build stage, which compiles with only runtime/ in context and no
  * ops/deploy/), this is a no-op + warning. That is safe: on the container,
  * docker-setup seeds BOOTSTRAP.md directly from /app/deploy/templates, so the
- * gateway never needs its packaged copy there. ensureAgentWorkspace also skips
+ * runtime never needs its packaged copy there. ensureAgentWorkspace also skips
  * (does not throw) when the template is absent.
  */
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
@@ -28,7 +28,7 @@ const repoRoot = path.resolve(runtimePackageRoot, "..");
 const SRC = path.join(repoRoot, "ops", "deploy", "templates", "BOOTSTRAP.md");
 const DEST = path.join(runtimePackageRoot, "src", "agents", "bootstrap-templates", "BOOTSTRAP.md");
 
-/** Copy the canonical BOOTSTRAP.md into the gateway template dir. Returns true
+/** Copy the canonical BOOTSTRAP.md into the runtime template dir. Returns true
  *  when it copied, false when the source was missing (no-op). Never throws on a
  *  missing source. */
 export function syncBootstrapTemplate({ quiet = false } = {}) {

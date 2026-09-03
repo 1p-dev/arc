@@ -8,7 +8,7 @@ import { isActiveSandboxMode } from "./sandboxed-agents.js";
  * One owner for "is this agent jailed": `isActiveSandboxMode`.
  *
  * The classification has now been restated by hand three times -- the plugin's
- * provisioning sweep (fixed 2026-04-18, 4bc76147c), the gateway registry
+ * provisioning sweep (fixed 2026-04-18, 4bc76147c), the runtime registry
  * (issue #649) and the workspace-share gate -- and every restatement made the
  * same mistake, reading the PRESENCE of the `sandbox` key instead of its
  * value. `sandbox: {mode: "off"}` is the explicit opt-OUT marker, so presence

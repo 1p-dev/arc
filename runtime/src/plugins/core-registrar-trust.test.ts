@@ -8,8 +8,8 @@
  * `memory_space_provider_plugin_not_authorized`) -- live on mai at deploy 75:
  * the boot inventory scan failed and memory_systems.* answered refusals.
  *
- * Re-keyed on the gateway's OWN registrar: the trusted identity is the core
- * registrar's, minted by the gateway (never from a plugin record), present
+ * Re-keyed on the runtime's OWN registrar: the trusted identity is the core
+ * registrar's, minted by the runtime (never from a plugin record), present
  * from process start. This suite is the wiring-level pin, written to FAIL on
  * the pre-fix head:
  *

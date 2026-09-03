@@ -2,7 +2,7 @@
  * Plugin-migration chunk 22 series 3: real coverage for `forge_pack_open`
  * before it moves (it arrived with none). Read-only opener for bundled PEK
  * packs: resolves the pack through the same `materialisePack({bundled})` seam
- * the forge uses (doubled at its gateway owner, `agents/forge/pack-source.ts`,
+ * the forge uses (doubled at its runtime owner, `agents/forge/pack-source.ts`,
  * so the double bites on both sides of the move) and reports the on-disk
  * manifest an agent distils from.
  */

@@ -259,7 +259,7 @@ describe("SystemResourcesMonitor", () => {
     await vi.waitFor(() => expect(monitor.data).toBeTruthy());
     expect(monitor.data?.safeMode).toMatchObject({ active: true, locked: true });
 
-    // Older gateways omit the field entirely: null, never a fake "inactive".
+    // Older runtimes omit the field entirely: null, never a fake "inactive".
     const bare = new MockGatewayClient();
     delete bare.statusPayload.safeMode;
     delete bare.statusPayload.browser;
@@ -491,7 +491,7 @@ function createWrapper(gateway: MockGatewayClient) {
 describe("useSystemResources", () => {
   // Order matters: the lazy-start flag in monitors/hooks.ts is module-level,
   // so the "does not start" case must run before the "starts" case.
-  it("does NOT start the monitor when the gateway lacks the capability", async () => {
+  it("does NOT start the monitor when the runtime lacks the capability", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["health"], events: [] };
     const { result } = renderHook(() => useSystemResources(), {

@@ -33,7 +33,7 @@ import { projectSkillArchiveBase } from "./pack.js";
  * process when a caller overrides them. Same change and same reasons as
  * `skillRootsState` in `pack.ts`: they used to be handed in by
  * `plugin/index.ts` as `os.homedir()` + a hard-coded `.openclaw` segment, and
- * the gateway already resolves that fact through the canon.
+ * the runtime already resolves that fact through the canon.
  *
  * An unconfigured apply root used to be a real state -- the applier threw
  * "skill apply root not configured" -- and it no longer is, because the canon

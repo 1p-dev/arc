@@ -101,7 +101,7 @@ export function defaultSpawn(
     env: opts.env ?? buildCleanAgentChildEnvironment(),
     stdio: ["ignore", "pipe", "pipe"],
   });
-  // Forward gateway shutdown signals to the child (no orphans on pod stop).
+  // Forward runtime shutdown signals to the child (no orphans on pod stop).
   attachChildProcessBridge(child);
   return child as unknown as SpawnedChild;
 }

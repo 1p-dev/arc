@@ -19,7 +19,7 @@
  * per-entry renderer of the retired build-time CATALOGUE.md.
  *
  * Moved out of `plugin/src/forge-templates.ts` by chunk 13, once chunk 08 had
- * moved `template-registry.ts`: gateway code reaches the registry directly
+ * moved `template-registry.ts`: runtime code reaches the registry directly
  * rather than through the `easy-templates` seam. Plugin code reaches this
  * module through `easy/plugin-sdk/easy-forge-templates`.
  */
@@ -356,7 +356,7 @@ const contains = matchesToken;
 // Live-agent scorer -- the context_search `agents` provider's twin of
 // scoreTemplate. Lives here (not in context-search.ts) so both routing
 // scorers share one matcher + weight-tier scheme and stay testable without
-// pulling in the gateway tool stack.
+// pulling in the runtime tool stack.
 // ---------------------------------------------------------------------------
 
 export function scoreAgent(

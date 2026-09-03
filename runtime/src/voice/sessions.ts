@@ -82,7 +82,7 @@ const VOICE_MARKER = ":voice:";
 const DEFAULT_TRANSPORT = "pipecat";
 
 // The plugin loader builds a second module graph over `easy/plugin-sdk/*`, so a
-// module reachable from both it and the gateway is evaluated twice and
+// module reachable from both it and the runtime is evaluated twice and
 // module-local state is invisible across the two: the voice.session.start RPC
 // would register a session in one map instance while the before_prompt_build /
 // before_model_resolve hooks read another, empty one -- no voice context and no
@@ -145,7 +145,7 @@ export type VoiceCallSystemEntry = {
  *
  * Easy can evaluate this plugin in both gateway-bound and hook-only
  * contexts. Keep every candidate until one works instead of allowing a later
- * hook-only evaluation to replace the usable gateway runner.
+ * hook-only evaluation to replace the usable runtime runner.
  */
 export function configureVoicePrimeRuntime(run: VoicePrimeRun): void {
   if (!voiceState.primeRuns.includes(run)) {
@@ -201,7 +201,7 @@ async function runVoicePrime(
  * so voice mode is derived from the live registry, never a persisted flag that
  * can get stuck (the old loadedSkills pin wrote to a session store that no
  * longer exists, leaving calls stuck in non-voice mode). The registry lives on
- * globalThis so the before_prompt_build hook and the gateway RPC share it.
+ * globalThis so the before_prompt_build hook and the runtime RPC share it.
  */
 export function hasActiveVoiceCall(sessionKey: string): boolean {
   if (!sessionKey) return false;
@@ -501,7 +501,7 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
 }
 
 /**
- * Prime a newly-started call from its typed start entry. The gateway runner
+ * Prime a newly-started call from its typed start entry. The runtime runner
  * appends the entry through its live SessionManager and continues from it, so a
  * fresh chat gets a transcript without a synthetic user message and an active
  * turn cannot fork the parent chain. The request key makes retries harmless.

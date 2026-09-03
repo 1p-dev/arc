@@ -181,7 +181,7 @@ nothing is skipped, nothing is probed, because no account did anything wrong.
 
 The walk STOPS on it rather than trying the next model. That is consistent
 with ruling 27 rather than an exception to it: ruling 27 says every usable
-account is tried before the next model, and a draining gateway makes no
+account is tried before the next model, and a draining runtime makes no
 account and no model usable. Walking the chain anyway only manufactures
 "All models failed (N)" for a condition that is not about models, which is
 exactly what a customer read as a broken configuration (#542).

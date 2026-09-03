@@ -4,7 +4,7 @@
  * that two concurrent app requests are admitted through a width-one FIFO.
  *
  * Requires the dedicated mai test project, the loopback receiver and a real
- * LLM. The receiver and gateway must share the runtime-only client secret.
+ * LLM. The receiver and runtime must share the runtime-only client secret.
  */
 
 import { randomUUID } from "node:crypto";

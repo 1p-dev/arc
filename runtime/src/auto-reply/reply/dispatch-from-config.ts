@@ -377,7 +377,7 @@ export async function dispatchReplyFromConfig(params: {
         )
       : (() => {
           // Core-owned ids (the registrar's own, or one it succeeded at the
-          // flip) are never "missing": the binding's owner is the gateway.
+          // flip) are never "missing": the binding's owner is the runtime.
           const pluginLoaded =
             coreOwnsPluginId(pluginOwnedBinding.pluginId) ||
             (getGlobalPluginRegistry()?.plugins.some(

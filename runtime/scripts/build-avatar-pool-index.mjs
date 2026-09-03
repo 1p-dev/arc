@@ -16,7 +16,7 @@
  * Usage:
  *   node runtime/scripts/build-avatar-pool-index.mjs   (or `pnpm build:asset-indexes`)
  *
- * A gateway build step (chunk 23): run it when the pool or catalogue changes
+ * A runtime build step (chunk 23): run it when the pool or catalogue changes
  * and commit the regenerated index. Neither build line runs it in the image.
  */
 
@@ -27,8 +27,8 @@ import * as path from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// A GATEWAY build step since plugin-migration chunk 23 (verify-61 item 2): the
-// avatar assets have been the gateway's since chunk 13, so the generator now
+// A RUNTIME build step since plugin-migration chunk 23 (verify-61 item 2): the
+// avatar assets have been the runtime's since chunk 13, so the generator now
 // lives beside them. It still reads the repo-level planning catalogue -- a
 // dev-checkout input, which is exactly why neither build line runs this in
 // the image: the output is committed, and regeneration happens where the
@@ -65,7 +65,7 @@ try {
 // adopting a pool avatar later drops it from browse on the next rebuild.
 // The pack avatars are CONTENT and stay with the plugin until ruling R4 moves
 // them to runtime/assets at the end of the migration; this reach follows the
-// committed packs wherever they live. Absent packs (a gateway-only checkout)
+// committed packs wherever they live. Absent packs (a runtime-only checkout)
 // simply exclude nothing.
 const packsDir = path.join(runtimePackageRoot, "assets", "templates", "packs");
 const reservedHashes = new Set();

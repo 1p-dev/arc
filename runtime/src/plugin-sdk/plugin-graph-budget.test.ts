@@ -152,7 +152,7 @@ describe("provider plugin import graph budget", () => {
  * added during chunk 01 with this file green throughout: no `src/plugin-sdk/*` entrypoint
  * was ever an entry of it, so a seam reaching a channel extension was invisible. These
  * entries close that. A seam is exactly the shape that goes wrong -- it is imported by
- * plugin code that runs in the gateway process and, in the plugin test lane, by suites
+ * plugin code that runs in the runtime process and, in the plugin test lane, by suites
  * whose aliases cover only a handful of subpaths, so an accidental edge into an extension
  * surfaces there as "cannot find package easy/plugin-sdk/<something>" in a file the
  * suite has never heard of.

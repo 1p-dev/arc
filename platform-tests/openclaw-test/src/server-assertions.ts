@@ -1,7 +1,7 @@
 /**
  * SSH-based server-side assertion helpers.
  *
- * These query the gateway host directly to verify database state,
+ * These query the runtime host directly to verify database state,
  * config, processes, and filesystem -- the ground truth.
  */
 
@@ -98,7 +98,7 @@ export async function expectSkillsSynced(ssh: GatewaySSH, skillNames: string[]):
 
 // --- Process state ---
 
-/** Assert the gateway service is running. */
+/** Assert the runtime service is running. */
 export async function expectGatewayRunning(ssh: GatewaySSH): Promise<void> {
   const running = await ssh.isGatewayRunning();
   if (!running) {

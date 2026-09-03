@@ -18,7 +18,7 @@ import * as easyProjects from "easy/plugin-sdk/projects";
 import * as openclawProjects from "openclaw/plugin-sdk/projects";
 
 /**
- * R1 stage 1 step 4: the gateway package is `easy`, and `easy/plugin-sdk/*` is
+ * R1 stage 1 step 4: the runtime package is `easy`, and `easy/plugin-sdk/*` is
  * the specifier. The pre-rename `openclaw/plugin-sdk/*` keeps resolving for one
  * release, and it must resolve to the SAME module, never a copy: the SDK holds
  * singletons (the orchestration store's one connection, the event bus, the
@@ -76,7 +76,7 @@ afterAll(() => {
   }
 });
 
-/** A directory whose node_modules links BOTH package names at the real gateway checkout. */
+/** A directory whose node_modules links BOTH package names at the real runtime checkout. */
 function linkedConsumerDir(): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), "easy-package-rename-"));
   scratchDirs.push(dir);

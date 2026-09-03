@@ -39,7 +39,7 @@ import {
   type WorkspaceCallerContext,
 } from "../../../workspaces/access.js";
 
-/** The gateway's own logger. The message text is unchanged; the `[flowdown]
+/** The runtime's own logger. The message text is unchanged; the `[flowdown]
  *  trigger_admin` prefix it used to carry by hand is now the subsystem. */
 const log = createSubsystemLogger("flowdown").child("trigger-admin");
 
@@ -286,7 +286,7 @@ export function createFlowTriggersSetStateTool(
         const subscription = await requireSubscription(id);
         await requireWorkspaceAccess(subscription.workspaceId, context, "manage");
         // The no-build and readiness refusals live in
-        // assertFlowTriggerActivationReady, shared with the gateway RPC.
+        // assertFlowTriggerActivationReady, shared with the runtime RPC.
         assertFlowTriggerActivationReady({
           subscription,
           state,
@@ -383,7 +383,7 @@ export function createFlowTriggersTestFireTool(
 
 /**
  * `fireCompiledTrigger` is injected because its implementation is still in the
- * plugin (`flowTriggerRuntime.ts`, lane 17's) and this file is not: a gateway
+ * plugin (`flowTriggerRuntime.ts`, lane 17's) and this file is not: a runtime
  * module cannot import `easy/plugin-sdk/*` without pointing the arrow
  * backwards. It is a REQUIRED parameter of the binder rather than an optional
  * one, so a caller that forgets it fails at boot instead of shipping a fire
@@ -391,7 +391,7 @@ export function createFlowTriggersTestFireTool(
  *
  * This replaces `bindFireApi`. The subject changed but the shape did not: 17n
  * took the plugin api off `fireCompiledTrigger`, and the only other thing the
- * api was used for here was `logger.info`, which is now the gateway's own
+ * api was used for here was `logger.info`, which is now the runtime's own
  * subsystem logger.
  */
 type FireCompiledTrigger = (

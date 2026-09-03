@@ -13,12 +13,12 @@ const transcodeControl = vi.hoisted(() => ({
  * Stub the TRANSCODER, not `sharp`.
  *
  * This suite used to mock "sharp", and that mock went inert when chunk 13 moved
- * the branding cluster into the gateway. The reason is worth keeping: the
+ * the branding cluster into the runtime. The reason is worth keeping: the
  * transcoder reached sharp through `import("sharp" as string)` -- a cast added
  * by d2de4dd2b to stop tsc resolving a runtime-only dependency -- and a cast
  * specifier is an expression rather than a string literal, so it could never be
  * rewritten to a mock. It happened to resolve to the stub while the module sat
- * inside this project's transform scope; once it was gateway code imported
+ * inside this project's transform scope; once it was runtime code imported
  * across the seam, real sharp loaded and rejected these fixtures, which are
  * short strings rather than images. Two of the three cases went red and the
  * third -- the fallback case -- kept passing, because real sharp throws on

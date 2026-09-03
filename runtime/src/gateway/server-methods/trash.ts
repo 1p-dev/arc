@@ -1,10 +1,10 @@
 /**
- * `trash.*` gateway methods: the global, typed Trash (chat is the first
+ * `trash.*` runtime methods: the global, typed Trash (chat is the first
  * supported entity type). Move captures the immutable proof for the complete
  * linked chat tree, restore and purge verify every member before the Trash
  * record goes, cleanupAbsent retires a tree the runtime has already proven
  * gone, and list / subtree / count read the index. The tree authority is the
- * gateway's own session-group loader.
+ * runtime's own session-group loader.
  *
  * Moved from the plugin in plugin-migration chunk 09; the bodies are the
  * plugin's, and the methods keep their WRITE scope (`method-scopes.ts`).

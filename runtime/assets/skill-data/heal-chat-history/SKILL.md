@@ -1,6 +1,6 @@
 ---
 name: heal-chat-history
-description: "How Easy maps chats to transcript generations, which gateway stores are authoritative, how Trash proofs protect delete and restore, and which recovery tool fits missing, blank, diverged or deleted chat history. Load for missing history, stuck loading, vanished messages, duplicate chats, reset stubs, Trash restore or permanent-delete verification."
+description: "How Easy maps chats to transcript generations, which runtime stores are authoritative, how Trash proofs protect delete and restore, and which recovery tool fits missing, blank, diverged or deleted chat history. Load for missing history, stuck loading, vanished messages, duplicate chats, reset stubs, Trash restore or permanent-delete verification."
 color: emerald
 emoji: "🧷"
 vibe: Recover the proven transcript generation, preserve newer live generations, and never turn an uncertain probe into a deletion.
@@ -20,8 +20,8 @@ disable-model-invocation: true
 | Surface | Authority | Recovery rule |
 | --- | --- | --- |
 | Transcript JSONLs | Message content and generation lineage | The session header `id` must match the filename generation ID. Reset, deleted and live variants can all belong to one chat lifetime. |
-| `sessions.db` through the gateway SessionStore | Current sessionKey to sessionId routing, runtime metadata and parent links | Use gateway session RPCs. Never read or edit a retired `sessions.json` file as current state. |
-| `$EASY_STATE_DIR/easy.db` | Active chat catalogue, project membership and immutable typed Trash records | `session_index`, `session_projects` and `trash_index` are gateway-owned. Use catalogue or Trash APIs and lifecycle RPCs. |
+| `sessions.db` through the runtime SessionStore | Current sessionKey to sessionId routing, runtime metadata and parent links | Use runtime session RPCs. Never read or edit a retired `sessions.json` file as current state. |
+| `$EASY_STATE_DIR/easy.db` | Active chat catalogue, project membership and immutable typed Trash records | `session_index`, `session_projects` and `trash_index` are runtime-owned. Use catalogue or Trash APIs and lifecycle RPCs. |
 | In-process binding cache | Current runtime transcript-path bindings | `oc_sessions_reload` clears it; `oc_sessions_repoint` clears it as part of an identity change. SIGUSR1 does not. |
 
 Search is a derived index rebuilt from transcripts and domain events. Chat-history paging offsets also live in `easy.db`, but remain a separate disposable cache. Restore leaves paging offsets intact; verified permanent purge removes offsets for every captured generation.
@@ -45,7 +45,7 @@ If ordinary permanent deletion finds that the session key now belongs to a diffe
 ## Tool routing
 
 - `oc_sessions_repoint({ key, sessionId })` reconnects a stable sessionKey to a proven live transcript generation, clears stale `sessionFile` compatibility data and the binding cache, and emits `sessions.changed`.
-- `oc_sessions_adopt({ key, sessionId })` recreates a missing runtime row from an existing, verified JSONL and imports its metadata into the gateway chat catalogue.
+- `oc_sessions_adopt({ key, sessionId })` recreates a missing runtime row from an existing, verified JSONL and imports its metadata into the runtime chat catalogue.
 - `oc_sessions_restore_from_archive({ key, archive, sessionId })` verifies an archived JSONL header, renames that exact generation into place and adopts it. It rolls the rename back if the runtime write fails.
 - `oc_sessions_restore_from_trash({ key })` restores the complete immutable Trash subtree, including child chats and parent links.
 - `oc_sessions_delete({ key })` moves the complete chat tree to Trash. `mode: "permanent"` is irreversible and requires verified deletion of every captured generation before Trash markers are removed. Use `mode: "force_permanent"` only after the operator explicitly approves deleting a broken Trash record; it preserves any different current generation at the same key.
@@ -65,7 +65,7 @@ If a runtime row and catalogue row point to a transcript that is authoritatively
 
 A reset, `/new`, `/model` change or channel rotation can archive the previous JSONL and create a fresh generation under the same sessionKey. The runtime store, catalogue and cache can all agree on the fresh generation while the user sees a blank chat.
 
-The usual reset-stub signature is a small JSONL, a session header rooted in the gateway process directory, only gateway-injected directive acknowledgements, and a larger `.reset.<timestamp>` archive created at the same instant.
+The usual reset-stub signature is a small JSONL, a session header rooted in the runtime process directory, only gateway-injected directive acknowledgements, and a larger `.reset.<timestamp>` archive created at the same instant.
 
 Run `oc_sessions_find_reset_stubs`, inspect the proposed archive header and a few turns, then use `oc_sessions_restore_from_archive`. Do not use catalogue repair for a reset stub because its sessionId linkage is already valid.
 

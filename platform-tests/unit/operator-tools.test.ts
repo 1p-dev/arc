@@ -13,7 +13,7 @@
  * they actually do to a request row. Only the config store is doubled: it
  * writes `operator.json` into the resolved state directory.
  *
- * The double names `channels/operator/store.js`, the gateway module, which is
+ * The double names `channels/operator/store.js`, the runtime module, which is
  * what the tools reach both through the seam today and directly after the move
  * -- so it does not go inert when they relocate.
  */

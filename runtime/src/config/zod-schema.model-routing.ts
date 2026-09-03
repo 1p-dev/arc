@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // Write-boundary validators for the Model Router. Routing data lives in the
-// gateway-owned SQLite store (src/agents/routing/store.ts), NOT in config --
+// runtime-owned SQLite store (src/agents/routing/store.ts), NOT in config --
 // these schemas validate RPC/tool payloads and row JSON before they are
 // persisted. Shape doc + rationale: types.model-routing.ts. Strict: unknown
 // keys are rejected, so additions must land in types + schema together.

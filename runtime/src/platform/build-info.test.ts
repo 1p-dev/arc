@@ -14,9 +14,9 @@ import {
 } from "./build-info.js";
 
 /**
- * The build identity as the gateway reports it: version from the stamped
+ * The build identity as the runtime reports it: version from the stamped
  * package.json (VERSION), commit and build time from the build's own
- * `build-info.json` beside dist. A fixture tree stands in for a built gateway;
+ * `build-info.json` beside dist. A fixture tree stands in for a built runtime;
  * the module URL points into it the way `dist/platform/build-info.js` sits
  * under `dist/`.
  */
@@ -72,7 +72,7 @@ describe("build info: a built gateway", () => {
   });
 
   it("the stamp's own version field is never the platform version", () => {
-    // The gateway build writes the stamp BEFORE the image or deploy stamps
+    // The runtime build writes the stamp BEFORE the image or deploy stamps
     // package.json, so its `version` is the `0.0.0` sentinel on every host.
     const root = makeTree();
     writeStamp(root, "dist/build-info.json", { version: "0.0.0", commit: "abc1234", builtAt: "x" });
@@ -157,7 +157,7 @@ describe("build info: an unstamped checkout", () => {
   it("passes the 0.0.0 sentinel through verbatim: nothing invents a version", () => {
     // The plugin's former stamp reader fabricated a `M.D.HHMM` date for the
     // sentinel at every boot, which fed the update gate a version that no
-    // release tag could ever exceed. The gateway reports what it is.
+    // release tag could ever exceed. The runtime reports what it is.
     const root = makeTree();
     const info = resolveEasyBuildInfo({
       moduleUrl: moduleUrlIn(root),

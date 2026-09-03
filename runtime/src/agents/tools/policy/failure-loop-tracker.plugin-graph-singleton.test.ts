@@ -13,7 +13,7 @@ import {
  * The failure streak is ONE per process across the plugin loader's second
  * graph. The counting happens in the plugin's before_message_write hook (the
  * tool-result writer) and the STOP is read back on the same channel, but the
- * cross-run warning is read by the prompt builder and the gateway's own
+ * cross-run warning is read by the prompt builder and the runtime's own
  * consumers -- through the seam, which the loader evaluates a second time.
  * Two half-maps would each count to one and never reach the threshold: the
  * loop this module exists to break would run forever, silently.

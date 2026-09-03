@@ -1,6 +1,6 @@
 # Heritage
 
-Easy started as its own project. Early on we brought in OpenClaw, the open-source agent harness by Peter Steinberger, as the foundation of our gateway and runtime, and forked from there.
+Easy started as its own project. Early on we brought in OpenClaw, the open-source agent harness by Peter Steinberger, as the foundation of our runtime, and forked from there.
 
 We then built Easy around the work our own business does every day: teams of agents, coordinated jobs, business processes written in plain English, a memory layer, sandboxed customer-facing agents, and a web interface the whole team can use. Months of production use with customers shaped each of those decisions.
 

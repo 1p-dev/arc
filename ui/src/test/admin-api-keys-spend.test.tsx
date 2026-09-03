@@ -156,7 +156,7 @@ describe("Admin > API keys spend column", () => {
   });
 
   it("keeps the key listed when the spend call returns nothing at all", async () => {
-    // An older gateway resolves usage to null; the credential must still show.
+    // An older runtime resolves usage to null; the credential must still show.
     state.usage = null;
     await renderPage();
 

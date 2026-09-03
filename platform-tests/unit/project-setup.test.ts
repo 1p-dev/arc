@@ -330,7 +330,7 @@ describe("Project default Workspace provisioning", () => {
   });
 
   it("serves project.setup.create through the same provisioning service", async () => {
-    // The gateway's own handler table since chunk 08 moved this method out of
+    // The runtime's own handler table since chunk 08 moved this method out of
     // the plugin; the assertions below are unchanged.
     const methods = projectSetupHandlers as unknown as Record<
       string,
@@ -442,7 +442,7 @@ describe("Project default Workspace provisioning", () => {
 });
 
 /**
- * The two process-wide guards, pinned before this module moves to the gateway.
+ * The two process-wide guards, pinned before this module moves to the runtime.
  * Both sat on `globalThis` string keys and both exist to stop ONE project being
  * provisioned twice, by different routes:
  *

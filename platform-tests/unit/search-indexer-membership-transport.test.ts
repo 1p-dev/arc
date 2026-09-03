@@ -2,7 +2,7 @@
  * Transport cover for the project-scoped search path (issue #258).
  *
  * A project's membership is too large for a query string -- a 549-session project on
- * the developer's own gateway serialises to tens of KB -- so a scoped search goes over
+ * the developer's own runtime serialises to tens of KB -- so a scoped search goes over
  * POST. An indexer that predates the contract has no POST /search, and search must
  * degrade to the old unscoped GET rather than fail outright.
  */

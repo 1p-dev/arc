@@ -10,7 +10,7 @@
  *   3. The project note OVERLAY    projects/<id>/skills/<name>/NOTES.md --
  *      a notes-only directory (no SKILL.md) holding project-scoped lessons
  *      for a skill whose body lives outside the project. Created on demand
- *      by save_memory scope:"project"; written and read through the gateway
+ *      by save_memory scope:"project"; written and read through the runtime
  *      store (easy/plugin-sdk/projects), never by path construction.
  *
  * Attachment is additive, general -> specific: shared, then agent, then
@@ -312,7 +312,7 @@ export async function replaceSkillNotes(
 
 /**
  * Per-path in-process serialization. All skill-note writes happen inside the
- * gateway process, so an in-memory promise chain keyed by absolute path is
+ * runtime process, so an in-memory promise chain keyed by absolute path is
  * enough to stop concurrent read-modify-writes to the same file from losing an
  * entry. Cross-process concurrency is out of scope (nothing else writes these).
  */

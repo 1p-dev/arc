@@ -89,7 +89,7 @@ Sleep is the background pass that admits pending inbox work, preserves useful de
 
 The first eligible sleep for a new space is also its initial shaping and cleanup pass. It removes the provisional new-space marker only after READ and WRITE have their accurate, distinct agent-facing roles. Later cleanup passes are scheduled separately from ordinary consolidation.
 
-The gateway database owns scheduling, queue state, run history and safety controls. Normal defaults are enabled, 15 pending files and 48 hours. Starts for the same Memory Space are never closer than 60 minutes. The global concurrency default is two.
+The runtime database owns scheduling, queue state, run history and safety controls. Normal defaults are enabled, 15 pending files and 48 hours. Starts for the same Memory Space are never closer than 60 minutes. The global concurrency default is two.
 
 Use `memory_system_settings_get` and `memory_system_settings_set` to inspect or change per-space thresholds. Use `memory_system_sleep_trigger` for a manual eligible run. Use `engram_status` for coordinator diagnostics.
 

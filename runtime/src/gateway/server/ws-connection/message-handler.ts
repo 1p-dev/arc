@@ -1150,7 +1150,7 @@ export function attachGatewayWsMessageHandler(params: {
         };
 
         clearHandshakeTimer();
-        // These mutations belong to the gateway's own lifecycle, not to every
+        // These mutations belong to the runtime's own lifecycle, not to every
         // client that happens to arrive over loopback. Bind them to the verified
         // canonical Ed25519 device identity. `isLocalClient` is deliberately not
         // used here: when loopback is configured as a trusted proxy, a genuine

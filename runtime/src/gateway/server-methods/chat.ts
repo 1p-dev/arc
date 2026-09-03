@@ -1156,7 +1156,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         ? null
         : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
     // "running" is only valid from in-memory runtime state. The persisted
-    // entry.status can be stale after a gateway restart, but queued same-session
+    // entry.status can be stale after a runtime restart, but queued same-session
     // work -- and a just-accepted turn still spinning up -- is still active
     // user-visible work even before its next run starts.
     const persistedStatus = entry?.status ?? null;
@@ -1345,7 +1345,7 @@ export const chatHandlers: GatewayRequestHandlers = {
   },
   "chat.send": async ({ params, respond, context, client }) => {
     // G1 patch (turn-timing): anchor the turn before any handler work so the
-    // gateway-side prep (validation, attachments, session load) is measurable.
+    // runtime-side prep (validation, attachments, session load) is measurable.
     markGatewayEntry((params as { sessionKey?: string })?.sessionKey);
     if (!validateChatSendParams(params)) {
       respond(

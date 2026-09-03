@@ -147,7 +147,7 @@ type UseSession struct {
 	ExpiresAt       int64  `json:"expiresAt"`
 }
 
-// SessionRegistration combines the shared gateway contract with the numeric
+// SessionRegistration combines the shared runtime contract with the numeric
 // Linux identity derived by the trusted runtime provisioner.
 type BrokerSessionRegistration struct {
 	Session    UseSession `json:"session"`

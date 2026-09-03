@@ -82,7 +82,7 @@ describe("transcriptSeedCache", () => {
     const gateway = fakeGateway("wss://tenant-one.test/ws");
     storeTranscriptSeed(gateway, "agent:main:main", rows("tenant-one", 1));
 
-    // Same client object reconnected to a different gateway URL.
+    // Same client object reconnected to a different runtime URL.
     gateway.httpBaseUrl = "wss://tenant-two.test/ws";
     expect(readTranscriptSeed(gateway, "agent:main:main")).toBeNull();
     gateway.httpBaseUrl = "wss://tenant-one.test/ws";

@@ -10,7 +10,7 @@
 // artifact's envelope extractor handles that location (and the production
 // input.payload.webhook location) the same way.
 //
-// A webhook wake here is shaped { webhook: <gateway envelope> }, where the
+// A webhook wake here is shaped { webhook: <runtime envelope> }, where the
 // envelope mirrors what the ingress publishes: { name, headers, bodyRaw,
 // bodyParsed, sourceIp, receivedAt }. bodyParsed is the parsed event JSON.
 
@@ -20,7 +20,7 @@ import { main } from "./artifact.mjs";
 
 const runner = new ScenarioRunner({ main });
 
-// Build a gateway webhook envelope around a parsed event body.
+// Build a runtime webhook envelope around a parsed event body.
 function webhookWake(event) {
   return {
     webhook: {

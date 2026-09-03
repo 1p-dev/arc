@@ -1,6 +1,6 @@
 /**
  * Deploy-77 D2: the backbone resolver anchored its ladder on
- * `typeof __dirname === "string" ? __dirname : null` -- the gateway ships
+ * `typeof __dirname === "string" ? __dirname : null` -- the runtime ships
  * ESM, so the anchor was NULL in production, and every module-relative rung
  * silently vanished. The dead bare-metal $EXT rung had masked that for as
  * long as it existed; ruling R4 removed it, and every conductor run start

@@ -1,14 +1,14 @@
 /**
- * Consumer half of the gateway session-reader contract.
+ * Consumer half of the runtime session-reader contract.
  *
  * This file's fixtures are NOT hand-written. They come from
- * search-indexer/contracts/gateway-session-reader/contract.json, which the gateway suite
+ * search-indexer/contracts/gateway-session-reader/contract.json, which the runtime suite
  * checks its live HTTP responses against. That is the whole point: on
- * 2026-08-04 the gateway stopped sending `reportEntryId`, this package's own
+ * 2026-08-04 the runtime stopped sending `reportEntryId`, this package's own
  * fixtures kept serving the retired shape, the suite stayed green, and full
  * reindex was silently dead for twelve days.
  *
- * When the gateway suite fails and someone updates the contract, these tests
+ * When the runtime suite fails and someone updates the contract, these tests
  * are what tell them whether the parser has to move too. Never paste a payload
  * in here by hand — take it from the contract, or the fixture stops being
  * evidence about the real wire.
@@ -133,7 +133,7 @@ describe("gateway session-reader wire contract", () => {
       toTs: 1_754_130_004_000,
     });
 
-    // A detail-less compaction: the gateway sends null for every range field.
+    // A detail-less compaction: the runtime sends null for every range field.
     // The client maps null turn numbers to ABSENT keys rather than nulls, which
     // is the impedance mismatch the two type declarations quietly disagree on —
     // pin it so neither side "tidies" it away.
@@ -147,7 +147,7 @@ describe("gateway session-reader wire contract", () => {
 
   it("agrees with the gateway suite about what the contract says", () => {
     // Same checker, same file, both sides. If this fails the contract is
-    // self-inconsistent and the gateway suite is failing for the same reason.
+    // self-inconsistent and the runtime suite is failing for the same reason.
     for (const [name, endpoint] of Object.entries(contract.endpoints)) {
       expect(checkShape(endpoint.sample, endpoint.shape), `${name} sample`).toEqual([]);
     }

@@ -8,7 +8,7 @@ const events = vi.hoisted(() => ({
   emitContextConnectionsUpdated: vi.fn(),
 }));
 
-// The gateway module the service calls directly since chunk 08 moved it.
+// The runtime module the service calls directly since chunk 08 moved it.
 // Mocking the `easy/plugin-sdk/easy-domain-events` subpath here would be an
 // inert double: a different module id, which nothing in this graph imports.
 // importOriginal plus overrides, because the publishers module carries more

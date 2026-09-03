@@ -717,7 +717,7 @@ function ResolvedAgents() {
         <EmptyState
           icon={Users}
           title="No agents yet"
-          description="Build a new agent to add the first specialist to this instance."
+          description="Build a new agent to add the first specialist to this installation."
         />
       )}
 

@@ -234,7 +234,7 @@ export type MemorySpaceTreeInspection = {
 export type MemorySpaceBeforeCommit = () => Awaitable<void>;
 
 /**
- * Version of the structural Memory Space baseline understood by the gateway
+ * Version of the structural Memory Space baseline understood by the runtime
  * and provider. Increment this only when the idempotent baseline contract
  * changes.
  */

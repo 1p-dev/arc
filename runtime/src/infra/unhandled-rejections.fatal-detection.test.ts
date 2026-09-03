@@ -115,7 +115,7 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
         }),
       ];
 
-      // Wrapped fetch-failed (e.g. Discord: "Failed to get gateway information from Discord: fetch failed")
+      // Wrapped fetch-failed (e.g. Discord: "Failed to get runtime information from Discord: fetch failed")
       transientCases.push(
         new Error("Failed to get gateway information from Discord: fetch failed"),
       );
@@ -191,7 +191,7 @@ describe("installUncaughtExceptionHandler - transient leniency", () => {
   // Regression for the email/IMAP CrashLoopBackOff (issue #110): a TLS
   // ECONNRESET surfacing as a synchronous EventEmitter 'error' event becomes an
   // uncaughtException. It must be tolerated exactly like the same error arriving
-  // as a promise rejection, instead of unconditionally exiting the gateway.
+  // as a promise rejection, instead of unconditionally exiting the runtime.
   let exitCalls: Array<string | number | null> = [];
   let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
   let consoleWarnSpy: ReturnType<typeof vi.spyOn>;

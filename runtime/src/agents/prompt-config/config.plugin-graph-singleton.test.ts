@@ -124,7 +124,7 @@ describe("the prompt-config read cache across the plugin loader's second graph",
     ]);
 
     // `writePromptConfig` deletes the entry as part of writing. Through the
-    // seam, that has to reach the gateway's own reader.
+    // seam, that has to reach the runtime's own reader.
     await pluginGraph.writePromptConfig(workspace, configWith("written-by-plugin"));
     expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual([
       "written-by-plugin",

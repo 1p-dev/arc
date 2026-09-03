@@ -2,7 +2,7 @@
  * Update gate: the update-db.json store and the admin disable switch.
  *
  * The file stays exactly where it has always been. Ownership of the code moved
- * into the gateway; the path did not (plugin-to-gateway migration, database
+ * into the runtime; the path did not (plugin-to-gateway migration, database
  * rule: ownership moves, files stay).
  */
 

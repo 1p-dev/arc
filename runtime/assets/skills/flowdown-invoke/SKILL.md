@@ -99,7 +99,7 @@ invent fields the schema doesn't have. The schema is the contract.
 flow_runs_start({ workspaceId, flowName, input })
 ```
 
-The gateway validates `input` against `entryPoint.inputSchema`
+The runtime validates `input` against `entryPoint.inputSchema`
 before spawning. Possible errors:
 
 - `not_direct_callable` — you skipped Step 3 or ignored

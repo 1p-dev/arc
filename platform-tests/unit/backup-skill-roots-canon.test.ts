@@ -4,7 +4,7 @@
 //   nodePath.join(os.homedir(), ".openclaw")
 // plus `custom-skills`, `skills` and `skill-data`. The canon resolves the same
 // fact under `EASY_HOME` (or its legacy OpenClaw spelling), else `HOME`, and prefers an
-// existing `~/.easy` over `~/.openclaw` -- which is what the gateway's own
+// existing `~/.easy` over `~/.openclaw` -- which is what the runtime's own
 // skill catalogue has always done (`agents/skills/catalog/wiring.ts`).
 //
 // On an unsplit host with `~/.openclaw` present and no `~/.easy`, the two

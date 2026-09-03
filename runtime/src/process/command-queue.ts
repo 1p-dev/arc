@@ -29,7 +29,7 @@ export class CommandLaneWithdrawnError extends Error {
 
 /**
  * Dedicated error type thrown when a new command is rejected because the
- * gateway is currently draining for restart.
+ * runtime is currently draining for restart.
  */
 export class GatewayDrainingError extends Error {
   constructor() {
@@ -75,7 +75,7 @@ type QueueEntry = {
 export type EnqueueCommandOptions = {
   warnAfterMs?: number;
   /**
-   * Run this task even while the gateway is draining for a restart (#542).
+   * Run this task even while the runtime is draining for a restart (#542).
    *
    * For work that EXISTS BECAUSE of the drain: recording the failure the drain
    * itself caused. During the tenant-2b3c4d5f incident the failure row could
@@ -133,7 +133,7 @@ const COMMAND_QUEUE_STATE_KEY = Symbol.for("openclaw.commandQueueState");
 /**
  * Optional load-governor hook (#138 Phase 3): maps a lane's configured width
  * to an effective width at dispatch time. Registered by the resource governor
- * at gateway start; the queue itself never imports the governor (it is a
+ * at runtime start; the queue itself never imports the governor (it is a
  * low-level leaf shared by every entrypoint). `stats` lets the governor count
  * only narrowings that actually withhold queued work.
  */
@@ -304,10 +304,10 @@ function drainLane(lane: string) {
 }
 
 /**
- * Mark gateway as draining for restart so new enqueues fail fast with
+ * Mark runtime as draining for restart so new enqueues fail fast with
  * `GatewayDrainingError` instead of being silently killed on shutdown.
  */
-/** Why the gateway stopped accepting work: a restart is coming back, a stop
+/** Why the runtime stopped accepting work: a restart is coming back, a stop
  * may not. Customer-facing copy differs on exactly that (#546), so the cause
  * travels with the condition instead of being guessed at the surface. */
 export type GatewayDrainCause = "stop" | "restart";
@@ -317,13 +317,13 @@ export function markGatewayDraining(cause: GatewayDrainCause = "restart"): void 
   queueState.gatewayDrainCause = cause;
 }
 
-/** The recorded cause, or undefined when the gateway is not draining. */
+/** The recorded cause, or undefined when the runtime is not draining. */
 export function getGatewayDrainCause(): GatewayDrainCause | undefined {
   return queueState.gatewayDraining ? queueState.gatewayDrainCause : undefined;
 }
 
 /**
- * Whether the gateway is draining for a stop or restart.
+ * Whether the runtime is draining for a stop or restart.
  *
  * The HTTP surfaces read this so a turn that ends during the window reports
  * the restart rather than whatever the abort happened to look like: an

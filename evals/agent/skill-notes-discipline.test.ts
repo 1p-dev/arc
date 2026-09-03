@@ -4,7 +4,7 @@
  * The fixture starts with a full Project NOTES.md so the agent must consolidate
  * that same file instead of spilling into an agent/shared scope.
  *
- * Requires a live gateway and a real LLM call.
+ * Requires a live runtime and a real LLM call.
  */
 
 import { randomUUID } from "node:crypto";

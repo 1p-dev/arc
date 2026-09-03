@@ -49,7 +49,7 @@ function prettify(s?: string): string | undefined {
 const isClaude = (p: string) => /claude|anthropic/i.test(p);
 const isChatGPT = (p: string) => /codex|chatgpt|openai|gpt/i.test(p);
 
-// Official provider status / health pages, keyed by gateway provider id. Surfaced
+// Official provider status / health pages, keyed by runtime provider id. Surfaced
 // in the detail panel so an operator can check upstream health when a provider
 // misbehaves (failed test, 5xx, slow). Ollama Cloud has no official status page,
 // so it is intentionally absent -- a missing entry simply hides the link rather
@@ -73,7 +73,7 @@ export const PROVIDER_STATUS_URL: Record<string, string> = {
   fal: "https://status.fal.ai/",
 };
 
-/** Status page URL for a gateway provider id, or undefined if none is published. */
+/** Status page URL for a runtime provider id, or undefined if none is published. */
 export function providerStatusUrl(providerId: string): string | undefined {
   return PROVIDER_STATUS_URL[providerId.trim().toLowerCase()];
 }
@@ -178,7 +178,7 @@ function buildSections(account: ProviderAccount): Section[] {
   }
 
   // Anything in details we didn't explicitly place -- surfaced verbatim so the
-  // modal reflects everything the gateway returned, not just the curated keys.
+  // modal reflects everything the runtime returned, not just the curated keys.
   const otherRows: Row[] = [];
   for (const [k, v] of Object.entries(d)) {
     if (consumed.has(k) || v == null || v === "") continue;
@@ -196,7 +196,7 @@ function buildSections(account: ProviderAccount): Section[] {
 // ---------------------------------------------------------------------------
 
 /** Short plan tier for the header badge: an explicit override, else the
- *  gateway's planLabel with the leading provider word stripped
+ *  runtime's planLabel with the leading provider word stripped
  *  ("Claude Pro" -> "Pro", "ChatGPT Max 20x" -> "Max 20x"). */
 function planBadge(account?: ProviderAccount | null, override?: string): string | undefined {
   if (override) return override;
@@ -223,18 +223,18 @@ function buildCredentialSections(credential?: {
  * tailored to that provider's shape. OAuth subscription providers (Claude /
  * ChatGPT) get the rich account view; key/env/config providers get a credential
  * summary. A trailing "Other" section catches any account detail field not
- * explicitly curated, so nothing the gateway sent is silently dropped.
+ * explicitly curated, so nothing the runtime sent is silently dropped.
  *
  * The header (logo, title, plan badge) is pinned while the body scrolls.
  */
 /**
- * Live usage for ONE account, from the snapshot the gateway already publishes
+ * Live usage for ONE account, from the snapshot the runtime already publishes
  * per profile -- no separate derivation.
  *
  * Deliberately its own component rather than a block inside the modal: the
  * hook then runs only when a caller actually passes a profileId, so surfaces
  * that open this modal without one (and the tests that render it directly)
- * neither subscribe to usage polling nor need a gateway in scope.
+ * neither subscribe to usage polling nor need a runtime in scope.
  *
  * Absent data renders NOTHING. A provider that reports no quota and no
  * balance gets no section at all, because an empty meter reads as "zero used"
@@ -295,7 +295,7 @@ export function ProviderDetailModal({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Gateway provider id, used for the brand logo (e.g. "anthropic"). */
+  /** Runtime provider id, used for the brand logo (e.g. "anthropic"). */
   providerId: string;
   /** Auth-profile id (`provider:label`). Optional: pass it to show this
    *  account's live usage. Without it the modal behaves exactly as before,
@@ -343,7 +343,7 @@ export function ProviderDetailModal({
       await onRename(nameDraft.trim());
       setEditingName(false);
     } catch {
-      // The owning surface reports the gateway error and keeps the editor open.
+      // The owning surface reports the runtime error and keeps the editor open.
     } finally {
       setSavingName(false);
     }

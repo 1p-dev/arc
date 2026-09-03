@@ -25,7 +25,7 @@
  * live failure needed the messier conditions of a long recovery. So treat this
  * as a behavioural GUARD against future regression of the dispatch choice, not
  * as a reproduction of #371. The discriminating coverage -- the assertions that
- * do fail on a pre-fix gateway -- is in
+ * do fail on a pre-fix runtime -- is in
  * platform-tests/smoke/plan-lifecycle-routing.test.ts.
  */
 

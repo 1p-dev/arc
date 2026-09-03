@@ -2,7 +2,7 @@
  * "Tool X not found": the shape of the message and the four cases it can mean.
  *
  * One home for the not-found vocabulary, so the plugin's failure trackers, the
- * loop breaker beside this file and the gateway's own consumers cannot drift
+ * loop breaker beside this file and the runtime's own consumers cannot drift
  * apart on either the regex or the ranking. (The Easy circuit breaker keeps
  * its own copy of the shape in `agents/tools/tool-error-context.ts`; it
  * predates this owner and is a separate decision.)
@@ -64,7 +64,7 @@ export function classifyNotFoundFromAllowlist(params: {
   toolName: string;
   registryHasTool: boolean;
   /** The NAME is owner-only (dispatchable only in an owner session), per the
-   *  gateway's one owner-only source. */
+   *  runtime's one owner-only source. */
   ownerOnly?: boolean;
 }): NotFoundClassification {
   const { allowlist, toolName, registryHasTool, ownerOnly } = params;

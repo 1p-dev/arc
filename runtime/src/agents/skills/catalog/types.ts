@@ -1,6 +1,6 @@
 /**
  * Skill catalog types -- the single source of truth for every skill the
- * gateway can see, across all sources, including note homes.
+ * runtime can see, across all sources, including note homes.
  *
  * Design contract (planning/skills-resolution-rearchitecture/README.md):
  * consumers resolve skills by catalog lookup only; directory traversal

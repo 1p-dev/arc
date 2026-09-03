@@ -1,6 +1,6 @@
 ---
 name: boot-md
-description: "Run BOOT.md on gateway startup"
+description: "Run BOOT.md on runtime startup"
 homepage: https://docs.openclaw.ai/automation/hooks#boot-md
 metadata:
   {
@@ -16,5 +16,5 @@ metadata:
 
 # Boot Checklist Hook
 
-Runs `BOOT.md` at gateway startup for each configured agent scope, if the file exists in that
+Runs `BOOT.md` at runtime startup for each configured agent scope, if the file exists in that
 agent's resolved workspace.

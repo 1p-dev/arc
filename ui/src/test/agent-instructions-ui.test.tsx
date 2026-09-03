@@ -210,7 +210,7 @@ describe("InstructionsEditor", () => {
   it("loads once for an inline target prop, instead of looping on every render", async () => {
     // Regression: `target` is passed as an object literal by both call sites,
     // so memoising the request params on the object identity rebuilt them on
-    // every render and re-fired the load effect forever, hammering the gateway
+    // every render and re-fired the load effect forever, hammering the runtime
     // and pinning the editor in its loading state.
     state.request.mockResolvedValue({ ok: true, payload: MISSING_SITE_FILE });
     const { rerender } = renderEditor();

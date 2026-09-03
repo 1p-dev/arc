@@ -32,7 +32,7 @@ export type SessionUserInput = {
   inlineTextBytes?: number;
   /** Session settings applied atomically before this queued turn starts. */
   sessionOverrides?: SessionOverrides;
-  /** Workspace-backed media prepared by the gateway before this turn starts. */
+  /** Workspace-backed media prepared by the runtime before this turn starts. */
   attachments?: SessionInputAttachmentReference[];
   /** Trusted per-run instructions preserved across durable preprocessing. */
   extraSystemPrompt?: string;

@@ -42,7 +42,7 @@ export type ConsumerCallback = (args: ConsumerCallbackArgs) => Promise<void> | v
  * The in-process callback registry, held on a global slot rather than at
  * module scope.
  *
- * This module is evaluated TWICE -- once in the gateway's graph, once in the
+ * This module is evaluated TWICE -- once in the runtime's graph, once in the
  * plugin loader's, which reaches it through `easy/plugin-sdk/easy-flowdown`.
  * The registrar and the firer would sit on opposite sides of that line the
  * moment either one moves: a subsystem calls registerSubscriptionCallback

@@ -1,5 +1,5 @@
 /**
- * Compaction against the test harness provider -- gateway-side smoke.
+ * Compaction against the test harness provider -- runtime-side smoke.
  *
  * Deterministic and LLM-free: the harness answers every provider request,
  * including the compaction the overflow triggers. What this proves that a unit
@@ -15,11 +15,11 @@
  *   - the durable status entry records the operation
  *
  * Scenarios are posted to the harness control plane, which is loopback-only on
- * the gateway host, so every control call goes over `ctx.ssh`. The compactor
+ * the runtime host, so every control call goes over `ctx.ssh`. The compactor
  * carries the session's correlation headers, so a scenario posted for a session
  * scripts the compaction that session triggers.
  *
- * Requires `.env.test`, a live gateway with EASY_TEST_HARNESS_PROVIDER=1, SSH,
+ * Requires `.env.test`, a live runtime with EASY_TEST_HARNESS_PROVIDER=1, SSH,
  * and EASY_TEST_PROJECT_ID for the dedicated live-test project.
  */
 
@@ -84,7 +84,7 @@ afterAll(async () => {
   }
 });
 
-/** Reach the loopback-only control plane through the gateway host. */
+/** Reach the loopback-only control plane through the runtime host. */
 async function harnessControl(
   method: "GET" | "PUT" | "DELETE",
   path: string,

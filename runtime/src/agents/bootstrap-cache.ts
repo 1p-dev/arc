@@ -17,7 +17,7 @@ import { loadWorkspaceBootstrapFiles, type WorkspaceBootstrapFile } from "./work
 //   2. The snapshot map is TTL-bounded, with the window slid on access so
 //      session activity owns the entry. A session idle past the TTL re-reads
 //      from disk on its next turn -- the same view it would get after a
-//      gateway restart, which already drops this in-memory map.
+//      runtime restart, which already drops this in-memory map.
 //
 // Rollover and reset clears are unchanged.
 

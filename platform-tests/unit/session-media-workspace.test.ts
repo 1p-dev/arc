@@ -1,6 +1,6 @@
 /**
  * Characterisation of the two workspace resolvers the media hooks and the
- * gateway's exec tool consult: where a session's project workspace is, and
+ * runtime's exec tool consult: where a session's project workspace is, and
  * which registered workspace a directory belongs to (plugin-migration chunk
  * 09). Real orchestration and easy stores, no doubles.
  */

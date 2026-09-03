@@ -18,8 +18,8 @@ const { updateAuthProfileStoreWithLock } = await import("./auth-profiles/store.j
 const { upsertAuthProfileWithLock } = await import("./auth-profiles/upsert-with-lock.js");
 
 // Plugin-owned top-level key: the agency-agent plugin stores parsed sign-in
-// identities under `accounts` in the same file. The gateway never reads it,
-// but every gateway save must carry it through untouched.
+// identities under `accounts` in the same file. The runtime never reads it,
+// but every runtime save must carry it through untouched.
 const PLUGIN_ACCOUNTS = {
   "anthropic:default": {
     provider: "anthropic",

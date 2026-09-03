@@ -63,9 +63,9 @@ const SETTINGS_ASSIST = defineAssist({
       "The Models tab has dedicated coverage; other tabs rely on general platform knowledge and tools.",
   },
   summary:
-    "Admin: instance configuration as pages under /admin (Site, Maintenance, Providers, Agent " +
+    "Admin: installation configuration as pages under /admin (Site, Maintenance, Providers, Agent " +
     "Models, Image Models, Voice, Chat Index and Development Testing). The on-screen markers name " +
-    "the active page. Most settings map to gateway config or dedicated tools.",
+    "the active page. Most settings map to runtime config or dedicated tools.",
   panel: {
     autoOpen: true,
     intro: "Easy can help you with admin, just ask here.",
@@ -84,12 +84,12 @@ const SITE_ASSIST_DEF = defineAssist({
     level: "partial",
     notes:
       "Branding and the workspace name are editable through config; the Advanced/Development toggles " +
-      "and Restart Gateway are operator actions, and the version display is read-only.",
+      "and Restart Runtime are operator actions, and the version display is read-only.",
   },
   summary:
-    "Admin → Branding: instance branding (name, logo, accent colour), the workspace user name, the " +
+    "Admin → Branding: installation branding (name, logo, accent colour), the workspace user name, the " +
     "Advanced and Development toggles, a Flush Caches button (clears model/provider caches, no " +
-    "restart), a light Restart Gateway, and read-only component versions.",
+    "restart), a light Restart Runtime, and read-only component versions.",
   skills: ["ui-site"],
   panel: {
     autoOpen: true,
@@ -103,7 +103,7 @@ const SITE_ASSIST_DEF = defineAssist({
       label: "Update my branding",
       mode: "draft",
       prompt:
-        "Help me update my instance branding -- the name, logo and accent colour. Tell me exactly " +
+        "Help me update my installation branding -- the name, logo and accent colour. Tell me exactly " +
         "what you'll change before saving.",
     },
     {
@@ -124,12 +124,12 @@ const SITE_ASSIST_DEF = defineAssist({
 //
 // Search exposes power-user diagnostics and is revealed by the Advanced flag
 // (Settings → Site → Advanced). That flag is always available, including on
-// deployed instances, so it stays reachable there. Gateway and Development Testing expose
+// deployed instances, so it stays reachable there. Runtime and Development Testing expose
 // internal controls and stay behind both the runtime Development toggle and
 // the VITE_ENABLE_DEVELOPMENT build gate.
 
 /**
- * Drives a "Restart Gateway" button: fires gateway.restart and reports a
+ * Drives a "Restart Runtime" button: fires gateway.restart and reports a
  * `restarting` flag so the button can show a spinner + disable itself. The flag
  * clears automatically once the socket has dropped and reconnected (the restart
  * round-trip), with a safety timeout in case the request never lands.
@@ -154,7 +154,7 @@ function useGatewayRestart() {
     sawDropRef.current = false;
     setRestarting(true);
     gateway?.request("gateway.restart", {}).catch(() => {});
-    // Safety net: if the gateway never actually drops (request failed), don't
+    // Safety net: if the runtime never actually drops (request failed), don't
     // leave the button spinning forever.
     window.setTimeout(() => setRestarting(false), 30_000);
   }, [gateway]);
@@ -169,7 +169,7 @@ function useGatewayRestart() {
  */
 const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Branding: "Explain the Branding page: where the name, logo and colours actually show up, who sees them, and what the theme changes.",
-  Gateway: "Explain the Gateway page: what the gateway does for me, what restarting it interrupts, and when I would need to.",
+  Runtime: "Explain the Runtime page: what the runtime does for me, what restarting it interrupts, and when I would need to.",
   Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
   Images: "Explain image models: what this model is used for, how it differs from the models my agents chat with, and when to change it.",
@@ -181,12 +181,12 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Branding: {
     icon: Globe,
     title: "Branding",
-    description: "How this instance looks: its name, logo and accent colour, the theme, and the name you go by in the workspace.",
+    description: "How this installation looks: its name, logo and accent colour, the theme, and the name you go by in the workspace.",
   },
-  Gateway: {
+  Runtime: {
     icon: Wrench,
-    title: "Gateway",
-    description: "The running gateway: connection details, live status, the Advanced and Development toggles, cache flush, restart, and component versions.",
+    title: "Runtime",
+    description: "The running runtime: connection details, live status, the Advanced and Development toggles, cache flush, restart, and component versions.",
   },
   Providers: {
     icon: Plug,
@@ -231,7 +231,7 @@ export interface SettingsSurfaceProps {
 }
 
 export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
-  // Development mode reveals Gateway, Development Testing and the Development
+  // Development mode reveals Runtime, Development Testing and the Development
   // sidebar items. Persisted in a cookie via DevelopmentModeContext; toggled
   // in Settings → Site. Search uses the separate Advanced flag.
   const { developmentMode } = useDevelopmentMode();
@@ -247,7 +247,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
   useAssistDefinition(SETTINGS_ASSIST, "page");
   // ...and a tab-level definition for the page in view, so the panel heads
   // itself with the page's own name. Without one, a page whose body has no
-  // definition of its own (Gateway) fell back to the page def and the panel
+  // definition of its own (Runtime) fell back to the page def and the panel
   // read "Admin Chat" whatever you were looking at. Site keeps its richer
   // hand-written definition; the rest are built from the page header, which is
   // already the single source for each page's title and description.
@@ -408,21 +408,21 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
           operator is on even when the tab has no assist definition. */}
       <div className="space-y-6" data-assist-surface={`Admin › ${settingsTabLabel(activeTab)}`}>
 
-        {activeTab === "Gateway" ? (
+        {activeTab === "Runtime" ? (
             <div className="space-y-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground mb-0.5">Connection</h2>
-                <p className="text-xs text-muted-foreground">Current instance connection and session settings.</p>
+                <p className="text-xs text-muted-foreground">Current installation connection and session settings.</p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Instance</div>
+                  <div className="text-xs font-medium text-muted-foreground">Installation</div>
                   <div className="text-sm text-foreground">{form.sidecarUrl || "Not configured"}</div>
                 </div>
 
                 <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Gateway</div>
+                  <div className="text-xs font-medium text-muted-foreground">Runtime</div>
                   <div className="text-sm text-foreground">{form.url || "Not connected"}</div>
                 </div>
 
@@ -457,9 +457,9 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
             </div>
         ) : null}
 
-        {activeTab === "Gateway" ? <div className="border-t border-border" /> : null}
+        {activeTab === "Runtime" ? <div className="border-t border-border" /> : null}
 
-        {activeTab === "Gateway" ? (
+        {activeTab === "Runtime" ? (
           <AdvancedControls
             uiVersion={UI_VERSION}
             gatewayVersion={componentVersions.gateway ?? serverInfo?.version}
@@ -518,7 +518,7 @@ type SiteSectionProps = {
 
 /**
  * The Advanced controls: the Advanced and Development toggles, Flush Caches and
- * the single Restart Gateway in the app. Lives on Maintenance rather than Site
+ * the single Restart Runtime in the app. Lives on Maintenance rather than Site
  * -- Site is what the instance looks like, Maintenance is what you do to it.
  */
 function AdvancedControls({
@@ -538,7 +538,7 @@ function AdvancedControls({
   const [flushState, setFlushState] = useState<"idle" | "flushing" | "done">("idle");
 
   const versionRows: Array<{ label: string; version?: string | null }> = [
-    { label: "Gateway", version: gatewayVersion },
+    { label: "Runtime", version: gatewayVersion },
     { label: "UI", version: uiVersion },
     { label: "Fold", version: foldVersion },
     { label: "Voice", version: voiceVersion },
@@ -553,7 +553,7 @@ function AdvancedControls({
           title="System Versions"
           description={
             <>
-              Component versions for the running instance.
+              Component versions for the running installation.
               {buildCommit && (
                 <span className="ml-1 font-mono">
                   Build {buildCommit}{buildTime ? ` (${formatDateTime(buildTime)})` : ""}
@@ -634,10 +634,10 @@ function AdvancedControls({
           disabled={restarting}
           onClick={() => setShowRestartModal(true)}
           className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border border-destructive bg-destructive text-xs sm:text-sm font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-          title="Restart gateway"
+          title="Restart runtime"
         >
           <RotateCw className={`w-4 h-4 shrink-0 ${restarting ? "animate-spin" : ""}`} />
-          <span className="truncate">{restarting ? "Restarting…" : "Restart Gateway"}</span>
+          <span className="truncate">{restarting ? "Restarting…" : "Restart Runtime"}</span>
         </button>
       </div>
     </div>
@@ -652,18 +652,18 @@ function AdvancedControls({
         >
           <div className="flex items-center gap-2 mb-3">
             <RotateCw className="w-5 h-5 text-destructive" />
-            <h3 className="text-sm font-semibold text-foreground">Restart the gateway?</h3>
+            <h3 className="text-sm font-semibold text-foreground">Restart the runtime?</h3>
           </div>
           <p className="text-sm text-muted-foreground mb-2">
             This is a <span className="font-medium text-foreground">light restart</span>. It
-            restarts the gateway process so it reconnects and reloads its configuration. The UI
+            restarts the runtime process so it reconnects and reloads its configuration. The UI
             will briefly disconnect and reconnect on its own, and chats resume once it is back. It
             should not take too long.
           </p>
           <p className="text-sm text-muted-foreground mb-4">
             It is much quicker than a full restart, which is what a platform update or support
-            intervention performs (rebuilding the instance and restarting every service). Use this
-            when you just need the gateway to pick up a config change or clear a transient glitch.
+            intervention performs (rebuilding the installation and restarting every service). Use this
+            when you just need the runtime to pick up a config change or clear a transient glitch.
           </p>
           <div className="flex items-center justify-end gap-2">
             <button

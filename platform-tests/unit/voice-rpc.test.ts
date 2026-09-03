@@ -4,7 +4,7 @@
  *
  * The thirteen `voice.*` handlers are core and their contract is pinned
  * beside them in `runtime/src/gateway/server-methods/voice.rpc.test.ts`. This
- * file covers the invisible prime RUNNER, which reads the gateway subagent
+ * file covers the invisible prime RUNNER, which reads the runtime subagent
  * slot through its getter now, and the tunnel call. The runner's three
  * outcomes are the ones a caller sees as "the call would not start", so each
  * carries its own message.

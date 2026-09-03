@@ -1,5 +1,5 @@
 // THE single, isolated place that lists the media-understanding adapters shipped
-// with the gateway. The provider registry registers these as BUILT-INS, so they
+// with the runtime. The provider registry registers these as BUILT-INS, so they
 // are available regardless of whether the provider's plugin extension is loaded
 // at runtime -- mirroring src/image-generation/bundled-providers.ts and speech
 // (src/tts/provider-registry.ts). In the v2 model system the provider extensions

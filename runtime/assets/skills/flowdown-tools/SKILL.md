@@ -1,6 +1,6 @@
 ---
 name: flowdown-tools
-description: The Flowdown tool surface — runtime verbs for artifacts (SDK / CLI / gateway RPC), gateway management methods for the build chat and coordinator, provider lifecycle, build/run management, diagnostics.
+description: The Flowdown tool surface — runtime verbs for artifacts (SDK / CLI / runtime RPC), runtime management methods for the build chat and coordinator, provider lifecycle, build/run management, diagnostics.
 color: slate
 emoji: "🛠️"
 vibe: The control surface for Flowdown builds, runs, providers, and runtime diagnostics.
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 # Flowdown Tools — surface reference
 
-Single source of truth for the Flowdown runtime + gateway control surface. Other skills link here. If a smoke / invocation / exit-code rule lives elsewhere, this file overrides.
+Single source of truth for the Flowdown runtime plus the runtime control surface. Other skills link here. If a smoke / invocation / exit-code rule lives elsewhere, this file overrides.
 
 ## v6: one tool surface, two layers
 
@@ -54,8 +54,8 @@ Three surfaces:
 - **Runtime verbs** — what artifacts use. The same 12 verb groups exposed three ways:
   - `rt.*` methods on the `FlowdownRuntime` SDK
   - `flowdown <verb>` CLI (for language-agnostic artifacts or debugging)
-  - `flow.runtime.<verb>` gateway RPC (canonical wire; SDK + CLI both speak this)
-- **Gateway management methods** — RPCs the build chat, coordinator, UI, and tests use. NOT for use from inside an artifact.
+  - `flow.runtime.<verb>` runtime RPC (canonical wire; SDK + CLI both speak this)
+- **Runtime management methods** — RPCs the build chat, coordinator, UI, and tests use. NOT for use from inside an artifact.
 
 For authenticated external calls, artifacts use `rt.credentials.request/use/release` with an opaque broker binding derived from durable assignment. They never read credentials from files or environment variables.
 
@@ -84,7 +84,7 @@ CLI writes JSON to stdout on success; diagnostics + errors to stderr.
 
 ### ASK — fire, get correlationId, resume via `await`
 
-| SDK | CLI | Gateway RPC | Purpose |
+| SDK | CLI | Runtime RPC | Purpose |
 |---|---|---|---|
 | `rt.ask_human({target, goal, schema, ...})` | `flowdown ask-human --json '{...}'` | `flow.runtime.askHuman` | Human-mediated question. Returns `{correlationId}`. |
 | `rt.ask_agent({prompt, schema, agent?, ...})` | `flowdown ask-agent --json '{...}'` | `flow.runtime.askAgent` | LLM call. Returns `{correlationId}`. |
@@ -99,7 +99,7 @@ CLI writes JSON to stdout on success; diagnostics + errors to stderr.
 
 ### NOTIFY — one-way push, fire and forget
 
-| SDK | CLI | Gateway RPC |
+| SDK | CLI | Runtime RPC |
 |---|---|---|
 | `rt.notify_human({target, message, urgency?})` | `flowdown notify-human --json '{...}'` | `flow.runtime.notifyHuman` |
 
@@ -107,7 +107,7 @@ No correlationId. Returns `{delivered: [{channel, ok}]}` synchronously.
 
 ### EMIT — ambient observability + per-run state
 
-| SDK | CLI | Gateway RPC |
+| SDK | CLI | Runtime RPC |
 |---|---|---|
 | `rt.log({level, message, data?})` | `flowdown log <message> [--level X] [--data-json J]` | `flow.runtime.log` |
 | `rt.status({message, data?})` | `flowdown status <message> [--data-json J]` | `flow.runtime.status` |
@@ -123,7 +123,7 @@ State keys starting with `__rt.*` are reserved for compiler-emitted state-machin
 
 ### SUSPEND — the only way to wait
 
-| SDK | CLI | Gateway RPC |
+| SDK | CLI | Runtime RPC |
 |---|---|---|
 | `rt.await({match, timeoutMs?})` | `flowdown await --match-json '{...}' [--timeout-ms N]` | `flow.runtime.awaitRegister` |
 
@@ -135,7 +135,7 @@ After `rt.await` the artifact MUST exit 0. Runtime treats exit-0-with-open-waits
 
 > **Status:** Shipped. Domain in `plugin/src/webhooks/` (peer to runtime — registry isn't flow-specific). Verb is feature-namespaced (`webhook.*`, not `flow.runtime.webhook.*`). Both modes (one-shot per-run + persistent triggers) live, see [`flow-webhooks` skill](../flow-webhooks/SKILL.md).
 
-| SDK | CLI | Gateway RPC |
+| SDK | CLI | Runtime RPC |
 |---|---|---|
 | `rt.webhook.register({expiryMs})` | `flowdown rpc webhook.register --json '{...}'` | `webhook.register` |
 | `rt.webhook.revoke({name})` | `flowdown rpc webhook.revoke --json '{...}'` | `webhook.revoke` |
@@ -144,7 +144,7 @@ Returns `{correlationId, url}`. Artifact passes the URL to the external system; 
 
 ### LIST — visibility / management
 
-| SDK | CLI | Gateway RPC |
+| SDK | CLI | Runtime RPC |
 |---|---|---|
 | `rt.asks.list({ownerRunId?, status?, limit?})` | `flowdown asks-list [--owner-run-id ID] [--status S]` | `flow.runtime.asks.list` |
 
@@ -154,7 +154,7 @@ Read-only. Used by UI / diagnostics / operator-side inspection.
 
 > **Status:** Design-locked in [SURFACE.md § 3](../../planning/runtime/SURFACE.md), not yet implemented (no `media.ts` in `plugin/src/runtime/`). Compilers should NOT emit `rt.media.read` until this lands. Flows needing attachments today fall back to the channel plugin's existing media surface.
 
-| SDK | CLI | Gateway RPC |
+| SDK | CLI | Runtime RPC |
 |---|---|---|
 | `rt.media.read({ref})` | `flowdown rpc flow.runtime.media.read --json '{"ref":"..."}'` | `flow.runtime.media.read` |
 
@@ -162,7 +162,7 @@ Returns `{contentType, bytes, filename?, sizeBytes}`. Refs scoped to originating
 
 ### CONTACTS — read the directory
 
-| SDK | CLI | Gateway RPC |
+| SDK | CLI | Runtime RPC |
 |---|---|---|
 | `rt.contacts.find({channel, address})` | `flowdown contacts-find-by-address --channel C --address A` | `flow.runtime.contacts.findByAddress` |
 | `rt.contacts.get({id})` | `flowdown contacts-get --id I` | `flow.runtime.contacts.get` |
@@ -173,7 +173,7 @@ Read-only for artifacts. Contact lifecycle (add/edit/remove) is owned by operato
 
 ### TIMER — keep an open ask alive
 
-| SDK | CLI | Gateway RPC |
+| SDK | CLI | Runtime RPC |
 |---|---|---|
 | `rt.touch({correlationId})` | `flowdown touch --correlation-id ID` | `flow.runtime.touch` |
 | `rt.extend({correlationId, addMs})` | `flowdown extend --correlation-id ID --add-ms N` | `flow.runtime.extend` |
@@ -246,7 +246,7 @@ Read run status and saved result separately:
 - A flow obligation failure has runtime status `completed` but saves `ok:false`.
 - An execution fault has runtime status `failed`, `stopped` or `cancelled`, or records an artifact exception, timeout or fixture/grant failure.
 
-Do not call an execution fault a platform issue until gateway and runtime evidence identifies a platform-owned mechanism. Until then, it might be a platform issue.
+Do not call an execution fault a platform issue until runtime and flow-runtime evidence identifies a platform-owned mechanism. Until then, it might be a platform issue.
 
 Missing agent fixture, wait payload or human reply rejects the affected case with its exact marker.
 
@@ -266,7 +266,7 @@ The artifact does not signal "suspended" with a special code. Runtime infers fro
 
 After `rt.await` exit 0. After `rt.result(...)` exit 0 — further `rt.*` calls are no-ops.
 
-## Gateway management methods
+## Runtime management methods
 
 ### Build / compile
 
@@ -318,7 +318,7 @@ Use `smokeRuns` for new compiles. Single-case `smokeTape` and legacy `smokeInput
 - `flow.events.list` / `.replay`
 - `flow.providerState.get` / `.set` / `.delete` — provider-scoped state
 
-### Trigger management (gateway methods — UI uses directly)
+### Trigger management (runtime methods — UI uses directly)
 
 - `flowdown.triggers.list` — enumerate all subscriptions
 - `flowdown.triggers.setState` — pause (`disabled`) / resume (`active`)
@@ -331,7 +331,7 @@ Agents access the same operations via the `flow-triggers` toolset (below). `kill
 
 ### Contacts (agent-side, not artifact-side)
 
-Contacts directory writes go through ONE agent-callable tool — `contacts_manage` — not individual gateway methods. The tool factory captures workspaceId at registration.
+Contacts directory writes go through ONE agent-callable tool — `contacts_manage` — not individual runtime methods. The tool factory captures workspaceId at registration.
 
 | Action | Purpose |
 |---|---|
@@ -401,7 +401,7 @@ A `kind: "cron"` row is the scheduler's: `schedule` is a five-field cron express
 
 ## Local-only CLI commands
 
-No gateway, no runtime bridge. Safe from any dev shell or agent's `exec`.
+No runtime, no bridge. Safe from any dev shell or agent's `exec`.
 
 | Command | Purpose |
 |---|---|

@@ -10,7 +10,7 @@ export type SandboxCliAssetPath = {
 };
 
 /**
- * The sandbox provisioning CLI, copied into `dist/` so the gateway ships it.
+ * The sandbox provisioning CLI, copied into `dist/` so the runtime ships it.
  *
  * `/usr/local/bin/sandbox-agent` is the only way a sandboxed agent is created,
  * and `agents/sandbox/cli-install.ts` reconciles the host copy against the one

@@ -20,7 +20,7 @@ import { insertTask, listTasks } from "./tasks.js";
  * with its own jiti instance, so outside a dist runtime every module the SDK
  * re-exports is evaluated a second time in a registry of its own. The store is
  * the writer of record for six tables, and the plugin writes through the seam
- * while the gateway reads through the module: if the two copies did not land on
+ * while the runtime reads through the module: if the two copies did not land on
  * one connection, a job created by a tool would be invisible to the RPC that
  * lists it, with no error anywhere.
  *

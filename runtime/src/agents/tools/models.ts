@@ -8,14 +8,14 @@
  *
  * Deliberately thin over the same paths the UI uses -- no reimplementation
  * of catalogue or switch logic:
- *   - `models.list` gateway RPC: the allowed model catalogue (config +
+ *   - `models.list` runtime RPC: the allowed model catalogue (config +
  *     plugin-curated provider hooks, allowlist applied) -- exactly what the
  *     UI model picker shows. Called over the loopback client.
  *   - `sessions.patch { key, model?, thinkingLevel? }`: the validated switch
  *     path the picker uses (alias resolution, allowlist and effort checks,
  *     override semantics, UI broadcast via sessions.changed). A null setting
  *     resets that override to its configured default.
- *   - `config.get` + `config.patch`: the gateway's hashed, atomic config path
+ *   - `config.get` + `config.patch`: the runtime's hashed, atomic config path
  *     for instance-wide global and per-model effort defaults. This remains
  *     separate from session switching and never writes the config file
  *     directly.
@@ -52,7 +52,7 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
-/** Shape of entries returned by the `models.list` gateway RPC. */
+/** Shape of entries returned by the `models.list` runtime RPC. */
 interface CatalogModel {
   id: string;
   name?: string;
@@ -104,7 +104,7 @@ interface SessionsPatchPayload {
     thinkingLevel?: string;
     thinkingLevelIsOverride?: boolean;
   };
-  /** The gateway refused the model part of the patch (context fit, or the
+  /** The runtime refused the model part of the patch (context fit, or the
    *  provider is switched off -- #488); the session keeps its previous model
    *  and the tool must say so instead of reporting done. */
   modelRefused?: {
@@ -912,7 +912,7 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
 
   const { payload, catalog } = await withLoopbackGateway(async (client) => {
     // Same connection for both calls; the catalogue is only needed to report
-    // the target's context window after the gateway has validated the switch.
+    // the target's context window after the runtime has validated the switch.
     const patched = await client.request<SessionsPatchPayload>("sessions.patch", {
       key: sessionKey,
       // The operator cannot otherwise tell this apart from their own picker
@@ -927,10 +927,10 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
     return { payload: patched, catalog: Array.isArray(list?.models) ? list.models : [] };
   });
 
-  // The gateway refused the model part (#488 -- the provider is switched off,
+  // The runtime refused the model part (#488 -- the provider is switched off,
   // or the thread does not fit): the session KEEPS its previous model, so say
   // exactly that instead of reporting done. The whole finding in one line:
-  // the switch action relays the gateway's refusal instead of reporting done.
+  // the switch action relays the runtime's refusal instead of reporting done.
   if (payload?.modelRefused) {
     return {
       status: "error",

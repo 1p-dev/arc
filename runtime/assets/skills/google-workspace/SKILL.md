@@ -32,7 +32,7 @@ gws --version
 
 ## Guided setup from this chat
 
-There is no separate Easy settings page for this flow. The agent guides the tenant administrator, the administrator uses Google's own Cloud and consent screens, and the trusted gateway handles OAuth and returns the result to this exact chat.
+There is no separate Easy settings page for this flow. The agent guides the tenant administrator, the administrator uses Google's own Cloud and consent screens, and the trusted runtime handles OAuth and returns the result to this exact chat.
 
 New guided connections currently support Calendar, Docs, Drive API access, Gmail, Sheets, Slides and Tasks. The Workspaces **Add Google Drive** action reuses the same Drive read/write connection for folder sync; it does not start a second OAuth flow or store another Google account. For another Google service, do not invent scopes or fall back to `gcloud`; explain that the guided adapter does not yet cover it.
 
@@ -46,7 +46,7 @@ Use the normal guided setup below, expanding the same stable connection when one
 
 Call `connections` with `action:"catalogue"` and `adapter:"google-workspace"`. Render the returned setup step whose stage is `options` through `user_prompt` without rebuilding its fields. It collects who can perform the Google Cloud setup, whether this is for one or several Easy instances, the selected services and the access level in one consistent form. Stop after `user_prompt` and use its answers on the next turn.
 
-Then call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, and the returned `services` and `access` inside `options`. The administrator and instance-scope answers guide the handoff below; the gateway ignores them when deriving scopes.
+Then call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, and the returned `services` and `access` inside `options`. The administrator and instance-scope answers guide the handoff below; the runtime ignores them when deriving scopes.
 
 Tell the user they can start with only what they need and add services later. Never select every service by default. If the original request clearly needs one service, suggest it while still asking for confirmation. Docs, Sheets and Slides can work from a link or resource ID without Drive; also select Drive when the user wants Easy to find those files by name or browse folders.
 
@@ -107,7 +107,7 @@ If a label is missing or the user gets lost, ask for a cropped screenshot of the
 Treat the returned native Vault ref as the canonical setup item identity. Sharing, rotation and the OAuth bundle upgrade change grants or versions, not the item ID. Before stopping, put the ref, selected services and access, and next action in the conversation TODO.
 
 4. Stop immediately after `user_prompt`. On the next turn, pass the exact returned native Vault reference to `connections` with `action:"start"` and the same `options:{services,access}`. Do not rediscover it by metadata search. If access was changed, repair access to that same ref; search only when exact lookup confirms the item is missing. Never pass raw JSON, a client secret, a Google code or a token to `connections`.
-5. Add the returned connection ID and next action to the same checkpoint, then give the user the Google authorisation URL. Do not store the authorisation URL, poll or ask them for the code. Google returns to `/oauth/google-workspace/callback`; the gateway exchanges the code, stores the durable refresh bundle in encrypted Vault, queues a `connection-status` system card into this originating chat and ensures the agent processes it. The callback tab shows only a small success or failure message.
+5. Add the returned connection ID and next action to the same checkpoint, then give the user the Google authorisation URL. Do not store the authorisation URL, poll or ask them for the code. Google returns to `/oauth/google-workspace/callback`; the runtime exchanges the code, stores the durable refresh bundle in encrypted Vault, queues a `connection-status` system card into this originating chat and ensures the agent processes it. The callback tab shows only a small success or failure message.
 6. When the `connected` system card arrives, retain its stable `connectionRef` for flows and future connection operations, then continue the original Workspace request without searching for the item again. The reference contains no credential material; Vault still owns the underlying account and exact grants. On a failure card, explain the safe error and restart setup. Use `connections` `action:"status"` only for diagnosis. Use `action:"disconnect"` with the stable connection reference when the administrator asks to disconnect. Complete or clear the checkpoint when the original request finishes.
 
 Once connected, call `save_memory` directly and record the human context future agents need: what the user plans to use this Workspace connection for, which Workspace services matter, and any lasting read-only or write preference or account label they supplied. Put reusable setup or operating lessons in the relevant Google Workspace skill notes instead. Do not save Vault refs, connection IDs, OAuth details or other technical setup state as memory.

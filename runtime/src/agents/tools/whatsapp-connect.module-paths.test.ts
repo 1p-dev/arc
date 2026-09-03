@@ -2,7 +2,7 @@
  * Where `whatsapp_connect` looks for the compiled WhatsApp login API.
  *
  * This used to be three literals, one of them `/data/state/extensions/...` --
- * the k8s tenant layout written into gateway source. Bare-metal state lives
+ * the k8s tenant layout written into runtime source. Bare-metal state lives
  * somewhere else entirely, and an instance may run with its state directory
  * split from its config home, so a literal is only ever right by coincidence.
  * Both real candidates are resolved now: the shipped dist through the same

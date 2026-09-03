@@ -1,8 +1,8 @@
-// Gateway methods for UI-side CRUD on contacts + contact lists.
+// Runtime methods for UI-side CRUD on contacts + contact lists.
 //
 // The agent-side surface (contacts_manage / contact_lists_manage) is
 // what the LLM uses; this file exposes the same operations to the UI
-// via the gateway RPC layer so the /manage/contacts page can call them
+// via the runtime RPC layer so the /manage/contacts page can call them
 // directly without going through an agent.
 //
 // Method namespace:

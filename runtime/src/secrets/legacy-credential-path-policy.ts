@@ -33,7 +33,7 @@ export function allowsLegacyCredentialGroupRead(params: {
   }
 
   // Existing managed installs can have two distinct credential roots. The
-  // gateway state tree uses <state>/credentials, while user-prompt and channel
+  // runtime state tree uses <state>/credentials, while user-prompt and channel
   // credentials retain their canonical ~/.openclaw/credentials paths. The
   // runtime-principal helper grants its named, read-only ACL on the latter.
   const roots = resolveCredentialLayout({

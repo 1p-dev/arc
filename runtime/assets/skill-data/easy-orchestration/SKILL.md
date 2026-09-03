@@ -101,7 +101,7 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 | `worker_list` / `worker_status` | Main / coordinator | Reads the restart-safe spawned-worker ledger (operator-driven debug + coord-driven oversight) |
 | `worker_cancel` | Main / coordinator | Requests one worker to stop without deleting its session |
 | `session_digest` | Any active agent | Reads a session transcript as clean markdown |
-| `task_approve_plan` / `task_reject_plan` | **Operator via UI (RPC), not main's LLM** | The UI fires the gateway RPC `job.approvePlan` / `job.rejectPlan` directly. The LLM tool exists for coordinator-side pre-approval flows only; main does NOT have it. |
+| `task_approve_plan` / `task_reject_plan` | **Operator via UI (RPC), not main's LLM** | The UI fires the runtime RPC `job.approvePlan` / `job.rejectPlan` directly. The LLM tool exists for coordinator-side pre-approval flows only; main does NOT have it. |
 
 ## Creative compositions
 

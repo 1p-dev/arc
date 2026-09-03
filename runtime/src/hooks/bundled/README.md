@@ -48,7 +48,7 @@ openclaw hooks enable command-logger
 
 ### 🚀 boot-md
 
-Runs `BOOT.md` whenever the gateway starts (after channels start).
+Runs `BOOT.md` whenever the runtime starts (after channels start).
 
 **Events**: `gateway:startup`
 **What it does**: Executes BOOT.md instructions via the agent runner.
@@ -169,7 +169,7 @@ Currently supported events:
 - **command:reset**: `/reset` command
 - **command:stop**: `/stop` command
 - **agent:bootstrap**: Before workspace bootstrap files are injected
-- **gateway:startup**: Gateway startup (after channels start)
+- **gateway:startup**: Runtime startup (after channels start)
 
 More event types coming soon (session lifecycle, agent errors, etc.).
 
@@ -179,7 +179,7 @@ Hook handlers receive an `InternalHookEvent` object:
 
 ```typescript
 interface InternalHookEvent {
-  type: "command" | "session" | "agent" | "gateway";
+  type: "command" | "session" | "agent" | "runtime";
   action: string; // e.g., 'new', 'reset', 'stop'
   sessionKey: string;
   context: Record<string, unknown>;
@@ -213,10 +213,10 @@ export default myHandler;
 Test your hooks by:
 
 1. Place hook in workspace hooks directory
-2. Restart gateway: `pkill -9 -f 'openclaw.*gateway' && pnpm openclaw gateway`
+2. Restart runtime: `pkill -9 -f 'openclaw.*gateway' && pnpm openclaw gateway`
 3. Enable the hook: `openclaw hooks enable my-hook`
 4. Trigger the event (e.g., send `/new` command)
-5. Check gateway logs for hook execution
+5. Check runtime logs for hook execution
 
 ## Documentation
 

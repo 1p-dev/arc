@@ -46,7 +46,7 @@ export const defaultConfig = {
   reasoningAgentId: "",
   operatorUrgency: "normal",
   // The path segment after /webhooks/ this flow listens on. Mirrors the
-  // manifest's triggerSubscriptions filter.name; the gateway routes by that,
+  // manifest's triggerSubscriptions filter.name; the runtime routes by that,
   // the artifact only uses this to sanity-check the delivery it received.
   webhookName: "form-events",
   // Dotted paths normaliseWebhook tries (in order) to pull a stable event id.
@@ -97,7 +97,7 @@ export async function main(rtOverride) {
 // --- trigger: an HTTP POST arrived at the persistent webhook URL ----------
 
 async function handleWebhook(rt, config, store, debug) {
-  // 1. Pull the gateway's webhook envelope out of the trigger input. The
+  // 1. Pull the runtime's webhook envelope out of the trigger input. The
   //    persistent ingress publishes { name, headers, bodyRaw, bodyParsed,
   //    sourceIp, receivedAt }; the parsed event JSON is bodyParsed.
   const envelope = extractWebhookEnvelope(rt.input);

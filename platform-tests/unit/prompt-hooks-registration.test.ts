@@ -1,10 +1,10 @@
 /**
  * Plugin-migration chunk 22: the hook REGISTRATION SET and ORDER, pinned
- * before the three installers move into the gateway.
+ * before the three installers move into the runtime.
  *
  * Hooks are ordered at boot: `plugin/index.ts` calls the installers in a fixed
  * sequence and each installer registers a fixed set of hook names with fixed
- * options. The gateway runs same-named hooks in registration order, so both
+ * options. The runtime runs same-named hooks in registration order, so both
  * the set and the order are contracts. Since chunk 22 the three prompt hooks
  * register from core (runtime/src/plugins/core-registrations.ts); each
  * installer's own set stays what it was, and the runner appends the core

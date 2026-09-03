@@ -19,7 +19,7 @@ const client = (over: Partial<GatewayClientUsage>): GatewayClientUsage => ({
 });
 
 describe("passthrough indicator", () => {
-  it("normalises the gateway response and keeps Fold first", () => {
+  it("normalises the runtime response and keeps Fold first", () => {
     expect(
       normaliseGatewayClients({
         clients: [

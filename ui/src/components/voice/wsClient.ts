@@ -515,7 +515,7 @@ export class WebSocketVoiceClient {
     });
 
     // A mic rebuilt on reconnect or a device switch must inherit the current
-    // mute, or a gateway restart silently un-mutes (the icon stays on but
+    // mute, or a runtime restart silently un-mutes (the icon stays on but
     // audio flows). The send-gate below already blocks frames; this also stops
     // the track at the source so no silence/noise reaches the STT to flap the
     // VAD.
@@ -559,7 +559,7 @@ export class WebSocketVoiceClient {
         // even the silence that track.enabled=false would produce. This is the
         // single guarantee that "mic-off icon showing" == "nothing reaches the
         // bot", and it holds across a reconnect that rebuilt the mic (the
-        // gateway restart that un-muted before this gate existed).
+        // runtime restart that un-muted before this gate existed).
         if (this._muted) return;
         if (ev.data.pcm16 && this.ws?.readyState === WebSocket.OPEN) {
           const encoded = serializeAudio(ev.data.pcm16, MIC_SAMPLE_RATE);

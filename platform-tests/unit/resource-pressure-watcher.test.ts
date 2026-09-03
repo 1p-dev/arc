@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   shouldFallback: vi.fn(),
 }));
 
-// The watcher is gateway code now and binds these from the registry directly,
+// The watcher is runtime code now and binds these from the registry directly,
 // so a double aimed at the operator-channel seam is inert against it -- the
 // real open-chat notifier ran and refused an unregistered agent id.
 vi.mock("../../runtime/src/channels/operator/registry.js", async (importOriginal) => ({

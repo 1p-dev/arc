@@ -138,7 +138,7 @@ describe("UrlPreviewPane", () => {
     const onClose = vi.fn();
     const fetchMock = vi
       .fn()
-      .mockRejectedValueOnce(new TypeError("gateway restarting"))
+      .mockRejectedValueOnce(new TypeError("runtime restarting"))
       .mockResolvedValueOnce({ status: 503 } as Response)
       .mockResolvedValueOnce({ status: 410 } as Response);
     vi.stubGlobal("fetch", fetchMock);

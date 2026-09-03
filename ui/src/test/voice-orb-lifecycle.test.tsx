@@ -435,7 +435,7 @@ describe("VoiceOrb call finalisation", () => {
     expect(state.voiceSend).toHaveBeenCalledTimes(1);
   });
 
-  it("ends an active gateway session when the orb unmounts", async () => {
+  it("ends an active runtime session when the orb unmounts", async () => {
     state.prepareVoiceSession.mockResolvedValue({
       sessionId: "",
       sessionKey: "agent:main:aa:voice-lifecycle",
@@ -771,7 +771,7 @@ describe("VoiceOrb call finalisation", () => {
     expect(state.connect).toHaveBeenCalledTimes(4);
   });
 
-  it("does not adopt or end a newer gateway instance during reconnect", async () => {
+  it("does not adopt or end a newer runtime instance during reconnect", async () => {
     state.prepareVoiceSession
       .mockResolvedValueOnce({
         sessionId: "",

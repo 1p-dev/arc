@@ -75,7 +75,7 @@ export function ensureVoiceTunnel(logger: TunnelLogger): VoiceTunnelClient | nul
   return client;
 }
 
-/** Tests only; the gateway restarts instead. */
+/** Tests only; the runtime restarts instead. */
 export function resetVoiceTunnelForTests(): void {
   tunnelState.client = null;
 }

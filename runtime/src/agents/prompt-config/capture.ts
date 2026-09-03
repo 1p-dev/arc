@@ -106,7 +106,7 @@ export function summariseTools(raw: unknown): CapturedTool[] {
 
 /**
  * The cache is on globalThis because Easy evaluates the plugin function
- * separately for hooks (agent runner) and gateway methods (server context),
+ * separately for hooks (agent runner) and runtime methods (server context),
  * creating separate closures. Without a shared reference the llm_input hook
  * would write to one Map while the RPC handler reads from another.
  *
@@ -126,7 +126,7 @@ export function getLlmInputCache(): Map<string, CapturedLlmInput> {
  * latest, see saveCapturedToDisk / loadCaptureFromDisk). Unbounded, it kept
  * one full system prompt (~200KB) plus tool schemas alive per (agent, session)
  * pair ever seen, and one-shot session keys made that grow with uptime: it was
- * one of the three retainers behind the gateway heap-OOM restarts. All writes
+ * one of the three retainers behind the runtime heap-OOM restarts. All writes
  * go through this bounded setter; eviction is oldest-write-first and evicted
  * entries are served from disk on demand.
  */

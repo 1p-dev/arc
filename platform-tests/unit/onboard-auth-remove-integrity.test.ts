@@ -55,7 +55,7 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
 }));
 // The write path the handler actually uses. `importOriginal` keeps the rest of
 // the seam real (SKIP_WRITE above all, which the mutators return); the one
-// override replaces the gateway's config transaction -- lease, schema
+// override replaces the runtime's config transaction -- lease, schema
 // validation, agent-file staging, backup ring -- with a read-modify-write over
 // the fixture file, because this suite is about auth-store integrity and which
 // config references survive, not about the transaction. `writeConfigFile` is
@@ -81,12 +81,12 @@ vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
     },
   };
 });
-// The remove handler moved into the gateway in chunk 11 unit 6 and calls
+// The remove handler moved into the runtime in chunk 11 unit 6 and calls
 // `mutateConfigFile` from `config/mutate.ts` DIRECTLY, not through the seam
 // above. Same read-modify-write over the fixture, aimed where the code now
 // looks; doubled only on the seam it would be inert and the real config
 // transaction would run.
-// Vault deletion likewise: the gateway module imports it from
+// Vault deletion likewise: the runtime module imports it from
 // `vault/provider-credentials.ts`, not from the provider-auth seam.
 vi.mock("../../runtime/src/vault/provider-credentials.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

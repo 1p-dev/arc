@@ -16,7 +16,7 @@ const BACKUP_TABS: readonly BackupTab[] = [
 const BACKUP_TAB_DESCRIPTIONS: Partial<Record<BackupTab, string>> = {
   projects: "A whole project in one file: its agents, files, automations and settings, ready to move somewhere else or keep as a copy.",
   agents: "Your agents, with the training and settings that make them behave the way they do.",
-  skills: "The skills installed here, so another instance can have the same ones.",
+  skills: "The skills installed here, so another installation can have the same ones.",
   flowsJobs: "Your flows and the jobs built from them.",
   workspaces: "The files your agents work in.",
   memorySpaces: "What your agents remember, and the settings that shape how they file it.",
@@ -83,9 +83,9 @@ const BACKUPS_ASSIST_DEF = defineAssist({
     },
     {
       id: "move-agent",
-      label: "Move an agent to another instance",
+      label: "Move an agent to another installation",
       prompt:
-        "I want to copy an agent (with its skills) to another instance. Walk me through exporting it " +
+        "I want to copy an agent (with its skills) to another installation. Walk me through exporting it " +
         "here and importing it there, and what will and won't come across.",
     },
   ],

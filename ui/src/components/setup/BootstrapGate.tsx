@@ -69,7 +69,7 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
   const checked = useRef(false);
 
   // One-shot check -- no reactive status subscription to avoid re-renders
-  // during streaming. The gateway is already connected (OnboardingGate
+  // during streaming. The runtime is already connected (OnboardingGate
   // passed), so we poll until the RPC succeeds.
   useEffect(() => {
     if (checked.current) return;
@@ -87,7 +87,7 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
           setOnboarded(serverSaysOnboarded);
         })
         .catch(() => {
-          // Retry after a short delay -- gateway might still be starting.
+          // Retry after a short delay -- runtime might still be starting.
           if (!cancelled) setTimeout(check, 500);
         });
     };
@@ -98,7 +98,7 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
 
   // Soft completion -- called when the bootstrap chat detects onboarding is
   // done. Drop the overlay and land on the homepage without a full reload:
-  // the providers and live gateway connection above this gate stay mounted,
+  // the providers and live runtime connection above this gate stay mounted,
   // and the app (rendered as `children`, with its own router) mounts fresh.
   const handleOnboarded = useCallback((path?: string) => {
     saveOnboardedHint(true);
@@ -290,7 +290,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
       .catch(() => { /* stay on the chat; a manual refresh recovers */ });
   }, [gw, finish]);
 
-  // Fallback: if the socket drops and reconnects (e.g. the gateway was
+  // Fallback: if the socket drops and reconnects (e.g. the runtime was
   // restarted for an unrelated reason) once setup is already saved, transition
   // softly -- still no full reload.
   useEffect(() => {

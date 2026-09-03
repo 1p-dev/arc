@@ -2,7 +2,7 @@
  * Unit tests — runtime capabilities.
  *
  * Reads process.env AND config, so tests frob the env and stub the config read.
- * No DB, no gateway.
+ * No DB, no runtime.
  *
  * The config stub is not decoration: webhook availability needs a public URL
  * AND `hooks.enabled`, because a URL alone left the Webhooks page advertising
@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const configState = vi.hoisted(() => ({ hooksEnabled: true }));
 
 // Aimed at the module capabilities.ts actually imports. It used to name the
-// `config-runtime` seam, which the gateway module no longer goes through: left
+// `config-runtime` seam, which the runtime module no longer goes through: left
 // as it was, this double would be inert and every case below would read the
 // developer's own config again -- the exact failure the header describes.
 vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({

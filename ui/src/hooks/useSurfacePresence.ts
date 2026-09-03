@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
-/** Surfaces the gateway's `surface.presence` RPC accepts from the UI. */
+/** Surfaces the runtime's `surface.presence` RPC accepts from the UI. */
 export type PresenceSurface = "webchat" | "site-assist" | "forge";
 
 const REFRESH_INTERVAL_MS = 60_000;
@@ -26,11 +26,11 @@ const registry = new Map<string, Reg>();
 
 /**
  * Report this viewer on a session while mounted, so the agent's standing
- * `[Active surfaces: ...]` prompt line stays true (the gateway unions these
+ * `[Active surfaces: ...]` prompt line stays true (the runtime unions these
  * dynamic viewers with the session's birth channel -- see
  * runtime/src/sessions/surface-presence.ts).
  *
- * Contract with the gateway: attach when the first viewer of this
+ * Contract with the runtime: attach when the first viewer of this
  * (session, surface) mounts, refresh on a slow timer while open, detach a beat
  * after the last one unmounts. A missed detach (crashed tab) expires
  * server-side five minutes after the last refresh. All calls are
@@ -51,7 +51,7 @@ export function useSurfacePresence(
       gateway
         .request("surface.presence", { sessionKey, surface, instanceId, event })
         .catch(() => {
-          /* disconnected or older gateway without the method -- self-heals on refresh */
+          /* disconnected or older runtime without the method -- self-heals on refresh */
         });
     };
 
@@ -62,7 +62,7 @@ export function useSurfacePresence(
       registry.set(key, reg);
     }
     // Cancel a pending detach from a just-unmounted instance -- this re-mount
-    // reuses the same identity, so the gateway never sees the blip.
+    // reuses the same identity, so the runtime never sees the blip.
     if (reg.detachTimer) {
       clearTimeout(reg.detachTimer);
       reg.detachTimer = null;
@@ -70,7 +70,7 @@ export function useSurfacePresence(
     reg.refs += 1;
     const instanceId = reg.instanceId;
     // Only the first real open announces; a remount just reuses the registration
-    // (the cancelled detach above means the gateway still has us attached).
+    // (the cancelled detach above means the runtime still has us attached).
     if (fresh) send(instanceId, "attach");
     const timer = window.setInterval(() => send(instanceId, "refresh"), REFRESH_INTERVAL_MS);
 

@@ -1,5 +1,5 @@
 /**
- * SSH client for server-side inspection of the gateway host.
+ * SSH client for server-side inspection of the runtime host.
  *
  * Wraps ssh2 to provide a simple exec() interface plus
  * convenience methods for common inspections (DB queries,
@@ -36,7 +36,7 @@ export class GatewaySSH {
     }
   }
 
-  /** Connect to the gateway host via SSH. */
+  /** Connect to the runtime host via SSH. */
   async connect(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const client = new SSHClient();
@@ -139,12 +139,12 @@ export class GatewaySSH {
     return JSON.parse(raw.trim());
   }
 
-  /** Read the gateway configuration file. */
+  /** Read the runtime configuration file. */
   async gatewayConfig(): Promise<Record<string, unknown>> {
     return (await this.readJsonFile(GATEWAY_CONFIG)) as Record<string, unknown>;
   }
 
-  /** Read recent gateway logs. */
+  /** Read recent runtime logs. */
   async gatewayLogs(lines = 100): Promise<string> {
     return this.exec(`journalctl --user -u ${GATEWAY_SERVICE} --no-pager -n ${lines}`);
   }
@@ -169,7 +169,7 @@ export class GatewaySSH {
     }
   }
 
-  /** Restart the gateway service. */
+  /** Restart the runtime service. */
   async restartGateway(): Promise<void> {
     await this.exec(`systemctl --user restart ${GATEWAY_SERVICE}`);
     // Brief pause for the service to start
@@ -182,7 +182,7 @@ export class GatewaySSH {
     return raw.trim().split("\n").filter(Boolean);
   }
 
-  /** Check if the gateway service is running. */
+  /** Check if the runtime service is running. */
   async isGatewayRunning(): Promise<boolean> {
     try {
       const status = await this.exec(`systemctl --user is-active ${GATEWAY_SERVICE}`);

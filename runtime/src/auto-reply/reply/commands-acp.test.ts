@@ -908,7 +908,7 @@ describe("/acp command", () => {
     expect(hoisted.closeMock).toHaveBeenCalledTimes(2);
     // The rejected spawn must persist nothing. It now rolls its own ephemeral
     // session back (acp/control-plane/spawn.ts: a surviving row keeps its label
-    // reserved), so the ephemeral delete is the ONLY gateway call allowed here.
+    // reserved), so the ephemeral delete is the ONLY runtime call allowed here.
     expect(hoisted.callGatewayMock.mock.calls.map((call) => call[0]?.method)).toEqual([
       "sessions.delete",
     ]);

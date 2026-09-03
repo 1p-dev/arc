@@ -7,10 +7,10 @@
  * decide what to show when and operators can change `name` freely without
  * touching what the agent IS.
  *
- * Not stored in openclaw.json (gateway strict-schema rejects unknown
+ * Not stored in openclaw.json (runtime strict-schema rejects unknown
  * keys on agent entries). Stored in plugin-state.json under
  * `agentTitle[agentId]`. Pattern mirrors agent-tool-config.ts and the
- * gateway's `agents/sandbox/ownership.ts`.
+ * runtime's `agents/sandbox/ownership.ts`.
  */
 import * as fs from "fs";
 import * as fsp from "fs/promises";

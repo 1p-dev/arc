@@ -80,7 +80,7 @@ async function check(params: Record<string, unknown>): Promise<Record<string, an
 /**
  * The gate ACCEPTED these arguments. Proven by the readiness work starting:
  * `readGateway` throws a sentinel, so reaching it is the acceptance, and no
- * gateway or report fixture has to be built to say so.
+ * runtime or report fixture has to be built to say so.
  */
 async function expectAccepted(params: Record<string, unknown>): Promise<void> {
   await expect(check(params)).rejects.toThrow("a refusal must not read the gateway");
@@ -206,7 +206,7 @@ describe("flowdown_check_readiness: the argument gate", () => {
 
   /**
    * The control every refusal above needs: none of them issued a report or read
-   * the gateway, which the dependencies would have thrown on. A gate that let
+   * the runtime, which the dependencies would have thrown on. A gate that let
    * one through would fail here rather than passing quietly.
    */
   it("control: no refusal issues a report or reads the gateway", async () => {
@@ -225,7 +225,7 @@ describe("flowdown_check_readiness: the argument gate", () => {
 
 /**
  * The loopback client is imported inside `readGatewayReadinessSnapshot` rather
- * than at module scope, because it drags the gateway's HTTP cone (304 modules,
+ * than at module scope, because it drags the runtime's HTTP cone (304 modules,
  * measured) into every plugin importer of the seam whether or not a probe ever
  * runs. A dynamic import is easy to get wrong in a way no type-check sees, so
  * the default dependency is exercised here.
@@ -233,7 +233,7 @@ describe("flowdown_check_readiness: the argument gate", () => {
 describe("flowdown_check_readiness: the default gateway probe", () => {
   it("loads the loopback client on demand and survives having no gateway", async () => {
     // No dependencies argument at all: this is the real default, dynamic import
-    // and all. There is no gateway listening under the test runner, so the
+    // and all. There is no runtime listening under the test runner, so the
     // probe must degrade rather than throw -- and reaching a verdict at all is
     // the proof the import resolved.
     const tool = createFlowdownCheckReadinessTool(root, {});

@@ -12,7 +12,7 @@ import {
 import { promptConfigHandlers } from "../../runtime/src/agents/prompt-config/rpc.js";
 
 /**
- * CHUNK 13 PIN -- the nine `prompt-config.*` gateway methods, the surface the
+ * CHUNK 13 PIN -- the nine `prompt-config.*` runtime methods, the surface the
  * UI's PromptTab is built on. RPC names are frozen by the migration, and so is
  * the shape of what each one answers, because the UI reads these fields by
  * name.

@@ -1092,7 +1092,7 @@ class FirstTokenTrackerProcessor(FrameProcessor):
             )
             # Surface a structured error to the client so the UI can show a
             # toast directing the user to voice settings. The empty-LLM path
-            # almost always means the gateway couldn't resolve the configured
+            # almost always means the runtime couldn't resolve the configured
             # model -- common cause is a stale model id in saved settings.
             import json as _json
             rtvi_payload = _json.dumps({
@@ -1575,7 +1575,7 @@ class SayFilterProcessor(FrameProcessor):
             await self._emit_spoken(direction, flush_tail=True)
             if self._dropped:
                 # The guard fired this response -- log the exact text the filter
-                # received so the stray fragment's origin (gateway delta stream,
+                # received so the stray fragment's origin (runtime delta stream,
                 # marker, continuation span) is visible in one line.
                 logger.info("say-filter: dropped a non-speech chunk; raw response was %r", self._raw)
             if not self._emitted_spoken and self._assistant_activity:
@@ -1972,10 +1972,10 @@ async def _run_voice_session_pipeline(
         )
         await _queue_startup_greeting(task, session)
 
-        # Assert this call into the gateway's live-call registry now that the
-        # pipeline is actually connected. The gateway force-loads the voice
+        # Assert this call into the runtime's live-call registry now that the
+        # pipeline is actually connected. The runtime force-loads the voice
         # skill while a call is registered, and that registry is in-memory --
-        # a gateway restart wipes it, and a quick restart on the same session
+        # a runtime restart wipes it, and a quick restart on the same session
         # key can race the previous call's end. control.start is idempotent
         # (re-registers, skips the duplicate call-started entry on reconnect),
         # so re-asserting on every connect keeps voice mode reliably on.
@@ -2231,9 +2231,9 @@ async def run_voice_session(
         ):
             # A dropped browser socket reaches this finally block before the UI
             # can mark its old local attempt as reconnect-only via /end. Keep
-            # the gateway call for the UI's full 10-second reconnect window,
+            # the runtime call for the UI's full 10-second reconnect window,
             # plus a small scheduling margin, then sample the mutable policy
-            # again. Explicit /end still closes the gateway immediately and
+            # again. Explicit /end still closes the runtime immediately and
             # cancels this local wrapper.
             await asyncio.sleep(12.0)
             end_gateway = _read_end_gateway_policy()

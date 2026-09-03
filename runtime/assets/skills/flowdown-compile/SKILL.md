@@ -152,7 +152,7 @@ Resolved inputs:
 - unresolved operator inputs: none
 - capability report: <runtime root, catalogue path and recommended example path, verbatim from flowdown_check_capabilities.references>
 - readiness report: <report id, readyForBuild, readyForActivation, readyForLive, non-pass check codes>
-- recorded execution-process error: <stable code or none>; gateway diagnostics: pass | block | unknown
+- recorded execution-process error: <stable code or none>; runtime diagnostics: pass | block | unknown
 - trigger state required at build: active | disabled
 
 Return typed build plus readiness evidence. This is a managed Flowdown compile; use flowdown-compile-coordinator.
@@ -184,7 +184,7 @@ After activation, offer the operator testing phase. Run real cases, verify decis
 
 ## Diagnostic language
 
-Never use “platform issue” as a confident category or heading. For an unexplained failure, check the relevant bounded gateway evidence first and say it *might* be a platform issue only while the mechanism remains unknown. Once evidence identifies the mechanism, name it directly and omit the generic label. Report build observations under a neutral heading such as “Findings from this build”.
+Never use “platform issue” as a confident category or heading. For an unexplained failure, check the relevant bounded runtime evidence first and say it *might* be a platform issue only while the mechanism remains unknown. Once evidence identifies the mechanism, name it directly and omit the generic label. Report build observations under a neutral heading such as “Findings from this build”.
 
 ## Constraints
 

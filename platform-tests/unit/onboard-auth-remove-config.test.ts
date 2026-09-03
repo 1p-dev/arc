@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 
 /**
- * U6 pins: what REMOVAL does to gateway config, and the raw-write boundary on
+ * U6 pins: what REMOVAL does to runtime config, and the raw-write boundary on
  * the way out.
  *
  * The integrity suite beside this one covers the auth STORE -- which profiles
@@ -16,7 +16,7 @@ import type { MockInstance } from "vitest";
  * hold while they move.
  *
  * Driven through real env vars rather than a canon double, deliberately: the
- * handler moves into the gateway in this unit, and canon reads these same
+ * handler moves into the runtime in this unit, and canon reads these same
  * variables either side of the move. A seam double would go inert; this does
  * not.
  */
@@ -72,7 +72,7 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
 }));
 // The write path the handler actually uses. `importOriginal` keeps the rest of
 // the seam real (SKIP_WRITE above all, which the mutators return); the one
-// override replaces the gateway's config transaction -- lease, schema
+// override replaces the runtime's config transaction -- lease, schema
 // validation, agent-file staging, backup ring -- with a read-modify-write over
 // the fixture file, because this suite is about auth-store integrity and which
 // config references survive, not about the transaction. `writeConfigFile` is
@@ -98,7 +98,7 @@ vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
     },
   };
 });
-// The remove handler moved into the gateway in chunk 11 unit 6 and calls
+// The remove handler moved into the runtime in chunk 11 unit 6 and calls
 // `mutateConfigFile` from `config/mutate.ts` DIRECTLY, not through the seam
 // above. Same read-modify-write over the fixture, aimed where the code now
 // looks; doubled only on the seam it would be inert and the real config
@@ -294,7 +294,7 @@ describe("removal's effect on gateway config", () => {
     // config would otherwise be rewritten raw -- outside the lock, outside the
     // snapshot refresh -- immediately after the locked mutation had already
     // done the work properly. Asserted through what the handler SAYS it
-    // rewrote, so the pin survives the writer moving into the gateway.
+    // rewrote, so the pin survives the writer moving into the runtime.
     writeConfig({
       auth: {
         profiles: { [PROFILE]: { provider: "openai-codex", mode: "oauth" } },

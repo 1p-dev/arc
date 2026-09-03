@@ -87,7 +87,7 @@ const GatewayToolSchema = Type.Object({
   note: Type.Optional(Type.String()),
   restartDelayMs: Type.Optional(Type.Number()),
   // [g1-patch] config.apply, config.patch (and config.set on the wire) require
-  // this flag to be true. The gateway server-method refuses the call otherwise
+  // this flag to be true. The runtime server-method refuses the call otherwise
   // and returns an error naming the skill-router (nano-config-safety ->
   // config-safety -> config-<section>) that must be loaded before retrying.
   acknowledged_skills_loaded: Type.Optional(Type.Boolean()),
@@ -198,8 +198,8 @@ export function createGatewayTool(opts?: {
         if (!baseHash) {
           throw new Error("Missing baseHash from config snapshot.");
         }
-        // [g1-patch] Forward the safety acknowledgement to the gateway. The
-        // gateway server-method enforces ack === true; we do not default it
+        // [g1-patch] Forward the safety acknowledgement to the runtime. The
+        // runtime server-method enforces ack === true; we do not default it
         // here so an agent that omits it still hits the refusal and learns
         // about the skill router from the error message.
         const acknowledged_skills_loaded = params.acknowledged_skills_loaded === true;

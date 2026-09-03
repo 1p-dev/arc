@@ -166,7 +166,7 @@ describe("container config bootstrap", () => {
   it("drops the retired <root>/email load path once the image carries the bundled extension instead", () => {
     // A config written by an earlier boot names /app/email. With the root gone,
     // discovery would report `plugin path not found` at level error and
-    // validation would turn that into a config issue (CLI fail-closed, gateway
+    // validation would turn that into a config issue (CLI fail-closed, runtime
     // CONFIG_SANITIZED), so the reconcile drops it before discovery, keeps
     // `email` allowed, seeds the entries record and clears the install record.
     const retiredEmailRoot = path.join(bundledRoot, "email");
@@ -764,7 +764,7 @@ describe("container config bootstrap", () => {
     //
     // The cost, recorded here rather than fixed: such a tenant never converges.
     // Every boot re-attempts the scrub, the write is refused for the unrelated
-    // row, and the gateway comes up with no plugin load paths at all until the
+    // row, and the runtime comes up with no plugin load paths at all until the
     // tenant's row is repaired. Fixing that means either indexing the missing-
     // path diagnostic or letting the writer commit a partially-invalid config,
     // and both are behaviour changes well outside a boot-ordering fix.

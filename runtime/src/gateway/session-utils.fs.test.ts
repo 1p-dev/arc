@@ -682,7 +682,7 @@ describe("readSessionMessages", () => {
 
 // Switch-marker dividers: a squiggle only on a VALUE change after conversation
 // has begun; a simultaneous model+effort change folds into ONE model divider
-// that carries the level. The gateway's paged reader implements the same
+// that carries the level. The runtime's paged reader implements the same
 // semantics; keep its chat-history-index tests in lockstep with these.
 //
 // Seq numbering: every marker RECORD consumes one seq slot even when its

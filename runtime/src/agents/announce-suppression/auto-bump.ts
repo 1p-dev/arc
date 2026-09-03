@@ -15,8 +15,8 @@
 // follow-up actually starts, the mark is cleared. The announce flow reads the
 // mark and skips the announce while a follow-up is in flight.
 //
-// It used to publish those readers on globalThis, because the gateway could
-// not import from a plugin. The module is gateway code now: the announce flow
+// It used to publish those readers on globalThis, because the runtime could
+// not import from a plugin. The module is runtime code now: the announce flow
 // and the auto-continuation reader import it directly, and the plugin files
 // that still write it reach it through
 // `easy/plugin-sdk/easy-jobs-orchestration`.
@@ -62,7 +62,7 @@ const AUTO_CONTINUATION_PENDING: Map<string, AutoContinuationPending> = _autoBum
  * ends, announce check fires -- usually within seconds, but a thinking-heavy
  * turn can run a couple of minutes). The mark is normally consumed by the
  * announce check well before this; TTL only catches the case where the
- * follow-up never fires (gateway restart mid-bump, scheduling crash, etc.).
+ * follow-up never fires (runtime restart mid-bump, scheduling crash, etc.).
  */
 const PENDING_TTL_MS = 300_000;
 const AUTO_CONTINUATION_PENDING_TTL_MS = 120_000;

@@ -6,7 +6,7 @@ import { registerProjectEntityPresenceCheck } from "./entity-presence.js";
  * Teach the project store which agents still exist.
  *
  * Jobs and contact lists are registered by the orchestration plugin because it
- * owns their tables. Agents have no such owner outside the gateway, so without
+ * owns their tables. Agents have no such owner outside the runtime, so without
  * this the store treated every agent id as unknown and accepted membership for
  * ids that never named an agent. Registration -- the composed `agents.list`
  * projection -- is the only existence authority: a session key, a workspace

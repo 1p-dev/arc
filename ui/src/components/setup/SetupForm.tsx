@@ -65,7 +65,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  // Easy auth now runs in the gateway process. Keep the reachability probe for
+  // Easy auth now runs in the runtime process. Keep the reachability probe for
   // status messaging, but default to true and never block the login form.
   const [gatewayReachable, setGatewayReachable] = useState(() => lastGatewayReachable);
   const [showSlowNotice, setShowSlowNotice] = useState(false);
@@ -90,16 +90,16 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // says so rather than hammering an answer that will not change.
   const errorInfo = hasError ? getErrorInfo(displayError) : null;
   const retryingConnection = !direct && errorInfo === INSTANCE_UNAVAILABLE;
-  // Spinning covers the whole wait: the request itself, the gateway handshake,
+  // Spinning covers the whole wait: the request itself, the runtime handshake,
   // and the pauses between retries.
   const busy = isLoggingIn || isConnecting || retryingConnection;
 
-  // Probe gateway reachability on mount, then keep probing while it is still
+  // Probe runtime reachability on mount, then keep probing while it is still
   // waking. The note promises we will keep trying; before this it was a single
   // mount-time check, so the note sat there unchanged however long the
   // instance took, and never cleared itself once the instance came up.
   useEffect(() => {
-    if (direct) return; // direct mode connects with a gateway token; no Easy auth probe
+    if (direct) return; // direct mode connects with a runtime token; no Easy auth probe
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -174,7 +174,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
     try {
       if (direct) {
-        // Direct mode: connect straight to gateway with URL + token from form
+        // Direct mode: connect straight to runtime with URL + token from form
         const config: GatewayConfig = {
           ...form,
           url: normaliseUrl(form.url),
@@ -193,7 +193,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
         const config: GatewayConfig = {
           ...form,
           url: resolveGatewayUrl(loginResponse.gatewayUrl),
-          // The shared master gateway token is no longer handed to the browser;
+          // The shared master runtime token is no longer handed to the browser;
           // pairing happens via the bootstrap token -> per-device token.
           token: "",
           bootstrapToken: loginResponse.bootstrapToken ?? "",
@@ -233,10 +233,10 @@ export function SetupForm({ initialError }: SetupFormProps) {
     }
   }
 
-  // Gateway reachability no longer blocks login. If Easy auth can mint a
-  // session but the gateway is still waking, we let the user sign in and hand
+  // Runtime reachability no longer blocks login. If Easy auth can mint a
+  // session but the runtime is still waking, we let the user sign in and hand
   // off to the ConnectionManager, which sits on the connecting/retry card until
-  // the gateway comes up -- same auto-retry as any other reconnect.
+  // the runtime comes up -- same auto-retry as any other reconnect.
   const canSubmit = Boolean(
     direct ? form.url.trim() && form.token.trim() : username.trim() && password.trim(),
   );
@@ -260,7 +260,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               Your AI operations,<br />one dashboard.
             </h2>
             <p className="text-base opacity-60 leading-relaxed">
-              Sign in to your instance to deploy agent teams, coordinate jobs, and keep every run on track, all from one place.
+              Sign in to your installation to deploy agent teams, coordinate jobs, and keep every run on track, all from one place.
             </p>
           </div>
 
@@ -281,20 +281,20 @@ export function SetupForm({ initialError }: SetupFormProps) {
         <div className="w-full max-w-sm">
           <div className="space-y-2 mb-8">
             <h1 className="text-2xl font-bold text-foreground tracking-tight">
-              {direct ? "Connect to gateway" : "Sign in"}
+              {direct ? "Connect to runtime" : "Sign in"}
             </h1>
             <p className="text-sm text-muted-foreground">
               {direct
-                ? "Enter your gateway URL and token."
-                : "Enter your instance URL and credentials to get started."}
+                ? "Enter your runtime URL and token."
+                : "Enter your installation URL and credentials to get started."}
             </p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-5">
             {direct ? (<>
-            {/* Direct mode: Gateway URL + Token */}
+            {/* Direct mode: Runtime URL + Token */}
             <div className="space-y-2">
-              <label htmlFor="gateway-url" className="text-sm font-medium text-foreground">Gateway URL</label>
+              <label htmlFor="gateway-url" className="text-sm font-medium text-foreground">Runtime URL</label>
               <input
                 id="gateway-url"
                 name="gateway-url"
@@ -328,7 +328,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
                   autoCorrect="off"
                   spellCheck={false}
                   className={inputCls + " pr-11 font-mono"}
-                  placeholder="Gateway auth token"
+                  placeholder="Runtime auth token"
                   type={showPassword ? "text" : "password"}
                   value={form.token}
                   onChange={(e) => set("token", e.target.value)}
@@ -449,7 +449,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
             {!direct && !gatewayReachable && !retryingConnection && (
               <div className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                <span>Your instance is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</span>
+                <span>Your installation is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</span>
               </div>
             )}
 

@@ -1,6 +1,6 @@
 ---
 name: ui-assistant
-description: "Site-assist behaviour for the Easy web UI: mandatory skill search on every panel message, reading the operator's location from the hidden site-context marker (URL, on-screen surface markers, coverage level), loading the relevant ui-*, heal-* and domain skills, acting on pages through gateway tools, and handling pages without assist coverage. Loaded while the Site Assist surface is active; the current marker covers a first send before presence registers."
+description: "Site-assist behaviour for the Easy web UI: mandatory skill search on every panel message, reading the operator's location from the hidden site-context marker (URL, on-screen surface markers, coverage level), loading the relevant ui-*, heal-* and domain skills, acting on pages through runtime tools, and handling pages without assist coverage. Loaded while the Site Assist surface is active; the current marker covers a first send before presence registers."
 metadata:
   openclaw:
     emoji: "\U0001F9ED"
@@ -57,7 +57,7 @@ When the question is about the **chrome around the page** rather than the page i
 
 ## Acting on pages
 
-Pages subscribe to gateway events, so you act on a page by using your normal tools — change a model, edit config, create a rule — and the operator sees the page update live. Each surface's definition or skill says what it exposes; don't assume an action exists beyond that. Prefer doing the change over describing how to click through it, and link the page (per `channel-webchat` link rules) when the operator should look somewhere else.
+Pages subscribe to runtime events, so you act on a page by using your normal tools — change a model, edit config, create a rule — and the operator sees the page update live. Each surface's definition or skill says what it exposes; don't assume an action exists beyond that. Prefer doing the change over describing how to click through it, and link the page (per `channel-webchat` link rules) when the operator should look somewhere else.
 
 **The page IS the display — don't repeat it.** On a covered surface the operator is already looking at the data: never open by enumerating what their screen shows (on the models page, don't start with a list of models). Refer to what they can see ("the chain at the top", "the third rule"), answer the actual question, and only list items the page does *not* currently show (filtered out, on another tab, or fetched from elsewhere).
 

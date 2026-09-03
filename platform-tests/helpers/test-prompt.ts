@@ -3,7 +3,7 @@
  * so the agent runs the work to completion instead of pausing to ask
  * clarifying questions in chat.
  *
- * Agents on a production-shaped gateway are trained to ask back when a
+ * Agents on a production-shaped runtime are trained to ask back when a
  * request is ambiguous (right behaviour for real operators). In the
  * automated test harness there is no human watching the chat, so the
  * agent would sit forever waiting for a reply. The preamble + trailer

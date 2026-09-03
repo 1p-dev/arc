@@ -116,7 +116,7 @@ function rowToRun(row: Record<string, unknown>): FlowRun {
     mode: ((row.mode as string) || "live") as FlowRun["mode"],
     shape: ((row.shape as string) || DEFAULT_FLOW_SHAPE) as FlowShape,
     // runKey is the run's PRIVATE secret. It is deliberately NOT hydrated onto
-    // the FlowRun object so it can never ride along into a gateway / UI
+    // the FlowRun object so it can never ride along into a runtime / UI
     // response. Read it explicitly via getRunKey() when an auth check needs it.
     runCode: (row.runCode as string) ?? null,
     buildId: (row.buildId as string) ?? null,
@@ -316,7 +316,7 @@ export interface ClearRunsResult {
  * together with their `flow_events` and `flow_run_waits` in a single
  * transaction. NEVER deletes a non-terminal run (running/suspended/
  * awaiting_child); those are counted in `skipped`. This is the single source of
- * truth -- the `flow.runs.clear` gateway method AND the `flow_runs_clear` agent
+ * truth -- the `flow.runs.clear` runtime method AND the `flow_runs_clear` agent
  * tool both call it.
  */
 export function clearRuns(params: ClearRunsParams = {}): ClearRunsResult {
@@ -554,7 +554,7 @@ export function createRun(params: CreateRunParams): FlowRun {
   // The run's private secret. Held as a local, never as a field on the object
   // this function returns: `rowToRun` keeps it off every run read back from the
   // store, and a returned object that carried it would be the one way it could
-  // still ride into a gateway or UI payload. Read it with getRunKey().
+  // still ride into a runtime or UI payload. Read it with getRunKey().
   const runKey = newRunKey();
   const run: FlowRun = {
     id,
@@ -690,11 +690,11 @@ export interface PlannedTransition {
  *
  * `applyTransition` is documented as the ONLY way to mutate a run, and this map
  * is what makes that true under concurrency: two transitions on one run
- * serialise through it. The module is evaluated TWICE -- once in the gateway's
+ * serialise through it. The module is evaluated TWICE -- once in the runtime's
  * graph, once in the plugin loader's, which reaches it through
  * `easy/plugin-sdk/easy-flowdown` -- and the two sides genuinely both apply
  * transitions today: the artifact runner and the healing sweep are plugin code
- * while the gateway's own callers arrive as the rest of chunk 17 lands.
+ * while the runtime's own callers arrive as the rest of chunk 17 lands.
  *
  * Two maps means two mutexes over one SQLite row. Nothing throws: the second
  * writer simply does not wait, both read the same `current`, and the later

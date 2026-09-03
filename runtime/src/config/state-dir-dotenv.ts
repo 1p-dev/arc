@@ -52,7 +52,7 @@ export function readStateDirDotEnvVars(
 
 /**
  * Durable service env sources survive beyond the invoking shell and are safe to
- * persist into gateway install metadata.
+ * persist into runtime install metadata.
  *
  * Precedence:
  * 1. state-dir `.env` file vars

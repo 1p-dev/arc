@@ -1,4 +1,4 @@
-// The service the gateway registers: startup recovery, the poll timer, and
+// The service the runtime registers: startup recovery, the poll timer, and
 // the end-of-job turns the operator sees.
 //
 // Split out of `orchestrator.ts` unchanged.
@@ -6,7 +6,7 @@
 // NOTE, and it is load bearing: `createOrchestrationService` must NOT be
 // process-globally guarded by its caller. The plugin loader's registries are
 // isolated across callsites and the first evaluation may belong to a
-// short-lived one the gateway never starts, so a guard would let a throwaway
+// short-lived one the runtime never starts, so a guard would let a throwaway
 // registry claim the slot and the real loop would never run -- no sweep, no
 // stuck-task recovery, no resume, and nothing in the log to say so. The timer
 // is a closure here for the same reason: there is no module state to share.

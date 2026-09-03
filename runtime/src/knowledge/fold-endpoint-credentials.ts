@@ -164,7 +164,7 @@ async function readFoldConfig(): Promise<{
       rawFold = value as Record<string, unknown>;
     }
   } catch {
-    // Missing or JSON5 config. The gateway reader below handles both when a
+    // Missing or JSON5 config. The runtime reader below handles both when a
     // config value is needed; pure ENV setups avoid loading that wider graph.
   }
   let fold = { url: nonEmpty(rawFold.url), token: nonEmpty(rawFold.token) }; // secret-scan-ok

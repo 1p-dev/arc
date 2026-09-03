@@ -133,7 +133,7 @@ type EventListener = {
   handler: (event: AgentEvent) => void;
 };
 
-/** Error thrown when the gateway requires device pairing approval. */
+/** Error thrown when the runtime requires device pairing approval. */
 export class PairingRequiredError extends Error {
   public readonly requestId: string;
   public readonly deviceId: string;
@@ -171,7 +171,7 @@ export class GatewayTestClient {
     return this.deviceIdentity.deviceId;
   }
 
-  /** Connect to the gateway over WebSocket. Resolves with the hello payload. */
+  /** Connect to the runtime over WebSocket. Resolves with the hello payload. */
   async connect(): Promise<HelloPayload> {
     return new Promise<HelloPayload>((resolve, reject) => {
       const ws = new WebSocket(this.wsUrl);
@@ -310,7 +310,7 @@ export class GatewayTestClient {
       // registerRuntimeMethod) return controlled-failure envelopes as
       // respond(false, {error, message}) — the diagnostic lives in
       // frame.payload, not frame.error. Surface either so tests see
-      // something more useful than "gateway error: <method>".
+      // something more useful than "runtime error: <method>".
       const payload = frame.payload as { error?: unknown; message?: unknown } | undefined;
       const payloadMessage = typeof payload?.message === "string" ? payload.message : undefined;
       const payloadError = typeof payload?.error === "string" ? payload.error : undefined;
@@ -403,7 +403,7 @@ export class GatewayTestClient {
     return body.result as T;
   }
 
-  /** Subscribe to gateway agent events with optional filtering. */
+  /** Subscribe to runtime agent events with optional filtering. */
   onEvent(filter: EventFilter, handler: (event: AgentEvent) => void): Unsubscribe {
     const listener: EventListener = { filter, handler };
     this.eventListeners.push(listener);

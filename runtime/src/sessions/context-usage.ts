@@ -23,7 +23,7 @@
  *   - When neither is usable returns null.
  *
  * NO WebSocket; this is an in-process call. The plugin shares a process
- * with the gateway so all data is locally readable.
+ * with the runtime so all data is locally readable.
  */
 
 import {
@@ -83,7 +83,7 @@ function normalizeOptionalText(value: unknown): string | undefined {
 /**
  * Keep the resolved runner policy beside the current prompt estimate without
  * re-deriving it in the plugin. This is an optional, bounded runtime cache:
- * older gateways and the first read after a restart simply return the legacy
+ * older runtimes and the first read after a restart simply return the legacy
  * context-usage shape until a completed turn publishes fresh policy values.
  */
 export function recordSessionCompactionPolicy(params: RecordSessionCompactionPolicyParams): void {

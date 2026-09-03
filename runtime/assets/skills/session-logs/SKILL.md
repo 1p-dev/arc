@@ -20,7 +20,7 @@ Session logs live under `<state-dir>/agents/<agentId>/sessions/`. Use the State 
 
 - **`<session-id>.jsonl`** - Full conversation transcript per session
 - The session **list + metadata** (keys, titles, models, timestamps) now lives in
-  the gateway's SQLite store, not a `sessions.json` file. Enumerate and filter
+  the runtime's SQLite store, not a `sessions.json` file. Enumerate and filter
   sessions with the `oc_sessions_list` tool (below); read the `.jsonl` transcripts
   for the actual conversation content.
 
@@ -37,7 +37,7 @@ Each `.jsonl` file contains messages with:
 ## Finding sessions with `oc_sessions_list`
 
 To pick which sessions to inspect, call the `oc_sessions_list` tool instead of
-globbing the directory -- it reads the gateway session store and filters
+globbing the directory -- it reads the runtime session store and filters
 server-side. Filters (all AND-combined):
 
 - `agentId` - restrict to one agent (e.g. `main`).

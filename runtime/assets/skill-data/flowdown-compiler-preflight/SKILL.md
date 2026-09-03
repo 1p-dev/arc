@@ -91,6 +91,6 @@ After `flow_build` accepts the immutable artifact and registers external trigger
 
 ## Diagnostic language
 
-When an event is missing, inspect the readiness report's bounded gateway evidence first. It distinguishes connection errors, adapter rejection, trigger near-misses and attributable fires without an unbounded log search.
+When an event is missing, inspect the readiness report's bounded runtime evidence first. It distinguishes connection errors, adapter rejection, trigger near-misses and attributable fires without an unbounded log search.
 
 Until evidence identifies the precise mechanism, say the problem *might* be a platform issue. Once known, name that mechanism. Never state the generic platform-issue label as fact.

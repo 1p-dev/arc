@@ -11,12 +11,12 @@ interface GatewayRestartCardProps {
 
 /**
  * Renders the resume nudge the webchat client injects into a worker
- * session after the gateway restarts mid-task. The client emits a
+ * session after the runtime restarts mid-task. The client emits a
  * user-role message of the form:
  *
  *   [[oc:gateway-restart]] {"taskId":"...","jobId":"...","taskTitle":"...","jobTitle":"..."}
  *
- *   [Gateway restart] The gateway restarted while you were working on ...
+ *   [Runtime restart] The runtime restarted while you were working on ...
  *
  * `UserMessage` detects the marker and swaps the raw text for this card.
  * The human-readable instruction after the marker is the LLM's copy; the
@@ -35,7 +35,7 @@ export function GatewayRestartCard({ taskId, jobId, taskTitle, jobTitle }: Gatew
         <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--status-warn)/0.18)]">
           <RefreshCw className="h-3 w-3" strokeWidth={2.5} />
         </span>
-        <span className="font-medium shrink-0">Gateway restarted</span>
+        <span className="font-medium shrink-0">Runtime restarted</span>
         <span className="truncate opacity-80">
           — resumed “{taskTitle}”{jobTitle ? ` in ${jobTitle}` : ""}
         </span>

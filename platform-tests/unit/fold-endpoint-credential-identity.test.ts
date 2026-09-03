@@ -8,7 +8,7 @@ const configRuntime = vi.hoisted(() => ({
   writeConfigFile: vi.fn(),
 }));
 
-// The gateway module the credential migration now calls directly. Mocking the
+// The runtime module the credential migration now calls directly. Mocking the
 // `easy/plugin-sdk/config-runtime` subpath here would be an inert double: it is
 // a different module id, and nothing in this graph imports it any more.
 vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({

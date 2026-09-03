@@ -11,14 +11,14 @@
  *
  * The rest is the QR lifecycle -- write the PNG under the managed temp dir,
  * serve it with a three-minute TTL, revoke the previous token first, revoke on
- * a successful pairing -- and the disconnect flow, which prefers the gateway's
+ * a successful pairing -- and the disconnect flow, which prefers the runtime's
  * in-process logout bridge and falls back to clearing credential directories.
  *
- * The doubles name the GATEWAY modules (`infra/managed-temp.js`,
+ * The doubles name the RUNTIME modules (`infra/managed-temp.js`,
  * `canon/paths.js`, `config/credential-paths.js`, `agents/tools/serve-file.js`)
  * rather than the plugin-sdk seams in front of them. The seams re-export
  * exactly those modules, so the doubles hold both before and after this tool
- * moves into the gateway, and none of them goes inert on the way.
+ * moves into the runtime, and none of them goes inert on the way.
  *
  * The WhatsApp login API is a REAL file on disk at one of the tool's candidate
  * paths, because the tool loads it with `createRequire` at runtime and caches

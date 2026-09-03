@@ -5,7 +5,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
  *
  * A "system entry" is a first-class, non-conversational event recorded in line
  * with the conversation: API errors, rate/usage limits, provider overload,
- * gateway restarts, compaction, model fallback, and generic notices. It is the
+ * runtime restarts, compaction, model fallback, and generic notices. It is the
  * single, typed shape every such event flows through, so the model-context
  * adapter and UI can apply their explicit policies independently.
  *
@@ -48,7 +48,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "auth", // auth / permission failure
   "timeout", // request timed out
   "context-overflow", // context window exceeded
-  "inline-user-turn-rejected", // inline user text exceeded the gateway byte limit
+  "inline-user-turn-rejected", // inline user text exceeded the runtime byte limit
   "audio-transcript-ready", // a large uploaded audio transcript was saved for agent processing
   "transport", // econnreset / socket hang up / cloudflare html, etc.
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
@@ -57,7 +57,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
   "abort", // run interrupted
-  "gateway-restart", // gateway went down / came back
+  "gateway-restart", // runtime went down / came back
   "mode-change", // a conversation mode was enabled or disabled
   "team-chat-guidance", // hidden delivery guidance paired with an incoming teammate message
   "engram-session-context", // context and admitted work injected for an Engram turn

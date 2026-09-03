@@ -80,7 +80,7 @@ interface SkillContent {
 }
 
 // ---------------------------------------------------------------------------
-// Hook: fetch inspect data from gateway
+// Hook: fetch inspect data from runtime
 // ---------------------------------------------------------------------------
 
 function usePromptInspect(agentId: string | undefined): {
@@ -813,7 +813,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       if (agentError) {
         showToast(`Capture failed: agent error: ${agentError}`);
       } else {
-        showToast("Capture timed out -- check gateway logs.");
+        showToast("Capture timed out -- check runtime logs.");
       }
     } catch (err) {
       showToast(`Capture failed: ${err.message}`);

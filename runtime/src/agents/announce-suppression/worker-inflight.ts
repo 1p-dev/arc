@@ -20,9 +20,9 @@
 //     removed when the worker reaches a terminal state. A coordinator can
 //     have several workers in flight (parallel dispatch); the announce is
 //     suppressed until ALL of them clear.
-//   - IN-MEMORY only. The gateway runs in one process, so one process-wide
+//   - IN-MEMORY only. The runtime runs in one process, so one process-wide
 //     map is visible from both sides. Crucially it is NOT persisted: a
-//     gateway restart clears it. This is the whole point -- it FAILS OPEN.
+//     runtime restart clears it. This is the whole point -- it FAILS OPEN.
 //     Worst case after a restart (or a leaked entry) is that a false
 //     announce slips through, i.e. exactly the behaviour without it. It can
 //     never wedge a real completion. Contrast the persisted subagent-registry
@@ -37,7 +37,7 @@
 // The tools that write it are still plugin code and reach it through
 // `easy/plugin-sdk/easy-jobs-orchestration`; the announce flow imports it
 // directly. It used to publish `hasInFlightWorker` on globalThis instead,
-// because the gateway could not import from a plugin -- the last bridge in
+// because the runtime could not import from a plugin -- the last bridge in
 // that direction, and it went with the move. Mirrors auto-bump.ts beside it.
 
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -50,7 +50,7 @@ interface InFlightEntry {
 // State MUST be process-wide, not module-local Maps. The plugin loader
 // evaluates this module a second time behind the seam, so `markWorkerInFlight`
 // (called from task_spawn_worker, still plugin code) and `hasInFlightWorker`
-// (called by the announce flow, gateway code) land in DIFFERENT module
+// (called by the announce flow, runtime code) land in DIFFERENT module
 // instances with DIFFERENT module-local Maps -- the mark is written to one map
 // and the check reads an empty other map, so the suppression never fires.
 // One slot makes every instance share one set of maps. (Same lesson as the

@@ -7,7 +7,7 @@
  * transcode, materialise, manifest, and HTTP layers all read from this.
  */
 
-/** Directory (under the gateway state dir) that holds the generated assets. */
+/** Directory (under the runtime state dir) that holds the generated assets. */
 export const BRANDING_DIRNAME = "branding";
 
 /** The compressed, bounded proportional display logo. */

@@ -311,7 +311,7 @@ describe("CronJobs project scope", () => {
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
     expect(screen.getByText("Launch follow-up")).toBeInTheDocument();
     expect(screen.getByText("Internal report")).toBeInTheDocument();
-    expect(screen.getByText(/2 scheduled jobs on this instance; 2 active\./)).toBeInTheDocument();
+    expect(screen.getByText(/2 scheduled jobs on this installation; 2 active\./)).toBeInTheDocument();
     expect(state.hookProjectIds.at(-1)).toBeUndefined();
   });
 

@@ -45,7 +45,7 @@ disable-model-invocation: true
 }
 ```
 
-`plugins.entries.*.config` is a free-form payload validated by the plugin itself, not the gateway. The gateway's strict schema only constrains the wrapper keys (`enabled`, `hooks`, `subagent`, `apiKey`, `env`, `config`).
+`plugins.entries.*.config` is a free-form payload validated by the plugin itself, not the runtime. The runtime's strict schema only constrains the wrapper keys (`enabled`, `hooks`, `subagent`, `apiKey`, `env`, `config`).
 
 ## Enabling a plugin requires the install record
 
@@ -157,7 +157,7 @@ site_admin({
 
 ## Restart impact
 
-Most plugin changes require gateway restart -- enable/disable, hooks policy, slot ownership. The "restart required" note is explicit in `plugins.entries.*.enabled` help text. Tell the operator.
+Most plugin changes require runtime restart -- enable/disable, hooks policy, slot ownership. The "restart required" note is explicit in `plugins.entries.*.enabled` help text. Tell the operator.
 
 ## Failure modes
 

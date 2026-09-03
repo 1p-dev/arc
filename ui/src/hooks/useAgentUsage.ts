@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useSyncExternalStore } from "react"
 import { GatewayContext } from "@/gateway/store";
 
 /**
- * Per-agent usage signal, mirrored from the gateway (plugin-state.json) and
+ * Per-agent usage signal, mirrored from the runtime (plugin-state.json) and
  * cached in localStorage for an instant first paint. Drives the ordering of
  * the agent selector, the agents page, and the new-chat quick-switch row.
  *
@@ -84,7 +84,7 @@ function subscribe(cb: () => void): () => void {
 /**
  * Record one chat-start for an agent: optimistic local bump (instant ranking
  * change everywhere) + server persist (canonical map wins on reply). Safe to
- * call from anywhere, with or without a connected gateway.
+ * call from anywhere, with or without a connected runtime.
  */
 export function recordAgentUsage(gw: GatewayLike | null | undefined, agentId: string): void {
   if (!agentId) return;
@@ -97,7 +97,7 @@ export function recordAgentUsage(gw: GatewayLike | null | undefined, agentId: st
         if (map && typeof map === "object") setStore(map);
       })
       .catch(() => { /* keep optimistic value */ });
-  } catch { /* gateway not request-capable */ }
+  } catch { /* runtime not request-capable */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -159,7 +159,7 @@ export function useAgentUsage(): UseAgentUsage {
   const gw = useContext(GatewayContext);
   const snapshot = useSyncExternalStore(subscribe, () => storeSnapshot);
 
-  // Hydrate from the gateway once per session -- server is the source of truth
+  // Hydrate from the runtime once per session -- server is the source of truth
   // across devices. Falls back silently to the local cache if the RPC isn't
   // available yet (e.g. plugin not redeployed).
   useEffect(() => {

@@ -87,7 +87,7 @@ afterAll(() => {
   rmSync(stateDir, { recursive: true, force: true });
 });
 
-/** Per-case keys: the registry is process-global and only the gateway copy is
+/** Per-case keys: the registry is process-global and only the runtime copy is
  *  reachable from here, so shared fixtures let one case read another's state. */
 let caseId = 0;
 function keys(label: string): { sessionKey: string; callId: string } {

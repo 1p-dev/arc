@@ -22,7 +22,7 @@ import {
  * boot never armed the gate. Plus the reason this is a slot at all: the plugin
  * loader compiles a second module graph, and a reader evaluated there (the
  * embedded runner rides into the orchestration seams) must see the same state
- * the gateway's boot wrote -- exactly the graph-immunity the old `globalThis`
+ * the runtime's boot wrote -- exactly the graph-immunity the old `globalThis`
  * keys bought.
  */
 describe("boot-state", () => {

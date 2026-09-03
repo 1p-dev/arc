@@ -1,4 +1,4 @@
-// Keep server maxPayload aligned with gateway client maxPayload so high-res canvas snapshots
+// Keep server maxPayload aligned with runtime client maxPayload so high-res canvas snapshots
 // don't get disconnected mid-invoke with "Max payload size exceeded".
 export const MAX_PAYLOAD_BYTES = 25 * 1024 * 1024;
 export const MAX_BUFFERED_BYTES = 50 * 1024 * 1024; // per-connection send buffer limit (2x max payload)

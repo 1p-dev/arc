@@ -21,7 +21,7 @@ export function vaultReviewPath(requestId: string): string {
 /**
  * What to do after a request goes pending.
  *
- * The gateway now puts a `vault-approval` card in the requesting chat and
+ * The runtime now puts a `vault-approval` card in the requesting chat and
  * resumes that chat when the operator decides, so ending the turn is correct
  * and polling is not. The last sentence is the honest limit of the mechanism:
  * a deduplicated repeat points the callback at the latest chat to ask, so an

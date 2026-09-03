@@ -17,7 +17,7 @@ import type { WorkspaceRef } from "../../runtime/src/orchestration/types.js";
  * deterministic and the key is pinned as the pure function it is.
  *
  * The limit itself is unchanged and still real: this is an IN-PROCESS mutex,
- * so two gateway processes editing one file still race. Nothing here claims
+ * so two runtime processes editing one file still race. Nothing here claims
  * otherwise.
  */
 

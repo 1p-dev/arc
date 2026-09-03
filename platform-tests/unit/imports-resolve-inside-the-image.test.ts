@@ -15,10 +15,10 @@ import { describe, expect, it } from "vitest";
  *   - `Dockerfile` copied `flowdown/runtime` to `/app/team-orchestration/...`
  *     only, while the plugin bundle resolves `../../../flowdown/runtime/...`
  *     from `/app/team-orchestration/src/runtime` — i.e. `/app/flowdown/...`,
- *     which nothing copied. The Gateway build failed at esbuild.
+ *     which nothing copied. The Runtime build failed at esbuild.
  *
  * **The second is why this models destinations rather than sources.** A check
- * asking only "is this path COPYd somewhere" PASSES on the broken gateway
+ * asking only "is this path COPYd somewhere" PASSES on the broken runtime
  * Dockerfile: `flowdown/runtime` was copied, just not to the place the import
  * lands. Mapping each file to where it sits in the image, and resolving the
  * import from there, is the only version that fails.
@@ -72,7 +72,7 @@ function imagePaths(repoRel: string, cs: Copy[]): string[] {
  * Does this COPY actually put something at `landsAt`?
  *
  * Being under the destination is NOT enough, and assuming it was is how the
- * first version of this test passed against the broken gateway Dockerfile:
+ * first version of this test passed against the broken runtime Dockerfile:
  * `COPY runtime/ ./` with WORKDIR /app makes every `/app/...` path look
  * served, including `/app/flowdown/runtime/...` which nothing creates. So map
  * the image path back through the COPY to a repo path and require THAT to

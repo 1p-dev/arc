@@ -281,7 +281,7 @@ export function bundledTemplatesDir(): string {
   if (override && existsSync(override)) return override;
   // Otherwise the canon answers, for all three install layouts. This module
   // used to find the gallery by adjacency to itself, which was true only while
-  // it lived inside the plugin bundle; from the gateway that resolves a
+  // it lived inside the plugin bundle; from the runtime that resolves a
   // directory no install has, and an absent gallery is indistinguishable from
   // an empty one.
   return resolveEasyBundledTemplatesDir();
@@ -872,7 +872,7 @@ export async function getTemplate(id: string): Promise<AgentTemplate | null> {
 
 /** Drop the loaded gallery. Needed because the caches are on the process, so
  *  `vi.resetModules()` hands a re-evaluated module the same record back. Off
- *  the seam: nothing outside the gateway may clear a running instance's
+ *  the seam: nothing outside the runtime may clear a running instance's
  *  gallery. */
 export function resetTemplateRegistryCacheForTests(): void {
   cache.templates = null;

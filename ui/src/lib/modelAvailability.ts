@@ -6,7 +6,7 @@
  * Shared by the chat-input model picker (ModelMenuPopover) and the routing
  * chain editor (ModelRoutingEditor) so both surfaces speak the same words for
  * the same state. Pure functions of the row plus `now`, deliberately -- the
- * gateway derives expiry at read time and fires NO event at the deadline, so
+ * runtime derives expiry at read time and fires NO event at the deadline, so
  * every consumer re-derives and arms its own re-render timer
  * (`nearestAvailabilityDeadline`).
  *
@@ -26,8 +26,8 @@
  * deliberate off is respected, not second-guessed.
  */
 
-/** UI mirror of the gateway's ModelAvailabilityAnnotation (additive wire
- * field; absent = usable-as-today, including on older gateways). */
+/** UI mirror of the runtime's ModelAvailabilityAnnotation (additive wire
+ * field; absent = usable-as-today, including on older runtimes). */
 export interface ModelAvailabilityInfo {
   state: "available" | "cooled" | "unavailable";
   level?: "model" | "account" | "provider";
@@ -213,7 +213,7 @@ export function availabilityPresentation(
     };
   } else {
     // model_unavailable, and the safety net for reasons this build doesn't
-    // know yet (a newer gateway) -- report honestly rather than hiding.
+    // know yet (a newer runtime) -- report honestly rather than hiding.
     chip = {
       text: "Unavailable",
       tone: "automatic",
@@ -317,7 +317,7 @@ export function resolveChainEntryState(params: {
   const { ref, models, flags, now } = params;
   const model = models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref);
 
-  // A bare-id entry is flagged under the gateway's normalized "provider/id"
+  // A bare-id entry is flagged under the runtime's normalized "provider/id"
   // key, so bare rows also match a flag by its model segment.
   const keys = model ? [`${model.provider}/${model.id}`, ref] : [ref];
   const bare = !ref.includes("/");

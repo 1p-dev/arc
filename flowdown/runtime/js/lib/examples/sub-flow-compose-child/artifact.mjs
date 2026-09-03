@@ -1,7 +1,7 @@
 // REFERENCE ARTIFACT (v5) — sub-flow-compose-child (shipping-quote estimator).
 //
 // A small DIRECT-CALLABLE flow: the parent flow calls it via rt.askFlow,
-// and an operator (or the gateway) can also run it directly with a typed
+// and an operator (or the runtime) can also run it directly with a typed
 // input. It has an `## Entry Point` input schema (mirrored on the manifest),
 // validates its input with validateEntryPointInput, computes a result with
 // the PURE business logic, and returns the structured result via rt.result.
@@ -34,7 +34,7 @@ export const defaultConfig = {
 // Mirrors the `## Entry Point` block in the source FLOW.md and the
 // `entryPoint.inputSchema` on manifest.json. The artifact re-validates with
 // this at the top of main() (validateEntryPointInput applies defaults too)
-// so a direct invocation that bypassed the gateway still fails fast on bad
+// so a direct invocation that bypassed the runtime still fails fast on bad
 // input.
 export const INPUT_SCHEMA = {
   type: "object",

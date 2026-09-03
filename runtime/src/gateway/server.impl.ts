@@ -225,7 +225,7 @@ import "../agents/registry/trace-command-install.js";
 import "./easy-http/install.js";
 // Side-effect import: registers the 163 agent tools as core factories (chunk 23, R1).
 import "../agents/tools/core-tools-install.js";
-// Side-effect import: registers the loopback gateway as the healing pass's
+// Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
@@ -438,7 +438,7 @@ export type GatewayServer = {
 
 export type GatewayServerOptions = {
   /**
-   * Bind address policy for the Gateway WebSocket/HTTP server.
+   * Bind address policy for the Runtime WebSocket/HTTP server.
    * - loopback: 127.0.0.1
    * - lan: 0.0.0.0
    * - tailnet: bind only to the Tailscale IPv4 address (100.64.0.0/10)
@@ -466,11 +466,11 @@ export type GatewayServerOptions = {
    */
   openResponsesEnabled?: boolean;
   /**
-   * Override gateway auth configuration (merges with config).
+   * Override runtime auth configuration (merges with config).
    */
   auth?: import("../config/config.js").GatewayAuthConfig;
   /**
-   * Override gateway Tailscale exposure configuration (merges with config).
+   * Override runtime Tailscale exposure configuration (merges with config).
    */
   tailscale?: import("../config/config.js").GatewayTailscaleConfig;
   /**
@@ -507,7 +507,7 @@ export async function startGatewayServer(
     // escaping here is severe by definition — the run loop terminates a
     // supervised process for a clean relaunch, and only unsupervised installs
     // stay alive with the partial state. Retain ownership; release would
-    // advertise a healthy gateway this process cannot provide.
+    // advertise a healthy runtime this process cannot provide.
     throw error;
   }
 }
@@ -522,7 +522,7 @@ async function startOwnedGatewayServer(
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
 
-  // Inbound direct routing gains legacy DM continuity only inside the gateway:
+  // Inbound direct routing gains legacy DM continuity only inside the runtime:
   // the probe reads the session store, which unit tests and CLI paths must not.
   installLegacyDirectResumeProbe();
 
@@ -546,7 +546,7 @@ async function startOwnedGatewayServer(
     }
   })();
 
-  // The gateway is the one process allowed to run destructive config recovery
+  // The runtime is the one process allowed to run destructive config recovery
   // (backup-ring restore). The CLI entry arms this before its own loadConfig;
   // arming here as well covers programmatic embedders and in-process restarts.
   enableConfigRecoveryForThisProcess();
@@ -616,7 +616,7 @@ async function startOwnedGatewayServer(
     }
   }
 
-  // Container setup owns files and directories; the gateway owns its config.
+  // Container setup owns files and directories; the runtime owns its config.
   // Reconcile exact image-owned paths and container defaults under the shared
   // CAS boundary before plugin discovery, so an old PVC copy cannot shadow the
   // plugin version shipped in this image.
@@ -629,7 +629,7 @@ async function startOwnedGatewayServer(
     if (configSnapshot.sanitized) {
       // Boot-resilience: the on-disk config was schema-invalid but salvageable.
       // We dropped only the offending paths and continue on the valid remainder
-      // so the gateway comes up degraded rather than crash-looping. Pin the
+      // so the runtime comes up degraded rather than crash-looping. Pin the
       // sanitized config as the runtime snapshot so every loadConfig() during
       // boot returns it -- loadConfig() itself fails closed on the raw invalid
       // file. Security/network invariants stay enforced by their own fatal
@@ -682,7 +682,7 @@ async function startOwnedGatewayServer(
       }
     } catch (err) {
       // Credential synchronization must never turn a recoverable vault or auth
-      // problem into a gateway crash loop. The managed ENV source remains intact
+      // problem into a runtime crash loop. The managed ENV source remains intact
       // and synchronization retries on the next boot.
       log.warn(`gateway: managed Groq credential synchronization deferred: ${String(err)}`);
     }
@@ -782,7 +782,7 @@ async function startOwnedGatewayServer(
         const credentialWarnings = prepared.warnings.filter(isCredentialDegradationWarning);
         // #442: a configured consumer that cannot start is announced once per
         // activation (startup: all of them; reload: only newly degraded ones).
-        // The gateway writes a durable main-session card and the plugin pages
+        // The runtime writes a durable main-session card and the plugin pages
         // the operator, both off this one event. Never lets a delivery fault
         // reach activation.
         if (params.reason === "startup" || params.reason === "reload") {
@@ -860,7 +860,7 @@ async function startOwnedGatewayServer(
   // auto-enable, each of which may have rewritten the config; handing its
   // baseline to the startup-auth persist made every token-less boot whose
   // reconcile wrote die once with ConfigWriteConflictError (the 1.1 matrix's
-  // F2: "Gateway failed to start" on the first boot of every token-less jump).
+  // F2: "Runtime failed to start" on the first boot of every token-less jump).
   const startupAuthConfigRead = await readConfigFileSnapshotForWrite({
     writerLabel: "gateway-startup-auth",
   });
@@ -1001,7 +1001,7 @@ async function startOwnedGatewayServer(
   // RPCs and tools exist. This is the slot the chat-catalogue v2 migration
   // already relied on: the runner finishes while the single JavaScript thread
   // still holds it, so nothing the plugins register can observe half-converted
-  // state. Gateway process only and fail-closed; a no-op while the registry is
+  // state. Runtime process only and fail-closed; a no-op while the registry is
   // empty. See src/migrations/README.md.
   runEasyMigrations();
   // The four vault migration entry points, registered by NAME before anything
@@ -1030,8 +1030,8 @@ async function startOwnedGatewayServer(
     // work is unchanged.
     runEasyBootSequence({ cfg: cfgAtStart, log });
     // THE FLIP (chunk 23): the team-orchestration plugin's register() body,
-    // run by the gateway itself at the exact position the loader used to run
-    // it -- after boot, before the other plugins load. Its gateway methods
+    // run by the runtime itself at the exact position the loader used to run
+    // it -- after boot, before the other plugins load. Its runtime methods
     // land in coreGatewayHandlers ahead of the advertised-list snapshot
     // below and ahead of the loader's core-collision snapshot.
     bootTimeSync("easy-registrations", () => installEasyRegistrations({ cfg: cfgAtStart }));
@@ -1160,7 +1160,7 @@ async function startOwnedGatewayServer(
     resolveChannelRuntime: getChannelRuntime,
   });
   // [easy] In-process bridges so channel link/unlink paths work at runtime
-  // without a gateway restart. Channel plugins and the orchestration plugin
+  // without a runtime restart. Channel plugins and the orchestration plugin
   // live behind the extension boundary and cannot import this manager
   // directly, so expose these the same way as the other __g1_* signals.
   // - start: a channel's login-completion path brings the account online the
@@ -1376,7 +1376,7 @@ async function startOwnedGatewayServer(
   // Per-account cooldown transitions (an account went over its usage limit / was
   // rate-limited too often, or was cleared). Advisory: the header chip greys /
   // un-greys and a toast fires; authoritative state is cooldowns.list. dropIfSlow
-  // so it can never back up the gateway; the payload is one account's transition.
+  // so it can never back up the runtime; the payload is one account's transition.
   setCooldownEventSink((event) => {
     broadcast("cooldowns.changed", event, { dropIfSlow: true });
   });
@@ -1850,7 +1850,7 @@ async function startOwnedGatewayServer(
   // Load governor (#138 Phase 3): posture from the monitor's pressure state,
   // enforced at the queue/spawn/cron choke points. Visibility subscribers are
   // installed BEFORE the governor starts — its initial reconcile fires a
-  // posture event when the gateway boots under pressure, and that first event
+  // posture event when the runtime boots under pressure, and that first event
   // must not go to an empty registry. Started after the monitor so the
   // reconcile sees a snapshot when one already exists.
   const governorNoticesUnsub = minimalTestGateway ? null : installResourceGovernorNotices();
@@ -1915,7 +1915,7 @@ async function startOwnedGatewayServer(
 
   // The vault service cannot import these itself: it sits under
   // provider-auth in the module graph, so anything it imports lands in every
-  // provider fork. It holds a function reference; the gateway supplies it.
+  // provider fork. It holds a function reference; the runtime supplies it.
   registerVaultApprovalEmitters({
     appendPassive: (params) =>
       appendSystemEntryInSessionLane({
@@ -2059,10 +2059,10 @@ async function startOwnedGatewayServer(
 
   // Register a lazy fallback for plugin subagent dispatch in non-WS paths
   // (Telegram polling, WhatsApp, etc.) so later runtime swaps can expose the
-  // current gateway context without relying on a startup snapshot.
+  // current runtime context without relying on a startup snapshot.
   setFallbackGatewayContextResolver(() => gatewayRequestContext);
 
-  // Bind and start the already-constructed durable queue only after the gateway
+  // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
   if (sessionInputService) {

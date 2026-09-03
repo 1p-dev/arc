@@ -92,7 +92,7 @@ export async function readTranscript(
 
 /**
  * Map a raw transcript entry to the debug-view row shape. The ONE mapper shared
- * by the debug.session.read gateway RPC and the debug_session_read agent tool,
+ * by the debug.session.read runtime RPC and the debug_session_read agent tool,
  * so the two surfaces cannot drift. Raw-debug philosophy: surface everything
  * the entry actually carries -- real per-message token usage (not just the
  * char-count estimate), model/stopReason/provider/api, provenance, and the

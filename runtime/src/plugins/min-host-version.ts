@@ -53,11 +53,11 @@ export function checkMinHostVersion(params: {
   currentVersion: string | undefined;
   minHostVersion: unknown;
 }): MinHostVersionCheckResult {
-  // Easy fork: host-version gating is disabled. The gateway version is the
+  // Easy fork: host-version gating is disabled. The runtime version is the
   // platform release tag (e.g. 0.2.91) or a dev/date stamp -- it no longer
   // follows the upstream calendar scheme that minHostVersion floors (">=2026.x")
   // were written against, so enforcing them would reject every plugin. Bundled
-  // plugins ship in-tree with the gateway, so compatibility is by construction.
+  // plugins ship in-tree with the runtime, so compatibility is by construction.
   // The manifest field is still format-validated (validateMinHostVersion) but
   // never enforced.
   void params;

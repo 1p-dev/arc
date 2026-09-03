@@ -35,7 +35,7 @@ let connectThrows: Error | null = null;
 let onboardProviders: Array<{ provider: string; source: string }> = [];
 
 vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
-  // The handler is a GATEWAY module since chunk 11 unit 2, so it imports the
+  // The handler is a RUNTIME module since chunk 11 unit 2, so it imports the
   // loopback client directly and a mock of `easy/plugin-sdk/easy-gateway` would
   // be inert. Enumerated, because `importOriginal` on the real client drags the
   // session tools in and fails at import.

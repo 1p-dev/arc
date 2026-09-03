@@ -20,7 +20,7 @@
  *
  * The denominator is always the real provider-surface model window. Warning,
  * trigger, reserve and compactor headroom values are separate policy details
- * and never make the displayed model look smaller. Older gateways omit those
+ * and never make the displayed model look smaller. Older runtimes omit those
  * details, so the existing percentage descriptions remain the fallback.
  */
 
@@ -53,7 +53,7 @@ type ContextUsagePolicy = {
   compactionTriggerTokens?: number;
   suppression?: "openai_server";
   /** The model the count was actually MEASURED on, which is not always the one
-   *  the next turn will dispatch to. Additive: absent on an older gateway, in
+   *  the next turn will dispatch to. Additive: absent on an older runtime, in
    *  which case the legacy `model`/`modelProvider` stand in. */
   usageModel?: string | null;
   usageModelProvider?: string | null;
@@ -390,7 +390,7 @@ export function ContextUsageIndicator({
   // the `session_index.context_usage` RPC resolves; null before that.
   const usage = useSessionContextUsage(sessionKey);
   // The RPC additions are optional so this component remains compatible while
-  // an older gateway or a freshly restarted runtime returns the legacy shape.
+  // an older runtime or a freshly restarted runtime returns the legacy shape.
   const usageWithPolicy = usage as (NonNullable<typeof usage> & ContextUsagePolicy) | null;
 
   // The selected model owns the denominator, including between selection and
@@ -423,7 +423,7 @@ export function ContextUsageIndicator({
       // Worse than wrong: not convertible. Anthropic and o200k tokenise the
       // same text to different counts, so no correction factor rescues that
       // figure -- which is why the fix is the right denominator, not a scaled
-      // one. The old ordering is kept as the fallback for entries the gateway
+      // one. The old ordering is kept as the fallback for entries the runtime
       // has no recorded window for.
       contextWindow = usage.contextWindow ?? activeModel?.contextWindow ?? undefined;
       effective = usage.effective;
@@ -437,7 +437,7 @@ export function ContextUsageIndicator({
     }
   }
   // Which model the count was taken on, and whether that is the model the next
-  // turn will actually go to. `measuredOnEffective` is the gateway's own answer;
+  // turn will actually go to. `measuredOnEffective` is the runtime's own answer;
   // when an older entry does not carry it, fall back to comparing the refs, and
   // when there is no provenance at all make no claim either way.
   const measuredProvider = usageWithPolicy?.usageModelProvider ?? null;

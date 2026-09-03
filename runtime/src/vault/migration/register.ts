@@ -1,5 +1,5 @@
 /**
- * Boot wiring for the migration entry points. Imported from the gateway's boot
+ * Boot wiring for the migration entry points. Imported from the runtime's boot
  * and from nowhere else -- in particular from nothing a plugin-sdk seam can
  * reach, which is the whole point: this file is allowed to name
  * `./config.js` and `./import.js`, and the tool is not.

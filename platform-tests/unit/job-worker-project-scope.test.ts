@@ -41,7 +41,7 @@ function registerTestAgent(agentId: string): void {
     strengths: `${agentId} strength marker`,
     antiPatterns: [],
   };
-  // profile.json IS the registry -- the gateway reads it per call.
+  // profile.json IS the registry -- the runtime reads it per call.
   writeFileSync(join(agentDir, "profile.json"), `${JSON.stringify(profile)}\n`);
   clearAgentProfileCache(agentId);
 }

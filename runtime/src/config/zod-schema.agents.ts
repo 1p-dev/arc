@@ -43,7 +43,7 @@ const RouteBindingSchema = z
     /**
      * Project a session created by this route is filed under. Optional so
      * every existing binding stays valid -- a bindings block that fails
-     * validation can stop the gateway starting -- but the connect flow always
+     * validation can stop the runtime starting -- but the connect flow always
      * sets it. Absent falls back to the default Project, which is what the
      * platform already did for an unstamped session.
      */

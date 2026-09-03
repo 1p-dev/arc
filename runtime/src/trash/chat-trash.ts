@@ -19,7 +19,7 @@ import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 const getDb = getChatCatalogDb;
 let captureTrashProof = captureChatTrashProof;
 
-/** Test-only proof seam. Production always uses the gateway filesystem probe. */
+/** Test-only proof seam. Production always uses the runtime filesystem probe. */
 export function setTrashProofCaptureForTests(
   capture: ((params: CaptureChatTrashProofParams) => ChatTrashProofSnapshotV1) | null,
 ): void {
@@ -55,7 +55,7 @@ export type TrashedChatListOptions = {
   allowSessionKeyContains?: string[];
   limit?: number;
   skip?: number;
-  /** @deprecated Use `skip`. Kept for older gateway callers. */
+  /** @deprecated Use `skip`. Kept for older runtime callers. */
   offset?: number;
 };
 
@@ -590,9 +590,9 @@ export function trashChatMoveTreeResult(
 }
 
 /**
- * Remove stale catalogue metadata only after the gateway has verified the
+ * Remove stale catalogue metadata only after the runtime has verified the
  * complete absent tree. The filesystem and SessionStore authorities are
- * recaptured here, so a failed or raced gateway cleanup leaves the catalogue
+ * recaptured here, so a failed or raced runtime cleanup leaves the catalogue
  * intact for a later retry.
  */
 export function trashChatFinalizeAlreadyAbsentTree(

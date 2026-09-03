@@ -6,8 +6,8 @@ import { sanitizeBundledManifestForRuntimeInstall } from "../scripts/stage-bundl
 
 /**
  * Before `npm install` stages a bundled extension's runtime dependencies into
- * dist/extensions/<id>/node_modules, the extension's link to the gateway has to
- * go: npm understands neither `workspace:*` nor the peer range, and the gateway
+ * dist/extensions/<id>/node_modules, the extension's link to the runtime has to
+ * go: npm understands neither `workspace:*` nor the peer range, and the runtime
  * is resolved at runtime through the image's node_modules links, never
  * installed. The gateway is `easy` since the rename (R1 step 4) and was
  * `openclaw` before; the strip must recognise both, because the first image

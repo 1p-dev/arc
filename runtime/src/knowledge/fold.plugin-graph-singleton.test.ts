@@ -30,7 +30,7 @@ import { resetFoldSourceCredentialStoreForTests } from "./fold-source-credential
  *   `.env` the first run already scrubbed.
  *
  * None of those raises anything. The per-endpoint search gate is NOT in this
- * list: it lives in the gateway's gate registry, which is already process-wide,
+ * list: it lives in the runtime's gate registry, which is already process-wide,
  * and that was measured rather than assumed.
  */
 
@@ -95,7 +95,7 @@ describe("the Fold layer across the plugin loader's second graph", () => {
     expect(pluginGraph.getFoldBaseUrl()).toBe("https://first.example/fold");
 
     // Change the file. Neither graph re-reads: the answer is fixed for the life
-    // of the process, and with two caches the gateway would now read the NEW
+    // of the process, and with two caches the runtime would now read the NEW
     // value while the plugin kept the old one.
     await writeFile(
       configPath,
@@ -119,7 +119,7 @@ describe("the Fold layer across the plugin loader's second graph", () => {
 
     expect(record, "a second graph built its own credential-store state").not.toBe(sentinel);
 
-    // And the gateway writes THAT record: the reset the suites call is what
+    // And the runtime writes THAT record: the reset the suites call is what
     // clears the migration guard the plugin graph would otherwise re-await.
     (record as { migrationPromise: Promise<void> | null }).migrationPromise = Promise.resolve();
     resetFoldSourceCredentialStoreForTests();

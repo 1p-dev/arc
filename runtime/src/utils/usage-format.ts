@@ -31,7 +31,7 @@ type ModelsJsonCostCache = {
 
 let modelsJsonCostCache: ModelsJsonCostCache | null = null;
 
-// Cost index from the gateway-owned curated catalogue, keyed by modelKey. This
+// Cost index from the runtime-owned curated catalogue, keyed by modelKey. This
 // is the fallback that keeps usage cost display correct for curated models once
 // the model-system v2 scrub removes their rows from openclaw.json / models.json
 // (those rows carry the catalogue cost today, written by the boot injector).
@@ -182,7 +182,7 @@ export function resolveModelCostConfig(params: {
 
   // Curated-catalogue cost: authoritative for our curated models and the value
   // their config rows carry today, so this preserves display cost after the
-  // scrub. Checked before gateway (OpenRouter) pricing, which may not know a
+  // scrub. Checked before runtime (OpenRouter) pricing, which may not know a
   // curated id or would price it differently.
   const curatedCost = getCuratedCostIndex().get(key);
   if (curatedCost) {

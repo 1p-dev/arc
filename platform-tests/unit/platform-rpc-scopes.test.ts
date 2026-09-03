@@ -1,5 +1,5 @@
 /**
- * Chunk 14 (site admin / platform) pin: the operator scope every gateway RPC
+ * Chunk 14 (site admin / platform) pin: the operator scope every runtime RPC
  * this chunk owns resolves to, and the `hello` advertisement that carries the
  * names to clients.
  *
@@ -25,7 +25,7 @@ import {
 } from "../../runtime/src/gateway/method-scopes.js";
 import { listGatewayMethods } from "../../runtime/src/gateway/server-methods-list.js";
 
-/** Every gateway RPC name in chunk 14's scope, with the scope it resolves to today. */
+/** Every runtime RPC name in chunk 14's scope, with the scope it resolves to today. */
 const CHUNK_14_METHOD_SCOPES = {
   // rpc/admin.ts -- listed in WRITE_SCOPE since chunk 14 made them core
   // handlers; the WRITE default is what they resolved to before.

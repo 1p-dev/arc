@@ -12,7 +12,7 @@ import { flowEditorSessions, getFlowEditorState, isFlowEditorSession } from "./f
 /**
  * These two maps have a writer and a reader on OPPOSITE sides of the plugin
  * loader's second module graph: `agents/registry/management-rpc.ts` sets them
- * (gateway code the plugin registers through easy-agent-management, so it
+ * (runtime code the plugin registers through easy-agent-management, so it
  * runs in the loader's graph), and the `before_prompt_build` hook reads them
  * a turn later from core's graph (plugin-migration chunk 22).
  *

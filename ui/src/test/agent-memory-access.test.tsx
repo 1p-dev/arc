@@ -178,7 +178,7 @@ describe("AgentMemoryAccess", () => {
     );
 
     expect(screen.queryByText("Project knowledge")).not.toBeInTheDocument();
-    expect(screen.queryByText("Projects are not available on this gateway.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Projects are not available on this runtime.")).not.toBeInTheDocument();
     expect(screen.queryByText("Shared Research")).not.toBeInTheDocument();
     expect(state.inspect).toHaveBeenCalledWith(
       expect.objectContaining({ project: "" }),
@@ -197,7 +197,7 @@ describe("AgentMemoryAccess", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Projects are not available on this gateway.")).toBeInTheDocument();
+    expect(screen.getByText("Projects are not available on this runtime.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open Project Knowledge" })).not.toBeInTheDocument();
     expect(state.inspect).toHaveBeenCalledWith(
       expect.objectContaining({ project: "" }),

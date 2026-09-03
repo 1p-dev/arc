@@ -27,7 +27,7 @@ import {
  * state-dir paths -- so a test that reached that branch would clobber the real
  * marker on whatever machine ran it. The OWNERSHIP GUARD that stands in front
  * of it is pinned instead, on both functions, which is the assertion that keeps
- * the branch unreachable from anywhere that is not the gateway process.
+ * the branch unreachable from anywhere that is not the runtime process.
  */
 
 function fakeApi(isGateway: boolean | undefined) {
@@ -212,7 +212,7 @@ describe("the readiness ownership guard", () => {
     ["a utility process", false],
     ["a process with no runtime role at all", undefined],
   ])("persist does nothing for %s -- no global, no file", (_label, isGateway) => {
-    // Readiness belongs to the gateway process. This guard is the only thing
+    // Readiness belongs to the runtime process. This guard is the only thing
     // standing between an accidental utility-process call and BOTH the global
     // and the two /tmp contract files.
     persistGatewayWarmupState({ status: "ready", finishedAt: "2026-01-01T00:00:00.000Z" },

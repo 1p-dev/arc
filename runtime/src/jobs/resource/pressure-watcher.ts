@@ -1,4 +1,4 @@
-// Resource pressure watcher (#138 Phase 2): turns the gateway's
+// Resource pressure watcher (#138 Phase 2): turns the runtime's
 // episode-deduped pressure alerts into operator-channel deliveries.
 //
 //   notify      -> operator notification routed by urgency tier (external
@@ -7,12 +7,12 @@
 //                  sent FIRST (it must survive any guard-chat failure); then,
 //                  for memory, when openChatAtCritical is on (default), the
 //                  guard chat is started unattended via the subagent runtime
-//                  with a gateway loopback fallback. Disk escalation is always
+//                  with a runtime loopback fallback. Disk escalation is always
 //                  attended: it posts a button that the operator must click.
 //   recovered   -> fyi all-clear.
 //
 // Fail-open: the SDK seam is imported dynamically (a plugin deployed against
-// an older gateway degrades to "no watcher", never a boot failure), and every
+// an older runtime degrades to "no watcher", never a boot failure), and every
 // handler failure is logged and swallowed.
 
 import type { EasyPluginApi } from "../../plugins/types.js";
@@ -42,7 +42,7 @@ function memoryLine(event: ResourcePressureAlertEvent): string {
       : "";
   // The working set counts unreclaimable usage only (#185); name the file
   // cache on top so "out of memory" wording is never pinned on cache. Older
-  // gateways omit fileBytes: degrade to the plain line.
+  // runtimes omit fileBytes: degrade to the plain line.
   const cacheNote =
     typeof snapshot.memory.fileBytes === "number" && snapshot.memory.fileBytes > 0
       ? `, plus ${mib(snapshot.memory.fileBytes)} reclaimable file cache`
@@ -113,7 +113,7 @@ export function guardPrompt(event: ResourcePressureAlertEvent): string {
 
 /**
  * One chat per open-chat firing, keyed by the sample timestamp: unique across
- * gateway restarts (a fresh incident never lands in a dead incident's chat),
+ * runtime restarts (a fresh incident never lands in a dead incident's chat),
  * stable for retries of the same firing.
  */
 export function pressureSessionKey(agentId: string, atMs: number): string {
@@ -244,7 +244,7 @@ async function startUnattendedChat(
   api: EasyPluginApi,
   runRequest: { sessionKey: string; message: string; deliver: boolean; idempotencyKey: string },
 ): Promise<void> {
-  // Background subscribers have no gateway request scope, so the in-process
+  // Background subscribers have no runtime request scope, so the in-process
   // runtime call may refuse; the loopback backend is the sanctioned fallback
   // (same pattern as the flow runtime).
   let backend = createPluginSubagentBackend(
@@ -393,7 +393,7 @@ export function startResourcePressureWatcher(api: EasyPluginApi): void {
   g.__resourcePressureWatcherStarted = true;
   // Subscribing used to run inside a cached, feature-detected dynamic import of
   // `easy/plugin-sdk/resource-monitor`, so a plugin deployed against an older
-  // gateway degraded to "no watcher" instead of failing its boot. Both halves
+  // runtime degraded to "no watcher" instead of failing its boot. Both halves
   // ship from one commit and one restart now, so that layer could only turn a
   // real fault into a silent absence of alerting. Each subscription keeps its
   // own guard, which is what actually mattered: a disk subscription that throws

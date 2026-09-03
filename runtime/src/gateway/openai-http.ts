@@ -88,7 +88,7 @@ function openAiErrorTypeForStatus(status: number): string {
 //
 // The old behaviour collapsed EVERY failure to `500 {message:"internal error",
 // type:"api_error"}`, hiding the real cause. That made a transient upstream 5xx
-// or rate-limit indistinguishable from a genuine gateway bug, so a client like
+// or rate-limit indistinguishable from a genuine runtime bug, so a client like
 // Fold (which round-trips chunk summaries through /v1) could only log
 // "Provider returned 500" with no way to tell a retryable blip from a hard
 // failure -- and the real cause lived only in a near-silent logWarn.
@@ -887,7 +887,7 @@ export async function handleOpenAiHttpRequest(
 
   const payload = coerceRequest(handled.body);
   const stream = Boolean(payload.stream);
-  // For shared-auth callers, a blank/omitted model means "defer to the gateway"
+  // For shared-auth callers, a blank/omitted model means "defer to the runtime"
   // and routes to passthrough, never main. A local runtime capability instead
   // pins non-proxy requests to its issued agent below.
   const requestedModel =

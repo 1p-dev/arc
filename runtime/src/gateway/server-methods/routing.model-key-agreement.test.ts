@@ -9,7 +9,7 @@
  * ignore landed under `p/p/x` while the reader asked for `p/x`, so the row was
  * never matched, the model was never dropped, and nothing errored.
  *
- * This drives the real gateway handler against a real routing store and asserts
+ * This drives the real runtime handler against a real routing store and asserts
  * the stored key equals the reader's spelling. A unit test over the two
  * derivations does NOT cover this: it passes with the writer back on raw
  * concatenation, because it never reaches the writer.

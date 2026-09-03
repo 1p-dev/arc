@@ -381,7 +381,7 @@ export async function runCliAgent(params: {
             );
           }
           if (runtime.mode === "isolated" && preparedBackend.mcpConfigDir) {
-            // The merged mcp.json lives in a 0700 gateway-owned managed temp
+            // The merged mcp.json lives in a 0700 runtime-owned managed temp
             // dir; the backend runs as the runtime principal and cannot read
             // it without an explicit grant.
             await grantPrincipalReadAccess({

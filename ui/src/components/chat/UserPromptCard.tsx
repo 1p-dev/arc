@@ -169,7 +169,7 @@ export interface UserPromptCardProps {
   isRunning: boolean;
   /** Callback to send the user's answer as the next chat message. */
   onSubmit: (text: string, displayText: string) => void;
-  /** HTTP base URL for the gateway (used for vault POST). */
+  /** HTTP base URL for the runtime (used for vault POST). */
   gatewayHttpBaseUrl?: string;
   /** Per-device operator token used to authenticate the vault POST. */
   gatewayHttpToken?: string;
@@ -956,7 +956,7 @@ export function UserPromptCard({
           if (f.type === "choice" && raw === "__custom__") raw = "";
           if (f.type === "secret" && typeof raw === "string" && raw) {
             if (!gatewayHttpBaseUrl || !gatewayHttpToken) {
-              throw new Error("Secure vault unavailable. Reconnect to the gateway and try again.");
+              throw new Error("Secure vault unavailable. Reconnect to the runtime and try again.");
             }
             // Send the material over the isolated capture channel and put only
             // the safe item reference into the agent-visible answer payload.

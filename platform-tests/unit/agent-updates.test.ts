@@ -5,7 +5,7 @@
  * Written in the move series rather than before it: the plugin module found
  * its `updates/` directory by walking up from its own location, so a pin
  * against it would have scanned -- and created -- `plugin/updates/` in the
- * checkout. The gateway module takes the directory as an argument (the canon's
+ * checkout. The runtime module takes the directory as an argument (the canon's
  * answer is the default), which is what makes the logic pinnable at all.
  *
  * Pinned: the scan (only `.md` files, emergency first, then numeric-aware

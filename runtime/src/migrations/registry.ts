@@ -4,7 +4,7 @@ import { migration as easyNameAliases } from "./2026-09-01-easy-name-aliases.js"
 import type { EasyMigration } from "./types.js";
 
 /**
- * Every migration this gateway runs, and the only place they are listed.
+ * Every migration this runtime runs, and the only place they are listed.
  *
  * Add one entry per file in `runtime/src/migrations/`, imported by name. The
  * runner sorts by `id` before running, so the order of this array is not the

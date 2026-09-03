@@ -1,9 +1,9 @@
 /**
- * Characterisation of the session_index.* and trash.* gateway methods at the
+ * Characterisation of the session_index.* and trash.* runtime methods at the
  * RPC boundary: parameter validation, the error codes and messages a client
  * sees, the wire shape of each payload and the domain events each method
  * publishes. Written against the plugin registration so the same suite can
- * run against the gateway handlers after the move (plugin-migration chunk 09).
+ * run against the runtime handlers after the move (plugin-migration chunk 09).
  *
  * The main session-index suite drives the trash move / restore / purge / list
  * paths in depth; this file covers the eighteen methods it does not drive and

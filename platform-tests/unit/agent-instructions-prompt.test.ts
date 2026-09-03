@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * agent (`AGENTS.md`), rendered through the real `instruction-files.ts` and the
  * real stat-validated file cache against real files on disk.
  *
- * Only the gateway seam is mocked (path resolvers + the chat-to-project
+ * Only the runtime seam is mocked (path resolvers + the chat-to-project
  * relation), so heading text, ordering, missing-file behaviour, caching and
  * role coverage are all exercised for real.
  */
@@ -34,7 +34,7 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   easyConfigHomePath: (...parts: string[]) => nodePath.join(state.stateDir, "config-home", ...parts),
 }));
 
-// `easy/plugin-sdk/projects` was one seam over two gateway modules, and the
+// `easy/plugin-sdk/projects` was one seam over two runtime modules, and the
 // moved instruction-files imports both DIRECTLY -- so this double had to split
 // or it would have been inert. This suite names instruction-files only in prose,
 // never in an import, which is why a consumer census does not find it.
@@ -128,7 +128,7 @@ vi.mock("../../runtime/src/routing/session-key-channel.js", async (importOrigina
 }));
 vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   // A bare factory, not importOriginal: this seam's real module reaches the
-  // gateway's system-entry writer and, through it, the channel extensions,
+  // runtime's system-entry writer and, through it, the channel extensions,
   // which the plugin test lane cannot resolve. So every export is named here
   // with an inert default and the cases below override what they need.
   attachSurface: vi.fn(),
@@ -607,7 +607,7 @@ describe("role coverage", () => {
     expect(agentAt).toBeGreaterThan(projectAt);
   });
 
-  it("excludes the engram agent, which owns a gateway-side prompt boundary", async () => {
+  it("excludes the engram agent, which owns a runtime-side prompt boundary", async () => {
     state.sessionProjects.set("agent:engram:aa:1", "proj-alpha");
     writeSiteFile("Site rule.");
     writeProjectFile("proj-alpha", "Project rule.");

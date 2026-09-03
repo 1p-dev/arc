@@ -9,7 +9,7 @@
  * Why-detail said "openai-codex/gpt-5.6-terra: rate-limited, about 23 days to
  * go" and the chain showed terra skipped and grok serving.
  *
- * The wrong string was composed gateway-side (model-fallback.ts hard-coded a
+ * The wrong string was composed runtime-side (model-fallback.ts hard-coded a
  * context-size reason for every never-dispatched displacement); the UI renders
  * `data.reason` verbatim and composes nothing. That is exactly why this file
  * exists: the fix has to be visible on the surface the operator was looking at,
@@ -37,7 +37,7 @@ const CATALOGUE = [
   { id: "grok-4.6", name: "Grok 4.6", provider: "xai", contextWindow: 128000 },
 ];
 
-/** mai, 2026-08-31, verbatim -- `reason` as the fixed gateway now writes it. */
+/** mai, 2026-08-31, verbatim -- `reason` as the fixed runtime now writes it. */
 const RATE_LIMIT_PAYLOAD = {
   fromProvider: "openai-codex",
   fromModel: "gpt-5.6-terra",

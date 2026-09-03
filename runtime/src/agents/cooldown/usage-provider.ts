@@ -15,7 +15,7 @@ import type { UsageProvider } from "./types.js";
  * call the per-provider fetchers directly and never add a second usage code
  * path; this is just the cooldown-facing interface over what already exists.
  *
- * Loop-safety lives in the gateway usage orchestrator. This adapter only scopes
+ * Loop-safety lives in the runtime usage orchestrator. This adapter only scopes
  * the request to the failing account and projects its snapshot, so cooldown
  * confirmation, UI polling and status commands share one cache, request floor
  * and single-flight operation.

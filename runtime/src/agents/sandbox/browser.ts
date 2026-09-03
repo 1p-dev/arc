@@ -294,7 +294,7 @@ export async function ensureSandboxBrowser(params: {
   let desiredAuthToken = params.bridgeAuth?.token?.trim() || undefined;
   let desiredAuthPassword = params.bridgeAuth?.password?.trim() || undefined;
   if (!desiredAuthToken && !desiredAuthPassword) {
-    // Always require auth for the sandbox bridge server, even if gateway auth
+    // Always require auth for the sandbox bridge server, even if runtime auth
     // mode doesn't produce a shared secret (e.g. trusted-proxy).
     // Keep it stable across calls by reusing the existing bridge auth.
     desiredAuthToken = existing?.authToken;

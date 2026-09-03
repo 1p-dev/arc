@@ -19,7 +19,7 @@ import {
  * The two halves genuinely sit on either side of the seam: the runtime hooks
  * record a failed tool call and consume the success hint from plugin code,
  * which reaches this module through `easy/plugin-sdk/easy-memory`; the prompt
- * builder reads the warning back in the gateway. Split the ledger and the
+ * builder reads the warning back in the runtime. Split the ledger and the
  * recorder fills one half while the reader looks at the other -- the agent's
  * failures never reach the next system prompt, and the success-after-failure
  * hint either never fires or fires on every success because the shown-set
@@ -66,7 +66,7 @@ describe("the turn-failure ledger is one across the plugin loader's second graph
     expect(pluginGraph.recordToolFailure).not.toBe(recordToolFailure);
     expect(pluginGraph.consumeSuccessHint).not.toBe(consumeSuccessHint);
     // Same constant either side, so an inline hint written by the plugin and a
-    // warning built by the gateway say the same thing.
+    // warning built by the runtime say the same thing.
     expect(pluginGraph.TOOL_SUCCESS_AFTER_FAILURE_HINT).toBe(TOOL_SUCCESS_AFTER_FAILURE_HINT);
   });
 
@@ -86,7 +86,7 @@ describe("the turn-failure ledger is one across the plugin loader's second graph
   it("shows the success hint once, not once per graph", () => {
     recordToolFailure(SESSION, "zz_probe", new Error("boom"));
     expect(pluginGraph.consumeSuccessHint(SESSION)).toBe(true);
-    // The shown-set is shared, so the gateway half stays quiet. Two ledgers
+    // The shown-set is shared, so the runtime half stays quiet. Two ledgers
     // would hand the agent the same "you just found the workaround" notice
     // twice for one workaround.
     expect(consumeSuccessHint(SESSION)).toBe(false);

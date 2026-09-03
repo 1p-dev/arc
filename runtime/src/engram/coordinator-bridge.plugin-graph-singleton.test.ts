@@ -13,8 +13,8 @@ import {
  *
  * The two ends have always been in different halves and the move widened the
  * gap: the plugin's boot binds the client, while the Memory Space tools and
- * RPCs that read it are the gateway's now. Hold the binding in module scope and
- * the gateway's copy is never bound at all -- every Memory Space call fails
+ * RPCs that read it are the runtime's now. Hold the binding in module scope and
+ * the runtime's copy is never bound at all -- every Memory Space call fails
  * with `engram_coordinator_client_unavailable`, which is a total outage of the
  * surface rather than a subtle wrong answer.
  */
@@ -65,7 +65,7 @@ describe("the coordinator client binding is one across the plugin loader's secon
     const release = pluginGraph.configureEngramCoordinatorClient(stubClient);
     try {
       // Past the client check now, so it fails on the unknown slug instead.
-      // Two bindings would leave the gateway's half still unbound and this
+      // Two bindings would leave the runtime's half still unbound and this
       // would report the same unavailable error as the control above.
       expect(await rejectionMessage(() => readCoordinatedMemoryStates(["zz-probe"]))).not.toBe(
         "engram_coordinator_client_unavailable",
@@ -89,7 +89,7 @@ describe("the coordinator client binding is one across the plugin loader's secon
     try {
       staleRelease();
       // The identity guard has to hold ACROSS graphs too, or a plugin reload
-      // racing a gateway rebind drops the live client on the floor.
+      // racing a runtime rebind drops the live client on the floor.
       expect(await rejectionMessage(() => readCoordinatedMemoryStates(["zz-probe"]))).not.toBe(
         "engram_coordinator_client_unavailable",
       );

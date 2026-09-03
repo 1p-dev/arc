@@ -1436,7 +1436,7 @@ export async function compactEmbeddedPiSessionDirect(
         // terminal state ends it, so a skip or failure can never latch it on.
         // Bind the CANONICAL session key to this run before emitting. On the
         // manual path `runId` is the session id, which no chat run registered,
-        // so the gateway fell back to a store lookup that returns the
+        // so the runtime fell back to a store lookup that returns the
         // agent-REQUEST form ("aa:<chatId>") with the "agent:<agentId>:"
         // prefix stripped. Clients filter agent events by exact session key,
         // so every frame was silently discarded: the fix emitted correctly

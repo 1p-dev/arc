@@ -359,7 +359,7 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
   async function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
     const baseUrl = gateway.httpBaseUrl;
     const token = gateway.token; // secret-scan-ok
-    if (!baseUrl || !token) throw new Error("Reconnect to the gateway to manage the vault.");
+    if (!baseUrl || !token) throw new Error("Reconnect to the runtime to manage the vault.");
     const response = await fetch(`${baseUrl}/__jobs__/vault/${path}`, {
       method: "POST",
       headers: {
@@ -416,7 +416,7 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
     create: async (metadata: VaultItemMetadata, value: string, expiresAt?: number) => {
       const baseUrl = gateway.httpBaseUrl;
       const token = gateway.token; // secret-scan-ok
-      if (!baseUrl || !token) throw new Error("Reconnect to the gateway to manage the vault.");
+      if (!baseUrl || !token) throw new Error("Reconnect to the runtime to manage the vault.");
       const captured = await captureVaultMaterial(baseUrl, token, value, {
         operation: "create",
         projectId: options.projectId,
@@ -433,7 +433,7 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
     ) => {
       const baseUrl = gateway.httpBaseUrl;
       const token = gateway.token; // secret-scan-ok
-      if (!baseUrl || !token) throw new Error("Reconnect to the gateway to manage the vault.");
+      if (!baseUrl || !token) throw new Error("Reconnect to the runtime to manage the vault.");
       const captured = await captureVaultMaterial(baseUrl, token, value, {
         operation: "replace",
         projectId: options.projectId,

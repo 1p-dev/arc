@@ -384,7 +384,7 @@ export default function Messaging() {
             <EmptyState
               icon={Plug}
               title="No messaging channels available"
-              description="The gateway did not return a channel catalogue. Refresh, or ask the site assistant to check platform availability."
+              description="The runtime did not return a channel catalogue. Refresh, or ask the site assistant to check platform availability."
             />
           </div>
         ) : (

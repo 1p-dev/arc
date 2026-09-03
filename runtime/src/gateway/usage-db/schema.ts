@@ -144,7 +144,7 @@ function importLegacyApiKeyUsage(db: DatabaseSync): void {
       }
     }
   } catch {
-    // A failed import must not stop the gateway opening usage.db. Leaving the
+    // A failed import must not stop the runtime opening usage.db. Leaving the
     // marker unset means the next open retries; recording spend from here on
     // matters more than recovering the older rows.
     return;

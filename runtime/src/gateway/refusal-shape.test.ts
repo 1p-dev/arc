@@ -4,17 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * One rule (`resolveGatewayErrorShape`, beside `errorShape`) and its two
  * readers.
  *
- * A gateway refusal rides one of two carriers, and until this was fixed only
+ * A runtime refusal rides one of two carriers, and until this was fixed only
  * ONE of them survived the trip -- in BOTH readers. The dispatcher's own
  * refusals ride the frame's `error` object and came through. A handler that
  * refuses deliberately answers `respond(false, { error: <code>, message:
  * <sentence> })`, which rides the PAYLOAD, and both readers looked only at the
  * frame object: `gateway/client.ts` printed "unknown error" at `openclaw
- * gateway call`, and `gateway/server-plugins.ts` threw `Gateway method "x"
+ * runtime call`, and `gateway/server-plugins.ts` threw `Runtime method "x"
  * failed.` at a plugin subagent. The sentence was in hand and was discarded.
  *
  * The refusal shapes below are taken from the real handlers rather than
- * transcribed, so this cannot pass against a shape the gateway has stopped
+ * transcribed, so this cannot pass against a shape the runtime has stopped
  * sending. Each reader has a case that fails if it is unwired.
  */
 
@@ -107,7 +107,7 @@ async function resyncRefusalPayload(): Promise<unknown> {
  * What the flow-runtime wrapper sends for a refused `flow.runs.clear`. The
  * sentence is the live one -- `clearRuns` refuses before it opens the database,
  * so the real guard produces it here -- wrapped in the payload shape
- * `plugin/src/flowRuntimeGateway.ts` gives every flow method. A gateway module
+ * `plugin/src/flowRuntimeGateway.ts` gives every flow method. A runtime module
  * may not import from the plugin, so the code string is the one transcription.
  */
 function flowRunsClearRefusalPayload(): unknown {
@@ -277,7 +277,7 @@ describe("a refused dispatch through the plugin subagent runtime", () => {
       );
   }
 
-  // The case that read `Gateway method "agent" failed.` before the fix: the
+  // The case that read `Runtime method "agent" failed.` before the fix: the
   // frame's error object is absent and the sentence is in the payload, exactly
   // as a deliberate refusal sends it.
   it("reaches the plugin as the handler's sentence, not as the generic failure", async () => {

@@ -17,7 +17,7 @@ import {
 } from "./webhook-endpoints.js";
 import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 
-describe("webhook endpoints registry (Plan 04, gateway-owned)", () => {
+describe("webhook endpoints registry (Plan 04, runtime-owned)", () => {
   beforeEach(() => setOrchestrationDbPathForTests(":memory:"));
   afterEach(() => setOrchestrationDbPathForTests(null));
 

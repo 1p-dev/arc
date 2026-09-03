@@ -56,7 +56,7 @@ export function recordSyncError(counters: SessionSyncCounters, text: string): vo
 }
 
 /**
- * Record, at most once per run, that the gateway served catalog rows without a
+ * Record, at most once per run, that the runtime served catalog rows without a
  * `reportsRev`. Not fatal: the sweep falls back to fetching reports per session.
  */
 export function noteMissingReportsRev(counters: SessionSyncCounters): void {
@@ -264,7 +264,7 @@ async function syncCatalogSession(params: {
     // Report repair is eventually consistent with transcript indexing, so its
     // revision moves independently of the transcript's. Refresh this small set
     // only when the catalog says it moved: re-reading it unconditionally cost one
-    // gateway round trip per session per pass, which is O(corpus) work every hour
+    // runtime round trip per session per pass, which is O(corpus) work every hour
     // no matter how little changed (#518).
     const catalogReportsRev = params.catalog.reportsRev;
     const alreadyCurrent = catalogReportsRev !== null && stored.reportsRev === catalogReportsRev;
@@ -282,7 +282,7 @@ async function syncCatalogSession(params: {
       scopeKey: sessionScope,
       catalogSweepId: params.catalogSweepId,
       // Bank only a revision the rows were actually built from. A failed refresh,
-      // or a gateway that did not send one, leaves the stored value alone so the
+      // or a runtime that did not send one, leaves the stored value alone so the
       // next pass retries rather than skipping on a promise nobody made.
       value:
         refreshed && catalogReportsRev !== null
@@ -408,7 +408,7 @@ async function syncCatalogSession(params: {
       lineage,
       rev: finalRev,
       // Recording it here is what lets the NEXT pass skip the fetch. Omitted on a
-      // failed refresh, or when the gateway sent none, so that pass retries instead.
+      // failed refresh, or when the runtime sent none, so that pass retries instead.
       ...(reportsRefreshed && params.catalog.reportsRev !== null
         ? { reportsRev: params.catalog.reportsRev }
         : {}),

@@ -1,4 +1,4 @@
-// `skills.update` over RPC must be able to write on a booted gateway (#664).
+// `skills.update` over RPC must be able to write on a booted runtime (#664).
 //
 // Same class as `agents.create`: the candidate is spread out of `loadConfig()`,
 // which on a gateway is the provenance-free runtime snapshot, so

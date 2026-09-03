@@ -334,7 +334,7 @@ describe("listFilesUnderRoot", () => {
 // ── byteRangeForLines: the line -> byte mapping search hits are fetched by ──
 
 /**
- * Added before the module moves to the gateway. A search hit reports
+ * Added before the module moves to the runtime. A search hit reports
  * `lines: "120-160"`, and this is what turns that into a byte window so the
  * follow-up read does not page from offset 0. It streams in 64KB chunks, so
  * the cases below deliberately cross a chunk boundary: an off-by-one that only

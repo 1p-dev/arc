@@ -1,9 +1,9 @@
 /**
  * Parity guard: the VENDORED stepper (flowdown/runtime/js/lib/stepper.mjs, used by the
  * spawned conductor backbone — Phase 2 Option A) must return IDENTICAL results to the
- * gateway-side stepper (flowdown/lib/stepper.ts + buildBranchMap in stateMachine.ts).
+ * runtime-side stepper (flowdown/lib/stepper.ts + buildBranchMap in stateMachine.ts).
  * Two copies exist because the spawned artifact imports the vendored runtime as a bare
- * specifier and cannot reach the gateway TS; this test stops them drifting.
+ * specifier and cannot reach the runtime TS; this test stops them drifting.
  */
 
 import { describe, it, expect } from "vitest";

@@ -5,7 +5,7 @@
 // surface is a nice-to-have, but the LLM-side tool is the load-bearing
 // path. One tool, `contacts_manage`, handles every mutation; the
 // read-side is already exposed through rt.contacts.find / get (see
-// contactsVerbs.ts) which agents can hit via the same gateway methods.
+// contactsVerbs.ts) which agents can hit via the same runtime methods.
 //
 // Actions:
 //   contact.create   — add a person

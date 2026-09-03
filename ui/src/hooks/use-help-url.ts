@@ -1,7 +1,7 @@
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 
 // Built-in help centre. A deployment can point Help at its own docs via the
-// HELP_URL env var on the gateway, surfaced to the client as settings.helpUrl
+// HELP_URL env var on the runtime, surfaced to the client as settings.helpUrl
 // (injected into the authenticated settings echo, never persisted).
 export const DEFAULT_HELP_URL = "https://host.example.com/help/";
 

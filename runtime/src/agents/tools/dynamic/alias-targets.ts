@@ -14,11 +14,11 @@
  *     open exec/vault/provisioning-class tools or self-modifying alias
  *     chains (tool_create-of-tool_create).
  *
- * Invocation reuses the platform's canonical out-of-turn path: the gateway's
+ * Invocation reuses the platform's canonical out-of-turn path: the runtime's
  * loopback `POST /tools/invoke` with the main sessionKey. That reaches every
  * registered tool by its live name and runs the full policy pipeline,
- * before_tool_call hook, and the gateway HTTP deny floor (sessions_spawn,
- * cron, gateway, ... are blocked there for free). No in-process factory map
+ * before_tool_call hook, and the runtime HTTP deny floor (sessions_spawn,
+ * cron, runtime, ... are blocked there for free). No in-process factory map
  * -- that would bypass every policy layer and is deliberately not built.
  */
 
@@ -90,7 +90,7 @@ const NEVER_ALIASABLE: ReadonlySet<string> = new Set([
   // hosting = the renamed host_site; both names stay hard-denied.
   "hosting",
   "host_site",
-  // Blocked at the gateway HTTP layer anyway (DEFAULT_GATEWAY_HTTP_TOOL_DENY);
+  // Blocked at the runtime HTTP layer anyway (DEFAULT_GATEWAY_HTTP_TOOL_DENY);
   // named here too so author-time rejection is immediate and explicit.
   "sessions_spawn",
   "sessions_send",
@@ -132,7 +132,7 @@ export function aliasTargetRejectionReason(target: string): string | null {
 
 // Same resolution order as the plugin's http-handler getGatewayToken: env
 // wins for deterministic prod, but fall back to CLAWDBOT_/FLOWDOWN_ envs and
-// finally gateway.auth.token in openclaw.json so a dev gateway started
+// finally gateway.auth.token in openclaw.json so a dev runtime started
 // without an exported token env var can still serve loopback invokes.
 let _cachedConfigToken: string | null | undefined;
 function resolveGatewayToken(): string | undefined {
@@ -163,7 +163,7 @@ export class AliasTimeoutError extends Error {
 }
 
 /**
- * Invoke the target tool via the gateway's loopback `/tools/invoke` with the
+ * Invoke the target tool via the runtime's loopback `/tools/invoke` with the
  * main sessionKey (owner identity). Returns the tool's result parsed to a
  * plain object for the response-field projection: MCP-style
  * `{content:[{type:"text",text}]}` results have their text parsed as JSON
@@ -171,7 +171,7 @@ export class AliasTimeoutError extends Error {
  *
  * The caller (executor.ts) has already: validated caller input against the
  * alias's input_schema, built args as pinned-over-mapped, and re-checked
- * isAliasableTarget. The gateway side independently applies the owner
+ * isAliasableTarget. The runtime side independently applies the owner
  * policy pipeline + its HTTP deny floor.
  */
 export async function invokeAliasTarget(
@@ -195,7 +195,7 @@ export async function invokeAliasTarget(
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      // sessionKey "main" resolves to the owner session gateway-side. The
+      // sessionKey "main" resolves to the owner session runtime-side. The
       // REAL calling agent is recorded by the plugin-side audit row in
       // executor.ts -- this loopback hop is owner-identity by design.
       body: JSON.stringify({ tool: target, args, sessionKey: "main" }),

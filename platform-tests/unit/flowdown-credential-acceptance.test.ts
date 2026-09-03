@@ -23,7 +23,7 @@ const FLOW = "inbox-day-count-proof";
 const PROJECT = "00000000-0000-0000-0000-000000000000";
 const FLOW_PRINCIPAL = `flow:${WS}:${FLOW}`;
 
-/** What the gateway throws: name + reason, not an importable class. */
+/** What the runtime throws: name + reason, not an importable class. */
 function denial(reason: string, detail?: string): Error {
   const error = new Error("Vault access denied") as Error & { reason: string; detail?: string };
   error.name = "VaultAccessDeniedError";

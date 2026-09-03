@@ -2,7 +2,7 @@
  * pin-bundled-plugins.mjs -- enforce that image-bundled plugins always win.
  *
  * Root cause of GFrenk (issue #76): a failed upgrade left an OLD copy of a
- * first-party plugin on the PVC plus a reference to it, and the gateway loaded
+ * first-party plugin on the PVC plus a reference to it, and the runtime loaded
  * that instead of the current image copy. OpenClaw resolves duplicate plugin ids
  * by ORIGIN precedence -- config > workspace > global > bundled (see openclaw
  * src/plugins/manifest-registry.ts PLUGIN_ORIGIN_RANK). So a stale copy that is

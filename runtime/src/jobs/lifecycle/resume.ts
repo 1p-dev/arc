@@ -8,7 +8,7 @@ import { reviveCancelledJobWork } from "../orchestrator/job-revive.js";
 /**
  * Re-arming a job for its coordinator, owned once.
  *
- * The `job_resume` agent tool and the `job.resume` gateway method behind
+ * The `job_resume` agent tool and the `job.resume` runtime method behind
  * Resume on the job page are the same operation asked for by two callers. The
  * rules that make it safe -- refuse a pending review, revive cancelled work
  * before re-arming, and reset the resume budget only for a caller that is not

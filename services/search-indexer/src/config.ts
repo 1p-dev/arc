@@ -39,9 +39,9 @@ const ConfigSchema = z.object({
    */
   fullSweepRetryDelayMs: z.coerce.number().int().nonnegative().default(FIVE_MINUTES_MS),
   /**
-   * Optional gateway health URL. When set, the first reconciliation (and the empty-index
-   * bootstrap) waits until the gateway reports healthy, so the indexer does not add load
-   * during a long gateway boot. When unset, a fixed startup delay is used instead.
+   * Optional runtime health URL. When set, the first reconciliation (and the empty-index
+   * bootstrap) waits until the runtime reports healthy, so the indexer does not add load
+   * during a long runtime boot. When unset, a fixed startup delay is used instead.
    */
   gatewayHealthUrl: z.string().url().optional(),
 });

@@ -4,8 +4,8 @@
  * next time it builds a prompt for that workspace.
  *
  * Why a tracker and not a tool-result hint: uploads arrive via the
- * `workspace.files.upload` / `job.workspace.upload` gateway RPCs (the UI
- * drag-drop path). Those run in the gateway context and return their result
+ * `workspace.files.upload` / `job.workspace.upload` runtime RPCs (the UI
+ * drag-drop path). Those run in the runtime context and return their result
  * to the UI, not to the agent -- the agent only finds out a big file landed
  * when it next takes a turn. This module bridges the two halves: the upload
  * handler records the event; the `before_prompt_build` hook reads it.
@@ -13,7 +13,7 @@
  * The two halves do not share a module scope. The recording sites and the
  * prompt hook still live in the plugin and reach this module through
  * `easy/plugin-sdk/easy-workspaces`, which the plugin loader evaluates in its
- * own graph, while the gateway's own callers import it directly; the plugin
+ * own graph, while the runtime's own callers import it directly; the plugin
  * additionally evaluates its hooks context separately. Held in module scope the
  * map would be one per graph, so an upload recorded on the RPC side would be
  * invisible to the hook that renders it and the feature would simply never

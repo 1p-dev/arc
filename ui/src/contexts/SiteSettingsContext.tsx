@@ -12,7 +12,7 @@ export interface SiteSettings {
   userName: string;
   /** Proportional brand logo for display surfaces such as the dashboard and login. */
   siteLogoDataUrl?: string;
-  /** Whether a brand logo exists server-side. The gateway sets this so the UI
+  /** Whether a brand logo exists server-side. The runtime sets this so the UI
    *  can render the hosted `/__branding__/logo.png` asset even when the heavy
    *  dataURL is omitted from the wire (EASY_BRANDING_HOSTED_ONLY). */
   hasSiteLogo?: boolean;
@@ -60,7 +60,7 @@ export interface SiteSettings {
   /** The signed-in user's role / title shown under their name in the
    *  sidebar user-card (Figma: "Head of AI"). */
   userRole?: string;
-  /** Deployment-provided help-centre URL (HELP_URL env var on the gateway).
+  /** Deployment-provided help-centre URL (HELP_URL env var on the runtime).
    *  When set, the sidebar Help item opens this instead of the built-in
    *  default. Not operator-editable: the plugin injects it into the settings
    *  echo at read time and strips it from saves. */
@@ -124,7 +124,7 @@ function payloadSettings(payload: unknown): SiteSettings | null {
 }
 
 /*
- * Local-device stopgap for `topbarIconColor`. The gateway plugin needs
+ * Local-device stopgap for `topbarIconColor`. The runtime plugin needs
  * a server-side change to accept and persist the field; until that
  * plugin bundle is rebuilt + redeployed, the field gets stripped on
  * save and the picker visibly reverts. Mirroring the operator's choice
@@ -159,7 +159,7 @@ function writeLocalTopbarIconColor(value: string | null | undefined): void {
 
 function mergeLocalOverrides(s: SiteSettings): SiteSettings {
   // Server value wins when present; localStorage fills the gap only
-  // when the gateway plugin hasn't been redeployed with the new field
+  // when the runtime plugin hasn't been redeployed with the new field
   // yet (it strips unknown keys on save, so `s.topbarIconColor` is
   // `undefined` even after the operator picked one).
   if (s.topbarIconColor) return s;
@@ -183,7 +183,7 @@ interface SiteSettingsContextValue {
   /**
    * Hosted URL for the brand logo (`/__branding__/logo.png?v=<updatedAt>`),
    * or `undefined` when no logo exists. Render the logo from this instead of
-   * `siteLogoDataUrl` so the bytes don't travel over the gateway socket; fall
+   * `siteLogoDataUrl` so the bytes don't travel over the runtime socket; fall
    * back to `siteLogoDataUrl` on load error for tenants whose ingress doesn't
    * route `/__branding__` yet.
    */
@@ -289,7 +289,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     userAvatarDataUrl?: string | null;
   }) => {
     // Mirror the topbar icon-colour pick into localStorage so the
-    // operator's choice survives a reload even when the gateway plugin
+    // operator's choice survives a reload even when the runtime plugin
     // hasn't been redeployed with server-side support. See
     // `mergeLocalOverrides` above.
     if ("topbarIconColor" in patch) {
@@ -303,7 +303,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     });
 
     if (status !== "connected") {
-      throw new Error("Gateway is not connected");
+      throw new Error("Runtime is not connected");
     }
 
     const res = await gateway.request("site.settings.set", { settings: patch });
@@ -351,8 +351,8 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     settings.updatedAt,
   ]);
 
-  // Hosted logo URL, derived from the gateway origin + brand version. Present
-  // when a logo exists (the gateway sends `hasSiteLogo`; older gateways that
+  // Hosted logo URL, derived from the runtime origin + brand version. Present
+  // when a logo exists (the runtime sends `hasSiteLogo`; older runtimes that
   // still ship the dataURL are covered by the `siteLogoDataUrl` fallback).
   const brandBase = gateway.httpBaseUrl ? `${gateway.httpBaseUrl.replace(/\/$/, "")}/__branding__` : "";
   const siteLogoUrl = brandBase && (settings.hasSiteLogo ?? Boolean(settings.siteLogoDataUrl))

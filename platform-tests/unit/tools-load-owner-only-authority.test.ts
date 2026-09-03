@@ -5,16 +5,16 @@ import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalo
 import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools-load.js";
 
 /**
- * tools_load's owner-only verdict reads the gateway's name authority, not a
+ * tools_load's owner-only verdict reads the runtime's name authority, not a
  * hand-kept mirror.
  *
  * The 2026-06-30 loop closed with a plugin-registry `ownerOnly` flag kept in
- * sync BY HAND with the gateway's owner-only set. A name owner-only on the
- * gateway side but unflagged in the plugin registry would load with
+ * sync BY HAND with the runtime's owner-only set. A name owner-only on the
+ * runtime side but unflagged in the plugin registry would load with
  * status:ok for a non-owner and then return "Tool not found" at every call
  * -- the exact deadlock, reopened by drift instead of by design. Since
  * chunk 07 stage-one step 2 the loader's verdict is the UNION of the
- * registry flag and the gateway's `isOwnerOnlyToolName` (via the tool-policy
+ * registry flag and the runtime's `isOwnerOnlyToolName` (via the tool-policy
  * seam), so the mirror cannot drift the loop back into existence.
  *
  * The first case is the bite: a registry entry named `cron` with NO
@@ -46,7 +46,7 @@ const mockedLoadTools = vi.mocked(loadTools);
 describe("tools_load owner-only verdicts come from the shared authority", () => {
   beforeEach(() => {
     // Deliberately NOT flagged ownerOnly: the drifted-mirror shape. The name
-    // normalizes into the gateway's owner-only fallback set.
+    // normalizes into the runtime's owner-only fallback set.
     recordPluginTool({ name: "cron", description: "Manage gateway cron jobs (drift fixture)" });
     // Flagged in the registry, as production records it: the pre-existing
     // Phase 0 behaviour that must not regress.

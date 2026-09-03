@@ -314,7 +314,7 @@ function ResolvedCronJobs() {
     ? allProjects
       ? "across all projects"
       : `in ${selectedProjectName}`
-    : "on this instance";
+    : "on this installation";
   const scheduledLead =
     "Work that runs itself on a timetable you set, like a daily summary or a weekly tidy-up, "
     + "so it happens without you asking.";

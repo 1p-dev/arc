@@ -1,29 +1,29 @@
 ---
 name: fold-tools
 parent: fold-api
-description: "Easy's Fold layer: the fold_status and fold_indexing tools, fold.* gateway RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Easy and the raw Fold API."
+description: "Easy's Fold layer: the fold_status and fold_indexing tools, fold.* runtime RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Easy and the raw Fold API."
 metadata:
   openclaw:
     emoji: "🔧"
 tier: deferred
-tags: [fold, easy, gateway, workspace, attach, detach, tools]
+tags: [fold, easy, runtime, workspace, attach, detach, tools]
 disable-model-invocation: true
 ---
 
 # Fold on Easy: tools, gateway methods, and workspace state
 
-The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Easy-specific** layer on top: how the platform reaches Fold, and the workspace-attachment bookkeeping the gateway keeps that the raw API knows nothing about.
+The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Easy-specific** layer on top: how the platform reaches Fold, and the workspace-attachment bookkeeping the runtime keeps that the raw API knows nothing about.
 
 ## The three ways Fold gets reached on Easy
 
 | Caller | Path | Use it for |
 |---|---|---|
-| **UI / device client** | `fold.*` gateway RPC methods (WebSocket) | What the Control UI calls. The gateway does auth, path translation, and DB write-back for you. |
+| **UI / device client** | `fold.*` runtime RPC methods (WebSocket) | What the Control UI calls. The runtime does auth, path translation, and DB write-back for you. |
 | **Agent, semantic query** | the `context_search` tool | The normal first stop for "where is X?" or "how does Y work?". See the `easy-context-search` skill and the `context-sources` skill. |
 | **Agent, runtime read/control** | the `fold_status` tool and the `fold_indexing` tool | Health, indexed counts, token usage, pause, resume, incremental indexing and confirmed full re-index. See the `fold-api-runtime` skill. |
 | **Agent, direct API work** | Fold HTTP API | Raw search, project administration or memory writes. See the `fold-api-*` child skills. |
 
-The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Easy `runtime_id` and never expose credentials or endpoints. Attaching or detaching a workspace remains an operator action through the Control UI or the `fold.attach` and `fold.detach` gateway methods because those methods keep Easy's binding state in sync.
+The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Easy `runtime_id` and never expose credentials or endpoints. Attaching or detaching a workspace remains an operator action through the Control UI or the `fold.attach` and `fold.detach` runtime methods because those methods keep Easy's binding state in sync.
 
 ## Workspace attachment state (the part the raw API can't see)
 
@@ -39,16 +39,16 @@ Interpretation:
 
 ## Attaching and detaching (use `fold.attach` / `fold.detach`, not raw SQL)
 
-These two gateway methods do the whole operation atomically, which is exactly why you reach for them instead of scripting it:
+These two runtime methods do the whole operation atomically, which is exactly why you reach for them instead of scripting it:
 
 - **`fold.attach`** creates the Fold project rooted at the workspace's `fold/` subdir, translates the container path, writes `foldProjectId` + `foldSubdir = 'fold'` back to the `workspaces` row, and starts indexing. Idempotent per workspace.
 - **`fold.detach`** cancels jobs, deletes the project and its index, and clears those columns. Destructive -- confirm with the operator first.
 
-**Don't** create a project with a raw `POST /projects` and then hand-patch the `workspaces` table with `sqlite3`: that re-implements `fold.attach` by hand, and a half-applied pair (project created but columns unwritten, or deleted but columns still set) leaves the gateway and UI pointing at a dead project. Re-attaching cleanly is just detach-then-attach -- there is no separate SQL dance.
+**Don't** create a project with a raw `POST /projects` and then hand-patch the `workspaces` table with `sqlite3`: that re-implements `fold.attach` by hand, and a half-applied pair (project created but columns unwritten, or deleted but columns still set) leaves the runtime and UI pointing at a dead project. Re-attaching cleanly is just detach-then-attach -- there is no separate SQL dance.
 
 After an attach, fix the project's other stored references: the `memory_systems` registry row (`fold_project` / `fold_project_id` -- re-bind with `memory_system_register`, though `memory_system_attach_fold` now verifies and heals a stale/half binding itself) and the "Related Fold projects" list in `AGENTS.md` if the workspace tracks code repos.
 
-Reading the columns with `sqlite3 ... SELECT` is fine, and often necessary -- `workspace_get` omits them, so it's the only way to see attachment state. It's hand-**writing** them that the gateway methods exist to prevent.
+Reading the columns with `sqlite3 ... SELECT` is fine, and often necessary -- `workspace_get` omits them, so it's the only way to see attachment state. It's hand-**writing** them that the runtime methods exist to prevent.
 
 ## Moving an indexed directory without re-indexing
 
@@ -66,7 +66,7 @@ That auto-attach is specific to agent Workspaces. Project default and ordinary s
 
 ## Container path mapping
 
-The gateway and Fold run in separate containers with different mounts to the same files. `FOLD_WORKSPACE_PREFIX` tells the gateway how to translate a workspace path into the Fold-visible path.
+The runtime and Fold run in separate containers with different mounts to the same files. `FOLD_WORKSPACE_PREFIX` tells the runtime how to translate a workspace path into the Fold-visible path.
 
 | Container | Mount | Example path |
 |---|---|---|
@@ -75,7 +75,7 @@ The gateway and Fold run in separate containers with different mounts to the sam
 
 When `FOLD_WORKSPACE_PREFIX` is set (e.g. `/data/workspaces`), `fold.attach` translates the workspace's local path to the Fold-visible path automatically. Without it, the raw container path is sent and will fail if the containers mount differently. When you create a project by hand over the HTTP API, you must supply the **Fold-visible** `root_path` yourself.
 
-## `fold.*` gateway methods (UI reference)
+## `fold.*` runtime methods (UI reference)
 
 These are the WebSocket RPC methods the Control UI calls. Each is a thin wrapper over the HTTP endpoints in the `fold-api-*` skills.
 

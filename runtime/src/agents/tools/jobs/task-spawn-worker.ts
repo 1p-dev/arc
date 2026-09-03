@@ -559,7 +559,7 @@ export function createTaskSpawnWorkerTool(
       //
       // The key follows the platform's job-worker convention
       // `agent:<id>:subagent:job-<jobId>-<runId>` (see
-      // deriveRoutingContextFromSessionKey in the gateway's
+      // deriveRoutingContextFromSessionKey in the runtime's
       // agents/routing/providers.ts). That is what makes the worker run derive
       // taskKind="job" so it matches the operator's `task=job` routing rule (and
       // its fallback chain). A bare-uuid subagent key derives taskKind="run",

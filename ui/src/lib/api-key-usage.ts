@@ -4,7 +4,7 @@
  * This is per-key spend through the raw LLM endpoints: calls that go straight
  * to a model and create no session, so they appear in none of the session-based
  * usage figures. Kept beside the gateway-client-usage normaliser for the same
- * reason -- the payload is a contract with the gateway, and coercing it in one
+ * reason -- the payload is a contract with the runtime, and coercing it in one
  * place keeps every surface reading the same shape.
  */
 
@@ -75,7 +75,7 @@ export function normaliseApiKeyUsage(payload: unknown): ApiKeyUsageResult {
       const byDay = Array.isArray(k.byDay) ? k.byDay : [];
       return {
         id: typeof k.id === "string" ? k.id : "",
-        // A key row can outlive the key itself; the gateway labels those, and an
+        // A key row can outlive the key itself; the runtime labels those, and an
         // unlabelled one must still be visible rather than becoming a blank row.
         name: typeof k.name === "string" && k.name.trim() ? k.name : "(unnamed key)",
         keyPrefix: typeof k.keyPrefix === "string" ? k.keyPrefix : null,

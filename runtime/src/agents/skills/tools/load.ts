@@ -73,7 +73,7 @@ type LimitNote = (content: string, limitBytes?: number) => LimitedSkillNote;
 /**
  * What this tool cannot reach for itself. The note homes are chunk 08's
  * `skill-notes.ts` and the hint defaults are chunk 13's `prompt-config.ts`; the
- * gateway never imports from the plugin and neither location has been ruled on.
+ * runtime never imports from the plugin and neither location has been ruled on.
  * The bundle roots are the plugin's for the usual reason: only it knows where
  * its own content sits.
  */
@@ -93,14 +93,14 @@ export interface SkillsLoadDeps {
 }
 
 /**
- * Soft output budget for skills_load. Kept under the gateway's
+ * Soft output budget for skills_load. Kept under the runtime's
  * TOOL_RESULT_MAX_CHARS (100_000 in
  * runtime/src/agents/pi-embedded-subscribe.tools.ts), which otherwise
  * blunt-truncates the tail of any oversized tool result with a generic
  * "…(truncated)…" marker — slicing the last skill mid-content with no signal
  * about which skill was cut. Now that there is no per-call skill count cap, a
  * single multi-skill load can hit that limit, so we stay under it and omit
- * whole skills with a named, actionable warning instead. If that gateway
+ * whole skills with a named, actionable warning instead. If that runtime
  * constant changes, update this to match.
  */
 const MAX_OUTPUT_CHARS = 92_000;
@@ -525,8 +525,8 @@ export function createSkillsLoadTool(
           const body = preview
             ? formatPreview(limitSkillNoteForLoad, only.name, only.hit, only.hit.content, only.notes ?? null, only.changeRoute)
             : formatHit(limitSkillNoteForLoad, only.name, only.hit, only.hit.content, only.notes ?? null, only.changeRoute);
-          // A single skill can itself exceed the gateway tool-result limit. Warn
-          // at the top (survives the gateway's tail-truncation) so the agent
+          // A single skill can itself exceed the runtime tool-result limit. Warn
+          // at the top (survives the runtime's tail-truncation) so the agent
           // knows the content below is cut rather than acting on a partial skill.
           const overBy = body.length - MAX_OUTPUT_CHARS;
           const warn = overBy > 0
@@ -545,7 +545,7 @@ export function createSkillsLoadTool(
       if (hits.length > 0) {
         const modeTag = preview ? " (preview)" : "";
         // Budget-aware assembly. With no per-call skill cap, a multi-skill load
-        // can exceed the gateway's blunt tool-result truncation, which would
+        // can exceed the runtime's blunt tool-result truncation, which would
         // slice the final skill mid-content. Include whole skills until the
         // budget is reached, then omit the rest with a named warning.
         let used = 3_000 + persistFooter.length + misses.length * 700; // headroom: summary, warning, separators, miss blocks
@@ -565,7 +565,7 @@ export function createSkillsLoadTool(
           deliveredNames.push(h.name);
         }
 
-        // Warning first so it survives the gateway's tail-truncation of an oversized result.
+        // Warning first so it survives the runtime's tail-truncation of an oversized result.
         if (omitted.length > 0) {
           sections.push(
             `> ⚠️ Result too large — omitted ${omitted.length} skill(s) to stay under the tool-result limit: ${omitted.join(", ")}. Load them in a separate \`skills_load\` call (use \`preview: true\` to scan first).`,

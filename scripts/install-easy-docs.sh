@@ -199,7 +199,7 @@ chmod 755 "${PREFIX}"/bin/* 2>/dev/null || true
 if compgen -G "${PREFIX}/test/*" >/dev/null; then
   chmod 755 "${PREFIX}"/test/*.py "${PREFIX}"/test/*.mjs 2>/dev/null || true
 fi
-# World-readable: the gateway runs as a non-root user and must be able to read
+# World-readable: the runtime runs as a non-root user and must be able to read
 # the venv and the CLI.
 chmod -R a+rX "$PREFIX"
 
@@ -260,7 +260,7 @@ elif [[ -f "${PREFIX}/test/smoke.mjs" ]]; then
   log 'smoke test passed'
 fi
 
-# The install is only useful if the gateway user can actually reach the binaries.
+# The install is only useful if the runtime user can actually reach the binaries.
 if [[ -n "$GATEWAY_USER" ]] && id "$GATEWAY_USER" >/dev/null 2>&1; then
   if su -l "$GATEWAY_USER" -c 'command -v easy-docs >/dev/null 2>&1'; then
     log "easy-docs is on PATH for ${GATEWAY_USER}"

@@ -23,7 +23,7 @@ const transcript = { ageMs: null as number | null };
 // there is no operator action outstanding -- they are already here.
 const operator = { engaged: false, interrupted: false };
 
-// The orchestrator is gateway code now and binds `transcriptAgeMs` from the
+// The orchestrator is runtime code now and binds `transcriptAgeMs` from the
 // module directly, so a double aimed at the seam is inert against it.
 vi.mock("../../runtime/src/jobs/model/coordination-context.js", async () => {
   const actual = await vi.importActual<
@@ -316,7 +316,7 @@ describe("taskless active run watchdog (#315)", () => {
 
   // #568. Both of these are about the fifteen minutes, from opposite ends: one
   // shortens them when the coordinator is already known to have stopped, the
-  // other makes them legible afterwards. The reported case was a gateway
+  // other makes them legible afterwards. The reported case was a runtime
   // restart killing a coordinator on its first planning turn; the job read
   // `active` with no tasks, no activities and an empty orchestrator record for
   // fifteen minutes, then recovered with nothing on the trail to say it had.

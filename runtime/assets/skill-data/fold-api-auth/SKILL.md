@@ -18,9 +18,9 @@ Effective project access is the intersection of the API token's scope and the ow
 
 ## Find the existing authority
 
-The gateway is provisioned with the Fold credential. Search `oc_vault` metadata for the Fold item and keep its command reference. Existing durable assignment works immediately; if it is absent, request it once with `oc_vault` and retry after assignment. `easy-vault` never asks Main to approve each command.
+The runtime is provisioned with the Fold credential. Search `oc_vault` metadata for the Fold item and keep its command reference. Existing durable assignment works immediately; if it is absent, request it once with `oc_vault` and retry after assignment. `easy-vault` never asks Main to approve each command.
 
-The Fold URL is non-secret integration metadata. Read it through `fold-tools` or the configured integration, not by inspecting gateway ENV or config. If no Fold integration or item exists, tell the user that Fold is not configured rather than trying to mint a token.
+The Fold URL is non-secret integration metadata. Read it through `fold-tools` or the configured integration, not by inspecting runtime ENV or config. If no Fold integration or item exists, tell the user that Fold is not configured rather than trying to mint a token.
 
 Fold bootstrap and admin-key recovery belong to a trusted operator surface. They must capture any one-time token directly into the vault. An ordinary agent must not put an admin or bootstrap credential in chat or persistent command text.
 

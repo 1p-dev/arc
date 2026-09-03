@@ -131,7 +131,7 @@ prefix, wrong target, retired secret. Do not declare done on a green
 
 **(a) Reachability check (deterministic).** `tool_reachable({ name, agentId })`
 answers whether the jailed agent can reach the tool right now, using the *same*
-predicate the gateway enforces -- so it can't drift from the live boundary.
+predicate the runtime enforces -- so it can't drift from the live boundary.
 `reachable: true` is the proof; on `false` the returned `hints` say why (wrong
 prefix, not targeted, not yet verified, or not yet in the persisted allowlist).
 
@@ -139,7 +139,7 @@ Going live is gated on the mandatory test (step 2): `tool_create` leaves the
 tool `verification: pending` and grants it to NO agent; the passing
 `tool_test({ live: true })` is what promotes it AND re-provisions each sandboxed
 `availableToAgents` target **in-process**, so it enters that agent's persisted
-allowlist immediately -- **no gateway restart needed**. The tool_test response's
+allowlist immediately -- **no runtime restart needed**. The tool_test response's
 `reprovisioned: [<agentId>, ...]` confirms which jailed agents it went live for.
 A later `tool_update` resets to pending and WITHDRAWS the tool until you
 re-test. `reprovisioned` lists agents whose persisted allowlist CHANGED

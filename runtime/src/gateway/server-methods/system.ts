@@ -25,7 +25,7 @@ export const systemHandlers: GatewayRequestHandlers = {
     );
   },
   /**
-   * Force a full gateway restart by touching `env.vars` in openclaw.json: an
+   * Force a full runtime restart by touching `env.vars` in openclaw.json: an
    * env mutation matches no reload rule, so the config watcher falls through to
    * a restart instead of a hot reload.
    *
@@ -44,7 +44,7 @@ export const systemHandlers: GatewayRequestHandlers = {
       try {
         await mutateConfigFile(
           (config) => {
-            // env.vars changes match no reload rule, so they trigger a full gateway restart
+            // env.vars changes match no reload rule, so they trigger a full runtime restart
             config.env ??= {};
             config.env.vars ??= {};
             config.env.vars.EASY_RESTART_AT = new Date().toISOString();

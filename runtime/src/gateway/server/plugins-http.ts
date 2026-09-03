@@ -33,7 +33,7 @@ function createPluginRouteRuntimeClient(params: {
   gatewayAuthSatisfied?: boolean;
 }): GatewayRequestOptions["client"] {
   // Plugin-authenticated webhooks can still use non-admin subagent helpers,
-  // but they must not inherit admin-only gateway methods by default.
+  // but they must not inherit admin-only runtime methods by default.
   const scopes =
     params.requiresGatewayAuth && params.gatewayAuthSatisfied !== false
       ? [ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE]

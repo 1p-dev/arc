@@ -1,6 +1,6 @@
 ---
 name: heal
-description: "Router for anything broken or degraded in Easy. Search or load this for UI, login and connection faults; missing chats or stuck runs; model/provider failures; disk or memory pressure; hosted sites; jobs/workers; Fold/indexing; triggers; companion nodes; gateway crashes; or any unexplained problem. Routes to the hidden specialist skills."
+description: "Router for anything broken or degraded in Easy. Search or load this for UI, login and connection faults; missing chats or stuck runs; model/provider failures; disk or memory pressure; hosted sites; jobs/workers; Fold/indexing; triggers; companion nodes; runtime crashes; or any unexplained problem. Routes to the hidden specialist skills."
 tier: core
 tags: [heal, recovery, diagnosis, troubleshooting, repair, broken, debug, routing]
 ---
@@ -11,7 +11,7 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 
 | Area | Load |
 | --- | --- |
-| First response: UI, login, connection, missing feature, gateway or service | `heal-troubleshooting` |
+| First response: UI, login, connection, missing feature, runtime or service | `heal-troubleshooting` |
 | Unclear fault or evidence gathering | `heal-scan-evidence` |
 | Critical disk space or disk safeguard | `heal-diskspace` |
 | Routine storage tidy-up the operator asked for, at any disk level | `storage-cleanup` |
@@ -19,7 +19,7 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | Protected exec reservation, stuck exec cancellation or process kill that does not settle | `heal-exec-reservation` |
 | Chat identity, transcript generations, sidebar or Trash semantics | `heal-chat-history` |
 | Lost chat, missing child, orphaned row, missing transcript or archive recovery | `heal-chat-recovery` |
-| Stuck reply, vanished run or gateway restart | `active-runs` |
+| Stuck reply, vanished run or runtime restart | `active-runs` |
 | Model, provider, credential, quota, cache or outage | `heal-models-providers` |
 | Legacy vault entry, ENV/file consumer, credential conversion or migration repair | `heal-vault-migration` |
 | Hosted site, process, port or public URL | `heal-hosting` |

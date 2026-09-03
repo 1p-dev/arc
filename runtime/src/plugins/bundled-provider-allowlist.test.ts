@@ -12,7 +12,7 @@ import { resolveBundledProviderCompatPluginIds } from "./providers.js";
  * This replaces `ensure-easy-models-trust.test.ts`. That hook forced the id
  * into `plugins.allow` because the loader's compat filter dropped NON-bundled
  * plugins from provider-hook loading unless the allow-list named them (tenant
- * 1a2b3c4e, 2026-05-29). easy-models became a BUNDLED gateway extension in
+ * 1a2b3c4e, 2026-05-29). easy-models became a BUNDLED runtime extension in
  * chunk 11, and verify-33 confirmed live that the curated catalogues still
  * prune with no allow-list entry: on mai none of anthropic, zai, google,
  * moonshot or cloud-ollama is in `plugins.allow`, and all of them register and

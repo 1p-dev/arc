@@ -11,7 +11,7 @@ import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools
  * three suites (live-attach, hard-excluded, owner-only-authority) do not pin
  * -- the definition bytes the model reads, the argument errors, toolset
  * expansion and clamping, the "Now available" summary lines, and the
- * load_failed envelope. Written before the loader moves to the gateway;
+ * load_failed envelope. Written before the loader moves to the runtime;
  * every case here must pass unchanged after.
  */
 

@@ -26,7 +26,7 @@ export default function DebugSessions() {
           <PageHeader
             icon={Boxes}
             title="Conversations"
-            description="Every agent conversation the gateway has loaded. Click a row to inspect its transcript, model, and tool calls."
+            description="Every agent conversation the runtime has loaded. Click a row to inspect its transcript, model, and tool calls."
           />
         )}
         <div className="flex-1 min-h-0">

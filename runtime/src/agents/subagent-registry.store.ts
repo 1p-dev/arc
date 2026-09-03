@@ -47,7 +47,7 @@ export function resolveSubagentRegistryPath(): string {
 }
 
 // G1 patch (turn-timing follow-up): getSubagentRunsSnapshotForRead re-reads
-// this file on every gateway session-row build (several times per turn), and a
+// this file on every runtime session-row build (several times per turn), and a
 // CPU profile showed the repeated parse of a multi-MB runs.json dominating the
 // post-first-token stretch of each turn. Cache the parsed map in a single
 // module-level entry validated against the file's mtime + size on every call,

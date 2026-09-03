@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Scan for orphaned coding agent processes after a gateway restart.
+# Scan for orphaned coding agent processes after a runtime restart.
 #
-# Background coding agents (Claude Code, Codex CLI) spawned by the gateway
-# can outlive the session that started them when the gateway restarts.
+# Background coding agents (Claude Code, Codex CLI) spawned by the runtime
+# can outlive the session that started them when the runtime restarts.
 # This script finds them and reports their state.
 #
 # Usage:

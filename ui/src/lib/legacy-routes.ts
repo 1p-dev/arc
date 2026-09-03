@@ -11,7 +11,7 @@
  */
 export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]> = [
   // Admin paths that were themselves renamed once the pages were named for
-  // what they hold: Maintenance became Gateway, Site became Branding.
+  // what they hold: Maintenance became Runtime, Site became Branding.
   ["/admin/maintenance", "/admin/gateway"],
   ["/admin/site", "/admin/branding"],
   // The Backups Import tab is one tab, so its slug went singular. The plural

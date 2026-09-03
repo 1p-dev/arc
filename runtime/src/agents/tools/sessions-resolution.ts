@@ -100,9 +100,9 @@ export function resolveInternalSessionKey(params: {
 }
 
 /**
- * Sessions spawned by the requester, or null when the gateway listing failed.
+ * Sessions spawned by the requester, or null when the runtime listing failed.
  * Callers must fail closed on null, but should say "could not verify" rather
- * than presenting a transient gateway error as a visibility-policy denial.
+ * than presenting a transient runtime error as a visibility-policy denial.
  */
 export async function listSpawnedSessionKeys(params: {
   requesterSessionKey: string;
@@ -273,7 +273,7 @@ async function resolveSessionKeyFromSessionId(params: {
   mainTargetKey?: string;
 }): Promise<SessionReferenceResolution> {
   try {
-    // Resolve via gateway so we respect store routing and visibility rules.
+    // Resolve via runtime so we respect store routing and visibility rules.
     const result = await sessionsResolutionDeps.callGateway<{ key?: string }>({
       method: "sessions.resolve",
       params: {
@@ -433,7 +433,7 @@ export async function resolveSessionReference(params: {
     rawInput === "current" && params.requesterInternalKey ? params.requesterInternalKey : rawInput;
   // The configured mainKey/alias spellings are the same alias family as
   // "main". When requester-relative resolution is on, resolve them locally --
-  // the gateway's sessions.resolve would canonicalize the bare mainKey to the
+  // the runtime's sessions.resolve would canonicalize the bare mainKey to the
   // DEFAULT agent's main, reproducing the wrong-agent bug for other agents.
   const isMainAliasFamily =
     raw === "main" ||

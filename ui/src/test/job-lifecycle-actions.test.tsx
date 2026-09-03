@@ -2,7 +2,7 @@
 
 // The job page's actions menu offered Archive and Delete only, so stopping,
 // resuming or closing a job meant asking for it in chat. It now offers Stop,
-// Resume and Close, each shown only in the state the gateway will accept it.
+// Resume and Close, each shown only in the state the runtime will accept it.
 // These assertions pin both halves of that: which control appears in which
 // state, and that clicking one makes the call it claims to make.
 
@@ -64,7 +64,7 @@ describe("job action availability", () => {
   });
 
   it("does not offer Resume for a job waiting on an operator answer", () => {
-    // The gateway refuses this one with pending_review: the question needs
+    // The runtime refuses this one with pending_review: the question needs
     // answering, not a resume. Better to hide the control than to let the
     // operator find out by clicking it.
     const awaiting = job({

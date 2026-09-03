@@ -2,12 +2,12 @@
  * How a model's routing key is spelled, UI side.
  *
  * This mirrors `modelKey` in `runtime/src/agents/model-key.ts`, which is the
- * gateway's canonical derivation. The UI cannot import from the gateway
+ * runtime's canonical derivation. The UI cannot import from the runtime
  * package, so the rule is duplicated here rather than shared -- and that
  * duplication is the thing to be careful about, because #491 was caused by
  * exactly this key having two spellings.
  *
- * Keep the two in step. If the gateway's derivation changes, this changes with
+ * Keep the two in step. If the runtime's derivation changes, this changes with
  * it: any divergence means an operator's ignore is written under a key the
  * router will never read, and nothing errors when that happens.
  */

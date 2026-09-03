@@ -1694,7 +1694,7 @@ export async function refreshSyncOperation(
     // 1.72.1: a running job answers finished=false however long it runs, and
     // expiry lands ~60-75s after the job ends -- the default 60s
     // --rc-job-expire-duration plus its 10s reaper). So "job not found" means
-    // the transfer ENDED and we asked too late: after a gateway restart with
+    // the transfer ENDED and we asked too late: after a runtime restart with
     // the row left running, or a poll tick that overran the window. The
     // outcome cannot be recovered either -- the job's stats group dies with
     // it and reads back as zeros, indistinguishable from "nothing measured".
@@ -1744,7 +1744,7 @@ const WORKSPACE_REMOTE_SIZE_CACHE_MAX = 256;
  * The remote-size cache, held on the process rather than in module scope.
  *
  * Plugin code reaches this module through `easy/plugin-sdk/easy-workspaces`,
- * which the plugin loader evaluates in its own graph, while the gateway's own
+ * which the plugin loader evaluates in its own graph, while the runtime's own
  * callers import it directly. Two caches would mean two windows over the same
  * 30-second TTL: the attach preflight and the sync path could read DIFFERENT
  * sizes for one remote inside that window, and the capacity decision that gates

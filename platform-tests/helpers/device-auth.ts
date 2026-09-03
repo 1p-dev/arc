@@ -2,9 +2,9 @@
  * Low-level device-auth WebSocket connect for tests.
  *
  * The openclaw-test `GatewayTestClient` always presents `auth.token` (the shared
- * master gateway token). To exercise the per-device flow we need to connect
+ * master runtime token). To exercise the per-device flow we need to connect
  * presenting a `bootstrapToken` or `deviceToken` instead. This helper mirrors
- * the gateway's v3 device-auth handshake (Ed25519-signed connect challenge) and
+ * the runtime's v3 device-auth handshake (Ed25519-signed connect challenge) and
  * lets a test choose which credential field to send.
  *
  * Uses Node's global WebSocket (Node 22+) so it needs no extra dependency.
@@ -191,9 +191,9 @@ export function deviceConnect(
 }
 
 /**
- * A persistent device-auth gateway client: connects presenting a chosen
+ * A persistent device-auth runtime client: connects presenting a chosen
  * credential (bootstrap or device token) and then supports request() RPC. Use
- * this when a test must act as an operator on a device-auth-enabled gateway --
+ * this when a test must act as an operator on a device-auth-enabled runtime --
  * e.g. to revoke a device -- where the shared-token GatewayTestClient cannot
  * pair its own device.
  */

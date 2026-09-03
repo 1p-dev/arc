@@ -417,10 +417,10 @@ export async function handleToolsInvokeHttpRequest(
   // Build tool list (core + plugin tools). Bind the CALLING agent's workspace:
   // resolveEffectiveToolPolicy already resolved `agentId` from sessionKey, but
   // without an explicit workspaceDir createEasyTools falls through to
-  // resolveWorkspaceRoot(undefined) === process.cwd() (the gateway's cwd), so
+  // resolveWorkspaceRoot(undefined) === process.cwd() (the runtime's cwd), so
   // every workspace-scoped tool (save_memory agent-scope, workspace-local
   // skill/notes resolution, workspace_write_file, ...) would operate on the
-  // wrong tree regardless of which agent the caller named. Use the gateway's
+  // wrong tree regardless of which agent the caller named. Use the runtime's
   // canonical agentId->workspace resolver, the same one the memory managers and
   // run path use. When agentId is unresolved the sessionKey is a main/default
   // session, so fall back to the default agent's workspace (matching how the
@@ -481,7 +481,7 @@ export async function handleToolsInvokeHttpRequest(
     ],
   });
 
-  // Gateway HTTP-specific deny list — applies to ALL sessions via HTTP.
+  // Runtime HTTP-specific deny list — applies to ALL sessions via HTTP.
   //
   // Operator entries are trimmed and compared case-insensitively. Tool names
   // are lower case, so an entry written as "Cron" or " cron" could never equal

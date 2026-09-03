@@ -6,7 +6,7 @@
  *
  * Moved from the plugin in plugin-migration chunk 16 (`src/hooks/passthrough.ts`);
  * the body is the plugin's. `plugin/index.ts` still calls the installer,
- * through the `easy/plugin-sdk/easy-operator-channel` seam, because the gateway
+ * through the `easy/plugin-sdk/easy-operator-channel` seam, because the runtime
  * has no core-side typed-hook registration -- chunk 22 owns that design, and
  * deletes the call.
  */

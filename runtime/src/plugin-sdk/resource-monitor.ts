@@ -3,7 +3,7 @@
 // cgroup envelope in-process; plugins read the latest snapshot and subscribe
 // to episode-deduped alert actions (notify tiers, open-chat, recovered).
 // State lives on a globalThis singleton, so this subpath entry shares it with
-// the gateway chunks. Fail-open contract: a missing or stale snapshot means
+// the runtime chunks. Fail-open contract: a missing or stale snapshot means
 // "unknown", never "healthy"; subscriber errors are isolated by the emitter.
 
 export {
@@ -23,7 +23,7 @@ export type { AlertAction, AlertTier } from "../infra/resource-alerts.js";
 export type { PressureState } from "../infra/resource-pressure.js";
 // Load governor (#138 Phase 3): posture reads and admission checks for
 // plugin choke points (orchestrator claims/resumes, worker spawn pacing).
-// Same globalThis singleton as the gateway; decisions fail open when the
+// Same globalThis singleton as the runtime; decisions fail open when the
 // governor is not running or the snapshot is stale.
 export {
   checkGovernor,

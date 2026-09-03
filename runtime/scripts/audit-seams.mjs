@@ -494,7 +494,7 @@ async function buildMissingPackages(params = {}) {
       continue;
     }
     const missing = Object.keys(pkg.dependencies ?? {})
-      // The gateway itself, under either of its names (src/canon/env-names.ts).
+      // The runtime itself, under either of its names (src/canon/env-names.ts).
       .filter((dep) => dep !== "easy" && dep !== "openclaw" && !rootDeps.has(dep))
       .toSorted(compareStrings);
     if (missing.length === 0) {

@@ -41,4 +41,4 @@ You auto-search your canonical primary Memory, shared Memories connected to the 
 - `memory_system_attach_fold` — switch on search for a registered system that has **no Fold project yet** (`memory_system_list` shows `fold_project` null) — or whose search finds nothing: it verifies and heals an existing broken/stale/half binding too. Creates the project at its content dir and stores the binding; indexing takes a little while. Moving an already-indexed system is `fold_relocate` (see `fold-tools`), never detach+recreate.
 
 ## Fold directly
-- **`fold-api`** / **`fold-tools`** — drive a Fold instance over HTTP / the `fold.*` gateway RPCs, beyond what `context_search` already covers.
+- **`fold-api`** / **`fold-tools`** — drive a Fold instance over HTTP / the `fold.*` runtime RPCs, beyond what `context_search` already covers.

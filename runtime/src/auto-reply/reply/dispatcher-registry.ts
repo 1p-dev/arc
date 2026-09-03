@@ -1,6 +1,6 @@
 /**
  * Global registry for tracking active reply dispatchers.
- * Used to ensure gateway restart waits for all replies to complete.
+ * Used to ensure runtime restart waits for all replies to complete.
  */
 
 type TrackedDispatcher = {

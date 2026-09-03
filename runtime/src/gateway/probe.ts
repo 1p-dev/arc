@@ -116,7 +116,7 @@ export async function probeGateway(opts: {
           });
           return;
         }
-        // Once the gateway has accepted the session, a slow follow-up RPC should no longer
+        // Once the runtime has accepted the session, a slow follow-up RPC should no longer
         // downgrade the probe to "unreachable". Give detail fetching its own budget.
         armProbeTimer(() => {
           settle({

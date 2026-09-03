@@ -634,7 +634,7 @@ function ResolvedSearchPage() {
   const showMessages = scope === "all";
   const showSessions = scope === "all";
 
-  // Recent sessions via gateway RPC (with titles)
+  // Recent sessions via runtime RPC (with titles)
   const { sessions: allSessions, loading: sessionsLoading } = useRecentSessions(agents, agents[0]?.id ?? "", true, scopedProjectId);
 
   // Placeholder slices

@@ -2746,7 +2746,7 @@ export function recoverExpiredEngramLeases(
       )
       .all(now) as QueueRow[];
     // The owner matters. Passing null made `foreignOwner` permanently false, so
-    // a row left behind by a previous gateway process was reported as this
+    // a row left behind by a previous runtime process was reported as this
     // coordinator's own missed deadline (agency-agent#627).
     result = recoverEngramRowsInTransaction(expired, now, currentOwner, db);
     const failureReason =

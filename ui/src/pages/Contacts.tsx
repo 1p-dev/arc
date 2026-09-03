@@ -235,7 +235,7 @@ export default function Contacts() {
     }
     setLoading(true);
     try {
-      // One query covers names and tags now; the gateway matches both.
+      // One query covers names and tags now; the runtime matches both.
       const data = await gwCall<{ contacts: Contact[] }>(gw, "contacts.list", {
         listId: requestListId,
         query: search || undefined,
@@ -318,9 +318,9 @@ export default function Contacts() {
 
         {error && (() => {
           const isMissingMethod = /unknown method:/i.test(error);
-          const title = isMissingMethod ? "Gateway plugin not loaded" : "Couldn't reach the gateway";
+          const title = isMissingMethod ? "Runtime plugin not loaded" : "Couldn't reach the runtime";
           const detail = isMissingMethod
-            ? "The Easy plugin (where Contacts lives) isn't loaded on your gateway. Restart the gateway from the Easy repo to enable this page."
+            ? "The Easy plugin (where Contacts lives) isn't loaded on your runtime. Restart the runtime from the Easy repo to enable this page."
             : error;
           return (
             <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">

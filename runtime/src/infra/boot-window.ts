@@ -29,7 +29,7 @@ function sleepUnref(ms: number): Promise<void> {
   return new Promise((resolve) => {
     const t = setTimeout(resolve, ms);
     // Never hold a process open for this. The work behind the wait is
-    // best-effort work on a gateway that is already serving; a CLI process
+    // best-effort work on a runtime that is already serving; a CLI process
     // that happens to evaluate this module must still be able to exit.
     (t as unknown as { unref?: () => void }).unref?.();
   });
@@ -45,7 +45,7 @@ function sleepUnref(ms: number): Promise<void> {
  * records WALL, and the wall of an awaited subprocess during boot is mostly
  * other people's work.
  *
- * Two bounded phases: wait for the gateway to report ready, then wait for the
+ * Two bounded phases: wait for the runtime to report ready, then wait for the
  * event loop to go quiet. BOTH are capped, and the work runs when a cap
  * expires. The cap is the safety property, not a fallback: the work behind this
  * wait is work the platform is broken without, so a wait that could become

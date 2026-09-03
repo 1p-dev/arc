@@ -17,7 +17,7 @@
  * Moved from the plugin in plugin-migration chunk 16
  * (`src/tools/whatsapp-connect.ts`); the body is the plugin's.
  * `serveFilePath` and `removeServedFile` come straight from `serve-file.ts`
- * beside it -- chunk 14 moved that here, and a gateway module must never reach
+ * beside it -- chunk 14 moved that here, and a runtime module must never reach
  * through the `easy-hosting` seam to a module in its own tree. The three canon
  * helpers below are the const arrows the `easy-paths` seam exposed, kept as
  * local aliases so every call site is unchanged.
@@ -54,7 +54,7 @@ const statePath = easyStatePath;
  * lay out their filesystems differently and a path that works on one host
  * proves nothing about another:
  *
- *  1. the extensions the gateway build ships, under the running dist
+ *  1. the extensions the runtime build ships, under the running dist
  *     directory. `resolveEasyDistDir` is the same probe the boot warm-up
  *     uses -- ask the module system for the package (`easy`, then `openclaw`
  *     for an image built before the rename), fall back to the process entry
@@ -68,7 +68,7 @@ const statePath = easyStatePath;
  *     under the state directory rather than under `$HOME`.
  *
  * IMPORTANT: only `.js` files work. `createRequire` here is plain Node.js, not
- * jiti-enhanced, so it cannot load `.ts` sources. The gateway loads `.ts` via
+ * jiti-enhanced, so it cannot load `.ts` sources. The runtime loads `.ts` via
  * jiti; this tool does not.
  *
  * Exported for the test that pins the two resolutions; it is deliberately NOT
@@ -329,11 +329,11 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
           }
 
           case "disconnect": {
-            // Preferred path: the gateway's full logout flow via the in-process
+            // Preferred path: the runtime's full logout flow via the in-process
             // bridge published in server.impl.ts -- stops the live inbound
             // listener, clears creds through the extension's logoutAccount, and
             // marks the account logged-out so the auto-restart loop stays
-            // quiet. Same flow as the native channels.logout RPC. No gateway
+            // quiet. Same flow as the native channels.logout RPC. No runtime
             // restart needed afterwards.
             const logout = (
               globalThis as {
@@ -359,7 +359,7 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
               }
             }
 
-            // Fallback (bridge unavailable -- e.g. older gateway): delete the
+            // Fallback (bridge unavailable -- e.g. older runtime): delete the
             // auth directories directly. This cannot stop the in-memory
             // listener, hence the restart recommendation.
             const credentialDirs = resolveCredentialLayout({

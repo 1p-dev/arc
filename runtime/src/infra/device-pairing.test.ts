@@ -504,7 +504,7 @@ describe("device revocation denylist", () => {
       deviceId: "device-1",
     });
 
-    // Now denylisted: the gateway bootstrap auto-approve must refuse a re-pair.
+    // Now denylisted: the runtime bootstrap auto-approve must refuse a re-pair.
     await expect(isDeviceRevoked("device-1", baseDir)).resolves.toBe(true);
 
     // Persisted to devices/revoked.json (so it survives a fresh load / restart).

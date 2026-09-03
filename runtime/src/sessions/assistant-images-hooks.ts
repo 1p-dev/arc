@@ -77,7 +77,7 @@ function extractToolResultText(content: unknown, error: unknown): string {
  *          the UI has something to render under the attachments.
  *
  * Both caches live on `globalThis.__*` to survive Easy's double-eval
- * of the plugin module (hook context vs gateway context, separate
+ * of the plugin module (hook context vs runtime context, separate
  * closures). Each cache entry carries its own expiry timer; re-stashing
  * cancels the previous timer (a stale timer must never delete a newer
  * entry — that exact race silently dropped image deliveries when image

@@ -1,5 +1,5 @@
 /**
- * Chunk 14 pin: the `observe.*` gateway methods at their RPC boundary. Written
+ * Chunk 14 pin: the `observe.*` runtime methods at their RPC boundary. Written
  * against the plugin implementation (`plugin/src/rpc/observe.ts`) and repointed,
  * unchanged, at the core handler map it became.
  *

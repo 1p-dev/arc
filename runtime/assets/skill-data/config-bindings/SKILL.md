@@ -72,7 +72,7 @@ Both shapes are `.strict()`.
    - Direct: any id not starting with `oc_` or `on_`.
    - Group: `oc_<group>:topic:<root>` optionally with `:sender:ou_<sender>`.
 
-These checks happen at config load. A bad id fails the gateway start.
+These checks happen at config load. A bad id fails the runtime start.
 
 ## `projectId` decides where the conversations end up
 
@@ -89,7 +89,7 @@ file into different Projects.
 
 Omitting it stays valid: the field is optional precisely so every binding
 written before it existed keeps loading, and a bindings block that fails
-validation can stop the gateway starting.
+validation can stop the runtime starting.
 
 ## The unspoken rule: `agentId` must exist
 
@@ -110,7 +110,7 @@ Bindings are evaluated top-to-bottom. The first match wins. Put narrow matches (
 
 `bindings` is a top-level ARRAY. **`site_admin`'s `update_config` cannot write
 it** -- that action takes an object (`Record<string, any>`) and merges into the
-existing value, so passing an array fails validation. Use the gateway tool's
+existing value, so passing an array fails validation. Use the runtime tool's
 root merge-patch, which replaces the array wholesale. It is a ROOT patch (RFC
 7386) with **no `path` argument**, so nest the value under `bindings` in `raw`;
 pass `baseHash` from `config.get` so a concurrent write is rejected rather than
@@ -118,7 +118,7 @@ silently overwritten. Read the current value
 first, prepend the narrower binding, then write the full array back:
 
 ```
-gateway({
+runtime({
   action: "config.patch",
   raw: JSON.stringify({ bindings: [
     { type: "route", agentId: "designer", match: { channel: "telegram", peer: { kind: "direct", id: "555000123" } } },
@@ -134,7 +134,7 @@ Note the narrower binding comes first.
 ### Add an ACP binding for a Discord channel
 
 ```
-gateway({
+runtime({
   action: "config.patch",
   raw: JSON.stringify({ bindings: [
     /* existing bindings... */

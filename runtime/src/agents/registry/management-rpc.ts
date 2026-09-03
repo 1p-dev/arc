@@ -4,7 +4,7 @@ import type { EasyConfig } from "../../config/config.js";
 
 /**
  * `registeredAgentIdsFromConfig` lived in the `easy-config` seam itself rather
- * than in a gateway module -- it is `listAgentIds` made tolerant of the null
+ * than in a runtime module -- it is `listAgentIds` made tolerant of the null
  * config a hook context can hand over. Kept here so the call sites below stay
  * byte-identical; it dies with the seam.
  */
@@ -38,7 +38,7 @@ import {
  * What this registrar needs from its host.
  *
  * `createAgentFromSpec` is INJECTED so the contract test can drive the two
- * call sites against a fake; the default binding below is the gateway's own
+ * call sites against a fake; the default binding below is the runtime's own
  * module (`agents/forge/create-agent-from-spec.ts`), with the skill-index
  * refresh rooted by the canon (the chunk 23 roots step). The shape is what
  * the two call sites actually read, not the full outcome type.
@@ -78,7 +78,7 @@ export type AgentManagementHost = {
 };
 
 /**
- * Register every gateway method for agent lifecycle management:
+ * Register every runtime method for agent lifecycle management:
  *   - `agents.profiles` — the roster (name, domain, strengths…) by default;
  *     `detail: true` adds the full card, provision skills and tools config
  *     (wire shape owned by `agent-profiles-wire.ts`)
@@ -100,10 +100,10 @@ export type AgentManagementHost = {
  * tool-configuration RPCs (`agent.tools.*`) that sit alongside this surface.
  *
  * Awaits boot-state's `profilesReadyGate()` (armed and resolved by the
- * gateway's boot sequence, `src/gateway/easy-boot.ts`) before responding to
+ * runtime's boot sequence, `src/gateway/easy-boot.ts`) before responding to
  * `agents.profiles` so the hydration pass has finished seeding builtins +
  * config-only agents. A process whose boot never armed the gate (minimal or
- * test gateways) answers immediately, as the old missing-gate read did.
+ * test runtimes) answers immediately, as the old missing-gate read did.
  */
 function registerAgentManagementRpcs(api: AgentManagementHost): void {
   api.registerGatewayMethod("agents.profiles", async ({ params, respond }: any) => {
@@ -278,7 +278,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     // Update identity.avatar in config -- under the shared lock with a fresh
     // read and a runtime snapshot refresh (#139). The old raw write persisted
     // the stale pre-read config (lost-update risk) and was invisible to the
-    // running gateway until restart.
+    // running runtime until restart.
     try {
       await mutateConfigFile((fresh) => {
         const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
@@ -530,7 +530,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       });
       if (!outcome.ok) {
         // Log the full rejection body server-side BEFORE responding: a failed
-        // forge otherwise leaves no trace in the gateway logs (the payload
+        // forge otherwise leaves no trace in the runtime logs (the payload
         // goes only to the UI), which is what made the #88 incident
         // undiagnosable from the server.
         api.logger.warn(
@@ -602,7 +602,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       respond(false, { error: "cannot_delete_default", message: "Cannot delete the default agent." }); return;
     }
 
-    // The full teardown lives in the shared core (the gateway's
+    // The full teardown lives in the shared core (the runtime's
     // agents/registry/delete.ts, via easy-agent-lifecycle) —
     // one implementation for this RPC (trashes data, the UI contract) and the
     // confirm-locked agent_delete tool (keeps data). The core also writes the

@@ -120,7 +120,7 @@ Every image build is triggered by a tag push or run by hand. A plain `v*` tag re
 
 | Workflow | File | Builds | Triggers |
 |---|---|---|---|
-| Gateway (Build) | `.github/workflows/gateway-build.yml` | The runtime image from the root `Dockerfile` | `v*`, `gateway-v*`, manual |
+| Runtime (Build) | `.github/workflows/gateway-build.yml` | The runtime image from the root `Dockerfile` | `v*`, `gateway-v*`, manual |
 | UI (Build) | `.github/workflows/ui-build.yml` | The UI image from `Dockerfile.ui` | `v*`, `ui-v*`, manual |
 | Search Indexer (Build) | `.github/workflows/search-indexer-build.yml` | The search indexer, context `services/search-indexer` | `v*`, `search-v*`, manual |
 | Voice Bot (Build) | `.github/workflows/voice-bot-build.yml` | The voice bot, context `services/voice-bot` | `v*`, `voice-v*`, manual |

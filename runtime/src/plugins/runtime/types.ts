@@ -210,7 +210,7 @@ export type PreparedAgentTaskAttachment = {
   name: string;
   /** Bounded text already held by the caller. */
   text?: string;
-  /** Load one bounded attachment only when the gateway is ready to stage it. */
+  /** Load one bounded attachment only when the runtime is ready to stage it. */
   loadText?: () => string | Promise<string>;
 };
 

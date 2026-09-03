@@ -707,7 +707,7 @@ export async function closeChromeMcpSession(profileName: string): Promise<boolea
 
 /**
  * The live sessions' footprint, for the boot-time orphan reaper. On an
- * in-process gateway restart this module (and its running MCP servers) survives
+ * in-process runtime restart this module (and its running MCP servers) survives
  * while the browser runtime state is rebuilt, so "running at boot" does not
  * imply orphaned. The transport pid covers the MCP server itself; the
  * user-data dir covers its Chromium children, which share that directory but

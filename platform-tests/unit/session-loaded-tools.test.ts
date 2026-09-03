@@ -6,15 +6,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
 import { resolveEasyStateDir as getStateDir } from "../../runtime/src/canon/paths.js";
 // The easy-tool-visibility seam died with chunk 23's tool move (23n); the
-// store under test is the gateway's own module.
+// store under test is the runtime's own module.
 import { getLoadedTools, loadTools } from "../../runtime/src/agents/tools/policy/session-loaded-tools.js";
 
 /**
  * Chunk 07 stage two characterisation: the per-session loaded-tools accessors
- * over the gateway's session store (`SessionEntry.loadedTools`), pinned
+ * over the runtime's session store (`SessionEntry.loadedTools`), pinned
  * against a REAL store in a temp state dir before they move. The store key is
- * part of the contract: it must be the gateway's own agent session store path,
- * or a load lands in a namespace the gateway's post-run merge never sees.
+ * part of the contract: it must be the runtime's own agent session store path,
+ * or a load lands in a namespace the runtime's post-run merge never sees.
  */
 
 let directory: string;
@@ -140,7 +140,7 @@ describe("the store key", () => {
   it("is the gateway's agent session store path under the state dir", async () => {
     const id = agent();
     const key = `agent:${id}:key`;
-    // What the gateway resolves for this agent...
+    // What the runtime resolves for this agent...
     const gatewayPath = resolveStorePath(undefined, { agentId: id });
     expect(gatewayPath).toBe(path.join(getStateDir(), "agents", id, "sessions", "sessions.json"));
     expect(gatewayPath.startsWith(directory)).toBe(true);

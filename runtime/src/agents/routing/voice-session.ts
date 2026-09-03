@@ -7,7 +7,7 @@
  * The call instance id is the lifecycle boundary: reconnecting the same
  * instance preserves the takeover, while a new instance resets it.
  *
- * This state is deliberately not persisted. A gateway restart cannot leave a
+ * This state is deliberately not persisted. A runtime restart cannot leave a
  * session falsely marked as an active call, and the voice registry will
  * establish the current instance again when the client reconnects.
  */
@@ -22,7 +22,7 @@ const MAX_VOICE_ROUTING_SESSIONS = 1_024;
 const VOICE_ROUTING_SESSION_TTL_MS = 24 * 60 * 60 * 1_000;
 // Plugins are evaluated through Jiti in more than one context. The public SDK
 // barrel and the core router can therefore observe distinct module instances
-// even though they share one gateway process. Anchor the map on globalThis so
+// even though they share one runtime process. Anchor the map on globalThis so
 // both sides see the same lifecycle state; it still vanishes on process restart.
 const voiceRoutingGlobal = globalThis as typeof globalThis & {
   __easyRuntimeVoiceRoutingSessions?: Map<string, VoiceRoutingSession>;

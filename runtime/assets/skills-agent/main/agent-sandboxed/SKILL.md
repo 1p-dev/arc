@@ -59,9 +59,9 @@ reframing:
 - **Write-only suggestion channel**: anything the agent writes to
   `SUGGESTIONS.md` never re-enters its own prompt. An injection payload
   written there cannot become persistent self-instruction.
-- **Linux uid isolation**: the gateway process owns the secrets and the
+- **Linux uid isolation**: the runtime process owns the secrets and the
   plugin code at mode 700. The sandbox uid cannot traverse into the
-  gateway user's home. An attacker who somehow escalates from LLM to
+  runtime user's home. An attacker who somehow escalates from LLM to
   shell *within the uid* still cannot reach the surrounding system.
 
 **The right mental model**: a sandboxed agent is a remote employee with
@@ -413,7 +413,7 @@ in `agent-verify`):
    unprivileged, the check cannot read agent homes and reports a healthy
    agent as "home dir missing". **Judge it by `type`, not by `count`**: the
    check is tenant-wide even with an agent id, so filter to `type: "agent"` +
-   your `resource`. A standing `gateway`/`global` finding (e.g. gateway home
+   your `resource`. A standing `gateway`/`global` finding (e.g. runtime home
    mode 710) is the operator's host item, cleared by unscoped `sandbox-agent
    repair` — it never blocks this agent's handover and never means a create or
    deprovision failed.

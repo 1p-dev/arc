@@ -3,7 +3,7 @@
 // `caches.match("/")` offline fallback, which surfaced stale index.html
 // referencing deleted hashed-asset filenames after a deploy and forced
 // users to ctrl+shift+r. We do not cache anything here; freshness is
-// the browser HTTP cache's job, validated by gateway response headers.
+// the browser HTTP cache's job, validated by runtime response headers.
 
 self.addEventListener("install", () => {
   self.skipWaiting();

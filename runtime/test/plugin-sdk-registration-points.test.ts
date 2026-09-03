@@ -17,7 +17,7 @@ import { resolvePluginSdkScopedAliasMap } from "../src/plugins/sdk-alias.js";
  * file per seam. The other two are here, because both were decided by a
  * measurement rather than a preference:
  *
- *   - platform-tests/vitest.config.ts: for a seam that resolves to its gateway SOURCE,
+ *   - platform-tests/vitest.config.ts: for a seam that resolves to its runtime SOURCE,
  *     the explicit alias is exactly what the last-resort catch-all already
  *     produces. Fifty such entries had accumulated. They are gone, and the
  *     redundancy test below is what stops them coming back.

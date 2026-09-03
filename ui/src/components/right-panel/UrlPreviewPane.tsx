@@ -183,7 +183,7 @@ interface UrlPreviewPaneProps {
   onClose: () => void;
   refreshNonce?: number;
   /**
-   * Set when the gateway's pre-check detected that the target site blocks
+   * Set when the runtime's pre-check detected that the target site blocks
    * iframe embedding (X-Frame-Options or a restrictive CSP frame-ancestors).
    * When present, the pane skips the iframe and renders a fallback card
    * instead of letting the browser fail silently.
@@ -550,7 +550,7 @@ export default function UrlPreviewPane({
           }
         }
       } catch {
-        // Temporary gateway and network failures are not proof that this session ended.
+        // Temporary runtime and network failures are not proof that this session ended.
       } finally {
         window.clearTimeout(timeout);
         if (requestController === controller) requestController = null;

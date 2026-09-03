@@ -2,7 +2,7 @@
  * Agent test: Google Workspace setup asks the tenant to choose services and
  * access before it starts the connection workflow.
  *
- * Requires a live gateway and a real LLM call.
+ * Requires a live runtime and a real LLM call.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

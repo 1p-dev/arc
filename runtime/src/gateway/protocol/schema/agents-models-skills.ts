@@ -258,7 +258,7 @@ export const RoutingDeactivateParamsSchema = Type.Object(
 );
 
 // ── Providers store (providers.*) ──────────────────────────────────────────
-// Connection-only provider records live in the gateway SQLite store
+// Connection-only provider records live in the runtime SQLite store
 // (src/agents/providers/store.ts), never in config and never with credentials.
 // The record payload stays permissive (Type.Unknown) on the wire; the handler
 // validates it precisely with the Zod write-boundary schema

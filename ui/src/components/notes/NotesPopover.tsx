@@ -250,7 +250,7 @@ function ListView({
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-[15rem] text-xs">
-              Shared with all users on this gateway
+              Shared with all users on this runtime
             </TooltipContent>
           </Tooltip>
           <span className="text-xs text-muted-foreground">{total}</span>

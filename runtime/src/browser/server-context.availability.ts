@@ -342,7 +342,7 @@ export function createProfileAvailability({
       return;
     }
 
-    // A local managed profile may survive a gateway restart. Reattach only
+    // A local managed profile may survive a runtime restart. Reattach only
     // when the live CDP browser proves it owns this profile's lock and path.
     if (await isReachable()) {
       if (
