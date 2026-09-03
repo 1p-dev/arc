@@ -61,7 +61,7 @@ name: literature-review
 description: "Conduct structured literature reviews with systematic source discovery. Activate when the user says: review the literature on X, find the research on Y. Produces a referenced markdown report."
 tier: deferred
 tags: [research, academic, writing]
-metadata: { "openclaw": { "emoji": "📚" } }
+metadata: { "easy": { "emoji": "📚" } }
 ---
 ```
 
@@ -69,7 +69,7 @@ metadata: { "openclaw": { "emoji": "📚" } }
 - `description`: the routing signal, and the single most important line. State the trigger phrases a human would use and what the skill produces. One line, under 1024 chars, no `<` or `>`.
 - `tier`: `deferred` keeps it out of the prompt (the default choice for most skills); `core` or omitted keeps it in.
 - `tags`: improve search relevance.
-- `metadata.openclaw`: the platform metadata namespace. `emoji` shows in the UI; `requires` (bins/config) gates whether the skill is offered. Keep this key as-is, it is structural, not branding.
+- `metadata.easy`: the platform metadata namespace. `emoji` shows in the UI; `requires` (bins/config) gates whether the skill is offered. It is structural, not decoration, so keep the shape. Readers also accept the older `openclaw` spelling for good, which is what keeps a custom or imported skill working; write `easy` in anything we ship.
 
 ## Lifecycle (for developers)
 
