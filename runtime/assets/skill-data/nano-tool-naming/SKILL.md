@@ -1,6 +1,6 @@
 ---
 name: nano-tool-naming
-description: Managing tools: use exact live names, prefer clear unprefixed names for new tools, attach tools on demand with `tools_load`, and handle owner or role-policy denial without retry loops.
+description: "Managing tools: use exact live names, prefer clear unprefixed names for new tools, attach tools on demand with `tools_load`, and handle owner or role-policy denial without retry loops."
 metadata:
   easy:
     emoji: "\U0001F516"

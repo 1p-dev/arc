@@ -1,6 +1,6 @@
 ---
 name: flow-router
-description: Route Flowdown-related requests to the correct workflow: explain flows, author or edit FLOW.md, lint or review source, compile with the compiler LLM, accept or run a build, set up providers/triggers, approve automation, or debug trigger/runtime failures.
+description: "Route Flowdown-related requests to the correct workflow: explain flows, author or edit FLOW.md, lint or review source, compile with the compiler LLM, accept or run a build, set up providers/triggers, approve automation, or debug trigger/runtime failures."
 color: violet
 emoji: "🔀"
 vibe: Keeps every Flowdown request on the right path, from authoring through compile, approval, runtime, and diagnostics.
