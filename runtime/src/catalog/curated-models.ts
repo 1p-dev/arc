@@ -791,6 +791,22 @@ const OPENAI: CuratedModel[] = [
         "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is twice Sol and four times Terra, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
     }),
     capabilities: { coding: "native" },
+    // TOKENISER UNVERIFIED. This row inherits o200k from openaiRow because the
+    // repo's position is that OpenAI ships one tokeniser, but GPT-6 is a new
+    // generation and neither the model page nor the pricing page names an
+    // encoding. Nothing free settles it: a model list cannot, and only a token
+    // count of identical text on this model and gpt-5.6 can. Left shared rather
+    // than split on a guess, because inventing a family is as unevidenced as
+    // inheriting one -- but if a count disagrees, add a NEW family constant
+    // (never edit o200k) and move this row to it. A wrong family silently
+    // corrupts window checks and compaction budgets, which is why this is
+    // written down rather than assumed.
+    //
+    // AVAILABILITY on our own account is also unproven. Astra's rollout began
+    // with OpenAI's cybersecurity access programme, and no probe has confirmed
+    // the id resolves for us; a models-list sighting on mai was this very row
+    // read back, not discovery. The description says as much for operators.
+    //
     // No "off": the Responses API exposes low through max for this model with
     // no "none", so reasoning cannot be disabled. `native` is OpenAI's
     // conventional reasoning default, NOT a documented one -- the model page
