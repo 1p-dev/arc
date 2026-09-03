@@ -583,7 +583,9 @@ describe("ChatHeaderControls", () => {
 describe("ChatHeaderControls live telephone call badge", () => {
   const LIVE: TelephonyCallRecord = { callId: "call-1", direction: "inbound", provider: "vapi", ended: false };
 
+  // Unmount before the reset notifies, so no subscriber updates outside act.
   afterEach(() => {
+    cleanup();
     resetTelephonyCallStoreForTests();
   });
 
