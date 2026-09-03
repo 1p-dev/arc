@@ -7,7 +7,8 @@ import { pathToFileURL } from "node:url";
 import { EASY_CLI_LAUNCHER } from "../src/canon/cli-launcher.js";
 import { GATEWAY_PACKAGE_NAMES } from "../src/canon/env-names.js";
 
-type PackageJson = {
+/** The release metadata fields the checks below read (the pins share it). */
+export type PackageJson = {
   name?: string;
   version?: string;
   description?: string;
