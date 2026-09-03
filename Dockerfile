@@ -1,5 +1,5 @@
 # Easy - Gateway Image
-# Easy runtime (gateway, built from source) + Plugin in one container
+# Easy runtime (gateway, built from source) in one container
 # UI is served separately (see Dockerfile.ui)
 #
 # Build:
@@ -271,7 +271,7 @@ RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
 # CLIs (claude / codex / gemini) are NOT baked -- the <harness>-setup skills install
 # them ON DEMAND into the persistent /data/state/tools area (so users bring their
 # own, on their own subscription). Keep this version aligned with the
-# extensions/acpx dependencies.acpx pin. See plugin/skills + acp-router.
+# extensions/acpx dependencies.acpx pin. See the bundled skills + acp-router.
 RUN npm install -g acpx@0.12.1 && npm cache clean --force
 
 # Install mcporter (MCP CLI) so agents can call MCP servers like Context7 over
@@ -292,7 +292,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 # plus shared workspaces via Linux groups. Ordinary runtime principals reuse
 # the same local SSH and ACL boundary. See
 # planning/sandbox-agent-runtime/README.md for the design, and
-# plugin/skills/sandbox-admin/SKILL.md for the main-agent surface.
+# runtime/assets/skills/sandbox-admin/SKILL.md for the main-agent surface.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     acl bash coreutils diffutils findutils libc-bin mawk \
     openssh-client openssh-server passwd procps sudo util-linux \
@@ -390,8 +390,8 @@ RUN for command_name in \
     && test -x /usr/local/bin/runtime-principal \
     && /usr/sbin/sshd -t
 
-# (The plugin's lockfile-keyed npm ci layer retired with THE FLIP, chunk 23:
-# /app/team-orchestration ships CONTENT only -- no bundle is built here.)
+# (The plugin's lockfile-keyed npm ci layer retired with THE FLIP, chunk 23,
+# and the directory it installed for is gone entirely -- nothing is built here.)
 
 # ── Volatile content (changes every release; keep LAST) ─────────────
 
@@ -426,11 +426,12 @@ RUN ln -s /app/dist/extensions /app/extensions \
 
 ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
-# The plugin directory's CONTENT moved to /app/assets with ruling R4 (see the
-# assets COPY above). The container pre-flight start.sh runs before the gateway
-# moved out of it too and ships with the rest of the deploy files, at
-# /app/deploy/docker-setup.mjs (COPY ops/deploy below).
-COPY --chown=node:node plugin /app/team-orchestration
+# (The plugin directory is GONE, and with it /app/team-orchestration. Its
+# TypeScript moved into the runtime with THE FLIP, its content to /app/assets
+# with ruling R4, its container pre-flight to /app/deploy and its sandbox shell
+# helpers into the runtime package. Tenants already drop the load path at boot
+# -- the retirement scrub in container-bootstrap.ts, which acts on persisted
+# config and stays.)
 # (The flowdown compiler-library shadow copies and the plugin bundle build
 # retired with THE FLIP, chunk 23: the flipped wiring compiles inside the
 # gateway's own build, which inlines runtime/src/flowdown/lib and the Entry

@@ -139,11 +139,9 @@ RUN ln -s /app/dist/extensions /app/extensions \
 
 ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
-# The retired plugin directory (content only) and the flowdown runtime CLI.
-# The pre-flight (docker-setup.mjs) ships with the deploy files below, and at
-# /app/deploy it resolves `easy/plugin-sdk/...` by self-reference through
-# /app/package.json, so the node_modules/easy link it needed is gone.
-COPY --chown=node:node plugin /app/team-orchestration
+# The flowdown runtime CLI. (No /app/team-orchestration: the plugin directory
+# is retired. The pre-flight ships with the deploy files below and resolves
+# `easy/plugin-sdk/...` by self-reference through /app/package.json.)
 COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 
 # Deploy files (the real start script).

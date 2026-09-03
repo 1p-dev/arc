@@ -160,8 +160,10 @@ describe("every resolution layer maps both names onto one target", () => {
     // The prefix semantics the externals list relies on, proven rather than
     // assumed: a bundle importing four SDK subpaths under the two names leaves
     // all four as bare requires.
-    const pluginRequire = createRequire(resolve(repoRoot, "plugin", "package.json"));
-    const esbuild = pluginRequire("esbuild") as typeof import("esbuild");
+    // esbuild came from the plugin package until it was retired; this lane
+    // declares it now and resolves it from its own node_modules.
+    const laneRequire = createRequire(resolve(repoRoot, "platform-tests", "package.json"));
+    const esbuild = laneRequire("esbuild") as typeof import("esbuild");
     const result = esbuild.buildSync({
       stdin: {
         contents: [
