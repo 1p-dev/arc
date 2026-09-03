@@ -23,6 +23,7 @@ import { openAICodexResponsesApi } from "@earendil-works/pi-ai/api/openai-codex-
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
+import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
 
 export type ApiStreamFunction = (
   model: Model<Api>,
@@ -55,6 +56,10 @@ type ApiProviderRegistryEntry = {
 
 const apiProviderRegistry = new Map<Api, ApiProviderRegistryEntry>();
 
+// #683: every provider stream this runtime takes passes through here, which is
+// why the leaked-special-token rule is applied at this seam and nowhere else.
+// A token stripped further downstream has already been rendered, persisted and
+// replayed by the time anyone sees it.
 function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
   api: TApi,
   streamFn: StreamFunction<TApi, TOptions>,
@@ -63,7 +68,7 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     if (model.api !== api) {
       throw new Error(`Mismatched api: ${model.api} expected ${api}`);
     }
-    return streamFn(model as Model<TApi>, context, options as TOptions);
+    return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, options as TOptions), model);
   };
 }
 
@@ -75,7 +80,7 @@ function wrapStreamSimple<TApi extends Api>(
     if (model.api !== api) {
       throw new Error(`Mismatched api: ${model.api} expected ${api}`);
     }
-    return streamFn(model as Model<TApi>, context, options);
+    return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, options), model);
   };
 }
 
