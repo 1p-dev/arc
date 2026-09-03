@@ -108,6 +108,15 @@ RUN --mount=type=cache,id=runtime-pnpm-store,target=/root/.local/share/pnpm/stor
 
 COPY runtime/ ./
 
+# The sandbox provisioning CLI, which the gateway ships as dist/sandbox-agent.sh
+# so bare-metal hosts have a delivery path at all (scripts/copy-sandbox-cli.ts,
+# #669 follow-up). Its home is plugin/scripts, beside runtime-principal.sh, and
+# this stage carries runtime/ alone -- so it is copied in at the same position
+# relative to the workdir the build step reads it from (/app/.. is /). Drop this
+# line and the step fails inside the image only, which is the deploy-40 / #584
+# class of defect.
+COPY plugin/scripts/sandbox-agent.sh /plugin/scripts/sandbox-agent.sh
+
 # Normalize extension paths now so runtime COPY preserves safe modes
 # without adding a second full extensions layer.
 RUN for dir in /app/extensions /app/.agent /app/.agents; do \

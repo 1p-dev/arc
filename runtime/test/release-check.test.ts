@@ -166,6 +166,27 @@ describe("collectMissingPackPaths", () => {
     );
   });
 
+  it("requires the sandbox provisioning CLI", () => {
+    // `/usr/local/bin/sandbox-agent` is provisioned from the copy this package
+    // ships, and the boot-time reconcile has nothing to compare without it. The
+    // plugin bundle used to carry it; when the plugin retired, the tarball
+    // stopped carrying it and every bare-metal host kept whatever CLI it last
+    // had -- mai kept an Aug-19 one for months (#669 follow-up).
+    expect(
+      collectMissingPackPaths([
+        "dist/index.js",
+        "dist/entry.js",
+        "dist/control-ui/index.html",
+        ...requiredBundledPluginPackPaths,
+        ...requiredPluginSdkPackPaths,
+        ...requiredRuntimePatchPackPaths,
+        "dist/plugin-sdk/root-alias.cjs",
+        "dist/build-info.json",
+        "dist/channel-catalog.json",
+      ]),
+    ).toEqual(["dist/sandbox-agent.sh"]);
+  });
+
   it("accepts the shipped upgrade surface when optional bundled metadata is present", () => {
     expect(
       collectMissingPackPaths([
@@ -178,6 +199,7 @@ describe("collectMissingPackPaths", () => {
         "dist/plugin-sdk/root-alias.cjs",
         "dist/build-info.json",
         "dist/channel-catalog.json",
+        "dist/sandbox-agent.sh",
       ]),
     ).toEqual([]);
   });
