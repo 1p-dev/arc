@@ -26,6 +26,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 
+const reconcilerMocks = vi.hoisted(() => ({ disposers: [] as Array<ReturnType<typeof vi.fn>> }));
+
 const stepMocks = vi.hoisted(() => {
   const order: string[] = [];
   const step = (name: string, result?: unknown) =>
@@ -104,7 +106,14 @@ vi.mock("../platform/build-info.js", () => ({
 }));
 vi.mock("../projects/setup.js", () => ({
   ensureProjectDefaults: stepMocks.step("project-defaults", { failures: [] }),
-  registerProjectDefaultWorkspaceReconciler: stepMocks.step("project-reconciler"),
+  // Returns a disposer, as the real registrar does, so the reload pin below can
+  // see whether boot dropped the previous pass's subscription (#685).
+  registerProjectDefaultWorkspaceReconciler: vi.fn((..._args: unknown[]) => {
+    stepMocks.order.push("project-reconciler");
+    const dispose = vi.fn();
+    reconcilerMocks.disposers.push(dispose);
+    return dispose;
+  }),
 }));
 vi.mock("../projects/entity-links.js", () => ({
   reconcileAgentProjectLinks: stepMocks.step("project-links", 0),
@@ -172,6 +181,7 @@ import {
   updateGateCurrentVersion,
   updateGateMainWorkspace,
 } from "../infra/boot-state.js";
+import { EVENT_LOOP_CHECK_MS, isEventLoopMonitorRunning, stopEventLoopMonitor } from "../infra/event-loop-monitor.js";
 import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
@@ -192,6 +202,11 @@ const ENV_KEYS = [
 
 function resetBootState() {
   delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.boot.state")];
+  // The reload guards live on their own process-wide slots (#685); a test that
+  // boots must start from an unbooted process, monitor included.
+  delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.gateway.boot-once")];
+  stopEventLoopMonitor();
+  reconcilerMocks.disposers.length = 0;
 }
 
 function cfgWithWorkspace(): EasyConfig {
@@ -371,5 +386,68 @@ describe("runEasyBootSequence", () => {
     await bootAndSettle(cfgWithWorkspace());
     expect(isOnboardingDone()).toBe(true);
     expect(vi.mocked(checkUpdateGate)).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * The reload pin (#685).
+ *
+ * `runEasyBootSequence` is not once per process. SIGUSR1 is an in-process
+ * reload (`cli/gateway-cli/run-loop.ts`), the config-change route emits it
+ * (`server-reload-handlers.ts` -> `emitGatewayRestart`), and the loop's next
+ * iteration calls `startGatewayServer` -- and this function with it. Anything
+ * boot starts or subscribes without a guard is therefore duplicated per
+ * reload: the event-loop monitor was, and the journal carried its blocked
+ * warnings in pairs after one reload.
+ *
+ * The two boot-once registrations are asserted from the outside: the number of
+ * intervals created at the monitor's period, and the number of live
+ * project-workspace reconciler subscriptions.
+ */
+describe("a second boot pass in the same process (the SIGUSR1 reload, #685)", () => {
+  /** Boot, then boot again, the way the reload does. Neither pass may throw. */
+  async function bootTwice(): Promise<void> {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    await bootAndSettle(cfgWithWorkspace());
+    // The settle predicate reads the recorded order, so the second pass needs a
+    // clean sheet to be waited on rather than skipped.
+    stepMocks.order.length = 0;
+    await expect(bootAndSettle(cfgWithWorkspace())).resolves.toBeUndefined();
+  }
+
+  it("leaves one event-loop monitor", async () => {
+    const intervals = vi.spyOn(globalThis, "setInterval");
+    await bootTwice();
+
+    const monitorStarts = intervals.mock.calls.filter(([, delay]) => delay === EVENT_LOOP_CHECK_MS).length;
+    expect(monitorStarts, "one event-loop monitor for the process, not one per reload").toBe(1);
+    expect(isEventLoopMonitorRunning()).toBe(true);
+
+    intervals.mockRestore();
+  });
+
+  it("leaves one live project-workspace reconciler", async () => {
+    await bootTwice();
+
+    // Two registrations, and the first one disposed before the second was made,
+    // so exactly one listener is live.
+    expect(reconcilerMocks.disposers).toHaveLength(2);
+    expect(reconcilerMocks.disposers[0], "the first pass's subscription is dropped").toHaveBeenCalledTimes(1);
+    expect(reconcilerMocks.disposers[1], "the current pass's subscription stays live").not.toHaveBeenCalled();
+  });
+
+  it("still runs the steps that are meant to run again", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    await bootAndSettle(cfgWithWorkspace());
+    stepMocks.order.length = 0;
+    await bootAndSettle(cfgWithWorkspace());
+
+    // The reload is a fresh boot for everything idempotent: the config
+    // reconcilers, the workspace ensures and the warm-up all run again, exactly
+    // as they do on a cold start. Only the process-wide registrations are held.
+    expect(stepMocks.order).toContain("core-agents");
+    expect(stepMocks.order).toContain("default-workspace");
+    expect(stepMocks.order).toContain("gateway-warmup");
+    expect(vi.mocked(ensureGatewayWarmup)).toHaveBeenCalledTimes(2);
   });
 });

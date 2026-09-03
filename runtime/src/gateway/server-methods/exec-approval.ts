@@ -1,3 +1,4 @@
+import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-client-payload.js";
 import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
 import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecApprovalDecision } from "../../infra/exec-approvals.js";
@@ -55,7 +56,7 @@ export function createExecApprovalHandlers(
         {
           approvals: manager.listPending().map((record) => ({
             id: record.id,
-            request: record.request,
+            request: renderExecApprovalRequestForClients(record.request),
             createdAtMs: record.createdAtMs,
             expiresAtMs: record.expiresAtMs,
           })),
@@ -186,11 +187,15 @@ export function createExecApprovalHandlers(
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `registration failed: ${String(err)}`));
         return;
       }
+      // The record keeps the raw plan, because the node.invoke guard reads it
+      // back to re-bind the approved run; everything that PUBLISHES gets this
+      // rendered copy instead (#687).
+      const clientRequest = renderExecApprovalRequestForClients(record.request);
       context.broadcast(
         "exec.approval.requested",
         {
           id: record.id,
-          request: record.request,
+          request: clientRequest,
           createdAtMs: record.createdAtMs,
           expiresAtMs: record.expiresAtMs,
         },
@@ -224,7 +229,7 @@ export function createExecApprovalHandlers(
         try {
           forwarded = await opts.forwarder.handleRequested({
             id: record.id,
-            request: record.request,
+            request: clientRequest,
             createdAtMs: record.createdAtMs,
             expiresAtMs: record.expiresAtMs,
           });
@@ -347,9 +352,12 @@ export function createExecApprovalHandlers(
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown or expired approval id"));
         return;
       }
+      // Same rule on the way out as on the way in (#687): the resolved event
+      // repeats the request, so it repeats the rendered copy, not the record.
+      const clientRequest = snapshot?.request ? renderExecApprovalRequestForClients(snapshot.request) : undefined;
       context.broadcast(
         "exec.approval.resolved",
-        { id: approvalId, decision, resolvedBy, ts: Date.now(), request: snapshot?.request },
+        { id: approvalId, decision, resolvedBy, ts: Date.now(), request: clientRequest },
         { dropIfSlow: true },
       );
       const requestSnapshot = snapshot?.request;
@@ -383,7 +391,7 @@ export function createExecApprovalHandlers(
           decision,
           resolvedBy,
           ts: Date.now(),
-          request: snapshot?.request,
+          request: clientRequest,
         })
         .catch((err) => {
           context.logGateway?.error?.(`exec approvals: forward resolve failed: ${String(err)}`);
