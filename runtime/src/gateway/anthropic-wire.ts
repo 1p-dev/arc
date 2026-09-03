@@ -1,0 +1,731 @@
+import type {
+  Api,
+  AssistantMessage,
+  AssistantMessageEvent,
+  Context,
+  ImageContent,
+  Message,
+  Model,
+  TextContent,
+  Tool,
+  ToolCall,
+  ToolResultMessage,
+  Usage,
+} from "@earendil-works/pi-ai";
+import {
+  addBase64Image,
+  assistantMessage,
+  hasImages,
+  isObject,
+  normalizeToolSchema,
+  optionalFiniteNumber,
+  optionalPositiveInteger,
+  ProtocolRequestError,
+  requiredString,
+  TOOL_NAME_PATTERN,
+  asString,
+  type ImageBudget,
+  type JsonObject,
+  type RawToolChoice,
+} from "./protocol-proxy-shared.js";
+
+/**
+ * The Anthropic Messages wire, in both directions, as pure functions.
+ *
+ * This is the translating half of the Anthropic-compatible proxy: an
+ * Anthropic request becomes the same internal `Context` the OpenAI-compatible
+ * surface builds, and the reply becomes Anthropic Messages JSON or Anthropic
+ * SSE. Everything here is a pure function over caller-supplied data, so the
+ * mapping is testable without a socket, a model or a provider.
+ *
+ * The line between REFUSING a feature and DROPPING one with a warning is
+ * whether losing it changes what the model can do. A server tool the caller
+ * asked for would never execute, so asking the model to use it is a lie:
+ * refuse. A `top_p` this transport cannot express only changes sampling: drop
+ * it, name it in the warning header, and answer.
+ *
+ * The strict endpoint forwards to an Anthropic upstream and never comes here.
+ */
+
+// -- Errors -----------------------------------------------------------------
+
+/**
+ * Anthropic's error `type` for an HTTP status.
+ *
+ * The values are Anthropic's own vocabulary, not ours: a client that
+ * recognises `overloaded_error` from the real API must recognise it here.
+ */
+export function anthropicErrorTypeForStatus(status: number): string {
+  switch (status) {
+    case 400:
+      return "invalid_request_error";
+    case 401:
+      return "authentication_error";
+    case 403:
+      return "permission_error";
+    case 404:
+      return "not_found_error";
+    case 413:
+      return "request_too_large";
+    case 429:
+      return "rate_limit_error";
+    case 503:
+    case 529:
+      return "overloaded_error";
+    default:
+      return "api_error";
+  }
+}
+
+export function anthropicErrorBody(status: number, message: string): JsonObject {
+  return { type: "error", error: { type: anthropicErrorTypeForStatus(status), message } };
+}
+
+// -- Warnings ---------------------------------------------------------------
+
+/**
+ * Every request feature this wire drops, and the name it is dropped under.
+ *
+ * The names go on the response's `x-easy-proxy-unsupported` header and into
+ * the log line, so a caller whose prompt caching silently stopped working can
+ * see that it did. Stable strings: a client may match on them.
+ */
+export const ANTHROPIC_DROPPED_FEATURES = {
+  thinking: "thinking-blocks",
+  cacheControl: "cache-control",
+  stopSequences: "stop-sequences",
+  topP: "top-p",
+  topK: "top-k",
+  metadata: "metadata",
+  serviceTier: "service-tier",
+  contextManagement: "context-management",
+  outputConfig: "output-config",
+  mcpServers: "mcp-servers",
+  container: "container",
+  parallelToolUse: "parallel-tool-use",
+} as const;
+
+export type AnthropicDroppedFeature = (typeof ANTHROPIC_DROPPED_FEATURES)[keyof typeof ANTHROPIC_DROPPED_FEATURES];
+
+class DroppedFeatures {
+  readonly #names = new Set<AnthropicDroppedFeature>();
+
+  add(name: AnthropicDroppedFeature): void {
+    this.#names.add(name);
+  }
+
+  /** Sorted, so the header value is stable for the same request. */
+  list(): AnthropicDroppedFeature[] {
+    return [...this.#names].toSorted();
+  }
+}
+
+// -- Request ----------------------------------------------------------------
+
+export type ParsedAnthropicRequest = {
+  requestedModel: string;
+  context: Context;
+  stream: boolean;
+  maxTokens: number;
+  temperature?: number;
+  reasoningEffort?: "low" | "medium" | "high";
+  toolChoice?: RawToolChoice;
+  dropped: AnthropicDroppedFeature[];
+};
+
+/** Tool block types Anthropic executes on its own servers, which we cannot. */
+const SERVER_TOOL_BLOCK_TYPES = new Set([
+  "server_tool_use",
+  "web_search_tool_result",
+  "web_fetch_tool_result",
+  "code_execution_tool_result",
+  "bash_code_execution_tool_result",
+  "text_editor_code_execution_tool_result",
+  "mcp_tool_use",
+  "mcp_tool_result",
+]);
+
+function noteCacheControl(raw: JsonObject, dropped: DroppedFeatures): void {
+  if (raw.cache_control !== undefined) {
+    dropped.add(ANTHROPIC_DROPPED_FEATURES.cacheControl);
+  }
+}
+
+function parseSystem(value: unknown, dropped: DroppedFeatures): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === "string") {
+    return value.trim() || undefined;
+  }
+  if (!Array.isArray(value)) {
+    throw new ProtocolRequestError(400, "`system` must be text or an array of text blocks.");
+  }
+  const parts: string[] = [];
+  for (const [index, raw] of value.entries()) {
+    if (!isObject(raw) || raw.type !== "text") {
+      throw new ProtocolRequestError(400, `system[${index}] must be a text block.`);
+    }
+    noteCacheControl(raw, dropped);
+    const text = asString(raw.text)?.trim();
+    if (text) {
+      parts.push(text);
+    }
+  }
+  return parts.length > 0 ? parts.join("\n\n") : undefined;
+}
+
+function parseImageBlock(raw: JsonObject, budget: ImageBudget, label: string): ImageContent {
+  const source = isObject(raw.source) ? raw.source : undefined;
+  if (source?.type === "url") {
+    throw new ProtocolRequestError(400, "Remote image URLs are not accepted.");
+  }
+  if (source?.type !== "base64") {
+    throw new ProtocolRequestError(400, `${label} must carry a base64 image source.`);
+  }
+  return addBase64Image({
+    data: requiredString(source.data, `${label}.source.data`),
+    mimeType: requiredString(source.media_type, `${label}.source.media_type`),
+    budget,
+    label,
+  });
+}
+
+/**
+ * Text and image blocks out of one Anthropic content array.
+ *
+ * Blocks that belong to a different message kind (`tool_use`, `tool_result`)
+ * are the caller's business, not this function's: it is given the blocks that
+ * carry content, and refuses anything it cannot carry across.
+ */
+function parseContentBlocks(params: {
+  blocks: unknown[];
+  budget: ImageBudget;
+  label: string;
+  dropped: DroppedFeatures;
+  allowImages: boolean;
+}): Array<TextContent | ImageContent> {
+  const content: Array<TextContent | ImageContent> = [];
+  for (const [index, raw] of params.blocks.entries()) {
+    const label = `${params.label}[${index}]`;
+    if (!isObject(raw)) {
+      throw new ProtocolRequestError(400, `${label} is invalid.`);
+    }
+    noteCacheControl(raw, params.dropped);
+    if (raw.type === "text") {
+      content.push({ type: "text", text: requiredString(raw.text, `${label}.text`) });
+      continue;
+    }
+    if (raw.type === "thinking" || raw.type === "redacted_thinking") {
+      // Dropped rather than refused: the thinking a previous turn produced is
+      // context, and every family this endpoint serves can answer without it.
+      params.dropped.add(ANTHROPIC_DROPPED_FEATURES.thinking);
+      continue;
+    }
+    if (raw.type === "image") {
+      if (!params.allowImages) {
+        throw new ProtocolRequestError(400, "Images are accepted only in user and tool-result content.");
+      }
+      content.push(parseImageBlock(raw, params.budget, label));
+      continue;
+    }
+    if (raw.type === "document" || raw.type === "search_result" || raw.type === "container_upload") {
+      throw new ProtocolRequestError(400, `\`${String(raw.type)}\` content is not supported by this endpoint.`);
+    }
+    if (typeof raw.type === "string" && SERVER_TOOL_BLOCK_TYPES.has(raw.type)) {
+      throw new ProtocolRequestError(400, `Server-side tool content (\`${raw.type}\`) is not supported here.`);
+    }
+    throw new ProtocolRequestError(400, `Unsupported content block "${String(raw.type ?? "unknown")}".`);
+  }
+  return content;
+}
+
+function toolResultContent(
+  raw: JsonObject,
+  budget: ImageBudget,
+  label: string,
+  dropped: DroppedFeatures,
+): Array<TextContent | ImageContent> {
+  const value = raw.content;
+  if (typeof value === "string") {
+    return [{ type: "text", text: value }];
+  }
+  if (value === undefined || value === null) {
+    return [{ type: "text", text: "" }];
+  }
+  if (!Array.isArray(value)) {
+    throw new ProtocolRequestError(400, `${label}.content must be text or a content array.`);
+  }
+  const content = parseContentBlocks({
+    blocks: value,
+    budget,
+    label: `${label}.content`,
+    dropped,
+    allowImages: true,
+  });
+  return content.length > 0 ? content : [{ type: "text", text: "" }];
+}
+
+/**
+ * An Anthropic conversation as the internal `Context`.
+ *
+ * The shapes differ in one structural way that matters: Anthropic puts tool
+ * results inside a user message, and the internal form gives each one its own
+ * `toolResult` message. So a user turn carrying results is split -- one
+ * message per result, in wire order, then whatever text and images remain.
+ */
+function anthropicMessagesToContext(params: {
+  messages: unknown;
+  model: Model<Api>;
+  tools?: Tool[];
+  systemPrompt?: string;
+  dropped: DroppedFeatures;
+}): Context {
+  if (!Array.isArray(params.messages) || params.messages.length === 0) {
+    throw new ProtocolRequestError(400, "`messages` must be a non-empty array.");
+  }
+  const budget: ImageBudget = { count: 0, bytes: 0 };
+  const messages: Message[] = [];
+  const toolNames = new Map<string, string>();
+  const baseTimestamp = Date.now();
+
+  for (const [index, raw] of params.messages.entries()) {
+    if (!isObject(raw)) {
+      throw new ProtocolRequestError(400, `messages[${index}] is invalid.`);
+    }
+    const role = requiredString(raw.role, `messages[${index}].role`);
+    const timestamp = baseTimestamp + index;
+    const label = `messages[${index}].content`;
+    if (role !== "user" && role !== "assistant") {
+      throw new ProtocolRequestError(400, `Unsupported message role "${role}".`);
+    }
+    if (typeof raw.content === "string") {
+      if (role === "user") {
+        messages.push({ role: "user", content: raw.content, timestamp });
+      } else {
+        messages.push(
+          assistantMessage({
+            model: params.model,
+            content: [{ type: "text", text: raw.content }],
+            timestamp,
+          }),
+        );
+      }
+      continue;
+    }
+    if (!Array.isArray(raw.content)) {
+      throw new ProtocolRequestError(400, `${label} must be text or a content array.`);
+    }
+
+    if (role === "user") {
+      const carried: unknown[] = [];
+      for (const [blockIndex, block] of raw.content.entries()) {
+        if (!isObject(block) || block.type !== "tool_result") {
+          carried.push(block);
+          continue;
+        }
+        const blockLabel = `${label}[${blockIndex}]`;
+        noteCacheControl(block, params.dropped);
+        const toolCallId = requiredString(block.tool_use_id, `${blockLabel}.tool_use_id`);
+        const toolName = toolNames.get(toolCallId);
+        if (!toolName) {
+          throw new ProtocolRequestError(
+            400,
+            `${blockLabel}.tool_use_id "${toolCallId}" does not match any earlier tool_use block.`,
+          );
+        }
+        messages.push({
+          role: "toolResult",
+          toolCallId,
+          toolName,
+          content: toolResultContent(block, budget, blockLabel, params.dropped),
+          isError: block.is_error === true,
+          timestamp,
+        } satisfies ToolResultMessage);
+      }
+      if (carried.length > 0) {
+        const content = parseContentBlocks({
+          blocks: carried,
+          budget,
+          label,
+          dropped: params.dropped,
+          allowImages: true,
+        });
+        if (content.length > 0) {
+          messages.push({ role: "user", content, timestamp });
+        }
+      }
+      continue;
+    }
+
+    const blocks: Array<TextContent | ToolCall> = [];
+    const plain: unknown[] = [];
+    for (const [blockIndex, block] of raw.content.entries()) {
+      if (!isObject(block) || block.type !== "tool_use") {
+        plain.push(block);
+        continue;
+      }
+      const blockLabel = `${label}[${blockIndex}]`;
+      noteCacheControl(block, params.dropped);
+      const id = requiredString(block.id, `${blockLabel}.id`);
+      const name = requiredString(block.name, `${blockLabel}.name`);
+      if (!isObject(block.input)) {
+        throw new ProtocolRequestError(400, `${blockLabel}.input must be a JSON object.`);
+      }
+      toolNames.set(id, name);
+      blocks.push({ type: "toolCall", id, name, arguments: block.input });
+    }
+    const text = parseContentBlocks({
+      blocks: plain,
+      budget,
+      label,
+      dropped: params.dropped,
+      allowImages: false,
+    });
+    // Image blocks cannot reach here: parseContentBlocks refuses them for an
+    // assistant turn, so everything left is text.
+    const textBlocks = text.filter((part): part is TextContent => part.type === "text");
+    messages.push(
+      assistantMessage({
+        model: params.model,
+        content: [...textBlocks, ...blocks].length > 0 ? [...textBlocks, ...blocks] : [{ type: "text", text: "" }],
+        timestamp,
+      }),
+    );
+  }
+
+  if (!messages.some((message) => message.role === "user" || message.role === "toolResult")) {
+    throw new ProtocolRequestError(400, "At least one user or tool result message is required.");
+  }
+  if (hasImages(messages) && !params.model.input.includes("image")) {
+    throw new ProtocolRequestError(400, "The selected model does not accept image input.");
+  }
+  return {
+    ...(params.systemPrompt ? { systemPrompt: params.systemPrompt } : {}),
+    messages,
+    ...(params.tools ? { tools: params.tools } : {}),
+  };
+}
+
+function parseAnthropicTools(value: unknown, dropped: DroppedFeatures): Tool[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    throw new ProtocolRequestError(400, "`tools` must be an array.");
+  }
+  const tools: Tool[] = [];
+  const names = new Set<string>();
+  for (const [index, raw] of value.entries()) {
+    if (!isObject(raw)) {
+      throw new ProtocolRequestError(400, `tools[${index}] is invalid.`);
+    }
+    noteCacheControl(raw, dropped);
+    const type = asString(raw.type);
+    if (type !== undefined && type !== "custom") {
+      // A server tool runs on Anthropic's side. Nothing here can execute it,
+      // and a model told it has one will call it and wait for ever.
+      throw new ProtocolRequestError(400, `Server-side tool \`${type}\` is not supported by this endpoint.`);
+    }
+    const name = requiredString(raw.name, `tools[${index}].name`);
+    if (!TOOL_NAME_PATTERN.test(name)) {
+      throw new ProtocolRequestError(400, `Invalid tool name "${name}".`);
+    }
+    if (names.has(name)) {
+      throw new ProtocolRequestError(400, `Duplicate tool name "${name}".`);
+    }
+    names.add(name);
+    tools.push({
+      name,
+      description: asString(raw.description) ?? "",
+      parameters: normalizeToolSchema(raw.input_schema),
+    });
+  }
+  return tools.length > 0 ? tools : undefined;
+}
+
+function parseAnthropicToolChoice(value: unknown, dropped: DroppedFeatures): RawToolChoice | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isObject(value)) {
+    throw new ProtocolRequestError(400, "`tool_choice` must be an object.");
+  }
+  if (value.disable_parallel_tool_use !== undefined) {
+    dropped.add(ANTHROPIC_DROPPED_FEATURES.parallelToolUse);
+  }
+  switch (value.type) {
+    case "auto":
+      return "auto";
+    case "none":
+      return "none";
+    case "any":
+      return "required";
+    case "tool": {
+      const name = requiredString(value.name, "tool_choice.name");
+      if (!TOOL_NAME_PATTERN.test(name)) {
+        throw new ProtocolRequestError(400, `Invalid tool name "${name}".`);
+      }
+      return { type: "function", name };
+    }
+    default:
+      throw new ProtocolRequestError(400, `Unsupported \`tool_choice.type\` "${String(value.type ?? "unknown")}".`);
+  }
+}
+
+/**
+ * An Anthropic thinking budget as the three-step effort dial every family here
+ * understands. The thresholds are Anthropic's own documented budgets for a
+ * light, a working and a deep think.
+ */
+function parseThinkingEffort(value: unknown): "low" | "medium" | "high" | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (!isObject(value)) {
+    throw new ProtocolRequestError(400, "`thinking` must be an object.");
+  }
+  if (value.type === "disabled") {
+    return undefined;
+  }
+  if (value.type === "adaptive") {
+    return "medium";
+  }
+  if (value.type !== "enabled") {
+    throw new ProtocolRequestError(400, `Unsupported \`thinking.type\` "${String(value.type ?? "unknown")}".`);
+  }
+  const budget = optionalPositiveInteger(value.budget_tokens, "thinking.budget_tokens");
+  if (budget === undefined) {
+    return "medium";
+  }
+  return budget <= 4096 ? "low" : budget <= 16_384 ? "medium" : "high";
+}
+
+/** Body fields this wire accepts, drops with a warning, and does not read. */
+const DROPPED_BODY_FIELDS: ReadonlyArray<readonly [string, AnthropicDroppedFeature]> = [
+  ["stop_sequences", ANTHROPIC_DROPPED_FEATURES.stopSequences],
+  ["top_p", ANTHROPIC_DROPPED_FEATURES.topP],
+  ["top_k", ANTHROPIC_DROPPED_FEATURES.topK],
+  ["metadata", ANTHROPIC_DROPPED_FEATURES.metadata],
+  ["service_tier", ANTHROPIC_DROPPED_FEATURES.serviceTier],
+  ["context_management", ANTHROPIC_DROPPED_FEATURES.contextManagement],
+  ["output_config", ANTHROPIC_DROPPED_FEATURES.outputConfig],
+  ["mcp_servers", ANTHROPIC_DROPPED_FEATURES.mcpServers],
+  ["container", ANTHROPIC_DROPPED_FEATURES.container],
+];
+
+export function parseAnthropicMessagesRequest(body: unknown, model: Model<Api>): ParsedAnthropicRequest {
+  if (!isObject(body)) {
+    throw new ProtocolRequestError(400, "Request body must be a JSON object.");
+  }
+  const dropped = new DroppedFeatures();
+  for (const [field, name] of DROPPED_BODY_FIELDS) {
+    if (body[field] !== undefined && body[field] !== null) {
+      dropped.add(name);
+    }
+  }
+  // Anthropic requires max_tokens on every request, so a caller that omits it
+  // has a bug the real API would name; naming it here keeps the two agreeing.
+  const maxTokens = optionalPositiveInteger(body.max_tokens, "max_tokens");
+  if (maxTokens === undefined) {
+    throw new ProtocolRequestError(400, "Missing required field: `max_tokens`.");
+  }
+  const tools = parseAnthropicTools(body.tools, dropped);
+  const systemPrompt = parseSystem(body.system, dropped);
+  return {
+    requestedModel: requiredString(body.model, "model"),
+    context: anthropicMessagesToContext({
+      messages: body.messages,
+      model,
+      tools,
+      systemPrompt,
+      dropped,
+    }),
+    stream: body.stream === true,
+    maxTokens,
+    temperature: optionalFiniteNumber(body.temperature, "temperature"),
+    reasoningEffort: parseThinkingEffort(body.thinking),
+    toolChoice: parseAnthropicToolChoice(body.tool_choice, dropped),
+    dropped: dropped.list(),
+  };
+}
+
+// -- Response ---------------------------------------------------------------
+
+export function anthropicStopReason(message: AssistantMessage): "end_turn" | "max_tokens" | "tool_use" {
+  if (message.stopReason === "length") {
+    return "max_tokens";
+  }
+  if (message.stopReason === "toolUse") {
+    return "tool_use";
+  }
+  return "end_turn";
+}
+
+/**
+ * Token counts in Anthropic's four fields.
+ *
+ * `input_tokens` excludes cache traffic on Anthropic's wire and in the
+ * internal shape alike, so the fields line up one for one and the rollup the
+ * OpenAI surface does (`input + cacheRead + cacheWrite`) must NOT be repeated
+ * here -- it would double-count the cache against every caller.
+ */
+export function anthropicUsage(usage: Usage): JsonObject {
+  return {
+    input_tokens: usage.input,
+    output_tokens: usage.output,
+    cache_read_input_tokens: usage.cacheRead,
+    cache_creation_input_tokens: usage.cacheWrite,
+  };
+}
+
+function anthropicContentBlocks(message: AssistantMessage): JsonObject[] {
+  const blocks: JsonObject[] = [];
+  const text = message.content
+    .filter((part): part is TextContent => part.type === "text")
+    .map((part) => part.text)
+    .join("");
+  const toolCalls = message.content.filter((part): part is ToolCall => part.type === "toolCall");
+  if (text || toolCalls.length === 0) {
+    blocks.push({ type: "text", text });
+  }
+  for (const call of toolCalls) {
+    blocks.push({ type: "tool_use", id: call.id, name: call.name, input: call.arguments });
+  }
+  return blocks;
+}
+
+export function renderAnthropicMessage(params: { id: string; model: string; message: AssistantMessage }): JsonObject {
+  return {
+    id: params.id,
+    type: "message",
+    role: "assistant",
+    model: params.model,
+    content: anthropicContentBlocks(params.message),
+    stop_reason: anthropicStopReason(params.message),
+    stop_sequence: null,
+    usage: anthropicUsage(params.message.usage),
+  };
+}
+
+// -- Streaming --------------------------------------------------------------
+
+export type AnthropicSseEvent = JsonObject & { type: string };
+
+/** One SSE frame in Anthropic's shape: a named event and its JSON payload. */
+export function anthropicSseFrame(event: AnthropicSseEvent): string {
+  return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+}
+
+/**
+ * Internal stream events as Anthropic's SSE event sequence.
+ *
+ * A reducer rather than a pipe, so the whole event grammar can be driven from
+ * a test without a socket: hand it internal events, read the frames back.
+ *
+ * Tool calls arrive whole. The internal stream only knows a call's id and name
+ * once it has finished parsing it, so a tool block is emitted as start, one
+ * `input_json_delta` carrying the complete arguments, and stop. Clients
+ * accumulate `partial_json` and parse at `content_block_stop`, so a single
+ * delta is a complete and correct stream -- it is the incremental view that is
+ * missing, and the beta that asks for it is off by default behind a gateway.
+ */
+export class AnthropicStreamRenderer {
+  readonly #messageId: string;
+  readonly #model: string;
+  readonly #open = new Set<number>();
+
+  constructor(params: { messageId: string; model: string }) {
+    this.#messageId = params.messageId;
+    this.#model = params.model;
+  }
+
+  start(): AnthropicSseEvent[] {
+    return [
+      {
+        type: "message_start",
+        message: {
+          id: this.#messageId,
+          type: "message",
+          role: "assistant",
+          model: this.#model,
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          // Real input counts are not known until the provider reports them,
+          // which is at the end; the full usage rides `message_delta`.
+          usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+        },
+      },
+    ];
+  }
+
+  #blockStart(index: number, block: JsonObject): AnthropicSseEvent {
+    this.#open.add(index);
+    return { type: "content_block_start", index, content_block: block };
+  }
+
+  #blockStop(index: number): AnthropicSseEvent {
+    this.#open.delete(index);
+    return { type: "content_block_stop", index };
+  }
+
+  push(event: AssistantMessageEvent): AnthropicSseEvent[] {
+    switch (event.type) {
+      case "text_start":
+        return [this.#blockStart(event.contentIndex, { type: "text", text: "" })];
+      case "text_delta":
+        return [
+          {
+            type: "content_block_delta",
+            index: event.contentIndex,
+            delta: { type: "text_delta", text: event.delta },
+          },
+        ];
+      case "text_end":
+        return [this.#blockStop(event.contentIndex)];
+      case "thinking_start":
+        return [this.#blockStart(event.contentIndex, { type: "thinking", thinking: "" })];
+      case "thinking_delta":
+        return [
+          {
+            type: "content_block_delta",
+            index: event.contentIndex,
+            delta: { type: "thinking_delta", thinking: event.delta },
+          },
+        ];
+      case "thinking_end":
+        return [this.#blockStop(event.contentIndex)];
+      case "toolcall_end": {
+        const call = event.toolCall;
+        return [
+          this.#blockStart(event.contentIndex, { type: "tool_use", id: call.id, name: call.name, input: {} }),
+          {
+            type: "content_block_delta",
+            index: event.contentIndex,
+            delta: { type: "input_json_delta", partial_json: JSON.stringify(call.arguments) },
+          },
+          this.#blockStop(event.contentIndex),
+        ];
+      }
+      case "done":
+        return [
+          // Defensive: a block left open hangs a client waiting for its stop.
+          ...[...this.#open].toSorted((a, b) => a - b).map((index) => this.#blockStop(index)),
+          {
+            type: "message_delta",
+            delta: { stop_reason: anthropicStopReason(event.message), stop_sequence: null },
+            usage: anthropicUsage(event.message.usage),
+          },
+          { type: "message_stop" },
+        ];
+      default:
+        return [];
+    }
+  }
+
+  /** The frame a mid-stream failure is reported with. */
+  errorEvent(status: number, message: string): AnthropicSseEvent {
+    return anthropicErrorBody(status, message) as AnthropicSseEvent;
+  }
+}
