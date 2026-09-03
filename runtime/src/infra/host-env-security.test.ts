@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
@@ -77,6 +78,8 @@ describe("isDangerousHostEnvVarName", () => {
   });
 });
 
+const LEGACY_CLI_ENV_VAR = requireEasyEnvAlias("EASY_CLI").legacy;
+
 describe("sanitizeHostExecEnv", () => {
   it("removes dangerous inherited keys while preserving PATH", () => {
     const env = sanitizeHostExecEnv({
@@ -91,6 +94,11 @@ describe("sanitizeHostExecEnv", () => {
 
     expect(env).toEqual({
       EASY_CLI: OPENCLAW_CLI_ENV_VALUE,
+      // The exec marker is set under both spellings for the compat window: a
+      // tenant shell startup file reads whichever one it was written against
+      // (R2, 2026-09-03). Composed from the canon, so the two names cannot
+      // collapse into one under a mechanical flip.
+      [LEGACY_CLI_ENV_VAR]: OPENCLAW_CLI_ENV_VALUE,
       PATH: "/usr/bin:/bin",
       OK: "1",
     });
@@ -206,6 +214,7 @@ describe("sanitizeHostExecEnv", () => {
 
     expect(env).toEqual({
       EASY_CLI: OPENCLAW_CLI_ENV_VALUE,
+      [LEGACY_CLI_ENV_VAR]: OPENCLAW_CLI_ENV_VALUE,
       PATH: "/usr/bin:/bin",
       GOOD: "1",
       "NOT-PORTABLE": "x",
