@@ -795,3 +795,110 @@ describe("container config bootstrap", () => {
     expect(pluginLoadIndex).toBeGreaterThan(autoEnableIndex);
   });
 });
+
+/**
+ * The bundled-channel-safe allowlist rule (#77), pinned against the module
+ * that owns it.
+ *
+ * Writing `plugins.allow` from discovery alone turns the runtime's allowlist
+ * gate ON, and a bundled channel (telegram, discord, slack, ...) is compiled
+ * into the core dist with no manifest, so discovery never sees it and the gate
+ * drops it: telegram inbound dies silently, no error, no crash, the provider
+ * simply never registers. The rule folds operator-enabled channel ids back in.
+ *
+ * These six cases came from the plugin package's `plugins-allow.mjs`, an extraction
+ * of the container pre-flight that owned the rule until 4f3c062c7 (2026-08-19)
+ * moved it here. The module became dead code that day and only its own test
+ * kept it alive; the module went with the plugin directory and the cases
+ * followed the rule to its owner.
+ */
+describe("the bundled-safe plugin allowlist (#77)", () => {
+  const enabled = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, { enabled: true }]));
+
+  /** A container whose bundled artefact is the email extension. */
+  function containerWithEmail(): void {
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+  }
+
+  it("keeps an operator-enabled bundled channel in the rebuilt allow list", () => {
+    containerWithEmail();
+    const applied = applyContainerConfigBootstrap(
+      { plugins: { load: { paths: [] }, allow: ["easy-models"] }, channels: enabled("telegram") },
+      env,
+    );
+
+    expect(applied?.config.plugins.allow).toEqual(["easy-models", "email", "telegram"]);
+    expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
+  });
+
+  it("only adds channels whose enabled === true", () => {
+    containerWithEmail();
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: { load: { paths: [] }, allow: ["easy-models"] },
+        channels: { telegram: { enabled: true }, discord: { enabled: false }, slack: {} },
+      },
+      env,
+    );
+
+    expect(applied?.config.plugins.allow).toContain("telegram");
+    expect(applied?.config.plugins.allow).not.toContain("discord");
+    expect(applied?.config.plugins.allow).not.toContain("slack");
+  });
+
+  it("re-adds a channel an existing allow list omits", () => {
+    // The gate is already on and the list does not name telegram; the pass
+    // must put it back rather than leave the channel gated out.
+    containerWithEmail();
+    const applied = applyContainerConfigBootstrap(
+      { plugins: { load: { paths: [] }, allow: ["easy-models"] }, channels: enabled("telegram") },
+      env,
+    );
+
+    expect(applied?.config.plugins.allow).toContain("telegram");
+    expect(applied?.config.plugins.allow).toContain("easy-models");
+  });
+
+  it("never creates an allow list from thin air", () => {
+    // Enabled channels alone must never switch the gate on: an allow list that
+    // appears out of nowhere gates out everything it does not name.
+    //
+    // The original rule guarded this with an empty-discovery call. In this
+    // module that input is unreachable: every artefact that makes the pass a
+    // CONTAINER pass (a bundled root, whatsapp, a bundled extension) is itself
+    // a discovered id, so discovery is never empty where the completion runs.
+    // The reachable boundary is the other side of it -- a host with no bundled
+    // artefacts at all -- and there the pass must not qualify.
+    const config = { plugins: { load: { paths: [] } }, channels: enabled("telegram") };
+    expect(applyContainerConfigBootstrap(structuredClone(config), env2NoArtefacts())).toBeNull();
+
+    // Control: the same config in a container DOES gain an allow list, so the
+    // case above cannot be passing because the fixture is inert.
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "whatsapp"), "whatsapp");
+    const inContainer = applyContainerConfigBootstrap(structuredClone(config), env);
+    expect(inContainer?.config.plugins.allow).toEqual(["telegram", "whatsapp"]);
+  });
+
+  it("never removes an operator-added id", () => {
+    containerWithEmail();
+    const applied = applyContainerConfigBootstrap(
+      { plugins: { load: { paths: [] }, allow: ["operator-custom", "easy-models"] }, channels: enabled("telegram") },
+      env,
+    );
+
+    expect(applied?.config.plugins.allow).toContain("operator-custom");
+  });
+
+  it("is sorted, de-duplicated and idempotent", () => {
+    containerWithEmail();
+    const first = applyContainerConfigBootstrap(
+      { plugins: { load: { paths: [] }, allow: ["telegram", "easy-models"] }, channels: enabled("telegram") },
+      env,
+    );
+    expect(first?.config.plugins.allow).toEqual(["easy-models", "email", "telegram"]);
+
+    const second = applyContainerConfigBootstrap(first?.config as EasyConfig, env);
+    expect(second?.config.plugins.allow).toEqual(first?.config.plugins.allow);
+    expect(second?.changes).not.toContain("completed bundled-safe plugin allowlist");
+  });
+});
