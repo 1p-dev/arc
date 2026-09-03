@@ -29,7 +29,7 @@ export async function createChildAdapter(params: {
 
   // Every POSIX run needs its own process group. Service managers still retain
   // cgroup/job ownership, while the private group lets Easy terminate one run
-  // without either orphaning its descendants or signalling the gateway group.
+  // without either orphaning its descendants or signalling the runtime group.
   const useDetached = process.platform !== "win32";
 
   const options: SpawnOptions = {

@@ -7,7 +7,7 @@ export type ApiKeyCredential = {
   key?: string;
   keyRef?: SecretRef;
   email?: string;
-  /** Optional provider-specific metadata (e.g., account IDs, gateway IDs). */
+  /** Optional provider-specific metadata (e.g., account IDs, runtime IDs). */
   metadata?: Record<string, string>;
 };
 

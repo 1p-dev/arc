@@ -178,7 +178,7 @@ export function startGatewayMaintenanceTimers(params: {
     }
   }, MAINTENANCE_SWEEP_INTERVAL_MS);
 
-  // Model Router store hygiene: gateways run for weeks, so expired voice
+  // Model Router store hygiene: runtimes run for weeks, so expired voice
   // activations, per-chat rows for deleted sessions, and aged unavailable
   // flags are swept periodically (not just at boot). Live session keys come
   // from every agent's sessions.json; if collection fails or looks empty the

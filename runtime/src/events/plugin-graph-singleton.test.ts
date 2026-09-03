@@ -33,7 +33,7 @@ import {
  */
 
 // initializePluginEvents left the easy-search seam with chunk 23's boot move
-// (gateway boot calls events/init.ts directly); the proof loads the module by
+// (runtime boot calls events/init.ts directly); the proof loads the module by
 // path in the loader's jiti -- the two-graph concern outlives the seam route.
 type PluginSdkSearch = typeof import("./init.js");
 
@@ -103,7 +103,7 @@ describe("the boot-time event wiring across the plugin loader's second graph", (
     pluginGraph.initializePluginEvents(api);
     const afterPluginBoot = logger.info.mock.calls.length;
 
-    // The gateway's own call must be the no-op second call, not a second wiring.
+    // The runtime's own call must be the no-op second call, not a second wiring.
     initializePluginEvents(api);
 
     expect(logger.info.mock.calls.length).toBe(afterPluginBoot);
@@ -120,7 +120,7 @@ describe("the boot-time event wiring across the plugin loader's second graph", (
   });
 
   it("reads the same watcher stats from the graph that did not start it", () => {
-    // Started in the plugin graph; read from the gateway's, which is exactly
+    // Started in the plugin graph; read from the runtime's, which is exactly
     // how `search.index.status` and the `search_index_status` tool reach it.
     pluginGraph.initializePluginEvents(api);
 

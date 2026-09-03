@@ -1,7 +1,7 @@
 /**
  * One spelling for the model routing key (#491).
  *
- * The gateway's ignore writer built this key by raw concatenation while every
+ * The runtime's ignore writer built this key by raw concatenation while every
  * reader -- the router's chain compilation and the availability annotation --
  * built it idempotently. They agree for every model in the curated catalogue,
  * and disagree for exactly one input class: a model whose id already begins
@@ -93,7 +93,7 @@ describe("model routing key has one spelling", () => {
     });
 
     it("a key written from a self-prefixed id is now the key a reader looks up", () => {
-      // End-to-end over the key: what the gateway method stores, and what the
+      // End-to-end over the key: what the runtime method stores, and what the
       // annotation asks for, must be the same string.
       const stored = canonicalModelKey(rawConcat("p", "p/x"));
       const readBack = modelKey("p", "p/x");

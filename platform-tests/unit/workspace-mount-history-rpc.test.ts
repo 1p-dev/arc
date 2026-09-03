@@ -10,7 +10,7 @@ import { workspaceMountActionHandlers } from "../../runtime/src/gateway/server-m
 
 /**
  * `workspace.mount.history` and `workspace.mount.resync`, pinned before the
- * cutover moves this file's three methods into the gateway.
+ * cutover moves this file's three methods into the runtime.
  * `workspace.mount.progress` already has its own suite; these two had none.
  *
  * History is what the UI shows when an operator asks why a folder is not

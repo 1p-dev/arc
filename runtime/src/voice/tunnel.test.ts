@@ -1,7 +1,7 @@
 /**
  * The coverage the tunnel move owes: `plugin/src/voice-tunnel.ts` had none.
  *
- * This is the gateway's only outbound socket to the voice-bot, and everything
+ * This is the runtime's only outbound socket to the voice-bot, and everything
  * on it is live-call machinery: the capability handshake decides whether
  * preparation leases are armed at all, the control dispatch starts and ends
  * real calls, and the LLM proxy carries every spoken turn. None of it was
@@ -226,7 +226,7 @@ describe("connecting", () => {
     expect(sockets.length).toBe(before + 1);
 
     // Second failure waits twice as long: a voice-bot that is down must not be
-    // hammered every second by every gateway.
+    // hammered every second by every runtime.
     sockets.at(-1)!.emit("close", 1006, Buffer.from(""));
     vi.advanceTimersByTime(1999);
     expect(sockets.length).toBe(before + 1);

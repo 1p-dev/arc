@@ -118,7 +118,7 @@ export function formatManagedBrowserExitLine(params: {
 }
 
 /**
- * Records why a managed browser process ended. Without this the gateway log has
+ * Records why a managed browser process ended. Without this the runtime log has
  * launches and no deaths, so a browser that dies seconds after a healthy start
  * is indistinguishable from one that stopped answering (agency-agent#373).
  *

@@ -3,7 +3,7 @@
  * Copy workspace bootstrap templates from src to dist.
  *
  * The gateway loads these at runtime (ensureAgentWorkspace -> loadTemplate, and
- * the `gateway --dev` scaffolder). The bundler does not emit .md assets, so --
+ * the `runtime --dev` scaffolder). The bundler does not emit .md assets, so --
  * like copy-hook-metadata / copy-export-html-templates -- they are staged into
  * dist here and shipped via dist/ in both Docker images, the npm package
  * (package.json "files" includes dist/), and bare-metal `pnpm build` deploys.

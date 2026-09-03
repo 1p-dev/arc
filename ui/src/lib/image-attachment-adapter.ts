@@ -4,7 +4,7 @@
  * - Accepts image/* files
  * - Client-side resizes images exceeding MAX_BYTES before base64 encoding
  * - Produces a data URL in CompleteAttachment.content for the runtime's onNew
- *   to extract and forward to the gateway as an attachment
+ *   to extract and forward to the runtime as an attachment
  */
 
 import type {
@@ -13,7 +13,7 @@ import type {
   CompleteAttachment,
 } from "@assistant-ui/react";
 
-// Gateway limit is 5MB decoded, but we resize aggressively to keep things snappy
+// Runtime limit is 5MB decoded, but we resize aggressively to keep things snappy
 const MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 
 /**

@@ -5,7 +5,7 @@ type BrowserNavigator = Pick<Navigator, "platform" | "userAgent"> & {
   };
 };
 
-/** Human-readable browser name reported to the gateway's Devices page. */
+/** Human-readable browser name reported to the runtime's Devices page. */
 export function describeClientName(nav: BrowserNavigator = navigator): string {
   try {
     const userAgentData = nav.userAgentData;

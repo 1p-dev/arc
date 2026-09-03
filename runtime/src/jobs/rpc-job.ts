@@ -34,7 +34,7 @@ import { projectMembershipSet } from "../projects/store.js";
 import { projectIdsForJobNotifications } from "../projects/notification-projects.js";
 
 /**
- * Register every `job.*` gateway method plus the closely-related `agent.tasks`
+ * Register every `job.*` runtime method plus the closely-related `agent.tasks`
  * lookup. Covers job lifecycle (list / get / close / delete / clear), run
  * orchestration (runs / runStart / run / approvePlan / rejectPlan /
  * retryTask), task readouts (tasks / messages / activities / taskDetail),
@@ -1212,7 +1212,7 @@ export function registerJobRpcs(api: EasyPluginApi): void {
     // Task-level resume nudges: tell an existing worker session to continue
     // (preserves working context, avoids spawning a fresh worker). Drained
     // here and handed to the UI -- the worker resume goes through the
-    // existing gateway agent API which the UI already wraps.
+    // existing runtime agent API which the UI already wraps.
     const taskResumeAlerts: Array<{
       jobId: string;
       jobTitle: string;

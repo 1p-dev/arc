@@ -22,7 +22,7 @@ vi.mock("./session-project-workspace.js", () => ({
 }));
 
 /**
- * #615 follow-on. The gateway's own write and edit tools write to the agent's
+ * #615 follow-on. The runtime's own write and edit tools write to the agent's
  * workspace root, and that is NOT changed here: the operator asked that the
  * agent be told what it did rather than have the destination decided for it.
  *

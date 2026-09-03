@@ -587,7 +587,7 @@ describe("gateway server hooks", () => {
   });
 
   // Ticket 2408: the Webhooks page and webhook.list advertise /webhooks/<name>,
-  // and tenant ingress only routes that prefix to the gateway, but the built-ins
+  // and tenant ingress only routes that prefix to the runtime, but the built-ins
   // were served solely under hooks.path -- so the URL operators were given always
   // came back 404 unknown_or_expired from the plugin ingress that owns /webhooks.
   test("serves built-in hooks on the public /webhooks prefix as well as hooks.path", async () => {
@@ -612,7 +612,7 @@ describe("gateway server hooks", () => {
   });
 
   // The plugin ingress owns /webhooks/* for its one-shot, flow-trigger and consumer
-  // rows. A name the gateway does not own must fall through untouched -- no 401 from
+  // rows. A name the runtime does not own must fall through untouched -- no 401 from
   // the shared hook bearer, and no 405 on the GET the plugin answers with a hint.
   test("leaves unknown /webhooks names to the plugin ingress", async () => {
     testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
@@ -662,7 +662,7 @@ describe("gateway server hooks", () => {
 
   // Guard-ordering canary. The ownership check has to run BEFORE the query-token,
   // method and empty-subpath guards. If it ever moves after them, bare /webhooks and
-  // unknown names start returning gateway errors instead of reaching the plugin,
+  // unknown names start returning runtime errors instead of reaching the plugin,
   // which is precisely the breakage this whole change set was fixing.
   test("applies the gateway's own guards only to names it owns on /webhooks", async () => {
     testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
@@ -670,11 +670,11 @@ describe("gateway server hooks", () => {
     await withGatewayServer(async ({ port }) => {
       // Bare prefix belongs to the plugin, so the method guard must not claim it.
       // (Asserting on the POST status cannot discriminate here: an unhandled path
-      // and the gateway's own empty-subpath branch both answer a bare 404.)
+      // and the runtime's own empty-subpath branch both answer a bare 404.)
       const bareGet = await fetch(`http://127.0.0.1:${port}/webhooks`, { method: "GET" });
       expect(bareGet.status).not.toBe(405);
 
-      // A GET for a name we DO own still gets the gateway's method guard.
+      // A GET for a name we DO own still gets the runtime's method guard.
       const ownedGet = await fetch(`http://127.0.0.1:${port}/webhooks/wake`, { method: "GET" });
       expect(ownedGet.status).toBe(405);
 
@@ -687,7 +687,7 @@ describe("gateway server hooks", () => {
   });
 
   // An operator setting hooks.path to /webhooks makes basePath and the public prefix
-  // the same string. The ownership check must still win, or the gateway swallows the
+  // the same string. The ownership check must still win, or the runtime swallows the
   // whole prefix and answers 401 for every plugin-owned endpoint on it.
   test("still defers to the plugin when hooks.path is itself /webhooks", async () => {
     testState.hooksConfig = { enabled: true, token: HOOK_TOKEN, path: "/webhooks" };
@@ -738,7 +738,7 @@ describe("gateway server hooks", () => {
     });
 
     // #405, second half: a disabled or expired endpoint resolved to nothing, so the
-    // gateway disowned it and the caller read the plugin's unknown_or_expired --
+    // runtime disowned it and the caller read the plugin's unknown_or_expired --
     // identical to a name that never existed. Every one of those arrived as the same
     // support ticket, so the two cases now answer differently.
     test("says an endpoint is disabled rather than unknown", async () => {
@@ -782,7 +782,7 @@ describe("gateway server hooks", () => {
     });
 
     // A name with no row at all must still fall through to the plugin untouched,
-    // or the gateway starts answering for endpoints it does not own.
+    // or the runtime starts answering for endpoints it does not own.
     test("leaves a name with no registry row to the plugin", async () => {
       await withRegistry(async () => {
         testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
@@ -797,9 +797,9 @@ describe("gateway server hooks", () => {
     });
 
     // The #405 defect itself. A name needing percent-encoding was stored happily,
-    // then the gateway compared the RAW segment ("my%20hook") against the stored
+    // then the runtime compared the RAW segment ("my%20hook") against the stored
     // name ("my hook"), disowned the request, and the plugin ingress -- which does
-    // decode, but cannot see the gateway registry -- answered unknown_or_expired.
+    // decode, but cannot see the runtime registry -- answered unknown_or_expired.
     test("serves an endpoint whose name arrives percent-encoded", async () => {
       await withRegistry(async () => {
         testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };

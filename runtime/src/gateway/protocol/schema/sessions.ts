@@ -189,7 +189,7 @@ export const SessionsResetParamsSchema = Type.Object(
 // JSONL after a botched reset or reconnecting a session whose transcript was
 // moved). Also clears `sessionFile` so the derived path takes over, and
 // invalidates the in-process binding cache so the next read picks up the new
-// pointer without a gateway restart.
+// pointer without a runtime restart.
 export const SessionsRepointParamsSchema = Type.Object(
   {
     key: NonEmptyString,
@@ -219,7 +219,7 @@ export const SessionsRepointParamsSchema = Type.Object(
 );
 
 // agency-agent/agency-agent#66 -- clear the in-process binding cache without
-// restarting the gateway. SIGUSR1 doesn't do this; only a full process restart
+// restarting the runtime. SIGUSR1 doesn't do this; only a full process restart
 // (which drops every WebSocket) does today. Companion to `sessions.repoint`
 // but also useful standalone after manual sessions.json edits.
 export const SessionsReloadParamsSchema = Type.Object({}, { additionalProperties: false });

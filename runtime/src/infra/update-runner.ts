@@ -91,7 +91,7 @@ const PREFLIGHT_MAX_COMMITS = 10;
 const START_DIRS = ["cwd", "argv1", "process"];
 // The npm spec the self-updater installs from the public registry: an upstream
 // path, untouched by the package rename (R1 step 4), which only widened the
-// checkout detection below to the gateway's own name.
+// checkout detection below to the runtime's own name.
 const DEFAULT_PACKAGE_NAME = "openclaw";
 const CORE_PACKAGE_NAMES = new Set(GATEWAY_PACKAGE_NAMES);
 

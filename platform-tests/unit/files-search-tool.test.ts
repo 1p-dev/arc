@@ -8,7 +8,7 @@
  * workspace other than the caller's -- including when the caller has no
  * workspace at all, where it must search nothing rather than search everything.
  *
- * The indexer client and the flow search are doubled at the REAL gateway
+ * The indexer client and the flow search are doubled at the REAL runtime
  * modules, not at their `easy/plugin-sdk/*` seams, so the same doubles bite
  * after this tool moves and imports them directly.
  */

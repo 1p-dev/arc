@@ -187,8 +187,8 @@ describe("easy-vault packaging contract", () => {
   it("forwards container shutdown signals directly to the gateway", () => {
     const start = read("ops/deploy/start.sh");
 
-    // The contract is that `su` runs the gateway via `exec`, so util-linux su
-    // forwards TERM to the gateway itself instead of an intermediary shell that
+    // The contract is that `su` runs the runtime via `exec`, so util-linux su
+    // forwards TERM to the runtime itself instead of an intermediary shell that
     // would swallow it. Match the env assignments as a group rather than a fixed
     // literal: pinning the exact list meant adding one variable (EASY_SUPERVISED,
     // #416) failed this test while the contract it guards was untouched.
@@ -247,7 +247,7 @@ describe("easy-vault packaging contract", () => {
     const provision = read("runtime/src/runtime-principals/provision.ts");
 
     // sudo-rs (Ubuntu 26.04+) rejects closefrom_override and one invalid file invalidates
-    // the whole sudoers set. The setting only permitted `sudo -C`, which the gateway
+    // the whole sudoers set. The setting only permitted `sudo -C`, which the runtime
     // never passes, so the stanza carries no Defaults line at all.
     // On any line that is not a comment: the explanation may name the setting, the stanza may not.
     const setting = /^\s*[^#\s][^\n]*closefrom_override/mu;

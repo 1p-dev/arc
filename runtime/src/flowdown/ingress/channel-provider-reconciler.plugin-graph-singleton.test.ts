@@ -6,7 +6,7 @@
  * evaluated a second time in a graph of its own. That second graph is the
  * production arrangement: `plugin/src/flowProviderRuntime.ts` calls
  * `startChannelProviderReconciler()` through the `easy-flowdown-tools` seam
- * while the gateway's own callers reach it directly.
+ * while the runtime's own callers reach it directly.
  *
  * As module `let`s, `_timer` and `_running` split per graph. The
  * `if (timer) return` guard that makes start idempotent -- and which the
@@ -68,7 +68,7 @@ describe("the channel reconciler is one timer per process", () => {
 
   /**
    * THE PRODUCTION SEQUENCE. The plugin starts the reconciler through the seam;
-   * anything in the gateway that starts it afterwards must find it already
+   * anything in the runtime that starts it afterwards must find it already
    * running rather than add a second interval.
    */
   it("does not start a second interval when the other graph already started one", () => {

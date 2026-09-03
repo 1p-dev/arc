@@ -7,7 +7,7 @@
  * truth, ui/src/components/modelProviders.ts (`PROVIDER_FAMILIES`), and
  * `productTitle` mirrors the providers settings rows
  * (ui/src/components/settings/ProvidersSection.tsx `PROVIDER_DISPLAY`). The UI
- * and the gateway are separate builds and cannot share the module, so keep
+ * and the runtime are separate builds and cannot share the module, so keep
  * these in sync when either list changes. `vendor` (the company behind the
  * brand) is extra context the UI doesn't carry.
  *

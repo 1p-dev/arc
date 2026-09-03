@@ -307,7 +307,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
       // results exist ONLY in that JSON -- surface each as a
       // team-chat message under the pills so the operator sees the
       // reply even when the agent never quotes it (e.g. the relay
-      // turn died in a gateway restart).
+      // turn died in a runtime restart).
       const teammateReplies = seg.parts.flatMap((p) => {
         if (p.type !== "tool-call") return [];
         const parsed = extractTeammateReplyFromToolResult(p.toolName, p.result);

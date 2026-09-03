@@ -138,7 +138,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
     // terminal entry that retires it can be lost to a crash or a torn-down
     // subscription, and on reload the stale row would claim a compaction is
     // still going. So it renders only while something says one actually is --
-    // the live gateway flag, or a running thread.
+    // the live runtime flag, or a running thread.
     if (
       system.type === "compaction" &&
       system.data?.state === "running" &&

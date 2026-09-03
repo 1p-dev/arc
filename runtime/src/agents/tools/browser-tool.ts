@@ -780,7 +780,7 @@ export function createBrowserTool(opts?: {
       if (profile) {
         browserToolDeps.touchBrowserObserve(profile);
       }
-      // Configured managed profiles default to the gateway host. A caller can
+      // Configured managed profiles default to the runtime host. A caller can
       // still select its sandbox explicitly for ordinary CDP profiles, while
       // existing-session profiles must remain on this local host.
       const configuredHostProfile = resolveConfiguredHostProfileRoute(profile);

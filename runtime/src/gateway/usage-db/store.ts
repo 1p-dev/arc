@@ -11,7 +11,7 @@ import {
 // One write path (recordUsageEvent) and three read paths: the per-call log, the
 // rollup summary every preset range uses, and the retention prune. Everything
 // here is bounded by construction -- reads take a hard row cap, the prune works
-// in batches -- because this store must never become the reason the gateway
+// in batches -- because this store must never become the reason the runtime
 // holds a large result set or a long write lock.
 
 // "system-call": model work the instance does for itself -- compaction and

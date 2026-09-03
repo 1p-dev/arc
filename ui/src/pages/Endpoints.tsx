@@ -39,7 +39,7 @@ import {
 import { ChevronDown, Copy, FlaskConical, Info, Loader2, PlugZap, RefreshCw } from "lucide-react";
 
 // ---------------------------------------------------------------------------
-// Types (gateway endpoints.list payload)
+// Types (runtime endpoints.list payload)
 // ---------------------------------------------------------------------------
 
 type EndpointDescriptor = {
@@ -55,7 +55,7 @@ type EndpointDescriptor = {
 
 
 // ---------------------------------------------------------------------------
-// Gateway helper (same shape as Webhooks.tsx)
+// Runtime helper (same shape as Webhooks.tsx)
 // ---------------------------------------------------------------------------
 
 type GwClient = ReturnType<typeof useGateway>;

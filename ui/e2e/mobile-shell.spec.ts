@@ -83,7 +83,7 @@ test.describe("mobile shell", () => {
 
     // Initial-load console must stay clean. We accept three classes of
     // noise that are environmental, not app bugs:
-    //   - WebSocket connect failures (no real gateway in this test)
+    //   - WebSocket connect failures (no real runtime in this test)
     //   - Service-worker registration over self-signed HTTPS (Vite dev
     //     cert is self-signed, the SW registration fails with
     //     SecurityError — production has a real cert)

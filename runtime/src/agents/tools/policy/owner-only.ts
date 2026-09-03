@@ -4,7 +4,7 @@
  *
  * Two inputs, one answer:
  *
- *  - the static seed below: the names the gateway itself declares owner-only
+ *  - the static seed below: the names the runtime itself declares owner-only
  *    at construction (`ownerOnly: true` on its constructors) plus the
  *    WhatsApp extension's login tool. Seeded so the answer is right before
  *    any run has constructed them (a non-default agent never constructs

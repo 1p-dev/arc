@@ -14,7 +14,7 @@ import { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest } fr
  * The plugin's boot calls `ensureOrchestrationSkills` through
  * `easy/plugin-sdk/easy-skills`, which the loader evaluates in a graph of its
  * own, while `skills_search`, `context_search` and the hinted-metadata lookup
- * read `getSearchIndex()` -- some of them from the gateway's graph. Two
+ * read `getSearchIndex()` -- some of them from the runtime's graph. Two
  * module-scoped arrays would leave one filled and the other permanently empty:
  * every search answering nothing and every hinted row rendering blank, with no
  * error anywhere and nothing in the logs. This is matrix row C7.
@@ -51,7 +51,7 @@ beforeAll(async () => {
  * A bundle small enough to sync fast; the prune's health guard skips it.
  *
  * The skill names carry a per-case suffix. The index is process-global and only
- * the GATEWAY's copy can be reset from here -- the plugin graph's is reachable
+ * the RUNTIME's copy can be reset from here -- the plugin graph's is reachable
  * only through the seam, which rightly does not carry a test hook -- so without
  * unique names a case reads an earlier case's leftovers and passes whatever the
  * code does. That is exactly how the first draft of this file agreed with the
@@ -108,7 +108,7 @@ afterEach(() => {
 
 describe("the skills search index across both module graphs", () => {
   it("is filled by the plugin graph and read by the gateway", async () => {
-    // The order production takes: the plugin's boot syncs, gateway callers read.
+    // The order production takes: the plugin's boot syncs, runtime callers read.
     await pluginGraph.ensureOrchestrationSkills(log, [bundle]);
 
     const names = getSearchIndex().map((s) => s.name);

@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-// Composer tests require a configured + reachable gateway. Without it
+// Composer tests require a configured + reachable runtime. Without it
 // the app stays on the Connect-to-Gateway screen and the chat composer
 // never mounts. We skip these in environments that don't provide
 // PLAYWRIGHT_GATEWAY_URL + PLAYWRIGHT_GATEWAY_TOKEN; they're meant to
-// run locally against a live dev gateway or in CI with secrets.
+// run locally against a live dev runtime or in CI with secrets.
 
 const GATEWAY_URL = process.env.PLAYWRIGHT_GATEWAY_URL;
 const GATEWAY_TOKEN = process.env.PLAYWRIGHT_GATEWAY_TOKEN;

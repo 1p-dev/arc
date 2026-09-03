@@ -150,7 +150,7 @@ describe("add-seam.mjs", () => {
       "./plugin-sdk/easy-old",
       "./package.json",
     ]);
-    // 3. NO tests alias. The catch-all already maps every subpath to its gateway
+    // 3. NO tests alias. The catch-all already maps every subpath to its runtime
     // source, which is exactly what an explicit seam entry used to say; writing
     // one would put this lane on the same line as every other lane's for no
     // change in resolution. (The ambient d.ts and harness-mock registrations

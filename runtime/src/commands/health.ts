@@ -49,7 +49,7 @@ export type AgentHealthSummary = {
 export type HealthSummary = {
   /**
    * Convenience top-level flag for UIs (e.g. WebChat) that only need a binary
-   * "can talk to the gateway" signal. If this payload exists, the gateway RPC
+   * "can talk to the runtime" signal. If this payload exists, the runtime RPC
    * succeeded, so this is always `true`.
    */
   ok: true;
@@ -72,7 +72,7 @@ export type HealthSummary = {
     }>;
   };
   /**
-   * Degraded-boot signal: `active` true means the gateway started but tolerated
+   * Degraded-boot signal: `active` true means the runtime started but tolerated
    * a non-fatal problem (sanitized config, unresolved channel secret, ...).
    * Lets the control plane distinguish "up but degraded" from "crash-looping".
    */
@@ -696,7 +696,7 @@ export async function healthCommand(
   runtime: RuntimeEnv,
 ) {
   const cfg = opts.config ?? (await readBestEffortConfig());
-  // Always query the running gateway; do not open a direct Baileys socket here.
+  // Always query the running runtime; do not open a direct Baileys socket here.
   const summary = await withProgress(
     {
       label: "Checking gateway health…",
@@ -711,7 +711,7 @@ export async function healthCommand(
         config: cfg,
       }),
   );
-  // Gateway reachability defines success; channel issues are reported but not fatal here.
+  // Runtime reachability defines success; channel issues are reported but not fatal here.
   const fatal = false;
 
   if (opts.json) {

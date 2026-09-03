@@ -4,12 +4,12 @@
 
 export interface GatewayConfig {
   url: string;            // wss://openclaw.gateway (the gateway runtime) from Easy login
-  token: string;          // gateway auth token (shared) - migration fallback only
+  token: string;          // runtime auth token (shared) - migration fallback only
   bootstrapToken?: string;// per-device bootstrap token from Easy login/refresh;
                           // redeemed once on connect to pair + obtain a deviceToken
   sessionKey: string;     // default: "team-agent-main"
   language: string;       // default: "English"
-  sidecarUrl: string;     // Legacy field name for the gateway-owned Easy auth API origin
+  sidecarUrl: string;     // Legacy field name for the runtime-owned Easy auth API origin
   sidecarToken: string;   // Legacy field name for the opaque Easy auth session token
 }
 
@@ -18,7 +18,7 @@ export interface EasyAuthLoginResponse {
   gatewayToken?: string;  // REMOVED: shared master token is no longer returned to
                           // the browser; optional only for backward compatibility
   bootstrapToken?: string;// per-device bootstrap token (null if issuance unavailable)
-  gatewayUrl: string;     // openclaw gateway url
+  gatewayUrl: string;     // openclaw runtime url
   user: {
     id: string;
     username: string;
@@ -106,7 +106,7 @@ export interface GatewayPolicy {
 }
 
 // ---------------------------------------------------------------------------
-// Gateway snapshot (from hello-ok)
+// Runtime snapshot (from hello-ok)
 // ---------------------------------------------------------------------------
 
 export interface GatewaySnapshot {
@@ -114,9 +114,9 @@ export interface GatewaySnapshot {
   health: HealthSnapshot;
   stateVersion?: Record<string, number>;
   uptimeMs?: number;
-  /** UTC ms the gateway process booted. Constant for the lifetime of one
-   *  gateway process; a changed value across reconnects means a real restart
-   *  (vs a transient websocket drop). Absent on older gateways. */
+  /** UTC ms the runtime process booted. Constant for the lifetime of one
+   *  runtime process; a changed value across reconnects means a real restart
+   *  (vs a transient websocket drop). Absent on older runtimes. */
   bootedAtMs?: number;
   authMode?: string;
   sessionDefaults?: {

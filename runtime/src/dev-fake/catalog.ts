@@ -21,15 +21,15 @@
 import { FAULT_INJECTION_MODEL_FLAG } from "../canon/test-model.js";
 
 export const DEV_FAKE_PROVIDER_ID = "easy-dev-fake";
-// NOT 18790: that is Easy's own internal bridge port (gateway uses
+// NOT 18790: that is Easy's own internal bridge port (runtime uses
 // 18789 main + 18790 bridge, see dev-skills/setup/SKILL.md), so defaulting there collides with
-// the gateway. Override with EASY_DEV_FAKE_PROVIDER_PORT if 19790 is taken.
+// the runtime. Override with EASY_DEV_FAKE_PROVIDER_PORT if 19790 is taken.
 export const DEV_FAKE_DEFAULT_PORT = 19790;
 
 // Literal placeholder credential. The loopback server ignores Authorization,
 // but the openclaw model resolver still wants an apiKey to attach as the
 // Bearer token. It MUST be a literal string (not a SecretRef pointing at an
-// env var) -- a missing-env SecretRef crashes the gateway at boot. See the
+// env var) -- a missing-env SecretRef crashes the runtime at boot. See the
 // note in plugin/src/inject-curated-models.ts.
 export const DEV_FAKE_API_KEY = "sk-easy-dev-fake-local";
 export const DEV_FAKE_TOOL_MODEL_ID = "tool-128k";

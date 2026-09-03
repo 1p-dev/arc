@@ -6,20 +6,20 @@
  *   The earlier WS-based recovery tools (`oc_sessions_recover_all` & co.)
  *   honoured that env var, so they tried to open a WebSocket through
  *   Cloudflare and failed at the 101 upgrade.
- * - The plugin runs in the SAME process as the gateway, so it has no
+ * - The plugin runs in the SAME process as the runtime, so it has no
  *   business going through WebSockets in the first place. The runtime-owned
  *   catalogue primitives and a `loadSessionStore()` read are sufficient.
  *
  * What this tool does (and does NOT do):
- * - Reads the authoritative gateway session store in `sessions.db` via
+ * - Reads the authoritative runtime session store in `sessions.db` via
  *   `loadSessionStore()` and the runtime-owned `session_index` in `easy.db`.
  * - Compares: rows where `session_index.sessionId` is empty/null BUT
- *   the gateway session store has a non-empty sessionId AND the JSONL exists on
+ *   the runtime session store has a non-empty sessionId AND the JSONL exists on
  *   disk -- these are Class 3 drift entries that the lifecycle hook
  *   failed to populate. Sets `sessionId` on those rows.
  * - **Never** reads or writes the legacy orchestration DB copy. That copy is
  *   retained only as rollback evidence after catalogue migration.
- * - **Never** writes the gateway session store or transcript JSONLs.
+ * - **Never** writes the runtime session store or transcript JSONLs.
  * - **Never** creates a row in `session_index`. Only updates the
  *   sessionId of rows that already exist.
  * - **Never** writes anything unless `apply: true`. Dry-run is the

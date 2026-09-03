@@ -46,7 +46,7 @@ async function tryInitialConnect(): Promise<void> {
       // Use resolveGatewayUrl to handle empty/missing gatewayUrl with /ws fallback
       const newConfig = {
         ...savedConfig,
-        // Shared master gateway token is no longer handed to the browser.
+        // Shared master runtime token is no longer handed to the browser.
         token: "",
         bootstrapToken: response.bootstrapToken ?? "",
         url: resolveGatewayUrl(response.gatewayUrl),
@@ -57,7 +57,7 @@ async function tryInitialConnect(): Promise<void> {
       return;
     }
 
-    // Refresh failed -- clear stale gateway credentials so user
+    // Refresh failed -- clear stale runtime credentials so user
     // returns to login instead of connecting to an outdated URL
     saveConfig({ ...savedConfig, url: "", token: "", sidecarToken: "" });
     return;
@@ -74,16 +74,16 @@ const initialConnectPromise = tryInitialConnect();
 // Subscribe to session lifecycle events on every (re)connect so the UI
 // receives `sessions.changed` broadcasts for activity detection.
 //
-// Also surface REAL gateway restarts as a toast. A dropped websocket alone
+// Also surface REAL runtime restarts as a toast. A dropped websocket alone
 // (proxy blip, laptop sleep, reconnect storm) is not a restart and shows
 // nothing -- the connection indicator already covers the down state. Restart
-// detection compares `snapshot.bootedAtMs` (the UTC instant the gateway
+// detection compares `snapshot.bootedAtMs` (the UTC instant the runtime
 // process booted, constant per boot) across reconnects: a moved marker is a
-// real restart. Older gateways without the marker fall back to toasting on
+// real restart. Older runtimes without the marker fall back to toasting on
 // every reconnect. Guarded so the initial connect is silent and we don't
 // double-toast on the multi-step handshake.
-// A single stable toast id for ALL gateway connection state, so there is only
-// ever one gateway toast on screen -- rapid flaps update that one toast rather
+// A single stable toast id for ALL runtime connection state, so there is only
+// ever one runtime toast on screen -- rapid flaps update that one toast rather
 // than stacking three copies.
 const GATEWAY_CONN_TOAST = "gateway-connection";
 // Non-terminal states that mean an established connection has dropped.
@@ -140,7 +140,7 @@ function hardReload(): void {
 //
 // An `unknown` build status keeps the vague copy -- we have not earned the
 // right to announce a new version -- but still carries the Reload action. A
-// probe only fails when the gateway is unreachable or overloaded, which is
+// probe only fails when the runtime is unreachable or overloaded, which is
 // precisely when a roll is likely and when the operator most needs a way out;
 // staying silent there is what left a stale tab wedged on 2026-08-13.
 function showGatewayReconnectedToast(
@@ -177,7 +177,7 @@ function showGatewayReconnectedToast(
   });
 }
 
-// bootedAtMs reported by the gateway process on the previous connect. Primed
+// bootedAtMs reported by the runtime process on the previous connect. Primed
 // on the (silent) initial connect; compared on every reconnect.
 let lastGatewayBootMs: number | null = null;
 // Bumped per reconnect episode so a slow staleness probe from an earlier
@@ -192,7 +192,7 @@ gatewayClient.onStatus((status) => {
     if (gatewayConnectionDown) {
       gatewayConnectionDown = false;
       // Restart iff the boot marker moved. When either side of the comparison
-      // is missing (gateway predates bootedAtMs) we can't tell, so fall back
+      // is missing (runtime predates bootedAtMs) we can't tell, so fall back
       // to the old behaviour of toasting on every reconnect -- but with the
       // unconfirmed "reconnected" copy.
       const restartConfirmed =
@@ -238,7 +238,7 @@ gatewayClient.onStatus((status) => {
   }
 });
 
-// When the gateway hot-applies a config change (e.g. the default model moves),
+// When the runtime hot-applies a config change (e.g. the default model moves),
 // each agent's *resolved* model can change. Refresh the agents monitor so
 // useAgentList consumers (incl. the chat model picker's agentModel) reflect it
 // without a page reload.

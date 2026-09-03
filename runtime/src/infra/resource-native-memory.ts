@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import type { GatewayMemory } from "./resource-monitor.js";
 
 /**
- * Off-heap attribution for the gateway's own process.
+ * Off-heap attribution for the runtime's own process.
  *
  * `GatewayMemory` says how much memory sits outside the JS heap; this says
  * where. The distinction decides the whole response: a large live JS heap is a
@@ -109,7 +109,7 @@ export interface MemoryDiagnosis {
   nextStep: string;
   /**
    * Whether shedding agent work can actually recover this. False means the
-   * gateway itself holds the memory, and cancelling jobs or killing processes
+   * runtime itself holds the memory, and cancelling jobs or killing processes
    * will cost work without freeing anything.
    */
   shedableByAgent: boolean;
@@ -117,7 +117,7 @@ export interface MemoryDiagnosis {
 
 /**
  * Turn the raw split into the decision an agent under pressure actually needs.
- * Encodes what a live OOM crash-loop investigation established: a gateway at
+ * Encodes what a live OOM crash-loop investigation established: a runtime at
  * 1,402 MB RSS with a 223 MB live heap and a 941 MB `[heap]` arena is not
  * retention a snapshot can find, and not something shedding load will fix.
  */

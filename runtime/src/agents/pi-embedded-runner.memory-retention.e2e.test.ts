@@ -12,8 +12,8 @@ import {
   type EmbeddedPiRunnerTestWorkspace,
 } from "./test-helpers/pi-embedded-runner-e2e-fixtures.js";
 
-// Retention regression for the class behind the gateway heap-OOM restarts
-// (planning/gateway-memory-retention/): a long-running gateway must hold
+// Retention regression for the class behind the runtime heap-OOM restarts
+// (planning/gateway-memory-retention/): a long-running runtime must hold
 // memory proportional to what is LIVE, not to what has HAPPENED. The measured
 // failure mode was one retained copy of each prompt document per run
 // (549 AGENTS.md copies on one tenant); healthy steady state is 1-3.

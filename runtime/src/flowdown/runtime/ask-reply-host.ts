@@ -10,13 +10,13 @@
  * The api was never used by any of them except to reach this one parse.
  *
  * `resolveGlobalSingleton` rather than a module variable because the plugin
- * loader evaluates gateway modules a second time through jiti: registration
+ * loader evaluates runtime modules a second time through jiti: registration
  * happens in the plugin's graph and every caller reads it runtime-side.
  *
  * Registration is IDEMPOTENT and never throws. `register()` runs more than once
  * per process, and this is `runtime/dispatcher.ts`'s own capability -- the file
  * whose one-shot hook guard dropped registrations silently, and the one whose
- * loud refusal took the gateway down on deploy 63. First call wins; a later one
+ * loud refusal took the runtime down on deploy 63. First call wins; a later one
  * returns.
  */
 

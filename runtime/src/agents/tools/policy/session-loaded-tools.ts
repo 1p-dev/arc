@@ -6,7 +6,7 @@
  * allow list is the role's force-loaded set plus these. The G1 fork extension
  * that adds the field is in `src/config/sessions/types.ts`.
  *
- * The store is the agent's own session store, resolved by the gateway's
+ * The store is the agent's own session store, resolved by the runtime's
  * resolver (`resolveDefaultSessionStorePath`) -- the same file and the same
  * key the post-run merge writes, so a load and the run-end write meet on one
  * entry rather than in two namespaces.

@@ -531,7 +531,7 @@ export async function resolveModelAsync(
     explicitModel?.kind === "resolved" ? explicitModel.model : await resolveDynamicAttempt();
   if (!model && !explicitModel && options?.retryTransientProviderRuntimeMiss) {
     // Startup can race the first provider-runtime snapshot load on a fresh
-    // gateway boot. Retry once with a cleared hook cache before surfacing a
+    // runtime boot. Retry once with a cleared hook cache before surfacing a
     // user-visible "Unknown model" that disappears on the next message.
     model = await resolveDynamicAttempt({ clearHookCache: true });
   }

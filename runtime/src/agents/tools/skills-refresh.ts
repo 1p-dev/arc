@@ -1,5 +1,5 @@
 /**
- * Thin wrapper for the gateway's `skills_refresh` tool.
+ * Thin wrapper for the runtime's `skills_refresh` tool.
  *
  * The tool lives in `runtime/src/agents/skills/tools/refresh.ts`; only the
  * bundle roots are the plugin's to supply. Signature unchanged.

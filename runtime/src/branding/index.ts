@@ -21,7 +21,7 @@
  * under `/__branding__/`, instead of base64 dataURLs travelling over the wire.
  * Three integration points:
  *   - on a brand change: `materialiseBranding(stateDir, brandSourceFromSettings(s))`
- *   - on gateway boot:    `reconcileBranding(stateDir, brandSourceFromSettings(s))`
+ *   - on runtime boot:    `reconcileBranding(stateDir, brandSourceFromSettings(s))`
  *   - route:              `createBrandingHttpHandler(stateDir, readMeta)` (public)
  *
  * Everything else (UI, brand.json) references the hosted URLs.

@@ -72,7 +72,7 @@ const STARVATION_REENTRY_COOLDOWN_MS = SLOPE_WINDOW_MS;
 /**
  * Slope escalation only engages once usage is already near the first real
  * threshold (operator preference: notifications belong close to 75%+, never
- * from a half-empty container). A near-empty container ramping fast (gateway
+ * from a half-empty container). A near-empty container ramping fast (runtime
  * boot, a busy agent turn allocating a few hundred MB) projects straight
  * into the limit and produced "Memory pressure elevated (21%)" alerts that
  * collapsed back to ok one sample later. The projection keeps its real value

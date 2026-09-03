@@ -34,7 +34,7 @@ describe("resolveExecHostRouting", () => {
     });
 
     it("refuses a gateway request with the SAME condition, closing the retry loop", () => {
-      // The defect. `host: "gateway"` used to answer `host_not_allowed`, whose
+      // The defect. `host: "runtime"` used to answer `host_not_allowed`, whose
       // advice was to configure a host -- which lands back on the first refusal.
       const decision = resolveExecHostRouting({ ...contradiction, requestedHost: "gateway" });
 
@@ -96,7 +96,7 @@ describe("resolveExecHostRouting", () => {
 
   describe("host_not_allowed names the host that must be set", () => {
     it("points at the REQUESTED host, not the one already refusing the call", () => {
-      // The old message read "requested gateway; configure tools.exec.host=sandbox",
+      // The old message read "requested runtime; configure tools.exec.host=sandbox",
       // i.e. set the value that is already failing.
       const decision = resolveExecHostRouting({
         requestedHost: "gateway",
@@ -153,7 +153,7 @@ describe("resolveExecHostRouting", () => {
   describe("implicit sandbox default without a runtime", () => {
     it("runs, but says the command landed on the gateway host", () => {
       // Long-standing behaviour, deliberately unchanged. Previously silent: the
-      // default intends sandbox and quietly degrades to the gateway host.
+      // default intends sandbox and quietly degrades to the runtime host.
       const decision = resolveExecHostRouting({
         configuredHost: "sandbox",
         configuredHostIsExplicit: false,

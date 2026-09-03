@@ -26,13 +26,13 @@ type EngramCoordinatorClient = Pick<
  * The two ends are in different module graphs and always were: the plugin's
  * boot binds the client (through `createEngramCoordinatorClientService`), while
  * the readers below are called from Memory Space tools and RPCs that the
- * gateway now owns. A module-scoped variable would mean the gateway's copy is
+ * runtime now owns. A module-scoped variable would mean the runtime's copy is
  * never bound at all, and every Memory Space call would fail with
  * `engram_coordinator_client_unavailable` -- which is a loud failure rather
  * than a silent one, but a total one.
  *
  * A box rather than the client itself, because the binding is replaced and
- * cleared over a gateway's life and both graphs have to see the same current
+ * cleared over a runtime's life and both graphs have to see the same current
  * value, not the same first value.
  */
 const binding = resolveGlobalSingleton<{ client: EngramCoordinatorClient | null }>(
@@ -40,7 +40,7 @@ const binding = resolveGlobalSingleton<{ client: EngramCoordinatorClient | null 
   () => ({ client: null }),
 );
 
-/** Bind the exact-loader-authorised gateway compatibility client. */
+/** Bind the exact-loader-authorised runtime compatibility client. */
 export function configureEngramCoordinatorClient(client: EngramCoordinatorClient): () => void {
   binding.client = client;
   return () => {
@@ -188,7 +188,7 @@ export async function triggerCoordinatedSleep(
 }
 
 /**
- * Remove a Memory Space from the gateway coordinator as part of deleting it.
+ * Remove a Memory Space from the runtime coordinator as part of deleting it.
  *
  * This replaces an earlier `disableCoordinatedSleepForDeletion`, which only set
  * `sleepEnabled: false` and left the row in place. That was a half-measure in

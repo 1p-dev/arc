@@ -2,7 +2,7 @@
 //
 // The runtime image copies only /app/dist, so an asset that is not copied here
 // simply does not exist in production -- while working perfectly from a source
-// checkout, which is how the gateway is built on the bare-metal dev hosts.
+// checkout, which is how the runtime is built on the bare-metal dev hosts.
 // Mirrors copy-engram-assets.ts, which solves the same problem for engram.
 
 import fs from "node:fs/promises";

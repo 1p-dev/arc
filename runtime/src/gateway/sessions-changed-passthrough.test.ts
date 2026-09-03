@@ -6,7 +6,7 @@
  * they reach the same broadcast the sidebar listens to. A capture on mai showed
  * four sessions.changed frames per passthrough call still going to every
  * connected client after the publisher-side fix, because that fix suppressed the
- * plugin's session_index events and these frames come from the gateway's own
+ * plugin's session_index events and these frames come from the runtime's own
  * transcript and lifecycle fan-out.
  *
  * Nobody can open one of these sessions -- server-methods/sessions.ts hides them

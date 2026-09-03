@@ -510,11 +510,11 @@ describe("production config writer boundary", () => {
 
   it("keeps plugin agent and site-admin mutations on the shared transaction surfaces", async () => {
     const callers = [
-      // Moved into the gateway in plugin-migration chunk 13, same as the
+      // Moved into the runtime in plugin-migration chunk 13, same as the
       // site-admin writer below: the ratchet follows the code.
       ["runtime/src/agents/registry/create.ts", /\bmutateConfigFile\b/u],
       ["runtime/src/agents/registry/delete.ts", /\bmutateConfigFile\b/u],
-      // Moved into the gateway in plugin-migration chunk 14. The ratchet
+      // Moved into the runtime in plugin-migration chunk 14. The ratchet
       // follows the code: this writer must still go through the lease.
       ["runtime/src/agents/tools/site-admin.ts", /\bconfigWriteLease\b/u],
     ] as const;
@@ -576,7 +576,7 @@ describe("production config writer boundary", () => {
 
     // ZERO. The plugin holds no raw config writer at all as of plugin-migration
     // chunk 11 unit 6 -- `plugin/src/onboard-auth.ts`, the last one, is gone
-    // and its remove path is a gateway module. The count went 3 -> 2 -> 0 across
+    // and its remove path is a runtime module. The count went 3 -> 2 -> 0 across
     // units 5 and 6, and this is a ratchet: it may only ever stay at zero.
     // Anything that reappears here is a NEW raw writer, not a survivor.
     expect(rawWriterCallers).toEqual([]);
@@ -584,7 +584,7 @@ describe("production config writer boundary", () => {
 
   it("keeps the gateway's inherited raw writers away from the canonical live config", async () => {
     // The ratchet follows the WRITER, not the directory. When a raw writer moves
-    // into the gateway the plugin-only scan above stops seeing it, so the same
+    // into the runtime the plugin-only scan above stops seeing it, so the same
     // guarantee has to be restated here or the code arrives unguarded --
     // the precedent being chunk 14's `gateway.restart` line and chunk 11's
     // dev-fake line in the case below.
@@ -634,11 +634,11 @@ describe("production config writer boundary", () => {
   it("routes every former live plugin raw writer through the shared mutation boundary", async () => {
     for (const caller of [
       // `gateway.restart`, formerly plugin/src/rpc/admin.ts, moved into the
-      // gateway's system handlers in plugin-migration chunk 14. The ratchet
+      // runtime's system handlers in plugin-migration chunk 14. The ratchet
       // follows the code: this writer must still go through mutateConfigFile.
       "runtime/src/gateway/server-methods/system.ts",
       // The boot chain's pluginData migration, formerly plugin/src/boot/init.ts,
-      // moved into the gateway's boot sequence in plugin-migration chunk 23.
+      // moved into the runtime's boot sequence in plugin-migration chunk 23.
       "runtime/src/gateway/easy-boot.ts",
       // Runtime-owned since chunk 11; a pin by path follows the file it pins.
       "runtime/src/dev-fake/index.ts",
@@ -691,7 +691,7 @@ describe("production config writer boundary", () => {
 
   it("allows only the reviewed missing-only helper at Docker's two canonical publication sites", async () => {
     const dockerSetup = await readRepoSource("plugin/scripts/docker-setup.mjs");
-    // The helper moved to the gateway in plugin-migration chunk 11
+    // The helper moved to the runtime in plugin-migration chunk 11
     // (`runtime/src/migrations/filesystem-migrations.ts`); docker-setup, which
     // is the container pre-flight script and not part of the plugin bundle,
     // reaches it by bare specifier through the image's `node_modules/easy`

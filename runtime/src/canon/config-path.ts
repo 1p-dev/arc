@@ -5,7 +5,7 @@
  * dirnames, config filenames, their legacy variants) and of the resolution
  * algorithm (state dir -> canonical path -> existing-candidate preference).
  * `config/paths.ts` re-exports everything here and keeps only the
- * process-lifecycle conveniences (import-time constants, gateway port, OAuth
+ * process-lifecycle conveniences (import-time constants, runtime port, OAuth
  * dir) that are not this fact.
  *
  * The one copy that cannot import this module is pinned by a source-reading
@@ -66,7 +66,7 @@ export const EASY_CONFIG_FILENAME = "easy.json";
  *
  * THE ONE SAFETY VALVE. When both spellings exist and neither is a link onto
  * the other, they are two DISTINCT real things and choosing the Easy one
- * could hand the gateway an empty tree or a config it never wrote. That is
+ * could hand the runtime an empty tree or a config it never wrote. That is
  * the marker-less split shape F3 of the 1.1 census, and it is also the
  * hostile shape the old rule existed for: on a tenant the config home is a
  * PVC mount under an otherwise ephemeral HOME, so a stray `mkdir ~/.easy` by

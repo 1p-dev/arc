@@ -115,7 +115,7 @@ export function flowdownCliFallbackPath(cwd: string): string {
 /**
  * Roots holding the shipped agent backbones (each `<root>/<name>/artifact.mjs`).
  *
- * The backbones are bundled content and ship as gateway assets since ruling
+ * The backbones are bundled content and ship as runtime assets since ruling
  * R4 (`<package root>/assets/flow-backbones`), so every rung is a way of
  * reaching that one directory from a context: the compiled module sits inside
  * `dist/` (one or two levels deep, both bundle layouts observed) or at
@@ -149,7 +149,7 @@ export function flowBackboneRootCandidates(
  * The pass-2 semantic-lint SKILL.md, whose body IS the lint's rule set.
  *
  * This ladder was module-relative only until 2026-08-30, and it went dead on
- * mai when the compiler library moved into the gateway package: `__dirname`
+ * mai when the compiler library moved into the runtime package: `__dirname`
  * became `.../openclaw/dist/plugin-sdk`, no rung reached
  * `~/.openclaw/extensions/team-orchestration/skill-data/`, and every lint
  * answered "cannot complete semantic lint because 'flowdown-lint' is missing".
@@ -157,7 +157,7 @@ export function flowBackboneRootCandidates(
  * grounds that it took its anchor as a parameter -- which made it TESTABLE and
  * not tested, a distinction the exemption quietly erased.
  *
- * Since ruling R4 the skill ships as a gateway asset
+ * Since ruling R4 the skill ships as a runtime asset
  * (`<package root>/assets/skill-data/flowdown-lint/SKILL.md`), and the ladder
  * mirrors `flowBackboneRootCandidates`: dist depths one and two (the mai scar
  * was a module at `dist/plugin-sdk`, which is the two-up rung), the source

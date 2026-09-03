@@ -16,7 +16,7 @@
  *     entry file is not the main module by the ordinary test; the pairing is
  *     what tells it otherwise. A launcher basename missing from this list means
  *     `easy gateway` exits 0 having done nothing at all.
- *   - `../infra/gateway-process-argv.ts` recognises a running gateway by its
+ *   - `../infra/gateway-process-argv.ts` recognises a running runtime by its
  *     argv (restart, stale-pid cleanup, port ownership).
  *   - `../agents/context.ts` recognises "this process is the CLI".
  *   - `../cli/update-cli/shared.ts` and `../commands/doctor-completion.ts`

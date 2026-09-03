@@ -4,7 +4,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 /**
  * `todo.get` -- the read-only conversation TODO card in the web chat.
  *
- * The edit half is the `todo` agent tool; nothing writes through the gateway,
+ * The edit half is the `todo` agent tool; nothing writes through the runtime,
  * which is why this map has one verb.
  *
  * Moved from the plugin in plugin-migration chunk 14 (`src/rpc/todo.ts`); the

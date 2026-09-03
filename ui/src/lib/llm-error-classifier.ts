@@ -143,7 +143,7 @@ const ALL_MODELS_FAILED_RE = /^All models failed \((\d+)\):\s*([\s\S]+)$/i;
 const MODEL_FAILURE_SEPARATOR_RE = /\s+\|\s+(?=[a-z0-9][a-z0-9._-]*\/.+?:\s)/i;
 const MODEL_FAILURE_ATTEMPT_RE = /^([^/\s|]+)\/(.+?):\s+([\s\S]+)$/;
 
-/** Parse the gateway's terminal model-fallback summary without flattening its
+/** Parse the runtime's terminal model-fallback summary without flattening its
  *  attempts into one misleading provider classification. Returns null unless
  *  the full message matches the known format and declared attempt count. */
 export function parseModelFailureSummary(
@@ -285,8 +285,8 @@ export function classifyLLMError(text: string | undefined | null): LLMErrorCateg
     return { type: "transcript_corrupt", raw: text };
   }
 
-  // Detail-less run failure: the gateway marked the run/session `failed` but no
-  // real provider detail was captured. The gateway stores this as a durable
+  // Detail-less run failure: the runtime marked the run/session `failed` but no
+  // real provider detail was captured. The runtime stores this as a durable
   // `run-incomplete` transcript entry. We cannot pin it on the provider, so
   // keep the card compact and offer Continue rather than model-switch advice.
   if (/agent run failed/.test(t) && /no detailed/.test(t)) {
@@ -322,7 +322,7 @@ function isTranscriptCorruptError(t: string): boolean {
 /** User-facing copy that should be shown *instead of* the raw provider text.
  *
  *  Returns `null` for categories whose message already comes back as a clean,
- *  user-ready sentence from the gateway (rate limit, billing/quota, context
+ *  user-ready sentence from the runtime (rate limit, billing/quota, context
  *  overflow) — those are shown verbatim. Only the developer-facing classes get
  *  rewritten here. */
 export function describeLLMError(
@@ -358,8 +358,8 @@ export function describeLLMError(
 
 /**
  * True when the failure is unambiguously on the model/LLM-provider side while
- * the Easy gateway itself is operational -- i.e. the gateway ran the turn and
- * the upstream model/provider rejected or failed it. Drives the "Easy gateway
+ * the Easy runtime itself is operational -- i.e. the runtime ran the turn and
+ * the upstream model/provider rejected or failed it. Drives the "Easy runtime
  * is operational; this is a problem with your intelligence provider"
  * reassurance shown on the chat error card.
  *
@@ -390,12 +390,12 @@ export function isProviderSideFailure(category: LLMErrorCategory | null): boolea
 }
 
 /**
- * Best-effort extraction of a human abort reason from the gateway's notice or
+ * Best-effort extraction of a human abort reason from the runtime's notice or
  * the structured carrier string. Returns undefined when nothing readable is
  * present (caller falls back to a generic "stopped").
  */
 function extractAbortReason(text: string): string | undefined {
-  // Gateway notice: "[Response interrupted: <reason text>]" or "by user".
+  // Runtime notice: "[Response interrupted: <reason text>]" or "by user".
   const notice = text.match(/\[response interrupted(?::\s*([^\]]+)|\s+by user)\]/i);
   if (notice) {
     return notice[1]?.trim() || "You stopped this response.";
@@ -408,7 +408,7 @@ function extractAbortReason(text: string): string | undefined {
   return undefined;
 }
 
-/** Mirror of the gateway's describeAbortReason for slugs that reach the UI raw. */
+/** Mirror of the runtime's describeAbortReason for slugs that reach the UI raw. */
 function describeAbortReasonSlug(slug: string): string {
   switch (slug) {
     case "user_stop":

@@ -661,7 +661,7 @@ describe("gateway sessions patch", () => {
     const cfg = makeKimiSubagentCfg({
       agentPrimaryModel: "synthetic/hf:moonshotai/Kimi-K2.5",
     });
-    // The per-agent model chain is owned by the routing store; only the gateway
+    // The per-agent model chain is owned by the routing store; only the runtime
     // migrates agents.list[].model into it, so a unit test has to seed the rule
     // itself or the agent resolves to the platform default.
     seedRoutingDefaultChain(["anthropic/claude-sonnet-4-6"]);

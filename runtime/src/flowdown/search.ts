@@ -99,7 +99,7 @@ interface DirFlowIndex {
  *
  * `plugin/src/tools/context-search.ts` reaches this module through the
  * `easy-flowdown-tools` seam, which the plugin loader compiles in a graph of
- * its own. (`files_search` joined it in the gateway on 2026-08-30 and imports
+ * its own. (`files_search` joined it in the runtime on 2026-08-30 and imports
  * this file directly; the seam still carries the cache for context_search.) Two caches would not fail loudly: `invalidateFlowSearchIndex`
  * called in one graph leaves the other's entry standing, so a flow edited on
  * disk keeps answering from the stale index until the 60-second TTL expires --

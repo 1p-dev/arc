@@ -167,7 +167,7 @@ async def _claim_local_socket_session(
             continue
         if existing.get("session_key") != session.session_key:
             continue
-        # The exact gateway instance was just acknowledged for this socket.
+        # The exact runtime instance was just acknowledged for this socket.
         # Any other local wrapper is stale and must not end that shared call
         # while it is cancelled.
         existing["_end_gateway_session"] = False
@@ -282,7 +282,7 @@ def _match_session(
         ):
             # Stable chat/call locators are reused by later attempts. A
             # delayed legacy cleanup must not select the newest strict record
-            # and then borrow its instance token for the gateway end request.
+            # and then borrow its instance token for the runtime end request.
             continue
         if session_id or session_key or call_id or instance_id:
             return existing_session_id, session
@@ -325,7 +325,7 @@ async def _rollback_unacknowledged_gateway_session(
 ) -> None:
     # Use the same exact-instance, retrying and cancellation-safe path as every
     # other pipeline close. This covers the ambiguous case where ack reached
-    # the gateway but its response was lost after clearing the preparation
+    # the runtime but its response was lost after clearing the preparation
     # lease.
     from voice_bot.bot import _end_gateway_session_safely
 
@@ -462,7 +462,7 @@ async def start_session(request: Request) -> dict[str, object]:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     # Browser-prepared callers carry credential IDs, never provider keys.
-    # Resolve those IDs over the authenticated gateway tunnel before validating
+    # Resolve those IDs over the authenticated runtime tunnel before validating
     # or opening the audio socket. Legacy trusted callers that already carry
     # runtime keys continue to work during rollout.
     try:
@@ -490,7 +490,7 @@ async def start_session(request: Request) -> dict[str, object]:
         "events": [],
     }
     # Keep this attempt locally endable before returning its session ID. The
-    # gateway preparation lease remains armed until the browser actually opens
+    # runtime preparation lease remains armed until the browser actually opens
     # the audio WebSocket and this service acknowledges it there.
     active_sessions[session_id] = pending_session
     _record_session_event(
@@ -545,7 +545,7 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         _record_session_event(session_id, phase, message=message, data=data, status=status)
 
     # Track the task globally now, but claim the per-session slot only after
-    # gateway ACK proves this exact instance is still current.
+    # runtime ACK proves this exact instance is still current.
     handler_task = asyncio.current_task()
     if handler_task:
         _running_tasks.add(handler_task)
@@ -571,9 +571,9 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
     try:
         from voice_bot.bot import run_voice_session
 
-        # Both browser-prepared calls and direct calls now receive a gateway
+        # Both browser-prepared calls and direct calls now receive a runtime
         # preparation lease. Confirm either one only after the audio socket is
-        # genuinely connected. Older gateways reject control.ack with the
+        # genuinely connected. Older runtimes reject control.ack with the
         # explicitly tolerated legacy 400 below.
         if config.chat.target == "openclaw":
             try:
@@ -698,7 +698,7 @@ async def end_session(request: Request) -> dict[str, object]:
     _cancel_pending_session_expiry(matched_session_id)
     # The local pipeline reads this mutable policy during its shared cleanup.
     # A failed reconnect can therefore discard only its voice-bot attempt
-    # without ending the gateway session that the original call still owns.
+    # without ending the runtime session that the original call still owns.
     active_session["_end_gateway_session"] = end_gateway_session
 
     if config.chat.target == "openclaw" and end_gateway_session:
@@ -707,12 +707,12 @@ async def end_session(request: Request) -> dict[str, object]:
         except EasyControlError as exc:
             if exc.status_code != 404:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
-        # The control request above has already handled gateway cleanup. Avoid
+        # The control request above has already handled runtime cleanup. Avoid
         # sending it a second time from the pipeline's finally block.
         active_session["_end_gateway_session"] = False
 
     # Stop any socket/pipeline still attached to this local session. The
-    # gateway cleanup policy above remains visible to its finally block.
+    # runtime cleanup policy above remains visible to its finally block.
     prev = _session_tasks.get(session.session_key)
     if prev and prev[0] == matched_session_id:
         _session_tasks.pop(session.session_key, None)

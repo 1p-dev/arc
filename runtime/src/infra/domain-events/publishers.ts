@@ -4,7 +4,7 @@ import type { DomainEvent } from "./types.js";
 
 /**
  * Sessions owned by the internal passthrough agent. Fold's file summaries run
- * through the gateway's /v1/chat/completions as passthrough, and one reindex
+ * through the runtime's /v1/chat/completions as passthrough, and one reindex
  * burst produced ~70 of them in seven minutes. They are infrastructure rather
  * than a teammate: `sessions.ts` already hides them from every list, so nothing
  * a user can see changes when they mutate.

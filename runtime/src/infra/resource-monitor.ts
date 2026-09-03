@@ -97,8 +97,8 @@ export interface RecentPressurePeak {
 }
 
 /**
- * The gateway's own process memory, split the way attribution actually needs.
- * `topProcesses` already reports the gateway's RSS, but RSS alone cannot say
+ * The runtime's own process memory, split the way attribution actually needs.
+ * `topProcesses` already reports the runtime's RSS, but RSS alone cannot say
  * whether a step is live JS, off-heap buffers, or V8/allocator reservation, and
  * every consumer so far has had to guess. Two root causes were called wrong for
  * exactly that reason (the boot-RSS step blamed on providers-store structures,
@@ -153,7 +153,7 @@ export interface ResourceSnapshot {
   /**
    * Actual gap since the previous tick, against the `sampleIntervalMs` this
    * sample was scheduled at (#570). Absent on the first tick of a run and on
-   * markers written by older gateways.
+   * markers written by older runtimes.
    *
    * The two together are the only way to tell a CALM system from a STARVED
    * sampler. The tick is a setTimeout rescheduled from `.finally()`, so it runs
@@ -178,7 +178,7 @@ export interface ResourceSnapshot {
     fraction: number | null;
     /**
      * Anon/file breakdown (#185). Optional: markers written by older
-     * gateways lack them; absent means unknown.
+     * runtimes lack them; absent means unknown.
      */
     anonBytes?: number | null;
     /** Reclaimable file cache; the honest counterweight to workingSetBytes. */
@@ -205,7 +205,7 @@ export interface ResourceSnapshot {
     cpuLimit: number | null;
     /**
      * CPU pressure state (#223), driven by sustained cgroup throttling.
-     * Additive and optional: markers from older gateways lack it; absent
+     * Additive and optional: markers from older runtimes lack it; absent
      * means unknown. Joined with the memory state for governor posture;
      * `state` above stays memory-only (#185 honesty).
      */
@@ -218,8 +218,8 @@ export interface ResourceSnapshot {
   topProcesses: ResourceProcess[];
   /**
    * The sampling process's own heap breakdown. Additive and optional: markers
-   * written by older gateways lack it, and absent means unknown. The sampler
-   * runs in the gateway, so in practice this is the gateway's own memory.
+   * written by older runtimes lack it, and absent means unknown. The sampler
+   * runs in the runtime, so in practice this is the runtime's own memory.
    */
   gateway?: GatewayMemory;
   /** Recent high-water evidence retained after the live state recovers. */
@@ -405,7 +405,7 @@ function createDiskAlertTracker(cooldownMs: number): ResourceAlertTracker {
 // reference. Kept on globalThis (command-queue pattern) so every bundled
 // entry/chunk -- including the plugin-sdk subpath entry -- shares one state.
 
-/** A pressure alert the delivery layers (gateway notices, plugin) act on. */
+/** A pressure alert the delivery layers (runtime notices, plugin) act on. */
 export interface ResourcePressureAlertEvent {
   action: AlertAction;
   snapshot: ResourceSnapshot;

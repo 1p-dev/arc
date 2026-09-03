@@ -240,7 +240,7 @@ export interface DiskMountSample {
    * attribute genuinely includes the operating system and everything else on
    * the box. False on a dedicated data volume (a tenant PVC, a second disk),
    * where the OS lives elsewhere and calling the remainder "system" sends
-   * people hunting on the wrong filesystem. Omitted by older gateways, which
+   * people hunting on the wrong filesystem. Omitted by older runtimes, which
    * the UI must read as "unknown", never as "yes".
    */
   sharesRootFilesystem?: boolean;
@@ -699,7 +699,7 @@ interface TargetWalk {
 /**
  * A path we are not allowed to read is the one failure that must not be
  * silent. On a tenant, `runtime-principals/homes` is root-owned 711 with
- * per-principal `drwx------` homes, so the gateway's own user can never size
+ * per-principal `drwx------` homes, so the runtime's own user can never size
  * it — 3.9 GB on the instance that prompted this work. Swallowing that made
  * the label vanish entirely and moved its bytes into the residual, where they
  * read as the machine's own files. Reporting the label at zero AND truncated
@@ -829,7 +829,7 @@ async function walkTargetsBounded(
 
 /**
  * The one tree the walk can never size: `runtime-principals/homes` is
- * root-owned 711 with per-principal `drwx------` homes, so the gateway user
+ * root-owned 711 with per-principal `drwx------` homes, so the runtime user
  * reports it as zero + unreadable forever while it grows (5.8 GB on the tenant
  * behind #396). The runtime-principal helper — already reachable through the
  * same passwordless sudo grant provisioning uses — carries a read-only `usage`
@@ -855,7 +855,7 @@ export interface PrincipalHomesSizerLike {
 const PRINCIPAL_HOMES_SIZING_TTL_MS = 6 * 60 * 60 * 1000;
 /** Generous: the helper nices itself and self-bounds per home; this cap only
  *  reaps a wedged sudo. The child runs as root, so a kill signal from the
- *  gateway user cannot stop it — the helper's own timeouts are the real bound. */
+ *  runtime user cannot stop it — the helper's own timeouts are the real bound. */
 const PRINCIPAL_HOMES_SIZING_TIMEOUT_MS = 10 * 60 * 1000;
 const RUNTIME_PRINCIPAL_HELPER = "/usr/local/bin/runtime-principal";
 
@@ -1282,7 +1282,7 @@ function measureTreeBytes(dir: string): { bytes: number; truncated: boolean } {
  *
  * Never throws: a tree another principal owns and we cannot delete is an
  * error line, not a failed pass, and the next tree is still considered. The
- * callers guard it too, so nothing here can take the gateway down.
+ * callers guard it too, so nothing here can take the runtime down.
  *
  * EVERY comparison fails CLOSED. A missing or nonsense number keeps the tree,
  * because the failure modes are not symmetric: keeping a stale tree costs disk

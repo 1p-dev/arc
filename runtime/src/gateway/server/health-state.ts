@@ -14,7 +14,7 @@ import { normalizeMainKey } from "../../routing/session-key.js";
 import { resolveGatewayAuth } from "../auth.js";
 import type { Snapshot } from "../protocol/index.js";
 
-// The UTC instant this gateway process started, captured once. Derived from
+// The UTC instant this runtime process started, captured once. Derived from
 // process.uptime() rather than module-load time so a slow boot (module graph
 // compilation happens before this file loads) doesn't shift the marker.
 const BOOTED_AT_MS = Date.now() - Math.round(process.uptime() * 1000);
@@ -33,7 +33,7 @@ const logHealthState = createSubsystemLogger("gateway/health");
 
 /**
  * Budget for the refresh's synchronous work. The refresh runs on a timer for the
- * life of the gateway, so anything slow in its blocking phases surfaces to users
+ * life of the runtime, so anything slow in its blocking phases surfaces to users
  * as a mid-reply hiccup. Above this budget the cost is worth a line; below it the
  * refresh stays silent, which keeps a once-a-minute timer out of the log.
  *

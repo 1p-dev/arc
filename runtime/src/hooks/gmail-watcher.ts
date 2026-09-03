@@ -1,7 +1,7 @@
 /**
  * Gmail Watcher Service
  *
- * Automatically starts `gog gmail watch serve` when the gateway starts,
+ * Automatically starts `gog gmail watch serve` when the runtime starts,
  * if hooks.gmail is configured with an account.
  */
 
@@ -122,7 +122,7 @@ export type GmailWatcherStartResult = {
 
 /**
  * Start the Gmail watcher service.
- * Called automatically by the gateway if hooks.gmail is configured.
+ * Called automatically by the runtime if hooks.gmail is configured.
  */
 export async function startGmailWatcher(cfg: EasyConfig): Promise<GmailWatcherStartResult> {
   // Check if gmail hooks are configured

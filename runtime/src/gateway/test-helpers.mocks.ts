@@ -628,7 +628,7 @@ vi.mock("../config/config.js", async () => {
       issues: [],
     }),
     readConfigFileSnapshot,
-    // Gateway boot re-reads through readGatewayBootConfigSnapshot (which wraps
+    // Runtime boot re-reads through readGatewayBootConfigSnapshot (which wraps
     // the real readConfigFileSnapshot inside createConfigIO and therefore never
     // sees this mock). Route it at the same fixture so legacy/invalid-config
     // startup tests still reach the boot validation they are asserting on.

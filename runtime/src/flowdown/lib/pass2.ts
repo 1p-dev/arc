@@ -15,7 +15,7 @@ import { pass2LintSkillCandidates } from "../runtime/shipped-paths.js";
 //
 // Resolution order:
 //   1. process.env.FLOWDOWN_LINT_PROMPT_PATH (explicit override)
-//   2. Plugin bundle sibling: <plugin>/dist/../skill-data/... (deployed gateway)
+//   2. Plugin bundle sibling: <plugin>/dist/../skill-data/... (deployed runtime)
 //   3. Same-tree sibling: <repo>/flowdown/lib/../../runtime/assets/skill-data/... (repo)
 //   4. Runtime sibling: <plugin>/flowdown/runtime/lib/../../../skill-data/... (CLI deploy)
 //
@@ -34,7 +34,7 @@ function stripFrontmatter(content: string): string {
 }
 
 function moduleDirectory(): string {
-  // The gateway bundles this module into CommonJS, where import.meta.url is
+  // The runtime bundles this module into CommonJS, where import.meta.url is
   // unavailable but __dirname points at <plugin>/dist. The standalone CLI and
   // source tests use ESM, where import.meta.url remains authoritative.
   if (typeof __dirname === "string") return __dirname;

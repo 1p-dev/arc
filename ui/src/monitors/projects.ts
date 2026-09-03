@@ -75,9 +75,9 @@ export interface ProjectsState {
 
 type ProjectWire = Omit<Project, "avatar" | "defaultWorkspaceId"> & {
   avatar?: ProjectAvatar;
-  /** Compatibility with gateways from before Project Workspace defaults. */
+  /** Compatibility with runtimes from before Project Workspace defaults. */
   defaultWorkspaceId?: string | null;
-  /** Compatibility with gateways from before project avatars. */
+  /** Compatibility with runtimes from before project avatars. */
   icon?: string | null;
 };
 

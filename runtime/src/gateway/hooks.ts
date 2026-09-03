@@ -14,8 +14,8 @@ import { resolveAllowedAgentIds } from "./hooks-policy.js";
 
 const DEFAULT_HOOKS_PATH = "/hooks";
 /**
- * Public prefix the gateway's hook endpoints are reachable on, in addition to
- * `hooks.path`. Tenant ingress only routes `/webhooks` to the gateway (the k8s
+ * Public prefix the runtime's hook endpoints are reachable on, in addition to
+ * `hooks.path`. Tenant ingress only routes `/webhooks` to the runtime (the k8s
  * chart enumerates it; `/hooks` falls through to the UI catch-all and answers
  * 405), and it is the prefix `webhook.list` advertises. Serving both keeps the
  * advertised URL and the live route the same thing on every deployment shape.

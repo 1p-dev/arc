@@ -145,7 +145,7 @@ export type MsgContext = {
    * Used for `/new <prompt>` and `/reset <prompt>` on ACP-bound sessions.
    */
   AcpDispatchTailAfterReset?: boolean;
-  /** Gateway client scopes when the message originates from the gateway. */
+  /** Runtime client scopes when the message originates from the runtime. */
   GatewayClientScopes?: string[];
   /**
    * Internal-only authority delegated by a trusted run producer.

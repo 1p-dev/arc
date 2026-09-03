@@ -12,7 +12,7 @@ import { _routerInternals, resolveRoute } from "./router.js";
  * exemption every harness model was dropped from a resolved chain as "provider
  * not connected" -- which made the harness unusable for the fallback-chain
  * behaviour it exists to test. Found while trying to verify agency-agent#242 on
- * the development gateway: the chain collapsed to the platform default and the
+ * the development runtime: the chain collapsed to the platform default and the
  * candidate under test was never reached.
  */
 const HARNESS_PRIMARY = `${TEST_HARNESS_PROVIDER_ID}/chat-128k-vision`;

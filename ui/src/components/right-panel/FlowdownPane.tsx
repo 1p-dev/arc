@@ -217,7 +217,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
   );
 
   // Live trigger subs for this flow. useFlows fetches all flows but is
-  // cheap (single gateway call walking parsed files); filtering locally
+  // cheap (single runtime call walking parsed files); filtering locally
   // avoids adding a bespoke hook. Used both for the info icon's state
   // dot and for the structured trigger list inside the info panel.
   const { flows: allFlows, refresh: refreshFlows } = useFlows();

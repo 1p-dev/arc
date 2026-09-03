@@ -1,4 +1,4 @@
-// Dispatch logic for the gateway /hooks registry fall-through (Plan 04, slice
+// Dispatch logic for the runtime /hooks registry fall-through (Plan 04, slice
 // 2.3b). When an inbound POST /hooks/<name> matches no built-in and no config
 // mapping, the handler resolves an agent/runtime registry endpoint and routes
 // here. Kept as a pure, dependency-injected function so the security-sensitive
@@ -6,7 +6,7 @@
 // is unit-testable with mocked dispatchers; server-http.ts is only the thin IO
 // shim (read raw body, compute client IP, write the response, record the fire).
 //
-// Auth is per-endpoint and fail-CLOSED (webhook-auth.ts): the shared gateway
+// Auth is per-endpoint and fail-CLOSED (webhook-auth.ts): the shared runtime
 // hooks bearer is NOT accepted here -- agent endpoints carry their own secret.
 
 import { authenticateEndpoint, replayProtectionEnabled } from "../infra/webhook-auth.js";

@@ -7,7 +7,7 @@
  * on the way. That was harmless while the browser alone decided what to
  * transcribe, because the decision had already been made before the rebuild.
  *
- * Once the gateway became the authority on that decision, the missing field
+ * Once the runtime became the authority on that decision, the missing field
  * started answering it: a recording arriving without `origin` reads as
  * paperclip audio, which is deliberately not transcribed, so the voice note
  * was delivered as a silent `.webm` and its transcript -- which IS the
@@ -37,7 +37,7 @@ export type GatewayAttachment =
 
 /**
  * Inline bytes travel as bytes; everything else travels as a reference that
- * keeps the fields the gateway reads. Add a field here rather than at the call
+ * keeps the fields the runtime reads. Add a field here rather than at the call
  * site, so the two transports cannot drift apart again.
  */
 export function toGatewayAttachment(attachment: GatewayAttachmentInput): GatewayAttachment {

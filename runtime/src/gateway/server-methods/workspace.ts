@@ -1,5 +1,5 @@
 /**
- * The workspace gateway methods: named-workspace CRUD, the file browser,
+ * The workspace runtime methods: named-workspace CRUD, the file browser,
  * mounts, sync, cloud remotes and the provider connect forms.
  *
  * Moved here from `plugin/src/rpc/workspace.ts` in chunk 08. Every handler body
@@ -19,7 +19,7 @@
  *
  * `workspace.googleDrive.connect` IS here since plugin-migration chunk 23's
  * leaf series: the connections and session-input runtimes it needs are
- * process-global slots the gateway reads through its own getters now (the
+ * process-global slots the runtime reads through its own getters now (the
  * same slots the plugin's api.runtime proxies late-bound to). It stays the
  * one ADMIN-scoped method of the thirty-nine: it starts an owner-facing setup
  * turn whose `connections` tool is itself owner-only.

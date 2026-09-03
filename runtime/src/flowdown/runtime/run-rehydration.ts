@@ -6,7 +6,7 @@
  * ---------------------------------------------------------------------------
  * The reaper this replaces, and why it existed
  * ---------------------------------------------------------------------------
- * An artifact is a CHILD PROCESS. It does not survive a gateway restart, so a
+ * An artifact is a CHILD PROCESS. It does not survive a runtime restart, so a
  * `flow_runs` row still reading `running` after a boot names a process that no
  * longer exists and that nothing will ever finish. Leaving it alone would show
  * a dead run as live for ever, so `reconcileOrphanedRunsOnBoot` settled it: open
@@ -23,7 +23,7 @@
  *      answerable question -- and was failed as unrecoverable;
  *   2. it never looked at `suspended` runs at all. A run whose wake was
  *      CONSUMED by the dispatcher (`markMatched` is terminal; no sweep reopens
- *      it) and whose resume process then died with the gateway sits `suspended`
+ *      it) and whose resume process then died with the runtime sits `suspended`
  *      with nothing outstanding: not reaped, but never resumed either, counted
  *      as live for ever and visible to nobody. The silent twin of the reap.
  *
@@ -64,7 +64,7 @@
  * loop samples, both capped. Never inside the boot window, where it used to sit
  * -- fired from `register()` through `bootRun`, nine lines after the dispatcher
  * had already started the 10s sweep it races. And never fatally: a failure
- * marks the boot degraded and is swallowed, because a gateway that cannot
+ * marks the boot degraded and is swallowed, because a runtime that cannot
  * rehydrate flow runs must still serve chat.
  *
  * Running after boot means the dispatcher is already live, so a run this
@@ -78,10 +78,10 @@
  * so the three properties that make that impossible are stated here rather than
  * left to be inferred from the control flow:
  *
- *   1. ISOLATION. Nothing in this module can reach the gateway. Every run is
+ *   1. ISOLATION. Nothing in this module can reach the runtime. Every run is
  *      wrapped individually, the whole pass is wrapped again, and the call site
  *      is a fire-and-forget IIFE with its own catch. A run that throws costs one
- *      attempt; a pass that throws marks the boot degraded and the gateway
+ *      attempt; a pass that throws marks the boot degraded and the runtime
  *      serves on. There is no path from a poisoned run to a failed boot, which
  *      is the only way a restart loop could start.
  *   2. A BOUNDED, PERSISTED COUNTER. Each failed attempt writes a durable
@@ -247,7 +247,7 @@ async function quarantineRun(runId: string, attempts: number): Promise<void> {
  * The right anchor rather than a convenient one: artifacts are child processes
  * of this one, so they die exactly when it does, which makes process start the
  * instant `activeArtifacts` stopped being able to lie. It is deliberately NOT
- * the instant the gateway last booted -- an in-process restart (SIGUSR1) re-runs
+ * the instant the runtime last booted -- an in-process restart (SIGUSR1) re-runs
  * boot inside a living process, where the artifact children and the map that
  * tracks them both survive, so there is nothing to rehydrate and the older
  * anchor correctly skips everything.
@@ -470,7 +470,7 @@ export async function rehydrateFlowRunsOnBoot(
 
 /**
  * The boot call site. Waits for the boot window to clear, then rehydrates.
- * Never throws: a rehydration failure marks the boot degraded and the gateway
+ * Never throws: a rehydration failure marks the boot degraded and the runtime
  * carries on serving.
  */
 export async function scheduleFlowRunRehydrationAfterBoot(

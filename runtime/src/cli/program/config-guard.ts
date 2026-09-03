@@ -5,14 +5,14 @@ import { shouldMigrateStateFromPath } from "../argv.js";
 // `gateway` is allowed in full, subcommand and all. The gateway runtime repairs
 // a salvageable config itself -- `readGatewayBootConfigSnapshot()` sanitizes it
 // in memory and `reconcileContainerConfigBeforePluginDiscovery()` drops retired
-// plugin roots on disk before discovery -- and every other gateway subcommand
-// either talks to an already-running gateway over RPC or controls the service.
+// plugin roots on disk before discovery -- and every other runtime subcommand
+// either talks to an already-running runtime over RPC or controls the service.
 // Exiting here takes that repair with it, and the container has no other way to
 // self-heal: ai.host.example.com crash-looped on 0.3.177 because it did.
 //
-// It must NOT key on the subcommand. Issue #221 let the bare `gateway` through
+// It must NOT key on the subcommand. Issue #221 let the bare `runtime` through
 // and the container still died, because the shipped argv is
-// `gateway --bind lan --port 18789` (ops/deploy/start.sh) and
+// `runtime --bind lan --port 18789` (ops/deploy/start.sh) and
 // `getCommandPathWithRootOptions` knows only the ROOT options -- it reads `lan`
 // as the subcommand. Every other command stays fail-closed, and strict config
 // reads and writes are unchanged.

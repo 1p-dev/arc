@@ -4,7 +4,7 @@
  * Mounts a directory inside a workspace at a GUID-routed public URL. Reuses
  * the existing /__files__ route so it works on every cluster/host without
  * any new ingress rules -- Traefik, k8s ingress, and bare-metal nginx all
- * already route /__files__ to the gateway:
+ * already route /__files__ to the runtime:
  *
  *   /__files__/<guid>/<path...>
  *
@@ -25,7 +25,7 @@
  * itself serves whatever the agent wrote into the workspace.
  *
  * Persistence: mounts are stored in `<stateDir>/site-mounts.json` and survive
- * gateway restart. Pass `ttlMinutes` to auto-expire; omit for indefinite.
+ * runtime restart. Pass `ttlMinutes` to auto-expire; omit for indefinite.
  */
 
 import * as fs from "fs/promises";
@@ -198,7 +198,7 @@ async function readMountsFile(): Promise<Map<string, SiteMount>> {
  * Only a successful read is cached. A failed one used to be swallowed and
  * cached as an empty registry, which told every later caller that the instance
  * hosts nothing: `/__files__/<id>` fell through to the ephemeral lookup and
- * answered 404 for every hosted site until someone restarted the gateway, and
+ * answered 404 for every hosted site until someone restarted the runtime, and
  * the next `mount` wrote that empty registry back over the file. `initHostSite`
  * fires the first read during register(), so a boot-time blip was enough. It
  * cost issue #364 a customer's scheduled run, and left no log line behind.
@@ -234,7 +234,7 @@ async function loadMounts(): Promise<Map<string, SiteMount>> {
  * Write the registry to disk, serialised behind a single queue.
  *
  * Concurrent callers are the normal case, not the edge case: every managed app's
- * exit handler persists its own appState, so a gateway shutdown or a restart sweep
+ * exit handler persists its own appState, so a runtime shutdown or a restart sweep
  * fires several of these into the same tick, and a TTL eviction can land mid-request
  * on top. Queueing keeps each write whole and ordered -- unserialised writers would
  * interleave into a lost update instead. Rejections propagate to awaiting callers;
@@ -571,7 +571,7 @@ function buildEasyShim(mount: SiteMount): string {
 
 function isSameOrigin(req: any): boolean {
   // Reject cross-origin POSTs. The page is served same-origin (under the
-  // gateway), so the Origin header should equal the gateway's own origin.
+  // runtime), so the Origin header should equal the runtime's own origin.
   // Browsers send Origin on every POST; missing Origin means non-browser or
   // very old client -- reject.
   const origin = req.headers?.origin;
@@ -723,11 +723,11 @@ export async function tryServeMountedSitePost(
     return true;
   }
 
-  // HTTP route handlers run outside a gateway request scope, so the
+  // HTTP route handlers run outside a runtime request scope, so the
   // in-process subagent backend will throw "subagent methods are only
-  // available during a gateway request". Same pattern injectMessageIntoSession
+  // available during a runtime request". Same pattern injectMessageIntoSession
   // uses for the flow-runtime injectIntoSession verb: try the in-process
-  // backend, fall back to a loopback gateway connection that re-enters with
+  // backend, fall back to a loopback runtime connection that re-enters with
   // a proper scope.
   const idempotencyKey = `hosting_post_${mount.id}_${crypto.randomBytes(8).toString("hex")}`;
   const runRequest = {
@@ -867,7 +867,7 @@ function supervisorDeps(): SupervisorDeps {
  * so a second call (e.g. an in-process SIGUSR1 restart) won't double-spawn.
  * Best-effort per app: one bad app never blocks the others. Called from
  * registerHttpRoutes right after initHostSite -- because the container only
- * relaunches the gateway on boot, this reconciler IS the autostart.
+ * relaunches the runtime on boot, this reconciler IS the autostart.
  */
 export async function reconcileHostApps(): Promise<{ launched: number; total: number }> {
   const map = await loadMounts();
@@ -1299,7 +1299,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
             // Bind a stable public URL through Easy Admin when requested. Best-effort:
             // a binding failure never fails the host-app call (the app still runs on
-            // the gateway host port); the operator just doesn't get a public URL.
+            // the runtime host port); the operator just doesn't get a public URL.
             let publicUrl: string | null = null;
             let bindingNote: string | undefined;
             if (params.public && port) {

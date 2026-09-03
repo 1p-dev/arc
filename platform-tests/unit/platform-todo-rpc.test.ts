@@ -1,5 +1,5 @@
 /**
- * Chunk 14 (site admin / platform) pin: the `todo.get` gateway method and the
+ * Chunk 14 (site admin / platform) pin: the `todo.get` runtime method and the
  * store path the conversation TODO service resolves.
  *
  * `platform-tests/unit/todos.test.ts` already covers the service's semantics -- parse,

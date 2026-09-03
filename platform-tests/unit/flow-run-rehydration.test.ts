@@ -363,7 +363,7 @@ describe("scheduleFlowRunRehydrationAfterBoot", () => {
   });
 
   it("degrades loudly instead of throwing when the pass fails", async () => {
-    // A gateway that cannot rehydrate flow runs must still serve chat, and a
+    // A runtime that cannot rehydrate flow runs must still serve chat, and a
     // tenant whose campaigns did not come back must be able to tell that from a
     // tenant that had none -- so the failure lands on the health surface, not
     // only in the log. The throw is planted on the logger because that is the
@@ -528,7 +528,7 @@ describe("a poisoned run cannot loop the platform", () => {
     const warnings: string[] = [];
     resetFlowRunRehydrationGateForTests();
 
-    // The gateway is healthy throughout: the scheduler RESOLVES, it does not
+    // The runtime is healthy throughout: the scheduler RESOLVES, it does not
     // reject, however badly the run behaves.
     await expect(
       scheduleFlowRunRehydrationAfterBoot(

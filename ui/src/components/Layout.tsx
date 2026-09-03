@@ -233,7 +233,7 @@ function getMaxUsagePercent(providers: { windows: { label: string; usedPercent: 
   return max5hr ?? maxAny;
 }
 
-/** Friendly label for the usage-panel header. The gateway reports the ChatGPT
+/** Friendly label for the usage-panel header. The runtime reports the ChatGPT
  *  subscription provider as "Codex"; show the brand names operators recognise. */
 function providerPanelLabel(displayName: string): string {
   if (/codex|chatgpt/i.test(displayName)) return "ChatGPT Subscription";
@@ -252,7 +252,7 @@ function detailFlag(account: ProviderAccount, key: string): boolean {
   return account.details?.[key] === true;
 }
 
-/** Marketed ChatGPT plan tiers, mirroring the gateway's onboard-auth
+/** Marketed ChatGPT plan tiers, mirroring the runtime's onboard-auth
  *  CODEX_PLAN_LABELS table so the UI shows the same names. */
 const CHATGPT_PLAN_TIERS: Record<string, string> = {
   free: "Free",
@@ -265,7 +265,7 @@ const CHATGPT_PLAN_TIERS: Record<string, string> = {
 };
 
 /** Claude Max usage multiplier (5x / 20x), sniffed from any tier string the
- *  account carries -- mirrors the gateway's detectClaudeMaxTier. */
+ *  account carries -- mirrors the runtime's detectClaudeMaxTier. */
 function claudeMaxMultiplier(account: ProviderAccount): string | undefined {
   const hay = [
     account.rateTier,
@@ -281,7 +281,7 @@ function claudeMaxMultiplier(account: ProviderAccount): string | undefined {
 }
 
 /** Short marketed plan tier for the badge -- "Max 20x", "Pro", "Plus", etc.
- *  Prefers the gateway's branded planLabel (dropping the leading provider word,
+ *  Prefers the runtime's branded planLabel (dropping the leading provider word,
  *  since the panel title already names the provider), and otherwise derives the
  *  tier from the plan code plus rate tier. Returns undefined when no plan. */
 function planTierLabel(account: ProviderAccount): string | undefined {
@@ -439,7 +439,7 @@ const TOKEN_USAGE_POLL_INTERVAL_MS = 30_000;
 
 /**
  * Common hook: aggregate session-derived token usage for a provider from the
- * gateway's session list, across three rolling windows (1h / 24h / 7d) in one
+ * runtime's session list, across three rolling windows (1h / 24h / 7d) in one
  * pass. Used by any provider whose usage isn't surfaced through `usage.status`
  * rate-limit windows (Ollama, xAI/Grok) — these aren't capped the same way as
  * Anthropic/OpenAI, so we sum per-session token counts instead.
@@ -486,7 +486,7 @@ function useSessionTokenUsage(providerContains: string): SessionTokenUsage | nul
   return data;
 }
 
-/** Map a header dropdown name to the gateway provider id its account lives
+/** Map a header dropdown name to the runtime provider id its account lives
  *  under. Uses the same name matchers as the baseline merge above, so it works
  *  whether the live label is "Claude"/"Anthropic" or "ChatGPT"/"Codex". */
 function accountForDropdown(
@@ -507,7 +507,7 @@ type HeaderProviderFamily =
   | "Ollama"
   | "Grok";
 
-/** Provider ids (gateway provider strings) that back each header meter chip. */
+/** Provider ids (runtime provider strings) that back each header meter chip. */
 const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
   Claude: ["anthropic"],
   ChatGPT: ["openai-codex", "openai"],
@@ -556,7 +556,7 @@ export type HeaderChip = {
 /**
  * Build the header usage chips: one per connected account for the OAuth
  * subscription families (Claude / ChatGPT), plus provider-wide Kimi Code and
- * Kimi API indicators. The gateway emits one OAuth usage
+ * Kimi API indicators. The runtime emits one OAuth usage
  * snapshot per account, each carrying a `profileId`. Each becomes a chip; the
  * chips are deliberately unlabelled (the account is shown in the dropdown), so
  * multiple accounts of one provider read as a tight cluster of usage numbers.
@@ -612,7 +612,7 @@ export function buildHeaderChips(args: {
     );
     const configured = accounts.providerIds.some(matchesFamily);
 
-    // Some older gateway snapshots had no profileId. When exactly one account
+    // Some older runtime snapshots had no profileId. When exactly one account
     // exists, attach that legacy snapshot to it instead of rendering a duplicate.
     const legacySnap =
       familyAccounts.length === 1 ? snaps.find((snap) => !snap.profileId) : undefined;
@@ -734,7 +734,7 @@ export function headerChipProviderId(chip: HeaderChip): string | undefined {
  * engine tries them in. Two Claude accounts should read top to bottom here the
  * way they do there.
  *
- * An empty or absent order (older gateway, routing store unavailable) leaves
+ * An empty or absent order (older runtime, routing store unavailable) leaves
  * the built-in sequence alone rather than shuffling toward some default.
  */
 export function sortHeaderChipsByProviderOrder(
@@ -1430,7 +1430,7 @@ function HeaderStatusIndicator() {
   }, [refetchProviderUsage, refreshLocalProviderStatus]);
   const activeChip = tabs.find((tab) => tab.value === activeTab)?.chip ?? null;
   const panelFreshness = headerStatusFreshness(activeChip, providerData?.updatedAt, nowTick);
-  // Spin for the gateway's own in-flight read as well as ours, so the icon
+  // Spin for the runtime's own in-flight read as well as ours, so the icon
   // tells the truth whoever asked.
   const refreshInFlight = usageRefreshing || Boolean(activeChip?.provider?.refreshing);
   const handleOpenChange = useCallback((nextOpen: boolean) => {

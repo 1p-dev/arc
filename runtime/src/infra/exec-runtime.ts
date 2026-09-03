@@ -72,7 +72,7 @@ type PrepareAgentExecRuntimeParams = {
  * Is `child` the same directory as `parent`, or inside it?
  *
  * Resolved through realpath first, because a tenant reaches the same tree by
- * more than one root: a workspace the gateway calls
+ * more than one root: a workspace the runtime calls
  * `/home/node/.openclaw/workspaces/x` is `/data/workspaces/x` to other
  * services, and on k8s one is a symlink to the other. A textual compare would
  * call those different directories and, below, grant a workspace it did not

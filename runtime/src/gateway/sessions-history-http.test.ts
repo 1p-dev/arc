@@ -343,7 +343,7 @@ describe("session history HTTP endpoints", () => {
     // store, but this fixture points every agent at ONE file. The catalog page
     // walks the agent roster, so an unqualified key came back as
     // `agent:<whichever agent was scanning>:other`, and the roster moves under
-    // the test while the gateway boot provisions its core agents (#671).
+    // the test while the runtime boot provisions its core agents (#671).
     const otherSessionKey = "agent:main:other";
     await SessionStore.upsert(storePath, otherSessionKey, {
       sessionId: "sess-other",
@@ -517,7 +517,7 @@ describe("session history HTTP endpoints", () => {
     // The harness reset unlinks the state dir between tests, so a getEasyDb()
     // handle cached by an earlier test still points at the deleted inode and
     // this row would be invisible to the server. Drop the cached handle, then
-    // start the gateway so both sides open the same live database file.
+    // start the runtime so both sides open the same live database file.
     closeEasyDb();
     const harness = await createGatewaySuiteHarness();
     getEasyDb()

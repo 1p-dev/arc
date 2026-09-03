@@ -259,7 +259,7 @@ describe("SystemResourcesMonitor", () => {
     await vi.waitFor(() => expect(monitor.data).toBeTruthy());
     expect(monitor.data?.safeMode).toMatchObject({ active: true, locked: true });
 
-    // Older gateways omit the field entirely: null, never a fake "inactive".
+    // Older runtimes omit the field entirely: null, never a fake "inactive".
     const bare = new MockGatewayClient();
     delete bare.statusPayload.safeMode;
     delete bare.statusPayload.browser;

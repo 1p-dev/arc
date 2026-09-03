@@ -55,7 +55,7 @@ const defaultDiscoveryDependencies: AuthProfileStoreDiscoveryDependencies = {
 const SINGLE_STORE_MARKER = ".auth-single-store-migrated-v1";
 
 /**
- * The single canonical auth store is the SYSTEM DEFAULT. This is the gateway's
+ * The single canonical auth store is the SYSTEM DEFAULT. This is the runtime's
  * active safety decision, not merely the env intent: a divergent state store
  * keeps it false until the locked boot migration has completed.
  */
@@ -88,7 +88,7 @@ export function discoverAuthProfileStorePaths(
   const paths = new Set<string>([path.resolve(canonicalPath())]);
 
   // Configured agentDir overrides may live anywhere on the machine, outside
-  // both conventional agent trees. Load the gateway's composed, normalized
+  // both conventional agent trees. Load the runtime's composed, normalized
   // config so per-agent agent.json registrations and `~` paths resolve exactly
   // as runtime resolves them. Any config read/validation failure propagates:
   // silently omitting one configured store would make single-store enablement
@@ -109,7 +109,7 @@ export function discoverAuthProfileStorePaths(
     if (!resolvedAgentDir.trim()) {
       throw new Error(`configured agentDir for ${entry.id} resolved to an empty path`);
     }
-    // Gateway auth stores use the configured directory itself. Older pi-agent
+    // Runtime auth stores use the configured directory itself. Older pi-agent
     // layouts used a nested `agent/` directory; scan both so an upgrade cannot
     // leave the legacy copy behind when the custom root is external.
     paths.add(path.resolve(resolvedAgentDir, AUTH_PROFILE_FILENAME));

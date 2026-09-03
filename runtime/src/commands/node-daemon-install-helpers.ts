@@ -57,7 +57,7 @@ export async function buildNodeInstallPlan(params: {
 
   const environment = buildNodeServiceEnvironment({
     env: params.env,
-    // Match the gateway install path so supervised node services keep the chosen
+    // Match the runtime install path so supervised node services keep the chosen
     // node toolchain on PATH for sibling binaries like npm/pnpm when needed.
     extraPathDirs: resolveDaemonNodeBinDir(nodePath),
   });

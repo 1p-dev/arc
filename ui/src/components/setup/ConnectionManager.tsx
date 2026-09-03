@@ -37,7 +37,7 @@ export function ConnectionManager({ children }: { children?: ReactNode }) {
     error ?? (configured && handshaking ? lastErrorRef.current : null);
 
   // Centralised reconnect: while we hold saved creds and the socket has
-  // errored, retry every 2s. The gateway's own backoff drives "reconnecting".
+  // errored, retry every 2s. The runtime's own backoff drives "reconnecting".
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (status === "error" && configured) {
@@ -226,7 +226,7 @@ function derivePhase(s: {
   return null;
 }
 
-/** Clear the saved gateway so isConfigured() flips false -> SetupGate shows the
+/** Clear the saved runtime so isConfigured() flips false -> SetupGate shows the
  *  form. Used by Cancel; no reload, so the form appears instantly. */
 function cancelToLogin(gateway: ReturnType<typeof useGateway>) {
   try {
@@ -237,7 +237,7 @@ function cancelToLogin(gateway: ReturnType<typeof useGateway>) {
   gateway.disconnect();
 }
 
-/** Heavier escape for a stuck reconnect: wipe the saved gateway and reload. */
+/** Heavier escape for a stuck reconnect: wipe the saved runtime and reload. */
 function escapeToLogin() {
   try {
     localStorage.removeItem("oc:gateway");

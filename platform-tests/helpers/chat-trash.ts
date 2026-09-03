@@ -349,7 +349,7 @@ async function permanentlyDeleteTestChat(
  * Why the cleanup failed, not just how many did. An AggregateError prints only
  * its own message, so a caller saw "1 test chat cleanup operation(s) failed"
  * and had to reach into the error to learn anything -- which is how a chat the
- * gateway was refusing for a nameable reason read as an unexplained failure
+ * runtime was refusing for a nameable reason read as an unexplained failure
  * (#550). The reasons are folded into the summary, deepest first.
  */
 function describeCleanupFailures(failures: readonly Error[]): string {
@@ -907,7 +907,7 @@ async function restoreEmptyCatalogueGenerationTree(
 
 /**
  * Retry only the known empty-current-generation live-test refusal. Every
- * recovery mutation remains project-gated and uses supported gateway RPCs.
+ * recovery mutation remains project-gated and uses supported runtime RPCs.
  */
 export async function permanentlyDeleteTestChatsWithEmptyGenerationRecovery(
   client: GatewayTestClient,

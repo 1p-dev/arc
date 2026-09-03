@@ -6,7 +6,7 @@
  * have?", show the current sleep cadence, change thresholds, or force a
  * sleep run for diagnostics.
  *
- * These are thin wrappers around the Memory Space registry and the gateway
+ * These are thin wrappers around the Memory Space registry and the runtime
  * Engram coordinator, exposed as agent tools.
  */
 
@@ -52,7 +52,7 @@ function err(code: string, message: string) {
 }
 
 /** Structured log line for every state-changing memory-systems tool call.
- *  Lands in journalctl on mai under the gateway service unit. */
+ *  Lands in journalctl on mai under the runtime service unit. */
 function log(event: string, fields: Record<string, unknown> = {}): void {
   const parts: string[] = [`[memory-systems] ${event}`];
   for (const [k, v] of Object.entries(fields)) parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);

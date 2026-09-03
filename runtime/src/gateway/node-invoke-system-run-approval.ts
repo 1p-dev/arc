@@ -66,7 +66,7 @@ function clientHasApprovals(client: ApprovalClient | null): boolean {
 
 function pickSystemRunParams(raw: Record<string, unknown>): Record<string, unknown> {
   // Defensive allowlist: only forward fields that the node-host `system.run` handler understands.
-  // This prevents future internal control fields from being smuggled through the gateway.
+  // This prevents future internal control fields from being smuggled through the runtime.
   const next: Record<string, unknown> = {};
   for (const key of [
     "command",
@@ -113,7 +113,7 @@ export function sanitizeSystemRunParamsForForwarding(opts: {
   const wantsApprovalOverride = approved || requestedDecision !== null;
 
   // Always strip control fields from user input. If the override is allowed,
-  // we re-add trusted fields based on the gateway approval record.
+  // we re-add trusted fields based on the runtime approval record.
   const next: Record<string, unknown> = pickSystemRunParams(obj);
 
   if (!wantsApprovalOverride) {
@@ -266,7 +266,7 @@ export function sanitizeSystemRunParamsForForwarding(opts: {
     return toSystemRunApprovalMismatchError({ runId, match: approvalMatch });
   }
 
-  // Normal path: enforce the decision recorded by the gateway.
+  // Normal path: enforce the decision recorded by the runtime.
   if (snapshot.decision === "allow-once") {
     if (typeof manager.consumeAllowOnce !== "function" || !manager.consumeAllowOnce(runId)) {
       return systemRunApprovalRequired(runId);

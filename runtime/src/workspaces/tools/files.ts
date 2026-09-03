@@ -172,7 +172,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
         // Too large to hand back inline: return the reference instead of the
         // bytes. The file itself is the store, so the workspace:// link IS the
         // durable handle -- no copy is made and nothing is lost. Reading the
-        // whole thing would cost the gateway several times the file size in
+        // whole thing would cost the runtime several times the file size in
         // off-heap memory to produce content that gets truncated downstream
         // anyway.
         if (result.truncated) {
@@ -371,7 +371,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         if (sourcePath) {
           // Copy the file without reading it into this process. Previously this
           // was readFile + Buffer.from, holding two full copies of the payload
-          // off-heap; a 500 MB asset cost the gateway a gigabyte. copyFile is
+          // off-heap; a 500 MB asset cost the runtime a gigabyte. copyFile is
           // kernel-side, so the cost is now independent of file size. This is
           // the path an agent uses to save a large generated asset.
           result = await workspaceFileLock.enqueue(lockKey, () =>

@@ -11,7 +11,7 @@
  *
  * So the plugin registers the host once at boot and the callers read the slot.
  * The slot is `resolveGlobalSingleton(Symbol.for(...))` because the plugin
- * loader evaluates gateway modules a SECOND time through jiti: a
+ * loader evaluates runtime modules a SECOND time through jiti: a
  * module-scoped variable here would leave the plugin registering into one copy
  * while runtime-side callers read another, and healing would look
  * unregistered on a system that had registered it.
@@ -24,7 +24,7 @@
  * runs more than once per process -- once per distinct loader cache key, plus
  * the provider-snapshot pass -- so the second call is the SAME plugin
  * registering again, 400 ms later. Throwing there failed `register()`, and a
- * critical plugin that fails to register exits the gateway by design; deploy 63
+ * critical plugin that fails to register exits the runtime by design; deploy 63
  * took mai down for eight minutes.
  *
  * There is no version of this that can tell the two situations apart. Every
@@ -59,10 +59,10 @@ export interface FlowRuntimeHealingHost {
 
 /**
  * The last-resort subagent backend, for when the registered host's own backend
- * cannot run the pass. Production's is the loopback gateway: a WebSocket client
+ * cannot run the pass. Production's is the loopback runtime: a WebSocket client
  * dialling 127.0.0.1 and driving `agent` as an operator, which works precisely
  * where the in-process one does not, because healing runs detached from the
- * request that failed and so holds no gateway request scope.
+ * request that failed and so holds no runtime request scope.
  *
  * It is a SECOND FIELD on the slot rather than a rival host, and that is the
  * whole design decision. The fallback is chosen per pass, on an error the
@@ -70,7 +70,7 @@ export interface FlowRuntimeHealingHost {
  * still records `healing_unavailable`, because nothing can tell the operator
  * about it either. A rival host on a first-call-wins slot could not express
  * that. It would win or lose the whole process on boot order alone -- the
- * plugin registers from `register()`, the gateway from its own boot, and which
+ * plugin registers from `register()`, the runtime from its own boot, and which
  * runs first is not a fact either side owns -- so it would either be shadowed
  * for ever or displace the in-process backend the moment the order changed.
  * Two fields cannot displace one another at all.
@@ -113,7 +113,7 @@ export function getFlowRuntimeHealingHost(): FlowRuntimeHealingHost | undefined 
 }
 
 /**
- * Register the last-resort backend, from the gateway's own boot. Idempotent the
+ * Register the last-resort backend, from the runtime's own boot. Idempotent the
  * same way the host is: the first registration stays and a later one returns.
  * Registering a fallback never touches the host, and registering a host never
  * touches the fallback.

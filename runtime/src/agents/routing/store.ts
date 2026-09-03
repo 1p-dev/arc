@@ -21,12 +21,12 @@ const log = createSubsystemLogger("model-router");
  * in openclaw.json (operator decision; see planning/models/model-router.md): rules,
  * lists, the default chain, per-chat routes, scoped activations, and
  * unavailable-model flags. SQLite via node:sqlite (sync, fast point queries),
- * file `<state>/routing.db`, gateway process is the single writer.
+ * file `<state>/routing.db`, runtime process is the single writer.
  *
  * Every mutation bumps `revision`; the resolver's compiled cache keys on it.
  * The store is deliberately fail-open: if SQLite is unavailable or the file
  * is corrupt, reads behave as empty (platform-default routing) and writes
- * throw -- the gateway must never crash-loop over routing data.
+ * throw -- the runtime must never crash-loop over routing data.
  */
 
 // Bumped to 2 for the #491 key collapse: every existing install already stores
@@ -222,7 +222,7 @@ function open(): StoreState | null {
     // Wait for a lock rather than failing on it (#563). Every statement in
     // migrate() is a write, so any other connection holding one -- an
     // in-process restart overlapping the old process's last writes, a CLI
-    // command against a running gateway, a backup tool -- otherwise threw
+    // command against a running runtime, a backup tool -- otherwise threw
     // SQLITE_BUSY on the spot, and the fail-open catch turned a lock held for
     // a moment into a surface degraded for the life of the process.
     //
@@ -236,7 +236,7 @@ function open(): StoreState | null {
     state = { db, revision: 1, statements: new Map() };
     return state;
   } catch (err) {
-    // Fail-open: routing degrades to the platform default chain; the gateway
+    // Fail-open: routing degrades to the platform default chain; the runtime
     // must keep booting. A later flush (oc_flush_model_caches) retries.
     openFailed = true;
     const detail = err instanceof Error ? err.message : String(err);
@@ -265,9 +265,9 @@ function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
 }
 
 /**
- * Long-uptime hygiene -- gateways run for weeks without a restart, so bloat
+ * Long-uptime hygiene -- runtimes run for weeks without a restart, so bloat
  * control cannot rely on boot sweeps alone. Called at boot AND from the
- * gateway's periodic session-maintenance pass:
+ * runtime's periodic session-maintenance pass:
  *  - purge expired activation rows (TTL'd voice overrides never read again),
  *  - existence-sweep per-chat rows when the caller provides live session keys,
  *  - age out month-old model_not_found flags (they deserve a re-try),
@@ -316,7 +316,7 @@ export function maintainRoutingStore(params?: { liveSessionKeys?: ReadonlySet<st
   if (agedUnavailable > 0) {
     // Cleared flags change what the compiler skips; nudge live UI surfaces
     // (Ignored pills, the shrink banner) to refetch. Log-only before the
-    // gateway wires the event sink, so the boot-time pass is harmless.
+    // runtime wires the event sink, so the boot-time pass is harmless.
     emitRouteEvent({ type: "route.table_updated" });
   }
   return { expiredActivations, sweptSessionRows, agedUnavailable };

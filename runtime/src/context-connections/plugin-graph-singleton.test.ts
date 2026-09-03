@@ -17,12 +17,12 @@ import {
  * loader's second graph.
  *
  * One consumer reaches it through the loader's graph since chunk 23's cutover
- * took the `context_connections.*` RPC handlers into the gateway: the
+ * took the `context_connections.*` RPC handlers into the runtime: the
  * `context_connections` tool factory on `easy-context-connections`, whose body
  * resolves the wiring inside whatever graph loaded it. The accessor itself is
  * off that seam now, so this proof loads the wiring MODULE through the plugin
  * loader's jiti -- the same second evaluation the tool's own import gets. The
- * gateway's own callers import this module directly. Held in module scope,
+ * runtime's own callers import this module directly. Held in module scope,
  * each graph would build its own service over the same stores.
  *
  * Nothing in the wiring caches store rows today, so two would answer alike --
@@ -78,7 +78,7 @@ describe("the context-connections wiring across the plugin loader's second graph
   it("builds one service, whichever graph asks first", async () => {
     // The plugin graph asks first, which is the production order: the loader
     // registers the tool factory and the RPC handlers before anything in the
-    // gateway has reason to build the wiring.
+    // runtime has reason to build the wiring.
     const fromPlugin = await pluginGraph.getContextConnectionsService();
     const fromGateway = await getContextConnectionsService();
 
@@ -105,8 +105,8 @@ describe("the context-connections wiring across the plugin loader's second graph
     clearContextConnectionsServiceForTests();
     const after = await pluginGraph.getContextConnectionsService();
 
-    // The reset is the gateway's alone (it is off the seam), so this is the
-    // proof that the plugin graph reads the record the gateway writes: a
+    // The reset is the runtime's alone (it is off the seam), so this is the
+    // proof that the plugin graph reads the record the runtime writes: a
     // module-scoped promise in the loader's graph would have survived it.
     expect(after).not.toBe(before);
     expect(await getContextConnectionsService()).toBe(after);

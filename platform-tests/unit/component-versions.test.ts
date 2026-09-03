@@ -21,8 +21,8 @@ vi.mock("../../runtime/src/search/search-indexer.js", () => ({
   getSearchIndexerStatus: () => sources.searchStatus(),
 }));
 
-// The gateway module the plugin-sdk seam re-exports, so the double bites on
-// both sides of the module's move into the gateway (plugin-migration chunk 22).
+// The runtime module the plugin-sdk seam re-exports, so the double bites on
+// both sides of the module's move into the runtime (plugin-migration chunk 22).
 vi.mock("../../runtime/src/platform/build-info.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/platform/build-info.js")>()),
   getEasyBuildInfo: () => ({ version: "0.0.0", commit: "" }),
@@ -104,7 +104,7 @@ describe("component versions cache stability", () => {
 });
 
 // Plugin-migration chunk 22: the block's bytes and the Voice slot, pinned
-// before the module moves into the gateway.
+// before the module moves into the runtime.
 describe("the ## Component versions block", () => {
   it("renders one line per known source in Gateway, Fold, Search order, with the v prefix", async () => {
     sources.foldConfigured = true;

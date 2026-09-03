@@ -2,7 +2,7 @@
  * Shared workspace bootstrap for provisioned agents.
  *
  * Loads workspace files (AGENTS.md, ROLE.md, USER.md, HEARTBEAT.md)
- * from the gateway's assets/workspace-templates/{main,worker,coordinator}/
+ * from the runtime's assets/workspace-templates/{main,worker,coordinator}/
  * and writes them into agent workspaces. Worker templates support {{variable}}
  * interpolation for name, domain, description, and emoji.
  *
@@ -73,7 +73,7 @@ async function markSetupCompleted(workspace: string): Promise<boolean> {
 /**
  * Read a single template file, e.g. ("worker", "AGENTS.md").
  *
- * The templates are GATEWAY ASSETS since 2026-08-29 (coordinator ruling B2):
+ * The templates are RUNTIME ASSETS since 2026-08-29 (coordinator ruling B2):
  * `runtime/assets/workspace-templates/`, copied into `dist/` by both build
  * lines and located by one canon fact. This module used to resolve them as
  * `path.resolve(dirname(import.meta.url), "..", "workspace-templates")` -- a

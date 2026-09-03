@@ -1,12 +1,12 @@
 /**
- * Characterisation pins for the eleven `operator.*` gateway methods
+ * Characterisation pins for the eleven `operator.*` runtime methods
  * (plugin-migration chunk 16, section A of the chunk's TESTS.md).
  *
  * The methods are the operator inbox's whole API: the bell, the reply box, the
  * one-click nudges and the Communication settings page all speak nothing else.
  * Nine of the eleven had no test of any kind, and every one of them answers
  * through `respond(ok, payload)` with a hand-shaped payload -- an error key and
- * a message, never the gateway's `ErrorShape` -- so a "tidier" envelope during
+ * a message, never the runtime's `ErrorShape` -- so a "tidier" envelope during
  * the move would break the UI silently rather than loudly.
  *
  * Written against the plugin registrations before they become core handlers.
@@ -29,10 +29,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // The doubles name the modules the code under test actually imports. The
-// eleven handlers are gateway modules now and reach the store, the project
+// eleven handlers are runtime modules now and reach the store, the project
 // lookup, the outbound send and the conversation locks DIRECTLY; a `vi.mock`
 // of `easy/plugin-sdk/easy-operator-channel` would be inert against them and
-// the real store would read this machine's operator.json. Mocking the gateway
+// the real store would read this machine's operator.json. Mocking the runtime
 // modules covers the plugin registrar too, because the seam re-exports them.
 vi.mock("../../runtime/src/flowdown/runtime/provider-events.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
@@ -83,7 +83,7 @@ let handlers: Record<string, Handler>;
  * The eleven methods are CORE handlers now. The plugin registrar still installs
  * the config reader, the outbound sender and the return adapters, so it is run
  * first: the handlers below then answer against the real wiring rather than a
- * hand-built approximation, exactly as they do in a live gateway.
+ * hand-built approximation, exactly as they do in a live runtime.
  */
 function install(): Record<string, Handler> {
   setupOperatorChannel({

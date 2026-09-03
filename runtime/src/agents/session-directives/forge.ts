@@ -3,7 +3,7 @@
  *
  * `forgeActiveSessions` is a process-local hot-cache of sessions where the
  * operator has the forge catalogue open (set by the `forge.session.activate`
- * RPC). It drives forge/create-agent skill force-loading for this gateway
+ * RPC). It drives forge/create-agent skill force-loading for this runtime
  * lifetime. Live pane awareness no longer rides a server-side rider: it travels
  * as a hidden `site-context` marker in the user message (built in the UI from
  * forgeContextBus), so custom-prompt mode can't drop it and the prompt prefix

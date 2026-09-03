@@ -20,7 +20,7 @@ export type FallbackAttempt = {
   /** Earliest recovery (epoch ms) for a clocked skip: the soonest cooldown
    * expiry among the provider's profiles. */
   until?: number;
-  /** Why the gateway refused the work, when the reason is
+  /** Why the runtime refused the work, when the reason is
    * `gateway_restarting`: a restart is coming back, a stop may not, and the
    * card must not promise a return it cannot make (#546). Read at the walk,
    * so the presenter stays a pure function of what it was given. */

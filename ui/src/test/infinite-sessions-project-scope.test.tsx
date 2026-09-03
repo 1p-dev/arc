@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * The Search page's own tests mock this hook, so they would keep passing if the
  * Project it hands over never reached the wire. This is the other half: the
- * hook, against a stub gateway, one layer below the page (#436).
+ * hook, against a stub runtime, one layer below the page (#436).
  */
 
 import { GatewayContext } from "@/gateway/store";

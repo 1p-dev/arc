@@ -5,10 +5,10 @@
 # bare-metal hosts (mai, host.example.com) have none of it, so every runtime principal
 # still builds a private ~/.npm inside its home. This script provides the host
 # side: the easy-tools group, the group-granted cache directories under the
-# gateway state dir, and traverse-only ACLs on the ancestors (mirroring the
+# runtime state dir, and traverse-only ACLs on the ancestors (mirroring the
 # per-principal workspace traverse grants the runtime-principal helper makes).
 #
-# The gateway service still needs NPM_CONFIG_CACHE and PIP_CACHE_DIR in its
+# The runtime service still needs NPM_CONFIG_CACHE and PIP_CACHE_DIR in its
 # environment (a systemd drop-in) so the values project into isolated runs;
 # this script prints the drop-in lines for the host it ran on.
 #
@@ -41,7 +41,7 @@ for dir in "$tools" "$tools/npm-cache" "$tools/pip-cache"; do
   setfacl -m g:easy-tools:rwx -d -m g:easy-tools:rwx "$dir"
 done
 
-# Traverse only, no read: principals may pass through the gateway home and the
+# Traverse only, no read: principals may pass through the runtime home and the
 # state dir to reach the cache tree, nothing more.
 setfacl -m g:easy-tools:--x "$home_dir" "$state_dir"
 

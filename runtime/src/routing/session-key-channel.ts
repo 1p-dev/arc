@@ -1,11 +1,11 @@
 /**
- * Extract a real gateway channel name from a sessionKey.
+ * Extract a real runtime channel name from a sessionKey.
  *
  * sessionKey shapes we see in production:
  *   - `agent:<id>:<channel>:<rest>` -- 4-part real-channel sessions
- *     (telegram, email, slack, ...) where parts[2] is a gateway channel.
+ *     (telegram, email, slack, ...) where parts[2] is a runtime channel.
  *   - `agent:<id>:aa:<uuid>` -- assistant-ui webchat. `aa` is a URL route
- *     prefix, NOT a gateway channel name.
+ *     prefix, NOT a runtime channel name.
  *   - `agent:<id>:cron:<jobid>` -- cron-triggered sessions. `cron` is a
  *     session prefix, NOT a channel.
  *   - `agent:<id>:fresh:<corr>` -- runtime-internal "fresh" mediator.
@@ -19,7 +19,7 @@
  *
  * We allowlist real channel names rather than blacklisting known
  * non-channels because non-channels are open-ended (any new session
- * prefix would break) while gateway channels are a closed set defined by
+ * prefix would break) while runtime channels are a closed set defined by
  * Easy's plugin registry. If Easy adds a new channel, add it
  * here -- the failure mode is loud ("Channel is required when multiple
  * channels are configured" / "unknown channel: X") so drift is caught

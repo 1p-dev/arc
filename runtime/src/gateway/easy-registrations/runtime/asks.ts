@@ -31,7 +31,7 @@ import { parseSkillNames } from "./skills-injection.js";
 // directly rather than going through gateway-internal dispatch — the
 // Easy plugin api does not expose a `callGatewayMethod` helper, so
 // the prior bridge attempt always failed at runtime with
-// "gateway internal dispatch not available". In-process import is also
+// "runtime internal dispatch not available". In-process import is also
 // strictly faster (no JSON round-trip) and gives us the same JSON-
 // schema validation + retry semantics.
 //
@@ -156,7 +156,7 @@ async function runAgentCall(
   // Signature: { runId, agentId, prompt, responseFormat,
   // maxValidationAttempts, timeoutMs, skills? }. Returns { status, text,
   // data, timedOut, validation? }. When `skills` is non-empty the
-  // gateway resolves bodies and auto-prepends them to the prompt.
+  // runtime resolves bodies and auto-prepends them to the prompt.
   const result = await invokeCallAgent(api, {
     runId: call.ownerRunId,
     agentId: call.agent,
@@ -212,7 +212,7 @@ async function runAgentCall(
 /**
  * In-process invocation of `callAgent` (the same function the
  * `flow.runtime.callAgent` gateway method registers). Same JSON-schema
- * validation + retry semantics; no gateway round-trip.
+ * validation + retry semantics; no runtime round-trip.
  */
 async function invokeCallAgent(
   api: EasyPluginApi,

@@ -17,14 +17,14 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 
-// Workspace bodies resolve through the gateway skill catalog, not a disk scan:
+// Workspace bodies resolve through the runtime skill catalog, not a disk scan:
 // 1261f72dd deleted the legacy findWorkspaceSkill recursive walk, and
-// The gateway skill resolver now treats a null from the catalog as a real miss with no
+// The runtime skill resolver now treats a null from the catalog as a real miss with no
 // rescue. Without this the fixtures below are invisible and every case fails as
 // "No skill matched". All three value exports are listed, so nothing this
 // module provides is dropped by the mock.
 // Mocked at the catalog module itself, not at the `easy/plugin-sdk/skill-catalog`
-// seam: the resolver moved into the gateway and imports `catalog/wiring.js`
+// seam: the resolver moved into the runtime and imports `catalog/wiring.js`
 // directly, so a mock on the seam specifier is an inert double that lets every
 // case fail as "No skill matched". Mocking wiring.js covers both the direct
 // import and anything still reaching it through the seam. `importOriginal` is
@@ -42,7 +42,7 @@ vi.mock("../../runtime/src/agents/skills/catalog/wiring.js", async (importOrigin
 // Mocked at the CANON, not at the `easy-paths` seam. The seam's
 // `getCustomSkillsDir()` is a call-through to `resolveEasyCustomSkillsDir`, so
 // overriding the canon covers the plugin modules that still go through the seam
-// AND the gateway resolver, which now imports the canon directly. Overriding
+// AND the runtime resolver, which now imports the canon directly. Overriding
 // only the seam would leave the resolver reading the real custom-skills dir.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -52,8 +52,8 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
 import { createSkillsLoadTool } from "../../runtime/src/agents/skills/tools/load-tool.js";
 
 // `bundledRoots` is the required first argument since chunk 13 moved this
-// tool to the gateway: only the plugin can locate its own bundled skill
-// content, so the gateway takes it as a dependency. The suites below
+// tool to the runtime: only the plugin can locate its own bundled skill
+// content, so the runtime takes it as a dependency. The suites below
 // exercise workspace and project skills, so an empty root list is right.
 const bundledRoots = () => [] as string[];
 

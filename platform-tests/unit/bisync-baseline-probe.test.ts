@@ -58,7 +58,7 @@ describe("bisyncSessionName (#556)", () => {
   });
 
   it("is stable for a Windows-style local path, which canonicalises to the same shape", () => {
-    // The gateway runs on Linux, but the derivation must not depend on the
+    // The runtime runs on Linux, but the derivation must not depend on the
     // separator: a backslash is in rclone's replacement set too.
     expect(bisyncSessionName("C:\\data\\ws", "drive:Folder")).toBe("C__data_ws..drive_Folder");
   });

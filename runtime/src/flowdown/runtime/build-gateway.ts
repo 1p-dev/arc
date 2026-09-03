@@ -5,7 +5,7 @@
  * its two controls -- coverage (every non-blank line of the original in exactly
  * one module) and identity (each body re-derived from the original's ranges and
  * compared). Each sibling exports everything it declares; what is internal to
- * the build gateway is internal by being absent from THIS surface, so the split
+ * the build runtime is internal by being absent from THIS surface, so the split
  * needed no per-name judgement about what to hide.
  *
  * The surface below is pinned by platform-tests/unit/flow-build-acceptance-gates.ts. A

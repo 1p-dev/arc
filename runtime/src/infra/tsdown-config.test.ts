@@ -74,7 +74,7 @@ describe("tsdown config", () => {
     );
 
     expect(distGraph).toBeDefined();
-    // The email trio joined when the email channel became a bundled gateway
+    // The email trio joined when the email channel became a bundled runtime
     // extension (997097674): imapflow, mailparser and nodemailer carry
     // dynamic requires and iconv data tables that do not survive bundling,
     // so they stay external and resolve at runtime from the staged

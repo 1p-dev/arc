@@ -99,7 +99,7 @@ async function askHuman(
     return { error: "run_not_found", message: `Owner run ${ownerRunId} not found` };
   }
   // Is this the flow_build acceptance smoke? Detected from the RUN (these runtime
-  // verbs execute in the gateway, NOT the artifact child, so the artifact's
+  // verbs execute in the runtime, NOT the artifact child, so the artifact's
   // FLOWDOWN_ACCEPTANCE_SMOKE env is not visible here). runAcceptanceSmoke starts
   // the run with triggeredBy {kind:"validation", ref:"flow.build.acceptance_smoke"}.
   const tb = run.triggeredBy as { kind?: string; ref?: string } | undefined;

@@ -8,7 +8,7 @@ import { createHash } from "crypto";
 /**
  * Bounds on the workspace tool byte path.
  *
- * The gateway was OOM-killed by whole-file tool paths: a read went
+ * The runtime was OOM-killed by whole-file tool paths: a read went
  * readFile -> base64 -> Buffer -> utf-8, peaking at ~6x the file size in
  * off-heap memory, and a write from a local file held two full copies. These
  * tests pin the two properties that fix depends on -- behaviour below the

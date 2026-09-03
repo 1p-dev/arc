@@ -900,7 +900,7 @@ export function isFoldConfigured(): boolean {
  *
  * Needed because the state is on the process: `vi.resetModules()` re-evaluates
  * the module but hands it back the SAME record, which is exactly the property
- * the two-graph proof relies on. Off the seam: nothing outside the gateway may
+ * the two-graph proof relies on. Off the seam: nothing outside the runtime may
  * clear a running instance's endpoint.
  */
 export function resetFoldClientStateForTests(): void {

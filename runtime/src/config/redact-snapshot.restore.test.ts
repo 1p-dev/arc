@@ -268,7 +268,7 @@ describe("restoreRedactedValues", () => {
   // (`/api.?key/`, `/password/`, `/secret/`). `/token$/` is end-anchored, so
   // every `*token` ref stayed redacted and was written to disk as a pointer to
   // nothing. On mai that cost both Telegram bot tokens, both Slack tokens and
-  // the gateway auth token, while every apiKey ref survived. The restore must
+  // the runtime auth token, while every apiKey ref survived. The restore must
   // mirror the redaction: a ref-shaped node carrying the sentinel gets its id
   // back from the original at the same path, whatever the parent is called.
   describe("secret references (issue #441)", () => {

@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    the capture is exercised through the same workspace authority production
  *    uses. Recipe borrowed from `prompt-capture.test.ts` (chunk 13).
  *  - `workspaceList`, `emitWorkspaceFilesUpdated` and the turn-timing marks are
- *    doubled AT THE GATEWAY MODULE, not at the seam: the seam re-exports them
+ *    doubled AT THE RUNTIME MODULE, not at the seam: the seam re-exports them
  *    with live bindings, so the same double bites before and after the move.
  *    A double aimed at `easy/plugin-sdk/...` would go inert the moment the
  *    subject stopped being plugin code.

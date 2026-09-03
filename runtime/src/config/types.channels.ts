@@ -21,7 +21,7 @@ export type ChannelSentryVisibilityConfig = {
 export type ChannelHealthMonitorConfig = {
   /**
    * Enable channel-health-monitor restarts for this channel or account.
-   * Inherits the global gateway setting when omitted.
+   * Inherits the global runtime setting when omitted.
    */
   enabled?: boolean;
 };

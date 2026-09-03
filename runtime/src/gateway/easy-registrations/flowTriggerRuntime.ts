@@ -1,7 +1,7 @@
 /**
  * The half of the trigger runtime that needs the plugin api.
  *
- * `registerFlowTriggerGateway` registers gateway methods and the inbound
+ * `registerFlowTriggerGateway` registers runtime methods and the inbound
  * message hook; `fireCompiledTrigger` threads `api` through to
  * `requestFlowRunHealing`. The matching logic they call -- does an event match
  * a trigger, is a subscription covered by a contract, what payload does a

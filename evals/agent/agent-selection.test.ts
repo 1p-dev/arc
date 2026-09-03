@@ -309,7 +309,7 @@ Output: API reference document
       (id) => id === "writer" || id === "general",
     );
 
-    // If writer agent isn't provisioned on the gateway, general is acceptable
+    // If writer agent isn't provisioned on the runtime, general is acceptable
     if (!selectedWriterOrGeneral) {
       console.warn(
         `[agent-selection] WARNING: Neither "writer" nor "general" selected. ` +

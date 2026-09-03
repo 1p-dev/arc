@@ -85,7 +85,7 @@ export function resolvePluginTools(params: {
   const allowlist = normalizeAllowlist(params.toolAllowlist);
   const blockedPlugins = new Set<string>();
 
-  // The gateway's own tool factories ride AFTER the registry's (ruling R1,
+  // The runtime's own tool factories ride AFTER the registry's (ruling R1,
   // chunk 23). Tools are not name-keyed at registration, so the cutover that
   // filled this list deleted the plugin's registrations in the same commit;
   // the append itself makes no collision rule.

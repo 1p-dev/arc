@@ -1,4 +1,4 @@
-// Unified flush for every in-process cache that can make the gateway serve a
+// Unified flush for every in-process cache that can make the runtime serve a
 // stale view of models or providers: auth-profile snapshots, the model
 // catalog, provider runtime hooks, the plugin manifest registry, model
 // pricing, the per-provider model caches, and the custom-connection image
@@ -6,12 +6,12 @@
 //
 // Why this exists: after a token refresh, a catalogue edit, or a provider
 // add/remove, the on-disk truth changes but these in-memory caches keep
-// serving the old view until the gateway restarts. A full restart re-execs
+// serving the old view until the runtime restarts. A full restart re-execs
 // the process (warm-up, dropped in-flight work). This flush clears the same
 // state a restart would, in-process, with no re-exec. It is wired to a
 // SIGUSR2 handler (see cli/gateway-cli/run-loop.ts) so the plugin can trigger
 // it via `process.kill(pid, "SIGUSR2")` instead of the heavy SIGUSR1 restart,
-// and is also surfaced as a gateway RPC + agent tool by the plugin.
+// and is also surfaced as a runtime RPC + agent tool by the plugin.
 //
 // These are the GATEWAY-PROCESS caches only. The plugin's own on-disk curated
 // catalogue cache and the UI's snapshot caches are flushed by their own layers
@@ -69,7 +69,7 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   // `open()` returns early on the latch and nothing cleared it. Clearing it
   // here is the providers half of what `flushRouterCaches` already does for
   // routing, and it belongs in this list by this file's own definition: a
-  // latched-off store is the most complete way the gateway can serve a stale
+  // latched-off store is the most complete way the runtime can serve a stale
   // view of providers. The next read re-opens; nothing is opened eagerly.
   run("providers-store-open", () => {
     resetProvidersStoreFailure();

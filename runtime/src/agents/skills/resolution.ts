@@ -79,8 +79,8 @@ async function readIfExists(p: string): Promise<string | null> {
 }
 
 /**
- * Workspace bodies and shipped-skill metadata resolve through the gateway
- * skill catalog. Gateway, plugin and UI always deploy together at the same
+ * Workspace bodies and shipped-skill metadata resolve through the runtime
+ * skill catalog. Runtime, plugin and UI always deploy together at the same
  * commit, so the catalog is unconditionally present -- no fallback path.
  */
 

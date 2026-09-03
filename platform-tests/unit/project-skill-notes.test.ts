@@ -16,7 +16,7 @@ const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 // Mocked at the CANON, not at the `easy-paths` seam. The seam's
 // `getCustomSkillsDir()` is a call-through to `resolveEasyCustomSkillsDir`, so
 // overriding the canon covers the plugin modules that still go through the seam
-// AND the gateway resolver, which now imports the canon directly. Overriding
+// AND the runtime resolver, which now imports the canon directly. Overriding
 // only the seam would leave the resolver reading the real custom-skills dir.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -34,7 +34,7 @@ import {
 } from "../../runtime/src/plugin-sdk/projects.js";
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 // Spied on directly, not through the `easy/plugin-sdk/projects` re-export: the
-// gateway skill resolver imports the skills store itself, so a spy installed on
+// runtime skill resolver imports the skills store itself, so a spy installed on
 // the seam object no longer intercepts the read it is meant to fail. Spying on
 // the source module covers the seam's consumers as well as the resolver.
 import * as projectSkillsStore from "../../runtime/src/projects/skills-store.js";

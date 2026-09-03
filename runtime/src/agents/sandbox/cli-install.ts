@@ -12,13 +12,13 @@
  * `scripts/copy-sandbox-cli.ts` and required by release-check. It used to ride
  * in the plugin bundle, and when the plugin retired nothing took the job over:
  * the resolver found nothing, this function answered "unavailable", and it
- * answered it in silence. mai ran an Aug-19 CLI under a 2026-09 gateway for
+ * answered it in silence. mai ran an Aug-19 CLI under a 2026-09 runtime for
  * weeks with no line anywhere saying the reconcile had given up (#669
  * follow-up). So every outcome now logs exactly one line -- current, installed,
  * updated, or unavailable with the reason -- because a silent no-op and a
  * working reconcile look identical in a journal.
  *
- * Best-effort throughout: a host where the gateway user lacks non-interactive
+ * Best-effort throughout: a host where the runtime user lacks non-interactive
  * sudo (hardened container) warns and carries on. Nothing here fails boot.
  */
 import { execFile as execFileCb } from "child_process";
@@ -40,7 +40,7 @@ type Logger = { info: (m: string) => void; warn: (m: string) => void };
  * In a built runtime `dir` is the package's own `dist/`, and the script sits
  * beside the chunk this module compiles into -- that is the candidate that
  * fires on every deploy. Unbundled (dev, jiti, vitest) `dir` is this file's
- * directory in the gateway source tree and the script is still in the plugin
+ * directory in the runtime source tree and the script is still in the plugin
  * package, so the search walks upward for a checkout rather than counting
  * directories: a fixed `../../scripts` rung was correct only while this file
  * lived in `plugin/src`, and after the move it quietly resolved to nothing.

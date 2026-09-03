@@ -363,7 +363,7 @@ export async function promptAndConfigureOllama(params: {
         }
         cloudAuthVerified = true;
       } else {
-        // No signin URL available (older server, unreachable /api/me, or custom gateway).
+        // No signin URL available (older server, unreachable /api/me, or custom runtime).
         await prompter.note(
           [
             "Could not verify Ollama Cloud authentication.",

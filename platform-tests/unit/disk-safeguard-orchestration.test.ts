@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   onDiskSafeguardChange: vi.fn(),
 }));
 
-// The handler is gateway code now and binds these from the modules directly,
+// The handler is runtime code now and binds these from the modules directly,
 // so doubles aimed at the seams are inert against it.
 vi.mock("../../runtime/src/jobs/store/jobs.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/jobs/store/jobs.js")>()),
@@ -20,7 +20,7 @@ vi.mock("../../runtime/src/agents/tools/jobs/job-cancel.js", () => ({
 
 // The handler subscribes to the monitor directly now: the feature-detected
 // dynamic import it used to go through only existed for a plugin running
-// against an older gateway, and both halves ship from one commit.
+// against an older runtime, and both halves ship from one commit.
 vi.mock("../../runtime/src/infra/resource-monitor.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/infra/resource-monitor.js")>()),
   getDiskSafeguardStatus: mocks.getDiskSafeguardStatus,

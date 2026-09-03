@@ -62,7 +62,7 @@ export function describeOpenTabs(tabs: ReadonlyArray<{ targetId: string; url?: s
 
 /**
  * The "tab not found" an agent can act on (#625): which id, what is open, and
- * whether the gateway itself just replaced the browser that held it. Keeps the
+ * whether the runtime itself just replaced the browser that held it. Keeps the
  * "tab not found" prefix that callers match on.
  */
 export function describeTabNotFound(params: {

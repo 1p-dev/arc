@@ -11,7 +11,7 @@ BROKER_SUPERVISOR_PID=""
 OPENCLAW_PID=""
 
 # A stale marker from a previous process/container must never make /health report
-# ready before the current gateway has finished its compilation warm-up.
+# ready before the current runtime has finished its compilation warm-up.
 rm -f /tmp/gateway-ready /tmp/gateway-ready.json
 
 # ── Compatibility API transition ───────────────────────────────────
@@ -31,7 +31,7 @@ export EASY_ADMIN_INSTANCE_TOKEN="${EASY_ADMIN_INSTANCE_TOKEN:-${Sidecar__Instan
 # ── Easy naming transition ─────────────────────────────────────────
 # The same idea one step further out: a chart or compose file may set either
 # spelling of a tenant-facing name. Since the 1.2 flip (2026-09-02) the read
-# sites -- the gateway, docker-setup.mjs, this script's own lines below -- ask
+# sites -- the runtime, docker-setup.mjs, this script's own lines below -- ask
 # for the EASY_* spelling, so the mapping runs in BOTH directions of neglect:
 # an Easy value is exported under the legacy name for any surviving legacy
 # reader, and a value present only under the legacy name is exported under the
@@ -139,12 +139,12 @@ map_easy_env EASY_TURN_TIMING OPENCLAW_TURN_TIMING
 map_easy_env EASY_VAULT_KEY OPENCLAW_VAULT_KEY # secret-scan-ok: env mapping only
 map_easy_env EASY_VAULT_KEY_ID OPENCLAW_VAULT_KEY_ID # secret-scan-ok: env mapping only
 map_easy_env EASY_VAULT_ALLOW_ENV_KEY OPENCLAW_VAULT_ALLOW_ENV_KEY # secret-scan-ok: env mapping only
-# The tenant's PUBLIC gateway origin (plan 1.3). NOT EASY_GATEWAY_URL, which
+# The tenant's PUBLIC runtime origin (plan 1.3). NOT EASY_GATEWAY_URL, which
 # is the former sidecar's INTERNAL URL and is set from a different chart value.
 map_easy_env EASY_GATEWAY_LISTEN_URL OPENCLAW_GATEWAY_URL
 # The R2 ruling of 2026-09-03 (lane r2-envs): every remaining legacy name the
-# shipped gateway reads is a pair too, so an operator can spell any of them
-# EASY_*. Most are read inside this container by the gateway process rather
+# shipped runtime reads is a pair too, so an operator can spell any of them
+# EASY_*. Most are read inside this container by the runtime process rather
 # than by this script; the row exists because the canon table and this block
 # are pinned to carry the same set. OPENCLAW_GATEWAY_URL is not here: its Easy
 # name is EASY_GATEWAY_LISTEN_URL and step 1.3 owns that pair.
@@ -291,7 +291,7 @@ map_easy_env EASY_WIDE_AREA_DOMAIN OPENCLAW_WIDE_AREA_DOMAIN
 
 # Classify the installation before this script creates any persistent state.
 # Existing or uncertain volumes keep their legacy execution contract. A truly
-# empty volume starts vault-native. The gateway treats this marker as immutable.
+# empty volume starts vault-native. The runtime treats this marker as immutable.
 VAULT_STATE_DIR="${EASY_STATE_DIR:-${OPENCLAW_STATE_DIR:-/data/state}}"
 VAULT_INSTALLATION_MARKER="$VAULT_STATE_DIR/vault-installation.json"
 if [ ! -e "$VAULT_INSTALLATION_MARKER" ]; then
@@ -354,7 +354,7 @@ fi
 # The sweep stat-walks the ENTIRE persistent volume (both targets are on the
 # same PVC -- ~119k files / ~18s of pod-start wall time on a large tenant)
 # only to confirm ownership that is already correct after the first boot: the
-# gateway only ever writes as `node`. Gate it behind a marker ON the volume so
+# runtime only ever writes as `node`. Gate it behind a marker ON the volume so
 # restarts skip the walk. A fresh or replaced PVC has no marker (it lives on the
 # same disk), so it still gets the one-time fix. The marker is written ONLY after
 # a clean sweep, so the b4c5d6e8 root-owned-workspace trap still retries on a
@@ -367,7 +367,7 @@ fi
 # The dedicated easy-vault uid must also remain separate if a future mount places
 # one of its files below these roots. Reclaim ONLY wrong-owned files: root and
 # stray sub-20000 uids, the debris of root `kubectl exec` sessions and
-# mis-configured rclone daemons that leaves tenant files the gateway cannot edit
+# mis-configured rclone daemons that leaves tenant files the runtime cannot edit
 # (EACCES). On a fresh PVC everything arrives root-owned, so this still
 # normalises the whole volume on first boot.
 #
@@ -582,7 +582,7 @@ chmod 755 "$TOOLS_ROOT/bin/flowdown"
 chown node:node "$TOOLS_ROOT/bin/flowdown"
 export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/flowdown/runtime/cli/flowdown.mjs}"
 
-# ── IP protection: gateway home must be mode 700 so agents (as their
+# ── IP protection: runtime home must be mode 700 so agents (as their
 #    own uid) cannot read openclaw.json, plugin source, session state.
 #    Volume mounts can reset mode; reapply here.
 chmod 700 /home/node
@@ -592,7 +592,7 @@ chmod 700 /home/node
 # boundary. runtime-principal validates new Match User drop-ins and reloads this
 # daemon with SIGHUP. Keep the real sshd process under a separate restart loop;
 # a transport failure degrades isolated command and credential operations but
-# must not stop normal gateway traffic.
+# must not stop normal runtime traffic.
 RUNTIME_PRINCIPAL_HELPER=/usr/local/bin/runtime-principal
 
 verify_runtime_principal_packaging() {
@@ -689,7 +689,7 @@ fi
 
 # ── Start easy-vault under its dedicated identity ──────────────────
 # Credential use is an optional local capability. The broker has its own
-# restart loop and may fail without taking normal gateway traffic down. Never
+# restart loop and may fail without taking normal runtime traffic down. Never
 # fall back to running it as root or node: an unavailable broker must make only
 # credential-backed operations fail closed.
 EASY_VAULT_RUNTIME_DIR=/run/easy-vault
@@ -795,14 +795,14 @@ if prepare_easy_vault; then
     log "easy-vault supervisor started (pid $BROKER_SUPERVISOR_PID)."
 fi
 
-# ── Start gateway ───────────────────────────────────────────────────
+# ── Start runtime ───────────────────────────────────────────────────
 log "Starting OpenClaw gateway..."
 # EASY_NO_RESPAWN disables the "full process restart" (spawn child +
-# exit parent) that the gateway uses by default on Linux.  With this flag,
+# exit parent) that the runtime uses by default on Linux.  With this flag,
 # SIGUSR1 triggers an in-process restart: the server tears down and
 # restarts within the same Node process.  This avoids Docker detecting
 # the parent exit and restarting the entire container (~8s overhead).
-# EASY_SUPERVISED tells the gateway run loop that this script (and the
+# EASY_SUPERVISED tells the runtime run loop that this script (and the
 # container runtime behind it) relaunches a dead gateway, so a restart that
 # fails with the port still bound by the previous listener may exit for a
 # clean relaunch instead of staying alive as a half-dead process (#416).
@@ -814,7 +814,7 @@ export OPENCLAW_NO_RESPAWN=1
 export EASY_SUPERVISED=1
 export OPENCLAW_SUPERVISED=1
 # util-linux su forwards TERM to its direct child. Replace the intermediary
-# shell so Kubernetes shutdown reaches the gateway's clean-shutdown handler.
+# shell so Kubernetes shutdown reaches the runtime's clean-shutdown handler.
 su -s /bin/sh node -c "exec env EASY_NO_RESPAWN=1 OPENCLAW_NO_RESPAWN=1 EASY_SUPERVISED=1 OPENCLAW_SUPERVISED=1 node /app/easy.mjs gateway --bind lan --port 18789" &
 OPENCLAW_PID=$!
 log "Gateway started (pid $OPENCLAW_PID)."

@@ -20,7 +20,7 @@ import { flowdownRuntimeJsCandidates } from "../../runtime/src/flowdown/runtime/
 
 /**
  * Characterisation pins for the runner exports that had no coverage anywhere
- * when the module moved into the gateway. Written before the move so the move
+ * when the module moved into the runtime. Written before the move so the move
  * is measured against them rather than against nothing.
  */
 

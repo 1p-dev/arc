@@ -1,5 +1,5 @@
 /**
- * The voice chunk's gateway methods.
+ * The voice chunk's runtime methods.
  *
  * `chat.mode` is the web UI's control for session-scoped conversation modes;
  * today the only mode is speak-back. The thirteen `voice.*` methods are the
@@ -109,8 +109,8 @@ function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | unde
 }
 
 /**
- * Connect to the shared voice-bot if VOICE_BOT_URL + a gateway token are
- * configured, and register every `voice.*` gateway method:
+ * Connect to the shared voice-bot if VOICE_BOT_URL + a runtime token are
+ * configured, and register every `voice.*` runtime method:
  *   - session lifecycle: voice.session.start / .get / .end
  *   - credentials: voice.credential.upsert / .list / .remove
  *   - provider: voice.provider.listVoices

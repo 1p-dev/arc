@@ -39,7 +39,7 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   easyStatePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
 }));
 
-// The seam double split into the four gateway modules the moved handler
+// The seam double split into the four runtime modules the moved handler
 // imports directly (chunk 23).
 vi.mock("../../runtime/src/voice/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

@@ -34,7 +34,7 @@ function cancelledJob(overrides: Partial<Job> = {}): Job {
 }
 
 /**
- * Shaped like the gateway's `SessionInputTargetNotFoundError`. The plugin cannot
+ * Shaped like the runtime's `SessionInputTargetNotFoundError`. The plugin cannot
  * import that class, so the permanent-failure check keys off `name` -- this
  * fixture is deliberately a plain Error carrying that name, which is exactly
  * what the check has to recognise.
@@ -203,7 +203,7 @@ describe("job completion session input", () => {
   });
 
   it("reports a retained-receipt hit, which is how the 2026-08-13 loss presented", async () => {
-    // The gateway has two dedup paths and they return DIFFERENT values. A
+    // The runtime has two dedup paths and they return DIFFERENT values. A
     // retained receipt replays its original outcome verbatim, so the real
     // failure came back as "processed", not "duplicate". A tripwire watching
     // only for "duplicate" would have missed the actual bug entirely.

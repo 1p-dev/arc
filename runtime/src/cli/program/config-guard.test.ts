@@ -153,7 +153,7 @@ describe("ensureConfigReady", () => {
     const bareGatewayRuntime = await runEnsureConfigReady(["gateway"]);
     expect(bareGatewayRuntime.exit).not.toHaveBeenCalled();
 
-    // The shipped container argv is `gateway --bind lan --port 18789`, which
+    // The shipped container argv is `runtime --bind lan --port 18789`, which
     // getCommandPathWithRootOptions reads as ["gateway", "lan"]. Keying the
     // exception on the subcommand crash-looped ai.host.example.com on 0.3.177.
     const containerGatewayRuntime = await runEnsureConfigReady(["gateway", "lan"]);

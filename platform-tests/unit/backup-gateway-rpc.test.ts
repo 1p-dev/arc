@@ -1,17 +1,17 @@
-// Characterisation pins for the thirteen backup.* gateway RPCs (chunk 21).
+// Characterisation pins for the thirteen backup.* runtime RPCs (chunk 21).
 //
 // `backup/gateway.ts` is 312 lines with no test of its own. It is the whole
 // contract the Backups UI talks to: the method names, the refusal codes and
 // their sentences, the default export flags, the actor attribution, and the
 // 24-hour TTL clamp on the download token a part is served through. All of it
 // is pinned here against the plugin implementation where it sits, so the same
-// cases must hold after the module becomes gateway code.
+// cases must hold after the module becomes runtime code.
 //
 // `serveFilePath` is doubled at its REAL module (`agents/tools/serve-file.ts`),
 // not at the `easy/plugin-sdk/easy-hosting` seam that re-exports it: the seam
 // re-export is a live binding, so the double bites on both sides of the move,
 // whereas a double aimed at the seam would go inert the moment `gateway.ts`
-// imports the gateway module directly.
+// imports the runtime module directly.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";

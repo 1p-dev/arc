@@ -1,5 +1,5 @@
 /**
- * The one suite for gateway media loading.
+ * The one suite for runtime media loading.
  *
  * This lived in the WhatsApp extension, next to a byte-for-byte copy of
  * web-media.ts that differed only in its import lines. The copy is gone and the
@@ -517,7 +517,7 @@ describe("local media root guard", () => {
     ).rejects.toMatchObject({ code: "path-not-allowed" });
   });
 
-  // Issue #423: the same flat "Failed to optimize image" the gateway optimizer
+  // Issue #423: the same flat "Failed to optimize image" the runtime optimizer
   // threw. Every attempt in the grid is swallowed by design, so an undecodable
   // file surfaced with nothing naming the real fault.
   it("names the decode failure when no size or quality can be encoded", async () => {

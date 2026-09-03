@@ -9,7 +9,7 @@ const { getSessionContextUsageMock, getResolvedSessionEffortMock, ROUTING_UNAVAI
     ],
   }));
 
-// Doubles follow the code: whoami moved into the gateway and imports these
+// Doubles follow the code: whoami moved into the runtime and imports these
 // modules directly, so a double on the seam it no longer uses is inert.
 vi.mock("../../runtime/src/sessions/context-usage.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -26,18 +26,18 @@ vi.mock("../../runtime/src/agents/providers/provider-display.js", async (importO
   resolveProviderDisplay: () => ({ name: "ChatGPT", vendor: "OpenAI" }),
 }));
 
-// `easy-model-tool-support` was one seam over three gateway modules; the
+// `easy-model-tool-support` was one seam over three runtime modules; the
 // routing readers land here.
 vi.mock("../../runtime/src/agents/tools/model-routing-status.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   // The same rows this file's loopback mock serves for `routing.get`. The
-  // reader lives behind the seam now and imports the gateway's loopback client
+  // reader lives behind the seam now and imports the runtime's loopback client
   // directly, so that mock no longer intercepts it -- and an empty stub here
   // would silently turn every "skipped" expectation into "eligible".
   readRoutingUnavailableModels: async () => ROUTING_UNAVAILABLE,
 }));
 
-// The backfill moved to the gateway in chunk 11 unit 3 and `whoami` reaches it
+// The backfill moved to the runtime in chunk 11 unit 3 and `whoami` reaches it
 // through the seam, so the double has to name the seam. Doubled against the old
 // module specifier it is inert, and the real backfill runs.
 vi.mock("../../runtime/src/agents/auth-profiles/account-identity.js", async (importOriginal) => ({

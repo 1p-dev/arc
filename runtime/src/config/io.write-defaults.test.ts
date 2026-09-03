@@ -16,7 +16,7 @@ import {
  * The writer used to persist the validator's output, and Zod materialises every
  * schema-level `.default()` during parse -- so ordinary writes decorated the
  * file with fields nobody chose. Live consequence: a default changed in a later
- * release never reaches a config a gateway has written, because the old value
+ * release never reaches a config a runtime has written, because the old value
  * is sitting there looking deliberate (#454).
  *
  * Gateway-shaped on purpose: a runtime snapshot is active, which is the state

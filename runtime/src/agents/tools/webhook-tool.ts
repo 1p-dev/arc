@@ -1,7 +1,7 @@
 // Agent-facing webhook tool (Plan 04, slice 2.3). Lets an owner agent create a
 // persistent inbound webhook ("give me a URL; POST to it -> message me / run a
 // turn"), list existing endpoints, and revoke one it owns. Thin wrapper over the
-// gateway verbs (webhook.create / webhook.list / webhook.endpoint.revoke); all
+// runtime verbs (webhook.create / webhook.list / webhook.endpoint.revoke); all
 // policy (capability gate, abuse guard, auth) lives runtime-side.
 
 import { Type } from "@sinclair/typebox";

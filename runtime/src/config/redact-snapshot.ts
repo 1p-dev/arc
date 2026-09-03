@@ -70,7 +70,7 @@ function isExplicitlyNonSensitivePath(hints: ConfigUiHints | undefined, paths: s
 }
 
 /**
- * Sentinel value used to replace sensitive config fields in gateway responses.
+ * Sentinel value used to replace sensitive config fields in runtime responses.
  * Write-side handlers (config.set, config.apply, config.patch) detect this
  * sentinel and restore the original value from the on-disk config, so a
  * round-trip through the Web UI does not corrupt credentials.

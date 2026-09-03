@@ -90,7 +90,7 @@ async function prependSkippedUpdateReminder(params: {
 }
 
 /**
- * Boot-time check. Call exactly once per gateway boot. Seeds update-db.json at
+ * Boot-time check. Call exactly once per runtime boot. Seeds update-db.json at
  * the current version when the state file does not exist, so new installs do
  * not replay old historical release notes. Returns the current gate state for
  * logging; does NOT write any marker files.
@@ -484,8 +484,8 @@ export async function skipUpdateGate(params: {
 
 /**
  * Pre-update notification stub. The deploy pipeline will eventually call a
- * gateway RPC (update.notify) with the incoming target version before the
- * gateway is taken down. Until the remote API exists this is a logging
+ * runtime RPC (update.notify) with the incoming target version before the
+ * runtime is taken down. Until the remote API exists this is a logging
  * skeleton so the contract is in place without introducing dead code paths.
  */
 export async function prepareForUpdate(params: {

@@ -47,7 +47,7 @@ import { useMinuteNow } from "@/hooks/useMinuteNow";
 // Types
 // ---------------------------------------------------------------------------
 
-/** Parsed account identity attached to an OAuth provider by the gateway. */
+/** Parsed account identity attached to an OAuth provider by the runtime. */
 type AccountProfile = {
   provider: string;
   profileSource: "oauth" | "api_key";
@@ -65,7 +65,7 @@ type AccountProfile = {
 
 type ProviderInfo = {
   /** #488 projection: the operator switched this whole provider off. Computed
-   *  gateway-side through the canon derivation with the alias-aware normaliser
+   *  runtime-side through the canon derivation with the alias-aware normaliser
    *  (kimi-code -> kimi), so the UI consumes an ANSWER and never re-derives it.
    *  Always present on every row kind; `false` is a real "on", not an absence. */
   providerSwitchedOff?: boolean;
@@ -78,7 +78,7 @@ type ProviderInfo = {
   /** Operator-defined name for this exact provider connection. */
   customName?: string;
   /** Standing operator disable for this account, from onboard.status. `until`
-   *  null = permanent (until re-enabled); otherwise epoch ms. The gateway
+   *  null = permanent (until re-enabled); otherwise epoch ms. The runtime
    *  derives expiry at read time rather than sweeping the store, so a lapsed
    *  entry can still appear here -- see standingOperatorDisable. */
   disabled?: { until: number | null; setAt: number; note?: string };
@@ -118,7 +118,7 @@ type ModelEntry = {
 /**
  * The operator disable this account is actually under, or null.
  *
- * A timed disable ends by DERIVATION -- the gateway never sweeps the stored
+ * A timed disable ends by DERIVATION -- the runtime never sweeps the stored
  * entry -- so onboard.status can still carry one whose moment has passed. The
  * row must read a lapsed entry as not disabled, or it would keep claiming
  * "Disabled until 14:00" at half past.
@@ -129,7 +129,7 @@ function standingOperatorDisable(p: ProviderInfo): NonNullable<ProviderInfo["dis
 
 /** The durations the disable menu offers. The operator asked for "2 hours" and
  *  "permanently" by name; the rest bracket them. `durationMs` omitted =
- *  permanent, which is how the RPC spells it. All sit inside the gateway's
+ *  permanent, which is how the RPC spells it. All sit inside the runtime's
  *  1 minute .. 1 year bounds. */
 const DISABLE_DURATIONS: { label: string; durationMs?: number }[] = [
   { label: "For 1 hour", durationMs: 60 * 60_000 },
@@ -520,7 +520,7 @@ export function ProvidersSection({
       const statusAccountOrder = statusPayload.accountOrder ?? {};
 
       // Detect custom models.providers entries not in onboard.status.
-      // WORKAROUND: gateway doesn't report env-var-only provider plugins
+      // WORKAROUND: runtime doesn't report env-var-only provider plugins
       // in onboard.status. Remove when Easy fixes this upstream.
       if (configRes.ok) {
         const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
@@ -689,7 +689,7 @@ export function ProvidersSection({
     void loadProviders();
     // A provider can be connected / removed from OTHER surfaces too: the
     // add-provider modal, the agent `providers` tool, an auth flush, or a second
-    // browser tab. Those emit `config.changed` (the gateway's catalogue-changed
+    // browser tab. Those emit `config.changed` (the runtime's catalogue-changed
     // broadcast). The model picker already listens for it; this list must too,
     // or it goes stale until a manual reload even though the picker updated.
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -708,7 +708,7 @@ export function ProvidersSection({
 
   // MIGRATE a legacy env-var credential onto the secure store (auth-profiles +
   // providers.db) via the plugin's providers.migrateFromEnv RPC. Hot, no restart:
-  // the gateway stores the key (reused providers.connect path) and clears the
+  // the runtime stores the key (reused providers.connect path) and clears the
   // openclaw.json env.vars entry under the config lock.
   const handleMigrate = useCallback(
     (p: ProviderInfo) => {
@@ -752,7 +752,7 @@ export function ProvidersSection({
           const isConfigProvider = profileId.endsWith(":config");
 
           if (isConfigProvider && provider) {
-            // Provider CONNECTION lives in the gateway providers store now; the
+            // Provider CONNECTION lives in the runtime providers store now; the
             // config-resolution overlay re-injects any store provider the config
             // lacks. So removing it from config alone makes it "come back" on the
             // next read -- delete it from the store FIRST so it stays gone. Then
@@ -1070,7 +1070,7 @@ export function ProvidersSection({
       try {
         const res = await gw.request("providers.setEnabled", { id: provider, enabled: nextEnabled });
         if (!res.ok) throw new Error(res.error?.message ?? "request failed");
-        // Optimistic: the gateway broadcasts config.changed, which re-runs
+        // Optimistic: the runtime broadcasts config.changed, which re-runs
         // fetchProviders, but the switch should not lag a round trip.
         setProviders((prev) =>
           prev.map((row) =>
@@ -1242,7 +1242,7 @@ export function ProvidersSection({
             // Consumed, never derived: my earlier local read matched ids by a
             // plain lowercase compare and would have shown an ALIASED
             // switched-off provider as on -- the exact defeat 25743a4e2's
-            // comment warns about. The gateway normalises once instead.
+            // comment warns about. The runtime normalises once instead.
             const providerSwitchedOff = p.providerSwitchedOff === true;
             // A rate limit reaches this row by TWO routes: providers.health
             // reports it as an account ISSUE (which carries no `until`), and

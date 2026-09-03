@@ -1,6 +1,6 @@
 /**
  * Conversation-scoped TODO list: the ordered checklist one session carries in
- * its session-store row, read by the `todo` agent tool, the `todo.get` gateway
+ * its session-store row, read by the `todo` agent tool, the `todo.get` runtime
  * method behind the web card, and the channel renderers.
  *
  * Moved out of the plugin in plugin-migration chunk 14. The only change to the

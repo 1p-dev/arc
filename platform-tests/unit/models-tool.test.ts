@@ -5,13 +5,13 @@ let configSnapshot: Record<string, unknown>;
 let routingUnavailable: Array<{ modelKey: string; reason: string }>;
 
 /**
- * ONE fake gateway behind TWO modules.
+ * ONE fake runtime behind TWO modules.
  *
  * The tool is still a plugin file and reaches the loopback client through
- * `easy/plugin-sdk/easy-gateway`; its helpers moved to the gateway in chunk 11
+ * `easy/plugin-sdk/easy-gateway`; its helpers moved to the runtime in chunk 11
  * and import `gateway/loopback/client.js` DIRECTLY. Mocking only the seam would
  * leave `chat.activity` and `routing.get` -- the calls the helpers make -- going
- * to a real connection while this file believed it had stubbed the gateway.
+ * to a real connection while this file believed it had stubbed the runtime.
  * Both specifiers resolve to the one request router below, which is exactly the
  * topology this suite had before the move.
  */
@@ -20,7 +20,7 @@ const withFakeGateway = async (fn: (client: unknown) => Promise<unknown>) =>
       request: async (method: string, params: Record<string, unknown>) => {
         requests.push({ method, params });
         if (method === "sessions.patch") {
-          // #488: the gateway refuses a pin on a switched-off provider; the
+          // #488: the runtime refuses a pin on a switched-off provider; the
           // session keeps its model and the refusal rides the result.
           if (params.model === "anthropic/claude-off-5") {
             return {
@@ -115,7 +115,7 @@ vi.mock("../../runtime/src/sessions/context-usage.js", async (importOriginal) =>
   }),
 }));
 /**
- * The tool is a GATEWAY module since chunk 11's unit 1 released it, so it
+ * The tool is a RUNTIME module since chunk 11's unit 1 released it, so it
  * imports these four directly and a mock of the `easy-model-tool-support` seam
  * would be INERT. Each mock follows its import.
  */

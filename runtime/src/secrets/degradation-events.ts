@@ -11,13 +11,13 @@ import type { SecretResolverWarning, SecretResolverWarningCode } from "./runtime
  * Before this existed (issue #442, 2026-08-19) the only trace was one log line
  * per consumer and a `degraded` flag on the health RPC. The operator found out
  * when their bots stopped answering. The event is the single place the
- * gateway announces "this consumer is configured and cannot start", so the
+ * runtime announces "this consumer is configured and cannot start", so the
  * delivery layers (a durable main-session entry runtime-side, an operator
  * notification plugin-side) subscribe here instead of each re-deriving the
  * condition from warnings.
  *
  * Subscribers live on a globalThis singleton so the plugin-sdk subpath entry
- * shares the registry with the gateway chunks (same pattern as the resource
+ * shares the registry with the runtime chunks (same pattern as the resource
  * monitor). Subscriber errors are isolated; a throwing subscriber cannot
  * break secrets activation.
  */

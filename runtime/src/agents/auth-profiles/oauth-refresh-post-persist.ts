@@ -25,7 +25,7 @@ export async function applyOAuthRefreshPostPersistSideEffects(params: {
     }
   }
 
-  // The gateway run loop handles SIGUSR2 as a model/provider cache flush. In a
+  // The runtime run loop handles SIGUSR2 as a model/provider cache flush. In a
   // process with no handler (a CLI invocation, a test worker) the signal's
   // default action terminates the process, so only send it where it is heard.
   if (process.listenerCount("SIGUSR2") === 0) {

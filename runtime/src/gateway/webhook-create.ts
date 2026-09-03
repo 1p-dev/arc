@@ -1,6 +1,6 @@
 // Agent/operator-created inbound webhooks (Plan 04, slice 2.3).
 //
-// `webhook.create` mints a persistent registry endpoint that the gateway /hooks
+// `webhook.create` mints a persistent registry endpoint that the runtime /hooks
 // route serves (resolved by name, authenticated by the endpoint's OWN auth --
 // see webhook-auth.ts + the /hooks registry fall-through). This is the "any
 // agent can make a webhook" half of the plan; it is gateway-native (not a plugin
@@ -54,7 +54,7 @@ export type WebhookCreateResult =
 
 export type WebhookCreateDeps = {
   cfg: EasyConfig;
-  /** The creating agent (delivery resolution + provenance). Defaults to the gateway default agent. */
+  /** The creating agent (delivery resolution + provenance). Defaults to the runtime default agent. */
   agentId?: string;
   now?: number;
   resolveTarget?: typeof resolveDeliveryTarget;
@@ -211,7 +211,7 @@ export async function createWebhookEndpoint(
       id: ep.id,
       name: ep.name,
       // Hand out the public prefix, not hooks.basePath: it is what tenant ingress
-      // routes to the gateway and what webhook.list shows, so the URL an agent
+      // routes to the runtime and what webhook.list shows, so the URL an agent
       // gives out matches the one the operator sees on the Webhooks page.
       url: `${baseUrl}${PUBLIC_HOOKS_PREFIX}/${encodeURIComponent(ep.name)}`,
       kind: ep.kind as WebhookCreateKind,

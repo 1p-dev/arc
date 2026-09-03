@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const tmp = vi.hoisted(() => ({ dir: "" }));
 
-// The double names the module the code IMPORTS. serve-file is a gateway module
+// The double names the module the code IMPORTS. serve-file is a runtime module
 // now and reaches the managed tmp dir directly; a double of the old
 // `easy/plugin-sdk/infra-runtime` seam is inert against it, and the base64
 // cases would silently write into the machine's real managed temp directory.

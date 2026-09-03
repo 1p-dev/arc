@@ -12,7 +12,7 @@ export type RuntimeLogger = {
 export type PluginRuntimeCore = {
   version: string;
   readonly process: {
-    /** True only while this Node.js process owns an active gateway lifecycle. */
+    /** True only while this Node.js process owns an active runtime lifecycle. */
     readonly isGateway: boolean;
   };
   config: {

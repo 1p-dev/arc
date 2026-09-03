@@ -203,7 +203,7 @@ export function enableConsoleCapture(): void {
   // the forward() wrapper below only covers errors thrown during write dispatch.
   // When the receiving pipe closes (e.g. during shutdown), Node emits the error
   // asynchronously on the stream. Without a listener this becomes an uncaught
-  // exception that crashes the gateway.
+  // exception that crashes the runtime.
   // Guard separately from consolePatched so test resets don't stack listeners.
   if (!loggingState.streamErrorHandlersInstalled) {
     loggingState.streamErrorHandlersInstalled = true;

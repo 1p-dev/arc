@@ -115,7 +115,7 @@ describe("attachSurface", () => {
 
 describe("refreshSurface", () => {
   it("never writes a transition entry, even for an entry-worthy surface", async () => {
-    // Refresh means "still here". Re-announcing on every gateway restart or
+    // Refresh means "still here". Re-announcing on every runtime restart or
     // reconnect would spam the transcript.
     const { refreshSurface } = await import("./surface-presence.js");
     const k = key();

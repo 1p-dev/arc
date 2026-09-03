@@ -8,7 +8,7 @@ import type { ProjectAvatar } from "../../projects/types.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
- * The `project.avatar.*` gateway methods: set a project's avatar descriptor
+ * The `project.avatar.*` runtime methods: set a project's avatar descriptor
  * and search the Iconify catalogue for icon candidates.
  *
  * Core handlers since plugin-migration chunk 23 (bodies verbatim from

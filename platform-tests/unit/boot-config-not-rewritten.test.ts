@@ -11,7 +11,7 @@ import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js
 
 
 /**
- * The POSITIVE pin for "the gateway does not rewrite an operator's config".
+ * The POSITIVE pin for "the runtime does not rewrite an operator's config".
  *
  * Two boot scrubs used to edit `openclaw.json` on every start: the curated-model
  * scrub (which deleted the old injector's `models[]` rows and mirrored the

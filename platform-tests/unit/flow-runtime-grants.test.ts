@@ -1,12 +1,12 @@
 /**
  * Characterisation pins for the two grant registries (chunk 17, series 17h).
  *
- * A compiled flow artifact runs OUT of process and calls back into the gateway
+ * A compiled flow artifact runs OUT of process and calls back into the runtime
  * over the local bridge. A grant is what authorises those calls: which methods,
  * which run or provider, which agents, and how many. Between them these two
  * modules are the whole authorisation surface of that bridge, and nothing
  * named either validator before this suite -- only `createFlowRuntimeGrant`
- * appeared, incidentally, in a gateway test.
+ * appeared, incidentally, in a runtime test.
  *
  * Every refusal below is a status code the bridge returns to the artifact, so
  * the codes are contract, not detail: 401 says "get a new grant", 403 says

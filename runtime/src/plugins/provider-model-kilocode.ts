@@ -14,7 +14,7 @@ export type KilocodeModelCatalogEntry = {
 
 /**
  * Static fallback catalog used by synchronous config surfaces and as the
- * discovery fallback when the gateway model endpoint is unavailable.
+ * discovery fallback when the runtime model endpoint is unavailable.
  */
 export const KILOCODE_MODEL_CATALOG: KilocodeModelCatalogEntry[] = [
   {

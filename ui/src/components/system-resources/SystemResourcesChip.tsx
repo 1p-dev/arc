@@ -28,7 +28,7 @@ export function compactBytes(bytes: number): string {
  * the container limit ("30%"). It uses the same 40px frost-button anatomy as
  * the other header actions. The whole button turns red when memory or CPU is
  * at or beyond 90% of its ceiling, while the expanded panel carries the full
- * resource detail. The monitor is capability-gated, so older gateways render
+ * resource detail. The monitor is capability-gated, so older runtimes render
  * no button rather than a dead indicator.
  */
 export function SystemResourcesChip({
@@ -69,7 +69,7 @@ export function SystemResourcesChip({
     navigate("/jobs/view/active?scope=all");
   }, [navigate]);
 
-  // No data (older gateway / not connected), monitor disabled on the server,
+  // No data (older runtime / not connected), monitor disabled on the server,
   // or no snapshot yet -- render nothing at all, keeping the topbar clean.
   if (!data || !data.available || !snapshot || tone === null) return null;
 

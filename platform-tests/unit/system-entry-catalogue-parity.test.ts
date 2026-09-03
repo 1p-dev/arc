@@ -2,10 +2,10 @@
  * The system-entry catalogue.
  *
  * `runtime/src/sessions/system-entry.ts` owns `SYSTEM_ENTRY_TYPE_VALUES`, the
- * catalogue the gateway validates against. This file used to hold the parity
+ * catalogue the runtime validates against. This file used to hold the parity
  * guard between it and the plugin's hand-mirrored union in
  * plugin/src/types/openclaw-plugin-sdk.d.ts. The mirror retired with the
- * plugin: one catalogue, compiled from gateway source everywhere, so the
+ * plugin: one catalogue, compiled from runtime source everywhere, so the
  * silent-drift direction the guard watched for (a type present in the mirror
  * but absent from the catalogue) cannot exist any more.
  *

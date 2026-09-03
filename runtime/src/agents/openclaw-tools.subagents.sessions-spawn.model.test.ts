@@ -303,7 +303,7 @@ describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
   it("sessions_spawn does NOT copy the router's answer onto the child session", async () => {
     // agents.*.model.primary is a LEGACY key: the Model Router resolves from
     // the routing store, and config reaches it only through the one-time
-    // migration the gateway runs at boot. Seed the equivalent rule instead.
+    // migration the runtime runs at boot. Seed the equivalent rule instead.
     //
     // The store MUST be env-pointed at a file: vitest instantiates the routing
     // module several times under this harness's mock graph (four instances

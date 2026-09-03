@@ -68,7 +68,7 @@ export type ChromeMcpSweepParams = {
   nowMs?: number;
   /**
    * The live browser config, read again each tick, so a `browser.idleFailsafe`
-   * edit takes effect at the next sweep rather than the next gateway restart.
+   * edit takes effect at the next sweep rather than the next runtime restart.
    */
   getResolved?: () => ResolvedBrowserConfig;
   nativeRuntimes?: NativeBrowserSweepOperations;

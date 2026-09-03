@@ -469,7 +469,7 @@ function isSameModelSnapshot(a: ModelSnapshotEntry, b: ModelSnapshotEntry): bool
 
 // Thinking-level twin of the model snapshot above: one custom record per
 // effective-level change, written at run time — the point where a patched /
-// directive-set level actually takes effect. The gateway transcript reader
+// directive-set level actually takes effect. The runtime transcript reader
 // (session-utils.fs.ts) surfaces changes as effort-switch dividers exactly
 // like model_change, covering every writer (picker/sessions.patch, /think,
 // sessionOverrides) because the RUN, not the setter, records it. (pi's native

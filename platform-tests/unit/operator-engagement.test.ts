@@ -7,7 +7,7 @@ import { getChatCatalogDb } from "easy/plugin-sdk/chat-catalog";
 
 const sessionStoreState = vi.hoisted(() => ({ sessionFile: "" }));
 
-// Chunk 19 moved the module into the gateway, so it binds `SessionStore` from
+// Chunk 19 moved the module into the runtime, so it binds `SessionStore` from
 // `config/sessions.ts` directly rather than through the config-runtime seam.
 // A double aimed at the seam is inert against it -- the real store answered,
 // and three cases went quietly green for the wrong reason.

@@ -5,7 +5,7 @@
 // step with the build. That reconcile compares the shipped copy against the
 // host copy -- so with nothing shipped it has no copy to compare, answers
 // "unavailable", and (before this series) said nothing at all. mai ran an
-// Aug-19 CLI against a 2026-09 gateway for weeks with no line anywhere saying
+// Aug-19 CLI against a 2026-09 runtime for weeks with no line anywhere saying
 // so; #669's fast path was in the repository and not on the box.
 //
 // The plugin bundle used to carry the script into the deploy. The plugin was
@@ -75,7 +75,7 @@ describe("the copy into dist", () => {
   it("fails loudly when the source is absent, rather than shipping nothing", async () => {
     // The image's runtime-build stage carries `runtime/` alone. If the COPY
     // that puts the script at the mirrored path is ever dropped, this step must
-    // break the build -- a skip would ship the silent-unavailable gateway again.
+    // break the build -- a skip would ship the silent-unavailable runtime again.
     await expect(
       copySandboxCli(getSandboxCliAssetPath(path.join(root, "runtime"))),
     ).rejects.toThrow();

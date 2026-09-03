@@ -22,7 +22,7 @@ const CURATED_KEYLESS_IDS = new Set(["anthropic", "openai", "openai-codex"]);
  * The provider set is derived the same way as ProvidersSection (onboard.status
  * plus config-only providers), and it refetches whenever a provider is added or
  * removed -- it subscribes to the same refresh signal that ProvidersSection
- * fires on add/remove, plus the gateway's config.changed broadcast.
+ * fires on add/remove, plus the runtime's config.changed broadcast.
  */
 export function ProviderStatusBar() {
   const gw = useGateway();

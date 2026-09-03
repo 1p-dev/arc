@@ -17,7 +17,7 @@ const configPath = join(tmp, "openclaw.json");
 
 const AGENTS = ["alpha", "beta", "gamma"];
 
-// EVERY double follows the code. The module moved into the gateway and now
+// EVERY double follows the code. The module moved into the runtime and now
 // imports these modules directly, so a double left on the seam it no longer
 // uses is inert: the stub is never the thing the handler calls.
 vi.mock("../../canon/paths.js", async (importOriginal) => ({

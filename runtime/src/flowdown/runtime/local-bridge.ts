@@ -18,7 +18,7 @@ interface BridgeState {
  * OS process -- calls back into. Through the seam this module is evaluated
  * twice, and the halves sit on opposite sides of that line: the artifact runner
  * and the provider supervisor start it and register handlers, while the runtime
- * gateway and the healing sweep read what it recorded.
+ * runtime and the healing sweep read what it recorded.
  *
  * Split, every part fails differently and none of them loudly. Two `bridge`
  * slots means a SECOND HTTP server on a second port, so the endpoint handed to

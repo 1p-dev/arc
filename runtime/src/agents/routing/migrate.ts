@@ -16,13 +16,13 @@ const log = createSubsystemLogger("model-router");
  * one agent-scoped rule per `agents.list[].model`, preserving the old
  * effective resolution exactly.
  *
- * The legacy keys are NOT removed here -- the gateway does not own config
+ * The legacy keys are NOT removed here -- the runtime does not own config
  * writes. The orchestration plugin's boot cleanup deletes them through its
  * atomic config writer once `migratedFrom` is visible. Until then they are
  * deprecated and unread.
  *
  * Fail-open contract: any error leaves the store untouched and the resolver
- * on its implicit default; the gateway must boot regardless.
+ * on its implicit default; the runtime must boot regardless.
  */
 
 function legacyPrimary(model: AgentModelConfig | undefined): string | undefined {

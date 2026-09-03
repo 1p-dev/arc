@@ -39,7 +39,7 @@ describe("plugin runtime route registry", () => {
   });
 
   it("keeps the core registrar trusted through activation, pin, release and reset (THE FLIP)", () => {
-    // Deploy-76 fix (verify-75 D1): trust is the gateway's OWN registrar,
+    // Deploy-76 fix (verify-75 D1): trust is the runtime's OWN registrar,
     // minted at process start -- NEVER resolved from a loaded plugin record.
     // The old pins bound trust to the registry's team-orchestration winner;
     // after the flip no such plugin exists, and resolving from the registry

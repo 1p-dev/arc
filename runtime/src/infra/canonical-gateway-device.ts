@@ -35,7 +35,7 @@ export function isCanonicalGatewayDeviceId(deviceId: string, stateDir?: string):
 }
 
 /**
- * Ensure the gateway's own persistent identity is paired before plugins or
+ * Ensure the runtime's own persistent identity is paired before plugins or
  * WebSocket clients can use it. This is deliberately an idempotent boot
  * reconciliation, so both fresh tenants and upgraded tenants are repaired.
  */

@@ -4,7 +4,7 @@
  * `hosting host-app` registration -- instead of ad-hoc exec daemons or
  * infrastructure changes.
  *
- * Requires a live gateway and a real LLM call.
+ * Requires a live runtime and a real LLM call.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -137,7 +137,7 @@ describe("background services", () => {
       expect(JSON.stringify(registration)).toContain("sleep");
 
       // The self-cleanup is part of the contract under test: a leaked
-      // permanent service would autostart on every future gateway boot.
+      // permanent service would autostart on every future runtime boot.
       const unmounted = hostingCalls.find((args) => args.action === "unmount");
       expect(unmounted).toBeDefined();
 

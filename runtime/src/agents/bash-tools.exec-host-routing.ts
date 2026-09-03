@@ -16,7 +16,7 @@
 // stated remedy was the other one's trigger:
 //
 //   exec                 -> "sandbox runtime is unavailable ... set tools.exec.host to gateway"
-//   exec host=gateway    -> "exec host not allowed ... configure tools.exec.host=sandbox"
+//   exec host=runtime    -> "exec host not allowed ... configure tools.exec.host=sandbox"
 //
 // That closed loop stalled a real job (issue #386, split from #371; instance
 // tenant.example.com, v0.3.142). The coordinator could not tell the dead end from a
@@ -67,7 +67,7 @@ export type ExecHostRoutingDecision =
       host: ExecHost;
       /**
        * Set when the resolved host is nominally the sandbox but no runtime
-       * exists, so the command actually runs on the gateway host. Long-standing
+       * exists, so the command actually runs on the runtime host. Long-standing
        * behaviour for an unconfigured host; surfaced rather than changed, so the
        * degraded isolation is at least visible in the output.
        */
@@ -132,11 +132,11 @@ function noExecutionRoute(params: {
  * Decide where an exec call runs, or why it cannot run.
  *
  * Order matters. The contradiction is checked FIRST, because it is reachable by
- * every shape of call -- with no host, with host=sandbox, or with host=gateway --
+ * every shape of call -- with no host, with host=sandbox, or with host=runtime --
  * and each of those would otherwise surface as a different generic refusal that
  * hides the single underlying cause.
  *
- * Elevated calls never reach here: they force the gateway host by design, which
+ * Elevated calls never reach here: they force the runtime host by design, which
  * is a genuine route and the one escape from the contradiction when the instance
  * allows it.
  */
@@ -187,7 +187,7 @@ export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostR
     }
 
     // Implicit default only: the host was never configured or requested, so the
-    // command runs on the gateway host as it always has. Warn so the degraded
+    // command runs on the runtime host as it always has. Warn so the degraded
     // isolation is visible instead of silent.
     return {
       kind: "run",

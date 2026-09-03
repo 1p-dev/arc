@@ -1,5 +1,5 @@
 /**
- * The `project.avatar.*` gateway handlers
+ * The `project.avatar.*` runtime handlers
  * (`runtime/src/gateway/server-methods/project-avatars.ts`, moved from the
  * registrar in `projects/avatars.ts` by plugin-migration chunk 23).
  *

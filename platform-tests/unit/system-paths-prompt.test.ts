@@ -47,7 +47,7 @@ describe("cache-ordered system paths", () => {
 });
 
 // Plugin-migration chunk 22: the exact bytes of both shapes, pinned before
-// the renderer moves into the gateway. These blocks sit in the shared prefix.
+// the renderer moves into the runtime. These blocks sit in the shared prefix.
 describe("the exact bytes", () => {
   it("with the persistence note (default tools dir) and a public URL", () => {
     const result = buildSystemPathPromptSections({

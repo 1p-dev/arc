@@ -207,9 +207,9 @@ function parseSingleFilter(filter: string): ParsedFilter {
 }
 
 /**
- * The id sets that make up one project's membership, as the gateway knows them.
+ * The id sets that make up one project's membership, as the runtime knows them.
  *
- * Membership lives in the gateway's `easy.db`, changes whenever a chat moves
+ * Membership lives in the runtime's `easy.db`, changes whenever a chat moves
  * project, and is deliberately NOT a column on the indexed documents: baking it
  * into a document would mean reindexing every affected row on each move.
  */
@@ -226,10 +226,10 @@ export type SearchMembership = {
  *
  * Callers used to fetch a globally ranked page and drop the unauthorised rows
  * afterwards. That silently loses every authorised hit ranked below the fetch
- * cutoff -- on a real gateway, a project-scoped search for a term its own chats
+ * cutoff -- on a real runtime, a project-scoped search for a term its own chats
  * are named after returned nothing at all (issue #258).
  *
- * The per-type mapping mirrors the gateway's own `filterSearchHitsForProject`
+ * The per-type mapping mirrors the runtime's own `filterSearchHitsForProject`
  * exactly, including the two boundary rules: skills are always visible, and a
  * type with no matching rule is not. An absent or empty id set therefore matches
  * nothing, which is the same answer an empty `Set.has()` gives.
@@ -626,7 +626,7 @@ export function createServer(params: {
     });
     // The HTTP trigger replies 202 and detaches from this promise, so without
     // a handler here a failed run is an unhandled rejection that kills the
-    // whole service (observed on mai 2026-08-16: a mid-run gateway restart
+    // whole service (observed on mai 2026-08-16: a mid-run runtime restart
     // aborted the run and the crash took the indexer down with it). The
     // failure is already recorded on the run row; awaiting callers still see
     // the rejection through their own await.
@@ -659,7 +659,7 @@ export function createServer(params: {
   /**
    * Forced sweep over workspace_file scopes only: re-crawls every workspace from local
    * disk, enriches with bounded content, and deletes orphaned workspace scopes. Never
-   * touches session, job, agent or skill documents, and never talks to the gateway --
+   * touches session, job, agent or skill documents, and never talks to the runtime --
    * this is the content-migration path for indexes whose workspace docs predate content
    * indexing (see WORKSPACE_CONTENT_VERSION).
    */
@@ -1010,7 +1010,7 @@ export function createServer(params: {
           }
           case "workspaces": {
             // Single-flighted force sweep over workspace_file scopes only (local disk, no
-            // gateway). Also the manual trigger for the content migration.
+            // runtime). Also the manual trigger for the content migration.
             const result = await runWorkspacesReindex();
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: result.ok, scope, indexed: result.indexed, deleted: result.deleted }));
@@ -1038,7 +1038,7 @@ export function createServer(params: {
       };
       // POST takes the same parameters as GET in a JSON body, and is the only way to
       // send a project's membership: a real project (549 sessions on the developer's
-      // own gateway) serialises to ~41KB of ids, far past the header budget a GET
+      // own runtime) serialises to ~41KB of ids, far past the header budget a GET
       // query string lives within.
       const body = (req.method === "POST" ? await readJsonBody(req) : {}) as Record<string, unknown>;
       const str = (key: string, param: string): string | undefined => {

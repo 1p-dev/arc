@@ -143,7 +143,7 @@ export function isPermanentDeliveryError(error: string): boolean {
 }
 
 /**
- * On gateway startup, scan the delivery queue and retry any pending entries.
+ * On runtime startup, scan the delivery queue and retry any pending entries.
  * Uses exponential backoff and moves entries that exceed MAX_RETRIES to failed/.
  */
 export async function recoverPendingDeliveries(opts: {

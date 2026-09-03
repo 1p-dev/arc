@@ -47,7 +47,7 @@ export const SendParamsSchema = Type.Object(
     gifPlayback: Type.Optional(Type.Boolean()),
     channel: Type.Optional(Type.String()),
     accountId: Type.Optional(Type.String()),
-    /** Optional agent id for per-agent media root resolution on gateway sends. */
+    /** Optional agent id for per-agent media root resolution on runtime sends. */
     agentId: Type.Optional(Type.String()),
     /** Thread id (channel-specific meaning, e.g. Telegram forum topic id). */
     threadId: Type.Optional(Type.String()),

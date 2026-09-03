@@ -3,7 +3,7 @@
  * execution project still binds, start the artifact, and record the fire.
  *
  * Split out of `plugin/src/flowTriggerRuntime.ts`, whose remaining half
- * registers gateway methods and the inbound message hook and so still needs
+ * registers runtime methods and the inbound message hook and so still needs
  * the plugin api. This function stopped needing it in series 17n, when the
  * healing backend went on a slot instead of being threaded through three
  * callers; it is the middle link of the chain that ends with

@@ -7,7 +7,7 @@ RUN npm ci
 
 COPY tsconfig.json ./
 COPY src ./src
-# The wire contract shared with the gateway reader. Tiny, and needed by the
+# The wire contract shared with the runtime reader. Tiny, and needed by the
 # build-time contract gate below.
 COPY contracts ./contracts
 
@@ -21,8 +21,8 @@ ARG BUILD_VERSION=0.0.0
 RUN printf '{"version":"%s","builtAt":"%s"}' "${BUILD_VERSION}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /app/build-info.json
 
 # Build-time contract gate. Deliberately ONE test file: it replays the recorded
-# gateway payloads through the real reader client, needs no network, database or
-# gateway, and runs in about a second. It exists because a gateway wire change
+# runtime payloads through the real reader client, needs no network, database or
+# runtime, and runs in about a second. It exists because a runtime wire change
 # once broke this service silently for twelve days (see contracts/
 # gateway-session-reader/README.md). Keep this gate small -- it is a smoke check
 # on the wire contract, not a place to add the suite.

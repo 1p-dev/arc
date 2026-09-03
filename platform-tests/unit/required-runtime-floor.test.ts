@@ -6,7 +6,7 @@ import { requiredRuntimeToolNames } from "../../runtime/src/agents/required-runt
  * The floor truth table, pinned as literals.
  *
  * This file replaces platform-tests/unit/required-runtime-tools-seam.test.ts. That
- * test compared the gateway's required-tool rule against the plugin's
+ * test compared the runtime's required-tool rule against the plugin's
  * visibility predicates, because #339 fell through the gap between two
  * implementations of one rule. Since chunk 07 stage-one step 2 there is
  * nothing left to compare: `requiredRuntimeToolNames` is a READ of the floor

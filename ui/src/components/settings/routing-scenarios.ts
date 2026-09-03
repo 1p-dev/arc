@@ -4,7 +4,7 @@ import type { RoutingPredicate, RoutingTestContext } from "@/gateway/routing";
 // a SCENARIO ("Voice calls", "Job workers", "Coordinator"); the scenario
 // compiles to the engine's predicate(s). The raw predicate builder stays
 // available behind "Advanced conditions" -- scenarios are sugar, not a new
-// rule model, so everything the gateway resolves/simulates is unchanged.
+// rule model, so everything the runtime resolves/simulates is unchanged.
 
 export interface RuleScenario {
   id: string;

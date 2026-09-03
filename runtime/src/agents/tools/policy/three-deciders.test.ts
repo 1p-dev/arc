@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
  *
  * "Can this agent call this tool on this turn" is answered three times: the
  * plugin's visibility resolver decides what is ATTACHED (the allow list the
- * tools phase hands the gateway), the gateway's policy pipeline decides what
+ * tools phase hands the runtime), the runtime's policy pipeline decides what
  * survives its own filters (createEasyCodingTools), and dispatch accepts
  * the intersection in allow-list order (attempt.ts baseTools step). This is
  * the test the tool-loading plan wanted and could not write while the halves
@@ -20,7 +20,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
  * the packages (#339, the owner-only dispatch loop).
  *
  * Plugin-provided tools do not exist in a unit environment, so the fixture
- * registers stub plugin tools for exactly the attached names the gateway does
+ * registers stub plugin tools for exactly the attached names the runtime does
  * not construct natively. That keeps the test about POLICY agreement, not
  * about which subsystems happen to be configured in a bare test process.
  *
@@ -186,7 +186,7 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
         tools: resolveTools(testCase.group),
       });
 
-      // Probe which attached names the gateway constructs natively, then
+      // Probe which attached names the runtime constructs natively, then
       // register the remainder as plugin tools, the way the live plugin does.
       const attached = attachedNames(testCase.role, testCase.agentId, sessionKey);
       pinFixtureRegistry([]);
@@ -203,7 +203,7 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
       });
       const accepted = dispatchAccepts(attached, postPolicy);
 
-      // The gateway's post-policy set keeps every attached name...
+      // The runtime's post-policy set keeps every attached name...
       expect(attached.filter((name) => !postPolicy.includes(name))).toEqual([]);
       // ...and dispatch accepts exactly the attached set, in allow-list order.
       expect(accepted).toEqual(attached);

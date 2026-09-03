@@ -87,7 +87,7 @@ describe("ui-build-check", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  // The regression this module exists to prevent: a saturated gateway times out
+  // The regression this module exists to prevent: a saturated runtime times out
   // the probe, and the tab used to read that as "fresh" and say nothing while
   // running a stale bundle.
   it("reports unknown when the probe times out, never fresh", async () => {

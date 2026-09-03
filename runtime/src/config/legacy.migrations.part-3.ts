@@ -104,7 +104,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
     // to seed this for new installs, but existing bind=lan/bind=custom installs that upgrade
     // crash-loop immediately on next startup with no recovery path (issue #29385).
     //
-    // This migration runs on every gateway start via migrateLegacyConfig → applyLegacyMigrations
+    // This migration runs on every runtime start via migrateLegacyConfig → applyLegacyMigrations
     // and writes the seeded origins to disk before the startup guard fires, preventing the loop.
     id: "gateway.controlUi.allowedOrigins-seed-for-non-loopback",
     describe: "Seed gateway.controlUi.allowedOrigins for existing non-loopback gateway installs",

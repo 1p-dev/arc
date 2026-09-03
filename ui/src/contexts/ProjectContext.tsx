@@ -178,7 +178,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   // `unresolved` means "the operator's scope is not known yet", which is true
   // exactly once: before the first resolution. A dropped connection does not
-  // un-decide a selection the operator already made, and the gateway clears
+  // un-decide a selection the operator already made, and the runtime clears
   // `features` on every disconnect, so resolving from scratch on each blip
   // would re-enter `unresolved` for the whole reconnect window. Everything
   // gated on `ready` -- the chat surface route guard, seven page bodies, the

@@ -1,5 +1,5 @@
 /**
- * The `flowdown.*` and `provider.test` gateway methods the operator UI calls.
+ * The `flowdown.*` and `provider.test` runtime methods the operator UI calls.
  *
  * 207 lines and eleven methods with NO test naming `registerFlowdownUiRpcs`.
  * Chunk 17, lane 17B. Written against the plugin copy and repointed with it, so
@@ -77,7 +77,7 @@ afterEach(() => {
 describe("the surface registerFlowdownUiRpcs claims", () => {
   /**
    * The list is the assertion: these names are a wire contract with UI bundles
-   * this gateway does not ship, so one disappearing is a broken operator screen
+   * this runtime does not ship, so one disappearing is a broken operator screen
    * rather than a compile error.
    */
   it("registers exactly eleven methods", () => {
@@ -100,7 +100,7 @@ describe("the surface registerFlowdownUiRpcs claims", () => {
 describe("the two v1 interpreter stubs", () => {
   /**
    * Deliberately answered rather than removed: an older UI bundle calling a
-   * missing method gets "unknown method", which reads as a broken gateway. It
+   * missing method gets "unknown method", which reads as a broken runtime. It
    * gets a sentence naming v2 instead.
    */
   it("names the requested flow in the v1 refusal when one was given", async () => {

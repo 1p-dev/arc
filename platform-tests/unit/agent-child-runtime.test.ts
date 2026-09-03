@@ -32,7 +32,7 @@ describe("agent child runtime boundary", () => {
   });
 
   // `child-runtime.ts` sorts the blocked keys into the refusal, so the order
-  // below is derived from the spellings: renaming the gateway token's legacy
+  // below is derived from the spellings: renaming the runtime token's legacy
   // spelling to EASY_GATEWAY_TOKEN (2cfc08147, "feat(env): flip the read sites
   // -- EASY_* is canonical, tool-applied") moved that name ahead of
   // FLOW_PROVIDER_GRANT. The

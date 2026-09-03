@@ -149,7 +149,7 @@ describe("apikeys.list", () => {
         "name",
         "revokedAt",
         "scopes",
-        // Whether the gateway keeps a preview of this key, NOT the preview
+        // Whether the runtime keeps a preview of this key, NOT the preview
         // itself: a boolean setting (api-keys-store.ts:25). The exact-key match
         // stays exact on purpose -- this record is the redacted shape, so a
         // field arriving here should fail until someone has looked at it.

@@ -191,7 +191,7 @@ export function useChatLoadingHistory() { return useChatHistoryState().loading; 
  * Deliberately separate from the durable `compaction` system entry: that entry
  * reaches the browser in a transcript snapshot, which during a run generally
  * arrives only after the run ends -- so a compaction that took over a minute
- * showed the operator nothing at all. This comes off the live gateway stream.
+ * showed the operator nothing at all. This comes off the live runtime stream.
  */
 const ChatCompactionContext = createContext<boolean>(false);
 export function useChatIsCompacting() { return useContext(ChatCompactionContext); }
@@ -209,11 +209,11 @@ export function useChatIsCompacting() { return useContext(ChatCompactionContext)
  * The banner wins, because it stays visible when the transcript is scrolled,
  * which is the whole reason it was added. The durable row reads this to stand
  * down, and still renders when the banner cannot: a read-only transcript, a
- * reconnect, a gateway whose live event never arrived.
+ * reconnect, a runtime whose live event never arrived.
  *
  * Deliberately a second value rather than folding readOnly into
  * `useChatIsCompacting`: that one also guards a STALE durable row, and must
- * keep meaning "the gateway says a compaction is running" on its own.
+ * keep meaning "the runtime says a compaction is running" on its own.
  */
 const ChatCompactionBannerContext = createContext<boolean>(false);
 export function useChatCompactionBannerVisible() { return useContext(ChatCompactionBannerContext); }
@@ -373,7 +373,7 @@ export function AgentRuntimeProvider({
   autoSendMessage?: string | AutoSendMessageConfig;
   /** Exact transcript entry requested by the current chat URL. */
   entryNavigationTarget?: EntryNavigationTarget | null;
-  /** Optional user message transform before sending to gateway. */
+  /** Optional user message transform before sending to runtime. */
   transformUserMessage?: TransformUserMessage;
   /** Optional streaming text transform (e.g. strip artifact blocks before rendering). May have side effects -- only called from event handlers. */
   transformAssistantText?: TransformAssistantText;
@@ -385,7 +385,7 @@ export function AgentRuntimeProvider({
   onRunComplete?: (info: RunCompleteInfo) => void;
   /** Fires once when the first message is sent (text or audio), with the session key. */
   onChatStarted?: (sessionKey: string) => void;
-  /** Viewer kind reported to the gateway's surface-presence registry while
+  /** Viewer kind reported to the runtime's surface-presence registry while
    *  this runtime is mounted (standing [Active surfaces: ...] prompt line).
    *  Defaults to "webchat"; the site-assist panel passes "site-assist";
    *  pass null to opt out. */
@@ -425,7 +425,7 @@ export function AgentRuntimeProvider({
     }
   }, [allProjects, effectiveKey, gateway, projectsEnabled, scopeProjectId, sessionKey]);
 
-  // Tell the gateway a viewer of this kind has the session open (feeds the
+  // Tell the runtime a viewer of this kind has the session open (feeds the
   // agent's standing [Active surfaces: ...] prompt line).
   useSurfacePresence(effectiveKey, presenceSurface);
 
@@ -1020,7 +1020,7 @@ export function AgentRuntimeProvider({
 
       // Session-mode overrides (model/effort/fast/...) the user picked before
       // typing. Only the first message of a brand-new chat carries them, so the
-      // gateway can start the session in that mode; later messages send none.
+      // runtime can start the session in that mode; later messages send none.
       let firstTurnOverrides: Record<string, unknown> | undefined;
 
       // Signal that a conversation has started (for header back-arrow visibility
@@ -1063,7 +1063,7 @@ export function AgentRuntimeProvider({
           attachmentRefs.push(...uploaded.attachmentRefs);
         }
 
-        // Nothing attached through the paperclip needs gateway preprocessing.
+        // Nothing attached through the paperclip needs runtime preprocessing.
         // Every file, images included, reaches the agent as a workspace path it
         // can open on demand, so none of it belongs in the LLM request. Only
         // the microphone recorder asks for the durable route, and it sets
@@ -1211,7 +1211,7 @@ export function AgentRuntimeProvider({
         // already uploaded and the reference identifies them; duplicating a
         // photo into the message put it into the browser outbox too, where a
         // handful of them exhausted localStorage and stalled the send. The
-        // gateway loads images from the reference when it builds the native
+        // runtime loads images from the reference when it builds the native
         // block.
         attachments.push({
           mimeType,
@@ -1380,7 +1380,7 @@ export function AgentRuntimeProvider({
 
   // Streaming audio chunks append in order without interrupting the agent. The
   // final chunk goes through the durable session-input queue so the recording
-  // starts exactly one turn, even across a gateway restart.
+  // starts exactly one turn, even across a runtime restart.
   const handleSendAudioChunk = useCallback(async (blob: Blob, meta: { seq: number; isFinal: boolean }) => {
     if (readOnly) return;
     if (!chatActiveFiredRef.current) {

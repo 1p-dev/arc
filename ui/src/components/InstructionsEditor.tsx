@@ -6,7 +6,7 @@ import { useGateway } from "@/gateway/hooks";
 
 /**
  * Editor for one persistent instruction file (`ALL-AGENTS.md` or a project's
- * `PROJECT-AGENTS.md`). Reads and writes go through the guarded gateway
+ * `PROJECT-AGENTS.md`). Reads and writes go through the guarded runtime
  * service, never a raw workspace path, and a save carries the revision the
  * edit was based on so a concurrent write is reported rather than lost.
  */

@@ -215,7 +215,7 @@ describe("ProjectProvider", () => {
   // `unresolved` is a boot state: everything gated on `ready` (the chat-surface
   // route guard, seven page bodies, the sidebar's pinned/folder chrome, every
   // project action guard) unmounts and loses its state when it re-appears, and
-  // the gateway clears `features` on every disconnect, so re-resolving from
+  // the runtime clears `features` on every disconnect, so re-resolving from
   // scratch tore the app down on each blip.
   it("keeps the resolved scope and its project list across a reconnect", () => {
     const consumeScope = vi.fn();

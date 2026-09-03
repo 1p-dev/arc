@@ -2,7 +2,7 @@
  * skills_refresh -- agent tool to rebuild the skills search index.
  *
  * Call this after installing, removing, or updating skills so that
- * skills_search returns up-to-date results without a gateway restart.
+ * skills_search returns up-to-date results without a runtime restart.
  */
 
 import { refreshSkillIndex, type BundledRoots } from "../sync.js";

@@ -17,9 +17,9 @@ const EASY_AGENT_ID = "main";
 const EASY_MARK_AVATAR = "/easy-mark.svg";
 
 // Module-level cache: the GatewayProvider calls `setGatewayBaseUrl(client.httpBaseUrl)`
-// once it knows where the gateway HTTP endpoint lives. Without this, relative URLs
+// once it knows where the runtime HTTP endpoint lives. Without this, relative URLs
 // like `/__avatars__/<id>` (stored in agent identity) resolve against the dev-server
-// origin and 404 — the gateway and dev server run on different ports.
+// origin and 404 — the runtime and dev server run on different ports.
 let gatewayBaseUrl = "";
 
 export function setGatewayBaseUrl(url: string): void {

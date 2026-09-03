@@ -34,7 +34,7 @@ const state: RegistryState = (() => {
 
 export function setActivePluginRegistry(registry: PluginRegistry, cacheKey?: string) {
   // The trusted engram / memory-spaces identities are NOT resolved from the
-  // registry any more (THE FLIP, deploy-76 fix): the gateway's own registrar
+  // registry any more (THE FLIP, deploy-76 fix): the runtime's own registrar
   // is the trusted identity, minted at process start
   // (plugin-instance.ts getCoreRegistrarIdentity; the gates default to it).
   // Resolving from a loaded plugin id here is exactly what broke deploy 75 --
@@ -136,7 +136,7 @@ export function resetPluginRuntimeStateForTest(): void {
   state.key = null;
   state.version += 1;
   // Reset restores the process-start default: the core registrar is trusted
-  // intrinsically (THE FLIP) -- undefined would refuse the gateway itself.
+  // intrinsically (THE FLIP) -- undefined would refuse the runtime itself.
   setTrustedEngramPluginInstance(getCoreRegistrarIdentity());
   setTrustedMemorySpaceProviderPluginInstance(getCoreRegistrarIdentity());
 }

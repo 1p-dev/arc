@@ -7,8 +7,8 @@ import { callGatewayCli, gatewayCallOpts, type GatewayRpcOpts } from "./gateway-
 
 /**
  * Fault-injection CLI (W5): a 1:1 mapping onto the ADMIN-gated faults.* RPCs.
- * All state lives in the RUNNING gateway's memory, so every subcommand is a
- * gateway call -- there is nothing local to read or write, and a gateway
+ * All state lives in the RUNNING runtime's memory, so every subcommand is a
+ * runtime call -- there is nothing local to read or write, and a runtime
  * restart clears every fault by construction.
  *
  * Design of record: planning/single-source-of-truth/fault-injection-spec.md

@@ -5,8 +5,8 @@ export interface ResolvedSessionEffort {
   isOverride: boolean | null;
 }
 
-/** Read the gateway's canonical effective effort for a session. Older
- * gateways do not return provenance, so isOverride remains null there. */
+/** Read the runtime's canonical effective effort for a session. Older
+ * runtimes do not return provenance, so isOverride remains null there. */
 export async function getResolvedSessionEffort(
   sessionKey: string,
 ): Promise<ResolvedSessionEffort | null> {

@@ -11,7 +11,7 @@ const thread = vi.hoisted(() => ({
   isRunning: false,
 }));
 const compaction = vi.hoisted(() => ({
-  /** The gateway says a compaction is running. */
+  /** The runtime says a compaction is running. */
   live: false,
   /** The banner above the composer is on screen saying so. */
   banner: false,

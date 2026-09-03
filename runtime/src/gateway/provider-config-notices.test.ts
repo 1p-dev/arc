@@ -9,12 +9,12 @@ import {
 /**
  * The notice these tests cover exists because the boot config scrubs were
  * deleted (2026-08-29): nothing rewrites `openclaw.json` to retire a provider
- * key or an injector-written model row any more, so the gateway has to say what
+ * key or an injector-written model row any more, so the runtime has to say what
  * it sees instead. Two things are load-bearing and both are pinned below:
  *
  *  - it is SILENT on a config with nothing to report, which is nearly every
  *    instance. A notice that always fires is a notice nobody reads.
- *  - it never throws. A diagnostic that can crash-loop the gateway on the way up
+ *  - it never throws. A diagnostic that can crash-loop the runtime on the way up
  *    is worse than the key it was complaining about.
  */
 

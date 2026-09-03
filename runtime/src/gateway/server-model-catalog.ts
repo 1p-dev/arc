@@ -8,7 +8,7 @@ import { loadConfig } from "../config/config.js";
 export type GatewayModelChoice = ModelCatalogEntry;
 
 // Test-only escape hatch: model catalog is cached at module scope for the
-// process lifetime, which is fine for the real gateway daemon, but makes
+// process lifetime, which is fine for the real runtime daemon, but makes
 // isolated unit tests harder. Keep this intentionally obscure.
 export function __resetModelCatalogCacheForTest() {
   resetModelCatalogCacheForTest();

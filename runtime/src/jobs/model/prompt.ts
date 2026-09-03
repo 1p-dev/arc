@@ -8,7 +8,7 @@
  * cache keys on.
  *
  * The plugin used to inline these templates into its bundle through an esbuild
- * `__INLINE_PROMPTS__` define. The gateway ships prompt assets as files -- the
+ * `__INLINE_PROMPTS__` define. The runtime ships prompt assets as files -- the
  * engram base prompt and the compaction instructions do the same -- so they are
  * read at load time and cached, with `dist/` preferred in a built runtime and
  * the source tree preferred when running from source. `assets/` is not in the

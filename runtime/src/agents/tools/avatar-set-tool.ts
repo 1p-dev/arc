@@ -173,7 +173,7 @@ export function createAvatarSetTool(callerAgentId?: string) {
       // a fresh read and a runtime snapshot refresh (#139). The old raw write
       // persisted a config object read before the file write above (lost-update
       // risk against concurrent writers) and was invisible to the running
-      // gateway, whose next own write could revert it via the stale-snapshot
+      // runtime, whose next own write could revert it via the stale-snapshot
       // mirror.
       try {
         await mutateConfigFile((fresh) => {
@@ -189,7 +189,7 @@ export function createAvatarSetTool(callerAgentId?: string) {
       }
 
       // Live UI nudge: agents.updated makes every open UI refetch agent
-      // identity; combined with the mtime-versioned avatarUrl the gateway
+      // identity; combined with the mtime-versioned avatarUrl the runtime
       // now builds, the new face appears without a reload.
       emitAgentsUpdated({ action: "avatar_set", agentId });
 

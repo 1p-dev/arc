@@ -50,7 +50,7 @@ process.env.EASY_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
 /**
  * Replay the boot-time legacy-to-store migration for one fixture config.
  *
- * Only the gateway may migrate (migrate.ts is deliberately not lazy, so unit
+ * Only the runtime may migrate (migrate.ts is deliberately not lazy, so unit
  * tests can never write a developer's real routing.db), which is exactly why a
  * hermetic suite has to do it by hand.
  */

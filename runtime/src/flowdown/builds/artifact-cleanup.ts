@@ -7,7 +7,7 @@
  * to decide what to delete and then touches the FILESYSTEM through
  * `removeFlowBuildArtifactDirectory`. That one edge is what kept it in the
  * plugin for two series while the artifact module was still plugin code: a
- * gateway registry could not import it. The artifact module moved in series
+ * runtime registry could not import it. The artifact module moved in series
  * 17i and this followed it home in the same commit, which is why the six
  * helpers the registry had to export for it are private again.
  */

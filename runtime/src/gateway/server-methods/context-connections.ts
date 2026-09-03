@@ -9,7 +9,7 @@ import {
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
- * The `context_connections.*` gateway methods: the Knowledge UI's view over
+ * The `context_connections.*` runtime methods: the Knowledge UI's view over
  * which agents can reach which context sources, and the project/global policy
  * writes behind it.
  *

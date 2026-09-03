@@ -108,8 +108,8 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
     // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
     // during boot and carries no read provenance -- so spreading it into a
     // candidate preserves nothing, and `writeConfigFile` refuses the result
-    // (#664). The browser control server runs in the gateway process, so this
-    // is that gateway's `loadConfig()`. Take the baseline from the file itself.
+    // (#664). The browser control server runs in the runtime process, so this
+    // is that runtime's `loadConfig()`. Take the baseline from the file itself.
     //
     // BEFORE the `loadConfig()` the candidate is built from, never after: a
     // baseline read afterwards would name a file state newer than the config

@@ -1,7 +1,7 @@
 // Public plugin-SDK surface for projecting a canonical OAuth credential into a
 // coding harness's on-disk CLI login (acpx + the CLI's own non-interactive mode).
 // Bundled plugins (onboard-auth connect/refresh, auth-health) call these to keep the
-// in-pod harness login in sync with the gateway's OAuth token.
+// in-pod harness login in sync with the runtime's OAuth token.
 //
 // `provisionCliFromCanonical(harness)` is the generic bridge (claude/codex);
 // `provisionClaudeCliFromCanonical` is the back-compat Claude-only wrapper.

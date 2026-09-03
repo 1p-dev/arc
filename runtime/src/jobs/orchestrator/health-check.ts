@@ -361,7 +361,7 @@ export async function checkJob(
     //
     // With the release path in place this branch should rarely see a
     // terminalised worker at all; it still can when the ending was never
-    // observed (gateway restart mid-flight, a hook that never fired), which is
+    // observed (runtime restart mid-flight, a hook that never fired), which is
     // exactly when telling the truth matters most.
     const classified = classifyStuckClaim({ workerSessionKey: task.sessionKey, taskId: task.id, mins });
     const reason = classified.reason;

@@ -2,7 +2,7 @@
  * Process-wide SkillCatalog wiring: registers the real source roots (resolved
  * through the central path helpers), warm-boots from the persisted snapshot,
  * feeds the skills invalidation epoch on change, and runs the authoritative
- * signature sweep on an interval. Consumers (gateway or plugin via the SDK)
+ * signature sweep on an interval. Consumers (runtime or plugin via the SDK)
  * call ensureSkillCatalog() and do pure lookups; nothing here runs per turn.
  */
 
@@ -30,7 +30,7 @@ function skillsHome(): string {
   return resolveEasyConfigHome();
 }
 
-/** Agent workspaces root: the gateway honors EASY_WORKSPACE_DIR on k8s. */
+/** Agent workspaces root: the runtime honors EASY_WORKSPACE_DIR on k8s. */
 function workspacesRoot(): string {
   const env = process.env.EASY_WORKSPACE_DIR?.trim();
   return env ? env : path.join(skillsHome(), "workspaces");
@@ -44,7 +44,7 @@ const ROLE_NAMES = ["main", "sandbox", "worker"] as const;
  *
  * The plugin reaches this module through `easy/plugin-sdk/easy-skills` ->
  * `agents/skills/resolution.ts`, and the loader evaluates that graph
- * separately from the gateway's. In module scope these three would be
+ * separately from the runtime's. In module scope these three would be
  * duplicated: the boot scan would run twice, two sweep timers would run for
  * the life of the process, both halves would write the same snapshot file, and
  * `resetSkillCatalogForTest` would clear only the one its caller holds.
@@ -95,7 +95,7 @@ async function registerWorkspaceSources(catalog: SkillCatalog): Promise<void> {
 
 async function registerProjectSources(catalog: SkillCatalog): Promise<void> {
   // Project bundles live under <state>/projects/<projectId>/<library>/ (the
-  // gateway skills-store owns writes there). Register both libraries per
+  // runtime skills-store owns writes there). Register both libraries per
   // existing project; projects created after boot are picked up by the next
   // init (restart) until write-path registration lands with the store cutover.
   const projectsRoot = path.join(resolveStateDir(), "projects");

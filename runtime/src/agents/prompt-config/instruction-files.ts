@@ -11,7 +11,7 @@
  * right file without being told a path. Only real content is injected: a
  * missing or comment-only file costs its heading line and nothing more.
  *
- * Paths come from the gateway's exact resolvers. Nothing here rebuilds a path
+ * Paths come from the runtime's exact resolvers. Nothing here rebuilds a path
  * from the state dir, a project name, a Workspace pointer or UI state.
  */
 
@@ -29,7 +29,7 @@ import {
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 
 /**
- * Render ceiling per scope. Writes through the gateway service are already
+ * Render ceiling per scope. Writes through the runtime service are already
  * capped at the same number of bytes; this is the backstop for a file written
  * straight to disk. It matches the per-file bootstrap cap so one instruction
  * file can never dominate the injected-context budget.

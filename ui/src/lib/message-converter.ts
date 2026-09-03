@@ -1,5 +1,5 @@
 /**
- * Converts raw gateway `chat.history` messages into `ThreadMessageLike`
+ * Converts raw runtime `chat.history` messages into `ThreadMessageLike`
  * objects that assistant-ui can render with full rich content support
  * (reasoning, tool calls, tool results).
  */
@@ -16,7 +16,7 @@ import {
 } from "./chat-history-omission";
 
 // ---------------------------------------------------------------------------
-// Gateway types (matches the shapes returned by `chat.history`)
+// Runtime types (matches the shapes returned by `chat.history`)
 // ---------------------------------------------------------------------------
 
 export type ChatContentBlock = {
@@ -85,7 +85,7 @@ export type RawChatMessage = {
   content: string | ChatContentBlock[];
   createdAt?: Date;
   timestamp?: string | number;
-  /** Optimistic-only state for voice recordings awaiting gateway transcription. */
+  /** Optimistic-only state for voice recordings awaiting runtime transcription. */
   voiceTranscriptionPending?: boolean;
   /** Stable message identity used for merge-by-ID in useChatSync.
    *  Server messages derive this from `__openclaw.id` or `__openclaw.seq`.
@@ -147,25 +147,25 @@ export type RawChatMessage = {
   /** True when the external provider reports that this turn used its native Reply action. */
   replyToMessage?: boolean;
   /**
-   * Set when this is a compaction boundary marker (gateway emits a system
+   * Set when this is a compaction boundary marker (runtime emits a system
    * message tagged `__openclaw.kind:"compaction"`). `id` is the compaction
    * entry id, used to lazily match its durable `chat.reports.list` report.
    */
   compaction?: UiCompactionMarker;
   /**
    * Set when this is a system entry (error / limit / restart / notice) the
-   * gateway tagged `__openclaw.kind:"system"`. Carries the typed metadata so the
+   * runtime tagged `__openclaw.kind:"system"`. Carries the typed metadata so the
    * converter routes it to the SystemNoticeCard instead of a plain user bubble.
    * See openclaw/src/sessions/system-entry.ts.
    */
   system?: UiSystemEntryMeta;
   /**
-   * Set when this is a mid-conversation model switch (gateway emits a system
+   * Set when this is a mid-conversation model switch (runtime emits a system
    * message tagged `__openclaw.kind:"model_change"` for transcript model_change
    * records after conversation has begun). Rendered as a "Switched to <model>"
    * divider; `thinkingLevel` is the effort level in effect at the switch, so
    * the divider reads "Switched to <model> · <level>" (a simultaneous effort
-   * change is folded into this marker by the gateway readers).
+   * change is folded into this marker by the runtime readers).
    */
   modelChange?: {
     provider?: string;
@@ -183,7 +183,7 @@ export type RawChatMessage = {
   thinkingChange?: { level?: string };
   /**
    * Set when this user-role message is team chat: another agent sent it into
-   * this session (sessions_send / A2A reply steps). The gateway stamps the
+   * this session (sessions_send / A2A reply steps). The runtime stamps the
    * stored message with `provenance.kind === "inter_session"`; role stays
    * "user" so the model treats it as input, but it is NOT operator content.
    * The converter carries it so the thread renders a team-chat card instead
@@ -218,8 +218,8 @@ export type UiTeamChatRecord = {
   };
 };
 
-/** UI-side mirror of the gateway's SystemEntryMeta (kept loose -- the UI only
- *  renders it, so `type` stays a string rather than the gateway's union). */
+/** UI-side mirror of the runtime's SystemEntryMeta (kept loose -- the UI only
+ *  renders it, so `type` stays a string rather than the runtime's union). */
 export type UiSystemEntryMeta = {
   type: string;
   severity: "info" | "warn" | "error";
@@ -415,7 +415,7 @@ export interface SeedMessageMeta {
 }
 
 /**
- * Extract the seq / id / model / usage a raw gateway history message carries.
+ * Extract the seq / id / model / usage a raw runtime history message carries.
  * Mirrors the extraction in useChatSync's `mapRawChatMessages` so a *seeded*
  * first paint keys (via `transcriptSeqs`) and footers (via `model`/`usage`)
  * identically to the polled `chat.history` fetch. Without this the seed paints
@@ -528,7 +528,7 @@ function stripHiddenMarkers(text: string): string {
 }
 
 /**
- * Model-facing team-chat delivery block, as composed by the gateway's
+ * Model-facing team-chat delivery block, as composed by the runtime's
  * buildTeamChatModelText:
  *
  *   [Team chat: message from agent "X", not the operator]
@@ -580,11 +580,11 @@ function parseTeamChatModelText(text: string): { text: string; record: UiTeamCha
 }
 
 /**
- * Canonical mapper: raw gateway history records (from `chat.history` or
+ * Canonical mapper: raw runtime history records (from `chat.history` or
  * `chat.history.page`, which share a shape) → `RawChatMessage[]`. Strips
  * clientId and site-context markers, preserves model/usage, toolResult
  * metadata, transcript seqs, compaction markers, and a stable messageId.
- * This is the ONE place gateway messages become app messages -- the seed
+ * This is the ONE place runtime messages become app messages -- the seed
  * builders and useChatSync (poll + load-older) all go through it so they
  * can't diverge.
  */
@@ -592,7 +592,7 @@ function parseTeamChatModelText(text: string): { text: string; record: UiTeamCha
  * The wire marker for "this attempt did not finish".
  *
  * Mirrors `isFailedAssistantMessage` in
- * `runtime/src/agents/session-transcript-repair.ts`, which is the gateway-side
+ * `runtime/src/agents/session-transcript-repair.ts`, which is the runtime-side
  * owner of the same judgement and the one that keeps these turns out of the
  * provider payload. The two must agree on which turns count as failed: if this
  * side is narrower, a partial the model never sees still reads as an answer
@@ -639,7 +639,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       continue;
     }
     // Skip persisted abort partials -- these duplicate text already in the
-    // transcript from the Pi runner's own flush.  The gateway writes them as
+    // transcript from the Pi runner's own flush.  The runtime writes them as
     // a safety net with an `openclawAbort` marker.
     if ((msg as Record<string, unknown>).openclawAbort) {
       if (ocSeq != null) carrySeqs.push(ocSeq);
@@ -806,7 +806,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     // the converter routes it to the SystemNoticeCard instead of a user bubble.
     //
     // Source of truth is the typed `openclawSystem` field on the stored message.
-    // The gateway *core* reader lifts it onto `__openclaw.kind:"system"`, but the
+    // The runtime *core* reader lifts it onto `__openclaw.kind:"system"`, but the
     // paged history reader (chat.history.page / offset-index reconstruct) and the
     // live broadcasters only attach {id,seq} and never lift kind:"system" -- they
     // do preserve the raw `openclawSystem` field, though. So prefer the surfaced
@@ -850,7 +850,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
 
     // Team chat (inter-session) provenance travels on the raw stored message
     // (like `openclawSystem` above), so it survives every wire path -- core
-    // reader, paged history, and live broadcast -- without gateway lifting.
+    // reader, paged history, and live broadcast -- without runtime lifting.
     if (role === "user") {
       const prov = (msg as Record<string, unknown>).provenance as
         | Record<string, unknown>
@@ -1006,7 +1006,7 @@ function extractPlainText(content: string | ChatContentBlock[]): string {
     .join("\n");
 }
 
-/** Read either gateway spelling of a tool call's arguments. */
+/** Read either runtime spelling of a tool call's arguments. */
 function readToolCallArgs(block: ChatContentBlock): Record<string, unknown> | undefined {
   if (block.input && typeof block.input === "object") {
     return block.input as Record<string, unknown>;
@@ -1154,7 +1154,7 @@ function collectAudioSayPresentations(blocks: ChatContentBlock[]): {
  * must not show in the bubble:
  *   1. the legacy UI `<!-- clientId:UUID -->` dedup marker
  *   2. the trailing `<!-- [Sun 2026-05-24 00:42 GMT+2] -->` timestamp comment.
- *      The gateway no longer injects this (timestamp injection was removed
+ *      The runtime no longer injects this (timestamp injection was removed
  *      2026-06-16), but turns persisted while it was live still carry it — and
  *      if it survives to a card parser it breaks anchored widget matchers, so
  *      strip it here. Tail allows trailing whitespace/newlines so a comment on
@@ -1302,7 +1302,7 @@ function extractImageDataUrl(block: ChatContentBlock): string | undefined {
   return undefined;
 }
 
-/** Convert a single gateway content block array to assistant-ui parts. */
+/** Convert a single runtime content block array to assistant-ui parts. */
 function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   const parts: ContentPart[] = [];
   // Collect tool-call parts by ID so we can attach results
@@ -1501,7 +1501,7 @@ function stableMessageId(msg: RawChatMessage, index: number): string {
   return `msg-${index}`;
 }
 
-/** Convert a single raw gateway message to a ThreadMessageLike. */
+/** Convert a single raw runtime message to a ThreadMessageLike. */
 type RawSystemTimelineEntry = {
   message: RawChatMessage;
   sourceIndex: number;
@@ -1532,7 +1532,7 @@ function convertMessage(
     return { role: "system", content: "", id, createdAt, metadata: { custom } };
   }
 
-  // System entry (error / limit / restart / notice): the gateway stores it as a
+  // System entry (error / limit / restart / notice): the runtime stores it as a
   // user-role message tagged with structured meta. Route it to the system-notice
   // card regardless of the stored role, so it never renders as a user bubble.
   if (msg.system) {
@@ -1543,7 +1543,7 @@ function convertMessage(
     return { role: "system", content: text, id, createdAt, metadata: { custom } };
   }
 
-  // Compaction boundary marker: a system message tagged by the gateway.
+  // Compaction boundary marker: a system message tagged by the runtime.
   // Rendered as a divider by SystemMessage, not as text -- carry the entry id
   // through metadata so the divider can lazily fetch the summary.
   if (role === "system" && msg.compaction) {
@@ -1706,7 +1706,7 @@ function convertMessage(
 }
 
 /**
- * Convert an array of raw gateway messages into ThreadMessageLike objects.
+ * Convert an array of raw runtime messages into ThreadMessageLike objects.
  * Filters out empty/invalid messages. Tool-result blocks are merged into
  * their matching tool-call parts.
  *
@@ -2310,7 +2310,7 @@ function hasScheduledToolsLoad(message: RawChatMessage): boolean {
 }
 
 /**
- * Merge consecutive assistant messages into a single message. The gateway
+ * Merge consecutive assistant messages into a single message. The runtime
  * stores each API turn as a separate message, but in the UI we want one
  * cohesive assistant bubble that contains all text and tool calls together.
  */

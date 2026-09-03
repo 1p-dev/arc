@@ -35,7 +35,7 @@ describe("connections tool", () => {
     // Provisioning: main gets the tool at all.
     expect(MAIN_EXTRA_TOOLS).toContain("connections");
     // Discoverability: it is findable through tools_search, and it is a
-    // gateway tool rather than a plugin one.
+    // runtime tool rather than a plugin one.
     expect(searchTools("connections")).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "connections", source: "openclaw" }),

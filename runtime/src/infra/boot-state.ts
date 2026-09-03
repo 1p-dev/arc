@@ -1,10 +1,10 @@
 /**
- * Boot-published state the gateway's request paths read after startup.
+ * Boot-published state the runtime's request paths read after startup.
  *
  * These four facts used to travel as bare `globalThis.__*` bridges written by
- * the plugin's `boot/init.ts` and read by gateway modules (`platform-status`,
+ * the plugin's `boot/init.ts` and read by runtime modules (`platform-status`,
  * `management-rpc`, `site-admin`, the prompt `builder-hook`, the embedded
- * runner). The boot sequence is the gateway's own now (plugin-migration chunk
+ * runner). The boot sequence is the runtime's own now (plugin-migration chunk
  * 23, `src/gateway/easy-boot.ts`), so the bridges become one typed slot. The
  * slot -- not module scope -- because the readers are evaluated in the plugin
  * loader's second graph too (the embedded runner rides into the orchestration
@@ -20,7 +20,7 @@
  *   back to their config-resolved defaults, as they did on `undefined`.
  * - `profilesReadyGate()` answers null until boot ARMS the gate. The old
  *   reader tolerated a missing `__aaStartupGate` by not waiting -- a
- *   minimal/test gateway that never boots must keep that behaviour, so the
+ *   minimal/test runtime that never boots must keep that behaviour, so the
  *   promise is not conjured on read.
  * - `promptSuppressSections()` is undefined until boot sets it: a process
  *   without the boot sequence suppresses nothing.
@@ -96,7 +96,7 @@ export function armProfilesReady(): void {
 
 /**
  * The gate a profile-dependent RPC awaits, or null when boot never armed it
- * (minimal/test gateways) -- the caller then answers immediately, exactly as
+ * (minimal/test runtimes) -- the caller then answers immediately, exactly as
  * the old reader did when `__aaStartupGate` was absent.
  */
 export function profilesReadyGate(): Promise<void> | null {

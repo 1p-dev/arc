@@ -229,7 +229,7 @@ function parseMountedKeyRing(filePath: string): MountedKeyRing {
       // Permission problems are reported as ERRORS but do NOT refuse the key.
       // The vault must load — an
       // instance with a loud error beats an instance with no vault or no
-      // gateway. Integrity conditions (symlink, hard links, format, size)
+      // runtime. Integrity conditions (symlink, hard links, format, size)
       // stay fatal.
       const parentPath = path.dirname(filePath);
       const problems = auditVaultKeyRingPermissions({

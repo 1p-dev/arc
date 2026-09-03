@@ -10,7 +10,7 @@ import {
 
 /**
  * Two deny-lists, three consumers, and nothing that compares them. The module
- * header says to keep them centralised "so gateway HTTP restrictions, security
+ * header says to keep them centralised "so runtime HTTP restrictions, security
  * audits, and ACP prompts don't drift" -- centralising the DATA does not stop
  * the consumers drifting, because each applies it differently and each is
  * tested on its own.

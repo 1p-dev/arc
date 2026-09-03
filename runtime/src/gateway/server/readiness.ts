@@ -27,7 +27,7 @@ function shouldIgnoreReadinessFailure(
     return true;
   }
   // A terminal optional channel is degraded and operator-visible, but it must
-  // not remove an otherwise healthy gateway from service.
+  // not remove an otherwise healthy runtime from service.
   if (isTerminalChannelHealthState(accountSnapshot.healthState)) {
     return true;
   }

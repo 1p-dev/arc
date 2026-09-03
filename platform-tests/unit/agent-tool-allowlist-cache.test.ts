@@ -9,7 +9,7 @@ import { __clearAllowlistCache, readAgentToolAllowlistSync } from "../../runtime
  * Chunk 07 stage two characterisation: the sync allowlist reader's mtime
  * cache. The hook that classifies a failing tool call runs synchronously on
  * every tool result, so the reader parses the composed config at most once
- * per config change. Pinned before the reader moves to the gateway.
+ * per config change. Pinned before the reader moves to the runtime.
  */
 
 let directory: string;

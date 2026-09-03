@@ -47,7 +47,7 @@ function tenant171() {
   writeJson(path.join(state, "openclaw.json"), {
     // `gateway.mode: local` is what the shipped tenant seed
     // (ops/deploy/openclaw.json) writes on a tenant's very first boot, so
-    // every live tenant carries it. Without it the gateway refuses to start
+    // every live tenant carries it. Without it the runtime refuses to start
     // and the boot never reaches the reconcile.
     gateway: { mode: "local" },
     agents: {
@@ -89,7 +89,7 @@ function tenant171() {
   write(path.join(home, "openclaw.json"), '{"probe":"indexer"}\n');
 
   // Workspaces with content, and persisted absolute paths in both spellings a
-  // 171 tenant carries: the gateway's own (/home/node/.openclaw/workspaces/...)
+  // 171 tenant carries: the runtime's own (/home/node/.openclaw/workspaces/...)
   // and the one Fold sees for the same directory (/data/workspaces/...).
   write(path.join(home, "workspaces", "main", "SOUL.md"), "# soul\n");
   write(path.join(home, "workspaces", "main", "notes", "brief.md"), "tenant note\n");

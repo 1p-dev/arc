@@ -32,7 +32,7 @@ const ProvidersSection = lazyWithRetry(() =>
 // only reads persistent state (update-db.json) and renders a full-page chat
 // with the main agent when an update is pending.
 //
-// The walkthrough runs in the canonical session the gateway records against the
+// The walkthrough runs in the canonical session the runtime records against the
 // target version, so a reload resumes the operator's existing thread rather than
 // opening an empty chat that then reads as a rival walkthrough and offers to
 // take over itself. Each release gets its own session; the previous one stays in
@@ -68,7 +68,7 @@ interface UpdateStatus {
    *  persisted server-side against the target version. Mounting it means a
    *  reload resumes the operator's actual thread instead of opening an empty
    *  chat that then looks like a second walkthrough. Null when the mint failed
-   *  or the gateway predates it — we fall back to a per-load key. */
+   *  or the runtime predates it — we fall back to a per-load key. */
   walkthroughSessionKey?: string | null;
   /** Fresh walkthrough lock (another conversation is mid-walkthrough), or
    *  null. Staleness is computed server-side: a quiet/crashed walkthrough
@@ -385,7 +385,7 @@ function UpdateChat({
   // walkthrough already in progress. Captured once: the key ships in the same
   // update.status payload that made the gate pending, and a mid-life change
   // would remount the chat under the operator. A per-load key is the fallback
-  // for an older gateway or a failed mint (the pre-canonical behaviour).
+  // for an older runtime or a failed mint (the pre-canonical behaviour).
   const [sessionKey] = useState(
     () => snapshot?.walkthroughSessionKey ?? createChatKickoffSessionKey("main"),
   );

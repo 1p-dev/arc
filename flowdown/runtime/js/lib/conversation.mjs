@@ -172,7 +172,7 @@ export class HumanConversation extends ConversationBase {
         __rt: { smokeKey: `ask_human:step=${stepName}` },
         conversationId: this.id,
         step: stepName,
-        // The gateway's ask_human delivery reads metadata.subject and uses
+        // The runtime's ask_human delivery reads metadata.subject and uses
         // it as the email subject line. Without it, email asks arrive with
         // no subject.
         ...(subject ? { subject } : {}),
@@ -263,7 +263,7 @@ export class HumanConversation extends ConversationBase {
     // non-email channels ignore it. Nothing regresses either way, because this
     // call throws today.
     //
-    // No idempotency key is passed: the gateway generates a unique one per
+    // No idempotency key is passed: the runtime generates a unique one per
     // call, and a stable one derived from the conversation id would make a
     // SECOND send in the same conversation a silent no-op.
     if (target && target.kind === "session") {

@@ -19,7 +19,7 @@ const rpc = vi.hoisted(() => ({
   registerAgentToolsRpc: vi.fn(),
 }));
 
-// Doubles follow the code into the gateway.
+// Doubles follow the code into the runtime.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyConfigPath: () => rpc.configPath,
@@ -37,12 +37,12 @@ import { buildAgentManagementHandlers } from "../../runtime/src/agents/registry/
 
 /**
  * CHUNK 13 PIN -- the agent-management RPC surface and its refusals, written
- * before the module moves to the gateway and is split.
+ * before the module moves to the runtime and is split.
  *
  * The registration list is the export surface of a registrar: this module's
  * only export registers TWELVE methods, and a move or a split that drops one
  * fails nowhere -- the method simply stops existing, and the UI panel that
- * calls it starts erroring at the client. Nothing in the gateway advertises
+ * calls it starts erroring at the client. Nothing in the runtime advertises
  * these (they are plugin-registered, so the hello frame's pinned array does
  * not list them), so this test is the only thing that knows the set.
  *

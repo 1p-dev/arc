@@ -16,7 +16,7 @@
  *
  * Memory: the state lives in per-run subscribe state and is GC'd when the run
  * ends. There is no global Map and nothing accumulates across a long-lived
- * gateway's uptime.
+ * runtime's uptime.
  *
  * Lifecycle: any successful tool result resets every streak (the agent made
  * progress). A new user message / new turn starts a fresh run with fresh state.

@@ -6,7 +6,7 @@ import { expandToolset, getToolset, listToolsets, searchToolsets } from "../../r
  * Chunk 05 characterisation: the toolset catalogue as data, plus the lookup
  * and search contract `tools_load`, `tools_manage`, `tools_search`,
  * `context_search` and the `## Available Toolsets` prompt table rely on.
- * Pinned before the module moves to the gateway; byte-for-byte after.
+ * Pinned before the module moves to the runtime; byte-for-byte after.
  * The ranking cases in toolset-search.test.ts stay where they are; this
  * file pins the table itself and the weights that file leaves implicit.
  */
@@ -24,7 +24,7 @@ describe("toolset catalogue as data", () => {
 
   it("keeps the temporary #74 session-recovery toolset until its removal trigger fires", () => {
     // Its id leads with `temp-` so it sorts visibly; the removal condition is
-    // in the source comment (gateway tool enum or a plugin RPC namespace).
+    // in the source comment (runtime tool enum or a plugin RPC namespace).
     expect(getToolset("temp-session-recovery-74")?.tools).toEqual([
       "oc_sessions_repoint",
       "oc_sessions_reload",

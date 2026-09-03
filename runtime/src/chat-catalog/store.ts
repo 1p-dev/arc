@@ -446,7 +446,7 @@ export function getChatCatalogDb(): DatabaseSync {
   return getEasyDb();
 }
 
-/** Test-only override shared with the gateway easy.db lifecycle. */
+/** Test-only override shared with the runtime easy.db lifecycle. */
 export function setChatCatalogDbPathForTests(file: string | null): void {
   setEasyDbPathForTests(file);
 }

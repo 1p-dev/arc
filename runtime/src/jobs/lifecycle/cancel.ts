@@ -13,7 +13,7 @@ import { terminationStateFromStops, type TerminationState } from "../model/termi
  * Starting a job cancellation, owned once.
  *
  * Two surfaces ask for the same thing: the `job_cancel` agent tool and the
- * `job.cancel` gateway method behind Stop on the job page. They had to be one
+ * `job.cancel` runtime method behind Stop on the job page. They had to be one
  * function -- a cancellation that writes the board but forgets the worker
  * ledger, or stops the workers but not the coordinator, is the exact failure
  * this sequence was built to prevent (#461, #637), and a second copy is where

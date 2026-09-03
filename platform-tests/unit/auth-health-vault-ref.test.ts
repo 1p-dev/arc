@@ -24,7 +24,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
   };
 });
 vi.mock("easy/plugin-sdk/provider-oauth-refresh", () => providerRefresh);
-// auth-health moved into the gateway in chunk 11b and imports these directly
+// auth-health moved into the runtime in chunk 11b and imports these directly
 // rather than through the seams above. Doubled only on the seams these spies
 // are never called and the real store read and refresh run.
 vi.mock("../../runtime/src/agents/auth-profiles/store.js", async (importOriginal) => ({

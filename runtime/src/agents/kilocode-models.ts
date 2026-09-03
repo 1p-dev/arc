@@ -15,7 +15,7 @@ export const KILOCODE_MODELS_URL = `${KILOCODE_BASE_URL}models`;
 const DISCOVERY_TIMEOUT_MS = 5000;
 
 // ---------------------------------------------------------------------------
-// Gateway response types (OpenRouter-compatible schema)
+// Runtime response types (OpenRouter-compatible schema)
 // ---------------------------------------------------------------------------
 
 interface GatewayModelPricing {
@@ -53,7 +53,7 @@ interface GatewayModelsResponse {
 // ---------------------------------------------------------------------------
 
 /**
- * Convert per-token price (as returned by the gateway) to per-1M-token price
+ * Convert per-token price (as returned by the runtime) to per-1M-token price
  * (as stored in OpenClaw's ModelDefinitionConfig.cost).
  *
  * Gateway/OpenRouter prices are per-token strings like "0.000005".
@@ -129,7 +129,7 @@ function buildStaticCatalog(): ModelDefinitionConfig[] {
 // ---------------------------------------------------------------------------
 
 /**
- * Discover models from the Kilo Gateway API with fallback to static catalog.
+ * Discover models from the Kilo Runtime API with fallback to static catalog.
  * The /api/gateway/models endpoint is public and doesn't require authentication.
  */
 export async function discoverKilocodeModels(): Promise<ModelDefinitionConfig[]> {

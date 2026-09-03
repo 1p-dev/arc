@@ -5,8 +5,8 @@
 // figure the platform showed. That spend is real and belongs in the totals.
 //
 // This module deliberately imports nothing. The usage store lives under
-// `gateway/`, and importing it from `agents/` would drag the whole storage
-// stack into every code path that compacts a thread; the gateway installs the
+// `runtime/`, and importing it from `agents/` would drag the whole storage
+// stack into every code path that compacts a thread; the runtime installs the
 // real sink at start-up instead. Anywhere the sink is not installed -- tests,
 // the CLI, a plugin host -- reporting is a no-op rather than an error.
 
@@ -24,7 +24,7 @@ export type SystemUsageReport = {
 
 let sink: ((report: SystemUsageReport) => void) | null = null;
 
-/** Installed once by the gateway. Passing null restores the no-op default. */
+/** Installed once by the runtime. Passing null restores the no-op default. */
 export function setSystemUsageSink(next: ((report: SystemUsageReport) => void) | null): void {
   sink = next;
 }

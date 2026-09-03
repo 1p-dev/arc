@@ -100,7 +100,7 @@ export const resolveEnforceFinalTag = (run: FollowupRun["run"], provider: string
 
 export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
   // Disable failover for passthrough provider tests so only the target
-  // provider is tried. Without this, the gateway falls back to configured
+  // provider is tried. Without this, the runtime falls back to configured
   // defaults and reports confusing errors from unrelated providers.
   if (typeof run.sessionKey === "string" && run.sessionKey.startsWith("agent:passthrough:test:")) {
     return {

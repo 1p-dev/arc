@@ -36,7 +36,7 @@ interface DeviceTokenSummary {
   lastUsedAtMs?: number;
 }
 
-/** Paired device from the gateway `device.pair.list` RPC (read defensively). */
+/** Paired device from the runtime `device.pair.list` RPC (read defensively). */
 interface PairedDevice {
   deviceId: string;
   displayName?: string;
@@ -185,7 +185,7 @@ export default function Devices() {
           await createEasyAuthApi(getEasyAuthUrl(), () => cfg.sidecarToken).revokeDevice(device.deviceId);
         }
       } catch {
-        /* best-effort: gateway revoke already removed the pairing */
+        /* best-effort: runtime revoke already removed the pairing */
       }
     },
     [gateway],

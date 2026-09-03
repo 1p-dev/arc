@@ -431,7 +431,7 @@ async function deleteMatchingLiveChildrenForForcedTrash(
     }
 
     // A force delete may encounter an old forward backlink whose child session,
-    // Trash row and transcript identity are already gone. The gateway verifies
+    // Trash row and transcript identity are already gone. The runtime verifies
     // and omits that absent reference while deleting the captured parent.
     if (!currentSessionId) continue;
 

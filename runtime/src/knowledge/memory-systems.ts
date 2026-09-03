@@ -2050,7 +2050,7 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
 // in `<workspace>/.trash/memory-systems/<slug>-<timestamp>/`. These helpers
 // enumerate those entries across the workspaces the caller knows about, and
 // permanently purge a single entry. Purge takes (workspacePath, dirName)
-// rather than a raw path so the gateway can validate both halves before
+// rather than a raw path so the runtime can validate both halves before
 // touching the filesystem.
 // ---------------------------------------------------------------------------
 

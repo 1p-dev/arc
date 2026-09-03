@@ -2,13 +2,13 @@
  * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime `platform/gateway-warmup.ts`
  * is evaluated a SECOND time in a registry of its own. The warm-up's starter
- * and reader are both the gateway's now (`easy-boot.ts` starts it,
+ * and reader are both the runtime's now (`easy-boot.ts` starts it,
  * `platform-status.ts` reads it; the easy-gateway-warmup seam died with
  * `boot/init.ts`, chunk 23), but the process-global-state concern outlives the
  * seam route: any future seam that rides into this module would compile a
  * second copy, so the proof loads the module by path in the loader's jiti.
  *
- * Two copies of a readiness flag would not fail loudly. The gateway would warm
+ * Two copies of a readiness flag would not fail loudly. The runtime would warm
  * the catalogue once and report `idle` forever, or run two warm-ups because
  * each graph saw an empty promise slot. The module has always answered that by
  * keeping its state on `globalThis` rather than in module scope -- which is the

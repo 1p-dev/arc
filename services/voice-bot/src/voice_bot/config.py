@@ -57,7 +57,7 @@ class ChatConfig:
     api_base_url: str
     api_key: str | None
     # Only used when `target` is a plain OpenAI-compatible endpoint. Against a
-    # gateway the Model Router picks the model per turn, so a value here would
+    # runtime the Model Router picks the model per turn, so a value here would
     # override the operator's voice route instead of complementing it.
     default_model: str | None
 

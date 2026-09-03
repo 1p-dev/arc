@@ -90,7 +90,7 @@ function validateEnvironmentValue(key: string, value: string): void {
   }
 }
 
-/** Build a clean child environment without projecting gateway credentials. */
+/** Build a clean child environment without projecting runtime credentials. */
 export function buildCleanAgentChildEnvironment(
   input: AgentChildEnvironmentInput = {},
 ): Record<string, string> {

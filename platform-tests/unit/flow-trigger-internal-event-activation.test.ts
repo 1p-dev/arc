@@ -83,7 +83,7 @@ function subscription(declaration: Record<string, unknown>): FlowTriggerSubscrip
   } as FlowTriggerSubscription;
 }
 
-/** The reported trigger: an internal event nothing outside the gateway delivers. */
+/** The reported trigger: an internal event nothing outside the runtime delivers. */
 const INTERNAL_EVENT = {
   type: "event",
   eventType: "workspace.file_written",

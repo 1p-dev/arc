@@ -2,7 +2,7 @@ import { setSystemUsageSink } from "../../agents/usage-sink.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { recordUsageEvent } from "./store.js";
 
-// Installs the gateway's sink for model calls the system makes for itself.
+// Installs the runtime's sink for model calls the system makes for itself.
 //
 // The seam lives in `agents/` and imports nothing, so compaction can report its
 // spend without dragging the storage stack into that path. This is the other

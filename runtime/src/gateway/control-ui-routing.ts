@@ -27,12 +27,12 @@ export function classifyControlUiRequest(params: {
       return { kind: "not-found" };
     }
     // Keep core probe routes outside the root-mounted SPA catch-all so the
-    // gateway probe handler can answer them even when the Control UI owns `/`.
+    // runtime probe handler can answer them even when the Control UI owns `/`.
     if (ROOT_MOUNTED_GATEWAY_PROBE_PATHS.has(pathname)) {
       return { kind: "not-control-ui" };
     }
     // Keep non-UI HTTP namespaces outside the root-mounted Control UI SPA
-    // fallback so unmatched endpoints retain the gateway's plain 404 response.
+    // fallback so unmatched endpoints retain the runtime's plain 404 response.
     if (isRootMountedNonUiPath(pathname)) {
       return { kind: "not-control-ui" };
     }

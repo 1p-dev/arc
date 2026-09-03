@@ -592,7 +592,7 @@ async function completeSubagentRun(params: {
 
   const suppressedForSteerRestart = suppressAnnounceForSteerRestart(entry);
   if (mutated && !suppressedForSteerRestart) {
-    // The gateway also emits sessions.changed directly from raw lifecycle
+    // The runtime also emits sessions.changed directly from raw lifecycle
     // events, but for subagent sessions the visible status comes from this
     // registry. When a restarted follow-up run ends, the raw lifecycle `end`
     // event can reach websocket subscribers before this registry records
@@ -806,7 +806,7 @@ function restoreSubagentRunsOnce() {
 
     // Schedule orphan recovery for subagent sessions that were aborted
     // by a SIGUSR1 reload. This runs after a short delay to let the
-    // gateway fully bootstrap first. Dynamic import to avoid increasing
+    // runtime fully bootstrap first. Dynamic import to avoid increasing
     // startup memory footprint. (#47711)
     void import("./subagent-orphan-recovery.js").then(
       ({ scheduleOrphanRecovery }) => {
@@ -1433,7 +1433,7 @@ export function registerSubagentRun(params: {
   if (archiveAtMs) {
     startSweeper();
   }
-  // Wait for subagent completion via gateway RPC (cross-process).
+  // Wait for subagent completion via runtime RPC (cross-process).
   // The in-process lifecycle listener is a fallback for embedded runs.
   void waitForSubagentCompletion(params.runId, waitTimeoutMs);
 }

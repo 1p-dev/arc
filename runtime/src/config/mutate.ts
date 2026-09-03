@@ -90,7 +90,7 @@ export const SKIP_WRITE: unique symbol = Symbol("skip-config-write");
 
 /**
  * Merge per-agent registration files into a raw disk-read config: the
- * gateway's own compose (file wins by id, in place; file-only agents appended
+ * runtime's own compose (file wins by id, in place; file-only agents appended
  * sorted by id; a file-only agent whose explicit agentDir collides with another
  * agent's is skipped, as the runtime skips it). Every read of the raw file
  * that consumes `agents.list` passes through this: in files-only mode the

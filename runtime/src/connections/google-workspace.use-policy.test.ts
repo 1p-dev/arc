@@ -54,7 +54,7 @@ describe("google workspace use policy", () => {
    * #578. A customer's 41-60 MB Drive uploads returned 413 from the broker's
    * compatibility proxy, which buffered the whole body under a 16 MiB cap.
    * The broker streams now, so the cap is a policy choice; this pins it, and
-   * pins that the gateway's own bound accepts it, so a future tightening on
+   * pins that the runtime's own bound accepts it, so a future tightening on
    * EITHER side fails here instead of as a customer's 413.
    */
   it("grants Drive a request ceiling that fits a single-request video upload", () => {
@@ -62,7 +62,7 @@ describe("google workspace use policy", () => {
     const policy = spec?.policy as VaultHttpUsePolicy;
     expect(policy.maxRequestBytes).toBe(256 * 1024 * 1024);
     // The vault normalizer's own bound must admit it: the broker's contract
-    // ceiling and the gateway's MAX_REQUEST_BYTES move in lockstep, and a
+    // ceiling and the runtime's MAX_REQUEST_BYTES move in lockstep, and a
     // policy above either is refused at whichever side is lower.
     const normalized = normalizeVaultUsePolicy(policy);
     if (normalized.protocol !== "http") {

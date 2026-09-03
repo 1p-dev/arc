@@ -28,14 +28,14 @@ export type JobCompletionTurnResult = "queued" | "retry" | "skipped" | "abandone
 export type JobCancellationTurnResult = "queued" | "retry" | "skipped" | "abandoned";
 
 /**
- * The gateway throws `SessionInputTargetNotFoundError` when the target chat has
+ * The runtime throws `SessionInputTargetNotFoundError` when the target chat has
  * no session record, and that condition is permanent -- a deleted chat never
  * comes back. The throw happens at enqueue time, before the durable queue owns
  * the row, so the queue's own attempt budget and dead-letter never engage; the
  * only retry driver is the orchestrator's 30s sweep. Treating it as retryable
  * therefore means retrying forever (job 60052299 logged 395 warnings in 6h on
  * 2026-08-13). We match on `name` rather than `instanceof` because the plugin
- * cannot import the gateway's internal error class.
+ * cannot import the runtime's internal error class.
  */
 function isPermanentDeliveryFailure(error: unknown): boolean {
   return (
@@ -61,7 +61,7 @@ export type DuplicateCallbackInfo = {
  *
  * We only reach `deliver()` when the job carries no notification stamp, so a
  * fresh enqueue must come back `"queued"`. Anything else means the key was
- * already known, and the gateway has TWO such paths that return different
+ * already known, and the runtime has TWO such paths that return different
  * values (`session-input/store.ts`):
  *
  * - a retained receipt returns that receipt's ORIGINAL outcome verbatim, so a

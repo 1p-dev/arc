@@ -78,8 +78,8 @@ export async function acquireAuthStoreTransactionLock(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const db = new sqlite.DatabaseSync(lockPath);
     try {
-      // DatabaseSync busy waits block the gateway event loop. Poll
-      // asynchronously instead so unrelated gateway work keeps moving.
+      // DatabaseSync busy waits block the runtime event loop. Poll
+      // asynchronously instead so unrelated runtime work keeps moving.
       db.exec("PRAGMA busy_timeout = 0;");
       db.exec("BEGIN IMMEDIATE;");
       let released = false;

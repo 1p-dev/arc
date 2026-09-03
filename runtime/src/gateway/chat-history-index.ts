@@ -2,7 +2,7 @@
  * Chat history byte-offset index — fast backward pagination over session
  * transcripts, stored in the runtime-owned easy.db.
  *
- * Why this exists: `chat.history` (and the gateway's `readSessionMessages`)
+ * Why this exists: `chat.history` (and the runtime's `readSessionMessages`)
  * read and parse the ENTIRE JSONL transcript on every call, regardless of
  * `limit`. This index maps each emitted item's positional `seq` to the byte
  * range of its JSONL line, so a page can be served with bounded per-row reads
@@ -14,7 +14,7 @@
  *  - Change detection uses an exact descriptor snapshot: size, nanosecond
  *    mtime/ctime/birthtime, device, and inode. Page reads validate the same
  *    descriptor and path identity before and after reading.
- *  - Growth preserves lineage only after either a trusted gateway certificate
+ *  - Growth preserves lineage only after either a trusted runtime certificate
  *    chain extends an exact cached SHA-256 state while its suffix bytes are
  *    verified, or the fallback hashes every byte of the complete old prefix.
  *    Shrink, rewrite, replacement, incomplete-line growth, or any ambiguous
@@ -943,7 +943,7 @@ function observeMutationEpoch(state: MessageOffsetRuntimeCache, epoch: string): 
     return;
   }
   if (state.epoch === epoch) return;
-  // The gateway creates a fresh epoch at process start. Hash states and
+  // The runtime creates a fresh epoch at process start. Hash states and
   // certificates never bridge that trust boundary; the next growth therefore
   // performs the persisted full-prefix proof before it can seed a new state.
   state.epoch = epoch;
@@ -962,7 +962,7 @@ function trimMutationPaths(state: MessageOffsetRuntimeCache): void {
 }
 
 /**
- * Record the gateway's trusted mutation stream. This is only an optimisation:
+ * Record the runtime's trusted mutation stream. This is only an optimisation:
  * malformed, missing, duplicated, restarted, invalidated, or discontinuous
  * streams discard their trust state and leave the full SHA-256 proof as the
  * source of correctness.
@@ -1542,7 +1542,7 @@ export function dropIndexBestEffort(sessionId: string | undefined): void {
 
 /**
  * Bound cleanup for indexes whose authoritative transcript disappeared outside
- * a gateway lifecycle method. Existing transcript paths are deliberately kept:
+ * a runtime lifecycle method. Existing transcript paths are deliberately kept:
  * a retained file may still be reachable through another session store.
  */
 function readOrphanSweepCursor(): string {
@@ -3261,7 +3261,7 @@ export function startSessionLocatorCatchupWorker(): void {
   scheduleSessionLocatorCatchupSlice();
 }
 
-/** Stop the locator catch-up loop during gateway shutdown. */
+/** Stop the locator catch-up loop during runtime shutdown. */
 export function stopSessionLocatorCatchupWorker(): void {
   const runtime = locatorCatchupRuntime();
   runtime.started = false;
@@ -3821,5 +3821,5 @@ export function readHistoryPage(
   }
 }
 
-// The gateway consumes its transcript mutation stream directly.
+// The runtime consumes its transcript mutation stream directly.
 onSessionTranscriptMutation(recordSessionTranscriptMutation);

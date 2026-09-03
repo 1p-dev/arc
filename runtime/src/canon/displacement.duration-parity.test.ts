@@ -1,9 +1,9 @@
-// The gateway's "how long is left" phrasing and the UI's meter labels are two
+// The runtime's "how long is left" phrasing and the UI's meter labels are two
 // implementations of ONE rule, in packages with no import path between them.
 //
 // The UI file that owns the rule (ui/src/lib/duration.ts) exists because there
 // were once four copies of it that disagreed, three of them rendering a bare
-// "1d" for anything between 24 and 47 hours. The gateway then became a fifth
+// "1d" for anything between 24 and 47 hours. The runtime then became a fifth
 // copy that stopped at hours, which is how the live mai card of 2026-08-31 came
 // to read "rate-limited, about 572 hours to go" -- the right number in a unit
 // nobody can act on.
@@ -11,7 +11,7 @@
 // So this pin does not compare prose. It runs BOTH implementations over the
 // same spans and compares the units each one names, which is the part that must
 // never drift; wording, "about", and the choice of words for one are free to
-// differ. The UI module is loaded by a computed path so the gateway's
+// differ. The UI module is loaded by a computed path so the runtime's
 // type-check never follows it out of the package (TS6059).
 
 import path from "node:path";
@@ -79,7 +79,7 @@ function units(label: string): Record<string, number> {
   return out;
 }
 
-/** The gateway phrase, reached the way production reaches it. */
+/** The runtime phrase, reached the way production reaches it. */
 function gatewayPhrase(ms: number): string {
   const now = 1_700_000_000_000;
   return describeTraceReason("rate_limit", { until: now + ms, now });

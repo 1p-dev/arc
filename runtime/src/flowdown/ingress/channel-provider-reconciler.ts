@@ -46,7 +46,7 @@ const RECONCILE_INTERVAL_MS = 60_000;
  *
  * The plugin loader compiles `easy/plugin-sdk/*` in a graph of its own, so as
  * module `let`s these split: `flowProviderRuntime.ts` calls
- * `startChannelProviderReconciler()` through the seam while the gateway's own
+ * `startChannelProviderReconciler()` through the seam while the runtime's own
  * callers reach it directly, and each graph would get its OWN `_timer`. The
  * `if (_timer) return` guard that makes start idempotent is per-graph, so it
  * cannot see the other one -- the result is TWO 60-second intervals reading
@@ -111,8 +111,8 @@ export function parseChannelAdapterProviderId(providerId: string): ChannelAdapte
  *
  * Runs under the shared config lock with a fresh in-lock read and a runtime
  * snapshot refresh (#139): this is a user-facing on/off switch, and the old
- * raw sync write was invisible to the running gateway (the adapter never
- * actually changed state until restart) while the gateway's next own write
+ * raw sync write was invisible to the running runtime (the adapter never
+ * actually changed state until restart) while the runtime's next own write
  * could revert the flag on disk. Errors propagate to the RPC caller.
  *
  * For accounts represented under `channels.<id>.accounts.<accountId>`,
@@ -375,7 +375,7 @@ export function reconcileChannelProvidersOnce(): void {
 /**
  * Start the periodic reconciler. Idempotent: re-calling has no
  * effect. The plugin SDK doesn't currently expose a teardown hook
- * we'd need to clear this — gateway restart is the only stop event,
+ * we'd need to clear this — runtime restart is the only stop event,
  * which clears the timer naturally with the process.
  */
 export function startChannelProviderReconciler(): void {

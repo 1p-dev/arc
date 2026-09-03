@@ -1,12 +1,12 @@
 /**
  * The client ids the gateway knows, in their CANONICAL spelling: what our own
- * clients emit and what gateway code compares against.
+ * clients emit and what runtime code compares against.
  *
  * A client id is a wire value with a long tail. It is signed into the device
  * auth payload, recorded on the paired-device row, logged on every connect and
  * -- since the stop-caller lane -- written into a worker's prompt as the name
  * of whoever pressed stop. So a rename here is dual-named rather than
- * swapped: `LEGACY_GATEWAY_CLIENT_IDS` holds the spellings the gateway keeps
+ * swapped: `LEGACY_GATEWAY_CLIENT_IDS` holds the spellings the runtime keeps
  * ACCEPTING, `normalizeGatewayClientId` folds one onto the other, and no stored
  * row is rewritten -- a comparison goes through the canon instead.
  *

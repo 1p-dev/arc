@@ -8,7 +8,7 @@
 export type ProvisionLogger = { info: (msg: string) => void; warn: (msg: string) => void };
 
 /**
- * What a caller may override. Nothing has to: the avatars are gateway assets
+ * What a caller may override. Nothing has to: the avatars are runtime assets
  * now (`runtime/assets/avatars/`, located by `canon/avatar-assets.ts`), so
  * provisioning resolves them itself and the parameter exists only so a test can
  * point at a fixture directory.

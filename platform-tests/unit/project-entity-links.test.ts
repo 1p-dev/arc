@@ -5,7 +5,7 @@
  * malformed flow id whose separator sits at position zero.
  *
  * The guard is the reason these functions exist rather than being calls
- * straight into the gateway store, so "which types it does NOT touch" is as
+ * straight into the runtime store, so "which types it does NOT touch" is as
  * much a part of the contract as which it does.
  */
 import { mkdtempSync, rmSync } from "node:fs";

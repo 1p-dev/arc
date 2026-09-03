@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   requireWorkspaceFileAccess: vi.fn(),
 }));
 
-// Chunk 09 series B re-aim: the subject is a gateway module now, so every
+// Chunk 09 series B re-aim: the subject is a runtime module now, so every
 // double names the module it imports rather than the seam it used to reach.
 vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

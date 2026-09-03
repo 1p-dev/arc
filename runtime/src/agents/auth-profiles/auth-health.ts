@@ -5,7 +5,7 @@
  * expiry status. It proactively refreshes tokens 2 hours before expiry to
  * reduce expiry-window risk and keep valid access uninterrupted.
  *
- * The plugin schedules refresh intent. The gateway owns provider exchange,
+ * The plugin schedules refresh intent. The runtime owns provider exchange,
  * two-phase persistence, diagnostics, CLI projection, and cache signalling.
  *
  * Runs as a background interval inside the plugin process.
@@ -237,7 +237,7 @@ async function runHealthCheck(log: Logger): Promise<void> {
       const statMs = Date.now() - tStat;
       if (statMs > 50) log.warn(`[auth-health] slow sync stat: ${statMs}ms for ${filePath}`);
     } catch {
-      // A single-store gateway load can still contain a CLI-imported profile
+      // A single-store runtime load can still contain a CLI-imported profile
       // even when no canonical JSON file exists yet. Legacy mode remains a raw
       // filesystem scan, so a missing path there has nothing to inspect.
       if (!singleStore) continue;
@@ -251,7 +251,7 @@ async function runHealthCheck(log: Logger): Promise<void> {
     let store: AuthProfileStore | null;
     let persistedStore: AuthProfileStore | null = null;
     try {
-      // The gateway loader merges external CLI credentials in memory. Store
+      // The runtime loader merges external CLI credentials in memory. Store
       // loads are intentionally disk-write-free, so raw JSON alone can miss a
       // CLI-only OAuth account that still needs proactive health monitoring.
       if (singleStore) {
@@ -288,7 +288,7 @@ async function runHealthCheck(log: Logger): Promise<void> {
 
       // Proactive refresh: refresh when the token is within the threshold of
       // expiry AND when it has already expired. The expired case matters when
-      // the gateway was down past expiry -- the only way back is to spend the
+      // the runtime was down past expiry -- the only way back is to spend the
       // refresh token, since reactive (pi-ai) refresh is unreliable (the reason
       // this proactive path exists). The per-profile cooldown stops us hammering
       // a genuinely dead refresh token.
@@ -321,7 +321,7 @@ let intervalHandle: ReturnType<typeof setInterval> | null = null;
  * Start the periodic auth health check.
  * Safe to call multiple times -- only one interval runs.
  * Uses globalThis guard because plugin register() runs multiple times
- * (hooks vs gateway methods vs agent contexts), each with a fresh module scope.
+ * (hooks vs runtime methods vs agent contexts), each with a fresh module scope.
  */
 export function startAuthHealthCheck(log: Logger): void {
   if (intervalHandle) return;

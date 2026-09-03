@@ -9,7 +9,7 @@
  *
  * The policy is an INPUT, not a lookup. `getEffectiveSkillsConfig` and the role
  * default tables live in the plugin's prompt-config, which is another chunk's
- * file and another chunk's decision, and the gateway never imports from the
+ * file and another chunk's decision, and the runtime never imports from the
  * plugin. So the caller resolves the policy and the live-mode force-loads and
  * hands them in; everything this module decides -- the merge, the order, the
  * scope and the jail -- is here, and is pure with respect to where its inputs
@@ -112,7 +112,7 @@ function promptScopeForSearchEntry(entry: SearchableSkill): PromptSkillScope {
 //
 // The cache sits on a `Symbol.for` slot because the plugin loader compiles this
 // module in a registry of its own: two module-scoped Maps would mean the plugin
-// graph and the gateway graph each pay their own first scan of every workspace,
+// graph and the runtime graph each pay their own first scan of every workspace,
 // on the per-turn hot path this cache exists to keep off the clock.
 const WORKSPACE_SKILLS_CACHE_KEY = Symbol.for("easy.agents.skills.workspace-discovery-cache");
 const workspaceSkillsCache = resolveGlobalSingleton(

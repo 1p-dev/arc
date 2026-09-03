@@ -8,7 +8,7 @@
  *   - message_received hook -- the flow-bridge safety net
  *   - timeout sweep on a 60s timer
  *
- * The eleven `operator.*` gateway methods are core handlers
+ * The eleven `operator.*` runtime methods are core handlers
  * (`gateway/server-methods/operator.ts`); registering one here again would be a
  * duplicate-registration diagnostic, so this registrar registers none.
  *
@@ -16,11 +16,11 @@
  * (`src/setup-operator-channel.ts`), the LAST of that chunk's sixteen files and
  * the one that waited on chunk 17: the flow bridge below needed
  * `emitProviderEvent`, which took the plugin api handle until 17's registration
- * inversion dropped that parameter and made `flowProviderRuntime` gateway code.
+ * inversion dropped that parameter and made `flowProviderRuntime` runtime code.
  * The body is the plugin's. It still takes the plugin api handle as its only
  * argument, and `plugin/index.ts` still calls it through the
  * `easy/plugin-sdk/easy-operator-channel` seam, because installing hooks is
- * `api.on` and the gateway has no core-side typed-hook registration -- chunk 22
+ * `api.on` and the runtime has no core-side typed-hook registration -- chunk 22
  * owns that design and deletes the call.
  */
 

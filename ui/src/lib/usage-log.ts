@@ -4,10 +4,10 @@
  * This is the per-call record behind the spend figures: the aggregate ledger
  * answers "what has this key cost", and only this answers "what did it actually
  * send, and when". Kept beside `api-key-usage.ts` for the same reason -- the
- * payload is a contract with the gateway, and coercing it in one place keeps
+ * payload is a contract with the runtime, and coercing it in one place keeps
  * every surface reading the same shape.
  *
- * Rows carry a prompt excerpt but never a completion: the gateway records
+ * Rows carry a prompt excerpt but never a completion: the runtime records
  * enough of the request to recognise a call and nothing of the answer.
  */
 

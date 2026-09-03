@@ -4,7 +4,7 @@
  * whether to deliver, retry after a terminal failure, or leave a pending or
  * answered kick-off alone. Moved verbatim from the plugin by plugin-migration
  * chunk 23; the only host it needs is the session-input delivery, which is the
- * gateway's own.
+ * runtime's own.
  */
 import { createReadStream } from "node:fs";
 import * as fs from "node:fs/promises";
@@ -199,7 +199,7 @@ type EnsureOnboardingKickoffDependencies = {
   ensureSession?: EnsureSession;
   inspectTranscript?: typeof inspectOnboardingTranscript;
   /**
-   * The session-input host. The default is the gateway's durable typed
+   * The session-input host. The default is the runtime's durable typed
    * system-entry delivery, the same service the plugin runtime bound as its
    * session-input deliver (coordinator ruling R3, 2026-08-30).
    */

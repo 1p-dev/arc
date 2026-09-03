@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * must stay O(1) in the size of the session store. An earlier revision derived
  * the same two values by streaming every row, which deserialized each entry
  * blob: on a 6k-session store that parsed ~20 MB of JSON per refresh and
- * blocked the gateway's only thread for 200-500ms, once a minute, forever.
+ * blocked the runtime's only thread for 200-500ms, once a minute, forever.
  *
  * These tests pin the shape of the reads, not just the returned values. A
  * correctness-only test would still pass if someone reintroduced a full scan,

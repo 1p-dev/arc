@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *
  * `chat-fork-project.test.ts` already drives the durable-delivery and attachment
  * paths. What it does not cover, and what this file pins before the three chat
- * methods become core gateway handlers, is the CONTRACT a client reads:
+ * methods become core runtime handlers, is the CONTRACT a client reads:
  *
  *  - the seven distinct `invalid_params` sentences, each of which the UI renders
  *    verbatim (`AgentRuntimeProvider` throws `payload.message`; `useChatSync`

@@ -35,7 +35,7 @@ export function ReadinessProvider({ children }: { children: ReactNode }) {
 }
 
 // ---------------------------------------------------------------------------
-// Gate -- once the gateway is connected, decide between the readiness probe
+// Gate -- once the runtime is connected, decide between the readiness probe
 // (handled as the "verifying" phase by ConnectionManager), provider setup, and
 // the app. While the probe is in flight we render nothing; the manager's
 // overlay covers the gap so we don't mount the whole app behind it.
@@ -45,7 +45,7 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
   const readiness = useReadiness();
   const { loading, hasModels } = readiness;
 
-  // Still probing -- ConnectionManager shows the "Checking gateway" card.
+  // Still probing -- ConnectionManager shows the "Checking runtime" card.
   if (loading || hasModels === null) {
     return null;
   }

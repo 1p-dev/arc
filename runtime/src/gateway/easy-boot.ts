@@ -1,6 +1,6 @@
 /**
  * The Easy boot sequence -- every one-shot side effect the plugin's
- * `boot/init.ts` used to run from `register()`, now a gateway startup step
+ * `boot/init.ts` used to run from `register()`, now a runtime startup step
  * (plugin-migration chunk 23). `server.impl.ts` calls `runEasyBootSequence`
  * exactly once per process, inside the `before-plugins` mark and immediately
  * before `loadGatewayPlugins`, so every step still precedes the plugin's
@@ -13,7 +13,7 @@
  * The `globalThis.__*` one-shot guards that wrapped each block are gone: they
  * existed because `register()` fired from ~7 plugin evaluation contexts per
  * process, and the register-once loader ended that world (operator ruling
- * 2026-08-30) -- a function the gateway calls once needs no per-block
+ * 2026-08-30) -- a function the runtime calls once needs no per-block
  * re-entry armour. What the guards also carried -- the four cross-module
  * bridges (`__onboardingDone`, `__updateGate*`, `__aaStartupGate`,
  * `__promptSuppressSections`) -- is `src/infra/boot-state.ts` now, a typed
@@ -142,9 +142,9 @@ export function runEasyBootSequence({
 
   bootTimeSync("plugin-events:init", () => initializePluginEvents({ logger: log }));
 
-  // Component-versions cache (Gateway / Orchestrator / Fold / Voice /
+  // Component-versions cache (Runtime / Orchestrator / Fold / Voice /
   // Search). Module-scoped, no disk persistence -- cleared automatically
-  // on every gateway restart. The async sources (Fold + Search) refresh
+  // on every runtime restart. The async sources (Fold + Search) refresh
   // every 5 min in the background; sync sources are read on demand by
   // the prompt builder. The `platform.versions` RPC (registered by the flip
   // recorder, installEasyRegistrations -> registerComponentVersionsRpc)
@@ -161,7 +161,7 @@ export function runEasyBootSequence({
   // The two scrubs that used to lead this chain are GONE: the curated-model
   // scrub (which removed the old injector's `models[]` rows and mirrored the
   // cloud-ollama key into a credentials file) and the provider-connection
-  // scrub with its credential migration. The gateway does not rewrite an
+  // scrub with its credential migration. The runtime does not rewrite an
   // operator's config to retire a key any more -- it reads the config value
   // and leaves the file alone. Curated ids dispatch via the per-run ModelRegistry
   // (register-curated-providers) with no config row at all; cloud-ollama's
@@ -178,7 +178,7 @@ export function runEasyBootSequence({
       );
     }
 
-    // Model Router migration cleanup: once the gateway has migrated the
+    // Model Router migration cleanup: once the runtime has migrated the
     // legacy model keys into the routing store (routing.db migratedFrom),
     // remove the dead keys from openclaw.json. Sequenced with the writer
     // above so config read-modify-writes never race. Fail-open: any doubt
@@ -352,7 +352,7 @@ export function runEasyBootSequence({
       if (seeded > 0) log.info(`[startup] seeded ${seeded} agent profile(s) to disk`);
 
       // Seeding is all this step does now. Profiles are READ from disk per
-      // call by the gateway registry, so there is nothing to hydrate into
+      // call by the runtime registry, so there is nothing to hydrate into
       // memory -- and nothing that can go stale when an agent is created out
       // of process. The openclaw.json model.primary override is applied at
       // read time from the agent's registration entry, not pinned here.
@@ -649,7 +649,7 @@ export function runEasyBootSequence({
       const { runFoldBindingHealSweep, runFoldEmptyIndexProbe, runFoldNoChunksHeal, waitForFold } =
         await import("../knowledge/fold-heal.js");
       // The fold container boots in parallel and is routinely ~20-30s behind
-      // the gateway; sweeping before it answers turns the whole roll-to-fix
+      // the runtime; sweeping before it answers turns the whole roll-to-fix
       // pass into a no-op until the NEXT roll. Bounded wait; on timeout the
       // marker stays unwritten so the next boot retries.
       if (!(await waitForFold({ logger: log }))) return;
@@ -686,7 +686,7 @@ export function runEasyBootSequence({
   // ── Onboarding status cache ─────────────────────────────────────────
   // Check once at startup, cache the result. The onboarding.status RPC
   // re-reads the state file when the cached value is false so completion
-  // mid-pod-life is observed without a gateway restart.
+  // mid-pod-life is observed without a runtime restart.
   // Two signals: workspace-state.json has setupCompletedAt, OR
   // BOOTSTRAP.md doesn't exist (legacy installs that completed before
   // the marker was introduced).
@@ -714,7 +714,7 @@ export function runEasyBootSequence({
     setOnboardingDone(done);
   }
 
-  // ── Update gate (boot-time, once per gateway process) ────────────────
+  // ── Update gate (boot-time, once per runtime process) ────────────────
   // Reads update-db.json next to main's workspace-state.json, compares to
   // the current build version, and drops UPDATE.md into main's workspace
   // if the version moved forward. Cleared permanently via site_admin

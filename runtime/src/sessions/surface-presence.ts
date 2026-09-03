@@ -30,7 +30,7 @@ import { extractGatewayChannelFromSessionKey } from "../routing/session-key-chan
  * only on attach/detach transitions.
  *
  * The registry is anchored on globalThis because the plugin modules that still
- * call in are evaluated more than once (hook context vs gateway context) --
+ * call in are evaluated more than once (hook context vs runtime context) --
  * module-local state would leave the before_prompt_build hook reading an empty
  * map (same pattern and reason as the voice session registry).
  *
@@ -47,7 +47,7 @@ import { extractGatewayChannelFromSessionKey } from "../routing/session-key-chan
 export type SurfaceEvent = "attached" | "detached";
 
 export type SurfaceAttachment = {
-  /** Surface kind: "webchat" | "voice" | "site-assist" | a gateway channel | ... */
+  /** Surface kind: "webchat" | "voice" | "site-assist" | a runtime channel | ... */
   surface: string;
   /** Distinguishes two viewers of the same kind (two tabs, two calls). */
   instanceId: string;
@@ -210,7 +210,7 @@ export function attachSurface(sessionKey: string, input: AttachInput): SurfaceAt
   return record;
 }
 
-/** Bump a record's freshness; silently re-registers a missing one (gateway
+/** Bump a record's freshness; silently re-registers a missing one (runtime
  *  restart, sweep) WITHOUT a transition entry -- refresh means "still here",
  *  and re-announcing on every reconnect would spam the transcript. */
 export function refreshSurface(sessionKey: string, input: AttachInput): SurfaceAttachment {

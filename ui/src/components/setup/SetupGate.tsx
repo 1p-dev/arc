@@ -6,7 +6,7 @@ import { SetupForm } from "./SetupForm";
 
 /**
  * Pairing-required fallback. The web UI authenticates through the Easy auth API, which
- * mints bootstrap tokens that the gateway auto-approves -- there is no manual
+ * mints bootstrap tokens that the runtime auto-approves -- there is no manual
  * pairing step for a browser. If we land in pairing-required anyway (stale
  * credentials or an expired bootstrap token), drop the stale gateway/device
  * creds, stop the retry loop, and show the login form. A fresh login re-mints a
@@ -40,7 +40,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
   // subsequent drop -- so a reconnect never tears down hooks/subscriptions
   // (avoiding the post-reconnect request stampede) and, just as importantly,
   // the app is NOT mounted before the first connect, so its data-loading
-  // effects can't fire a flood of "Not connected" RPCs while the gateway is
+  // effects can't fire a flood of "Not connected" RPCs while the runtime is
   // still coming up. The decision no longer depends on the flapping status,
   // which also stops the background flickering between the app and blank.
   const [appMounted, setAppMounted] = useState(false);

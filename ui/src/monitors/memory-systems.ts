@@ -52,7 +52,7 @@ export interface MemorySystemRow {
   sleep_running?: boolean;
   sleep_queue_status?: "queued" | "launching" | "running" | null;
   sleep_session_key?: string | null;
-  /** Canonical scope metadata. Older gateways may omit these fields. */
+  /** Canonical scope metadata. Older runtimes may omit these fields. */
   space_kind?: "agent" | "shared";
   owner_agent_id?: string | null;
   /** First-class global scope, supplied in list snapshots when supported. */
@@ -103,7 +103,7 @@ export interface MemorySystemDetailResponse {
 
 export interface MemorySystemsState {
   systems: MemorySystemRow[];
-  /** Optional for compatibility with gateways predating live sleep details. */
+  /** Optional for compatibility with runtimes predating live sleep details. */
   runningSlug?: string | null;
   runningSlugs?: string[];
   runningSince?: string | null;
@@ -448,7 +448,7 @@ export async function memorySystemsContextSearch(
     hits?: ContextSearchHit[];
     indexed_root?: string | null;
   };
-  // `hits`/`indexed_root` arrive from gateways with the structured-results
-  // change; older gateways return text only.
+  // `hits`/`indexed_root` arrive from runtimes with the structured-results
+  // change; older runtimes return text only.
   return { text: payload.text, hits: payload.hits ?? [], indexedRoot: payload.indexed_root ?? null };
 }

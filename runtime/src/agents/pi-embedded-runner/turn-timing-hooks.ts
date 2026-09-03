@@ -7,7 +7,7 @@
 //     context-phase=62ms hook-end->llm_input=310ms
 //   [turn-timing] agent=main session=…webchat:dm:abc provider=18ms total=394ms
 //
-// The complementary stages -- gateway entry, lane wait, session load, true
+// The complementary stages -- runtime entry, lane wait, session load, true
 // time-to-first-token -- are in turn-timing.ts beside this file, under the same
 // [turn-timing] prefix. That one also honours OPENCLAW_TURN_TIMING; this one
 // reads EASY_TURN_TIMING only, which is the flag its call sites have always
@@ -27,7 +27,7 @@
 // prompt-build marks; they log only their provider round-trip.
 //
 // State lives on globalThis because the module is evaluated more than once per
-// process (hook ctx vs gateway ctx) -- same pattern as the boot profiler.
+// process (hook ctx vs runtime ctx) -- same pattern as the boot profiler.
 // Off by default: every entry point checks the env flag first, so production
 // cost is one string test per hook fire.
 
@@ -67,7 +67,7 @@ function entryFor(key: string): TurnMarks {
   let e = m.get(key);
   if (!e) {
     // Bound the map: abandoned turns (provider errors, aborts) would
-    // otherwise accumulate for the life of the gateway process.
+    // otherwise accumulate for the life of the runtime process.
     if (m.size >= MAX_ENTRIES) {
       const oldest = m.keys().next().value;
       if (oldest !== undefined) m.delete(oldest);

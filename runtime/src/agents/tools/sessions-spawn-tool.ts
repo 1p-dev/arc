@@ -192,7 +192,7 @@ export function createSessionsSpawnTool(
         }
         // taskType/routeRole is NOT honored for runtime=acp: an external harness
         // (Claude Code, Codex, …) runs its own model via ACP, so there is no
-        // gateway model to route. taskType is still required (consistent schema)
+        // runtime model to route. taskType is still required (consistent schema)
         // but only takes effect for runtime=subagent below.
         const result = await spawnAcpDirect(
           {

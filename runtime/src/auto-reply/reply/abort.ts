@@ -196,7 +196,7 @@ export function stopSubagentsForRequester(params: {
 }
 
 /**
- * Stop a requester tree without monopolising the gateway event loop.
+ * Stop a requester tree without monopolising the runtime event loop.
  *
  * Each child still uses the same queue, runner and registry operations as the
  * synchronous command path, but control returns to the event loop between

@@ -12,9 +12,9 @@ type MutableConfig = Record<string, any>;
 
 // Plugins the image owns at `<bundledRoot>/<id>` and loads through
 // `plugins.load.paths`. Empty since THE FLIP (plugin-migration chunk 23):
-// team-orchestration's registrations are the gateway's own, and its content
+// team-orchestration's registrations are the runtime's own, and its content
 // dir carries no manifest any more. The email channel and easy-models were
-// never here either -- both are bundled gateway extensions, discovered from
+// never here either -- both are bundled runtime extensions, discovered from
 // the image's dist tree with origin `bundled` and never through a load path.
 const IMAGE_OWNED_PLUGIN_IDS = [] as const;
 
@@ -27,7 +27,7 @@ const IMAGE_OWNED_PLUGIN_IDS = [] as const;
 // RETIRED_PLUGIN_IDS refusal backstops configs this scrub never sees
 // (bare metal, explicit EASY_CONFIG_PATH layouts).
 const RETIRED_PLUGIN_IDS = ["team-orchestration"] as const;
-// Bundled gateway extensions whose OLD `<bundledRoot>/<id>` load-path root is
+// Bundled runtime extensions whose OLD `<bundledRoot>/<id>` load-path root is
 // retired: when the image carries the extension under `dist/extensions/<id>`
 // and no longer carries the old root, every load path naming that root (or an
 // alias of it, or another copy with its manifest id) is dropped per boot, the
@@ -117,7 +117,7 @@ function copyHookTransformsMissingOnly(params: {
       }
     }
   } catch {
-    // The config is still repointed to the state-owned directory. The gateway's
+    // The config is still repointed to the state-owned directory. The runtime's
     // own hook validation will surface a genuinely missing referenced module.
   }
   return targetDir;

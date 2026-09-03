@@ -182,7 +182,7 @@ export function resolveModelCostConfig(params: {
 
   // Curated-catalogue cost: authoritative for our curated models and the value
   // their config rows carry today, so this preserves display cost after the
-  // scrub. Checked before gateway (OpenRouter) pricing, which may not know a
+  // scrub. Checked before runtime (OpenRouter) pricing, which may not know a
   // curated id or would price it differently.
   const curatedCost = getCuratedCostIndex().get(key);
   if (curatedCost) {

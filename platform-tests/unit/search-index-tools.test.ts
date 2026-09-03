@@ -6,7 +6,7 @@
  * all, and `getSearchIndexerStatus` / `triggerSearchIndexerFullReindex` were
  * only ever MOCKED -- four suites stub them and none drives one. These run
  * against a real HTTP server standing in for the indexer, so the request the
- * gateway makes and the shape it hands the model are both pinned.
+ * runtime makes and the shape it hands the model are both pinned.
  */
 import http from "node:http";
 

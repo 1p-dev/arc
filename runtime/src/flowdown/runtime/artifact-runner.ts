@@ -117,7 +117,7 @@ export interface FlowVaultInvocationBinding {
   context: VaultAuthorizationContext;
   session: VaultUseSession;
   maxConcurrentRequests: number;
-  /** Trusted gateway memory only. Never project this into an artifact. */
+  /** Trusted runtime memory only. Never project this into an artifact. */
   capability: string;
 }
 
@@ -216,7 +216,7 @@ const UNAVAILABLE_CONNECTIONS_RUNTIME_MESSAGE =
   "Plugin runtime connections are only available while the gateway is running.";
 // Plugin register() runs in gateway-bound and hook-only contexts. Retain every
 // candidate process-wide so a later unavailable context cannot replace the
-// gateway facade used by accepted flows.
+// runtime facade used by accepted flows.
 const flowConnectionRuntimeStore: FlowConnectionRuntimeStore = ((
   globalThis as any
 ).__g1_flowConnectionRuntime ??= { candidates: [] });
@@ -1006,7 +1006,7 @@ const TRANSIENT_DENIALS = new Set(["binding_unavailable", "binding_expired"]);
 
 function readVaultDenial(cause: unknown): { reason: string; detail?: string } | undefined {
   // By name, not instanceof: the class the plugin imports from the SDK
-  // declaration is not necessarily the instance the gateway throws.
+  // declaration is not necessarily the instance the runtime throws.
   const denial = cause as { name?: unknown; reason?: unknown; detail?: unknown } | null;
   if (!denial || denial.name !== "VaultAccessDeniedError" || typeof denial.reason !== "string") {
     return undefined;
@@ -2214,7 +2214,7 @@ export function hasActiveArtifact(runId: string): boolean {
 /**
  * The module anchor for this file's shipped-path ladders.
  *
- * NEVER `typeof __dirname === "string" ? __dirname : null`. The gateway ships
+ * NEVER `typeof __dirname === "string" ? __dirname : null`. The runtime ships
  * this module as ESM, where `__dirname` is undefined -- so that idiom handed
  * the ladders a NULL anchor in production and every module-relative rung
  * silently vanished. It went unnoticed for as long as a dead-layout rung

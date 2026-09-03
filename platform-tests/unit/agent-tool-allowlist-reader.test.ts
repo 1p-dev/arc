@@ -160,7 +160,7 @@ describe("allowlistFromConfig reader output", () => {
   it("adds tools_load and operator_notify to an exclusive policy, and teammate only if explicitly allowed", () => {
     // operator_notify is the #339 floor, and THIS reader is where it must
     // live: the loader asks this set, not the visibility predicates. The live
-    // re-run on 2026-08-23 had the gateway rule and the visibility floor both
+    // re-run on 2026-08-23 had the runtime rule and the visibility floor both
     // in place and tools_load still refused operator_notify as policy-denied,
     // because this set lacked it. The deny below is deliberately the strongest
     // an operator can write short of "*": the floor survives an explicit deny

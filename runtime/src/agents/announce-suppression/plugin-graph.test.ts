@@ -5,7 +5,7 @@
  *
  * This is the hazard the modules were written for. The writers are plugin code
  * reaching them through `easy/plugin-sdk/easy-announce-suppression`, which the
- * loader evaluates a second time, while the readers are the gateway's announce
+ * loader evaluates a second time, while the readers are the runtime's announce
  * flow. Two half-states and the mark is written to one map while the check
  * reads the empty other: the suppression never fires and the operator gets the
  * false "Task completed" back, silently.

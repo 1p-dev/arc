@@ -5,11 +5,11 @@
 // --- Config ---
 
 export type TestConfig = {
-  /** Gateway HTTP base URL (e.g. https://openclaw.gateway:18789) */
+  /** Runtime HTTP base URL (e.g. https://openclaw.gateway:18789) */
   gatewayUrl: string;
-  /** Gateway WebSocket URL (e.g. wss://openclaw.gateway:18789) */
+  /** Runtime WebSocket URL (e.g. wss://openclaw.gateway:18789) */
   gatewayWsUrl: string;
-  /** Gateway auth token */
+  /** Runtime auth token */
   gatewayToken: string;
   /** SSH host for server-side inspection */
   sshHost: string;
@@ -21,7 +21,7 @@ export type TestConfig = {
   requestTimeoutMs: number;
 };
 
-// --- Gateway protocol ---
+// --- Runtime protocol ---
 
 export type GatewayFrame = {
   type: "req" | "res" | "event";

@@ -899,7 +899,7 @@ export function createAgentEventHandler({
     const eventForClients = chatLink ? { ...evt, runId: eventRunId } : evt;
     const isAborted =
       chatRunState.abortedRuns.has(clientRunId) || chatRunState.abortedRuns.has(evt.runId);
-    // `isAborted` means a CHAT CLIENT pressed stop: it reads the gateway's own
+    // `isAborted` means a CHAT CLIENT pressed stop: it reads the runtime's own
     // abort-marker set. A shutdown tears the run down through
     // abortEmbeddedPiRun, which never touches that set, so a turn the instance
     // took away arrives with isAborted false and the event's own flag true --
@@ -980,7 +980,7 @@ export function createAgentEventHandler({
       evt.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : null;
 
     // Per-run lifecycle trace so the run timeline (start/end/error, plus the
-    // tools-loaded auto-continuation runs) is visible in the gateway log. This
+    // tools-loaded auto-continuation runs) is visible in the runtime log. This
     // is the breadcrumb needed to diagnose UI run-state desyncs (stuck spinner,
     // out-of-order state) where the agent finished server-side but the client
     // never saw a clean end. Only fires on lifecycle frames, not deltas.

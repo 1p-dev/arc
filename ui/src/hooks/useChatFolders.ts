@@ -8,7 +8,7 @@ import {
 
 // Chat folders: group sidebar chats into named, nestable folders.
 //
-// State lives on the gateway under a project-specific ui.prefs key so folders
+// State lives on the runtime under a project-specific ui.prefs key so folders
 // follow the user across browsers and the native wrappers; localStorage is a
 // first-paint cache and offline fallback, and the server copy wins once it
 // answers. A chat belongs to at most one folder at any depth, independent of pin

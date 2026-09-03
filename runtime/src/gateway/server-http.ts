@@ -419,7 +419,7 @@ function buildPluginRequestStages(params: {
 }
 
 /**
- * Does the gateway own this hook name, i.e. may it answer for it on the shared
+ * Does the runtime own this hook name, i.e. may it answer for it on the shared
  * `/webhooks/` prefix? Only used for alias requests: the plugin ingress owns the
  * same prefix for its own rows, so anything we do not positively recognise has to
  * fall through to it. Built-ins and operator mappings are checked from config so a
@@ -456,11 +456,11 @@ type GatewayRegistryLookup =
   | { kind: "inactive"; status: number; error: string; reason: string };
 
 /**
- * Resolve a name against the gateway registry, distinguishing "no such endpoint"
+ * Resolve a name against the runtime registry, distinguishing "no such endpoint"
  * from "exists but is not callable right now" (#405).
  *
  * `resolveEndpoint` filters on enabled and expiry, so a disabled or expired
- * endpoint used to look identical to a name that never existed: the gateway
+ * endpoint used to look identical to a name that never existed: the runtime
  * disowned it and the plugin answered `unknown_or_expired`. Every one of those
  * arrived as the same support ticket. Owning the name lets us say which it is.
  *
@@ -697,7 +697,7 @@ export function createHooksRequestHandler(
     const url = new URL(req.url ?? "/", "http://localhost");
     const basePath = hooksConfig.basePath;
     const onBasePath = url.pathname === basePath || url.pathname.startsWith(`${basePath}/`);
-    // Gateway hooks also answer on the public `/webhooks/` prefix, because that is
+    // Runtime hooks also answer on the public `/webhooks/` prefix, because that is
     // the prefix tenant ingress actually routes here and the one webhook.list hands
     // out. The plugin's own ingress owns the same prefix for its one-shot, flow
     // trigger and consumer rows, so an alias request whose name we do not own must
@@ -705,7 +705,7 @@ export function createHooksRequestHandler(
     // token, method and empty-path guards, or we would answer for the plugin.
     // Deliberately not `!onBasePath &&`: an operator who sets hooks.path to
     // /webhooks makes both true, and the ownership check has to win there or the
-    // gateway would answer 401 for every plugin-owned endpoint on the prefix.
+    // runtime would answer 401 for every plugin-owned endpoint on the prefix.
     const onPublicPrefix =
       url.pathname === PUBLIC_HOOKS_PREFIX ||
       url.pathname.startsWith(`${PUBLIC_HOOKS_PREFIX}/`);
@@ -715,10 +715,10 @@ export function createHooksRequestHandler(
 
     const matchedPrefix = onBasePath ? basePath : PUBLIC_HOOKS_PREFIX;
     // Decode ONCE, here. Endpoint names are stored decoded, and the plugin ingress
-    // decodes its own segment (webhookIngress.extractName), so a gateway that
+    // decodes its own segment (webhookIngress.extractName), so a runtime that
     // compared the raw segment disagreed with both: "my hook" arrived as
     // "my%20hook", missed every lookup, and the request fell through to the plugin
-    // -- which decoded correctly but cannot see the gateway registry -- as
+    // -- which decoded correctly but cannot see the runtime registry -- as
     // unknown_or_expired (#405). Doing it at extraction keeps ownership, dispatch
     // and the path-auth re-check (webhook-auth re-asserts endpoint.name ===
     // requestName) on one string; decoding later would let ownership say yes while
@@ -1108,7 +1108,7 @@ export function createGatewayHttpServer(opts: {
       const initialRequestPath = new URL(req.url ?? "/", "http://localhost").pathname;
       const bearerToken = getBearerToken(req);
       // The /proxy/* protocol endpoints carry their own auth (scoped ek_ API
-      // keys or the shared gateway bearer), so the elrc capability-path gate
+      // keys or the shared runtime bearer), so the elrc capability-path gate
       // must not reject them here; an elrc token presented there simply fails
       // the proxy's own auth check.
       const isProtocolProxyPath = initialRequestPath.startsWith("/proxy/");
@@ -1126,7 +1126,7 @@ export function createGatewayHttpServer(opts: {
       }
 
       // Easy authentication and warm-up health are core routes. Handle them
-      // before loading gateway config so /health can still explain a failed
+      // before loading runtime config so /health can still explain a failed
       // warm-up, and before plugins or the Control UI can claim /api paths.
       if (handleEasyRequest && (await handleEasyRequest(req, res))) {
         return;
@@ -1285,7 +1285,7 @@ export function createGatewayHttpServer(opts: {
         });
       }
       // Plugin routes run before the Control UI SPA catch-all so explicitly
-      // registered plugin endpoints stay reachable. Core built-in gateway
+      // registered plugin endpoints stay reachable. Core built-in runtime
       // routes above still keep precedence on overlapping paths.
       requestStages.push(
         ...buildPluginRequestStages({

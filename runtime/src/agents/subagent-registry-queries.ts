@@ -361,7 +361,7 @@ export function listActiveDescendantRunsSinceFromRuns(
 
 /**
  * True when a run record was never marked ended AND is so old it must belong to
- * a dead process: it started before this gateway process booted and has outlived
+ * a dead process: it started before this runtime process booted and has outlived
  * any plausible run. Used by the registry self-heal reaper to mark cross-restart
  * orphans ended, so a stale `endedAt:null` record stops counting as an "active
  * descendant" and wedging finalisers that wait on them.

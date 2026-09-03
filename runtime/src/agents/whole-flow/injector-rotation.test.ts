@@ -73,7 +73,7 @@ async function driveRotation(agentDir: string): Promise<{ result: string; keysSe
 }
 
 /**
- * In production the gateway surface installs the hook lazily
+ * In production the runtime surface installs the hook lazily
  * (ensureFaultRuntimeWired, "instances that never drill pay nothing"). An
  * in-process test IS the drill surface, so it installs the hook itself --
  * setFault alone only stores the record; without the hook the seam consults

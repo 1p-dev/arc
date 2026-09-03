@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 // #544. Two crawlers walk the same workspace tree: the plugin's, which produces
-// the documents the gateway ships, and the search-indexer's, which produces the
+// the documents the runtime ships, and the search-indexer's, which produces the
 // documents a reconcile compares them against. They are separate code in
 // separate packages, and nothing but this test makes them agree.
 //
@@ -26,9 +26,9 @@ vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceList: async () => (workspace ? [workspace] : []),
 }));
 
-// One vi.mock per gateway module: the four readers came off ONE seam and now
+// One vi.mock per runtime module: the four readers came off ONE seam and now
 // come from four modules, and a single double left on the seam would be inert
-// against a gateway module that imports them directly.
+// against a runtime module that imports them directly.
 vi.mock("../../runtime/src/jobs/store/jobs.js", () => ({ getJob: async () => null }));
 vi.mock("../../runtime/src/jobs/store/activities.js", () => ({ listActivities: async () => [] }));
 vi.mock("../../runtime/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));

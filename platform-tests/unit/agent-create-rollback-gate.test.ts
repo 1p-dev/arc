@@ -19,7 +19,7 @@ vi.mock("../../runtime/src/config/mutate.js", () => ({
   SKIP_WRITE: configWrite.skip,
 }));
 // The consumer imports the seam now (chunk 11 moved the module to the
-// gateway), so mocking the old plugin path would be INERT.
+// runtime), so mocking the old plugin path would be INERT.
 vi.mock("../../runtime/src/agents/registry/agent-workspace-bootstrap.js", () => ({
   bootstrapAgentWorkspace: vi.fn(async () => ({ filesWritten: [] })),
 }));
@@ -27,7 +27,7 @@ vi.mock("../../runtime/src/agents/registry/provision.js", () => ({
   avatarAssetsDir: () => "/does-not-exist",
   WORKER_PLUGIN_TOOLS: [],
 }));
-// `easy-agents` was one seam over three gateway modules; the doubles follow
+// `easy-agents` was one seam over three runtime modules; the doubles follow
 // the code to each of them.
 vi.mock("../../runtime/src/agents/agent-registry.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

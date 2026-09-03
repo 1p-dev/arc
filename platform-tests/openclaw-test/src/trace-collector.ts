@@ -1,8 +1,8 @@
 /**
- * Trace collector -- subscribes to gateway agent events and builds
+ * Trace collector -- subscribes to runtime agent events and builds
  * structured trace trees from lifecycle + tool call events.
  *
- * Gateway event format (stream-based):
+ * Runtime event format (stream-based):
  *   { stream: "lifecycle", data: { phase: "start"|"end" }, sessionKey, runId, seq, ts }
  *   { stream: "assistant", data: { text, delta }, sessionKey, runId, seq, ts }
  *   { stream: "tool",      data: { phase: "start"|"result", name, ... }, sessionKey, runId, seq, ts }
@@ -13,14 +13,14 @@ import type { GatewayTestClient } from "./gateway-client.js";
 import type { AgentEvent, Trace, TraceEvent, TraceEventType, Unsubscribe } from "./types.js";
 
 function classifyEvent(event: AgentEvent): TraceEventType {
-  // Gateway events use two conventions:
+  // Runtime events use two conventions:
   //   1. stream-based: { stream: "lifecycle"|"assistant"|"tool", data: { phase, ... } }
   //   2. event-based:  { event: "chat"|"lifecycle:start"|"tool_call"|... }
   const stream = (event as Record<string, unknown>).stream as string | undefined;
   const data = (event as Record<string, unknown>).data as Record<string, unknown> | undefined;
   const e = event.event ?? "";
 
-  // Stream-based format (primary gateway format)
+  // Stream-based format (primary runtime format)
   if (stream === "lifecycle") {
     const phase = data?.phase as string | undefined;
     if (phase === "start") return "lifecycle:start";

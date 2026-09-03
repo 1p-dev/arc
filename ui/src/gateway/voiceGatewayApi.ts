@@ -15,7 +15,7 @@ function unwrap<T>(response: GatewayResponse<T>, fallback: string): T {
   return response.payload;
 }
 
-/** Make gateway voice errors more actionable. */
+/** Make runtime voice errors more actionable. */
 function classifyGatewayVoiceError(message: string): string {
   const lower = message.toLowerCase();
 
@@ -129,7 +129,7 @@ export type VoiceEventKind = "error" | "no-response" | "reconnected" | "interrup
 /**
  * Record a voice call event as an in-line system transcript entry on the
  * session (rendered as a SystemNoticeCard, forwarded to the model per the
- * gateway's per-event policy). Fire-and-forget: a failed report must never
+ * runtime's per-event policy). Fire-and-forget: a failed report must never
  * disturb the call itself.
  */
 export function reportVoiceEvent(

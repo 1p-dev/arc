@@ -129,7 +129,7 @@ function snapshot(): ResourceSnapshot {
             { name: "npm-cache", bytes: 200_000_000, truncated: false },
           ],
         },
-        // Root-owned sandbox homes: present, real, and unreadable by the gateway.
+        // Root-owned sandbox homes: present, real, and unreadable by the runtime.
         {
           label: "runtime-principals",
           path: "/data/state/runtime-principals",
@@ -341,7 +341,7 @@ describe("SystemResources page", () => {
     expect(screen.getByText(/1 externally managed browser session is visible/)).toBeInTheDocument();
     expect(screen.getByText(/shopping/)).toBeInTheDocument();
     expect(screen.getByText(/pages closed, sign-in kept/)).toBeInTheDocument();
-    // The gateway's own footprint reads as a line of the section description
+    // The runtime's own footprint reads as a line of the section description
     // rather than its own heading.
     expect(screen.getByText(/Easy itself is using/)).toHaveTextContent(
       "Easy itself is using 476.8 MB resident memory.",

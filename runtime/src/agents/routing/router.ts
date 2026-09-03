@@ -298,7 +298,7 @@ export async function primeRouterCatalog(cfg?: EasyConfig): Promise<void> {
 /**
  * Gateway-boot initialisation: one-shot legacy config migration into the
  * store, catalogue prime, and a hygiene pass. Deliberately NOT lazy -- only
- * the gateway may migrate, so unit tests and CLI tooling that resolve models
+ * the runtime may migrate, so unit tests and CLI tooling that resolve models
  * with synthetic configs can never write a developer's real routing.db.
  */
 export async function initModelRouter(params: { cfg: EasyConfig }): Promise<void> {

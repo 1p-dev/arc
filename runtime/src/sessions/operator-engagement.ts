@@ -5,7 +5,7 @@
 // the silent-exit reminder to back off while the operator is driving a
 // worker session directly.
 //
-// Signal source: session_index.lastExternalUserAt. Gateway operator-ingress
+// Signal source: session_index.lastExternalUserAt. Runtime operator-ingress
 // paths record it directly for typed external_user turns; inter-session and
 // internal-system deliveries never touch it. Engagement checks are therefore
 // O(1) exact-session lookups and never scan a transcript. The older text-prefix
@@ -128,7 +128,7 @@ function isAbortTranscriptLine(parsed: unknown): boolean {
     if (!data || typeof data !== "object") return false;
     const fields = data as Record<string, unknown>;
     if (fields.error !== "aborted") return false;
-    // "aborted" alone does not say who. A gateway takedown writes the same
+    // "aborted" alone does not say who. A runtime takedown writes the same
     // word as the operator pressing stop, and reading it as the operator made
     // a deploy restart pause an orchestrated job with "Operator interrupted
     // task X" against someone who did nothing (#547).

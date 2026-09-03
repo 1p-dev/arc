@@ -4,7 +4,7 @@
  * the before/after tool-call hooks that rewrite the reference and clean the
  * staged copy. Moved verbatim from the plugin by plugin-migration chunk 23; the
  * plugin's boot still installs the hooks through the `easy-workspaces` seam
- * until the gateway registers its own hooks (chunk 22's mechanism).
+ * until the runtime registers its own hooks (chunk 22's mechanism).
  */
 import { constants } from "node:fs";
 import { copyFile, rm } from "node:fs/promises";

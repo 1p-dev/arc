@@ -134,7 +134,7 @@ beforeAll(async () => {
   // Under vitest both stores default to `:memory:`, one per module graph, so
   // the two graphs would never see each other's rows and every case below
   // would fail for a reason that has nothing to do with the singletons. Point
-  // both graphs' stores at one file pair, the way one gateway process has one
+  // both graphs' stores at one file pair, the way one runtime process has one
   // easy.db and one sessions.db.
   pluginEasyDb = (await jiti.import(
     path.join(HERE, "..", "easy-db", "database.ts"),

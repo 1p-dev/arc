@@ -1,5 +1,5 @@
 /**
- * The nine `prompt-config.*` gateway methods: the per-agent prompt-tuning panel
+ * The nine `prompt-config.*` runtime methods: the per-agent prompt-tuning panel
  * behind the UI's PromptTab.
  *
  *   get / set          read or overwrite a workspace's prompt-config.json
@@ -43,7 +43,7 @@ import { resolveRoleHint, resolveSkillsRoleHint } from "./roles.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 
 /**
- * Register every `prompt-config.*` gateway method. Backs the per-agent
+ * Register every `prompt-config.*` runtime method. Backs the per-agent
  * prompt-tuning panel in the UI:
  *   - get / set — read or overwrite a workspace's prompt-config.json
  *   - defaults — return the shipped default configs for every role hint

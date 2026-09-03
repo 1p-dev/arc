@@ -5,9 +5,9 @@
  *
  * Split out of `plugin/src/flowTriggerRuntime.ts` on 2026-08-30. The half that
  * stayed behind is the half that needs the plugin api: `registerFlowTriggerGateway`
- * registers gateway methods, and `fireCompiledTrigger` threads `api` through to
+ * registers runtime methods, and `fireCompiledTrigger` threads `api` through to
  * `requestFlowRunHealing`. Everything here is decidable from its arguments plus
- * the build and trigger stores, which is why it can live in the gateway while
+ * the build and trigger stores, which is why it can live in the runtime while
  * they cannot yet.
  *
  * `buildChannelMessageTriggerInput` is the single source of truth for the
@@ -231,7 +231,7 @@ function activationBuildFreshness(
  *
  * What still gates an internal trigger is where it comes from: a flow provider
  * must be approved and active before `emitProviderEvent` dispatches to it, and
- * nothing else in the gateway publishes onto that path at all.
+ * nothing else in the runtime publishes onto that path at all.
  */
 export function flowTriggerDeclaresInternalEventIngress(
   subscription: FlowTriggerSubscription,

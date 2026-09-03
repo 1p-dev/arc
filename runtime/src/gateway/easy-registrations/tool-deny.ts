@@ -99,8 +99,8 @@ export async function ensureToolsDenied(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
 ): Promise<void> {
   // Locked read-modify-write with a runtime snapshot refresh (#139): the raw
-  // disk write left the running gateway's pinned snapshot stale, so the deny
-  // list neither took effect until restart nor survived the gateway's next
+  // disk write left the running runtime's pinned snapshot stale, so the deny
+  // list neither took effect until restart nor survived the runtime's next
   // own config write. Fail-open: a lock timeout or unreadable config must
   // never brick boot.
   try {

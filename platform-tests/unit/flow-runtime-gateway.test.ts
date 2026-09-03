@@ -147,7 +147,7 @@ function makeApi(options: { assistantText?: string; gatewayOutbound?: boolean } 
     },
   };
   registerFlowRuntimeGateway(api as any);
-  // Boot registers the healing host alongside the gateway; healing reads the
+  // Boot registers the healing host alongside the runtime; healing reads the
   // slot rather than being handed the api, so a suite that skips this gets
   // `healing_unavailable` instead of a pass.
   registerFlowRuntimeHealingHost({
@@ -468,7 +468,7 @@ describe("flow runtime gateway", () => {
   it("triggers healing from an error-level log on the artifact bridge surface (#475)", async () => {
     const run = createTestRun();
     makeApi();
-    // Production order: the v4 verbs register after the v3 gateway
+    // Production order: the v4 verbs register after the v3 runtime
     // (plugin/index.ts), so a stale v4 bridge overwrite would surface here.
     registerCoreVerbs({ registerGatewayMethod() {} } as any);
     const log = getFlowRuntimeLocalBridgeHandlerForTests("flow.runtime.log");
@@ -503,7 +503,7 @@ describe("flow runtime gateway", () => {
     registerFlowRuntimeGateway(api as any);
     registerCoreVerbs(api as any);
 
-    // The gateway registry is first-wins and warns on duplicates (#466): the
+    // The runtime registry is first-wins and warns on duplicates (#466): the
     // v4 copies of the six shared names must not reach it at all.
     expect(collisions).toEqual([]);
 

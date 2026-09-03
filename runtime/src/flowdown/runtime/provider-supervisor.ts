@@ -90,7 +90,7 @@ export interface FlowProviderSupervisorRuntimeDependencies {
  * than module-scoped: the plugin loader evaluates this module a second time
  * through jiti, and two maps would mean a provider started through one graph
  * cannot be stopped through the other -- the child would keep running, holding
- * its gateway capability, with the run row already marked stopped.
+ * its runtime capability, with the run row already marked stopped.
  */
 const ACTIVE_RUNS_KEY = Symbol.for("easy.flowdown.runtime.provider-supervisor-active-runs");
 const OVERRIDES_KEY = Symbol.for("easy.flowdown.runtime.provider-supervisor-overrides");

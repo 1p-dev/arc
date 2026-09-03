@@ -90,7 +90,7 @@ export async function loadSessionStore(): Promise<Record<string, SessionMeta>> {
   }
 
   for (const agentId of agentDirs) {
-    // Read from the gateway's SQLite store via the provider. The storePath only
+    // Read from the runtime's SQLite store via the provider. The storePath only
     // supplies the agent namespace -- sessions.json no longer exists on disk
     // (the migration renamed it to .premigration.bak), so a direct file read
     // would return nothing.
@@ -111,7 +111,7 @@ export async function loadSessionStore(): Promise<Record<string, SessionMeta>> {
 }
 
 /**
- * Point-query a single session's metadata by key (O(1)) from the gateway store.
+ * Point-query a single session's metadata by key (O(1)) from the runtime store.
  * Derives the owning agent from the key or uses the explicit fallback agent.
  */
 export function loadSessionMetaPoint(

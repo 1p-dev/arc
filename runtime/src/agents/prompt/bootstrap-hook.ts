@@ -28,7 +28,7 @@ import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.
  *     bootstrap file so it needs explicit injection here)
  *
  * Deduplicates by absolute path because Easy evaluates the plugin
- * twice (hooks context + gateway context) and this hook fires once per
+ * twice (hooks context + runtime context) and this hook fires once per
  * eval — without dedup the same custom file is appended on each call.
  */
 export function installAgentBootstrapHook(api: EasyPluginApi): void {
@@ -68,7 +68,7 @@ export function installAgentBootstrapHook(api: EasyPluginApi): void {
 
       // Inject enabled custom files from workspace.
       // Deduplicate by absolute path -- Easy evaluates the plugin twice
-      // (hooks context + gateway context), so this hook can fire twice per
+      // (hooks context + runtime context), so this hook can fire twice per
       // bootstrap call.  Without dedup the same custom file gets appended
       // on each invocation.
       const existingPaths = new Set(

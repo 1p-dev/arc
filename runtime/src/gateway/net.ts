@@ -223,7 +223,7 @@ export function isLocalGatewayAddress(ip: string | undefined): boolean {
 }
 
 /**
- * Resolves gateway bind host with fallback strategy.
+ * Resolves runtime bind host with fallback strategy.
  *
  * Modes:
  * - loopback: 127.0.0.1 (rarely fails, but handled gracefully)

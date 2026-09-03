@@ -1,7 +1,7 @@
 // Contacts directory — CRUD + lookups.
 //
 // Backs target resolution for `ask_human` / `notify_human` and the
-// agent-facing contact_* tools. The schema lives in the gateway's
+// agent-facing contact_* tools. The schema lives in the runtime's
 // easy-db/orchestration-schema.ts (tables `contacts` + `contact_channels`);
 // this module is the only
 // place that writes or reads those tables outside of the schema

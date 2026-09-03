@@ -8,7 +8,7 @@
  *   3. `AGENTS.md`          -- one agent (its workspace file, owned elsewhere)
  *
  * This module owns the exact locations of the first two, plus the guarded
- * read/write service the gateway RPCs use. Nothing else may rebuild these
+ * read/write service the runtime RPCs use. Nothing else may rebuild these
  * paths: the site file follows the resolved state dir (NOT `$HOME`), and the
  * project file follows the immutable project id under the existing project
  * content root, so renaming a Project or repointing its default Workspace

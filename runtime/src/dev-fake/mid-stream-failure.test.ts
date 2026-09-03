@@ -108,7 +108,7 @@ describe("mid-stream failure modes", () => {
     // Real partial output reached the client before the failure.
     expect(contentOf(frames).length).toBeGreaterThan(0);
 
-    // The failure is on the data channel, classified so the gateway's matchers
+    // The failure is on the data channel, classified so the runtime's matchers
     // see an overload rather than an unknown shape.
     const errorFrame = frames.find((f) => f.includes('"error"'));
     expect(errorFrame, "expected an error frame after the partial content").toBeTruthy();

@@ -253,7 +253,7 @@ export function appendSystemEntryToTranscript(
 /**
  * Append a system entry to a session's transcript: a typed, in-line record of a
  * system event (error, limit, restart, notice). The single, canonical way to
- * write one -- every emitter (chat error path, abort, model fallback, gateway
+ * write one -- every emitter (chat error path, abort, model fallback, runtime
  * restart) goes through here so the shape, provenance, and forwarding policy
  * stay consistent.
  *
@@ -369,7 +369,7 @@ async function ensureMainSessionForBootNotice(sessionKey: string): Promise<void>
 
 /**
  * Queue a system entry behind any active work for the same session before
- * appending it through the canonical writer. Use this at asynchronous gateway
+ * appending it through the canonical writer. Use this at asynchronous runtime
  * boundaries where another turn may still hold a live SessionManager. Callers
  * that already execute inside the session lane must use appendSystemEntry()
  * directly to avoid queueing behind themselves.
@@ -379,7 +379,7 @@ export function appendSystemEntryInSessionLane(
   options?: {
     beforeTranscriptWrite?: () => void | Promise<void>;
     /**
-     * Write even though the gateway is draining. For the notices that exist
+     * Write even though the runtime is draining. For the notices that exist
      * BECAUSE of the drain: without it they queue behind the very shutdown
      * they report and are rejected, which is how #546's interruption notice
      * was lost on its first live run.

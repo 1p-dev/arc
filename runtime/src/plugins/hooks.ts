@@ -115,7 +115,7 @@ export type HookRunnerOptions = {
   /** If true, errors in hooks will be caught and logged instead of thrown */
   catchErrors?: boolean;
   /**
-   * Typed hooks the gateway registers ITSELF (plugin-migration chunk 22:
+   * Typed hooks the runtime registers ITSELF (plugin-migration chunk 22:
    * `core-registrations.ts`), read lazily. They are appended AFTER every
    * plugin's typed hooks before the priority sort, so within one priority the
    * plugins' registration order holds exactly and a core hook runs where the
@@ -182,7 +182,7 @@ function getHooksForNameAndPlugin<K extends PluginHookName>(
  * an empty filter that would drop every tool.
  *
  * Module-scope and exported because the attempt site applies the SAME
- * semantics when combining the gateway decider's allow list (computed from
+ * semantics when combining the runtime decider's allow list (computed from
  * `toolVisibilityInputs`) with any plain `tools` filters other plugins set.
  */
 export const mergeBeforePromptBuildToolsFilter = (
@@ -264,7 +264,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     tools: mergeBeforePromptBuildToolsFilter(acc?.tools, next.tools),
     // Tool-visibility inputs are gathered by exactly one plugin (the one that
     // owns the agent surface); first defined wins, matching modelOverride.
-    // The gateway's decider output is intersected with plain `tools` filters
+    // The runtime's decider output is intersected with plain `tools` filters
     // at the attempt site, so cross-plugin semantics are unchanged.
     toolVisibilityInputs: acc?.toolVisibilityInputs ?? next.toolVisibilityInputs,
   });
@@ -1007,7 +1007,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
   }
 
   // =========================================================================
-  // Gateway Hooks
+  // Runtime Hooks
   // =========================================================================
 
   /**
@@ -1052,7 +1052,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
 
   /**
    * The owners (plugin ids) of a hook name's registrations, in the order they
-   * run. Read by the order pins; the gateway's own hooks report their core id.
+   * run. Read by the order pins; the runtime's own hooks report their core id.
    */
   function getHookOwners(hookName: PluginHookName): string[] {
     return hooksFor(hookName).map((h) => h.pluginId);
@@ -1090,7 +1090,7 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     runSubagentDeliveryTarget,
     runSubagentSpawned,
     runSubagentEnded,
-    // Gateway hooks
+    // Runtime hooks
     runGatewayStart,
     runGatewayStop,
     // Utility

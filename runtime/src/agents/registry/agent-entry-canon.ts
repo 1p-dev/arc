@@ -25,7 +25,7 @@ import {
 } from "../tools/policy/agent-groups.js";
 import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-// The plugin-sdk alias for `writeAgentProfile`; gateway code uses the real name.
+// The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { writeAgentProfile } from "../agent-registry.js";
 import type { ProvisionLogger } from "./provision-types.js";
 

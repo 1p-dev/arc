@@ -8,7 +8,7 @@ type LoggingConfig = EasyConfig["logging"];
 // G1 patch (turn-timing follow-up): this function runs on EVERY log emission
 // (getConsoleSettings -> resolveConsoleSettings -> readLoggingConfig), and a
 // CPU profile showed the repeated readFileSync + JSON5 parse of the full
-// config file dominating gateway busy time (~25%). Cache the parsed logging
+// config file dominating runtime busy time (~25%). Cache the parsed logging
 // section in a single module-level entry validated against the file's
 // mtime + size on every call: a stat per log line instead of a parse. Any
 // write to the config invalidates on the next read, so there is no staleness

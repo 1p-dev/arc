@@ -4,7 +4,7 @@
  *
  * These were written against the plugin harness, whose alias resolved the
  * `easy/plugin-sdk/*` specifiers this module used to import. Chunk 11b moved
- * the module into the gateway, where it imports `provider-refresh.ts` directly,
+ * the module into the runtime, where it imports `provider-refresh.ts` directly,
  * so the harness alias is gone and the one host boundary is doubled explicitly.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

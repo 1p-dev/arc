@@ -75,7 +75,7 @@ describe("backup manifest helpers", () => {
     // `skipped` records what an export deliberately left out (an empty skill
     // directory, say). It was added to the v6 manifest without bumping the
     // schema version, which is only safe because every predicate here is a
-    // PRESENCE check rather than an exhaustive key check -- an older gateway
+    // PRESENCE check rather than an exhaustive key check -- an older runtime
     // reading a newer archive ignores the field. This is that claim, pinned:
     // a backup format is the one place a silent shape change loses data.
     const manifest = {

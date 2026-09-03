@@ -117,7 +117,7 @@ vi.mock("../../runtime/src/context-sources/service.js", () => ({
 }));
 
 // TWO doubles, not one: these four names came off a single `projects` seam and
-// the provider now imports them from two gateway modules. Left as one seam
+// the provider now imports them from two runtime modules. Left as one seam
 // double all four go inert -- which is exactly how this suite failed on the
 // first run after the move, with `projectAssociations` silently empty.
 vi.mock("../../runtime/src/projects/memory-connections.js", async (importOriginal) => ({
@@ -759,7 +759,7 @@ describe("Memory Space provider", () => {
   ]);
 
   it("classifies every machine code the Memory Space path can throw, or explicitly does not", async () => {
-    // Repo-relative, one entry per file: the registry is the gateway's since
+    // Repo-relative, one entry per file: the registry is the runtime's since
     // chunk 08 moved it, while the provider is still in the plugin. A shared
     // "plugin/src" root here would read a file that no longer exists and this
     // suite would fail for the wrong reason.

@@ -661,7 +661,7 @@ function matchesBindingScope(match: NormalizedBindingMatch, scope: BindingScope)
  *
  * It is dependency-injected rather than imported so route resolution stays pure
  * configuration: unit tests and CLI paths never touch the session store, and only
- * the gateway - the surface that owns live inbound traffic - installs it.
+ * the runtime - the surface that owns live inbound traffic - installs it.
  */
 export type LegacyDirectResumeProbe = (params: {
   cfg: EasyConfig;

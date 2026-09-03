@@ -2,7 +2,7 @@
  * Reconcile — the boot self-heal. Compares the current brand source against
  * the index sidecar and regenerates the asset dir only when they diverge
  * (fresh pod, volume reset, a logo that predates this feature, or a brand
- * edited while the gateway was down). Cheap no-op in the common case.
+ * edited while the runtime was down). Cheap no-op in the common case.
  *
  * Takes the source as an argument rather than reading site-settings, so
  * branding/ stays free of a site-settings import; the caller wires the two.

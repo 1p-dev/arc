@@ -17,8 +17,8 @@ import { createSkillsLoadTool } from "../../runtime/src/agents/skills/tools/load
 import { createSkillsSearchTool } from "../../runtime/src/agents/skills/tools/search-tool.js";
 
 // `bundledRoots` is the required first argument since chunk 13 moved this
-// tool to the gateway: only the plugin can locate its own bundled skill
-// content, so the gateway takes it as a dependency. The suites below
+// tool to the runtime: only the plugin can locate its own bundled skill
+// content, so the runtime takes it as a dependency. The suites below
 // exercise workspace and project skills, so an empty root list is right.
 const bundledRoots = () => [] as string[];
 

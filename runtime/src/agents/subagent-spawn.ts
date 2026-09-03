@@ -465,7 +465,7 @@ export async function spawnSubagentDirect(
 
   // Load-governor admission (#138 Phase 3), checked here in the validation
   // phase so the tool path gets a clean typed refusal before any session
-  // mutation. The gateway `agent` handler holds the authoritative gate (seam
+  // mutation. The runtime `agent` handler holds the authoritative gate (seam
   // and loopback spawns bypass this function entirely) and does the dark-mode
   // observation for this path — checking here too would double-count, so this
   // belt only runs when the governor is actually enforcing.
@@ -1042,7 +1042,7 @@ export async function spawnSubagentDirect(
     }
   }
 
-  // Emit lifecycle event so the gateway can broadcast sessions.changed to SSE subscribers.
+  // Emit lifecycle event so the runtime can broadcast sessions.changed to SSE subscribers.
   emitSessionLifecycleEvent({
     sessionKey: childSessionKey,
     reason: "create",

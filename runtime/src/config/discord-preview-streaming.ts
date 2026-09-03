@@ -105,7 +105,7 @@ export function resolveDiscordPreviewStreamMode(
     return params.streaming ? "partial" : "off";
   }
   // Discord preview streaming edits can hit aggressive rate limits, especially
-  // when multiple gateways or multiple bots share the same account/server. Keep
+  // when multiple runtimes or multiple bots share the same account/server. Keep
   // the default off unless the operator opts in explicitly.
   return "off";
 }

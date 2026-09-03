@@ -1,12 +1,12 @@
 /**
  * Active-runs set for gateway-restart detection.
  *
- * A run that is interrupted by a gateway restart (crash, deploy, OOM) otherwise
+ * A run that is interrupted by a runtime restart (crash, deploy, OOM) otherwise
  * leaves the chat silently hung -- the in-memory run state is gone and nothing
  * tells the user why. This is the cheap, definitive way to surface that as an
  * in-line `gateway-restart` system entry:
  *
- *   - Each gateway process gets a fresh restart GUID at boot.
+ *   - Each runtime process gets a fresh restart GUID at boot.
  *   - On run start we record {sessionKey, runId, instanceId} in a tiny file;
  *     on run end/error we remove it.
  *   - At boot, stale sessions are handed to the runtime-owned durable session
@@ -15,7 +15,7 @@
  *     it, so the same restart can never be replayed.
  *   - A later restart is a new event and can recover an interrupted continuation.
  *     Consecutive restart count is carried forward so automatic recovery pauses
- *     when the gateway appears to be crash-looping, unless the operator overrides it.
+ *     when the runtime appears to be crash-looping, unless the operator overrides it.
  *   - If the durable handoff fails, the existing pre-dispatch and lifecycle
  *     checks retain the marker and surface the same canonical restart input on
  *     the next run.
@@ -181,7 +181,7 @@ function newestRun(runs: ActiveRun[]): ActiveRun {
   return runs.reduce((latest, run) => (run.startedAt >= latest.startedAt ? run : latest));
 }
 
-/** Tag the next lifecycle record for a queue-owned gateway restart turn. */
+/** Tag the next lifecycle record for a queue-owned runtime restart turn. */
 export function registerGatewayRestartRecoveryRun(
   item: QueuedSessionInput,
 ): (() => void) | undefined {
@@ -289,7 +289,7 @@ export function countActiveAgentsForInstance(
   ).size;
 }
 
-/** Number of distinct agents with an in-flight run in this gateway process. */
+/** Number of distinct agents with an in-flight run in this runtime process. */
 export function getActiveAgentRunCount(): number {
   return countActiveAgentsForInstance(readActiveRuns(), CURRENT_INSTANCE_ID);
 }
@@ -507,10 +507,10 @@ function surfaceGatewayRestartEntry(params: {
   entry: AppendSystemEntryParams;
   mode: "before-dispatch" | "after-active-run";
   /**
-   * For the notice that exists BECAUSE the gateway is draining. Without it the
+   * For the notice that exists BECAUSE the runtime is draining. Without it the
    * lane enqueue is rejected by the very shutdown it is reporting -- measured
    * live on mai: "queued interrupted run notice" immediately followed by
-   * "failed to surface interrupted run: Gateway is draining for restart".
+   * "failed to surface interrupted run: Runtime is draining for restart".
    */
   allowWhileDraining?: boolean;
 }): void {
@@ -650,7 +650,7 @@ export function isGatewayRestartRecoveryRunSuperseded(runId: string): boolean {
 
 /**
  * Queue one automatic continuation for every session left active by an older
- * gateway process. Restart continuations are consumed atomically when claimed
+ * runtime process. Restart continuations are consumed atomically when claimed
  * and are never retried. Only remove the file marker after the queue accepts
  * responsibility; otherwise the existing lazy next-turn notice remains
  * available as fallback. Queue-first ordering plus the stable idempotency key

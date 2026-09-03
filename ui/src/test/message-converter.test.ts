@@ -1085,7 +1085,7 @@ describe("message-converter team-chat identity", () => {
   });
 
   it("never emits duplicate ids for two durable rows sharing one exchange tuple", () => {
-    // The gateway mints teamChat.runId per exchange, so durable rows should
+    // The runtime mints teamChat.runId per exchange, so durable rows should
     // never share the whole tuple in practice -- this pins the converter's
     // defensive guard for malformed or future wire shapes.
     const teamChat = {

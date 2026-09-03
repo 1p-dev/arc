@@ -19,7 +19,7 @@ import {
  * starts the refresh (and registers `platform.versions`) through the
  * `easy-component-versions` seam, which the loader evaluates in its own
  * graph, while the prompt builder renders `## Component versions` from the
- * gateway's graph.
+ * runtime's graph.
  *
  * Two caches would not fail loudly. Boot would fill one, the builder would
  * read the other -- empty for ever -- and the block would simply be absent
@@ -103,7 +103,7 @@ describe("the component-versions cache across plugin loader module graphs", () =
 
   it("a seed on the slot is what the gateway renders, and the plugin graph's RPC answers the same view", async () => {
     // Seed the slot the way a boot-side refresh would, and prove the
-    // gateway's renderer reads it.
+    // runtime's renderer reads it.
     slot().foldVersion = "0.5.50";
     slot().searchVersion = "0.3.174";
     expect(getComponentVersions().fold).toBe("0.5.50");
@@ -112,8 +112,8 @@ describe("the component-versions cache across plugin loader module graphs", () =
     // copies of fold-manager and search-indexer, so the RPC's refresh there
     // reaches the REAL sources and may keep or clear the seeded values. The
     // identity proof is EQUALITY OF VIEWS, robust to either: with one slot
-    // the payload and a fresh gateway read are the same object's fields,
-    // whatever the refresh did; with two slots the gateway would keep this
+    // the payload and a fresh runtime read are the same object's fields,
+    // whatever the refresh did; with two slots the runtime would keep this
     // seed while the plugin answered from its own never-seeded copy.
     const payload = await refreshThrough(pluginGraph.registerComponentVersionsRpc);
     expect(payload).toEqual(getComponentVersions());
@@ -150,7 +150,7 @@ describe("the component-versions cache across plugin loader module graphs", () =
       pluginGraph.startComponentVersionRefresh();
       expect(vi.getTimerCount()).toBe(before);
 
-      // Control: with the slot empty, the gateway graph's start (whose
+      // Control: with the slot empty, the runtime graph's start (whose
       // sources are doubled here) creates exactly one timer.
       s.refreshTimer = null;
       startComponentVersionRefresh();

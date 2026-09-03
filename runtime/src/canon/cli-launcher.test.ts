@@ -18,7 +18,7 @@ import {
  * scripts, and all of those fail loudly. The five basename readers do not: they
  * fail by quietly answering "no". `isMainModule` answering no means the CLI
  * runs no entry-point code and exits 0; `isGatewayArgv` answering no means a
- * running gateway stops being recognised by restart and stale-pid cleanup.
+ * running runtime stops being recognised by restart and stale-pid cleanup.
  * Nothing throws, so the pin has to be the thing that notices.
  */
 

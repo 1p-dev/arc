@@ -169,7 +169,7 @@ export interface UserPromptCardProps {
   isRunning: boolean;
   /** Callback to send the user's answer as the next chat message. */
   onSubmit: (text: string, displayText: string) => void;
-  /** HTTP base URL for the gateway (used for vault POST). */
+  /** HTTP base URL for the runtime (used for vault POST). */
   gatewayHttpBaseUrl?: string;
   /** Per-device operator token used to authenticate the vault POST. */
   gatewayHttpToken?: string;

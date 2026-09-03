@@ -1,8 +1,8 @@
 /**
- * Provider metadata and connection controls over the same gateway RPCs used by
+ * Provider metadata and connection controls over the same runtime RPCs used by
  * Settings. Secret material never enters this agent-facing tool. Connect and
  * authenticated discovery accept only a native VaultRef produced by direct
- * browser capture, and the gateway resolves it inside the provider boundary.
+ * browser capture, and the runtime resolves it inside the provider boundary.
  */
 
 import type { VaultRef } from "../../vault/types.js";
@@ -450,7 +450,7 @@ export function createProvidersTool() {
             // Fully remove a connected provider: providers.delete drops its
             // providers-store row AND its credential binding (auth-profiles), so it
             // disappears from the providers list + model picker AND stops showing
-            // as "configured" (the gateway broadcasts catalogue-changed). Never
+            // as "configured" (the runtime broadcasts catalogue-changed). Never
             // hand-edit the profile/config stores for this. The id is whatever
             // action=list shows (built-in or custom).
             const targetId =
@@ -498,7 +498,7 @@ export function createProvidersTool() {
           }
           case "clear_cooldown": {
             // One account (profileId) or deliberately the whole provider. The
-            // gateway's clear-by-provider branch wipes every sibling account's
+            // runtime's clear-by-provider branch wipes every sibling account's
             // backoff state, so a profileId must never be sent as `provider`:
             // it matches no provider id and clears nothing while looking ok.
             const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";

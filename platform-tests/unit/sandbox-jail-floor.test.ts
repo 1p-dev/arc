@@ -5,7 +5,7 @@ import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "easy/plugin-sdk/tool-policy";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 // The list's one owner since chunk 07 stage one moved the policy data into the
-// gateway; the plugin path is a re-export shim of `easy/plugin-sdk/tool-policy`.
+// runtime; the plugin path is a re-export shim of `easy/plugin-sdk/tool-policy`.
 const policyDir = path.join(repoRoot, "runtime", "src", "agents", "tools", "policy");
 const sourcePath = path.join(policyDir, "agent-groups-access.ts");
 

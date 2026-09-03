@@ -144,7 +144,7 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
 }
 
 /**
- * Register a core gateway method AFTER the static map above was composed --
+ * Register a core runtime method AFTER the static map above was composed --
  * the flip's path (plugin-migration chunk 23): `installEasyRegistrations`
  * records the old plugin's methods here during startup, before
  * `listGatewayMethods()` snapshots the advertised list and before the plugin
@@ -412,7 +412,7 @@ export async function handleGatewayRequest(
     });
   // All handlers run inside a request scope so that plugin runtime
   // subagent methods (e.g. context engine tools spawning sub-agents
-  // during tool execution) can dispatch back into the gateway.
+  // during tool execution) can dispatch back into the runtime.
   try {
     await withPluginRuntimeGatewayRequestScope(
       { context, client, isWebchatConnect },

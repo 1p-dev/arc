@@ -14,7 +14,7 @@ import {
   SKIP_WRITE,
 } from "../../config/mutate.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-// `persistAgentProfile` was the seam's name for this; the gateway calls it
+// `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
 import { writeAgentProfile } from "../agent-registry.js";
 import { persistPreloadSkills } from "./preload-skills.js";
@@ -367,7 +367,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       try {
 
       // --- b) Write the capability profile ---
-      // profile.json IS the registry: the gateway reads it per call and
+      // profile.json IS the registry: the runtime reads it per call and
       // revalidates by stat, so there is nothing to register in memory.
       // Persist profile + preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
       await writeAgentProfile({
@@ -561,7 +561,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // in one message) each wrote a list containing only their own agent,
       // and the last writer silently dropped the rest while every call
       // reported created:true. mutateConfigFile persists via openclaw's
-      // writeConfigFile, so the running gateway's in-process snapshot
+      // writeConfigFile, so the running runtime's in-process snapshot
       // refreshes immediately -- no restart, no reliance on the config-file
       // watcher (which never fires on k8s volumes). SecretRefs are preserved
       // on disk. Generous lock timeout: parallel creates queue behind each

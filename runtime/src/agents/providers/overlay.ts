@@ -15,7 +15,7 @@ import { providersStoreRevision, readProviders } from "./store.js";
  * RPC, which writes the store only).
  * Only CONNECTION is added (baseUrl / api / non-secret meta), plus an empty
  * models[] for reader shape-compatibility (curated/discovered MODELS come from
- * the gateway registry/catalogue, never persisted here); never credentials.
+ * the runtime registry/catalogue, never persisted here); never credentials.
  *
  * Memoised by (config object identity + store revision): the config cache hands
  * back the same object, so a cache hit is a WeakMap lookup; a store mutation

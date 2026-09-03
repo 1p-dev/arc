@@ -11,11 +11,11 @@
  * Re-homed from chunk 17 to chunk 20 by coordinator ruling 2026-08-30 and moved
  * in the commit after these pins were written; they read the same either side.
  *
- * Both readers are doubled at the REAL gateway modules, not at the
+ * Both readers are doubled at the REAL runtime modules, not at the
  * `easy-flowdown-tools` seam, so the same doubles bite after the move.
  * `getAllFlowTriggerSubscriptions` was reached through a one-line re-export in
  * `plugin/src/flowTriggerRuntime.ts` when these were written, itself a
- * re-export of the gateway module doubled here, so the doubles bit through the
+ * re-export of the runtime module doubled here, so the doubles bit through the
  * chain then and directly now.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

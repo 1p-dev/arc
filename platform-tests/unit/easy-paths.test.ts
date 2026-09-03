@@ -23,10 +23,10 @@ import { resolveCanonicalConfigPath, resolveStateDir } from "../../runtime/src/c
 
 /**
  * The plugin's path helpers at the boundary that survived the move into the
- * gateway canon: the names the plugin imports through the `easy-paths` seam,
+ * runtime canon: the names the plugin imports through the `easy-paths` seam,
  * and the answers they give on the two layouts the platform actually runs.
  * The last block is the parity pin: every old name answers exactly as the
- * canon and as the gateway's own resolvers (`config/paths.ts`).
+ * canon and as the runtime's own resolvers (`config/paths.ts`).
  *
  *   bare metal (mai, host.example.com): no EASY_STATE_DIR -- the state dir IS the config
  *                           home, `~/.openclaw`.
@@ -35,10 +35,10 @@ import { resolveCanonicalConfigPath, resolveStateDir } from "../../runtime/src/c
  *                           HOME (`/home/node/.openclaw`).
  *
  * Every layout is driven through the environment, never through an `os` mock:
- * EASY_HOME is honoured by the plugin and the gateway alike, so it is the
+ * EASY_HOME is honoured by the plugin and the runtime alike, so it is the
  * one knob that puts both resolvers in the same temp home. The last block pins
  * the EASY_STATE_DIR / EASY_CONFIG_PATH semantic the plugin shares with
- * the gateway since #647: trimmed, `~`-expanded, resolved.
+ * the runtime since #647: trimmed, `~`-expanded, resolved.
  */
 
 const ENV_KEYS = ["EASY_HOME", "EASY_STATE_DIR", "EASY_CONFIG_PATH"] as const;
@@ -182,10 +182,10 @@ describe("workspace-state path", () => {
 });
 
 // The drift the config-write audit recorded (planning/single-source-of-truth/
-// config-write-map.md, defect candidate 2; #647): the gateway reads
+// config-write-map.md, defect candidate 2; #647): the runtime reads
 // EASY_STATE_DIR and EASY_CONFIG_PATH trimmed, `~`-expanded and
 // resolved; the plugin read the raw string. One padded override sent the two
-// halves of one process to different files. The cases below are the gateway's
+// halves of one process to different files. The cases below are the runtime's
 // semantic, which the plugin now shares.
 describe("env overrides are read the gateway's way (trim, ~-expand, resolve)", () => {
   it("EASY_STATE_DIR is trimmed", () => {

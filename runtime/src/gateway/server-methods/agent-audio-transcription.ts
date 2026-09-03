@@ -7,7 +7,7 @@
  *
  * The shared runner owns provider selection, stored credential resolution,
  * model configuration, limits, proxy support, and API-key rotation. This
- * wrapper only adapts gateway attachments to its file-based contract, whether
+ * wrapper only adapts runtime attachments to its file-based contract, whether
  * they arrive as base64 or as a workspace reference.
  *
  * Decoding here, on the ordinary agent path, is what lets a voice note behave

@@ -186,9 +186,9 @@ function createUnavailableConnectionsRuntime(): PluginRuntime["connections"] {
 
 // ── Process-global gateway subagent runtime ─────────────────────────
 // The gateway creates a real subagent runtime during startup, but runtime-owned
-// plugin registries may be loaded (and cached) before the gateway path runs.
+// plugin registries may be loaded (and cached) before the runtime path runs.
 // A process-global holder lets explicitly gateway-bindable runtimes resolve the
-// active gateway subagent dynamically without changing the default behavior for
+// active runtime subagent dynamically without changing the default behavior for
 // ordinary plugin runtimes.
 
 const GATEWAY_SUBAGENT_SYMBOL: unique symbol = Symbol.for(
@@ -216,7 +216,7 @@ const gatewaySubagentState = resolveGlobalSingleton<GatewaySubagentState>(
  * Set the process-global gateway subagent runtime.
  * Called during gateway startup so that gateway-bindable plugin runtimes can
  * resolve subagent methods dynamically even when their registry was cached
- * before the gateway finished loading plugins.
+ * before the runtime finished loading plugins.
  */
 export function setGatewaySubagentRuntime(subagent: PluginRuntime["subagent"]): void {
   gatewaySubagentState.subagent = subagent;
@@ -224,7 +224,7 @@ export function setGatewaySubagentRuntime(subagent: PluginRuntime["subagent"]): 
 
 /**
  * Reset the process-global gateway subagent runtime.
- * Used by tests to avoid leaking gateway state across module reloads.
+ * Used by tests to avoid leaking runtime state across module reloads.
  */
 export function clearGatewaySubagentRuntime(): void {
   gatewaySubagentState.subagent = undefined;
@@ -247,11 +247,11 @@ export function clearGatewayConnectionsRuntime(): void {
 }
 
 /**
- * The gateway's own accessors over the same slots (plugin-migration chunk 23).
+ * The runtime's own accessors over the same slots (plugin-migration chunk 23).
  * The late-binding proxies below serve PLUGIN runtimes; a gateway module that
  * used to receive these through a plugin's `api.runtime` reads the slot
  * directly instead -- same state, same one-per-process guarantee -- and a call
- * before gateway startup fails with the same unavailable message the proxies
+ * before runtime startup fails with the same unavailable message the proxies
  * would give.
  */
 function requireGatewayRuntime<T>(value: T | undefined, what: string): T {
@@ -276,11 +276,11 @@ export function getGatewayConnectionsRuntime(): PluginRuntime["connections"] {
 /**
  * Create a late-binding subagent that resolves to:
  * 1. An explicitly provided subagent (from runtimeOptions), OR
- * 2. The process-global gateway subagent whenever one has been registered, OR
+ * 2. The process-global runtime subagent whenever one has been registered, OR
  * 3. The unavailable fallback (throws with a clear error message).
  *
  * Late binding is unconditional: inside a gateway process every plugin runtime
- * resolves the live gateway subagent, and outside one the global is never set,
+ * resolves the live runtime subagent, and outside one the global is never set,
  * so the unavailable error is unchanged. It was originally opt-in per call site
  * (`allowGatewaySubagentBinding`, ed6cdbd01), and every occurrence of #194/#326
  * since was an entry point that had not opted in yet.
@@ -333,11 +333,11 @@ export type CreatePluginRuntimeOptions = {
   subagent?: PluginRuntime["subagent"];
   sessionInput?: PluginRuntime["sessionInput"];
   connections?: PluginRuntime["connections"];
-  /** No-op since the gateway late-binding became the default; kept so existing call sites compile. */
+  /** No-op since the runtime late-binding became the default; kept so existing call sites compile. */
   allowGatewaySubagentBinding?: boolean;
-  /** No-op since the gateway late-binding became the default; kept so existing call sites compile. */
+  /** No-op since the runtime late-binding became the default; kept so existing call sites compile. */
   allowGatewaySessionInputBinding?: boolean;
-  /** No-op since the gateway late-binding became the default; kept so existing call sites compile. */
+  /** No-op since the runtime late-binding became the default; kept so existing call sites compile. */
   allowGatewayConnectionsBinding?: boolean;
 };
 

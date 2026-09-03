@@ -15,7 +15,7 @@ import type { FlowProvider } from "../../runtime/src/flowdown/store/provider-reg
 
 /**
  * Characterisation pins for the provider vault runtime, which had no direct
- * coverage of any of its five real exports when it moved into the gateway --
+ * coverage of any of its five real exports when it moved into the runtime --
  * only its two test seams were named anywhere. Written before the move.
  */
 

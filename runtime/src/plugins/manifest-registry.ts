@@ -81,7 +81,7 @@ const registryCache = new Map<string, { expiresAt: number; registry: PluginManif
 
 // Freshness is owned by the explicit clears below (install/enable/disable
 // flows call clearPluginManifestRegistryCache; out-of-process installs
-// restart the gateway via the plugins.* restart-class config reload), so the
+// restart the runtime via the plugins.* restart-class config reload), so the
 // TTL only bounds staleness for unsignalled external edits. The old 1s TTL
 // made the boot-time per-workspace skill/watcher train miss on almost every
 // call (#234).

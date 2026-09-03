@@ -31,7 +31,7 @@ vi.mock("@/components/settings/ProvidersSection", () => ({
   },
 }));
 
-/** The canonical walkthrough session the gateway records for 1.1.0. */
+/** The canonical walkthrough session the runtime records for 1.1.0. */
 const CANONICAL_SESSION_KEY = "agent:main:aa:11111111-2222-4333-8444-555555555555";
 
 const WALKTHROUGH_MESSAGE = "The platform has been updated -- please walk me through the release notes.";
@@ -52,7 +52,7 @@ function pendingStatus() {
   };
 }
 
-/** A gateway whose session lookups report the walkthrough chat as not yet
+/** A runtime whose session lookups report the walkthrough chat as not yet
  *  created, i.e. a first visit rather than a reload. */
 function gatewayWith(handler: (method: string, params?: Record<string, unknown>) => unknown) {
   const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
@@ -168,7 +168,7 @@ describe("UpdateGate Project assignment", () => {
 
     const chat = await screen.findByTestId("update-chat");
     const assignmentCall = request.mock.calls.find(([method]) => method === "session_index.assignInitial");
-    // The gateway's canonical session is what gets prepared and mounted — not a
+    // The runtime's canonical session is what gets prepared and mounted — not a
     // key minted per page load, which is what made a reload look like a rival
     // walkthrough and offer to take itself over.
     expect((assignmentCall?.[1] as { sessionKey: string }).sessionKey).toBe(CANONICAL_SESSION_KEY);

@@ -418,7 +418,7 @@ export function useSidebarSessions(
     }
   }, [allScopeKey, scopeKey]);
 
-  // Initial fetch + refetch on gateway reconnect
+  // Initial fetch + refetch on runtime reconnect
   useEffect(() => {
     doFetch();
     const unsub = gw.onStatus((status) => {
@@ -447,7 +447,7 @@ export function useSidebarSessions(
   }, [doFetch, patchTitleLocal]));
 
   // Engram deliberately bypasses generic plugin hooks and their index events.
-  // Its terminal gateway lifecycle event follows the native catalogue write.
+  // Its terminal runtime lifecycle event follows the native catalogue write.
   useEffect(
     () => gw.on("sessions.changed", (event) => {
       if (isEngramTerminalSessionChange(event)) doFetch();

@@ -5,14 +5,14 @@ import { describe, expect, it } from "vitest";
 /**
  * The helper #615 sits on.
  *
- * "Where a session's work belongs" is decided once, in the gateway
+ * "Where a session's work belongs" is decided once, in the runtime
  * (runtime/src/agents/session-project-workspace.ts), because exec and the
  * other default-write paths live there.
  *
  * This file used to hold the parity guard between that module and the plugin's
  * hand-written ambient mirror (plugin/src/types/openclaw-plugin-sdk.d.ts).
  * The mirror retired with the plugin: there is one implementation, compiled
- * from gateway source everywhere, so the drift the guard watched for cannot
+ * from runtime source everywhere, so the drift the guard watched for cannot
  * happen any more. What survives is the shape pin the mirror cases leaned on.
  */
 

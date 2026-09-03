@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
  * Cadence for the always-on "usage" surfaces: the header provider chips
  * (Claude / ChatGPT / Ollama), the "/" command usage panel, and the
  * session-token fallback. Two minutes keeps the numbers feeling live during a
- * working session without hammering the gateway.
+ * working session without hammering the runtime.
  *
  * Spam is bounded on two sides: this hook suspends polling while the tab is
  * hidden, and the underlying RPC caches (see `providerUsage.ts` /
@@ -15,7 +15,7 @@ import { useEffect, useRef } from "react";
  *
  * Deliberately NOT used for the Usage analytics page (`sessions.usage`): that
  * call reads every session transcript from disk and polling it has OOM'd the
- * gateway before (see `useHeaderStats`).
+ * runtime before (see `useHeaderStats`).
  */
 export const USAGE_POLL_INTERVAL_MS = 120_000;
 
@@ -24,7 +24,7 @@ export const USAGE_POLL_INTERVAL_MS = 120_000;
  * immediately whenever the tab regains visibility after being hidden.
  *
  * The interval is torn down while the tab is hidden, so a backgrounded tab
- * never touches the gateway; on refocus we pull a fresh value at once so a tab
+ * never touches the runtime; on refocus we pull a fresh value at once so a tab
  * left open for hours shows current numbers rather than a stale snapshot.
  *
  * Initial load is the caller's responsibility (a mount/connect effect) -- this

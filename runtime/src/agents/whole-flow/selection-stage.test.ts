@@ -16,7 +16,7 @@
  * missed?" must not itself be missed, so these live in a normally-named file
  * collected by the `runtime-agents` lane of `scripts/test-all.sh`. The e2e
  * exclusion is by FILENAME, not capability: driving the runner needs no live
- * gateway, only the shared harness's mocks and a temp agent directory.
+ * runtime, only the shared harness's mocks and a temp agent directory.
  *
  * Plumbing comes from {9a2}'s `test-helpers/embedded-rotation-harness.ts`. The
  * store writer is local because the harness seeds `api_key` accounts and its

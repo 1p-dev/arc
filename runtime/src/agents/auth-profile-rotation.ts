@@ -3,7 +3,7 @@
 //
 // The runner has always done this, but as closures inside `runEmbeddedPiSession`
 // that capture a dozen mutable locals -- so every OTHER dispatch path in the
-// gateway silently got "one account, never rotate". The compactor is where that
+// runtime silently got "one account, never rotate". The compactor is where that
 // surfaced: it dispatches directly, so an operator with several Anthropic
 // accounts (two expired) saw `403 terminated` on every compaction while normal
 // turns rotated to the healthy account and carried on.
@@ -337,7 +337,7 @@ export async function runWithAuthProfileRotation<T>(
         // selector already yielded off it (a cooled pin), in which case attempt
         // one is ALREADY somewhere else. Without a named account we cannot tell
         // the two apart, so the first attempt keeps its headers: a provider
-        // whose credential lives only in a header (a gateway's
+        // whose credential lives only in a header (a runtime's
         // `cf-aig-authorization`) must not lose it to a rotation that has not
         // happened yet.
         rotated:

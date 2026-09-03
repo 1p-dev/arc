@@ -1,6 +1,6 @@
 /**
  * Shared agent-teardown core — the ONE implementation of "remove an agent
- * from the platform", used by both the `agent.delete` gateway RPC (UI path,
+ * from the platform", used by both the `agent.delete` runtime RPC (UI path,
  * trashes data) and the `agent_delete` tool (confirm-locked chat path, keeps
  * data). Extracted from the RPC handler after the tool's adversarial review
  * found the tool-only reimplementation missed teardown steps the RPC already
@@ -316,7 +316,7 @@ export async function teardownAgentRegistration(params: {
   }
 
   // 7) Persisted profile.json. Disk is the only source of truth now -- there
-  //    is no in-memory registry to unregister from -- but drop the gateway's
+  //    is no in-memory registry to unregister from -- but drop the runtime's
   //    cached copy too so a recreated agent on the same id cannot inherit the
   //    dead agent's role, domain and strengths.
   try {

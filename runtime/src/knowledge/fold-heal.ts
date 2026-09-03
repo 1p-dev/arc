@@ -69,7 +69,7 @@ export function readHealDb(mainWorkspace: string): HealDb | null {
 
 /**
  * Wait until the fold server answers /health, bounded. The fold container
- * starts in parallel with the gateway and is routinely ~20-30s behind it
+ * starts in parallel with the runtime and is routinely ~20-30s behind it
  * (live tenant roll 2026-07-03: the heal sweep fired 22s before fold was up
  * and every call failed). Boot sweeps must wait for readiness or they no-op
  * until the NEXT roll. Returns false when fold never came up (or isn't

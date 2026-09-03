@@ -1,7 +1,7 @@
 /**
  * Shared bound on content-bearing tool payloads, in both directions.
  *
- * Whole-payload tool paths were OOM-killing the gateway. Measured on a 64 MB
+ * Whole-payload tool paths were OOM-killing the runtime. Measured on a 64 MB
  * text file, a read that went readFile -> base64 -> Buffer -> utf-8 peaked at
  * ~386 MB RSS (6x the file) and a read/write round trip at ~472 MB (7.4x).
  * Almost all of it is off-heap -- Buffers and external strings -- so

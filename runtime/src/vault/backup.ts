@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { backup, DatabaseSync } from "node:sqlite";
 
-/** Produce and validate a consistent SQLite snapshot while the gateway remains online. */
+/** Produce and validate a consistent SQLite snapshot while the runtime remains online. */
 export async function createVaultDatabaseSnapshot(
   sourcePath: string,
   destinationPath: string,

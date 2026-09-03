@@ -2,7 +2,7 @@
  * tools_manage -- mutate the agent's permanent tool visibility config.
  *
  * Persists to prompt-config.json so the change survives session ends and
- * gateway restarts. Use this when a tool or toolset is core to the agent's
+ * runtime restarts. Use this when a tool or toolset is core to the agent's
  * role and should always be available, not just for the current session.
  *
  * Actions:

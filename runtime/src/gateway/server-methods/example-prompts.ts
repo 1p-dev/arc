@@ -25,7 +25,7 @@ function readTextSafe(filePath: string): string | undefined {
 
 /**
  * `agent.examplePrompts` -- supply the homepage prompt rotator with a batch of
- * example prompts for an agent. The gateway owns the "where to get them" logic
+ * example prompts for an agent. The runtime owns the "where to get them" logic
  * (the agent's own `example-prompts.md`, falling back to main's
  * `default-example-prompts.md`, then a builtin set); the UI just rotates
  * through whatever it gets. An unknown/blank agent id resolves to main so the

@@ -188,7 +188,7 @@ export function SystemResourcesPanel({
         </Link>
       </div>
 
-      {/* Disk (#138 Phase 5): worst watched mount; absent on older gateways. */}
+      {/* Disk (#138 Phase 5): worst watched mount; absent on older runtimes. */}
       {snapshot.disk && snapshot.disk.mounts.length > 0 && (
         <Link
           to="/admin/resources#disk"

@@ -669,7 +669,7 @@ export async function runConfigureWizard(
       customBindHost: nextConfig.gateway?.customBindHost,
       basePath: nextConfig.gateway?.controlUi?.basePath,
     });
-    // Try both newly written and preexisting passwords while the gateway restarts.
+    // Try both newly written and preexisting passwords while the runtime restarts.
     const newPassword =
       process.env.EASY_GATEWAY_PASSWORD ??
       (await resolveGatewaySecretInputForWizard({

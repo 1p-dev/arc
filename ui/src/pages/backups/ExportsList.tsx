@@ -298,7 +298,7 @@ function ExportRow({ rec, onChange }: { rec: ExportRecord; onChange: () => void 
     });
   }, [api, rec.id, rec.status]);
 
-  // SAME-ORIGIN relative path: served by the gateway origin in prod, proxied by
+  // SAME-ORIGIN relative path: served by the runtime origin in prod, proxied by
   // Vite in dev. An absolute httpBaseUrl URL is cross-origin and CORS-blocked.
   const partUrl = (token: string, filename: string): string =>
     `/__files__/${token}/${encodeURIComponent(filename)}`;

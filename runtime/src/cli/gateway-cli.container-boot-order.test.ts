@@ -1,5 +1,5 @@
 /**
- * The container gateway boot ORDER, driven through the real CLI entry.
+ * The container runtime boot ORDER, driven through the real CLI entry.
  *
  * ai.host.example.com crash-looped on 0.3.177 with a persisted config still naming the
  * retired `<image>/easy-models` and `<image>/email` load paths. The repair for
@@ -10,9 +10,9 @@
  * pre-action config guard exited fail-closed first.
  *
  * Issue #221 had already fixed that once, for the argv the test used
- * (`["gateway"]`). The shipped argv is `gateway --bind lan --port 18789`
+ * (`["gateway"]`). The shipped argv is `runtime --bind lan --port 18789`
  * (ops/deploy/start.sh), and `getCommandPathWithRootOptions` -- which knows only
- * the ROOT options -- reads `lan` as the gateway subcommand. `lan` is not on the
+ * the ROOT options -- reads `lan` as the runtime subcommand. `lan` is not on the
  * allow-invalid subcommand list, so the guard exited. The reconcile-in-isolation
  * suite passed throughout.
  *
@@ -322,7 +322,7 @@ describe("container gateway boot order", () => {
   });
 
   // The 1.1 Docker matrix's F1 (vr11-c2-boot1-attempt1, 2026-09-02): the same
-  // boot-order family one level deeper. The guard lets `gateway` through, but
+  // boot-order family one level deeper. The guard lets `runtime` through, but
   // when the persisted installs record predates the now-required `source`
   // field, sanitize cannot repair it by dropping the reported path, run.ts's
   // own loadConfig() dies fail-closed, and the reconcile that scrubs exactly

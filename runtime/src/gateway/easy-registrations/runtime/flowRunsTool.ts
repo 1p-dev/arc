@@ -1,10 +1,10 @@
 // Agent tool: flow_runs_start.
 //
 // Operators want to fire a v4 flow from chat (e.g. "main, run my
-// hello-flow"). The gateway exposes flow.runs.start as an RPC, but
+// hello-flow"). The runtime exposes flow.runs.start as an RPC, but
 // there's no plugin tool that wraps it — so an LLM that wants to
 // fire a flow falls back to ad-hoc shell commands or misuses
-// Easy's `gateway` built-in (which is for process management,
+// Easy's `runtime` built-in (which is for process management,
 // not RPC calls).
 //
 // This tool is the missing piece. It accepts the same params as
@@ -12,7 +12,7 @@
 // returns the run handle (runId + flowName + status). For
 // hand-written demo flows that aren't in a build registry, the
 // caller passes `artifact: {command, args, cwd}` directly. For
-// compiled flows, the gateway resolves the latest accepted build
+// compiled flows, the runtime resolves the latest accepted build
 // from workspaceId+flowName.
 //
 // Pairs with `flow_runs_get` (status check) for observability after
@@ -248,7 +248,7 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
 }
 
 /**
- * Spawn the conductor backbone for an llm-stepped flow (Option A). The gateway
+ * Spawn the conductor backbone for an llm-stepped flow (Option A). The runtime
  * pre-parses the FLOW.md once and passes the parsed `steps` so the spawned
  * artifact vendors only the stepper (not the parser). The conductor injects step
  * 1 into `driverSessionKey` (the caller's session) and owns the durable loop;

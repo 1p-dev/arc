@@ -84,7 +84,7 @@ const BASE_RELOAD_RULES: ReloadRule[] = [
   // Auth profile / failover config (e.g. connecting or removing a provider
   // writes auth.profiles.<id>). Hot: flush the model/provider caches so the
   // new/removed credential is picked up on the next request. Without this rule
-  // an auth.profiles change has no match and forces a full gateway restart.
+  // an auth.profiles change has no match and forces a full runtime restart.
   {
     prefix: "auth",
     kind: "hot",

@@ -1,4 +1,4 @@
-// The browser profiles service must be able to write on a booted gateway (#664).
+// The browser profiles service must be able to write on a booted runtime (#664).
 //
 // Third member of the class, and the reason it is here at all: the #664 census
 // found it structurally identical to `agents.create` -- a candidate spread out
@@ -7,7 +7,7 @@
 // replaces `writeConfigFile` with a spy, so the writer's compare-and-swap never
 // runs.
 //
-// The browser control server runs INSIDE the gateway process
+// The browser control server runs INSIDE the runtime process
 // (`startBrowserControlServerIfEnabled`), so `loadConfig()` there is the
 // provenance-free runtime snapshot exactly as it is in a server-method handler.
 // Both routes reaching this service -- `POST /profiles/create` and

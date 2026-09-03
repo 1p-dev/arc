@@ -132,7 +132,7 @@ describe.skipIf(process.platform !== "linux")("the sandbox CLI reconcile", () =>
  * log. "current" was silent by design; "unavailable" was silent by accident,
  * and that is the one that mattered: when the plugin bundle retired, the script
  * stopped travelling with the deploy, the resolver stopped finding it, and mai
- * kept an Aug-19 CLI under a 2026-09 gateway with no line anywhere saying the
+ * kept an Aug-19 CLI under a 2026-09 runtime with no line anywhere saying the
  * reconcile had given up. A silent no-op and a working reconcile are
  * indistinguishable in a journal, so neither is now silent.
  *

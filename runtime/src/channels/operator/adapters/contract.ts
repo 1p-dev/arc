@@ -75,7 +75,7 @@ export interface OperatorChannelReturnAdapter {
   readonly id: string;
 
   /**
-   * True if the adapter can operate right now (creds configured, gateway
+   * True if the adapter can operate right now (creds configured, runtime
    * wiring ready, etc.). The central router consults this before calling
    * onInbound -- a disabled adapter returns `{matched: false}` without
    * even being asked.

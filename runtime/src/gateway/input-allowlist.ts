@@ -1,5 +1,5 @@
 /**
- * Normalize optional gateway URL-input hostname allowlists.
+ * Normalize optional runtime URL-input hostname allowlists.
  *
  * Semantics are intentionally:
  * - missing / empty / whitespace-only list => no hostname allowlist restriction

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 describe("skills/sherpa-onnx-tts bin script", () => {
   it("loads as ESM and falls through to usage output when env is missing", () => {
-    // The skill content ships as gateway assets since ruling R4.
+    // The skill content ships as runtime assets since ruling R4.
     const scriptPath = path.resolve(
       process.cwd(),
       "assets",

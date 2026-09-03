@@ -13,7 +13,7 @@ import {
  * Issue #669, defects 2 and 3.
  *
  * The sweep runs one `sudo sandbox-agent agent create` per sandboxed agent and
- * awaits each on the gateway's own event loop. Fired from `register()` it
+ * awaits each on the runtime's own event loop. Fired from `register()` it
  * overlapped the boot window in both directions: it competed with boot, and its
  * own wall time was inflated by boot, which is what made the span read 7.0 ->
  * 8.5 -> 9.0s across builds at a CONSTANT two agents.

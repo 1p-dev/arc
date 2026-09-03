@@ -172,7 +172,7 @@ export default {
           "75%": { transform: "translateY(1.5px) scale(0.86)" },
           "85%": { transform: "translateY(0) scale(1)" },
         },
-        // Bounce + slight twist for the gateway connection modal as it enters.
+        // Bounce + slight twist for the runtime connection modal as it enters.
         "gateway-bounce-twist": {
           "0%": { opacity: "0", transform: "scale(0.85) rotate(-8deg)" },
           "55%": { opacity: "1", transform: "scale(1.06) rotate(3deg)" },

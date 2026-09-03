@@ -55,7 +55,7 @@ function signalUnixTarget(pid: number, signal: NodeJS.Signals): boolean {
 }
 
 function killProcessTreeUnix(pid: number, graceMs: number): void {
-  // Service-managed commands have historically run inside the gateway's
+  // Service-managed commands have historically run inside the runtime's
   // process group. Capture descendants before touching the root so that a
   // fast-exiting shell cannot orphan children and hide them from later scans.
   const capturedPids = [pid, ...listUnixProcessTreePids(pid)];

@@ -803,7 +803,7 @@ CHECKERS.C3 = (flow) => {
 // doesn't extract them as structured keywords, so we have to regex-scan.
 // If found AND no channel:operator declared, warn — the runtime tool
 // (`operator_notify`) requires an explicit `channel` field when the
-// gateway has more than one channel adapter configured, and otherwise
+// runtime has more than one channel adapter configured, and otherwise
 // fails dispatch with "Channel is required when multiple channels are
 // configured". Real failure mode caught on ai.host.example.com 2026-05-31 —
 // every hourly run of zendesk-draft-replies died on this for ~6 days.

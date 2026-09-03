@@ -171,7 +171,7 @@ function resolveGatewayRunOptions(opts: GatewayRunOpts, command?: Command): Gate
 async function runGatewayCommand(opts: GatewayRunOpts) {
   coreBootMark("cli-entry"); // uptime here = node start + bundle load/eval (pre-main)
   // Destructive config recovery (backup-ring restore) is runtime-only: a
-  // crash-looping gateway is worse than a one-write-back restore, but no other
+  // crash-looping runtime is worse than a one-write-back restore, but no other
   // process gets to rewrite the config it merely failed to read. Must be set
   // before the first loadConfig() below.
   enableConfigRecoveryForThisProcess();
@@ -217,7 +217,7 @@ async function runGatewayCommand(opts: GatewayRunOpts) {
 
   // Recovery is an async write transaction now. Run it before the first
   // synchronous config read so a corrupt root cannot crash-loop before the
-  // gateway server reaches its own boot snapshot. A salvageable-but-invalid
+  // runtime server reaches its own boot snapshot. A salvageable-but-invalid
   // config is pinned exactly as server startup pins it; loadConfig() remains
   // strict for every unsalvageable failure.
   const bootConfigSnapshot = await readGatewayBootConfigSnapshot();

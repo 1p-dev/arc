@@ -1,10 +1,10 @@
 /**
- * Thin caller for gateway skill-visibility resolution.
+ * Thin caller for runtime skill-visibility resolution.
  *
  * The decision -- what is force-loaded, hinted or merely discoverable, in what
- * order, and in which prompt cache scope -- lives in the gateway
+ * order, and in which prompt cache scope -- lives in the runtime
  * (`runtime/src/agents/skills/visibility.ts`, reached through
- * `easy/plugin-sdk/easy-skills`). This file gathers the four things the gateway
+ * `easy/plugin-sdk/easy-skills`). This file gathers the four things the runtime
  * cannot reach for itself and passes them in:
  *
  *   - the agent's resolved skills policy, from prompt-config, which chunk 13
@@ -25,8 +25,8 @@
 import type { PromptConfig } from "../prompt-config/config.js";
 import { getEffectiveSkillsConfig } from "../prompt-config/config.js";
 // These were reached through the plugin's `skills-sync.ts`, which only
-// RE-EXPORTS them from the gateway; the tie was spurious, so they come from
-// the gateway module directly and nothing has to be injected.
+// RE-EXPORTS them from the runtime; the tie was spurious, so they come from
+// the runtime module directly and nothing has to be injected.
 import {
   discoverProjectSkills,
   discoverWorkspaceSkills,

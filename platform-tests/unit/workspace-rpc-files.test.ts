@@ -9,7 +9,7 @@ import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrches
 import { workspaceHandlers } from "../../runtime/src/gateway/server-methods/workspace.js";
 
 /**
- * The workspace file-browser methods, driven through the gateway's own handler
+ * The workspace file-browser methods, driven through the runtime's own handler
  * table against real stores. Companion to workspace-rpc-crud.test.ts; coverage plan in
  * TESTS.md section N.
  *

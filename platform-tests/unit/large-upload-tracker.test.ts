@@ -11,7 +11,7 @@ import {
 } from "../../runtime/src/workspaces/large-upload-tracker.js";
 
 /**
- * The bridge between an upload that arrives in the gateway and the agent that
+ * The bridge between an upload that arrives in the runtime and the agent that
  * finds out about it on its next turn, pinned before it moves.
  *
  * Everything here is a threshold or a sweep, and both fail silently in the

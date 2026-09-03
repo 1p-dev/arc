@@ -178,7 +178,7 @@ describe("Memory files project scope", () => {
 
   // Remotes are filtered by project ACCESS, so an absent id returns no
   // connection-backed remote at all rather than every one. A Projects-disabled
-  // gateway has no scope to send, and sending nothing hid the operator's cloud
+  // runtime has no scope to send, and sending nothing hid the operator's cloud
   // storage on this tab.
   it("names the concrete project for remotes when Projects are disabled", async () => {
     state.project = {

@@ -88,7 +88,7 @@ function createProjectForProvisioning(input: ProjectSetupCreateInput): Project {
   }
 }
 
-/** Exported for the `project.setup.create` handler, which is the gateway's. */
+/** Exported for the `project.setup.create` handler, which is the runtime's. */
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -387,7 +387,7 @@ export async function ensureProjectDefaults(): Promise<ProjectDefaultsReconcileR
 }
 
 /**
- * Cover compatibility callers which still use the gateway's built-in
+ * Cover compatibility callers which still use the runtime's built-in
  * project.create method. Creation itself remains runtime-owned; this listener
  * asynchronously adds the plugin-owned Workspace resources afterwards.
  */

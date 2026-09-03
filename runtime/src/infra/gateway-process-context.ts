@@ -34,12 +34,12 @@ function readCurrentOwnershipState(): GatewayProcessOwnershipState | undefined {
   return candidate as GatewayProcessOwnershipState;
 }
 
-/** True only while this process owns at least one active gateway lifecycle. */
+/** True only while this process owns at least one active runtime lifecycle. */
 export function isGatewayProcess(): boolean {
   return (readCurrentOwnershipState()?.owners.size ?? 0) > 0;
 }
 
-/** Claim gateway ownership for one lifecycle. The returned release is idempotent. */
+/** Claim runtime ownership for one lifecycle. The returned release is idempotent. */
 export function claimGatewayProcessOwnership(): GatewayProcessOwnershipClaim {
   const store = getOwnershipStore();
   let state = readCurrentOwnershipState();

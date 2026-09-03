@@ -87,7 +87,7 @@ function getMessageInfo(message: string): ErrorInfo {
   const lower = message.toLowerCase();
 
   // Token-specific errors before the generic "unauthorized" bucket — the
-  // gateway reports close-code 1008 with reason "unauthorized: gateway
+  // runtime reports close-code 1008 with reason "unauthorized: runtime
   // token mismatch …", which the previous logic mis-attributed to a
   // generic "session expired" or worse, fell through to "temporarily
   // unavailable". Give the operator a clear, fixable message.

@@ -2,7 +2,7 @@
  * In-app operator channel adapter.
  *
  * The UI reads pending operator_requests rows directly and posts
- * replies via the `operator.respondToRequest` gateway method. The
+ * replies via the `operator.respondToRequest` runtime method. The
  * inbound_claim hook never fires for in-app -- there is no channel-
  * native inbound. This adapter exists only so the registry lookup
  * `adapters.get("in-app")` is never undefined; every method is a

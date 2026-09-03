@@ -18,7 +18,7 @@ const runtime = vi.hoisted(() => ({
     vi.fn<(config: Record<string, any>, options?: Record<string, unknown>) => Promise<void>>(),
 }));
 
-// The doubles name the modules the code IMPORTS. site_admin is a gateway module
+// The doubles name the modules the code IMPORTS. site_admin is a runtime module
 // now: it takes the lock from `config/mutate.js` and reaches the reader and the
 // writer through dynamic imports of `config/io.js`. Doubles of the old
 // `easy-config` and `config-runtime` seams are inert against it, and the suite

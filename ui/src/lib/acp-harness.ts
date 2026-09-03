@@ -39,7 +39,7 @@ export function acpHarnessAvatarUrl(harnessId: string | null | undefined): strin
  * Returns undefined for non-ACP sessions so callers can fall back to the
  * ordinary agent object. The avatar itself resolves through the central
  * `getAgentAvatarFallback` harness mapping (keyed on this id), so the bundled
- * asset is served same-origin and never rewritten to the gateway base URL.
+ * asset is served same-origin and never rewritten to the runtime base URL.
  */
 export function acpHarnessAgentLike(
   sessionKey: string | null | undefined,
@@ -76,7 +76,7 @@ export function acpCardSubtitle(
 /**
  * Whether an ACP child session has ENDED (composer must revert to read-only).
  *
- * Truth model (from the gateway's ACP runtime semantics):
+ * Truth model (from the runtime's ACP runtime semantics):
  * - A DEAD QUEUE OWNER is NOT ended: the runtime metadata persists and the
  *   next prompt revives the session, so a persistent session stays live in
  *   every state (idle / running / error).

@@ -14,7 +14,7 @@
 // primitive handler and gets both wirings for free. Without this,
 // v4 verbs were silently unreachable from artifacts (404 "unknown
 // runtime method") even though they worked over the WebSocket
-// gateway from the SDK.
+// runtime from the SDK.
 
 import type { EasyPluginApi } from "../../../plugins/types.js";
 import { registerFlowRuntimeLocalBridgeHandlers } from "../../../flowdown/runtime/local-bridge.js";
@@ -26,7 +26,7 @@ export function registerRuntimeMethod(
   method: string,
   handler: PrimitiveHandler,
 ): void {
-  // Gateway side (WebSocket / SDK / tests).
+  // Runtime side (WebSocket / SDK / tests).
   api.registerGatewayMethod(method, async ({ params, respond }: any) => {
     try {
       const payload = await handler((params ?? {}) as Record<string, unknown>);

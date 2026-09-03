@@ -9,7 +9,7 @@ type Logger = { info: (message: string) => void; warn: (message: string) => void
 const MAX_ROUTING_ATTEMPTS = 6;
 const ROUTING_RETRY_MS = 1_000;
 
-/** Reconcile fixture-owned per-agent rules through the gateway's routing RPC. */
+/** Reconcile fixture-owned per-agent rules through the runtime's routing RPC. */
 export async function reconcileDevFakeRouting(enabled: boolean, logger: Logger): Promise<void> {
   for (let attempt = 1; attempt <= MAX_ROUTING_ATTEMPTS; attempt += 1) {
     try {

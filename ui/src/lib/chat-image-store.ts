@@ -2,7 +2,7 @@
  * Persistent chat image storage.
  *
  * Uploads user-attached images to a dedicated workspace so they survive
- * page reloads (the gateway does not persist image data in chat.history).
+ * page reloads (the runtime does not persist image data in chat.history).
  * Maintains a localStorage index mapping user message positions to
  * workspace file refs.
  */

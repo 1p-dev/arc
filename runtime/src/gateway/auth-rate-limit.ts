@@ -1,14 +1,14 @@
 /**
- * In-memory sliding-window rate limiter for gateway authentication attempts.
+ * In-memory sliding-window rate limiter for runtime authentication attempts.
  *
  * Tracks failed auth attempts by {scope, clientIp}. A scope lets callers keep
  * independent counters for different credential classes (for example, shared
- * gateway token/password vs device-token auth) while still sharing one
+ * runtime token/password vs device-token auth) while still sharing one
  * limiter instance.
  *
  * Design decisions:
  * - Pure in-memory Map – no external dependencies; suitable for a single
- *   gateway process.  The Map is periodically pruned to avoid unbounded
+ *   runtime process.  The Map is periodically pruned to avoid unbounded
  *   growth.
  * - Loopback addresses (127.0.0.1 / ::1) are exempt by default so that local
  *   CLI sessions are never locked out.

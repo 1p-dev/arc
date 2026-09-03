@@ -1,4 +1,4 @@
-// `agents.create` over RPC must be able to write on a booted gateway (#664).
+// `agents.create` over RPC must be able to write on a booted runtime (#664).
 //
 // On a gateway `loadConfig()` returns the RUNTIME snapshot, not a disk read.
 // That snapshot is rebuilt during boot and carries no read provenance, so a
@@ -8,7 +8,7 @@
 //   ConfigWriteConflictError: Config write candidate has no source baseline;
 //   reload the config and retry.
 //
-// -- and the gateway surfaces that as `INVALID_REQUEST: another process was
+// -- and the runtime surfaces that as `INVALID_REQUEST: another process was
 // writing the config at the same time; nothing was changed -- try again
 // shortly`, which is a lie: nothing else was writing. On mai this refused 4/4
 // creates in 49-78 ms each with the config-write audit JSONL line count static
@@ -258,7 +258,7 @@ describe("agents.delete on a booted gateway", () => {
   // Found by the #664 census and measured on this fixture before it was fixed:
   // `agents.delete` built its candidate from the same provenance-free snapshot
   // and refused every call with the same false concurrency message, so on a
-  // booted gateway the RPC could not delete an agent at all.
+  // booted runtime the RPC could not delete an agent at all.
   it("removes the agent instead of refusing with a conflict nothing caused", async () => {
     await withBootedGateway(async () => {
       const mainBefore = readAgentFileBytes("main");

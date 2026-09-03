@@ -7,8 +7,8 @@ import { FLOWDOWN_ACCESS_PATTERN, FLOWDOWN_CONNECTION_ID_PATTERN, FlowdownCreden
 
 /**
  * Chunk 05 characterisation: every exported tool input schema is a contract
- * with the model (the bytes the gateway normalises and advertises), so the
- * whole module is pinned as data before it moves to the gateway. A schema
+ * with the model (the bytes the runtime normalises and advertises), so the
+ * whole module is pinned as data before it moves to the runtime. A schema
  * that changes shows up here as a snapshot diff, never as a silent drift.
  */
 

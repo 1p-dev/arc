@@ -8,7 +8,7 @@ import {
 
 /**
  * The `.bak` ring rotates per write, so its depth is measured in writes. On
- * 2026-08-19 a corrupted config was written, the gateway restarted through the
+ * 2026-08-19 a corrupted config was written, the runtime restarted through the
  * night, and every one of the six ring slots ended up holding a copy of the
  * damage. Dated copies are the fix: one per day, so churn cannot erode them.
  */

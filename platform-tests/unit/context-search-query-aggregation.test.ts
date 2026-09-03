@@ -30,7 +30,7 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 // whichever groups happen to mention "model" -- stub them, and drive them
 // explicitly in the toolset test below. TWO doubles, not one: the tool search
 // and the toolset search came off a single seam subpath, and the fan-out now
-// imports them from two separate gateway modules. Left as one seam double,
+// imports them from two separate runtime modules. Left as one seam double,
 // both would be inert and this suite would fail on counts rather than loudly.
 vi.mock("../../runtime/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/agents/tools/registry/catalog.js")>()),

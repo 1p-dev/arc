@@ -1,5 +1,5 @@
 /**
- * Helpers for the `chat.appendMessage` gateway path: locating/creating
+ * Helpers for the `chat.appendMessage` runtime path: locating/creating
  * the target session file, encoding/decoding the attachment manifest
  * embedded in the message text, and transcribing audio attachments through
  * Easy's shared media-understanding service.

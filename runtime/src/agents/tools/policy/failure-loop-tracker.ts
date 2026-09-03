@@ -29,7 +29,7 @@
  *   - resets to 0 (entry deleted) on any SUCCESS, on a USER message, or on
  *     session reset — all of which mean "the agent has moved on"
  *
- * Memory: gateways run for weeks, so the per-session Map is bounded by a hard
+ * Memory: runtimes run for weeks, so the per-session Map is bounded by a hard
  * size cap (oldest-evicted) AND a stale-entry TTL. Entries are also deleted
  * eagerly on success / user-message / reset, so in practice only sessions with
  * an in-flight failing run hold an entry.
@@ -106,7 +106,7 @@ export const REPEATED_FAILURE_THRESHOLD = 8;
 const STALE_AFTER_MS = 5 * 60 * 1000;
 
 /** Hard cap on tracked sessions. Backstop against unbounded growth on a
- *  long-lived gateway even if some reset path is ever missed. Oldest evicted. */
+ *  long-lived runtime even if some reset path is ever missed. Oldest evicted. */
 const MAX_TRACKED_SESSIONS = 1000;
 
 /**

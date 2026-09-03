@@ -33,7 +33,7 @@ const OVERVIEW_ASSIST = defineAssist({
 
 /**
  * The Admin landing page. Deliberately a directory, not a dashboard: it names
- * the instance, says whether the gateway is up, and lists the same groups the
+ * the instance, says whether the runtime is up, and lists the same groups the
  * menu does so the whole surface is visible in one look.
  */
 export default function AdminOverview() {
@@ -42,7 +42,7 @@ export default function AdminOverview() {
   const { developmentMode } = useDevelopmentMode();
   const { status } = useGatewayStatus();
   const serverInfo = useServerInfo();
-  // The gateway's own version, from the centralised component-versions RPC.
+  // The runtime's own version, from the centralised component-versions RPC.
   // serverInfo.version is the connected server's, which is not the same number.
   const jobsApi = useJobsApi();
   const [gatewayVersion, setGatewayVersion] = useState<string | undefined>();

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Moved with the module in chunk 08 series 08r. Both doubles below were
  * rewritten with it: they named the plugin-sdk seams, which the module no
- * longer imports now that it is gateway code, and a double of a module the
+ * longer imports now that it is runtime code, and a double of a module the
  * code does not call is inert -- the suite would then pass or fail for the
  * wrong reason. `requested` is what proves the access double is still live.
  *

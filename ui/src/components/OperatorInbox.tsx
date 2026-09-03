@@ -299,7 +299,7 @@ export default function OperatorInbox() {
   //   or the subject starts with a clearly-negative keyword
   //   (failure / alert / error).
   // Positive otherwise (Job complete, Job closed, generic info).
-  // Gateway-side subjects that indicate the operator needs to act
+  // Runtime-side subjects that indicate the operator needs to act
   // (orchestrator.ts, task-fail.ts, task-retry.ts, task-submit-plan.ts,
   // task-reject-plan.ts). Keep this in sync with those tools when new
   // negative subjects are added.
@@ -676,7 +676,7 @@ export default function OperatorInbox() {
 
   const shouldFlash = hasFreshUnread && effectiveUnread > 0;
   // Bell state derived purely from the unread mailbox + pending request
-  // queue. Single source of truth: the gateway already emits a mailbox
+  // queue. Single source of truth: the runtime already emits a mailbox
   // message for every job/task lifecycle event (Job complete / Task
   // failed / Orchestrator alert / etc.), so we just classify those.
   //   red:   any negative unread OR pending operator_request

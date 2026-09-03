@@ -11,7 +11,7 @@ let diagnostics: Array<Record<string, unknown>>;
 let setError: Error | null;
 
 /**
- * The tool moved to the gateway in chunk 11 and imports the loopback client
+ * The tool moved to the runtime in chunk 11 and imports the loopback client
  * DIRECTLY, so a mock of `easy/plugin-sdk/easy-gateway` would be INERT here --
  * the suite would pass while every call opened a real connection. The mock
  * follows the import.
@@ -52,7 +52,7 @@ vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
     }),
 }));
 
-// Same reason as the client mock above: the tool is a gateway module now and
+// Same reason as the client mock above: the tool is a runtime module now and
 // imports the billing helper directly, so mocking the seam would be inert.
 vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
   isSubscriptionServed: () => true,

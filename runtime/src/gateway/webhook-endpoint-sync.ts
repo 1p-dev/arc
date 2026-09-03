@@ -1,10 +1,10 @@
-// Gateway side of the unified-webhook registry (Plan 04): turn config-declared
+// Runtime side of the unified-webhook registry (Plan 04): turn config-declared
 // hooks (`hooks.mappings`) + the built-in /hooks endpoints into registry rows, so
 // they show up and get fire-tracked in /manage/webhooks alongside the Flowdown
 // webhooks. The registry is runtime-owned (`../infra/webhook-endpoints.js`), so we
 // call it directly -- no bridge.
 //
-// Called after the gateway resolves hooks config -- on boot (server-runtime-config)
+// Called after the runtime resolves hooks config -- on boot (server-runtime-config)
 // AND on every hot-reload (server-reload-handlers). Config stays the source of
 // definition; the registry is the source of tracking/visibility. Whole thing is
 // best-effort: a failure here must never affect config apply or request handling
@@ -31,7 +31,7 @@ const log = getChildLogger({ module: "webhook-sync" });
  */
 export function reconcileWebhookEndpointsFromConfig(cfg: EasyConfig): void {
   if (cfg.hooks?.enabled !== true) {
-    // Hooks off: the gateway serves none of these, so keep the rows (a toggle must
+    // Hooks off: the runtime serves none of these, so keep the rows (a toggle must
     // not mass-revoke operator config) but switch them off, because a row left
     // reading "On" while every POST to it 404s sends operators hunting a broken
     // endpoint instead of a disabled subsystem.
@@ -102,7 +102,7 @@ export function reconcileWebhookEndpointsFromConfig(cfg: EasyConfig): void {
         name,
         kind,
         target,
-        // Config hooks authenticate with the shared gateway bearer token.
+        // Config hooks authenticate with the shared runtime bearer token.
         auth: { mode: "bearer" },
         creator: "operator",
       });

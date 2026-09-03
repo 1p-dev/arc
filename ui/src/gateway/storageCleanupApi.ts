@@ -17,7 +17,7 @@ type GatewayResponse<T> = {
 };
 
 /**
- * Ask the operator's agent to run a guided storage cleanup. The gateway never
+ * Ask the operator's agent to run a guided storage cleanup. The runtime never
  * deletes anything on this call: it queues a typed system turn, and the agent
  * works to the `storage-cleanup` skill's allowlist with the operator watching.
  *

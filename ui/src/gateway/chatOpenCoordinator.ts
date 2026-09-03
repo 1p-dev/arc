@@ -154,7 +154,7 @@ function abandonEntry(
 
 /**
  * Starts the destination chat's atomic open during the sidebar's feedback
- * frame. Only one unclaimed destination is retained per gateway.
+ * frame. Only one unclaimed destination is retained per runtime.
  */
 export function beginEarlyChatOpen(
   gateway: ChatOpenGateway,

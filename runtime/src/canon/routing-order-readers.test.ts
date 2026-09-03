@@ -27,7 +27,7 @@ const ALLOWED_READERS = [
   "src/agents/test-helpers/model-fallback-config-fixture.ts",
   "src/auto-reply/reply.directive.directive-behavior.e2e-harness.ts",
   // --- Joined 2026-08-29 when plugin-migration chunk 11 moved these into the
-  // gateway. Each is a deliberate reader of the LEGACY field, not a new one:
+  // runtime. Each is a deliberate reader of the LEGACY field, not a new one:
   //
   //   cleanup-legacy-model-keys -- the boot writer whose whole job is to DELETE
   //     `agents.defaults.model` once routing.db owns the order. It is the one

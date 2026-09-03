@@ -12,13 +12,13 @@ interface ModelSwitchDividerProps {
   animateEntrance?: boolean;
   /** Effort level in effect at the switch point — shown as "· <level>" so the
    *  one squiggle tells the whole story. A simultaneous model+effort change is
-   *  folded into this divider by the gateway readers (no second squiggle). */
+   *  folded into this divider by the runtime readers (no second squiggle). */
   thinkingLevel?: string;
 }
 
 /**
  * Wavy divider drawn where the session's model changed mid-conversation. The
- * gateway surfaces transcript `model_change` records (after conversation has
+ * runtime surfaces transcript `model_change` records (after conversation has
  * begun) as `__openclaw.kind:"model_change"` markers; this renders them as
  * `~~~ Switched to <model> · <effort> ~~~` in line with the timeline, so model
  * switches (picker, sessions.patch, sticky fallback promotion) are visible in
@@ -81,7 +81,7 @@ const EFFORT_LABELS: Record<string, string> = {
 
 /**
  * Wavy divider drawn where the session's effort (thinking level) changed —
- * the effort twin of ModelSwitchDivider. The gateway surfaces transcript
+ * the effort twin of ModelSwitchDivider. The runtime surfaces transcript
  * thinking markers (pi `thinking_level_change` records and the embedded
  * runner's `thinking-snapshot` custom records) as
  * `__openclaw.kind:"thinking_level_change"` after conversation has begun;

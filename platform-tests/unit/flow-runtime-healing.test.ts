@@ -279,7 +279,7 @@ describe("healing with no host registered", () => {
 describe("registering the healing host more than once in a process", () => {
   /**
    * `register()` runs several times per boot. Until 2026-08-30 the second
-   * registration threw, `register()` failed, and the gateway exited by design
+   * registration threw, `register()` failed, and the runtime exited by design
    * for a critical plugin: deploy 63, mai down for eight minutes.
    */
   it("keeps the first host and does not throw", () => {

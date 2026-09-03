@@ -6,7 +6,7 @@
  * `hasVoiceBotUrl` is what `voice.config.get` reports to the UI as
  * `voiceEnabled`.
  *
- * The URL memo is deliberate ("restart the gateway to pick up edits"), so it is
+ * The URL memo is deliberate ("restart the runtime to pick up edits"), so it is
  * pinned as a memo rather than treated as a bug: the second call must NOT read
  * the file again.
  */

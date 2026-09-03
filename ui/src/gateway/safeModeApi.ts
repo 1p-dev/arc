@@ -14,7 +14,7 @@ export type SafeModeClearResult = {
   safeMode: SafeModeStatus;
 };
 
-/** Release a safe-mode hold or breaker lock. ADMIN-scoped on the gateway, so
+/** Release a safe-mode hold or breaker lock. ADMIN-scoped on the runtime, so
  *  a non-operator session gets a scope error rather than a silent no-op. */
 export async function clearSafeMode(gateway: GatewayClient): Promise<SafeModeClearResult> {
   const response = (await gateway.request(SAFE_MODE_CLEAR_METHOD, {

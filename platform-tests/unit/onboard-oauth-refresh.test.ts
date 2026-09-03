@@ -11,7 +11,7 @@ const coreAuth = vi.hoisted(() => ({
 const providerRefresh = vi.hoisted(() => ({ refreshProviderOAuthProfile: vi.fn() }));
 
 vi.mock("easy/plugin-sdk/provider-auth", () => coreAuth);
-// The account write moved into the gateway in chunk 11 unit 3, and the gateway
+// The account write moved into the runtime in chunk 11 unit 3, and the runtime
 // module calls `upsertAuthProfileAccount` from `profiles.ts` directly rather
 // than through `provider-auth`. Doubled only on the seam above, the spy these
 // tests assert on would never be called and the real store writer would run.
@@ -20,7 +20,7 @@ vi.mock("../../runtime/src/agents/auth-profiles/profiles.js", async (importOrigi
   upsertAuthProfileAccount: coreAuth.upsertAuthProfileAccount,
 }));
 vi.mock("easy/plugin-sdk/provider-oauth-refresh", () => providerRefresh);
-// The handler moved into the gateway in chunk 11 unit 6 and imports these
+// The handler moved into the runtime in chunk 11 unit 6 and imports these
 // directly rather than through the seams above: `provider-refresh.ts` for the
 // exchange, `store.ts` for the profile lookup. Doubled only on the seams these
 // spies would never be called and the real refresh would run.
@@ -402,7 +402,7 @@ describe("handleOnboardOAuthRefresh", () => {
   });
 
   it("keeps refresh HTTP protocol and post-persist side effects out of the request handler", () => {
-    // Reads the file from disk, so it followed the handler into the gateway in
+    // Reads the file from disk, so it followed the handler into the runtime in
     // chunk 11 unit 6: a path in a string is invisible to the import census and
     // to the type-checker, and would have gone on slicing a file that no longer
     // exists. The assertion is unchanged -- the request handler resolves WHICH

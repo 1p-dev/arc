@@ -128,7 +128,7 @@ export function resolveGenericPluginHookRunner<T>(params: {
 }
 
 /** Load configured runtime plugins only for ordinary agents. Engram's provider
- * is registered at gateway boot, so loading plugins inside a memory run would
+ * is registered at runtime boot, so loading plugins inside a memory run would
  * add side effects without supplying any permitted runtime surface. */
 export function ensureRuntimePluginsLoadedForAgent(params: {
   agentId: string | undefined;

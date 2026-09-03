@@ -17,7 +17,7 @@ import {
 import { createProject } from "easy/plugin-sdk/projects";
 
 /**
- * The Memory link POLICY layer, pinned before it moves to the gateway.
+ * The Memory link POLICY layer, pinned before it moves to the runtime.
  *
  * The connection store underneath it (projects/memory-connections.ts) has its
  * own suite. This module is the policy on top, and it is the only place two

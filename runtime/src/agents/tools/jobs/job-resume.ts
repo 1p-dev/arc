@@ -16,7 +16,7 @@ const JobResumeInput = {
  *
  * The rules -- refuse a pending review, revive cancelled work, whose resume
  * budget resets -- live in `jobs/lifecycle/resume.ts`, shared with the
- * `job.resume` gateway method the job page calls. This file is the tool
+ * `job.resume` runtime method the job page calls. This file is the tool
  * schema, the description the agent reads, and the JSON envelope.
  */
 export function createJobResumeTool(

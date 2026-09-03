@@ -50,7 +50,7 @@ function shouldSkipPinnedMainDmRouteUpdate(
  * this it resolves to the default one -- rarely where a customer-facing agent
  * belongs, leaving its conversations listed nowhere the operator looks (#435).
  *
- * This belongs on the channel seam, not on the gateway RPC. The first attempt
+ * This belongs on the channel seam, not on the runtime RPC. The first attempt
  * put it in `gateway/server-methods/agent.ts` behind
  * `inputProvenance.kind === "external_user"`, and every producer of that
  * provenance is webchat or a node event: no Telegram, WhatsApp or Slack message

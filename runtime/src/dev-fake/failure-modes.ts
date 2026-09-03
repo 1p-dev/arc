@@ -1,6 +1,6 @@
 // Deterministic failure injection for the dev fake-provider.
 //
-// Lets a tester provoke each provider failure class on demand so the gateway's
+// Lets a tester provoke each provider failure class on demand so the runtime's
 // system-entry classification (rate-limit / overloaded / auth / billing /
 // timeout / transport / api-error) can be exercised end to end without a live
 // provider. The response bodies are crafted to match openclaw's error matchers

@@ -45,7 +45,7 @@ describe("docker setup config concurrency", () => {
     // image does (node_modules/easy -> /app, dist built). A source checkout has
     // neither link nor dist since the plugin's package.json lost its
     // dependencies at the flip, so the spawn gets a temp shim package whose
-    // exports re-export the gateway's TS source, run under tsx.
+    // exports re-export the runtime's TS source, run under tsx.
     const scriptDir = createDockerSetupShim(root);
     const result = spawnSync(dockerSetupTsxBin(), [path.join(scriptDir, "docker-setup.mjs")], {
       cwd: repoRoot,

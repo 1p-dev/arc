@@ -1,4 +1,4 @@
-// Gateway hooks for Flowdown v2 compiled-artifact run listing + live
+// Runtime hooks for Flowdown v2 compiled-artifact run listing + live
 // event-stream subscriptions.
 
 import { useCallback, useContext, useEffect, useRef, useState } from "react";

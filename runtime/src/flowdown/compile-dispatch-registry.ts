@@ -5,7 +5,7 @@
  *
  * There is no module state here on purpose -- every mutator goes straight to
  * the orchestration database. That is what lets the plugin's build tools and
- * the gateway agree about who holds a lane without a singleton between them,
+ * the runtime agree about who holds a lane without a singleton between them,
  * and it is why this module needed no two-graph proof when it moved.
  *
  * Placed in `flowdown/` ahead of chunk 17, which owns the rest of the domain

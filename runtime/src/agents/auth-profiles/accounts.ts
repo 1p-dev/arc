@@ -28,7 +28,7 @@ export {
 /**
  * Parsed sign-in identity for a connected account. It lives in the foreign
  * `accounts` map (profileId -> identity) because the core store schema predates
- * it. Gateway mutation helpers keep the map synchronized with credentials while
+ * it. Runtime mutation helpers keep the map synchronized with credentials while
  * `collectForeignStoreKeys` preserves it through every load/save. Never carries
  * a token.
  */

@@ -21,7 +21,7 @@ function parseRegistryNpmSpecInternal(
     return { ok: false, error: "unsupported npm spec: whitespace is not allowed" };
   }
   // Registry-only: no URLs, git, file, or alias protocols.
-  // Keep strict: this runs on the gateway host.
+  // Keep strict: this runs on the runtime host.
   if (spec.includes("://")) {
     return { ok: false, error: "unsupported npm spec: URLs are not allowed" };
   }

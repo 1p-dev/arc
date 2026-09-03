@@ -158,7 +158,7 @@ export async function runLegacyDeliveryLinkSweep(params: {
   } catch (error) {
     // Continuity is a convenience; the probe still covers these conversations at
     // runtime and an unlinked sender simply gets a fresh session. Nothing here is
-    // worth failing a gateway boot for.
+    // worth failing a runtime boot for.
     summary.failed = String(error);
     log(`[legacy-link-sweep] skipped: ${summary.failed}`);
     return summary;

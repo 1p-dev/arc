@@ -4,8 +4,8 @@ const gateway = vi.hoisted(() => ({ request: vi.fn() }));
 const catalogue = vi.hoisted(() => ({ getTrashItem: vi.fn() }));
 
 vi.mock("../../runtime/src/gateway/loopback/client.js", async (importOriginal) => ({
-  // importOriginal plus one override: the recovery tools reach the gateway
-  // through the loopback client, and there is no gateway in a unit test.
+  // importOriginal plus one override: the recovery tools reach the runtime
+  // through the loopback client, and there is no runtime in a unit test.
   ...(await importOriginal<Record<string, unknown>>()),
   withLoopbackGateway: async (run: (client: { request: typeof gateway.request }) => unknown) =>
     run({ request: gateway.request }),

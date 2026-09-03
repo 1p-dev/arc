@@ -5,7 +5,7 @@
  * with its own jiti instance, so outside a dist runtime
  * `agents/tools/flowdown/flow-step.ts` is evaluated a second time in a graph of
  * its own. That second graph is the production arrangement, not a hypothetical:
- * `plugin/index.ts` registers `flow_step` through this seam, and the gateway's
+ * `plugin/index.ts` registers `flow_step` through this seam, and the runtime's
  * own callers reach the factory directly.
  *
  * Two maps would not fail loudly, which is why this is asserted rather than
@@ -134,7 +134,7 @@ describe("flow_step's inline run map is one map per process", () => {
    * reaches the real `workspaces/manager.ts` and `access.ts`, fails to resolve a
    * workspace, and never mints a run -- which would test the doubles, not the
    * map. A `stop` needs no workspace, so it crosses the boundary cleanly and
-   * proves a WRITE made in the plugin graph is visible in the gateway's.
+   * proves a WRITE made in the plugin graph is visible in the runtime's.
    */
 
   it("a run terminated in one graph is gone from the other", async () => {
@@ -150,7 +150,7 @@ describe("flow_step's inline run map is one map per process", () => {
       runId: started.runId as string,
       reason: "stopped from the plugin graph",
     });
-    // The delete crossed: the gateway graph no longer holds the run, so its
+    // The delete crossed: the runtime graph no longer holds the run, so its
     // lookup misses and says so by name.
     const after = unwrap(
       await createFlowStepTool(dir, "main").execute("c", {

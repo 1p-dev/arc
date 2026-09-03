@@ -1,5 +1,5 @@
 // oc_subagent_runs -- read-only agent tool exposing the subagent run registry
-// (the same set the gateway uses for descendant-wait / announce gating; see
+// (the same set the runtime uses for descendant-wait / announce gating; see
 // runtime/src/agents/subagent-registry.ts). Lets an agent or the heal flow see
 // records that never recorded completion (endedAt unset) and may be wedging a
 // finaliser that waits on "active descendants" -- e.g. an isolated cron run that
@@ -9,7 +9,7 @@
 // The registry lives at <state>/subagents/runs.json as { version, runs:
 // Record<runId, record> }. A record is "active" while endedAt is unset. A
 // never-ended record far older than a normal run belongs to a dead process; the
-// gateway's 60s sweeper self-heals these (marks them ended once they pass the
+// runtime's 60s sweeper self-heals these (marks them ended once they pass the
 // max-run-lifetime cap), so this surface should trend to empty rather than
 // accumulate.
 
@@ -32,7 +32,7 @@ const SubagentRunsInput = {
 } as const;
 
 // A never-ended run older than this is almost certainly stuck/abandoned: it is
-// far above any normal agent turn but below the gateway's 24h reap cap.
+// far above any normal agent turn but below the runtime's 24h reap cap.
 const LIKELY_STUCK_AGE_MS = 60 * 60_000; // 1 hour
 
 interface SubagentRunRecord {

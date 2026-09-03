@@ -146,7 +146,7 @@ describe("sanitizeConfigForBoot", () => {
   // cannot be repaired by dropping the reported path -- the field is MISSING,
   // so the drop fails (and for an invalid VALUE, dropping the field re-fails
   // as required at the same path) -- and sanitize bailed to null, which killed
-  // the gateway fail-closed at `gateway-cli/run.ts` loadConfig() BEFORE the
+  // the runtime fail-closed at `gateway-cli/run.ts` loadConfig() BEFORE the
   // container reconcile that scrubs exactly these records. The salvage is to
   // drop the ENCLOSING record, loudly, and let the reconcile machinery run:
   // the #221/boot-order principle that the repair must get its chance before

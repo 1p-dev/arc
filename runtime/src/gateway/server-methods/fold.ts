@@ -20,7 +20,7 @@ import {
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
- * The `fold.*` gateway methods: the UI's Fold panel (attach a workspace to a
+ * The `fold.*` runtime methods: the UI's Fold panel (attach a workspace to a
  * Fold project for semantic indexing, query memory across the project, detach
  * when done) and the runtime controls behind the Fold admin surface.
  *

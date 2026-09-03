@@ -1,6 +1,6 @@
 /**
  * Skills sync -- ensures orchestration skill files exist in ~/.openclaw/skills/
- * and are enabled in the gateway config.
+ * and are enabled in the runtime config.
  *
  * On plugin startup, call `ensureOrchestrationSkills(logger)`.
  * This writes SKILL.md files if missing or outdated (content hash comparison)
@@ -57,7 +57,7 @@ import { listSearchableProjectSkills, type SkillResolutionContext } from "./reso
  * An INPUT, because only the plugin knows where its own bundle sits: the
  * candidates are derived from the bundle's `__dirname`, which means the plugin
  * root there and something else entirely here. The plugin ships the skill
- * CONTENT and hands the gateway the roots to read it from; the gateway owns
+ * CONTENT and hands the runtime the roots to read it from; the runtime owns
  * every decision made about that content.
  */
 export type BundledRoots = readonly string[];
@@ -165,7 +165,7 @@ function parseArrayField(content: string, field: string): string[] {
  * Resolve candidate paths for the bundled skills directory.
  *
  * The bundled roots come from the canon content fact (`assets/` in the
- * gateway package since ruling R4); the old bare-metal rung
+ * runtime package since ruling R4); the old bare-metal rung
  * (`~/.openclaw/extensions/team-orchestration/skills`) is deliberately gone --
  * an unconverged deploy keeps husks there, and a reader that still found them
  * would resurrect stale content silently.
@@ -693,7 +693,7 @@ If the search returns no results, or the user specifically asks to find or insta
  *
  * All skills (core + deferred) are written to disk so the agent can read
  * them when pointed to by search results. Only core skills are enabled in
- * the gateway config.
+ * the runtime config.
  *
  * Generates a single skill-catalogue SKILL.md that instructs agents to use
  * the skills_search tool.
@@ -805,7 +805,7 @@ async function syncSkillFiles(
   // CATALOGUE.md (template matching now goes through context_search's
   // forge_templates provider with verbose/relaxed) and ARCHITECTURE.md (dev
   // docs, folded into engram -- tenants never needed them). syncCompanionFiles
-  // never deletes, so scrub the stale copies every deployed gateway still
+  // never deletes, so scrub the stale copies every deployed runtime still
   // carries -- otherwise main can stumble on outdated files via read_file.
   for (const retired of ["CATALOGUE.md", "ARCHITECTURE.md"]) {
     try {
@@ -833,7 +833,7 @@ async function ensureSkillsEnabled(
   // config unlocked and persist via raw writeConfigAtomic, racing agent_create
   // and every other config writer during forge commits -- the named corruption
   // path in #88 -- and bypassing the runtime-snapshot refresh, so the running
-  // gateway kept a stale view until restart. Fail-open like before: skills-sync
+  // runtime kept a stale view until restart. Fail-open like before: skills-sync
   // must never brick boot or a forge over a lock timeout or unreadable config.
   try {
     const outcome = await mutateConfigFile(
@@ -1519,7 +1519,7 @@ export async function ensureOrchestrationSkills(
 /**
  * Re-discover skills and rebuild the search index. Call after installing or
  * removing skills at runtime so the agent's skills_search tool picks up
- * the changes without a gateway restart.
+ * the changes without a runtime restart.
  */
 export async function refreshSkillIndex(
   log: { info: (msg: string) => void; warn: (msg: string) => void },

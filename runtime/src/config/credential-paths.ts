@@ -5,7 +5,7 @@ import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { resolveOAuthDir, resolveStateDir } from "./paths.js";
 
 export type CredentialLayout = {
-  /** Gateway state-owned credentials, used by channels and integrations. */
+  /** Runtime state-owned credentials, used by channels and integrations. */
   stateCredentialsDir: string;
   /** OAuth/pairing root, which may be explicitly overridden. */
   oauthDir: string;

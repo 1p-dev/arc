@@ -28,7 +28,7 @@ import {
  * Seven of the eleven Memory Space management tools had no test naming them.
  * These cover the four that carry their own logic rather than forwarding to
  * Fold: the settings pair, the legacy access maintenance, and registration of
- * an existing directory. Written before the module moves to the gateway.
+ * an existing directory. Written before the module moves to the runtime.
  *
  * The Fold trio (attach, relocate, rescan) is deliberately left to the suites
  * that own the Fold manager: at this layer they are argument checks over a

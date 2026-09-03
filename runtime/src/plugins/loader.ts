@@ -126,15 +126,15 @@ export class PluginLoadFailureError extends Error {
  * an activating caller installs the hook runner from the view, a
  * provider-snapshot caller reads the same providers without activating. The
  * runtime binding flags never partition anything: the plugin runtime has been
- * late-binding to the gateway for every caller since the flags became no-ops
+ * late-binding to the runtime for every caller since the flags became no-ops
  * (`plugins/runtime/index.ts`), so a registration made for one caller serves
  * all of them.
  *
  * Before this, the cache key also carried the caller's plugin-id scope and the
- * three binding flags, so the gateway boot, the model-catalogue snapshot, the
+ * three binding flags, so the runtime boot, the model-catalogue snapshot, the
  * web-search snapshot and the last full wiring each ran `register()` for every
  * plugin: four passes per boot on mai, four `inbound_claim` hooks, and a
- * process-wide slot that threw on the second pass took the gateway down
+ * process-wide slot that threw on the second pass took the runtime down
  * (deploy 63). Every `globalThis.__*` one-shot guard in the plugin's boot
  * existed for those passes.
  *
@@ -142,7 +142,7 @@ export class PluginLoadFailureError extends Error {
  * effects of registration (commands, interactive handlers, the memory prompt
  * section). A generation first built by a NON-activating caller suppresses
  * them, exactly as a snapshot load always has; the first activating caller
- * then rebuilds once with them installed. On the gateway the boot pass is the
+ * then rebuilds once with them installed. On the runtime the boot pass is the
  * first load, so that rebuild never happens there.
  */
 type PluginGeneration = {
@@ -153,7 +153,7 @@ type PluginGeneration = {
   candidateIndex: Map<string, number>;
   /**
    * The one registry every plugin of this generation registers into, so the
-   * cross-plugin rules (a gateway method or an HTTP route already taken, a
+   * cross-plugin rules (a runtime method or an HTTP route already taken, a
    * duplicate plugin id) run at registration exactly as they always did; a
    * view is a filter over it by plugin id. Created by the first build with
    * that build's logger, runtime and core handlers.
@@ -221,7 +221,7 @@ const defaultLogger = () => createSubsystemLogger("plugins");
 // definition and Node (>=22.12) requires its transitive ESM deps directly, so
 // there is nothing for jiti to do — and routing it through jiti regresses
 // badly where the fsCache is cold (k8s images): every transitive ESM chunk of
-// the gateway dist falls into the babel transform, ~30s and ~700MB per boot.
+// the runtime dist falls into the babel transform, ~30s and ~700MB per boot.
 const nativeRequire = createRequire(import.meta.url);
 
 export const __testing = {
@@ -456,17 +456,17 @@ function createPluginRecord(params: {
 }
 
 /**
- * Plugins whose load/register failure must take the gateway DOWN rather than boot it into a
+ * Plugins whose load/register failure must take the runtime DOWN rather than boot it into a
  * broken state (the pattern that caught the 2026-06-22 stale-deploy: a silent failure boots a
  * dead shell). Empty since THE FLIP (plugin-migration chunk 23): team-orchestration's
- * registrations are the gateway's own (`gateway/easy-registrations/install.ts`), so there is
+ * registrations are the runtime's own (`gateway/easy-registrations/install.ts`), so there is
  * no critical plugin left -- a compile failure in the flipped surface fails the BUILD, which
  * is even louder.
  */
 const CRITICAL_PLUGIN_IDS = new Set<string>([]);
 
 /**
- * Plugin ids the gateway has RETIRED: their registrations are core now, and any copy that
+ * Plugin ids the runtime has RETIRED: their registrations are core now, and any copy that
  * still carries the manifest -- a PVC extensions dir, a bare-metal install, a rollback or
  * patch copy beside a discovery root (the deploy-64 shape) -- must never load again: it
  * would double-register the flipped surface with a stale bundle. Refused at the id level,
@@ -485,7 +485,7 @@ function recordPluginError(params: {
   error: unknown;
   logPrefix: string;
   diagnosticMessagePrefix: string;
-  /** True only on the real gateway activation pass (`shouldActivate && !validateOnly`); never
+  /** True only on the real runtime activation pass (`shouldActivate && !validateOnly`); never
    *  on validate/snapshot/scoped loads, where a recorded error must stay non-fatal. */
   fatalOnCriticalActivation: boolean;
 }) {
@@ -803,7 +803,7 @@ function activatePluginRegistry(
 ): void {
   setActivePluginRegistry(registry, cacheKey);
   initializeGlobalHookRunner(registry, config);
-  // The gateway's own commands, appended AFTER the registry's (ruling R1):
+  // The runtime's own commands, appended AFTER the registry's (ruling R1):
   // every activating build cleared the table, so every activation replays.
   installCoreCommands();
 }
@@ -814,7 +814,7 @@ type RegistryBuild = {
   /**
    * Publish the process-wide side effects of registration (commands,
    * interactive handlers, the memory prompt section) and trace the boot. False
-   * for a non-activating first build, which must leave a running gateway's
+   * for a non-activating first build, which must leave a running runtime's
    * command table intact.
    */
   installGlobals: boolean;
@@ -851,7 +851,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
   const cacheKey = build.cacheKey;
 
   // Clear previously registered process-wide state before publishing a new
-  // set. Skipped for a non-activating build so a running gateway's commands
+  // set. Skipped for a non-activating build so a running runtime's commands
   // stay intact.
   if (shouldActivate) {
     clearPluginCommands();
@@ -1042,7 +1042,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
   const memorySlot = normalized.slots.memory;
 
   // [boot trace] Per-plugin load/register timing — emit only for the real
-  // activating gateway boot (skip snapshot/validate/test loads, which are quiet
+  // activating runtime boot (skip snapshot/validate/test loads, which are quiet
   // and would otherwise spam). The registry cache makes this fire once, on the
   // cold load, so each plugin's `loading`/`loaded`/`activated` line appears
   // exactly once. The `loading <id>` line lands BEFORE the heavy jiti load, so a
@@ -1061,7 +1061,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
       continue;
     }
     // A retired plugin id never loads (THE FLIP, chunk 23): its surface is
-    // the gateway's own, and a stale copy registering beside it would serve
+    // the runtime's own, and a stale copy registering beside it would serve
     // yesterday's bundle. Warn, skip, and move on -- the copy is inert.
     if (RETIRED_PLUGIN_IDS.has(pluginId)) {
       generation.processedRoots.add(candidate.rootDir);

@@ -189,7 +189,7 @@ describe("Flowdown semantic lint", () => {
 
   /**
    * mai, and the reason pass-2 lint was dead there (verify-66 D2). The
-   * compiler library moved into the gateway package, so `__dirname` became
+   * compiler library moved into the runtime package, so `__dirname` became
    * `.../openclaw/dist/plugin-sdk`, and the ladder must reach the package's
    * own shipped skill from that anchor -- since ruling R4 that is
    * `<package root>/assets/skill-data/flowdown-lint/SKILL.md`, the two-up

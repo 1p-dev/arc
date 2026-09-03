@@ -42,7 +42,7 @@ function canonicalizeToolGatewayWsUrl(raw: string): { origin: string; key: strin
   if (url.search || url.hash) {
     throw new Error("invalid gatewayUrl: query/hash not allowed");
   }
-  // Agents/tools expect the gateway websocket on the origin, not arbitrary paths.
+  // Agents/tools expect the runtime websocket on the origin, not arbitrary paths.
   if (url.pathname && url.pathname !== "/") {
     throw new Error("invalid gatewayUrl: path not allowed");
   }

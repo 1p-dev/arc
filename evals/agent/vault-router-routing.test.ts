@@ -2,7 +2,7 @@
  * Agent test: using an existing saved credential reaches vault-router without
  * searching for its hidden vault-use child first.
  *
- * Requires a live gateway and a real LLM call.
+ * Requires a live runtime and a real LLM call.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

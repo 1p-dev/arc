@@ -177,7 +177,7 @@ export default function WorkspaceFiles() {
     scopeProjectId,
     lastProjectId,
   } = useProject();
-  // Remotes are filtered by project ACCESS, not by view scope: the gateway
+  // Remotes are filtered by project ACCESS, not by view scope: the runtime
   // drops every connection-backed remote when no project is named. With
   // Projects disabled there is no scope to send, so name the concrete project
   // those remotes were created under, exactly as this page did before the

@@ -25,8 +25,8 @@ const oldCredential = {
 describe("refreshProviderOAuthProfile", () => {
   let killSpy: ReturnType<typeof vi.spyOn>;
   // The cache-flush self-signal is sent only where a SIGUSR2 handler is
-  // installed (the gateway run loop); a process without one would be
-  // terminated by the signal's default action. Stand in for the gateway.
+  // installed (the runtime run loop); a process without one would be
+  // terminated by the signal's default action. Stand in for the runtime.
   const onSigusr2 = () => undefined;
 
   beforeEach(() => {

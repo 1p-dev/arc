@@ -166,7 +166,7 @@ describe("agent exec runtime", () => {
   });
 
   it("keeps concurrent preparations independent: each spawn pins its own principal HOME", async () => {
-    // Regression shape for the live "codex saw the gateway HOME" report: two
+    // Regression shape for the live "codex saw the runtime HOME" report: two
     // harness spawns prepared CONCURRENTLY (claude + codex) must each end up
     // with their own principal identity, with no cross-talk through shared
     // objects and no mutation of the caller's env (a shared base env leaking

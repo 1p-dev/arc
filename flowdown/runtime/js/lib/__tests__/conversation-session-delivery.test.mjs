@@ -32,7 +32,7 @@ function rtSpy() {
       async get({ key }) { return { value: this._store.get(key) ?? null }; },
       async set({ key, value }) { this._store.set(key, value); return { ok: true }; },
     },
-    // What the gateway really does with a session target, so the test fails
+    // What the runtime really does with a session target, so the test fails
     // the way production failed rather than in a way of its own.
     async notifyHuman(args) {
       calls.notifyHuman.push(args);

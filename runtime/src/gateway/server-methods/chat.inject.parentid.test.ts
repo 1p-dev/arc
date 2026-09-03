@@ -6,7 +6,7 @@ import {
 } from "./chat-transcript-inject.js";
 import { createTranscriptFixtureSync } from "./chat.test-helpers.js";
 
-// Guardrail: Ensure gateway "injected" assistant transcript messages are appended via SessionManager,
+// Guardrail: Ensure runtime "injected" assistant transcript messages are appended via SessionManager,
 // so they are attached to the current leaf with a `parentId` and do not sever compaction history.
 describe("gateway chat.inject transcript writes", () => {
   it("stores client correlation as metadata while keeping user text clean", () => {

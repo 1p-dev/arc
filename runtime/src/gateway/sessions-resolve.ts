@@ -86,7 +86,7 @@ export async function resolveSessionKeyFromResolveParams(params: {
   if (hasSessionId) {
     const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
     // Pre-filter to exact sessionId/key matches BEFORE the listing enriches
-    // rows. The generic `search` path builds a full gateway row (transcript
+    // rows. The generic `search` path builds a full runtime row (transcript
     // stats and friends) for EVERY store entry and then substring-matches --
     // observed at 12.7s for ~4.5k sessions on a live instance, which blows the
     // callers' 10s gateway timeout. The final result set here was always the

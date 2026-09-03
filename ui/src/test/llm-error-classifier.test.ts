@@ -7,7 +7,7 @@ import {
   parseTerminalModelFailure,
 } from "@/lib/llm-error-classifier";
 
-// The exact string the gateway surfaced for the bug this work fixes: a
+// The exact string the runtime surfaced for the bug this work fixes: a
 // tool_result block with no matching tool_use. It arrives with backticks around
 // the tokens, which is why we strip them before matching.
 const TOOL_RESULT_MISMATCH =
@@ -147,7 +147,7 @@ describe("classifyLLMError — overloaded", () => {
   });
 
   it("classifies the runtime's transient-throttle copy as overloaded (provider-side)", () => {
-    // The gateway rewrites Anthropic's bare "Rate limited" throttle to this copy;
+    // The runtime rewrites Anthropic's bare "Rate limited" throttle to this copy;
     // the UI must read it as an overload (provider busy), not the user's limit, so
     // the "Easy is working" reassurance and a calm retry treatment apply.
     const msg =
@@ -198,7 +198,7 @@ describe("classifyLLMError — aborts", () => {
 
 describe("classifyLLMError — detail-less run failure (run_incomplete)", () => {
   // Retain compatibility with older client-only fallback copy while the
-  // durable gateway entry uses the final string below.
+  // durable runtime entry uses the final string below.
   const FALLBACKS = [
     "The agent run failed. The server session activity is `failed`, but no detailed lifecycle error reached this browser.",
     "The agent run failed. The server session status is `failed`, but no detailed lifecycle error reached this browser.",
@@ -227,7 +227,7 @@ describe("classifyLLMError — detail-less run failure (run_incomplete)", () => 
   });
 
   it("classifies the runtime's persisted run-incomplete entry text (cross-layer contract)", () => {
-    // The gateway now persists a `run-incomplete` system entry with this exact
+    // The runtime now persists a `run-incomplete` system entry with this exact
     // text; the UI must map it to run_incomplete so the card + Continue render.
     expect(classifyLLMError("The agent run failed. No detailed error was captured.")?.type).toBe(
       "run_incomplete",

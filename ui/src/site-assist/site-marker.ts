@@ -44,7 +44,7 @@ export function buildSiteMarker(turn: SiteAssistTurnSnapshot): string {
 }
 
 /** Append the marker to an outgoing panel message. Slash commands are left
- *  untouched so the gateway command parser sees a clean line. */
+ *  untouched so the runtime command parser sees a clean line. */
 export function appendSiteMarker(text: string, marker: string): string {
   if (text.trimStart().startsWith("/")) return text;
   return `${text}\n\n${marker}`;

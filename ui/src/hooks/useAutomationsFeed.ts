@@ -6,7 +6,7 @@
 // page 0 of every source (the jobs/flows endpoints return active-order, the
 // active tab filters to live statuses), so the merged list always leads with
 // live work. Live refresh piggybacks on the orchestration event stream (the
-// same one useFlowRuns / useJobList use) and gateway reconnects.
+// same one useFlowRuns / useJobList use) and runtime reconnects.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ContextType } from "react";
 import { GatewayContext } from "@/gateway/store";

@@ -11,14 +11,14 @@
  * `appendFinalSystemContext`, `appendTrailingModelContext`) is asserted as a
  * whole string, not with `toContain`.
  *
- * Doubles are aimed at the GATEWAY modules the builder binds (the
+ * Doubles are aimed at the RUNTIME modules the builder binds (the
  * `easy/plugin-sdk/*` seams re-export them with live bindings), so the same
  * doubles bite before and after the move; the subject moved with them
  * (`runtime/src/agents/prompt/builder-hook.js`) and the pins did not change.
  * The component-versions cache is driven, not doubled; the disk safeguard is
- * read through the gateway's `jobs/orchestrator/disk-safeguard.js`, which
+ * read through the runtime's `jobs/orchestrator/disk-safeguard.js`, which
  * wraps `infra/resource-monitor.js`, doubled here. The shipped-notes
- * directory is the gateway's own fact (ruling R2; the plugin resolver retired
+ * directory is the runtime's own fact (ruling R2; the plugin resolver retired
  * with `boot/init.ts`, chunk 23).
  */
 import * as fs from "node:fs";
@@ -77,7 +77,7 @@ const state = vi.hoisted(() => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Doubles. Gateway modules, `importOriginal` spread wherever the real module
+// Doubles. Runtime modules, `importOriginal` spread wherever the real module
 // evaluates cleanly, so a partial double cannot strand a sibling export.
 // ---------------------------------------------------------------------------
 
@@ -904,7 +904,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     fullFixture();
     await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
-    // The gateway fact (ruling R2). On the image and on bare metal it is the
+    // The runtime fact (ruling R2). On the image and on bare metal it is the
     // directory the plugin's own adjacency answer names, pinned per layout in
     // runtime/src/update-gate/shipped-updates-dir.test.ts; in a source
     // checkout that ships no runtime/assets/version-updates both name an absent

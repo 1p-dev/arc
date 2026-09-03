@@ -7,7 +7,7 @@ import base from "./vitest.config.ts";
 //
 // They need this package's node_modules (vitest itself, `openclaw-test`) and,
 // more importantly, its alias table -- the one that maps `easy/plugin-sdk/*`
-// onto gateway source. A config placed in ../evals cannot even load: vitest
+// onto runtime source. A config placed in ../evals cannot even load: vitest
 // transpiles it to a temp module and resolves `vitest` from there, and a
 // directory with no node_modules of its own has nothing to resolve. Keeping the
 // config here means every path in the base table stays anchored where it was

@@ -34,7 +34,7 @@ import { teachOwnerOnlyToolName } from "../policy/owner-only.js";
 // Owner-only is NOT catalogue metadata: "is this NAME owner-only" has one
 // owner, ../policy/owner-only.ts, which this catalogue teaches when a plugin
 // tool registers with `ownerOnly: true` (below). A hand-kept flag here was a
-// mirror of the gateway's set and drifted (whatsapp_login was never in it).
+// mirror of the runtime's set and drifted (whatsapp_login was never in it).
 interface ToolEntry {
   name: string;
   label?: string;

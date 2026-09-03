@@ -118,7 +118,7 @@ vi.mock("../../runtime/src/routing/session-key-channel.js", async (importOrigina
 
 vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   // A bare factory, not importOriginal: this seam's real module reaches the
-  // gateway's system-entry writer and, through it, the channel extensions,
+  // runtime's system-entry writer and, through it, the channel extensions,
   // which the plugin test lane cannot resolve. So every export is named here
   // with an inert default and the cases below override what they need.
   attachSurface: vi.fn(),

@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 // Gateway-gated mobile checks. Walks the surfaces we keep hand-fixing —
 // Memories stat tiles, Alerts/Channels rows, the mobile topbar logo +
 // avatar, the bottom tab bar — and asserts each one stays inside the
-// 430px viewport. Without a live gateway the app sits on the
+// 430px viewport. Without a live runtime the app sits on the
 // Connect-to-Gateway screen and these routes never mount.
 
 const GATEWAY_URL = process.env.PLAYWRIGHT_GATEWAY_URL;
@@ -47,7 +47,7 @@ test.describe("mobile pages (gateway required)", () => {
   test.skip(!hasGateway, "needs PLAYWRIGHT_GATEWAY_URL + PLAYWRIGHT_GATEWAY_TOKEN");
 
   test.beforeEach(async ({ page }) => {
-    // Preload the gateway config so the app skips the Connect screen and
+    // Preload the runtime config so the app skips the Connect screen and
     // mounts the real layout. Key + shape must match
     // `ui/src/gateway/settings.ts:3` (CONFIG_KEY = "oc:gateway") and
     // `ui/src/gateway/types.ts:GatewayConfig` — any drift here makes the

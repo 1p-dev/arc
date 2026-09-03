@@ -146,7 +146,7 @@ export function setPreRestartDeferralCheck(fn: () => number): void {
 }
 
 /**
- * Emit an authorized SIGUSR1 gateway restart, guarded against duplicate emissions.
+ * Emit an authorized SIGUSR1 runtime restart, guarded against duplicate emissions.
  * Returns true if SIGUSR1 was emitted, false if a restart was already emitted.
  * Both scheduleGatewaySigusr1Restart and the config watcher should use this
  * to ensure only one restart fires.
@@ -549,7 +549,7 @@ export function scheduleGatewaySigusr1Restart(opts?: {
     }
   }
 
-  // Report truthfully: a zero-delay request on a busy gateway does not restart
+  // Report truthfully: a zero-delay request on a busy runtime does not restart
   // now, it starts a deferral the moment the timer fires (#540). Peek at the
   // same pending count the timer will consult so the caller can say so.
   let eagerPending: number | null = null;

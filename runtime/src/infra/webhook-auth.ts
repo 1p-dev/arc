@@ -5,7 +5,7 @@
 // so they unit-test cleanly (runtime vitest). The gateway /hooks handler
 // (slice 2.3) calls `authenticateEndpoint` for agent/runtime-created endpoints,
 // which carry their OWN secret (path-as-secret name, HMAC signature, or a
-// per-endpoint bearer) rather than the shared gateway hooks token.
+// per-endpoint bearer) rather than the shared runtime hooks token.
 //
 // Fail-CLOSED throughout (unlike Phase 1's fail-open registry seam): a
 // misconfigured endpoint (hmac/bearer with no secret, unknown mode) is REJECTED,

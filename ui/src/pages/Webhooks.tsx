@@ -14,7 +14,7 @@ import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMe
 // ---------------------------------------------------------------------------
 
 // flow_trigger / one_shot / consumer are the legacy Flowdown surfaces; notify /
-// agent_turn are the gateway /hooks endpoints surfaced via the unified registry
+// agent_turn are the runtime /hooks endpoints surfaced via the unified registry
 // (Plan 04). "wake" built-ins report as agent_turn.
 type WebhookKind = "one_shot" | "flow_trigger" | "consumer" | "notify" | "agent_turn";
 
@@ -77,7 +77,7 @@ type WebhookListPayload = {
   oneShots: WebhookEntry[];
   flowTriggers: WebhookEntry[];
   consumers: WebhookEntry[];
-  // Present on newer gateways; absent on older ones (back-compat).
+  // Present on newer runtimes; absent on older ones (back-compat).
   endpoints?: EndpointListRow[];
 };
 
@@ -108,7 +108,7 @@ const REGISTRY_KINDS: ReadonlySet<WebhookKind> = new Set(["notify", "agent_turn"
 type Capabilities = { webhooks: { available: boolean; reason?: string } };
 
 // ---------------------------------------------------------------------------
-// Gateway helper (same shape as Contacts.tsx)
+// Runtime helper (same shape as Contacts.tsx)
 // ---------------------------------------------------------------------------
 
 type GwClient = ReturnType<typeof useGateway>;
@@ -194,8 +194,8 @@ export default function Webhooks() {
       ...data.oneShots,
       ...data.flowTriggers,
       ...data.consumers,
-      // Unified-registry rows (gateway /hooks notify/agent_turn) -- absent on
-      // older gateways; legacy arrays above never overlap these (different stores).
+      // Unified-registry rows (runtime /hooks notify/agent_turn) -- absent on
+      // older runtimes; legacy arrays above never overlap these (different stores).
       ...(data.endpoints ?? []).map(endpointToEntry),
     ];
   }, [data]);

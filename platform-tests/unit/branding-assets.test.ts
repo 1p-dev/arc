@@ -23,7 +23,7 @@ const sharpControl = vi.hoisted(() => ({ fail: false }));
 // import then failed to resolve from the plugin directory, `sharpAvailable()`
 // came back false, and every case below passed through the un-resized fallback
 // path -- green, and testing the degraded branch rather than the intended one.
-// Moving the module into the gateway made `import("sharp")` an ordinary literal
+// Moving the module into the runtime made `import("sharp")` an ordinary literal
 // that resolves for real, which is what surfaced it: real sharp rejected the
 // one-line stub PNG these fixtures carry.
 //

@@ -11,13 +11,13 @@
  * The order is the whole contract: the runtime-resolved workspace for the
  * current run, then a supplied composed config, then a fresh disk config
  * composed with the per-agent registration files, then -- and only then --
- * the gateway's own canonical fallback for an unregistered or incomplete
+ * the runtime's own canonical fallback for an unregistered or incomplete
  * agent.
  *
  * `agent-scope.ts` exports `resolveAgentWorkspaceDir` and
  * `resolveDefaultAgentId` under the same names. Those are STEP FOUR, not
  * this. Calling them directly for an agent that might be registered is the
- * shadow-path bug, so they are imported here under `...Gateway...` aliases to
+ * shadow-path bug, so they are imported here under `...Runtime...` aliases to
  * keep the distinction visible at every use.
  *
  * Moved out of `plugin/src/agent-workspace.ts` by chunk 13; plugin code

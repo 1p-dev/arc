@@ -15,12 +15,12 @@ import {
 // turn every read into a failing open. What was missing is the other half: a
 // way out of the latch. `resetProvidersStoreFailure` existed and nothing called
 // it, so one bad second degraded provider connection for the life of the
-// process -- provider data served from openclaw.json until the gateway
+// process -- provider data served from openclaw.json until the runtime
 // restarted, however transient the original failure was.
 //
 // The routing store's identical latch is cleared by `flushRouterCaches`. This
 // pins the providers equivalent: the unified model/provider cache flush, which
-// exists precisely to clear "every in-process cache that can make the gateway
+// exists precisely to clear "every in-process cache that can make the runtime
 // serve a stale view of models or providers". A latched-off store is the most
 // complete version of that staleness.
 

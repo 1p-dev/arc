@@ -11,7 +11,7 @@ import { enqueueSync, syncQueueStats } from "./sync-queue.js";
  * Every sync trigger that still lives in the plugin (the event sink, "sync now",
  * an attach-time initial pass) reaches this module through
  * `easy/plugin-sdk/easy-workspaces`, which the loader evaluates in its own
- * graph, while the gateway's own callers import the module directly. With the
+ * graph, while the runtime's own callers import the module directly. With the
  * state in module scope each graph would hold its own queue: the cap would
  * become one transfer PER GRAPH, and two passes over the same pair could run at
  * once and fight over bisync's lock files. Neither failure raises anything; the
@@ -78,7 +78,7 @@ describe("the sync queue is one across the plugin loader's second graph", () => 
     });
     await settle();
 
-    // Default concurrency is one: the plugin's pass is QUEUED, and the gateway's
+    // Default concurrency is one: the plugin's pass is QUEUED, and the runtime's
     // own stats can see it. Two queues would have started it immediately.
     expect(started).toBe(false);
     expect(syncQueueStats()).toEqual({ running: 1, queued: 1 });
@@ -162,7 +162,7 @@ describe("the sync queue is one across the plugin loader's second graph", () => 
     gate.resolve();
     await expect(blocker).resolves.toBe("blocker");
     await expect(fromCore).resolves.toBe("one pass");
-    // The plugin's request joined the pass the gateway had already queued.
+    // The plugin's request joined the pass the runtime had already queued.
     await expect(fromPlugin).resolves.toBe("one pass");
     expect(runs).toBe(1);
   });

@@ -124,12 +124,12 @@ const SITE_ASSIST_DEF = defineAssist({
 //
 // Search exposes power-user diagnostics and is revealed by the Advanced flag
 // (Settings → Site → Advanced). That flag is always available, including on
-// deployed instances, so it stays reachable there. Gateway and Development Testing expose
+// deployed instances, so it stays reachable there. Runtime and Development Testing expose
 // internal controls and stay behind both the runtime Development toggle and
 // the VITE_ENABLE_DEVELOPMENT build gate.
 
 /**
- * Drives a "Restart Gateway" button: fires gateway.restart and reports a
+ * Drives a "Restart Runtime" button: fires gateway.restart and reports a
  * `restarting` flag so the button can show a spinner + disable itself. The flag
  * clears automatically once the socket has dropped and reconnected (the restart
  * round-trip), with a safety timeout in case the request never lands.
@@ -154,7 +154,7 @@ function useGatewayRestart() {
     sawDropRef.current = false;
     setRestarting(true);
     gateway?.request("gateway.restart", {}).catch(() => {});
-    // Safety net: if the gateway never actually drops (request failed), don't
+    // Safety net: if the runtime never actually drops (request failed), don't
     // leave the button spinning forever.
     window.setTimeout(() => setRestarting(false), 30_000);
   }, [gateway]);
@@ -231,7 +231,7 @@ export interface SettingsSurfaceProps {
 }
 
 export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
-  // Development mode reveals Gateway, Development Testing and the Development
+  // Development mode reveals Runtime, Development Testing and the Development
   // sidebar items. Persisted in a cookie via DevelopmentModeContext; toggled
   // in Settings → Site. Search uses the separate Advanced flag.
   const { developmentMode } = useDevelopmentMode();
@@ -247,7 +247,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
   useAssistDefinition(SETTINGS_ASSIST, "page");
   // ...and a tab-level definition for the page in view, so the panel heads
   // itself with the page's own name. Without one, a page whose body has no
-  // definition of its own (Gateway) fell back to the page def and the panel
+  // definition of its own (Runtime) fell back to the page def and the panel
   // read "Admin Chat" whatever you were looking at. Site keeps its richer
   // hand-written definition; the rest are built from the page header, which is
   // already the single source for each page's title and description.
@@ -518,7 +518,7 @@ type SiteSectionProps = {
 
 /**
  * The Advanced controls: the Advanced and Development toggles, Flush Caches and
- * the single Restart Gateway in the app. Lives on Maintenance rather than Site
+ * the single Restart Runtime in the app. Lives on Maintenance rather than Site
  * -- Site is what the instance looks like, Maintenance is what you do to it.
  */
 function AdvancedControls({

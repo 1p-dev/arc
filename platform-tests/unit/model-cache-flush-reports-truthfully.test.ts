@@ -14,18 +14,18 @@ const read = (rel: string) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
  * returns, and it fans out to handlers no single caller can see.
  *
  * These assert the two halves that a well-meaning "fix" would undo — someone
- * copying the real list out of the gateway would reintroduce exactly the defect
+ * copying the real list out of the runtime would reintroduce exactly the defect
  * this closed, in a form that looks more correct than what was there before.
  */
 describe("models.flushCaches reports a request, not a guess", () => {
   const source = read("runtime/src/agents/tools/model-cache-flush.ts");
 
   it("names no cache in what it returns", () => {
-    // Names that must never appear in returned data. Nine are what the gateway
+    // Names that must never appear in returned data. Nine are what the runtime
     // really clears; `easy-models-disk-catalog` is in the list precisely because
     // it names NOTHING -- it was in the old constant from the start (e7733fca6)
     // and corresponds to no cache anywhere, so its reappearance means the
-    // constant came back rather than that someone consulted the gateway.
+    // constant came back rather than that someone consulted the runtime.
     const gatewayCaches = [
       "auth-profile-snapshots",
       "cli-credentials",
@@ -105,7 +105,7 @@ describe("the tool's return value names no cache", () => {
 });
 
 /**
- * The other half of the same fact: the gateway really does compute a list and
+ * The other half of the same fact: the runtime really does compute a list and
  * log it, so pointing at that log is a real remedy rather than a shrug.
  */
 describe("the gateway is the one that knows", () => {

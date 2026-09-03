@@ -692,7 +692,7 @@ function EmptyState() {
 
 // ---------------------------------------------------------------------------
 // Trash view — lists every `<workspace>/.trash/memory-systems/<slug>-<ts>/`
-// across the gateway's workspaces. Per-row "Permanently delete" with a
+// across the runtime's workspaces. Per-row "Permanently delete" with a
 // confirm modal. Doesn't auto-reload after purge — refetches on the same
 // memory-systems updated event the rest of the page listens to.
 // ---------------------------------------------------------------------------

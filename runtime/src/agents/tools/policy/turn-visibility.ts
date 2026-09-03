@@ -27,10 +27,10 @@ import { resolveToolVisibilityFromInputs, type ResolvedToolVisibility } from "./
 // ---------------------------------------------------------------------------
 
 /**
- * Gather the plugin-held visibility inputs for the gateway's per-turn allow
+ * Gather the plugin-held visibility inputs for the runtime's per-turn allow
  * decider (`resolveTurnAllowList`). The tools phase of the prompt-builder
  * hook hands this over as `toolVisibilityInputs`; the DECISION happens in
- * the gateway at the attempt site. Serialisable (arrays, never Sets).
+ * the runtime at the attempt site. Serialisable (arrays, never Sets).
  * The jail floor (`sandboxFloor`) is the hook's to add: it reads the
  * persisted sandbox allowlist through plugin config paths.
  */
@@ -57,7 +57,7 @@ export function gatherToolVisibilityTurnInputs(
  * Resolve which tools go into each tier for a given agent and config.
  *
  * Gathers the plugin-held inputs and defers the decision (ordering included)
- * to the gateway resolver -- see the module header.
+ * to the runtime resolver -- see the module header.
  */
 export function resolveToolVisibility(
   config: PromptConfig,

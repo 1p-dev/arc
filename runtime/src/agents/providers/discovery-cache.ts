@@ -232,7 +232,7 @@ export function refreshProviderDiscovery(opts?: {
     // per-run dispatch registry rebuilds every call so it picks the cache up on
     // its own, but loadModelCatalog (models.list / the picker) memoises its
     // result -- so a models.list that ran while this cache was still cold (the
-    // window right after a gateway restart, before the boot warm-up finishes)
+    // window right after a runtime restart, before the boot warm-up finishes)
     // would otherwise pin a discovery=true provider at 0 models until the next
     // unrelated flush. Resetting here lets the next models.list rebuild warm.
     // Lazy import breaks the model-catalog -> pi-model-discovery -> discovery-

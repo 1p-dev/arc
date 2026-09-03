@@ -21,7 +21,7 @@ export interface AgentIdentity {
  * The roster projection `agents.profiles` returns by default: what the agent
  * picker, the home grid and the agents page read for every agent. The full
  * card (capabilities, anti-patterns, skills lists, the per-agent tools config)
- * is detail the gateway ships only on `detail: true`; nothing in the UI reads
+ * is detail the runtime ships only on `detail: true`; nothing in the UI reads
  * it today, so the monitor never asks for it.
  */
 export interface AgentProfile {

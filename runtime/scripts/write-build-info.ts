@@ -39,7 +39,7 @@ const commit = resolveCommit();
 const builtAt = new Date().toISOString();
 
 // The checked-in package.json version is the sentinel "0.0.0". The real
-// version is stamped over package.json by the image build (the gateway
+// version is stamped over package.json by the image build (the runtime
 // Dockerfile rewrites it to "<tag>+<commit>" for CI releases, or
 // "0.0.0-dev.<utc>+<commit>" for non-CI builds); bare-metal deploys stamp
 // the staged package.json. build-info.json just records whatever version is

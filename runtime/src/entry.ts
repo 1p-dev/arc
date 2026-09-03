@@ -34,7 +34,7 @@ function shouldForceReadOnlyAuthStore(argv: string[]): boolean {
 // Guard: only run entry-point logic when this file is the main module.
 // The bundler may import entry.js as a shared dependency when dist/index.js
 // is the actual entry point; without this guard the top-level code below
-// would call runCli a second time, starting a duplicate gateway that fails
+// would call runCli a second time, starting a duplicate runtime that fails
 // on the lock / port and crashes the process.
 if (
   !isMainModule({

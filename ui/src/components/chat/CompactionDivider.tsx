@@ -7,7 +7,7 @@ import { formatTokenCount } from "@/components/assistant-ui/thread/utils";
 import type { UiCompactionCompletion } from "@/lib/message-converter";
 
 interface CompactionDividerProps {
-  /** Compaction entry id from the gateway marker; used to match its report. */
+  /** Compaction entry id from the runtime marker; used to match its report. */
   entryId?: string;
   /** Exact report identity returned by an entry-resolution miss. */
   operationId?: string;
@@ -107,8 +107,8 @@ export function Squiggle({ animate = false }: { animate?: boolean }) {
 }
 
 /**
- * Visual divider drawn where the gateway compacted the conversation. The
- * gateway emits a lightweight `__openclaw.kind:"compaction"` marker (entry id
+ * Visual divider drawn where the runtime compacted the conversation. The
+ * runtime emits a lightweight `__openclaw.kind:"compaction"` marker (entry id
  * only); the durable compaction history is fetched lazily through the compatibility
  * `chat.reports.list` RPC when the user expands the divider, so it never bloats chat.history.
  */

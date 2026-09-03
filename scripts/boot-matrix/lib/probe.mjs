@@ -3,7 +3,7 @@
  *
  * Answers, from the SHIPPED resolver rather than from this harness's opinion:
  *   - what `resolveStateDir()` returns (the seam `easy/plugin-sdk/state-paths`
- *     re-exports the canon resolver, so this is the gateway's own answer);
+ *     re-exports the canon resolver, so this is the runtime's own answer);
  *   - the lstat/readlink shape of every Easy and legacy spelling that matters;
  *   - the inode behind each spelling, so "same file through all spellings" is
  *     proven by the kernel and not by string equality;

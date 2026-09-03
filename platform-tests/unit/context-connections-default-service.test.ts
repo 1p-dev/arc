@@ -22,7 +22,7 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
  * The wiring reaches the domain-event publisher through
  * `easy/plugin-sdk/easy-domain-events`, which re-exports this module with live
  * bindings -- so doubling the REAL module bites on both sides of the move,
- * where doubling the seam would go inert the moment the wiring becomes gateway
+ * where doubling the seam would go inert the moment the wiring becomes runtime
  * code that imports the publisher directly.
  */
 vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
@@ -378,7 +378,7 @@ describe("context connections default adapter", () => {
  * -- the default wiring -- against real `easy.db` / `orchestration.db` fixtures,
  * so every translation the wiring performs is observable at the service surface
  * it feeds. They must read the same before and after the wiring moves into the
- * gateway.
+ * runtime.
  */
 describe("context connections default wiring", () => {
   it("hands every caller the same wiring instance", async () => {

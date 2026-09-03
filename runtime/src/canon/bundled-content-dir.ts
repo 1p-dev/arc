@@ -1,19 +1,19 @@
 /**
  * Where a directory of BUNDLED CONTENT lives.
  *
- * The gateway ships content -- skills, skill-data, agent templates, flow
+ * The runtime ships content -- skills, skill-data, agent templates, flow
  * backbones, release notes -- and content is not under the state dir or the
  * config home the way the rest of `paths.ts` is. Since ruling R4 (chunk 23,
- * the end of the plugin migration) it ships as gateway assets, and the three
+ * the end of the plugin migration) it ships as runtime assets, and the three
  * layouts this fact used to arbitrate between collapse into ONE shape:
  *
  * - **a source checkout**: the repo's own `runtime/assets/<dir>`;
  * - **the image**: `/app/assets/<dir>` (the Dockerfile copies the assets tree
  *   from the build stage next to `dist/`);
  * - **a bare-metal install**: `<package root>/assets/<dir>` (the deploy's
- *   gateway stage copies `assets` beside `dist`).
+ *   runtime stage copies `assets` beside `dist`).
  *
- * All three are `<gateway package root>/assets/<dir>`. The old answers -- the
+ * All three are `<runtime package root>/assets/<dir>`. The old answers -- the
  * repo's `plugin/<dir>`, the image's `/app/team-orchestration/<dir>`, the
  * config home's `extensions/team-orchestration/<dir>` -- are DEAD, and no
  * rung points at them: a deploy that has not converged keeps husks there,
@@ -21,7 +21,7 @@
  *
  * WHY THIS IS NOT ADJACENCY. Plugin code used to find its own content with
  * `import.meta.url` plus `..`, which works only while the caller lives inside
- * the plugin bundle. Compiled into the gateway the same trick resolves a
+ * the plugin bundle. Compiled into the runtime the same trick resolves a
  * directory no tenant has, and the miss is SILENT -- an absent content
  * directory is legitimately "nothing here" to every caller that reads one.
  * One package-root-anchored fact survives every module move.
@@ -40,11 +40,11 @@ import { resolveEasyPackageRootSync } from "../infra/openclaw-root.js";
 
 type Env = NodeJS.ProcessEnv;
 
-/** The directory the gateway ships bundled content under, in the package. */
+/** The directory the runtime ships bundled content under, in the package. */
 export const BUNDLED_CONTENT_ROOT_DIRNAME = "assets";
 
 /**
- * The candidate directories for a given gateway package root, in preference
+ * The candidate directories for a given runtime package root, in preference
  * order. One rung since R4: every layout answers `<package root>/assets/<dir>`.
  * Still a LIST, because the callers and the layout pins treat this fact as a
  * ladder, and a future layout (a dist copy, an env override) would join here.
@@ -83,7 +83,7 @@ export function resolveEasyBundledContentDir(dirname: string, env: Env = process
   return path.resolve(path.join(process.cwd(), BUNDLED_CONTENT_ROOT_DIRNAME, dirname));
 }
 
-/** The directory name the gateway ships its skill content under. */
+/** The directory name the runtime ships its skill content under. */
 export const BUNDLED_SKILLS_DIRNAME = "skills";
 
 /**
@@ -91,7 +91,7 @@ export const BUNDLED_SKILLS_DIRNAME = "skills";
  *
  * Read by the boot-time skill watcher, which emits `skills.updated` when a
  * shipped `SKILL.md` changes. Adjacency answered this while the watcher lived
- * inside the plugin bundle; from the gateway it would resolve
+ * inside the plugin bundle; from the runtime it would resolve
  * `runtime/src/skills`, which exists nowhere, and the watcher would simply
  * stop watching the shipped skills with nothing to show for it.
  */

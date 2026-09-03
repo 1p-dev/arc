@@ -1305,7 +1305,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     });
 
     // On the agent-run path the embedded runner owns the user turn now; the
-    // gateway only injects one when no agent run starts (slash commands), and
+    // runtime only injects one when no agent run starts (slash commands), and
     // afterwards rewrites media paths onto the runner-written turn (covered by
     // "rewrites the persisted user turn with saved media paths after dispatch").
     const userUpdate = mockState.emittedTranscriptUpdates.find(
@@ -1361,7 +1361,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         expect.any(Number),
       ]);
     // On the agent-run path the embedded runner owns the user turn now; the
-    // gateway only injects one when no agent run starts (slash commands), and
+    // runtime only injects one when no agent run starts (slash commands), and
     // afterwards rewrites media paths onto the runner-written turn (covered by
     // "rewrites the persisted user turn with saved media paths after dispatch").
       const userUpdate = mockState.emittedTranscriptUpdates.find(
@@ -1482,7 +1482,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
       );
       expect(mockState.savedMediaCalls).toEqual([]);
     // On the agent-run path the embedded runner owns the user turn now; the
-    // gateway only injects one when no agent run starts (slash commands), and
+    // runtime only injects one when no agent run starts (slash commands), and
     // afterwards rewrites media paths onto the runner-written turn (covered by
     // "rewrites the persisted user turn with saved media paths after dispatch").
       expect(userUpdate).toBeUndefined();

@@ -124,7 +124,7 @@ export function VoiceHealthSection() {
       return;
     }
 
-    // 2: Tunnel round-trip (gateway -> tunnel -> voice-bot -> tunnel -> gateway)
+    // 2: Tunnel round-trip (runtime -> tunnel -> voice-bot -> tunnel -> runtime)
     updateCheck(2, { status: "running" });
     try {
       const t0 = performance.now();

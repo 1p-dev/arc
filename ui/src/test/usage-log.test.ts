@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normaliseUsageLog } from "@/lib/usage-log";
 
-// The call log is a gateway contract read by a table that must not blank out a
+// The call log is a runtime contract read by a table that must not blank out a
 // row because one field arrived in an unexpected shape.
 
 describe("normaliseUsageLog", () => {

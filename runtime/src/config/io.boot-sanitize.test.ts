@@ -13,7 +13,7 @@ import {
 import { withTempHomeConfig, writeEasyConfig } from "./test-helpers.js";
 
 // A realistic, schema-valid config resembling a tenant openclaw.json: agents,
-// multiple channels, gateway auth, models, session.
+// multiple channels, runtime auth, models, session.
 const REAL_CONFIG = {
   agents: {
     defaults: {
@@ -89,7 +89,7 @@ describe("readGatewayBootConfigSnapshot", () => {
   });
 
   it("sanitizes a config with stale keys + bad enum, preserving everything valid", async () => {
-    // Models a tenant config carried across a gateway upgrade: stale top-level
+    // Models a tenant config carried across a runtime upgrade: stale top-level
     // keys the schema has since removed (`identity`, `agent`), a leftover feature
     // flag, and an enum that tightened.
     const corrupted = {
@@ -196,7 +196,7 @@ describe("readGatewayBootConfigSnapshot", () => {
         expect(snapshot.config.plugins?.installs?.["team-orchestration"]).toBeUndefined();
         // Everything valid survives, the security fields included.
         expect(snapshot.config.gateway?.auth?.token).toBe("a-secret-token");
-        // The gateway CLI's own sequence: pin the sanitized snapshot, then the
+        // The runtime CLI's own sequence: pin the sanitized snapshot, then the
         // strict loader returns it instead of dying.
         setRuntimeConfigSnapshot(snapshot.config, snapshot.config);
         expect(loadConfig().gateway?.auth?.token).toBe("a-secret-token");

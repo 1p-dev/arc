@@ -41,7 +41,7 @@ type CapacityCache = {
 };
 
 // ONE cache per process. The orchestrator asks this on every tick from the
-// gateway's graph while `task_spawn_worker` asks it from the plugin's, and the
+// runtime's graph while `task_spawn_worker` asks it from the plugin's, and the
 // loader evaluates the seam a second time: a module-scoped `cached` would give
 // each graph its own 10-second window, so the instance would read the auth
 // store twice as often and a hold taken on one side would be invisible on the

@@ -1,9 +1,9 @@
 /**
  * Chunk 14 (site admin / platform) pin: `gateway.restart` and the five
- * `agent-tags.*` gateway methods, at the RPC boundary. Written against the
+ * `agent-tags.*` runtime methods, at the RPC boundary. Written against the
  * plugin implementation (`plugin/src/rpc/admin.ts`) and repointed, unchanged,
  * at the two core handler maps it became: `gateway.restart` joined
- * `systemHandlers` beside the other `gateway.*` control verbs, and the tag
+ * `systemHandlers` beside the other `runtime.*` control verbs, and the tag
  * methods became `server-methods/agent-tags.ts`.
  *
  * These six had no test of any kind. What is pinned is exactly what a client
@@ -70,7 +70,7 @@ async function call(method: string, params?: Record<string, unknown>): Promise<R
     respond: (ok: boolean, payload: unknown) => {
       response = { ok, payload };
     },
-    // `api.logger` on the plugin side; the gateway hands the plugin registry
+    // `api.logger` on the plugin side; the runtime hands the plugin registry
     // this exact logger, so the sink is unchanged.
     context: { logGateway: { warn: (message: string) => warnings.push(message) } },
   } as never);

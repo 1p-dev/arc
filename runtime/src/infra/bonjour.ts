@@ -157,7 +157,7 @@ export async function startGatewayBonjourAdvertiser(
     txtBase.cliPath = opts.cliPath.trim();
   }
 
-  // Build TXT record for the gateway service.
+  // Build TXT record for the runtime service.
   // In minimal mode, omit sshPort to avoid advertising SSH availability.
   const gatewayTxt: Record<string, string> = {
     ...txtBase,
@@ -319,7 +319,7 @@ export async function startGatewayBonjourAdvertiser(
   };
 
   // Watchdog: if we ever end up in an unannounced state (e.g. after sleep/wake or
-  // interface churn), try to re-advertise instead of requiring a full gateway restart.
+  // interface churn), try to re-advertise instead of requiring a full runtime restart.
   const lastRepairAttempt = new Map<string, number>();
   const watchdog = setInterval(() => {
     if (stopped || recreatePromise) {

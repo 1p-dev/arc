@@ -66,7 +66,7 @@ describe("SystemNoticeCard model fallback", () => {
     // The TITLE is a constant, so no provider string can ever occupy it --
     // which is what the operator was actually looking at when they said the
     // fault code was "in the top". The reason itself belongs on the card and
-    // stays there; making it presentable is the gateway's job at emission, not
+    // stays there; making it presentable is the runtime's job at emission, not
     // something the UI fixes by hiding data it distrusts.
     expect(screen.getByText(ROUTING_CARD_TITLE)).toBeInTheDocument();
     expect(screen.getByText(ROUTING_CARD_TITLE).previousElementSibling).toBeNull();
@@ -105,7 +105,7 @@ describe("SystemNoticeCard model fallback", () => {
 
     // No structured data, so there is no `to` to name and the face cannot be
     // recomposed as "Fallen back to X" without inventing a model. The
-    // gateway's own sentence stands, with the reason beside it.
+    // runtime's own sentence stands, with the reason beside it.
     expect(
       screen.getByText("Attempting model fallback from anthropic/claude-a to openai/gpt-b"),
     ).toBeInTheDocument();
@@ -116,7 +116,7 @@ describe("SystemNoticeCard model fallback", () => {
     // #496: the operator ignored the model themselves; "Attempting model
     // fallback" framing presented that working substitution as an outage. The
     // framing keys on data.cause, not prose, so the card cannot re-alarm a
-    // calm gateway sentence by reconstructing the default prefix.
+    // calm runtime sentence by reconstructing the default prefix.
     const { container } = render(
       <SystemNoticeCard
         system={{
@@ -148,7 +148,7 @@ describe("SystemNoticeCard model fallback", () => {
     // The defect: the card hard-coded "you've ignored ${from}" behind
     // `cause === "operator_intent"`, so a PROVIDER-OFF displacement -- also
     // operator intent -- told the operator they had ignored a model they had
-    // not. The sentence now comes from the gateway, which knows which act it
+    // not. The sentence now comes from the runtime, which knows which act it
     // was. Fixture is {9a2}'s emitted shape, not an invented one.
     const { container } = render(
       <SystemNoticeCard
@@ -233,9 +233,9 @@ describe("SystemNoticeCard model fallback", () => {
 });
 
 describe("the explainer (ruling: give the cards an explainer)", () => {
-  // Fixtures are {9a2}'s, copied from the gateway tests rather than invented --
+  // Fixtures are {9a2}'s, copied from the runtime tests rather than invented --
   // the testModel red earlier tonight came from a fixture describing a payload
-  // the gateway had stopped producing.
+  // the runtime had stopped producing.
   const PINNED_PROVIDER_OFF = {
     fromProvider: "openai",
     fromModel: "gpt-4.1-mini",

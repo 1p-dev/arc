@@ -1,6 +1,6 @@
 // v4 resume entry — re-spawn an artifact with a matched event.
 //
-// Delegates to the gateway runner's resumeArtifactRun, which carries the
+// Delegates to the runtime runner's resumeArtifactRun, which carries the
 // EASY_INVOCATION_REASON=resume + EASY_RESUME_EVENT_JSON env vars and
 // re-spawns the child process for the run. The dispatcher (dispatcher.ts)
 // calls this when a flow_run_waits row matches an event.

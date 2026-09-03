@@ -235,7 +235,7 @@ export default function Contacts() {
     }
     setLoading(true);
     try {
-      // One query covers names and tags now; the gateway matches both.
+      // One query covers names and tags now; the runtime matches both.
       const data = await gwCall<{ contacts: Contact[] }>(gw, "contacts.list", {
         listId: requestListId,
         query: search || undefined,

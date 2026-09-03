@@ -200,7 +200,7 @@ describe("disableFlowTriggers: counting only what it changed", () => {
  * `flowRequiresExternalIngress` is a one-line delegate to
  * `classifyFlowdownIngress().external`, and it is the gate the readiness tool
  * and the dispatch permit both consult -- "does this flow need something
- * outside the gateway before it can fire?". Its own name had no test.
+ * outside the runtime before it can fire?". Its own name had no test.
  */
 describe("flowRequiresExternalIngress", () => {
   // `classifyFlowdownIngress` reads trigger, triggers and requires; a stub

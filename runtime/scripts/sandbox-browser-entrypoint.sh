@@ -12,7 +12,7 @@ shutdown_children() {
   local exit_code=$?
   trap - EXIT TERM INT
 
-  # The gateway requests Browser.close before stopping a managed container.
+  # The runtime requests Browser.close before stopping a managed container.
   # Keep this signal path as a fallback for direct container shutdown, and stop
   # Chromium before the display and supporting processes disappear.
   if [[ -n "${CHROME_PID}" ]] && kill -0 "${CHROME_PID}" 2>/dev/null; then
@@ -144,7 +144,7 @@ else
   # virtual screen size in response to the viewer.
   #
   # Chromium is started with --no-startup-window, so it has no window until the
-  # gateway opens the first tab over CDP. Openbox is the only component that
+  # runtime opens the first tab over CDP. Openbox is the only component that
   # sees those later windows, so "maximised" is declared as a rule matching
   # every window class rather than issued once at start-up (#672). Rewriting the
   # file on every boot keeps a container restart idempotent and stops a config

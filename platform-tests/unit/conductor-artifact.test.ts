@@ -1,6 +1,6 @@
 /**
  * Conductor backbone loop test (Phase 2). Drives the spawned artifact's control loop
- * with a mock `rt` — no gateway needed: each step is a session-target askHuman the
+ * with a mock `rt` — no runtime needed: each step is a session-target askHuman the
  * mock answers, simulating the driver's flow_step report. Proves start → inject step 1,
  * resume → record + inject next, branch resolution, and terminal completion. The
  * stepping DECISIONS are already covered by stepper-parity/escalation; this covers the

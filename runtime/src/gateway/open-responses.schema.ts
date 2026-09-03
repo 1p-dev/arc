@@ -2,7 +2,7 @@
  * OpenResponses API Zod Schemas
  *
  * Zod schemas for the OpenResponses `/v1/responses` endpoint.
- * This module is isolated from gateway imports to enable future codegen and prevent drift.
+ * This module is isolated from runtime imports to enable future codegen and prevent drift.
  *
  * @see https://www.open-responses.com/
  */

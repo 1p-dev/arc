@@ -1156,7 +1156,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         ? null
         : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
     // "running" is only valid from in-memory runtime state. The persisted
-    // entry.status can be stale after a gateway restart, but queued same-session
+    // entry.status can be stale after a runtime restart, but queued same-session
     // work -- and a just-accepted turn still spinning up -- is still active
     // user-visible work even before its next run starts.
     const persistedStatus = entry?.status ?? null;

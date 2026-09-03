@@ -262,7 +262,7 @@ describe("secrets runtime snapshot integration", () => {
 
       // Reading a config that does not exist yields no write provenance to
       // inherit, so the activated snapshot carries none either -- the state a
-      // real gateway boots into when it has no config file. structuredClone
+      // real runtime boots into when it has no config file. structuredClone
       // reproduces that here without depending on which boot step drops it.
       activateSecretsRuntimeSnapshot(
         await prepareSecretsRuntimeSnapshot({
@@ -284,7 +284,7 @@ describe("secrets runtime snapshot integration", () => {
   });
 
   it("hands the reloader a channel-only diff for a channel-only write", async () => {
-    // The gateway's channel hot-reload path declines as soon as ONE changed
+    // The runtime's channel hot-reload path declines as soon as ONE changed
     // path falls outside `channels.` and falls back to a full restart, so what
     // this handler receives decides restart-vs-hot-reload for every channel
     // edit an operator makes.
@@ -303,7 +303,7 @@ describe("secrets runtime snapshot integration", () => {
       };
       await activateFrom(loadConfig());
 
-      // Settle onto the shape a committed write produces, the way the gateway
+      // Settle onto the shape a committed write produces, the way the runtime
       // re-activates from the config it was handed after each reload. From here
       // on both sides of the comparison are the same shape, so only genuine
       // edits can differ.

@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { isCorePackage } from "./shared.js";
 
 /**
- * The self-updater recognises a checkout as the gateway by the package name.
+ * The self-updater recognises a checkout as the runtime by the package name.
  * Since R1 step 4 that name is `easy`; `openclaw` is still accepted for one
- * release, and any other name is not the gateway.
+ * release, and any other name is not the runtime.
  */
 
 const tempDirs: string[] = [];

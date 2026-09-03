@@ -211,7 +211,7 @@ export async function uploadChatAttachment(
 }
 
 /**
- * Wait for the gateway to reach "connected" status (up to ~10 s).
+ * Wait for the runtime to reach "connected" status (up to ~10 s).
  * Resolves immediately if already connected; rejects on abort or timeout.
  */
 function waitForGatewayConnection(

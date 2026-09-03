@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
  * What kind of work a migration does, which is also how a reader decides when it
  * is safe to delete.
  *
- * - `boot-once`: one pass over existing tenant state at gateway startup.
+ * - `boot-once`: one pass over existing tenant state at runtime startup.
  * - `lazy`: the runner marks it at startup and the conversion happens on first
  *   read of each affected row.
  * - `schema`: DDL or a data reshape that the store cannot serve without.

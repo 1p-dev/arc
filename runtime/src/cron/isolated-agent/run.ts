@@ -318,7 +318,7 @@ export async function runCronIsolatedAgentTurn(params: {
     // agent session's key while that session may be mid-run. This snapshot is the
     // cron run's state, NOT the agent's tool/skill load state — without preserve
     // it reverts a tool the agent just loaded out-of-band (the loadedTools
-    // clobber: a near-immediate reminder firing mid-session made `gateway` fail
+    // clobber: a near-immediate reminder firing mid-session made `runtime` fail
     // to attach first time). A brand-new isolated row has no live load state, so
     // preserve falls back to the incoming value — safe.
     await upsertSessionStoreEntry({
@@ -668,7 +668,7 @@ export async function runCronIsolatedAgentTurn(params: {
             sessionKey: agentSessionKey,
             agentId,
             trigger: "cron",
-            // Cron runs execute inside the gateway process and need the same
+            // Cron runs execute inside the runtime process and need the same
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,
             // Cron jobs are trusted local automation, so isolated runs should

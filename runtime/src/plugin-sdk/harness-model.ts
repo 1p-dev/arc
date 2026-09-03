@@ -1,6 +1,6 @@
 // Public plugin-SDK surface for coding-harness model selection.
 //
-// Harnesses bypass Easy's ordinary model dispatch, so gateway and plugin
+// Harnesses bypass Easy's ordinary model dispatch, so runtime and plugin
 // diagnostics must share both the router/catalogue selection and the
 // harness-native model-id translation.
 

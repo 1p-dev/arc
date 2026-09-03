@@ -12,7 +12,7 @@ vi.mock("../../runtime/src/agents/forge/create-agent-from-spec.js", () => ({
   createAgentFromSpec: mocks.createAgentFromSpec,
 }));
 
-// Doubles follow the code: these modules moved into the gateway and import
+// Doubles follow the code: these modules moved into the runtime and import
 // their dependencies directly, so a double on the seam is inert.
 vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),

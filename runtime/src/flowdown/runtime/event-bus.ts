@@ -12,7 +12,7 @@
 // and the dispatcher never woke on ask.completed / timer.fired /
 // ask.timeout events. The shared EventEmitter (`getInternalBus()`)
 // is process-local and safe because every v4 module runs in the
-// same process: the gateway and the plugin loader are two module
+// same process: the runtime and the plugin loader are two module
 // graphs inside one process, and the emitter is held on a global
 // slot so both of them resolve the same one.
 //
@@ -31,7 +31,7 @@ import type { FlowEvent } from "./types.js";
  * whose logger reports a failed publish.
  *
  * Held on a global slot rather than at module scope because this module is
- * evaluated TWICE -- once in the gateway's graph, once in the plugin loader's,
+ * evaluated TWICE -- once in the runtime's graph, once in the plugin loader's,
  * which reaches it through `easy/plugin-sdk/easy-flowdown`. Two emitters means
  * the dispatcher subscribes to one while publishEvent emits on the other, so a
  * suspended run waits forever with nothing in the log; two api slots means the

@@ -1,5 +1,5 @@
 /**
- * `flowdown.checkCapabilities`, the gateway method behind the compile UI.
+ * `flowdown.checkCapabilities`, the runtime method behind the compile UI.
  *
  * 40 lines with no test naming `handleFlowdownCheckCapabilities`: the tool
  * factory beside it is well covered (flowdown-job-preflight), the RPC entry

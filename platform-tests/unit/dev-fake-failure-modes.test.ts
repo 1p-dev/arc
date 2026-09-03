@@ -16,7 +16,7 @@ import {
 /**
  * `failure-modes.ts` is the fixture every provider-failure drill runs through,
  * so a change here silently changes what those drills exercise -- the failure a
- * tester thinks they provoked is not the failure the gateway classified.
+ * tester thinks they provoked is not the failure the runtime classified.
  *
  * **Read `runtime/src/dev-fake/mid-stream-failure.test.ts` first.** It
  * is the colocated suite and it already owns the mid-stream half: that only the

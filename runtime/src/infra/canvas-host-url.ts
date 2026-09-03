@@ -74,7 +74,7 @@ export function resolveCanvasHostUrl(params: CanvasHostUrlParams) {
     return undefined;
   }
 
-  // When the websocket is proxied over HTTPS (for example Tailscale Serve), the gateway's
+  // When the websocket is proxied over HTTPS (for example Tailscale Serve), the runtime's
   // internal listener still runs on 18789. In that case, expose the public port instead of
   // advertising the internal one back to clients.
   let exposedPort = port;

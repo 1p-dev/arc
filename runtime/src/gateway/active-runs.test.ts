@@ -992,9 +992,9 @@ describe("gateway interruption notices from the abort path", () => {
   it("writes through the drain it is reporting, not behind it", async () => {
     // Measured live on mai and NOT catchable here without this assertion: the
     // notice queues in the session lane, and the lane rejects new work while
-    // the gateway drains -- so the entry that exists BECAUSE of the stop was
+    // the runtime drains -- so the entry that exists BECAUSE of the stop was
     // refused by the stop. The journal showed "queued interrupted run notice"
-    // immediately followed by "failed to surface interrupted run: Gateway is
+    // immediately followed by "failed to surface interrupted run: Runtime is
     // draining for restart; new tasks are not accepted".
     //
     // The suite mocks system-entry.js, so the enqueue never happens here and

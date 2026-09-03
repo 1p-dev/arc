@@ -32,7 +32,7 @@ const configRuntime = vi.hoisted(() => ({
 
 // The double sits on the STORE, not on the `easy-orchestration-db` seam that
 // re-exports it. Two paths open this database during a delete -- the plugin's
-// `agent-delete-core.ts` through the seam, and the gateway's Memory Space
+// `agent-delete-core.ts` through the seam, and the runtime's Memory Space
 // registry directly since chunk 08 moved it -- and a double on the seam is
 // inert for the second. It was: the `memory_space_registrations` step went on
 // succeeding while the test claimed the database could not open.
@@ -48,9 +48,9 @@ vi.mock("../../runtime/src/easy-db/orchestration-store.js", async (importOrigina
   };
 });
 
-// The delete's config write goes through the gateway's transaction
+// The delete's config write goes through the runtime's transaction
 // (easy/plugin-sdk/easy-config -> runtime/src/config/mutate.ts), which
-// imports writeConfigFile from the gateway's io module directly. The double
+// imports writeConfigFile from the runtime's io module directly. The double
 // therefore sits on that module: a factory on the plugin-sdk config-runtime
 // namespace would be inert here (nothing on this path reads it), and the
 // fail-close cases below would pass a delete they claim to refuse.

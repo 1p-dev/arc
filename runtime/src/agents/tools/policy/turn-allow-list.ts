@@ -7,7 +7,7 @@
  * still holds (prompt-config effective lists, the stored-policy allowlist,
  * session loaded tools, the tool registry names, speak-back mode, the
  * persisted jail floor) and hands them over as `toolVisibilityInputs` on the
- * hook result. The gateway calls this function to decide, at the same site
+ * hook result. The runtime calls this function to decide, at the same site
  * that applies the allow-order intersection (attempt.ts).
  *
  * Both branches are verbatim ports of the hook's former logic. The emitted
@@ -55,7 +55,7 @@ export interface ToolVisibilityTurnInputs {
 /**
  * Decide the ordered per-turn allow list. An EMPTY result means "no filter
  * from the visibility decider" (the former `return {}`), not "deny all":
- * engram and passthrough surfaces are clamped by their own gateway paths.
+ * engram and passthrough surfaces are clamped by their own runtime paths.
  */
 export function resolveTurnAllowList(inputs: ToolVisibilityTurnInputs): string[] {
   const visibility = resolveToolVisibilityFromInputs({

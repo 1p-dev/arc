@@ -39,10 +39,10 @@ import type { GatewayRequestHandlers } from "./types.js";
  * ADMIN by prefix, the other three are the WRITE default (`method-scopes.ts`).
  *
  * `onboarding.status` and the `update.*` verbs read the boot-published
- * state in `src/infra/boot-state.ts`, written by the gateway's own boot
+ * state in `src/infra/boot-state.ts`, written by the runtime's own boot
  * sequence (`src/gateway/easy-boot.ts` -- the old `globalThis.__*` bridge
  * retired with the plugin's `boot/init.ts`, chunk 23).
- * The config the default workspace is resolved from is the gateway's cached
+ * The config the default workspace is resolved from is the runtime's cached
  * config rather than the plugin's load-time snapshot.
  *
  * `update.status` reads the update-db off disk so the UI can render a blocking
@@ -81,7 +81,7 @@ function isDevUpdatePreviewEnabled(): boolean {
  *   - onboarding.status — has the operator completed first-run setup?
  *     (cached in boot-state once true; before that,
  *     re-reads workspace-state.json each call so a mid-pod-life
- *     completion is observed without a gateway restart)
+ *     completion is observed without a runtime restart)
  *   - onboarding.kickoff — idempotently start or recover the fixed onboarding
  *     chat through a durable typed system-entry turn
  *   - update.status — read update-db.json off disk so the UI can render a
@@ -95,7 +95,7 @@ function isDevUpdatePreviewEnabled(): boolean {
  *   - update.dev.preview — dev-fake-only isolated update preview. It never
  *     touches the real gate database or main workspace.
  *   - health.ready — Kubernetes readiness probe target; kicks the
- *     gateway warmup if idle, then reports current warmup state + uptime
+ *     runtime warmup if idle, then reports current warmup state + uptime
  *
  * `update.status` reads the boot-published main workspace + build version
  * from boot-state's update-gate target, falling back to the config-resolved
@@ -118,13 +118,13 @@ const onboardingCompleted = (): boolean => {
   return isOnboardingDone();
 };
 
-/** The warm-up host: readiness belongs to this process, which IS the gateway. */
+/** The warm-up host: readiness belongs to this process, which IS the runtime. */
 const warmupHost: GatewayWarmupHost = { runtime: { process: { isGateway: true } }, logger: log };
 
 export const platformStatusHandlers: GatewayRequestHandlers = {
   "onboarding.status": async ({ respond }) => {
     // While not yet onboarded, re-read workspace-state.json on every call
-    // so a completion mid-pod-life is observed without a gateway restart.
+    // so a completion mid-pod-life is observed without a runtime restart.
     // Once true, the flag is sticky -- no further disk I/O.
     respond(true, { onboarded: onboardingCompleted() });
   },
@@ -148,7 +148,7 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
   },
 
   // --- Update gate status (never re-runs the gate check) ---
-  // The boot-time drop happens exactly once per gateway process. This RPC just
+  // The boot-time drop happens exactly once per runtime process. This RPC just
   // reads update-db.json off disk so the UI can render a blocking modal; the
   // sole mutation it can make is minting the canonical walkthrough session for
   // a pending release, once.

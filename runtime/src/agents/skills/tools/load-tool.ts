@@ -1,8 +1,8 @@
 /**
- * Thin wrapper for the gateway's `skills_load` tool.
+ * Thin wrapper for the runtime's `skills_load` tool.
  *
  * The tool lives in `runtime/src/agents/skills/tools/load.ts`. What stays here
- * are the two policies the gateway may not import: the note homes
+ * are the two policies the runtime may not import: the note homes
  * (`skill-notes.ts`, chunk 08) and the hint defaults (`prompt-config.ts`,
  * chunk 13), plus the bundle roots. Signature unchanged.
  */

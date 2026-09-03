@@ -157,7 +157,7 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
   if (lower.includes("rclone_job_reaped_outcome_unknown") || lower.includes("rclone_job_evicted_before_completion")) {
     // Not a failure: rclone only reaps FINISHED jobs, so the transfer ended --
     // usually fine -- and its result expired before it was read (typically a
-    // gateway restart mid-sync). Both spellings are the same event; the older
+    // runtime restart mid-sync). Both spellings are the same event; the older
     // one is what rows written before the #417 fix carry.
     return {
       kind: "service",
@@ -216,7 +216,7 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
  * documented behaviour is to make both sides "a matching superset", copying
  * files unique to either side to the other. The first pass of a pair legitimately
  * re-baselines, and after it succeeds the pair syncs normally and deletions
- * propagate. But a pass whose outcome is never confirmed -- a gateway restart
+ * propagate. But a pass whose outcome is never confirmed -- a runtime restart
  * with the row left running, or a poll past rclone's job-expiry window -- is
  * recorded `unknown`, which establishes no baseline, so the NEXT pass
  * re-baselines too. A mount stuck in that loop is additive for ever: every

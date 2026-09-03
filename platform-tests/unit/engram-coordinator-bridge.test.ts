@@ -183,7 +183,7 @@ describe("Engram coordinator bridge", () => {
 });
 
 /**
- * The binding itself, added before this module moves to the gateway. The five
+ * The binding itself, added before this module moves to the runtime. The five
  * cases above all run with a client already configured; none of them covered
  * how it gets there, how it is taken away, or what happens when it is absent --
  * and the answer to the last one is an error string that callers match on.

@@ -22,7 +22,7 @@ import { once } from "node:events";
  * random-reading byte ranges (fork/rewind, which copy entries verbatim in
  * path order) or by a second streaming line pass (delete, which rewrites
  * parentId in place). The full transcript is never held in memory. This keeps
- * the gateway off `--max-old-space-size` on multi-MB sessions, same contract as
+ * the runtime off `--max-old-space-size` on multi-MB sessions, same contract as
  * transcript-stream.ts.
  */
 import { createReadStream, createWriteStream } from "node:fs";
@@ -343,7 +343,7 @@ function resolvePathProjection(path: readonly EntryMeta[]): PathProjection | und
 }
 
 /**
- * Resolve a transcript `seq` using the shared gateway classifier in file
+ * Resolve a transcript `seq` using the shared runtime classifier in file
  * order -- the same numbering chat.history.page hands the UI -- then walk it
  * to the root. `cutoffSeq === Infinity` selects the whole session up to its
  * current tip.

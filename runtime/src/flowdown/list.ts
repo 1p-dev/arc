@@ -4,7 +4,7 @@
  * Walks every registered workspace's `flows/<name>/FLOW.md`, parses
  * each file and reports declared trigger blocks without registering them.
  * Used by:
- *   - the `flowdown.listFlows` gateway method (the Library tab UI)
+ *   - the `flowdown.listFlows` runtime method (the Library tab UI)
  *   - the `list_flows` agent tool
  *
  * Unlike `flowSearch.ts`, this does NOT cache or stem -- it returns

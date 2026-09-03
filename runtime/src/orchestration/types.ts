@@ -214,12 +214,12 @@ export type SandboxConfig = {
    * - "systemd-run": Run commands via `systemd-run --user` with DynamicUser
    *                  and ProtectHome/ProtectSystem hardening.
    * - "chroot":      Run commands inside a chroot jail at `chrootPath`.
-   * - "gateway":     Delegate to the gateway's built-in sandbox mechanism
+   * - "runtime":     Delegate to the runtime's built-in sandbox mechanism
    *                  (agents.list[].sandbox config). Requires no extra
-   *                  OS-level setup; relies on gateway Docker sandbox or
+   *                  OS-level setup; relies on runtime Docker sandbox or
    *                  tool policy.
    *
-   * Default: "gateway"
+   * Default: "runtime"
    */
   strategy?: "sudo" | "systemd-run" | "chroot" | "gateway";
   /** OS user to execute commands as (for "sudo" and "chroot" strategies). */
@@ -233,8 +233,8 @@ export type SandboxConfig = {
   /** Whether to deny network access (where supported by strategy). */
   denyNetwork?: boolean;
   /**
-   * Gateway sandbox overrides to inject into agent config.
-   * Only used with strategy "gateway". Passed to the gateway's
+   * Runtime sandbox overrides to inject into agent config.
+   * Only used with strategy "runtime". Passed to the runtime's
    * `agents.list[].sandbox` when spawning the agent session.
    */
   gatewayOverrides?: Record<string, unknown>;
@@ -368,7 +368,7 @@ export type JobTeam = {
     maxPingPongTurns?: number;
     requirePlanning?: boolean;
     /**
-     * Hard cap on automatic coordinator resume attempts after a gateway
+     * Hard cap on automatic coordinator resume attempts after a runtime
      * interruption or stuck-task recovery (#29). 0 = never auto-resume (a
      * safety-stopped job stays put until the operator acts). Undefined falls
      * back to the platform default (MAX_RESUME_ATTEMPTS). Enforced in the
@@ -444,7 +444,7 @@ export type OrchestratorState = {
   /**
    * Set when the orchestrator has alerted the operator about resume-attempt
    * exhaustion for this job. Prevents the same alert firing on every 30s
-   * poll. Cleared by `startupRecovery` (gateway restart re-arms the bell).
+   * poll. Cleared by `startupRecovery` (runtime restart re-arms the bell).
    */
   operatorAlertedAt?: string;
   /**
@@ -461,7 +461,7 @@ export type OrchestratorState = {
    * Set when the orchestrator has given up retrying this job after
    * `MAX_RESUME_ATTEMPTS` failures and the operator has been alerted.
    * While set, `checkJob` returns immediately so no further coordinator
-   * runs are spawned and no tokens are burned. Sticky across gateway
+   * runs are spawned and no tokens are burned. Sticky across runtime
    * restarts -- operator must clear it explicitly (e.g. by closing the
    * job or invoking a manual resume) to re-arm the loop.
    */
@@ -475,9 +475,9 @@ export type OrchestratorState = {
   needsOperatorAt?: string;
   needsOperatorReason?: string;
   /**
-   * Worker tasks that were in-flight when the gateway died. Each entry
+   * Worker tasks that were in-flight when the runtime died. Each entry
    * preserves the task's original session key so the UI can ping the
-   * existing worker session ("the gateway restarted, continue") instead
+   * existing worker session ("the runtime restarted, continue") instead
    * of resetting the task and re-spawning a fresh worker. Entries are
    * removed once the UI has delivered the nudge.
    */
@@ -515,7 +515,7 @@ export type TaskResumeNudge = {
   taskId: string;
   taskTitle: string;
   sessionKey: string;
-  /** What triggered the nudge -- gateway restart, stuck claimed, etc. */
+  /** What triggered the nudge -- runtime restart, stuck claimed, etc. */
   reason: string;
   /** When the nudge was queued. */
   queuedAt: string;

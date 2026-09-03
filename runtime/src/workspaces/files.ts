@@ -16,7 +16,7 @@ const MAX_DOWNLOAD_FILE_SIZE = 1_000_000_000; // 1GB
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000; // 1GB
 
 /**
- * Ceiling on how many bytes of file content a tool may materialise in gateway
+ * Ceiling on how many bytes of file content a tool may materialise in runtime
  * memory for a single call.
  *
  * The whole-file paths cost far more than the file itself. Measured on a 64 MB
@@ -1266,7 +1266,7 @@ export async function writeWorkspaceFileFromText(
  * Write by copying an existing file, without holding its bytes in this process.
  *
  * This is the path for genuinely large payloads: a 500 MB write costs the
- * gateway O(0) of its own memory rather than O(file size).
+ * runtime O(0) of its own memory rather than O(file size).
  */
 export async function writeWorkspaceFileFromPath(
   ref: WorkspaceRef,

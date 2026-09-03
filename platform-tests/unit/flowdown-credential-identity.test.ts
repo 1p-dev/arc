@@ -2,7 +2,7 @@
  * #604, the halves that live beside the plugin's own code: the tool-argument
  * validator refusing a dotted capability before `flowdown_check_capabilities`
  * runs, and `flow_build` (artifact-runner) naming the failing condition.
- * The identity check itself is gateway code now
+ * The identity check itself is runtime code now
  * (runtime/src/flowdown/credential-identity.test.ts pins it).
  */
 import { describe, expect, it } from "vitest";
@@ -19,7 +19,7 @@ describe("#604 credential identity at the plugin's edges", () => {
       "rejects a dotted capability at the gateway's own argument validator, and accepts the split form",
       { timeout: 20_000 },
       async () => {
-        // The same validator the gateway runs on every tool call, so this proves
+        // The same validator the runtime runs on every tool call, so this proves
         // what happens to the agent's call, not what a generic validator thinks.
         const { validateToolArguments } =
           await import("../../runtime/node_modules/@earendil-works/pi-ai/dist/utils/validation.js");

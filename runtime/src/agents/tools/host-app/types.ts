@@ -63,7 +63,7 @@ export interface AppSpec {
    * server, but can never get a URL binding.
    */
   port?: number;
-  /** Relaunch on gateway boot. */
+  /** Relaunch on runtime boot. */
   autostart: boolean;
   /** Capped crash-respawn policy. */
   respawn: AppRespawnPolicy;
@@ -75,7 +75,7 @@ export type AppStatus = "starting" | "running" | "crashed" | "failed" | "stopped
 
 /**
  * Durable failure/lifecycle state. The live pid is NOT here (memory only); the
- * restart counter IS persisted so a boot-loop across gateway restarts still
+ * restart counter IS persisted so a boot-loop across runtime restarts still
  * counts toward the cap.
  */
 export interface AppState {

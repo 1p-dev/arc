@@ -80,7 +80,7 @@ interface SkillContent {
 }
 
 // ---------------------------------------------------------------------------
-// Hook: fetch inspect data from gateway
+// Hook: fetch inspect data from runtime
 // ---------------------------------------------------------------------------
 
 function usePromptInspect(agentId: string | undefined): {

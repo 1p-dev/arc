@@ -13,7 +13,7 @@ import type { SkillNoteSource, SkillNoteSourceKind } from "@/monitors/hooks";
 
 /**
  * Name a set of notes the way its reader thinks of it. An agent's own notes
- * carry that agent's name when the gateway could say whose workspace they came
+ * carry that agent's name when the runtime could say whose workspace they came
  * from; without a name, say what it is rather than guess who.
  */
 export function noteSourceLabel(

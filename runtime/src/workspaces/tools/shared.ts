@@ -108,8 +108,8 @@ export async function resolveAccessibleRef(
  *
  * This used to be a hand-rolled copy of the primitive, carrying a comment that
  * it was inlined "because the plugin deploys as a separate bundle and cannot
- * import from the gateway package". That stopped being true when the tools
- * became gateway code, so it now uses the one implementation everything else
+ * import from the runtime package". That stopped being true when the tools
+ * became runtime code, so it now uses the one implementation everything else
  * uses. The behaviour it has to keep is pinned either side of the collapse by
  * platform-tests/unit/workspace-file-lock-key.test.ts.
  *

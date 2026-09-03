@@ -180,6 +180,6 @@ export function runProtocolProxyModel(params: {
 
 // Chunk 23 (ruling R10): the kimi harness config reads the lister through the
 // slot, so the shipped vault seam stops carrying this module's discovery cone.
-// The gateway always evaluates this module (server-methods/api-keys.ts), so
+// The runtime always evaluates this module (server-methods/api-keys.ts), so
 // registration precedes any in-gateway stage call.
 registerProtocolProxyModelSource(listProtocolProxyModels);

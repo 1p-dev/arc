@@ -2,7 +2,7 @@
 /**
  * Keep path comparison in ONE place.
  *
- * Deploy 93 (mai, 2026-09-02) was a gateway that would not start because one
+ * Deploy 93 (mai, 2026-09-02) was a runtime that would not start because one
  * of about fifty hand-rolled "is this path inside that root" helpers compared
  * `/home/.../.openclaw/hooks/transforms` with `/home/.../.easy/hooks/transforms`
  * and called them different directories. They are the same directory: since

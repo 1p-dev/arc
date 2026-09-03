@@ -24,7 +24,7 @@ export interface RespawnInput {
   exitCode: number | null;
   /** Signal that killed the process, or null. */
   exitSignal: string | null;
-  /** Operator stop / gateway shutdown -> do not respawn. */
+  /** Operator stop / runtime shutdown -> do not respawn. */
   intentionalStop: boolean;
   /** When the process was (re)started, ms epoch. */
   startedAtMs: number;

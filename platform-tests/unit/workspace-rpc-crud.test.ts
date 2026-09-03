@@ -11,8 +11,8 @@ import { workspaceHandlers } from "../../runtime/src/gateway/server-methods/work
 /**
  * The workspace lifecycle RPCs, driven through the REAL handlers.
  *
- * The cases drive the gateway's own handler table, so every one runs the
- * function body the gateway serves, against real stores (`:memory:` for both
+ * The cases drive the runtime's own handler table, so every one runs the
+ * function body the runtime serves, against real stores (`:memory:` for both
  * databases, a temp directory for the workspace base). Nothing here is a
  * double. Before the cutover these same cases drove the plugin's registrar;
  * only the import changed.

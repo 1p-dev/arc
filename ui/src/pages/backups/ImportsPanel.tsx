@@ -695,7 +695,7 @@ async function uploadBackupPart(
   if (!token) throw new Error("Runtime not connected");
 
   // Relative same-origin paths: dev Vite proxies /__jobs__ to the instance and
-  // the deployed UI shares the gateway origin, so neither needs CORS. An
+  // the deployed UI shares the runtime origin, so neither needs CORS. An
   // absolute httpBaseUrl URL (localhost:3248 -> host.example.com) is cross-origin and
   // would be blocked, exactly like the serve-file download was.
   const startRes = await fetch("/__jobs__/workspace-upload/start", {

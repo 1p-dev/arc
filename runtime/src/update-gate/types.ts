@@ -110,7 +110,7 @@ export type ClearUpdateGateResult = {
   outcome: UpdateCompletionOutcome;
 };
 
-/** Minimal logger shape. Callers pass the gateway's subsystem logger; the
+/** Minimal logger shape. Callers pass the runtime's subsystem logger; the
  *  module falls back to console so a missing logger can never silence a
  *  warning that explains why the gate found nothing to do. */
 export type UpdateGateLogger = {

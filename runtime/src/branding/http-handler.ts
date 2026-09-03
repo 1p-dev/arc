@@ -9,7 +9,7 @@
  * route must be registered ahead of the static fallback, and the handler must
  * always return a valid asset (never a bare 404 for a known asset name) so a
  * browser `<link rel="icon">` / `<link rel="manifest">` request — which loads
- * without the gateway bearer token — still gets something parseable.
+ * without the runtime bearer token — still gets something parseable.
  *
  * branding/ stays decoupled from site-settings: the caller injects a reader
  * that yields the small BrandMeta this handler needs.

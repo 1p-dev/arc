@@ -98,7 +98,7 @@ const STATUS_CODES = new Set([
   "terminal_suppressed",
 ]);
 /**
- * Codes minted by the gateway's own refresh plumbing and status reporting,
+ * Codes minted by the runtime's own refresh plumbing and status reporting,
  * never by a provider token endpoint -- so they are not part of the canon
  * vocabulary but must stay loggable here.
  */

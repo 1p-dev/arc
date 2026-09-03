@@ -38,7 +38,7 @@ vi.mock("chokidar", () => ({
 
 // TWO factories now, not one. Before chunk 08 moved the watcher these names
 // came from one seam (`easy/plugin-sdk/easy-domain-events`) and had to be one
-// mock; the watcher is gateway code now and takes the bus and the publishers
+// mock; the watcher is runtime code now and takes the bus and the publishers
 // from their own modules, so each gets its own. Left as the single seam mock,
 // both doubles are INERT -- the real subscriber runs, `capturedSubscriber`
 // stays null, and the registration counts below come out wrong rather than the

@@ -2,7 +2,7 @@
  * The provider-capacity answer is cached ONCE per process, across the plugin
  * loader's second graph.
  *
- * The orchestrator asks this on every tick from the gateway's graph while
+ * The orchestrator asks this on every tick from the runtime's graph while
  * `task_spawn_worker` asks it from the plugin's, through
  * `easy/plugin-sdk/easy-jobs-orchestration`, which the loader evaluates a
  * second time. A module-scoped cache would give each graph its own ten-second

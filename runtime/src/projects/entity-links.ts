@@ -9,7 +9,7 @@
  *    owner's scope, so a generic Project or global edge on one is a leak and is
  *    removed rather than recreated. The two functions here wrap the store's
  *    with `workspace-scope.ts`'s classification and are the only link path
- *    those two entity types may take. The gateway's own RPCs never need them:
+ *    those two entity types may take. The runtime's own RPCs never need them:
  *    `project.entity.created` and `project.entities.reconcile` refuse `memory`
  *    and `workspace` outright (`context_connections_required_for_project_resource`),
  *    so the guard is unreachable from that side.

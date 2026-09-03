@@ -190,7 +190,7 @@ export {
  * not through the store: an agent's primary Memory Space cannot be scoped
  * separately, and a global `manage` link needs explicit confirmation. A caller
  * that reached the store rows directly would be a caller neither rule applies
- * to. `context-connections/default-service.ts` took its copy into the gateway
+ * to. `context-connections/default-service.ts` took its copy into the runtime
  * with chunk 20; this seam dies with `rpc/memory-systems.ts`.
  */
 export {
@@ -215,7 +215,7 @@ export {
  * past these functions would be a caller neither guard covers.
  *
  * Leaves with `tools/project-admin.ts`, `tools/job-create.ts` and
- * `boot/init.ts`. Chunk 21's `backup/import.ts` left in the move: it is gateway
+ * `boot/init.ts`. Chunk 21's `backup/import.ts` left in the move: it is runtime
  * code and imports `projects/setup.ts` directly.
  */
 export {

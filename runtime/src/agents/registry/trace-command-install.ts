@@ -14,7 +14,7 @@ import { registerCoreCommand } from "../../plugins/core-registrations.js";
  * Named "trace" because "debug" is a reserved Easy built-in command.
  *
  * REGISTRY INVERSION, like the core hooks: nothing in `core-registrations.ts`
- * names this module -- the gateway boot imports it for its side effect
+ * names this module -- the runtime boot imports it for its side effect
  * (`server.impl.ts`), and the loader replays the core command list after
  * every activating build. The debugger provision stays a dynamic import so
  * this module's static cone stays out of the command table's graph.

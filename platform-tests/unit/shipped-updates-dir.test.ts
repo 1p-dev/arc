@@ -1,8 +1,8 @@
 /**
- * Plugin-migration chunk 22 (ruling R2, 2026-08-30) pinned the gateway's
+ * Plugin-migration chunk 22 (ruling R2, 2026-08-30) pinned the runtime's
  * answer to "where are the shipped release notes" against the plugin's own.
  * The plugin resolver retired with `boot/init.ts` (chunk 23) and ruling R4
- * moved the notes themselves: they are a gateway asset now, so the answer in
+ * moved the notes themselves: they are a runtime asset now, so the answer in
  * this source checkout is `<repo>/runtime/assets/version-updates`. Pinned
  * rather than assumed because the failure is silent: a directory that is not
  * there is "no pending updates" to the gate, and the operator would never see

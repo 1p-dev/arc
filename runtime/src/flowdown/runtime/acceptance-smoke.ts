@@ -3,7 +3,7 @@
  * drives a suspended run to completion through the real reply path.
  *
  * A sibling of `build-gateway.ts`, split under rule 10: every declaration is
- * exported here, and what is INTERNAL to the build gateway is internal by
+ * exported here, and what is INTERNAL to the build runtime is internal by
  * being absent from that entry point's surface rather than by a keyword.
  */
 
@@ -27,7 +27,7 @@
  * The credential executor moved as a unit -- variable, setter and reader --
  * because a setter split from its reader is two variables and an executor that
  * is silently unavailable. It is on a process-wide slot for the same reason
- * every other crossing registry in this chunk is: the loader evaluates gateway
+ * every other crossing registry in this chunk is: the loader evaluates runtime
  * modules a second time, and the plugin's boot writes through the seam.
  */
 import { randomUUID } from "crypto";

@@ -470,7 +470,7 @@ describe("Trash migration dry-run", () => {
     writeConfig(
       stateDir,
       `{
-        // JSON5 is the gateway's native config format.
+        // JSON5 is the runtime's native config format.
         session: { store: ${JSON.stringify(sharedStore)}, },
         agents: { list: [{ id: "main", default: true }, { id: "passthrough" }], },
       }`,

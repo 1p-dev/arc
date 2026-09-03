@@ -12,7 +12,7 @@ const coreAuth = vi.hoisted(() => ({
   upsertAuthProfileAccount: vi.fn(),
 }));
 
-// The gateway module imports these from the auth-profile modules DIRECTLY, not
+// The runtime module imports these from the auth-profile modules DIRECTLY, not
 // through `easy/plugin-sdk/provider-auth`. Doubled against the seam this would
 // be inert and the real store writers would run.
 vi.mock("../../runtime/src/agents/auth-profiles/integrity.js", async (importOriginal) => ({

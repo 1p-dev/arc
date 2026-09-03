@@ -67,7 +67,7 @@ export type EasyConfig = {
   update?: {
     /** Update channel for git + npm installs ("stable", "beta", or "dev"). */
     channel?: "stable" | "beta" | "dev";
-    /** Check for updates on gateway start (npm installs only). */
+    /** Check for updates on runtime start (npm installs only). */
     checkOnStart?: boolean;
     /** Core auto-update policy for package installs. */
     auto?: {
@@ -154,9 +154,9 @@ export type ConfigFileSnapshot = {
   warnings: ConfigValidationIssue[];
   legacyIssues: LegacyConfigIssue[];
   /**
-   * Boot-only graceful degradation. When the gateway boot read sanitizes an
+   * Boot-only graceful degradation. When the runtime boot read sanitizes an
    * otherwise schema-invalid config -- stripping the offending paths so the
-   * gateway can start degraded instead of crash-looping -- `sanitized` is true
+   * runtime can start degraded instead of crash-looping -- `sanitized` is true
    * and `droppedPaths` lists the config paths that were removed. Unset on the
    * strict read paths: write validation never sanitizes.
    */

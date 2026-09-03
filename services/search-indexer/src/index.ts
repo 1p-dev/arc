@@ -9,12 +9,12 @@ import { markInterruptedRuns, readMetaCursorValue } from "./tracking.js";
 import { WORKSPACE_CONTENT_VERSION, WORKSPACE_CONTENT_VERSION_CURSOR } from "./sources/workspace-content.js";
 
 // Nothing reconciles until the process has been up this long, health gate or not. A healthy
-// gateway answers within seconds of boot, but the rest of the tenant -- plugins, channels,
+// runtime answers within seconds of boot, but the rest of the tenant -- plugins, channels,
 // workspace sync -- is still settling then, and a full reindex landing on top of that
-// competes for the same CPU the gateway needs to finish starting.
+// competes for the same CPU the runtime needs to finish starting.
 const SETTLE_DELAY_MS = 4 * 60 * 1000;
 // Health-gate polling: probe this often, and proceed anyway after this long so a missing
-// or misconfigured gateway can never block indexing forever.
+// or misconfigured runtime can never block indexing forever.
 const GATEWAY_PROBE_INTERVAL_MS = 10_000;
 const GATEWAY_PROBE_MAX_WAIT_MS = 20 * 60 * 1000;
 const FULL_REINDEX_RETRY_DELAYS_MS = [30_000, 2 * 60_000, 5 * 60_000] as const;
@@ -59,8 +59,8 @@ async function main(): Promise<void> {
     console.log(`search-indexer listening on :${config.port}`);
   });
 
-  // Reconciliation (bootstrap + periodic delta sweep) is gated on gateway readiness so the
-  // indexer never piles work onto a still-booting gateway. The HTTP server above is already
+  // Reconciliation (bootstrap + periodic delta sweep) is gated on runtime readiness so the
+  // indexer never piles work onto a still-booting runtime. The HTTP server above is already
   // serving, so search/admin keep working while we wait.
   const bootedAt = Date.now();
   const afterSettle = () => {
@@ -107,7 +107,7 @@ function startReconciliation(
   } else if (readMetaCursorValue(db, WORKSPACE_CONTENT_VERSION_CURSOR) !== String(WORKSPACE_CONTENT_VERSION)) {
     // Workspace docs predate content indexing (or its rules changed shape). Rebuild just
     // the workspace_file scopes from local disk -- deliberately NOT a full corpus sweep:
-    // re-reading every session through the gateway to refresh 20k workspace docs is the
+    // re-reading every session through the runtime to refresh 20k workspace docs is the
     // expensive hammer this scoped migration exists to avoid. A failure leaves the marker
     // unset, so the next boot retries.
     console.log(`[startup] workspace content v${WORKSPACE_CONTENT_VERSION} not yet applied -- triggering workspaces scope sweep`);
@@ -195,7 +195,7 @@ function probeGateway(url: string): Promise<boolean> {
   });
 }
 
-/** Poll the gateway health URL until healthy, or until the max wait elapses (then proceed). */
+/** Poll the runtime health URL until healthy, or until the max wait elapses (then proceed). */
 async function waitForGatewayHealthy(url: string): Promise<void> {
   const deadline = Date.now() + GATEWAY_PROBE_MAX_WAIT_MS;
   let attempts = 0;

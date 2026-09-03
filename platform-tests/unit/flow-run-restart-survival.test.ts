@@ -354,7 +354,7 @@ describe("a run with nothing outstanding is settled, and says why", () => {
 
   it("RED-AT-HEAD: a suspended run whose wake was consumed is failed loudly, not left invisible", async () => {
     // The dispatcher took the wait (`matched` is terminal; no sweep reopens it)
-    // and handed it to a process that died with the gateway. At head this run
+    // and handed it to a process that died with the runtime. At head this run
     // sat `suspended` with nothing listening: not reaped, but never resumed
     // either, and counted as live for ever.
     const run = newRun("consumed-wake");

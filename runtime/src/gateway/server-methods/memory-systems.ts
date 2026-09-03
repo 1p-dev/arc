@@ -40,7 +40,7 @@ import {
 import { validateLegacyMemoryAccessUpdate } from "../../knowledge/memory-system-access.js";
 
 /**
- * Register every `memory_systems.*` gateway method. Backs the Memories UI
+ * Register every `memory_systems.*` runtime method. Backs the Memories UI
  * (list / get / update_access) and the v0.2.2 update prompt (register).
  * Scanner-driven background reconciliation lives in the boot sequence,
  * not here.
@@ -73,7 +73,7 @@ function memoryFoldRpcError(error: unknown): {
  * the plugin's, and all twenty-two keep the WRITE scope they resolved to as
  * unclassified plugin registrations (`method-scopes.ts`).
  *
- * `api.logger` becomes the gateway's own subsystem logger under the same
+ * `api.logger` becomes the runtime's own subsystem logger under the same
  * `memory-systems` prefix the lines already carried.
  */
 const log = createSubsystemLogger("memory-systems");

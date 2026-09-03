@@ -6,19 +6,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Chunk 07 stage one, step 0: the allow-list ORDER characterisation.
  *
- * The list the plugin hands the gateway on the tools phase is
- * `resolveToolVisibility(...).forceLoaded` in emission order, and the gateway
+ * The list the plugin hands the runtime on the tools phase is
+ * `resolveToolVisibility(...).forceLoaded` in emission order, and the runtime
  * preserves that order on the wire (attempt.ts allow-order block, commit
  * aa2199f3a1) so the prompt-prefix cache stays warm across every session of an
  * agent. Any reshuffle is a cache miss on every session. This test pins the
  * exact sequence for every group x sandbox x speak-back combination before the
- * resolver is extracted to the gateway, and must pass byte-for-byte after.
+ * resolver is extracted to the runtime, and must pass byte-for-byte after.
  *
  * The combinations are generated from the group catalogue (`listGroups()` +
  * `resolveTools(group)`), never hand-written, so a new group joins the pin
  * automatically. Speak-back is the channel axis that reaches the resolver: a
  * voice-mode session appends the speak-back tool. The per-channel deny lists
- * live in the gateway AFTER this list and are order-preserving filters; they
+ * live in the runtime AFTER this list and are order-preserving filters; they
  * are outside this boundary.
  *
  * The loaded-extras case pins the second half of the ordering contract: the
@@ -28,7 +28,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let speakBackEnabled = false;
 // The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
-// speak-back mode from the gateway module directly; the seam double it used
+// speak-back mode from the runtime module directly; the seam double it used
 // to carry would be inert against it.
 vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),

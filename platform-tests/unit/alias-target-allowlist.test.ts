@@ -5,7 +5,7 @@ import {
 } from "../../runtime/src/agents/tools/dynamic/alias-targets.js";
 
 /**
- * An alias runs OWNER-side through the gateway loopback and returns its result
+ * An alias runs OWNER-side through the runtime loopback and returns its result
  * to a jailed caller, so this set is a list of tools the platform is willing to
  * execute as the owner on behalf of a member of the public. Admission needs all
  * three of the criteria stated in alias-targets.ts: safe-read with no host-path
@@ -36,7 +36,7 @@ describe("alias target allowlist", () => {
     // a contract, not a log line. It names the CONSTANT, because that is what
     // an author needs; it must not name a file, which goes stale the next time
     // the code moves -- as it did, silently, when this module moved into the
-    // gateway.
+    // runtime.
     const reason = aliasTargetRejectionReason("some_future_tool")!;
     expect(reason).toBe(
       "'some_future_tool' is not on the alias-target allowlist (ALIAS_TARGET_ALLOWLIST); widening it is an explicit operator decision",

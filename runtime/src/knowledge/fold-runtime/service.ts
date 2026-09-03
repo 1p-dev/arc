@@ -1020,7 +1020,7 @@ export class FoldRuntimeService {
  * One runtime service per process, not one per module scope.
  *
  * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`,
- * which the plugin loader evaluates in its own graph, while the gateway's own
+ * which the plugin loader evaluates in its own graph, while the runtime's own
  * callers import it directly. The service holds the per-endpoint Fold clients
  * it has built and the candidate resolution behind them, so two of it would
  * mean two sets of clients against the same containers and two answers to

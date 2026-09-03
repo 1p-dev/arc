@@ -176,7 +176,7 @@ export function isActiveJobStateKey(key: JobStateKey): boolean {
  * Which lifecycle actions the operator may take on a job right now. Derived
  * here, next to the state itself, so the job page and anything else offering
  * these controls agree on when each one applies, and so an action is only ever
- * offered where the gateway will actually accept it. A control the server is
+ * offered where the runtime will actually accept it. A control the server is
  * certain to refuse is worse than no control: the operator clicks and gets an
  * error for a decision the UI could have made for them.
  */
@@ -198,7 +198,7 @@ export interface JobActionAvailability {
   canResume: boolean;
   /**
    * Mark the job done: an achieved objective, or one deliberately ended. The
-   * gateway closes only an active job and refuses anything already completed,
+   * runtime closes only an active job and refuses anything already completed,
    * cancelled or archived, so the control follows that rule.
    */
   canClose: boolean;

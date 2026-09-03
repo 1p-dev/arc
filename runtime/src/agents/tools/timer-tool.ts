@@ -19,7 +19,7 @@ const MAX_UI_MESSAGE_CHARS = 1_000;
 
 const TIMER_ACTIONS = ["set", "cancel", "list"] as const;
 
-// The gateway caps cron.list pages at 200 jobs; the page cap bounds the scan
+// The runtime caps cron.list pages at 200 jobs; the page cap bounds the scan
 // on stores with an unexpectedly large job list.
 const TIMER_LIST_PAGE_LIMIT = 200;
 const TIMER_LIST_MAX_PAGES = 25;

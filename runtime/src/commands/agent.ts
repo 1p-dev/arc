@@ -1,4 +1,4 @@
-// THIS is the live agent-run handler, and now the only one. The gateway
+// THIS is the live agent-run handler, and now the only one. The runtime
 // `agent` RPC (gateway/server-methods/agent.ts -> agentCommandFromIngress),
 // the CLI (cli/program/register.agent.ts), HTTP ingress (openai-http /
 // openresponses-http) and the plugin SDK (plugin-sdk/agent-command.runtime.ts)

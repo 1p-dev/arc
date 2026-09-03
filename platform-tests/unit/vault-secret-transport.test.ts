@@ -14,9 +14,9 @@
  * hour.
  *
  * The owner-map branch of `ttlForAgent` could be pinned only once the module
- * was gateway code: in the plugin it was a lazy `require()` of the agents seam,
+ * was runtime code: in the plugin it was a lazy `require()` of the agents seam,
  * which under vitest's ESM graph had no `require` to call and always took the
- * fail-open path. The gateway module imports the owner map statically, so both
+ * fail-open path. The runtime module imports the owner map statically, so both
  * halves are pinned now: an owner gets the day, and a map that throws fails
  * open to the hour.
  */

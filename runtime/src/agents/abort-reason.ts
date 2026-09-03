@@ -3,7 +3,7 @@
  *
  * Why this exists: when a run is aborted, the cause is thrown away. The Anthropic
  * SDK surfaces a bare `APIUserAbortError` ("Request was aborted.") that we
- * persist verbatim, and the gateway writes a hardcoded "[Response interrupted by
+ * persist verbatim, and the runtime writes a hardcoded "[Response interrupted by
  * user]" notice even when the abort was *not* the user. The result: the chat UI
  * shows opaque "Request was aborted." text and we cannot tell a user Stop from a
  * timeout, a superseded run, a sessions_yield, or a dropped connection.

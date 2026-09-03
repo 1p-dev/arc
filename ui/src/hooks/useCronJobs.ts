@@ -1,4 +1,4 @@
-// Gateway hooks for cron job CRUD operations.
+// Runtime hooks for cron job CRUD operations.
 
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { GatewayContext } from "@/gateway/store";

@@ -9,7 +9,7 @@ import { listGatewayMethods } from "../../runtime/src/gateway/server-methods-lis
 /**
  * U3 pins: the `onboard.status` HANDLER, as distinct from the projection it
  * returns. Written against the plugin registration and carried across to the
- * gateway one unchanged, which is the point of them.
+ * runtime one unchanged, which is the point of them.
  *
  * The projection's semantics are held by `onboard-status-store-overlay.test.ts`
  * and the U1 pins; the identity capture is held by
@@ -17,7 +17,7 @@ import { listGatewayMethods } from "../../runtime/src/gateway/server-methods-lis
  * What none of them holds is the COMPOSITION -- and the composition is the
  * whole reason U3 and this RPC moved together: the handler calls
  * `backfillAccountProfiles` with the status it just read, so the handler could
- * not become a gateway module until the backfill was one too.
+ * not become a runtime module until the backfill was one too.
  */
 
 const METHOD = "onboard.status";

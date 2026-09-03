@@ -12,7 +12,7 @@
  *
  * The resolver consults `resolveConversationBindingRecord` from the
  * OpenClaw plugin-sdk; we mock it via vitest's vi.mock so the tests
- * run with no live gateway. The contacts paths exercise the actual
+ * run with no live runtime. The contacts paths exercise the actual
  * SQLite-backed contacts module against a temp DB so the channel-row
  * walk + urgency filter are real.
  */

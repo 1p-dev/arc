@@ -598,7 +598,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "debug.profile.stop",
   
     // THE FLIP (plugin-migration chunk 23): the whole team-orchestration
-    // registration surface, run by the gateway itself
+    // registration surface, run by the runtime itself
     // (gateway/easy-registrations/install.ts). Every one of these was a
     // plugin-registered, unclassified method resolving to this WRITE default;
     // listing them keeps the gate identical and makes the classification
@@ -771,7 +771,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "faults.set",
     "faults.clear",
     "faults.list",
-    // API-key lifecycle mutates gateway auth material (creates/revokes
+    // API-key lifecycle mutates runtime auth material (creates/revokes
     // credential grants) -- owner/admin territory, same gate as provider writes.
     "apikeys.create",
     "apikeys.revoke",

@@ -12,9 +12,9 @@ const runtimeMocks = vi.hoisted(() => ({
   revokeCapability: vi.fn(),
 }));
 
-// The tool moved into the gateway and now imports these three modules
+// The tool moved into the runtime and now imports these three modules
 // directly; doubling the seams it used to import would be inert, and this
-// suite would then spawn real processes and mint real gateway capabilities.
+// suite would then spawn real processes and mint real runtime capabilities.
 // Bare factories, as the seam doubles they replace were: pulling the real
 // exec-runtime in would drag runtime-principals/provision.ts behind it, and
 // that wants an execFile this suite deliberately blanks off node:child_process.

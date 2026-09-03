@@ -184,7 +184,7 @@ export type EngramOperationLease = {
 
 export type EngramSleepCompletionInput = {
   caller: EngramCallerContext;
-  /** Gateway tool-call identity used to bind transcript persistence to this completion. */
+  /** Runtime tool-call identity used to bind transcript persistence to this completion. */
   toolCallId?: string;
   summary?: Record<string, unknown>;
   /** Optional result of maintenance injected into this same admitted-work run. */

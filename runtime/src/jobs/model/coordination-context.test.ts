@@ -122,7 +122,7 @@ describe("workspaceErrorMessage", () => {
 
   it("explains a permission error instead of leaking a bare EACCES", () => {
     // Files written by an rclone daemon running as the wrong user are
-    // unwritable for the gateway; the operator needs to be told that, not
+    // unwritable for the runtime; the operator needs to be told that, not
     // shown an errno.
     for (const raw of [
       "EACCES: permission denied, open '/w/f'",

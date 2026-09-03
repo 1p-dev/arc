@@ -22,9 +22,9 @@ const mocks = vi.hoisted(() => ({
   })),
 }));
 
-// Chunk 09 series B re-aim: the subject is a gateway module now, so every
+// Chunk 09 series B re-aim: the subject is a runtime module now, so every
 // double names the module it imports. The one seam mock that used to cover both
-// transcript-header constants becomes TWO, because the gateway module takes them
+// transcript-header constants becomes TWO, because the runtime module takes them
 // from two modules -- left as one, both doubles would have gone inert.
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

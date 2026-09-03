@@ -246,7 +246,7 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
       setLatestBuilds(next);
     } catch {
       // Same reasoning as the library table: build visibility is helpful, but
-      // the configs list must still render through a gateway restart.
+      // the configs list must still render through a runtime restart.
     }
   }, [gw]);
 

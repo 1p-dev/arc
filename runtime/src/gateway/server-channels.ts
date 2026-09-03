@@ -421,7 +421,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
 
             // Ignore stale resources from an older lifecycle after an explicit
             // restart, but still claim their process-level error so they cannot
-            // take down the replacement account or the gateway.
+            // take down the replacement account or the runtime.
             if (store.aborts.get(id) !== abort) {
               log.warn?.(`[${id}] suppressed stale ${message}`);
               return;

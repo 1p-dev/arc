@@ -10,7 +10,7 @@ import {
 
 /**
  * The shipped release notes are bundled CONTENT, and since ruling R4 they
- * ship as a gateway asset: `<package root>/assets/version-updates` (the
+ * ship as a runtime asset: `<package root>/assets/version-updates` (the
  * former `ops/updates`), one layout everywhere. A wrong answer fails
  * SILENTLY -- a missing directory is legitimately "no notes this release" --
  * so both the shape and the real checkout answer are pinned. The tests lane

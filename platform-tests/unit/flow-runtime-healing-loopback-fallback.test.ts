@@ -19,9 +19,9 @@ import { createPluginSubagentBackend } from "../../runtime/src/gateway/loopback/
 /**
  * The healing pass has two subagent backends. The in-process one is the plugin
  * runtime's, registered on the healing host slot at boot. The other is the
- * LOOPBACK gateway: a WebSocket client dialling 127.0.0.1 and driving `agent`,
+ * LOOPBACK runtime: a WebSocket client dialling 127.0.0.1 and driving `agent`,
  * `agent.wait` and `sessions.get` as an operator, used when the in-process one
- * cannot run because the caller holds no gateway request scope.
+ * cannot run because the caller holds no runtime request scope.
  *
  * That second path was invisible in the suites: every healing test drove the
  * in-process backend, and the only loopback coverage was of the backend factory
@@ -102,7 +102,7 @@ function defaultRespond(assistantText = "decision: no_change\nreason: nothing to
 
 beforeEach(() => {
   clearFlowRuntimeHealingHostForTests();
-  // The gateway's boot does this with a side-effect import; the slot outlives a
+  // The runtime's boot does this with a side-effect import; the slot outlives a
   // `vi.resetModules`, so the suite clears and re-registers per case instead.
   clearFlowRuntimeHealingFallbackForTests();
   installFlowRuntimeHealingLoopbackFallback();
@@ -358,10 +358,10 @@ describe("registering the loopback fallback", () => {
   });
 
   /**
-   * `register()` runs several times per boot and the gateway boot can be
+   * `register()` runs several times per boot and the runtime boot can be
    * re-entered in one process; a repeat registration is a no-op, never a throw.
    * Deploy 63 is why: a slot that refused its second registration failed the
-   * plugin's `register()` and exited the gateway.
+   * plugin's `register()` and exited the runtime.
    */
   it("keeps the first fallback when it is registered again, without throwing", () => {
     clearFlowRuntimeHealingFallbackForTests();
@@ -377,9 +377,9 @@ describe("registering the loopback fallback", () => {
    * [BEHAVIOUR] The one difference from the static import. With no fallback
    * registered a scope error is not retried anywhere: the request fails and
    * says so, carrying the scope message rather than a connect error from a
-   * loopback nobody asked for. Production registers the fallback at gateway
+   * loopback nobody asked for. Production registers the fallback at runtime
    * boot, so this is the shape of a host that has one and a process that does
-   * not -- a test, or a gateway built without its own boot module.
+   * not -- a test, or a runtime built without its own boot module.
    */
   it("fails the request with the scope error when no fallback is registered", async () => {
     clearFlowRuntimeHealingFallbackForTests();

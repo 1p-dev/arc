@@ -37,9 +37,9 @@ export function listRefModels(
  *
  * Mirrors `DEFAULT_PROVIDER` in `runtime/src/agents/defaults.ts`, consumed by
  * `resolveModelRefFromString` at `routing/router.ts:407`. Same situation as
- * `modelKey` in `@/lib/modelKey`: the UI cannot import the gateway package, so
+ * `modelKey` in `@/lib/modelKey`: the UI cannot import the runtime package, so
  * the rule is duplicated, and the duplication is the thing to watch. If the
- * gateway's default provider changes, this changes with it, or the display
+ * runtime's default provider changes, this changes with it, or the display
  * names a provider the router never dispatches to.
  *
  * What is NOT mirrored, deliberately: the router also consults a model alias
@@ -47,7 +47,7 @@ export function listRefModels(
  * UI, and normalises provider and model ids. An aliased bare entry therefore
  * displays as `anthropic/<alias>` here while the router dispatches the alias's
  * target. That gap is named rather than guessed at; closing it needs the
- * gateway to emit the compiled chain (filed as the follow-up to #573).
+ * runtime to emit the compiled chain (filed as the follow-up to #573).
  */
 export const ROUTING_DEFAULT_PROVIDER = "anthropic";
 

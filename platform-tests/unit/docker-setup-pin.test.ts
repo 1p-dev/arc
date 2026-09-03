@@ -47,7 +47,7 @@ beforeEach(() => {
   // The image ships team-orchestration only; email/easy-models absent here to
   // prove the guard ignores ids not present in the image. The roots mirror
   // docker-setup.mjs: the two path-rooted plugins under /app, and the email
-  // channel under the gateway's compiled extensions tree.
+  // channel under the runtime's compiled extensions tree.
   writePlugin(join(imageRoot, "team-orchestration"), "team-orchestration", "aac25d0");
   bundledRoots = [
     join(imageRoot, "team-orchestration"),

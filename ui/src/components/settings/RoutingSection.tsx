@@ -64,7 +64,7 @@ import {
 // Settings -> Models: the Model Router. "Default" holds the catch-all chain
 // (the familiar primary + fallbacks editor); "Advanced Routing" holds the
 // ordered first-match rules (predicates AND together), named lists, and the
-// simulator. Data lives in the gateway's routing store -- applying changes
+// simulator. Data lives in the runtime's routing store -- applying changes
 // needs no restart.
 
 const SURFACE_OPTIONS = ["ui", "fold", "cli", "voice", "extension", "messaging", "api"];
@@ -80,7 +80,7 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   provider_disabled: "Switched off by you",
 };
 
-// Named lists are HIDDEN for now (operator call, 2026-06-12): the gateway
+// Named lists are HIDDEN for now (operator call, 2026-06-12): the runtime
 // supports them but nothing creates them yet, so an empty management panel
 // only confuses. Flip to re-enable.
 const SHOW_NAMED_LISTS = false;
@@ -1174,7 +1174,7 @@ export function RoutingSection() {
                   const ruleDiagnostics = diagnostics.filter(
                     (diagnostic) => diagnostic.ruleIndex === i,
                   );
-                  // A rule with no models can never fire (the gateway compiler
+                  // A rule with no models can never fire (the runtime compiler
                   // skips it) -- render it inert and keep the switch off so an
                   // "enabled" empty rule can't masquerade as active.
                   const emptyChain = chain.length === 0;

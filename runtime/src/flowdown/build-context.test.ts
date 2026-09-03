@@ -1,5 +1,5 @@
 /**
- * The gateway's Docker build stage must be able to see every directory the
+ * The runtime's Docker build stage must be able to see every directory the
  * gateway's own sources import, and everything runtime/src imports must be
  * inside the runtime package.
  *

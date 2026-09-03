@@ -2,7 +2,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 declare const pluginInstanceIdentityBrand: unique symbol;
 
-/** Opaque capability issued by the gateway for one resolved plugin record. */
+/** Opaque capability issued by the runtime for one resolved plugin record. */
 export type PluginInstanceIdentity = Readonly<{
   pluginId: string;
   source: string;
@@ -28,9 +28,9 @@ const CORE_REGISTRAR_IDENTITY_KEY: unique symbol = Symbol.for(
 ) as unknown as typeof CORE_REGISTRAR_IDENTITY_KEY;
 
 /**
- * The gateway's OWN identity (THE FLIP, plugin-migration chunk 23): the core
+ * The runtime's OWN identity (THE FLIP, plugin-migration chunk 23): the core
  * registrar that took over the retired plugin's surface. Minted by the
- * gateway, never from a plugin record, slot-held so both module graphs see
+ * runtime, never from a plugin record, slot-held so both module graphs see
  * ONE object -- the trusted-plugin gates compare by reference.
  */
 export function getCoreRegistrarIdentity(): PluginInstanceIdentity {

@@ -112,7 +112,7 @@ export async function serveAcpGateway(opts: AcpServerOptions = {}): Promise<void
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
 
-  // Start gateway first and wait for hello before accepting ACP requests.
+  // Start runtime first and wait for hello before accepting ACP requests.
   gateway.start();
   await gatewayReady.catch((err) => {
     shutdown();

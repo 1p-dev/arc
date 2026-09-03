@@ -2,14 +2,14 @@
  * The `/__jobs__/` prefix is the plugin HTTP handler's; every path under it
  * that is not one of its named routes used to fall into a static-UI branch
  * that served `plugin/../ui/dist`, a directory no deployment has (the image
- * ships no UI, and on bare metal the gateway's control UI serves the app from
+ * ships no UI, and on bare metal the runtime's control UI serves the app from
  * another directory). Every such request answered 500: the SPA fallback read a
  * file that was not there outside its try/catch, and the plugin route
  * dispatcher turned the ENOENT into `Internal Server Error` (#651, verify-61).
  *
  * The branch is gone. This pins what replaced it: the handler DECLINES an
  * unmatched path (resolves false) and writes nothing to the response, so the
- * gateway answers its own not-found. The control is a route the handler does
+ * runtime answers its own not-found. The control is a route the handler does
  * own, answered on the same response fixture, so "nothing was written" is a
  * measured absence and not an inert fixture.
  *
@@ -58,7 +58,7 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   easyStatePath: (...parts: string[]) => nodePath.join(state.managedRoot, ...parts),
 }));
 
-// The seam double split into the four gateway modules the moved handler
+// The seam double split into the four runtime modules the moved handler
 // imports directly (chunk 23).
 vi.mock("../../runtime/src/voice/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

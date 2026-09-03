@@ -52,7 +52,7 @@ import {
  *  metadata cleared, or a one-shot whose task completed -- the chat reverts to
  *  read-only with this notice. The parent key comes from the session-group
  *  query ChatHeaderControls already issues for this chat (same react-query
- *  key), so this resolves from cache without extra gateway reads. */
+ *  key), so this resolves from cache without extra runtime reads. */
 function AcpEndedNotice({ sessionKey }: { sessionKey: string }) {
   const navigate = useNavigate();
   const group = useSessionGroup(sessionKey);
@@ -1088,7 +1088,7 @@ export default function Dashboard() {
 
   // Resolve the composed-for agent at RENDER time (not via a post-render
   // effect), so the chat subtree mounts ONCE on the right agent instead of
-  // first on the gateway's first-listed agent (often the coordinator) and then
+  // first on the runtime's first-listed agent (often the coordinator) and then
   // remounting onto main. That double-mount created a throwaway coordinator
   // session and flashed "How can coordinator help" before snapping to main.
   //
@@ -1340,7 +1340,7 @@ export default function Dashboard() {
   );
   const readOnlyEngramSession = isEngramSession(renderSessionKey ?? "");
   // ACP harness children are a first-class conversation surface: typing sends
-  // a prompt turn on the named harness session (the gateway routes by the
+  // a prompt turn on the named harness session (the runtime routes by the
   // session key). They only revert to read-only once the session has ENDED --
   // deliberately closed, or a one-shot whose task finished. A dead queue
   // owner is NOT ended (the next prompt revives the session). The liveness
@@ -1528,7 +1528,7 @@ export default function Dashboard() {
               /*
                * Empty-state row below the composer: a single "try this" box
                * with an animated wand that rotates through example prompts the
-               * gateway serves for this agent (its own example-prompts.md, else
+               * runtime serves for this agent (its own example-prompts.md, else
                * main's default). Clicking a prompt drops it into the composer.
                *
                * This slot stays deliberately light: it previously rendered the

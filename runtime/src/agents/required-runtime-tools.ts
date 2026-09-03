@@ -13,7 +13,7 @@ import {
  * This is a READ of the floor, not a rule of its own: the predicates in
  * `tools/policy/visibility.ts` are the one owner of "which names survive any
  * policy", consulted by the visibility resolver (attachment) and by this
- * function (protection from the gateway's own policy filter, pi-tools
+ * function (protection from the runtime's own policy filter, pi-tools
  * `protectedToolNames`). #339 happened because this file used to carry a
  * parallel rule body that could diverge from the attachment decision; the
  * truth table both sides must satisfy is pinned in

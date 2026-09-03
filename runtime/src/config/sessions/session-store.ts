@@ -37,7 +37,7 @@ import type { GroupKeyResolution, SessionEntry, SessionTitleSource } from "./typ
 
 /**
  * The session-store provider: the single façade every caller goes through to
- * reach the gateway's authoritative session-metadata store (SQLite, see
+ * reach the runtime's authoritative session-metadata store (SQLite, see
  * `sessions-db.ts`). Phase 1 made the hot per-turn write O(1); this provider is
  * the Phase 2 access layer that makes the "load the whole map to touch one row"
  * anti-pattern impossible by construction, so the store scales to 100k+

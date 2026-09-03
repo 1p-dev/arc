@@ -21,13 +21,13 @@ import type { GatewayRequestHandlers } from "./types.js";
  * voice.session.* lifecycle, which carries richer call state.
  *
  * Contract: `attach` on open, `refresh` on a slow timer while open (60s),
- * `detach` on close. Refresh silently re-registers after a gateway restart or
+ * `detach` on close. Refresh silently re-registers after a runtime restart or
  * TTL sweep, so a missed detach (crashed tab) self-heals: the record expires
  * five minutes after the last refresh.
  *
  * Moved from the plugin in plugin-migration chunk 14; the body is the plugin's,
  * the method keeps its WRITE scope (`method-scopes.ts`), and `api.logger.warn`
- * became `context.logGateway.warn`, which is the same sink -- the gateway hands
+ * became `context.logGateway.warn`, which is the same sink -- the runtime hands
  * the plugin registry that exact logger.
  */
 export const surfaceHandlers: GatewayRequestHandlers = {
@@ -62,7 +62,7 @@ export const surfaceHandlers: GatewayRequestHandlers = {
 
       // Opening a chat marks it read. Reuse the presence RPC the UI already
       // sends, so navigation adds no request. A refresh only does this when it
-      // genuinely re-registers presence after a gateway restart or TTL sweep;
+      // genuinely re-registers presence after a runtime restart or TTL sweep;
       // ordinary 60-second heartbeats perform no database work.
       if (surface === "webchat" && event !== "detach" && !wasPresent) {
         try {

@@ -33,7 +33,7 @@ import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-// The plugin-sdk alias for `writeAgentProfile`; gateway code uses the real name.
+// The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { writeAgentProfile } from "../agent-registry.js";
 import type { ProvisionLogger } from "./provision-types.js";
 
@@ -237,7 +237,7 @@ export function ensureOrdinaryAgentRuntimeTools(
  * Provisioning view over `BUILTIN_PROFILES` — the subset that needs an
  * on-disk workspace + openclaw.json entry spun up at plugin boot.
  *
- * Source of truth for the agent data is the gateway's
+ * Source of truth for the agent data is the runtime's
  * `agents/registry/builtin-profiles.ts` — provisioning
  * fields (description, avatarAsset, emoji, voice) live on `AgentProfile`
  * alongside the runtime routing fields (capabilities, strengths,

@@ -90,7 +90,7 @@ describe("routing-derived model fields refresh without a reload", () => {
     expect(await screen.findByText("grok-4.6:routed=true:avail=none")).toBeInTheDocument();
     first.unmount();
 
-    // The operator ignores the model on the routing page. The gateway writes
+    // The operator ignores the model on the routing page. The runtime writes
     // routing.db and emits route.table_updated -- which now invalidates the
     // shared snapshot (store.ts), simulated here by the same call that
     // listener makes.

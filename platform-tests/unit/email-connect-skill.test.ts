@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 // Regression guard for #26: the email-connect skill used to tell the agent to
 // call `config.patch` with a `path: "channels.email.accounts.<id>"` argument.
 // config.patch has no `path` param and merge-patches `raw` at the config ROOT,
-// so the account fields landed at root and the gateway rejected them with
+// so the account fields landed at root and the runtime rejected them with
 // `<root>: Unrecognized keys: "address", ...`. The skill must instead send the
 // fully-nested object under channels.email.accounts.
 

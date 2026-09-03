@@ -1,6 +1,6 @@
 /**
  * SkillCatalog -- one in-memory catalog of every skill body and note home the
- * gateway can see, across all registered sources, with per-source signatures,
+ * runtime can see, across all registered sources, with per-source signatures,
  * a persisted snapshot for instant warm boot, and pure-lookup resolution.
  *
  * Invariants (planning/skills-resolution-rearchitecture/README.md):

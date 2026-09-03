@@ -55,10 +55,10 @@ function pruneExpiredPendingAborts(now = Date.now()): void {
 /**
  * Capture the durable part of a user Stop before aborting the live controller.
  *
- * The gateway request handler only records this small in-memory value. The
+ * The runtime request handler only records this small in-memory value. The
  * embedded runner consumes it through the SessionManager it already owns while
  * unwinding, preserving the transcript parent chain without reopening or
- * rereading the transcript on the gateway event loop.
+ * rereading the transcript on the runtime event loop.
  */
 export function queuePendingChatAbortPersistence(
   params: Omit<PendingChatAbortPersistence, "queuedAt">,

@@ -5,7 +5,7 @@
  * series B: the bodies are unchanged, and the three substitutions a core handler
  * needs are the plugin runtime handle (the same late-binding gateway session
  * input the handle resolved to), the config (a live `loadConfig()` rather than
- * the snapshot taken when the plugin was loaded) and the logger (the gateway's
+ * the snapshot taken when the plugin was loaded) and the logger (the runtime's
  * own, from the request context).
  *
  * Authority moves with them unchanged. Every handler, core or plugin, runs
@@ -49,7 +49,7 @@ import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 
 /**
  * The durable session-input queue, resolved late. The proxy reads the process
- * global the gateway fills at boot, which is the same object the plugin
+ * global the runtime fills at boot, which is the same object the plugin
  * registration this replaces was handed.
  */
 const sessionInput = createPluginRuntime({ allowGatewaySessionInputBinding: true }).sessionInput;
@@ -298,7 +298,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       }
 
       const timestamp = Date.now();
-      // Append through the gateway's own pi (plugin-sdk seam) rather than a
+      // Append through the runtime's own pi (plugin-sdk seam) rather than a
       // plugin-bundled copy of pi-coding-agent — one canonical SessionManager,
       // so the write format can never drift from what the runtime reads.
       const messageId = appendTranscriptMessage(

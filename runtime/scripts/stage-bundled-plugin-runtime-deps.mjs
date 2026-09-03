@@ -39,10 +39,10 @@ function shouldStageRuntimeDeps(packageJson) {
   return packageJson.openclaw?.bundle?.stageRuntimeDependencies === true;
 }
 
-// The gateway under both of its names: `easy` (the package) and `openclaw` (its
+// The runtime under both of its names: `easy` (the package) and `openclaw` (its
 // name before the rename, accepted for one release; the pair's owner is
 // src/canon/env-names.ts, which this plain script cannot import). Every bundled
-// extension links the gateway as a workspace dependency, and npm knows neither
+// extension links the runtime as a workspace dependency, and npm knows neither
 // the `workspace:` protocol nor the peer range, so the link is stripped before
 // the runtime install. The rename of 2026-08-29 turned this from "strip
 // openclaw" into "strip both": a name-keyed strip that missed made npm fail on

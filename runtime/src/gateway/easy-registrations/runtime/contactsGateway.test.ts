@@ -6,7 +6,7 @@
  * lifecycle whose comment references vitest singleFork, so the seam was built
  * for a runner that could not resolve the plugin's imports. With the harness
  * supplying that resolution, these run against the REAL store: real SQLite
- * (in memory), real registration, real handlers. Only the gateway API surface
+ * (in memory), real registration, real handlers. Only the runtime API surface
  * is faked, because that is the host boundary.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";

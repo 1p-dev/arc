@@ -7,7 +7,7 @@
  * `voice_setup`, retry), and the `audioTag` and `compact` fields are what the
  * web UI renders at the tool call's position.
  *
- * Doubled at the modules the tool imports, not at a seam: it is gateway code
+ * Doubled at the modules the tool imports, not at a seam: it is runtime code
  * now and reaches workspaces, domain events and the voice modules directly.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

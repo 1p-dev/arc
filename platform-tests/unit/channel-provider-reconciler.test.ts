@@ -192,7 +192,7 @@ describe("the reconcile timer", () => {
   });
 
   /**
-   * The timer is unref'd: a gateway with nothing else to do must still be able
+   * The timer is unref'd: a runtime with nothing else to do must still be able
    * to exit, and a 60-second interval that held the loop open would stop that.
    */
   it("does not hold the process open", () => {

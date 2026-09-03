@@ -145,7 +145,7 @@ afterEach(() => {
 describe("report revisions for the session catalog", () => {
   // #518: without a revision the search indexer had to GET
   // /sessions/<key>/reports for every session on every hourly pass -- O(corpus)
-  // synchronous gateway work per hour regardless of what changed.
+  // synchronous runtime work per hour regardless of what changed.
   it("moves the revision when the visible report set changes, and holds it steady when it does not", () => {
     const before = getReportRevsBySessionKeys([SESSION_KEY]).get(SESSION_KEY);
     expect(before).toBeUndefined();

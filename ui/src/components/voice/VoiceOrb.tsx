@@ -573,7 +573,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
   // Mute is owned here (survives a reconnect that rebuilds the client). Read
   // via a ref so the value is re-applied to a freshly built client the moment
-  // it connects -- a gateway restart must not silently un-mute the mic.
+  // it connects -- a runtime restart must not silently un-mute the mic.
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
 
@@ -833,7 +833,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         setTimeout(() => setError((prev) => (prev === msg ? null : prev)), 5000);
 
         // Record the error as an in-line system transcript entry (rendered as
-        // a system notice card, forwarded to the model per gateway policy).
+        // a system notice card, forwarded to the model per runtime policy).
         // This replaces the old fake-user "Voice call error" injection, which
         // kicked off a full diagnosis agent run in the middle of the call.
         // Debounce: one entry per 30 seconds while the user retries.
@@ -954,7 +954,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       ...buildRequestData(),
       // A new chat can reconnect before the parent has reflected the session
       // key returned by the first attempt. Keep using the active call's key so
-      // a retry cannot prepare a second gateway session and leak the first.
+      // a retry cannot prepare a second runtime session and leak the first.
       ...(preservePreparedSessionOnFailure && previousCall?.sessionKey
         ? {
             sessionKey: previousCall.sessionKey,
@@ -1131,7 +1131,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
     // Tell voice-bot this is a local reconnect before closing the socket. Its
     // pipeline finaliser reads this flag; disconnecting first would race it and
-    // incorrectly end the gateway call we intend to preserve.
+    // incorrectly end the runtime call we intend to preserve.
     await discardVoiceBotAttempt(activeCall, activeVoiceBotUrl);
     if (callGenerationRef.current !== generation) return;
     await disconnectClientOnly();
@@ -1287,7 +1287,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setError(visibleMessage);
 
     void (async () => {
-      // End both the voice-bot and gateway session before asking the chat
+      // End both the voice-bot and runtime session before asking the chat
       // agent to repair setup. This removes the live-voice marker first, so
       // the repair turn is handled as an ordinary chat turn.
       await stopCall();

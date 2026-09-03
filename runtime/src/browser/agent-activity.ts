@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export type BrowserAgentActivity = {
-  /** Persistent gateway automation transports currently attached to the profile. */
+  /** Persistent runtime automation transports currently attached to the profile. */
   connectionCount: number;
   /** Browser operations currently executing for an agent. */
   activeCalls: number;

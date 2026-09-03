@@ -4,16 +4,16 @@ import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * #540: `site_admin restart` used to send a raw SIGUSR1 and answer "Gateway
- * restart triggered" whatever the gateway then did with it -- which, with runs
+ * #540: `site_admin restart` used to send a raw SIGUSR1 and answer "Runtime
+ * restart triggered" whatever the runtime then did with it -- which, with runs
  * in flight, was to defer it silently for up to five minutes and, on a second
  * call, to queue a second restart behind the first. It now goes through the
- * gateway's restart scheduler and says what actually happened.
+ * runtime's restart scheduler and says what actually happened.
  */
 
 const sched = vi.hoisted(() => ({ schedule: vi.fn() }));
 
-// The double names the module the code IMPORTS. site_admin is a gateway module
+// The double names the module the code IMPORTS. site_admin is a runtime module
 // now and dynamically imports `infra/restart.js` directly; a double of the old
 // `easy/plugin-sdk/gateway-restart` seam is inert against it. `importOriginal`
 // keeps the rest of that module real -- a bare factory would blank the other

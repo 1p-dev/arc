@@ -26,7 +26,7 @@ const SOURCE_TYPE = "fold-source";
  * than in module scope.
  *
  * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`, which
- * the plugin loader evaluates in its own graph, while the gateway's own callers
+ * the plugin loader evaluates in its own graph, while the runtime's own callers
  * import it directly. Two module scopes would mean two of each: the one-shot
  * legacy import would run twice, and the second run would fail unlinking a file
  * the first already removed; and the mutation queue would stop serialising --

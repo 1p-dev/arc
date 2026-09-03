@@ -13,7 +13,7 @@
  * directory relative to the module's own file, which is the shape the path rule
  * forbids: it answers a different directory in every runtime and cannot survive
  * the module moving. It did not survive it. When provisioning moved into the
- * gateway the resolver had to stay behind, and the stop-gap was a new plugin
+ * runtime the resolver had to stay behind, and the stop-gap was a new plugin
  * module, which the programme forbids in turn.
  *
  * Same shape as `workspace-template-assets.ts`, deliberately: both orders are

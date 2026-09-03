@@ -207,7 +207,7 @@ done
 printf 'EASY_VAULT_GATEWAY_UID=%s\n' "$CONTROL_UID" >"${TMP_DIR}/easy-vault.env"
 # One stanza, no Defaults: sudo-rs (Ubuntu 26.04+) rejects closefrom_override
 # and one invalid file invalidates the whole sudoers set (#622). The setting
-# only permitted `sudo -C`, which the gateway never passes.
+# only permitted `sudo -C`, which the runtime never passes.
 printf '%s ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\n' "$GATEWAY_USER" \
   >"${TMP_DIR}/runtime-principal.sudoers"
 chmod 0440 "${TMP_DIR}/runtime-principal.sudoers"

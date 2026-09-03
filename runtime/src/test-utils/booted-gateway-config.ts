@@ -135,7 +135,7 @@ export async function withBootedGateway(
   }
 }
 
-/** Every refusal a gateway handler produced, whatever its cause. */
+/** Every refusal a runtime handler produced, whatever its cause. */
 export function respondRefusals(respond: { mock: { calls: unknown[][] } }): string[] {
   return respond.mock.calls
     .filter((call) => call[0] === false)

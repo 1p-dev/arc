@@ -65,7 +65,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  // Easy auth now runs in the gateway process. Keep the reachability probe for
+  // Easy auth now runs in the runtime process. Keep the reachability probe for
   // status messaging, but default to true and never block the login form.
   const [gatewayReachable, setGatewayReachable] = useState(() => lastGatewayReachable);
   const [showSlowNotice, setShowSlowNotice] = useState(false);
@@ -90,16 +90,16 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // says so rather than hammering an answer that will not change.
   const errorInfo = hasError ? getErrorInfo(displayError) : null;
   const retryingConnection = !direct && errorInfo === INSTANCE_UNAVAILABLE;
-  // Spinning covers the whole wait: the request itself, the gateway handshake,
+  // Spinning covers the whole wait: the request itself, the runtime handshake,
   // and the pauses between retries.
   const busy = isLoggingIn || isConnecting || retryingConnection;
 
-  // Probe gateway reachability on mount, then keep probing while it is still
+  // Probe runtime reachability on mount, then keep probing while it is still
   // waking. The note promises we will keep trying; before this it was a single
   // mount-time check, so the note sat there unchanged however long the
   // instance took, and never cleared itself once the instance came up.
   useEffect(() => {
-    if (direct) return; // direct mode connects with a gateway token; no Easy auth probe
+    if (direct) return; // direct mode connects with a runtime token; no Easy auth probe
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -174,7 +174,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
     try {
       if (direct) {
-        // Direct mode: connect straight to gateway with URL + token from form
+        // Direct mode: connect straight to runtime with URL + token from form
         const config: GatewayConfig = {
           ...form,
           url: normaliseUrl(form.url),
@@ -193,7 +193,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
         const config: GatewayConfig = {
           ...form,
           url: resolveGatewayUrl(loginResponse.gatewayUrl),
-          // The shared master gateway token is no longer handed to the browser;
+          // The shared master runtime token is no longer handed to the browser;
           // pairing happens via the bootstrap token -> per-device token.
           token: "",
           bootstrapToken: loginResponse.bootstrapToken ?? "",
@@ -233,10 +233,10 @@ export function SetupForm({ initialError }: SetupFormProps) {
     }
   }
 
-  // Gateway reachability no longer blocks login. If Easy auth can mint a
-  // session but the gateway is still waking, we let the user sign in and hand
+  // Runtime reachability no longer blocks login. If Easy auth can mint a
+  // session but the runtime is still waking, we let the user sign in and hand
   // off to the ConnectionManager, which sits on the connecting/retry card until
-  // the gateway comes up -- same auto-retry as any other reconnect.
+  // the runtime comes up -- same auto-retry as any other reconnect.
   const canSubmit = Boolean(
     direct ? form.url.trim() && form.token.trim() : username.trim() && password.trim(),
   );
@@ -292,7 +292,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
           <form onSubmit={handleLogin} className="space-y-5">
             {direct ? (<>
-            {/* Direct mode: Gateway URL + Token */}
+            {/* Direct mode: Runtime URL + Token */}
             <div className="space-y-2">
               <label htmlFor="gateway-url" className="text-sm font-medium text-foreground">Runtime URL</label>
               <input

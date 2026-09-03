@@ -20,7 +20,7 @@ vi.mock("./runners.js", () => ({
 
 function createGatewayParentLikeCommand() {
   const gateway = new Command().name("gateway");
-  // Mirror overlapping root gateway options that conflict with service subcommand options.
+  // Mirror overlapping root runtime options that conflict with service subcommand options.
   gateway.option("--port <port>", "Port for the gateway WebSocket");
   gateway.option("--token <token>", "Gateway token");
   gateway.option("--password <password>", "Gateway password");

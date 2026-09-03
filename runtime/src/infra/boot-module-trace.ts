@@ -1,17 +1,17 @@
 /**
  * Loader-level boot module trace (EASY_BOOT_TRACE).
  *
- * Marks every module the gateway pulls in during boot, live, from INSIDE the
+ * Marks every module the runtime pulls in during boot, live, from INSIDE the
  * module loader -- so "what is loading / initialising right now" is visible in
  * the journal without hand-placing a single log point in any module, and nothing
  * is ever missed as the graph changes (the failure mode of a hand-maintained
- * static list). This is deliberately in the gateway's own loader, not in plugin
+ * static list). This is deliberately in the runtime's own loader, not in plugin
  * code.
  *
  * Mechanism: Node's in-thread `module.registerHooks` load hook. Installed as
  * early as possible (entry.ts, before the gateway runtime and the team-
  * orchestration plugin are dynamically imported -- see entry.ts), so it captures
- * the whole boot graph: gateway core, the plugin (the heavy one, our code), the
+ * the whole boot graph: runtime core, the plugin (the heavy one, our code), the
  * warmup catalogue pull, and every channel/transport behind them.
  *
  * Each line carries the time since install (+Nms) and, when notable, the gap

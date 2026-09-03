@@ -211,7 +211,7 @@ export function resolvePluginSdkAliasFile(params: {
 }
 
 /**
- * `<name>/<suffix>` under every package name the gateway answers to, all
+ * `<name>/<suffix>` under every package name the runtime answers to, all
  * pointing at ONE target. The alias map is how a jiti-loaded plugin reaches the
  * SDK, and two keys onto one file is what keeps `easy/...` and `openclaw/...`
  * the same module rather than two evaluations of it (R1 step 4; the old name

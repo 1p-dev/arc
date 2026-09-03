@@ -3,10 +3,10 @@ import { useSystemResources } from "@/monitors/hooks";
 import { isStale } from "@/monitors/system-resources";
 
 /**
- * Global slim banner shown while the gateway reports high/critical memory
+ * Global slim banner shown while the runtime reports high/critical memory
  * pressure. Self-subscribing (shares the capability-gated monitor with the
  * topbar chip) and renders nothing otherwise, so mounting it unconditionally
- * in Layout costs nothing on healthy or older gateways.
+ * in Layout costs nothing on healthy or older runtimes.
  *
  * Deliberately not dismissible: unlike the plugin banner this reflects a live
  * condition that clears itself when pressure drops. A STALE snapshot must

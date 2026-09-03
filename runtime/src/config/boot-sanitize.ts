@@ -6,10 +6,10 @@ import { EasySchema } from "./zod-schema.js";
 /**
  * Boot-only config sanitizer.
  *
- * The gateway must not crash-loop on a config that merely drifted out of schema
+ * The runtime must not crash-loop on a config that merely drifted out of schema
  * after an upgrade (a removed feature key, a tightened enum). When the on-disk
  * config fails strict validation at boot, this strips the *offending paths only*
- * and re-validates, so the gateway can start on the valid remainder in a logged
+ * and re-validates, so the runtime can start on the valid remainder in a logged
  * degraded mode. Every valid field -- including security-relevant ones -- is
  * preserved; only the keys that fail their own schema are dropped, reverting to
  * the schema's (fail-closed) defaults.
@@ -17,7 +17,7 @@ import { EasySchema } from "./zod-schema.js";
  * This NEVER runs on the strict paths (write validation stays strict, so bad
  * writes are still rejected), and it cannot open an insecure surface: the
  * security/network invariants are enforced by separate fatal guards
- * (gateway bind/auth/origin), not by this schema parse.
+ * (runtime bind/auth/origin), not by this schema parse.
  */
 
 const MAX_SANITIZE_ITERATIONS = 200;
@@ -163,7 +163,7 @@ export function sanitizeConfigForBoot(resolvedRaw: unknown): BootConfigSanitizeR
     // violation at a path that cannot be dropped -- the required field is
     // MISSING, or dropping its invalid value re-failed as required at the same
     // path -- is repaired by dropping the nearest ENCLOSING record that does
-    // exist, loudly, so the gateway boots degraded and the reconcile/scrub
+    // exist, loudly, so the runtime boots degraded and the reconcile/scrub
     // machinery gets its chance (the #221/boot-order principle: the repair
     // must run before anything fatal). Walking up stops at a protected key --
     // dropping above an $include would discard its whole section -- and at the

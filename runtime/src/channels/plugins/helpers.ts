@@ -9,7 +9,7 @@ import type { ChannelPlugin } from "./types.js";
 // Per the plugin SDK contract, `defaultAccountId` returns `string`, but some
 // plugin implementations (email) throw when no accounts are configured rather
 // than returning undefined. That throw used to propagate out of every periodic
-// `channel-health-monitor` snapshot run and crash the gateway on tenants with
+// `channel-health-monitor` snapshot run and crash the runtime on tenants with
 // no email account configured (see ai.host.example.com gateway-0.2.89 restart loop).
 // Treat a throw the same as "no default", so the fallback chain
 // (accountIds[0] -> DEFAULT_ACCOUNT_ID) takes over.

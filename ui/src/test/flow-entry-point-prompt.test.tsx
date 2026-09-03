@@ -130,7 +130,7 @@ describe("a build compiled before the schema column existed (#584)", () => {
     expect(
       buildPredatesInputSchema({ entryPointInputSchema: null, sourceDeclaresEntryPoint: false }),
     ).toBe(false);
-    // A row from an older gateway that does not send the flag behaves exactly
+    // A row from an older runtime that does not send the flag behaves exactly
     // as it does today rather than flipping either way.
     expect(buildPredatesInputSchema({ entryPointInputSchema: null })).toBe(false);
     expect(buildPredatesInputSchema({ compileReport: { triggerSubscriptions: [] } })).toBe(false);

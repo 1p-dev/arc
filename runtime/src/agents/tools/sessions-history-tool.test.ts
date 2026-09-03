@@ -878,7 +878,7 @@ describe("sessions_history locator modes", () => {
 // runtime writes a synthetic `model: "acp-runtime"` assistant turn whose
 // `__openclaw` marker carries no `turnNo`, and whose usage counters are all
 // zero with a nested `cost` object. Both fixtures below are the verbatim entry
-// shapes read off a real completed child session on the mai gateway, so this
+// shapes read off a real completed child session on the mai runtime, so this
 // suite fails if that shape ever stops surviving the turn-info path.
 describe("sessions_history on ACP coding-harness child sessions", () => {
   const acpChildKey = "agent:codex:acp:b80d10b2-4426-4933-92e6-f1105ffbb08a";
@@ -955,9 +955,9 @@ describe("sessions_history on ACP coding-harness child sessions", () => {
   });
 
   it("reports an ACP child whose transcript file is gone as an ordinary result", async () => {
-    // 10 of the 54 ACP child sessions on the mai gateway are in this state: the
+    // 10 of the 54 ACP child sessions on the mai runtime are in this state: the
     // store still holds the entry, the JSONL underneath it does not. The tool
-    // must answer, not throw -- the gateway stays available either way.
+    // must answer, not throw -- the runtime stays available either way.
     const { tool } = acpTool({
       resolution: { state: "transcript_missing", sessionKey: acpChildKey },
       messages: [],

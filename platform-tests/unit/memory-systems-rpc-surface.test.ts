@@ -11,7 +11,7 @@
  * These drive the handlers where they sit today. They must read the same after
  * the module becomes `coreGatewayHandlers` entries.
  *
- * Every double names the REAL gateway module the handler binds through its
+ * Every double names the REAL runtime module the handler binds through its
  * seam, so the same doubles bite on both sides of the move.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

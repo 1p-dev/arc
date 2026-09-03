@@ -2,7 +2,7 @@
  * The per-job lock table is ONE per process, across the plugin loader's second
  * graph.
  *
- * Chunk 19 moves the orchestrator into the gateway while the job, task and run
+ * Chunk 19 moves the orchestrator into the runtime while the job, task and run
  * tools are still plugin code reaching `withJobLock` through
  * `easy/plugin-sdk/easy-jobs-orchestration`. The loader evaluates that seam a
  * second time, so a module-scoped Map would give the orchestrator one table

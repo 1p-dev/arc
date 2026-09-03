@@ -108,7 +108,7 @@ export function createLegacyDirectResumeProbe(): LegacyDirectResumeProbe {
   };
 }
 
-/** Gateway startup hook: inbound routing gains legacy DM continuity. */
+/** Runtime startup hook: inbound routing gains legacy DM continuity. */
 export function installLegacyDirectResumeProbe(): void {
   setLegacyDirectResumeProbe(createLegacyDirectResumeProbe());
 }

@@ -36,7 +36,7 @@ const boldParts = (): string[] =>
     (n) => n.textContent ?? "",
   );
 
-/** The shape written by gateways before structured ids existed. */
+/** The shape written by runtimes before structured ids existed. */
 const legacyPending = (overrides: Record<string, unknown> = {}) => ({
   source: "vault-approval",
   event: "requested",

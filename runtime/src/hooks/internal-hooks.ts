@@ -158,7 +158,7 @@ export type MessagePreprocessedHookEvent = InternalHookEvent & {
 };
 
 export interface InternalHookEvent {
-  /** The type of event (command, session, agent, gateway, etc.) */
+  /** The type of event (command, session, agent, runtime, etc.) */
   type: InternalHookEventType;
   /** The specific action within the type (e.g., 'new', 'reset', 'stop') */
   action: string;

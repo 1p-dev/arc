@@ -4,7 +4,7 @@ import { useGateway, useGatewayStatus } from "./hooks";
 export interface GatewayReadiness {
   /** True while the initial check is in progress after connection. */
   loading: boolean;
-  /** Whether the gateway has at least one LLM credential configured. null = not yet checked. */
+  /** Whether the runtime has at least one LLM credential configured. null = not yet checked. */
   hasModels: boolean | null;
   /** Whether the team-orchestration plugin is loaded. null = not yet checked. */
   hasPlugin: boolean | null;
@@ -61,7 +61,7 @@ export function saveReadinessCache(hasModels: boolean, hasPlugin: boolean): void
 }
 
 /**
- * After the gateway connects, checks two things:
+ * After the runtime connects, checks two things:
  * 1. Does `onboard.status` report credentials? (LLM provider configured)
  * 2. Does `features.methods` include `job.list`? (team-orchestration plugin)
  *
@@ -146,7 +146,7 @@ export function useGatewayReadiness(): GatewayReadiness {
       if (id !== checkIdRef.current) return;
       // RPC failed entirely (timeout, disconnect) -- keep current state, don't
       // assume configured. Surface the error to the console so operators can
-      // see gateway readiness failures without having to attach a debugger.
+      // see runtime readiness failures without having to attach a debugger.
       console.error("[useGatewayReadiness] onboard.status threw -- keeping previous hasModels", {
         id,
         durationMs: Date.now() - t0,

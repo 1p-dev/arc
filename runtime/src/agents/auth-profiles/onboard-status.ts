@@ -103,7 +103,7 @@ export type AccountProfile = {
   tokenFingerprint?: string;
   /**
    * Raw, provider-specific profile fields (non-sensitive -- never tokens) kept
-   * verbatim so the UI can surface or reinterpret them without a gateway change.
+   * verbatim so the UI can surface or reinterpret them without a runtime change.
    * Shape differs per provider; the normalised fields above cover the common
    * display path, `details` is the escape hatch for everything else.
    */
@@ -116,14 +116,14 @@ export type AuthProfileStore = {
   order?: Record<string, string[]>;
   lastGood?: Record<string, string>;
   usageStats?: Record<string, unknown>;
-  /** Operator removals, keyed by profileId. The gateway's external CLI sync
+  /** Operator removals, keyed by profileId. The runtime's external CLI sync
    *  consults this so a removed credential is not resurrected from the host
    *  CLI's login; a reconnect or a different CLI account clears the entry. */
   externalCliRemoved?: Record<string, { accountId?: string; email?: string; removedAt: number }>;
   /** Parsed account identities, keyed by profileId (e.g. "anthropic:default"). */
   accounts?: Record<string, AccountProfile>;
   /** Durable operator disable per profile (canon availability, ruling 19);
-   *  `until` absent = permanent until re-enabled. Written by the gateway's
+   *  `until` absent = permanent until re-enabled. Written by the runtime's
    *  providers.setAccountDisabled / clearAccountDisabled pair. */
   operatorDisabled?: Record<string, { setAt: number; until?: number; note?: string }>;
 };
@@ -137,7 +137,7 @@ function resolveDefaultAgentDir(stateDir: string): string {
 }
 
 /**
- * Find all gateway config files across known directories.
+ * Find all runtime config files across known directories.
  *
  * The config may live in stateDir (legacy/bare-metal) or ~/.openclaw/
  * (Docker/K8s). Returns deduplicated paths to existing files only.
@@ -164,7 +164,7 @@ export function findConfigFiles(stateDir: string): string[] {
 /**
  * List all agent dirs where auth-profiles.json should be written.
  *
- * The gateway resolves auth store paths using `agentDir` from the config
+ * The runtime resolves auth store paths using `agentDir` from the config
  * (without an `/agent` suffix), while pi-ai uses `<agentDir>/agent`.
  * We must write to BOTH locations so the gateway's runtime snapshot and
  * pi-ai's on-demand reads both see the same data.
@@ -175,14 +175,14 @@ export function listAgentDirs(stateDir: string): string[] {
   // Always include the default agent dir (pi-ai convention: with /agent)
   dirs.add(resolveDefaultAgentDir(stateDir));
 
-  // Read config to find the agentDir the gateway actually uses per agent.
+  // Read config to find the agentDir the runtime actually uses per agent.
   for (const configPath of findConfigFiles(stateDir)) {
     try {
       const config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8")));
       const agents: any[] = config?.agents?.list ?? [];
       for (const agent of agents) {
         if (agent.agentDir) {
-          // Config-specified dir (gateway reads auth-profiles.json here)
+          // Config-specified dir (runtime reads auth-profiles.json here)
           dirs.add(agent.agentDir);
         }
         // Also include the pi-ai convention: <agentDir>/agent or <root>/agents/<id>/agent
@@ -227,7 +227,7 @@ export function loadAuthStore(agentDir: string): AuthProfileStore {
   return { version: AUTH_STORE_VERSION, profiles: {} };
 }
 
-/** Well-known LLM provider env vars the gateway recognises. Covers every legacy
+/** Well-known LLM provider env vars the runtime recognises. Covers every legacy
  *  env-path built-in (anthropic, openai, openrouter, google[GEMINI+GOOGLE], xai)
  *  so each can surface a one-click MIGRATE to the modern store. */
 const LLM_ENV_VARS = [
@@ -336,7 +336,7 @@ export const ENV_VAR_CANONICAL_PROVIDER: Record<string, string> = {
  * Model-system v2 moved provider CONNECTION out of `models.providers` and into
  * this store. On a tenant the retired connection scrub cleaned, or a provider
  * connected through the RPC (which writes the store only), the connection does
- * not appear in the config at all, yet the gateway still serves it via the
+ * not appear in the config at all, yet the runtime still serves it via the
  * runtime overlay
  * (runtime config/io.ts `applyProvidersOverlay`). onboard.status reads the raw
  * config, so without folding the store in, a scrubbed-but-runnable provider
@@ -373,7 +373,7 @@ function readEnabledStoreProviderIds(stateDir: string): string[] {
 
 /**
  * The operator-off provider set (#488), through the canon derivation with the
- * gateway's alias-aware normaliser -- computed ONCE here so every row's
+ * runtime's alias-aware normaliser -- computed ONCE here so every row's
  * `providerSwitchedOff` agrees with what route compile and run-primary
  * admission enforce. Fail-open like the rows read: no store, no disables.
  */
@@ -382,11 +382,11 @@ function readOperatorDisabledProviders(stateDir: string): ReadonlySet<string> {
 }
 
 /**
- * Check whether the gateway has any LLM credentials configured.
+ * Check whether the runtime has any LLM credentials configured.
  * Looks at three sources:
  * 1. auth-profiles.json across all agent dirs (tokens, OAuth, API keys)
  * 2. Well-known LLM env vars in the current process environment
- * 3. models.providers in the gateway config + the providers store (the v2
+ * 3. models.providers in the runtime config + the providers store (the v2
  *    connection home; see readEnabledStoreProviderIds) -- operator-configured
  *    providers, whether they still live in the config or have been scrubbed
  *    into the store.
@@ -410,7 +410,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // credential store, so a hard-coded provider allowlist goes stale whenever a
   // bundled or operator-installed provider is added.
 
-  // Resolve auth dirs the SAME way the gateway's centralized handler does
+  // Resolve auth dirs the SAME way the runtime's centralized handler does
   // (runtime resolveAuthStorePath): under single-store (the system default)
   // every agent resolves the ONE canonical store; otherwise read the per-agent
   // state-dir copies. This mirrors handleOnboardAuthRemove below and is
@@ -422,8 +422,8 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // forcing onboarding (agency-agent#103).
   const agentDirs = isAuthSingleStore() ? [getCanonicalAuthDir()] : listAgentDirs(stateDir);
   for (const agentDir of agentDirs) {
-    // RULING 1 (operator, 2026-08-30): the gateway's onboard handlers read
-    // through the gateway loader in `canonical-no-external-sync` mode. That
+    // RULING 1 (operator, 2026-08-30): the runtime's onboard handlers read
+    // through the runtime loader in `canonical-no-external-sync` mode. That
     // mode is what makes this safe -- the DEFAULT mode syncs external CLI
     // credentials, and a status READ must not write. Loads are disk-read-only
     // either way (`persistOnMutation` is a flag a later LOCKED mutation acts
@@ -466,14 +466,14 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       if (c.type !== "api_key" && c.type !== "token" && c.type !== "oauth") continue;
 
       // Auth profiles may hold plaintext legacy material or a native vault
-      // reference. Use the gateway's same eligibility rule as dispatch so a
+      // reference. Use the runtime's same eligibility rule as dispatch so a
       // migrated credential remains visible without reading its secret.
       const eligibility = evaluateStoredCredentialEligibility({
         credential: c as CoreAuthProfileCredential,
       });
       if (!eligibility.eligible) continue;
 
-      // Infrastructure-managed profiles authenticate dedicated gateway
+      // Infrastructure-managed profiles authenticate dedicated runtime
       // services such as Groq transcription. They are not operator-connected
       // chat providers and must not satisfy or appear in provider onboarding.
       const metadata =
@@ -527,7 +527,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     }
   }
 
-  // Read the gateway config ONCE here: env.vars (for the env-source split in
+  // Read the runtime config ONCE here: env.vars (for the env-source split in
   // step 2) and models.providers (step 3). A missing/unreadable config leaves
   // both empty -- credentials may still come from profiles, env, or the store.
   let configEnvVars: Record<string, unknown> = {};
@@ -581,7 +581,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // 3. Check config-level model providers (models.providers in openclaw.json).
   // Operators configure providers (API key or secret/env ref) via the settings
   // UI / config.patch -- these live in the CONFIG, not auth-profiles.json, and
-  // are what the gateway actually uses for inference. Without this, a fully
+  // are what the runtime actually uses for inference. Without this, a fully
   // configured tenant (e.g. running on OpenRouter) is wrongly reported as having
   // no credentials, which falsely triggers the onboarding screen. Mirrors the
   // merge ProvidersSection.loadProviders does in the UI (which calls itself a
@@ -592,7 +592,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // Fold the providers store in (model-system v2 connection home): a connection
   // that lives only in providers.db -- seeded and then scrubbed out of
   // openclaw.json before the scrub was retired, or written straight to the store
-  // by providers.connect -- does not show in `configProviders`, yet the gateway still
+  // by providers.connect -- does not show in `configProviders`, yet the runtime still
   // serves it via the runtime overlay. Config wins -- only add ids the config
   // lacks -- mirroring applyProvidersOverlay. The store carries connection only
   // (never a credential), so each overlaid entry is keyless and the curated-

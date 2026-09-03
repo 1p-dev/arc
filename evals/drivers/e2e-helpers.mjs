@@ -6,7 +6,7 @@
 // harnesses survive recompiles (which mint fresh trigger ids) and carry no
 // operator details.
 //
-// Needs a populated platform-tests/.env.test (see .env.test.example) and a gateway with
+// Needs a populated platform-tests/.env.test (see .env.test.example) and a runtime with
 // the flows built. Run one harness with:  node platform-tests/e2e-<name>.mjs
 
 import { config as dotenvConfig } from "dotenv";

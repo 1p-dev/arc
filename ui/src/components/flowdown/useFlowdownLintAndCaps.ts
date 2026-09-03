@@ -7,7 +7,7 @@ import { useJobsApi } from "@/gateway/jobsApi";
 // useFlowdownLintAndCaps
 // ---------------------------------------------------------------------------
 //
-// Calls the two gateway methods added in Flowdown v1.3:
+// Calls the two runtime methods added in Flowdown v1.3:
 //   - flowdown.lint             returns lint results with C1-C5 + Q1 rule codes
 //   - flowdown.checkCapabilities returns declared + implicit requirement report
 //
@@ -125,7 +125,7 @@ export function useFlowdownLintAndCaps(
         //
         // This matters because openFlowdown can be called with either an
         // absolute or a workspace-relative path depending on who opened it
-        // (tool completion, operator click, etc.) and the lint/caps gateway
+        // (tool completion, operator click, etc.) and the lint/caps runtime
         // handlers require an absolute path.
         const normLocal = localPath.replace(/\\/g, "/").replace(/\/+$/, "");
         const normPath = path.replace(/\\/g, "/");
@@ -140,7 +140,7 @@ export function useFlowdownLintAndCaps(
           abs = `${normLocal}/${normPath.replace(/^\/+/, "")}`;
         }
 
-        // Call both gateway methods in parallel. Pass workspaceId alongside
+        // Call both runtime methods in parallel. Pass workspaceId alongside
         // the path so the server can resolve double-joined paths or use
         // the relative path directly if the UI's join was wrong.
         const [lintRes, capsRes] = await Promise.allSettled([

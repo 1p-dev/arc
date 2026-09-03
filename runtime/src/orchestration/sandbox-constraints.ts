@@ -12,8 +12,8 @@
  * This is NOT the agent sandbox in `agents/sandbox/`. That one is the
  * per-agent `sandbox` block in the config file, a different type of the same
  * name; this one is the orchestration `SandboxConfig` in `./types.ts`, and the
- * two are unrelated. Enforcement lives elsewhere: the gateway's own sandbox
- * mechanism for the "gateway" strategy, and the OS wrappers below for the
+ * two are unrelated. Enforcement lives elsewhere: the runtime's own sandbox
+ * mechanism for the "runtime" strategy, and the OS wrappers below for the
  * Linux-native strategies.
  */
 
@@ -25,11 +25,11 @@ import type { SandboxConfig, WorkspaceRef } from "./types.js";
  * may and may not do, and how its commands will be executed.
  *
  * The actual enforcement comes from two places:
- *  1. The gateway's sandbox mechanism (Docker or tool policy) for
- *     strategy "gateway".
+ *  1. The runtime's sandbox mechanism (Docker or tool policy) for
+ *     strategy "runtime".
  *  2. OS-level wrappers (sudo/systemd-run/chroot) for the Linux
  *     native strategies -- the coordinator's spawn prompt includes
- *     exec wrapper instructions that the gateway applies.
+ *     exec wrapper instructions that the runtime applies.
  */
 export function buildSandboxConstraints(
   sandbox: SandboxConfig,
@@ -151,7 +151,7 @@ export function buildSandboxConstraints(
  * spawning task workers (or can be injected into the agent's
  * system prompt as the "how to run commands" instruction).
  *
- * For the "gateway" strategy, returns empty -- the gateway handles
+ * For the "runtime" strategy, returns empty -- the runtime handles
  * it via its own sandbox config.
  */
 export function buildExecWrapper(sandbox: SandboxConfig): string {
@@ -204,15 +204,15 @@ export function buildExecWrapper(sandbox: SandboxConfig): string {
 }
 
 /**
- * Build gateway agent config overrides for the "gateway" strategy.
- * Returns an object suitable for passing to the gateway's agent
+ * Build runtime agent config overrides for the "runtime" strategy.
+ * Returns an object suitable for passing to the runtime's agent
  * config when spawning a subagent session. The coordinator prompt
  * tells agents about the sandbox; this function produces the
- * machine-readable config that enforces it on the gateway side.
+ * machine-readable config that enforces it on the runtime side.
  *
- * Not yet wired into the spawn flow -- the gateway's sessions_spawn
+ * Not yet wired into the spawn flow -- the runtime's sessions_spawn
  * RPC does not currently accept per-call sandbox overrides. This is
- * ready to integrate once that gateway feature lands.
+ * ready to integrate once that runtime feature lands.
  */
 export function buildGatewayAgentSandboxConfig(
   sandbox: SandboxConfig,

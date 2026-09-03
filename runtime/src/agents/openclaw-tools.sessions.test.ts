@@ -13,7 +13,7 @@ vi.mock("../gateway/call.js", () => ({
 }));
 
 // Team-chat delivery reaches the gateway through the plugin runtime session
-// input seam, which is unavailable outside a running gateway. Stub it so
+// input seam, which is unavailable outside a running runtime. Stub it so
 // sessions_send can accept deliveries in this suite.
 const sessionInputDeliverMock = vi.fn(async (_params?: unknown) => ({
   deliveryId: "delivery-1",

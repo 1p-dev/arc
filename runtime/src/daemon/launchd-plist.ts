@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { isVaultKeyMaterialEnvironmentVariable } from "../vault/env-security.js";
 
 // launchd applies ThrottleInterval to any rapid relaunch, including
-// intentional gateway restarts. Keep it low so CLI restarts and forced
+// intentional runtime restarts. Keep it low so CLI restarts and forced
 // reinstalls do not stall for a full minute.
 export const LAUNCH_AGENT_THROTTLE_INTERVAL_SECONDS = 1;
 // launchd stores plist integer values in decimal; 0o077 renders as 63 (owner-only files).

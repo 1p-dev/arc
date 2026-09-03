@@ -4,7 +4,7 @@
  * Tier 1 -- WebSocket streaming: a persistent, session-scoped subscription to
  *   `agent` events gives real-time text, tool status, and lifecycle updates.
  *   The subscription filters by `sessionKey` (not `runId`) so that follow-up
- *   runs from the gateway are picked up immediately without waiting for a poll.
+ *   runs from the runtime are picked up immediately without waiting for a poll.
  *
  * Tier 2 -- Cursor convergence: persisted `session.message` pushes update the
  *   thread immediately. Reconnects, structural events, and a quiet heartbeat
@@ -13,9 +13,9 @@
  *
  * Together these give live updates to any open chat window.
  *
- * Text animation: the gateway throttles streaming events to ~150ms intervals.
+ * Text animation: the runtime throttles streaming events to ~150ms intervals.
  * To avoid visible text "jumps", new characters are revealed progressively
- * using requestAnimationFrame between gateway events.
+ * using requestAnimationFrame between runtime events.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -74,7 +74,7 @@ interface AgentEventPayload {
     delta?: string;
     phase?: string;
     error?: unknown;
-    /** Tool result/end frames carry `isError` (boolean); the gateway never
+    /** Tool result/end frames carry `isError` (boolean); the runtime never
      *  emits `error` on these, so the tool-completion handler reads this. */
     isError?: boolean;
     name?: string;
@@ -82,11 +82,11 @@ interface AgentEventPayload {
     args?: Record<string, unknown>;
     result?: unknown;
     partialResult?: unknown;
-    /** Validated descriptors retained by the gateway when ordinary tool
+    /** Validated descriptors retained by the runtime when ordinary tool
      *  result details are hidden at non-full verbosity. */
     teamChatMessages?: unknown[];
     /** Lifecycle `error` frames: attempt-level failover error while the
-     *  gateway's model-fallback loop retries under the same runId -- not the
+     *  runtime's model-fallback loop retries under the same runId -- not the
      *  run's outcome. */
     fallbackPending?: boolean;
     /** Lifecycle `fallback` frames: the model that actually answered, and
@@ -134,7 +134,7 @@ export interface UseChatSyncOptions {
   initialMessages?: RawChatMessage[];
   /** Quiet cursor-heartbeat interval in ms. Default 60000. */
   pollIntervalMs?: number;
-  /** Agent ID for the gateway request. */
+  /** Agent ID for the runtime request. */
   agentId?: string;
   /** Optional streaming text transform (e.g. strip artifact blocks). May have side effects -- only called from event handlers, never during render. */
   transformAssistantText?: TransformAssistantText;
@@ -144,7 +144,7 @@ export interface UseChatSyncOptions {
   onToolComplete?: (info: ToolEventInfo) => void;
   /** Fires when a run completes (lifecycle:end). */
   onRunComplete?: (info: RunCompleteInfo) => void;
-  /** Restores user-visible text after the gateway rejects an oversized inline turn. */
+  /** Restores user-visible text after the runtime rejects an oversized inline turn. */
   onInlineUserTurnRejected?: (text: string) => void;
   /** Applies a typed settings control after the active run has ended and
    *  before the queue dispatches the following message. */
@@ -156,7 +156,7 @@ export interface UseChatSyncOptions {
 
 export interface RpcAttachment {
   mimeType: string;
-  content?: string;  // base64 when forwarded to the gateway
+  content?: string;  // base64 when forwarded to the runtime
   /** IndexedDB media job. The binary never enters localStorage or the WebSocket. */
   localVoiceJobId?: string;
   fileName?: string;
@@ -192,9 +192,9 @@ interface PendingSend extends PendingQueueItemBase {
   /** Session-mode overrides (model / thinkingLevel / fastMode / ...) forwarded
    *  to the `agent` RPC so a brand-new session is born in the chosen mode -- no
    *  /model command turn, no second round-trip. Open key/value bag; validated
-   *  gateway-side. Only set on the first message of a new chat. */
+   *  runtime-side. Only set on the first message of a new chat. */
   sessionOverrides?: Record<string, unknown>;
-  /** Durable gateway session-input receipt for a workspace-reference voice turn. */
+  /** Durable runtime session-input receipt for a workspace-reference voice turn. */
   serverDeliveryId?: string;
   /** Fresh transport identity after a terminal server-delivery failure. */
   serverAttemptId?: string;
@@ -336,7 +336,7 @@ export interface UseChatSyncResult {
   /**
    * A compaction is in flight for this session RIGHT NOW.
    *
-   * Driven by the gateway's live `compaction` stream rather than by the durable
+   * Driven by the runtime's live `compaction` stream rather than by the durable
    * status entry. The durable entry is written to the transcript when
    * compaction starts, but the browser typically only sees it in the post-run
    * snapshot -- by which time its terminal pair has arrived too, so a
@@ -456,7 +456,7 @@ const CHARS_PER_FRAME = 3;
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** "Selected X, running on Y" — the gateway's transient-fallback notice state
+/** "Selected X, running on Y" — the runtime's transient-fallback notice state
  *  (chat.activity `modelFallback`). Both refs are "provider/model" strings. */
 export interface SessionModelFallback {
   selected: string;
@@ -478,7 +478,7 @@ function normalizeModelFallback(value: unknown): SessionModelFallback | null {
 
 interface FetchHistoryResult {
   messages: RawChatMessage[];
-  /** The gateway had no readable transcript YET (brand-new chat whose first
+  /** The runtime had no readable transcript YET (brand-new chat whose first
    *  turn has not flushed). The empty snapshot is legitimate but temporary, so
    *  the caller arms a one-shot recovery rather than treating it as settled. */
   sessionPending?: boolean;
@@ -492,7 +492,7 @@ interface FetchHistoryResult {
   queuedRunPending: boolean;
   /** Session-level model override (provider/model) set via /model directive, if any. */
   modelOverride: string | null;
-  /** EFFECTIVE session thinking level (override or resolved default); null on old gateways. */
+  /** EFFECTIVE session thinking level (override or resolved default); null on old runtimes. */
   thinkingLevel: string | null;
   /** Whether thinkingLevel came from an explicit session override. */
   thinkingLevelIsOverride: boolean | null;
@@ -502,7 +502,7 @@ interface FetchHistoryResult {
   modelFallback: SessionModelFallback | null;
   /** Server-side marker that the current turn is between tools_load and its automatic follow-up. */
   autoContinuationPending: AutoContinuationPendingInfo | null;
-  /** Gateway-owned summary of the current user-visible session state. */
+  /** Runtime-owned summary of the current user-visible session state. */
   sessionActivity: SessionActivityInfo | null;
 }
 
@@ -584,7 +584,7 @@ type SessionActivityState =
   | "idle";
 
 interface SessionActivityInfo {
-  /** A compaction is running server-side right now (see gateway
+  /** A compaction is running server-side right now (see runtime
    *  session-activity). Lets a page opened MID-compaction adopt the state:
    *  the live `compaction` stream only reaches clients that were already
    *  connected when it began. */
@@ -641,7 +641,7 @@ function normalizeEntryWindowResolution(value: unknown): EntryWindowResult | nul
 }
 
 /** Resolve the exact current entry returned for an around-entry request. Alias
- * chasing can replace the requested id, so the gateway's resolved id is the
+ * chasing can replace the requested id, so the runtime's resolved id is the
  * authority. A supplied timestamp must still match the returned locator. */
 function resolvedEntryWindowTarget(
   payload: HistoryPagePayload,
@@ -955,7 +955,7 @@ async function fetchTranscriptDelta(
  * Load the recent history window + run-state for a session. Messages come from
  * the byte-offset paged path (chat.history.page, O(page)); run-state and the
  * model override come from the cheap chat.activity snapshot. Falls back to
- * chat.history when the paged RPC is unavailable on an older gateway.
+ * chat.history when the paged RPC is unavailable on an older runtime.
  */
 async function fetchHistory(
   gw: GatewayClient,
@@ -968,7 +968,7 @@ async function fetchHistory(
   ]);
   const roundTripMs = Date.now() - t0;
 
-  // Only a gateway that does not advertise the pager may need the legacy
+  // Only a runtime that does not advertise the pager may need the legacy
   // compatibility read. A failed advertised page is transient; falling back
   // here would turn every quiet cursor heartbeat into a full-history request.
   if (!pageRes.ok || !pageRes.payload) {
@@ -1105,7 +1105,7 @@ async function fetchOpenedHistory(
   } | undefined;
   if (response.ok && payload?.subscribed === true && payload.sessionPending === true) {
     // The session does not exist yet (a new chat whose first send has not run):
-    // the gateway kept the subscription and shipped no history. Start empty;
+    // the runtime kept the subscription and shipped no history. Start empty;
     // durable rows arrive as session.message pushes once the session is
     // created, and the run-lifecycle cursor seed fetches the page that anchors
     // bounded delta repair.
@@ -1164,8 +1164,8 @@ async function fetchOpenedHistory(
 }
 
 /**
- * Legacy history loader (chat.history). Fallback for gateways without the
- * paged chat.history.page RPC. Older gateways may read the whole transcript
+ * Legacy history loader (chat.history). Fallback for runtimes without the
+ * paged chat.history.page RPC. Older runtimes may read the whole transcript
  * regardless of `limit`, so this remains the compatibility slow path.
  */
 async function fetchHistoryLegacy(
@@ -1209,8 +1209,8 @@ async function fetchHistoryLegacy(
   };
   const raw = payload.messages ?? [];
   // Phase 0 load-time instrumentation: server round-trip + payload size. The
-  // gateway reads the whole transcript regardless of `limit`, so a large
-  // roundTripMs here points at the gateway read, not the UI.
+  // runtime reads the whole transcript regardless of `limit`, so a large
+  // roundTripMs here points at the runtime read, not the UI.
   if (chatDebug.enabled) {
     let bytes = 0;
     try { bytes = JSON.stringify(res.payload).length; } catch { /* ignore */ }
@@ -2075,14 +2075,14 @@ function isPendingSendInFlight(pending: PendingQueueItem): boolean {
 }
 
 /**
- * Above this a recording goes through the gateway's long-audio pipeline, which
+ * Above this a recording goes through the runtime's long-audio pipeline, which
  * segments it, checkpoints the segments and survives a restart. Matches the
- * gateway's own direct-versus-segmented split (`DEFAULT_MAX_BYTES.audio`).
+ * runtime's own direct-versus-segmented split (`DEFAULT_MAX_BYTES.audio`).
  */
 const VOICE_NOTE_INLINE_MAX_BYTES = 20 * 1024 * 1024;
 
 /**
- * Work the gateway must do before a turn can start, which forces the durable
+ * Work the runtime must do before a turn can start, which forces the durable
  * queue and therefore a fresh turn. Only a long recording qualifies: it needs
  * segmented transcription that no single request should hold open.
  *
@@ -2201,7 +2201,7 @@ function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueu
     serverAttemptId: pending.serverAttemptId,
     // Deliberately do not persist status, interruption semantics, or
     // timeline-preview placement/anchor: an in-flight request may not have
-    // reached the gateway before a reload/crash. Restoring it as a visible
+    // reached the runtime before a reload/crash. Restoring it as a visible
     // queued row re-sends it; the idempotencyKey (= row id) makes that a no-op
     // if the first send did land, so the message is delivered exactly once
     // instead of being silently lost.
@@ -2618,7 +2618,7 @@ export function useChatSync(
   }
   const loadingOlderRef = useRef<OlderPageFlight | null>(null);
   const olderPageFlightIdRef = useRef(0);
-  // Session-level model override from gateway (provider/model)
+  // Session-level model override from runtime (provider/model)
   const [modelOverride, setModelOverride] = useState<string | null>(null);
   const [sessionThinkingLevel, setSessionThinkingLevel] = useState<string | null>(null);
   const [sessionThinkingLevelIsOverride, setSessionThinkingLevelIsOverride] = useState<
@@ -2628,7 +2628,7 @@ export function useChatSync(
   const [sessionModelFallback, setSessionModelFallback] = useState<SessionModelFallback | null>(
     null,
   );
-  // Live compaction flag. Set from the gateway's `compaction` stream and
+  // Live compaction flag. Set from the runtime's `compaction` stream and
   // cleared both on its end phase and whenever the run stops, so a missed end
   // event can never latch a permanent "compacting" indicator. Declared before
   // setIsRunning because that is where the clear happens.
@@ -2649,7 +2649,7 @@ export function useChatSync(
     if (!v) setIsCompacting(false);
     _setIsRunning(v);
   }, [setIsCompacting]);
-  const streamTextRef = useRef("");           // Full target text from gateway
+  const streamTextRef = useRef("");           // Full target text from runtime
   const displayedTextRef = useRef("");        // Currently displayed (animated) text
   const streamToolsRef = useRef<ActiveTool[]>([]);
   const liveToolFramesRef = useRef<Set<string>>(new Set());
@@ -2941,7 +2941,7 @@ export function useChatSync(
   }, [setQueuePaused, syncPendingSends]);
 
   const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown) => {
-    // A permanent rejection (e.g. the gateway's "unknown agent id") stays on
+    // A permanent rejection (e.g. the runtime's "unknown agent id") stays on
     // the row: a toast alone leaves "Message not sent. Kept in queue." with an
     // endlessly failing retry and no visible reason (#477).
     const permanentIssue = permanentSendRejectionIssue(error);
@@ -3470,8 +3470,8 @@ export function useChatSync(
       setSessionModelFallback(result.modelFallback);
 
       // --- Server-authoritative activity detection ---
-      // New gateways return `sessionActivity`, a single resolved state for the
-      // session. Older gateways still expose the legacy fields below.
+      // New runtimes return `sessionActivity`, a single resolved state for the
+      // session. Older runtimes still expose the legacy fields below.
       const activity = result.sessionActivity;
       // Don't re-adopt a "running" status if we just cleared isRunning
       // from a lifecycle:end event -- the server may not have cleaned up
@@ -3633,7 +3633,7 @@ export function useChatSync(
       transcriptSyncEpochRef.current !== epoch
     ) return null;
     const cursor = historyCursorRef.current;
-    // Old gateways have no raw cursor. Live appends are already delivered as
+    // Old runtimes have no raw cursor. Live appends are already delivered as
     // session.message; wait until the terminal/idle seam before paying for the
     // compatibility reset.
     if (!cursor) {
@@ -4090,7 +4090,7 @@ export function useChatSync(
       }
 
       if (!openedAtomically) {
-        // Compatibility path for older gateways, or a malformed/failed atomic
+        // Compatibility path for older runtimes, or a malformed/failed atomic
         // response. The cursor delta closes the subscription setup gap.
         await Promise.all([
           ensureTargetedMessageSubscription(key),
@@ -4260,8 +4260,8 @@ export function useChatSync(
     if (event.type === "session_index.updated") {
       const action = (event.payload as { action?: string } | undefined)?.action;
       if (action === "message") {
-        // New gateways deliver persisted bodies through a targeted push. If an
-        // older gateway rejects that method, retain correctness with the same
+        // New runtimes deliver persisted bodies through a targeted push. If an
+        // older runtime rejects that method, retain correctness with the same
         // bounded cursor delta instead of falling back to a recent-window load.
         if (targetedMessageSubscriptionSupportedRef.current !== true) {
           scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "message-push-unavailable");
@@ -4297,14 +4297,14 @@ export function useChatSync(
       if (action === "append_message") {
         // Explicit append RPCs can be the only terminal signal after a run
         // owned by another connection. Pair the bounded delta with a small
-        // gateway-owned activity snapshot so stale local run state converges.
+        // runtime-owned activity snapshot so stale local run state converges.
         scheduleActivityReconcile(delay, "session-index-append");
       }
       return;
     }
   }, [scheduleActivityReconcile, scheduleMutationReconcile]));
 
-  // Gateway reconnection: repair both the lifecycle snapshot and any transcript
+  // Runtime reconnection: repair both the lifecycle snapshot and any transcript
   // gap. The transcript request is cursor-bounded, not a recent-window replay.
   useEffect(() => {
     const unsub = gateway.onStatus((status) => {
@@ -4336,7 +4336,7 @@ export function useChatSync(
         : null;
       void (async () => {
         // Listener registration survives reconnect in the UI process, but
-        // the gateway's targeted registry belongs to the new connection.
+        // the runtime's targeted registry belongs to the new connection.
         // Subscribe first, then close the pre-subscription gap by cursor.
         await ensureTargetedMessageSubscription(key);
         if (!isMountedRef.current || sessionKeyRef.current !== key) return;
@@ -4369,7 +4369,7 @@ export function useChatSync(
   ]);
 
   // Quiet-run reconciliation: when the UI believes a run is active but the stream
-  // goes quiet, reconcile against `chat.activity`, the gateway-owned session
+  // goes quiet, reconcile against `chat.activity`, the runtime-owned session
   // state snapshot. This is deliberately a state check, not a local timeout
   // guess: activity decides whether the UI remains active, adopts a missed run,
   // or clears to waiting/failed/stopped.
@@ -4390,7 +4390,7 @@ export function useChatSync(
 
       const sessionKey = sessionKeyRef.current;
 
-      // Reconcile with gateway-owned session activity in case the stream
+      // Reconcile with runtime-owned session activity in case the stream
       // slipped but the session has moved on.
       if (
         now - lastWatchdogActivityProbeAtRef.current <
@@ -4661,7 +4661,7 @@ export function useChatSync(
         if (phase === "end" || (phase === "error" && p.data?.fallbackPending !== true)) {
           terminalTeamChatReconcileRef.current = true;
         }
-        // Sticky fallback promotion: the gateway moved the session's model
+        // Sticky fallback promotion: the runtime moved the session's model
         // selection onto the fallback that answered. Update the override live so
         // the composer picker follows without waiting for the next history poll.
         // Transient fallbacks (promoted=false) leave the selection alone but
@@ -4691,7 +4691,7 @@ export function useChatSync(
             }
           }
         }
-        // Attempt-level failover error: the gateway's model-fallback loop still
+        // Attempt-level failover error: the runtime's model-fallback loop still
         // owns this run and a configured fallback is about to retry under the
         // SAME runId (server-chat withholds the chat error frame and durable
         // entry for the same reason). Treating it as terminal here painted a
@@ -4720,7 +4720,7 @@ export function useChatSync(
           emitStreamingMsg(displayedTextRef.current, true);
 
           // Terminal failures are durable typed transcript entries written by
-          // the gateway. Reconcile that authoritative row instead of appending
+          // the runtime. Reconcile that authoritative row instead of appending
           // a browser-only assistant error at the bottom of the thread.
           const hasError = phase === "error" || p.data?.error;
           const runErrorText = hasError
@@ -4845,7 +4845,7 @@ export function useChatSync(
   ]);
 
   // Typed transcript appends are already broadcast after persistence by the
-  // gateway. Consume every row once; the cursor delta is only a repair path for
+  // runtime. Consume every row once; the cursor delta is only a repair path for
   // dropped/gapped pushes, not a reason to replay the recent window.
   // A layout effect installs this before the passive initial-open effect can
   // activate its server-side subscription. A click-time early open temporarily
@@ -4871,7 +4871,7 @@ export function useChatSync(
       const rawSeq = typeof event.messageSeq === "number" && Number.isFinite(event.messageSeq)
         ? Math.max(0, Math.floor(event.messageSeq))
         : 0;
-      // The gateway normally embeds the same identity in `__openclaw`, but
+      // The runtime normally embeds the same identity in `__openclaw`, but
       // retain compatibility with emitters that only put it on the event.
       if (mapped.length === 1 && (eventMessageId || rawSeq > 0)) {
         const message = mapped[0];
@@ -5038,7 +5038,7 @@ export function useChatSync(
   // -------------------------------------------------------------------------
   // Layer 2: sessions.changed events -- independent signal for run lifecycle
   // -------------------------------------------------------------------------
-  // The gateway broadcasts these to clients that called sessions.subscribe
+  // The runtime broadcasts these to clients that called sessions.subscribe
   // (done in store.ts on connect). This catches run start/end even when the
   // agent event stream misses them (WS reconnect, late join, etc.).
 
@@ -5084,7 +5084,7 @@ export function useChatSync(
               : null,
         );
         setSessionFastMode(typeof evt.fastMode === "boolean" ? evt.fastMode : null);
-        // A manual patch clears the gateway's fallback notice state (a model
+        // A manual patch clears the runtime's fallback notice state (a model
         // switch resolves the mismatch); drop the local notice too and let the
         // next run/fetch re-assert it if the mismatch persists.
         setSessionModelFallback(null);
@@ -5252,7 +5252,7 @@ export function useChatSync(
   ]);
 
   // -------------------------------------------------------------------------
-  // Instant abort teardown -- react to the gateway's "chat" state:"aborted"
+  // Instant abort teardown -- react to the runtime's "chat" state:"aborted"
   // broadcast the moment it arrives, instead of waiting for the run to unwind
   // into a lifecycle:end. Without this the spinner keeps "thinking" after an
   // abort (user Stop from another client, or a gateway-initiated stop) until
@@ -5279,7 +5279,7 @@ export function useChatSync(
         );
         return;
       }
-      // The gateway rejected the interrupt but retained the message on its safe
+      // The runtime rejected the interrupt but retained the message on its safe
       // next-turn lane. Keep awaiting the durable row, while replacing the
       // misleading "Delivering into the current run" label with the real cause.
       if (evt.state === "queued") {
@@ -5423,7 +5423,7 @@ export function useChatSync(
     return true;
   }, [setQueuePaused, syncPendingSends, syncTranscriptDelta]);
 
-  // Slash commands have no command layer on the `agent` gateway method, so we
+  // Slash commands have no command layer on the `agent` runtime method, so we
   // route them through `chat.send`: it intercepts the command server-side and
   // keeps the stored body raw (no injected timestamp). There is no streaming
   // agent run for an intercepted command, so we send, then refresh history to
@@ -5440,7 +5440,7 @@ export function useChatSync(
 
     // Ordinary commands use a local running line. `/compact` is deliberately
     // excluded: its indicator is the durable typed transcript entry emitted by
-    // the gateway, never a browser-only streaming sentinel.
+    // the runtime, never a browser-only streaming sentinel.
     const commandName = pending.text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
     setStreamingMessage(
       commandName === "/compact"
@@ -5466,7 +5466,7 @@ export function useChatSync(
       }
       // chat.send acks immediately and runs the command (e.g. compaction)
       // asynchronously. Keep the running indicator on and wait for the
-      // command's completion -- the gateway's "chat" final event for this
+      // command's completion -- the runtime's "chat" final event for this
       // runId -- before refreshing, so the result (divider + reply) lands and
       // the optimistic turn reconciles instead of being dropped mid-flight.
       const runId = (res.payload as { runId?: string } | undefined)?.runId;
@@ -5788,10 +5788,10 @@ export function useChatSync(
     };
 
     try {
-      // A recording travels as a workspace reference, which the gateway decodes
+      // A recording travels as a workspace reference, which the runtime decodes
       // into text on arrival. Forward those: they carry no bytes, and without
       // them a voice note lands as a file with no transcript. Recorder origin
-      // only -- forwarding paperclip audio here would have the gateway
+      // only -- forwarding paperclip audio here would have the runtime
       // transcribe an ordinary file nobody asked it to. Images stay paths.
       const gatewayAttachments = pending.attachments
         ?.filter((att) =>
@@ -5901,7 +5901,7 @@ export function useChatSync(
   // chat.send routes each stable queue item into the auto-reply
   // pipeline where queue mode "steer" (webchat default) injects the message
   // at the next tool-call seam; idempotencyKey doubles as the runId the
-  // gateway's durable transcript row carries the same client id and clears the
+  // runtime's durable transcript row carries the same client id and clears the
   // delivery row. The separate "steered" state is only a reconciliation hint.
   const steerSendMidRun = useCallback(async () => {
     if (steerSendBusyRef.current || isQueuePausedRef.current) return;
@@ -5909,7 +5909,7 @@ export function useChatSync(
 
     // A recording is still sitting in local storage at this point. Upload it and
     // take its workspace reference first -- the same preparation an idle send
-    // does -- so chat.send receives something the gateway can decode. This also
+    // does -- so chat.send receives something the runtime can decode. This also
     // puts the manifest into the item's text, which is what makes it eligible
     // for the batch below at all.
     const localVoicePending = pendingSendsRef.current.filter(
@@ -5933,10 +5933,10 @@ export function useChatSync(
     // batch boundaries because they need a fresh turn.
     //
     // Ordinary attachments do not. They used to, when a photo travelled as
-    // base64 and the gateway had to build a native multimodal turn around it,
+    // base64 and the runtime had to build a native multimodal turn around it,
     // which cannot be injected at a tool-call seam. Now an attachment message is
     // just text carrying a workspace path, so it steers like any other message.
-    // Only media the gateway must open before the turn starts -- a voice note,
+    // Only media the runtime must open before the turn starts -- a voice note,
     // whose transcript IS the message -- still needs a fresh turn.
     const batch: PendingSend[] = [];
     for (const pending of pendingSendsRef.current) {
@@ -6032,11 +6032,11 @@ export function useChatSync(
           const response = await gateway.request("chat.send", {
             sessionKey: pending.sessionKey,
             // Preserve the same durable correlation used by idle sends. If the
-            // gateway steers this message, or falls back to a queued follow-up,
+            // runtime steers this message, or falls back to a queued follow-up,
             // the eventual transcript row acknowledges this exact client item.
             message: pending.text,
             // References only, never bytes: steer eligibility already excludes
-            // anything carrying inline content. The gateway needs these to
+            // anything carrying inline content. The runtime needs these to
             // decode a steered voice note into text on arrival.
             ...(pending.attachments?.length ? { attachments: pending.attachments } : {}),
             idempotencyKey: pending.id,
@@ -6064,7 +6064,7 @@ export function useChatSync(
             continue;
           }
           if (responseHasPersistedChatFailure(res)) {
-            // The gateway says it wrote the failure, but the browser still
+            // The runtime says it wrote the failure, but the browser still
             // needs to observe that sequenced transcript row before retiring
             // its durable outbox copy.
             void syncTranscriptDelta("steer-send-rejected");
@@ -6132,7 +6132,7 @@ export function useChatSync(
 
       // A reload can restore an item after its transcript row was already
       // fetched. Retire that item before considering a resend, even when the
-      // gateway's in-memory idempotency cache did not survive the reconnect.
+      // runtime's in-memory idempotency cache did not survive the reconnect.
       acknowledgePendingSendsFromMessages(serverMessagesRef.current, "queue-pump");
 
       if (isRunningRef.current || getActiveAutoContinuationPending()) {
@@ -6146,7 +6146,7 @@ export function useChatSync(
         // window (the client starts the continuation turn itself; steering then
         // would race it). We deliberately do NOT require activeRunIdRef: a run
         // adopted from history/activity has isRunning=true but no local runId,
-        // and it is exactly the case we must steer into. The gateway is the
+        // and it is exactly the case we must steer into. The runtime is the
         // authority on whether a live stream exists. If not, it enqueues the
         // message as a follow-up (graceful fallback).
         const willSteer = isRunningRef.current && !getActiveAutoContinuationPending();
@@ -6156,7 +6156,7 @@ export function useChatSync(
         return;
       }
 
-      // A delivering row is already accepted by the gateway. Do not resend it,
+      // A delivering row is already accepted by the runtime. Do not resend it,
       // drop it, or overtake it while idle: the durable transcript row (live push
       // or cursor repair) is the only delivery acknowledgement and then restarts
       // this pump. This also preserves FIFO when a steer became a follow-up turn.
@@ -6218,7 +6218,7 @@ export function useChatSync(
         // whether it appears in the timeline or delivery panel, but it remains
         // persisted until a sequenced transcript row acknowledges the same
         // client ID. Removing it before the RPC completed created a loss window
-        // when the gateway or page restarted between dequeue and persistence.
+        // when the runtime or page restarted between dequeue and persistence.
         syncPendingSends(pendingSendsRef.current.map((pending) =>
           pending.id === next.id && isPendingSend(pending)
             ? {
@@ -6629,7 +6629,7 @@ export function useChatSync(
 
   // Merge server messages with the in-progress streaming message.
   //
-  // Key insight: the gateway stores each API turn as a separate assistant
+  // Key insight: the runtime stores each API turn as a separate assistant
   // message, so mid-run the server already has earlier turns. The streaming
   // overlay contains the *current* turn's text + tools. Rather than appending
   // the overlay as a separate message (which creates duplicate bubbles), we
@@ -7055,7 +7055,7 @@ export function useChatSync(
   const visibleTimelineFingerprintRef = useRef("");
 
   // useEffect runs after React commits this hook's output. This is the closest
-  // useful seam for comparing gateway receipt time with the order users see.
+  // useful seam for comparing runtime receipt time with the order users see.
   useEffect(() => {
     if (!chatDebug.enabled) {
       visibleTimelineFingerprintRef.current = "";
@@ -7127,7 +7127,7 @@ export function useChatSync(
     if (hasQueued) {
       // Revert any in-flight ("delivering") steer back to a normal queued row
       // and hold the whole queue. Nothing auto-restarts; the user resumes when
-      // they want (Resume button, or by sending again). The gateway also
+      // they want (Resume button, or by sending again). The runtime also
       // broadcasts "paused" for other clients viewing this session.
       syncPendingSends(
         pendingSendsRef.current.map((p) =>

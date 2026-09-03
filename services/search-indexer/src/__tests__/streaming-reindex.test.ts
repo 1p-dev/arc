@@ -246,7 +246,7 @@ describe("gateway-backed streaming reindex", () => {
   it("does not re-read reports when the catalog says they have not moved", async () => {
     // #518: the "nothing changed" path fetched /sessions/<key>/reports for EVERY
     // session on EVERY pass, because reports had no revision to compare. That made
-    // the hourly delta O(corpus) round trips — 20 minutes of gateway main-thread
+    // the hourly delta O(corpus) round trips — 20 minutes of runtime main-thread
     // work per hour on a 6,317-session tenant, whatever had actually changed.
     const fixture = createFixture();
     fixture.reader.addSession("session:quiet", [historyItem(1, "q-1", "user", "settled")]);
@@ -313,7 +313,7 @@ describe("gateway-backed streaming reindex", () => {
   });
 
   it("still refreshes reports, and says so, when the gateway sends no reportsRev", async () => {
-    // An older or degraded gateway must cost us the optimisation, never the
+    // An older or degraded runtime must cost us the optimisation, never the
     // reports. A missing field that throws is how full reindex died silently for
     // twelve days on 2026-08-04.
     const fixture = createFixture();
@@ -395,7 +395,7 @@ describe("gateway-backed streaming reindex", () => {
 
   it("records a failed HTTP-triggered reindex without an unhandled rejection", async () => {
     // The POST handler replies 202 and detaches from the run promise. On mai
-    // (2026-08-16) a mid-run gateway restart aborted the run and the leaked
+    // (2026-08-16) a mid-run runtime restart aborted the run and the leaked
     // rejection crashed the whole indexer process.
     const fixture = createFixture({ catalogPageSize: 1 });
     fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
@@ -731,7 +731,7 @@ class FakeGatewayReader implements GatewayHistoryReader {
   readonly reportCalls: string[] = [];
   failCatalogCursorOnce?: string;
   failReportsFor?: string;
-  /** Serve catalog rows with no `reportsRev`, as an older gateway would. */
+  /** Serve catalog rows with no `reportsRev`, as an older runtime would. */
   dropReportsRev = false;
   catalogKeys?: string[];
   private catalogPause?: {
@@ -798,7 +798,7 @@ class FakeGatewayReader implements GatewayHistoryReader {
     this.sessions.delete(sessionKey);
   }
 
-  /** Mirrors the gateway: changing the visible report set moves `reportsRev`. */
+  /** Mirrors the runtime: changing the visible report set moves `reportsRev`. */
   setReports(sessionKey: string, reports: SessionCompactionReport[]): void {
     const session = this.required(sessionKey);
     session.catalog.reportsRev = `reports-${reports.length}:${
@@ -1022,7 +1022,7 @@ function historyItem(
   };
 }
 
-/** The gateway's current record shape: native-compaction sourced, no
+/** The runtime's current record shape: native-compaction sourced, no
  *  reportEntryId, nullable covered range. */
 function report(sessionKey: string, operationId: string): SessionCompactionReport {
   return {

@@ -13,8 +13,8 @@ import { displayProcessName } from "../monitors/system-resources";
  * authentication for every browser at once -- a thing a mocked connect would
  * not notice.
  *
- * The gateway keeps accepting `openclaw-control-ui`, so a tab still running an
- * older bundle connects unchanged; that half is pinned on the gateway side in
+ * The runtime keeps accepting `openclaw-control-ui`, so a tab still running an
+ * older bundle connects unchanged; that half is pinned on the runtime side in
  * `runtime/src/gateway/protocol/client-info.dual-name.test.ts`.
  */
 describe("control UI client id", () => {

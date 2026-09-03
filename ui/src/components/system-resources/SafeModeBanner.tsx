@@ -6,7 +6,7 @@ import { useSystemResources } from "@/monitors/hooks";
 import { systemResourcesMonitor } from "@/monitors/instances";
 
 /**
- * Global banner shown while the gateway is in OOM safe mode. Unlike the
+ * Global banner shown while the runtime is in OOM safe mode. Unlike the
  * pressure banner this deliberately ignores snapshot staleness: safe mode is
  * boot state served by the status RPC, not a sampler reading, and a breaker
  * lock persists on disk until an operator releases it -- a tenant sat blocked

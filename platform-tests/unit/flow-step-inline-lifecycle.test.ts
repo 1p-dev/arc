@@ -469,7 +469,7 @@ Escalate to the operator and stop.
  * `"error" in run`. The check was always false, the envelope was used AS an
  * InlineRun, `run.flow` threw, and the catch answered `internal_error` with a
  * TypeError message -- which is what an agent got for any run this process no
- * longer holds, i.e. every run after a gateway restart. It could not tell from
+ * longer holds, i.e. every run after a runtime restart. It could not tell from
  * that that the right move was to start the flow again.
  *
  * The fix keeps the wire bytes: the refusal a caller returns is exactly what

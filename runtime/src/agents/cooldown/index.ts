@@ -1,5 +1,5 @@
 /**
- * Per-account cooldowns: the gateway cools the ACCOUNT (auth profile) that is
+ * Per-account cooldowns: the runtime cools the ACCOUNT (auth profile) that is
  * over its usage limit (a usage-meter account confirmed at 100%) or has been
  * genuinely rate-limited too many times (everyone else). State is the existing
  * auth-profile store (`usageStats[profileId].usageCooldownUntil`); exclusion is

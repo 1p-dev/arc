@@ -277,7 +277,7 @@ export function createEasyCodingTools(options?: {
   replyToMode?: "off" | "first" | "all";
   /** Mutable ref to track if a reply was sent (for "first" mode). */
   hasRepliedRef?: { value: boolean };
-  /** Allow plugin tools for this run to late-bind the gateway subagent. */
+  /** Allow plugin tools for this run to late-bind the runtime subagent. */
   allowGatewaySubagentBinding?: boolean;
   /** If true, the model has native vision capability */
   modelHasVision?: boolean;

@@ -29,10 +29,10 @@ import type {
 } from "./server-methods/types.js";
 import { loadSessionGroup } from "./session-utils.js";
 
-// ── Fallback gateway context for non-WS paths (Telegram, WhatsApp, etc.) ──
+// ── Fallback runtime context for non-WS paths (Telegram, WhatsApp, etc.) ──
 // The WS path sets a per-request scope via AsyncLocalStorage, but channel
 // adapters (Telegram polling, etc.) invoke the agent directly without going
-// through handleGatewayRequest. We store the gateway context at startup so
+// through handleGatewayRequest. We store the runtime context at startup so
 // dispatchGatewayMethod can use it as a fallback.
 
 const FALLBACK_GATEWAY_CONTEXT_STATE_KEY: unique symbol = Symbol.for(
@@ -350,7 +350,7 @@ async function dispatchGatewayMethod<T>(
     // The same two carriers the WS client reads; the rule sits beside
     // `errorShape` in `protocol/schema/error-codes.ts`.
     // Reading only `result.error` showed a plugin subagent
-    // `Gateway method "x" failed.` for every DELIBERATE refusal -- the ones
+    // `Runtime method "x" failed.` for every DELIBERATE refusal -- the ones
     // that answer `respond(false, { error, message })` and put the sentence in
     // the payload -- while an unknown method or a thrown handler came through.
     // The refusal was in hand and was thrown away.

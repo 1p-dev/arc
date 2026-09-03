@@ -61,13 +61,13 @@ interface ProviderDef {
   subscriptionWarning?: string;
   /** Optional red instruction line in that warning (a sign-in quirk to expect). */
   connectHint?: string;
-  /** For cli-only providers: CLI commands the user must run on the gateway host. */
+  /** For cli-only providers: CLI commands the user must run on the runtime host. */
   cliCommands?: string[];
   cliHint?: string;
   /**
    * Connect through the CENTRALISED providers store (providers.connect) instead
    * of an env var: the key goes to auth-profiles and the connection to the
-   * providers store. The gateway fills base URL / api / discovery mode from its
+   * providers store. The runtime fills base URL / api / discovery mode from its
    * KNOWN_PROVIDERS registry, so the UI only passes the id + store `type`. A
    * curated built-in (e.g. zai) connects discovery:false and shows its CURATED
    * model list; see runtime/src/agents/providers/known-providers.ts.
@@ -209,7 +209,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
   },
   {
     // Built-in Z.AI provider. Connects through the centralised providers store
-    // (providers.connect), so the gateway registers the CURATED GLM catalogue
+    // (providers.connect), so the runtime registers the CURATED GLM catalogue
     // rather than the operator hand-typing a base URL. To get the FULL live
     // model list instead, add z.ai as a custom "Other" OpenAI-compatible
     // provider (that path discovers all of /models).
@@ -335,7 +335,7 @@ function providerIdFromName(name: string): string {
     .replace(/^-|-$/g, "");
 }
 
-// Result shape of the providers.discover RPC (mirrors the gateway's DiscoverResult).
+// Result shape of the providers.discover RPC (mirrors the runtime's DiscoverResult).
 type DiscoverResult = {
   reachable: boolean;
   status?: number;
@@ -539,7 +539,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       if (!connectRes.ok) {
         // Only a pre-link validation rejection is guaranteed not to have
         // committed the auth profile. Later structured failures and transport
-        // errors are ambiguous, so the gateway marks the safe case explicitly.
+        // errors are ambiguous, so the runtime marks the safe case explicitly.
         discardCapturedRef = connectRes.error?.details?.safeToDiscardCredentialRef === true;
         throw new Error(connectRes.error?.message ?? "Failed to connect provider");
       }
@@ -669,7 +669,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       }
 
       // Flush model/provider caches so discovery re-runs for the custom
-      // provider -- no gateway restart.
+      // provider -- no runtime restart.
       await gw.request("models.flushCaches", {}).catch(() => {});
 
       setPhase("restarting");
@@ -799,7 +799,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   }
 
   // Full-screen mode: while in "restarting" phase and connected, poll
-  // recheck() until credentials appear.  The gateway may need several seconds
+  // recheck() until credentials appear.  The runtime may need several seconds
   // after restart before onboard.status reports the new profile.
   const { status: gwStatus } = useGatewayStatus();
   const recheckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);

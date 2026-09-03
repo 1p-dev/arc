@@ -15,11 +15,11 @@ const log = createSubsystemLogger("gateway/provider-config-notices");
 // key into a credentials file first), the other removed provider connection
 // blocks once providers.db held them. Both were retired on 2026-08-29. Config is
 // the operator's file: a hand-edit that gets undone with no explanation is worse
-// than a key we disagree with, and the gateway now says what it sees.
+// than a key we disagree with, and the runtime now says what it sees.
 //
 // TWO RULES this module is built on, both of which cost something to get wrong.
 //
-// 1. NEVER THROWS, and never on the way up. Config is the gateway's lifeline; a
+// 1. NEVER THROWS, and never on the way up. Config is the runtime's lifeline; a
 //    diagnostic that can crash-loop the instance takes every surface away from
 //    its owner. Every step here is caught, and a failure logs and returns.
 // 2. Only what an operator can act on. A warning about a harmless key teaches
@@ -36,7 +36,7 @@ const log = createSubsystemLogger("gateway/provider-config-notices");
 
 /**
  * Providers whose curated `models[]` rows the retired boot injector owned, and
- * which now resolve through the gateway's per-run registry
+ * which now resolve through the runtime's per-run registry
  * (catalog/register-curated-providers.ts). Kept as a literal rather than derived
  * from the curated catalogue for the reason the injector kept it: an operator
  * may legitimately hand-write `api` on their OWN provider, and the registry has
@@ -125,7 +125,7 @@ function hasDispatchApi(model: unknown): boolean {
  * (`commands/onboard-custom.ts`), and the retired scrub stripped nested header
  * maps for the same reason.
  *
- * The key half is `isCredentialKey`, the gateway's ONE definition of "this is a
+ * The key half is `isCredentialKey`, the runtime's ONE definition of "this is a
  * secret" (agents/providers/schema.ts), shared with the providers-store seed and
  * the RPC write boundary. The value half is this module's, and it is what stops
  * the walk reporting an environment reference as a config secret.
@@ -272,7 +272,7 @@ const PROCESS_START_MS = Math.floor(Date.now() - process.uptime() * 1000);
 
 /**
  * Read the config file and append a boot notice for each finding. Fire-and-
- * forget from gateway startup; awaited only by its tests.
+ * forget from runtime startup; awaited only by its tests.
  *
  * Silent on a clean config, which is the case that matters most -- most
  * instances have neither finding, and a notice that always fires is a notice

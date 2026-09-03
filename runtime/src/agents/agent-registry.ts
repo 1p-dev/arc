@@ -12,7 +12,7 @@
 // writer, a restore, an import -- never entered that Map, so every
 // profile-backed surface (the coordinator's agent-selection block, the
 // context_search `agents` provider) reported it as non-existent until the next
-// gateway restart, while agents_list (which re-reads config each call) listed
+// runtime restart, while agents_list (which re-reads config each call) listed
 // it correctly. Reading profiles here, validated against the file on every
 // call, removes the drift by construction.
 //
@@ -25,7 +25,7 @@
 //
 // DELIBERATELY NOT A WATCHER. Do not "optimise" this into fs.watch/inotify: a
 // watch per agent per state dir consumes an inotify instance and watch
-// descriptor each, and this gateway has already been taken down once by
+// descriptor each, and this runtime has already been taken down once by
 // inotify exhaustion (the config-watcher ENOSPC incident). Stat-on-read costs
 // one syscall, holds no kernel resource, needs no teardown, and cannot leak
 // when an agent is deleted. This module opens no handles, creates no files and

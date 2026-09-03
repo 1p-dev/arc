@@ -141,7 +141,7 @@ function sourceErrorShape(
   });
 }
 
-/** Read one stable bounded page without yielding the gateway event loop. */
+/** Read one stable bounded page without yielding the runtime event loop. */
 export function readChatHistoryPage({
   sessionKey,
   limit = DEFAULT_PAGE_LIMIT,

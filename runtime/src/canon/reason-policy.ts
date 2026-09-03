@@ -37,7 +37,7 @@ export type FailoverReason =
    * switched off by the operator, standing-dead, or cooling with no recorded
    * cause (operator's mai card, 2026-08-21: this landed as `unknown`). */
   | "no_usable_account"
-  /** THIS INSTANCE is not accepting work: the gateway is draining for a
+  /** THIS INSTANCE is not accepting work: the runtime is draining for a
    * restart (#542). Not a model fault and not an account fault -- no other
    * model and no other account can serve either, so the walk stops here. */
   | "gateway_restarting"

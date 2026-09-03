@@ -887,7 +887,7 @@ describe("POST /tools/invoke", () => {
   });
 
   it("honours a gateway.tools.allow entry whose case or spacing differs", async () => {
-    // Tool names are lower case, so an exact-match comparison made "Gateway"
+    // Tool names are lower case, so an exact-match comparison made "Runtime"
     // inert: the operator's allow entry did nothing and the tool stayed denied.
     // The security audit normalised the same field, so it reported a re-enabled
     // dangerous tool that enforcement was still refusing.

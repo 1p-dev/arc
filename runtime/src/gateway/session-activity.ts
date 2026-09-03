@@ -75,7 +75,7 @@ const COMPACTING_SESSIONS_KEY = Symbol.for("g1.gateway.compactingSessions");
 
 /**
  * On `globalThis`, not module scope, for the same reason accept-pending is:
- * a bundler can give the gateway and the embedded runner SEPARATE copies of
+ * a bundler can give the runtime and the embedded runner SEPARATE copies of
  * this module, and the writer (compaction) and the reader (chat.history) live
  * on opposite sides of that seam. Two copies means the flag is written into
  * one map and read from another -- silently always false.

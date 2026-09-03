@@ -1,9 +1,9 @@
 /**
- * The gateway's end of the shared voice-bot tunnel.
+ * The runtime's end of the shared voice-bot tunnel.
  *
- * One outbound WebSocket to the voice-bot, authenticated by a gateway id
- * derived from the gateway token. The voice-bot drives calls over it: `llm.*`
- * requests are proxied to this gateway's own OpenAI-compatible endpoint and
+ * One outbound WebSocket to the voice-bot, authenticated by a runtime id
+ * derived from the runtime token. The voice-bot drives calls over it: `llm.*`
+ * requests are proxied to this runtime's own OpenAI-compatible endpoint and
  * streamed back, and `control.*` requests start, acknowledge, end and configure
  * calls through the same registry the `voice.*` RPCs use.
  */
@@ -65,7 +65,7 @@ export class VoiceTunnelClient {
     this.voiceBotUrl = opts.voiceBotUrl.replace(/\/+$/, "");
     this.gatewayToken = opts.gatewayToken;
     this.gatewayId = deriveGatewayId(opts.gatewayToken);
-    // Gateway sets EASY_GATEWAY_PORT at startup so the plugin can target
+    // Runtime sets EASY_GATEWAY_PORT at startup so the plugin can target
     // its parent's HTTP listener (default 18789, but the macOS menubar app
     // assigns a different port per profile).
     const envPort = Number.parseInt(process.env.EASY_GATEWAY_PORT ?? "", 10);
@@ -167,7 +167,7 @@ export class VoiceTunnelClient {
     }
     // Correlation id for the echo; crypto randomness keeps the
     // weak-randomness ratchet (temp-path-guard) clean now the voice stack
-    // lives in the gateway tree.
+    // lives in the runtime tree.
     const id = `ping-${randomBytes(6).toString("hex")}`;
     const t0 = performance.now();
 

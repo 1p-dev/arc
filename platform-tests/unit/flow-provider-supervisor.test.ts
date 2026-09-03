@@ -19,7 +19,7 @@ import {
 
 /**
  * Characterisation pins for the provider supervisor, whose three real exports
- * were named by no test when it moved into the gateway. These cover the two
+ * were named by no test when it moved into the runtime. These cover the two
  * that are decidable from the run store alone; `startFlowProvider` needs the
  * child-process seam and is exercised through flow-provider-runtime.test.ts.
  */

@@ -4,11 +4,11 @@
  * `initializePluginEvents` and `getReindexSchedulerStats` had no suite at all,
  * and this function is what decides -- once per process -- which sinks see
  * every domain event, whether the workspace watcher runs, and whether the
- * indexer is told to catch up on what changed while the gateway was down.
+ * indexer is told to catch up on what changed while the runtime was down.
  * Called twice it must do nothing the second time: two bus initialisations mean
  * two of every sink, and every event indexed twice.
  *
- * The event-bus, publisher and watcher modules are doubled at the REAL gateway
+ * The event-bus, publisher and watcher modules are doubled at the REAL runtime
  * modules rather than at their `easy/plugin-sdk/*` seams, so the same doubles
  * bite after this module moves and imports them directly. `createSearchIndexerSink`
  * is deliberately NOT doubled: its specifier changed with the move, and it answers honestly for both cases here -- null with no

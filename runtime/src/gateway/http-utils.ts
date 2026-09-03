@@ -7,9 +7,9 @@ import { normalizeMessageChannel } from "../utils/message-channel.js";
  * Agent an agent-less HTTP request falls back to. NEVER the main agent: a bare
  * completion (no `agent:<id>` / `easy:<id>` model and no x-easy-agent
  * header) must not inherit main's system prompt, tools, and memory. The
- * passthrough agent runs the gateway's default model with none of that
+ * passthrough agent runs the runtime's default model with none of that
  * overhead -- the correct home for, e.g., Fold's blank-model "defer to the
- * gateway" indexing calls. main is reached only when it is explicitly named.
+ * runtime" indexing calls. main is reached only when it is explicitly named.
  */
 export const FALLBACK_AGENT_ID = "passthrough";
 

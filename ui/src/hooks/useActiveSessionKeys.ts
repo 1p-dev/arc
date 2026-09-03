@@ -20,7 +20,7 @@ function sessionKeysFromPayload(payload: unknown): Set<string> {
 }
 
 /**
- * Read the gateway's current-process run authority without enriching chats.
+ * Read the runtime's current-process run authority without enriching chats.
  * It is enabled only while sidebar selection exists, so ordinary navigation
  * does not add another permanent poll.
  */

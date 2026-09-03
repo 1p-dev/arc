@@ -108,7 +108,7 @@ async function retry<T>(
 }
 
 /**
- * Create a full test context with gateway client, SSH, and trace collector.
+ * Create a full test context with runtime client, SSH, and trace collector.
  * Call `teardown()` when done.
  *
  * SSH and WebSocket connections are retried once on transient failures.

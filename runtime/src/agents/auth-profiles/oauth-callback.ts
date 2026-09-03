@@ -2,7 +2,7 @@
  * `onboard.oauth.callback`: redeem a pending sign-in.
  *
  * The entry point for the callback half of OAuth onboarding, and the module the
- * seam and the gateway handler reach for. It looks the session up, sweeps
+ * seam and the runtime handler reach for. It looks the session up, sweeps
  * expired ones, and dispatches to the provider that started the flow; the
  * provider-specific exchanges live beside it, one module each.
  */

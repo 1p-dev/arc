@@ -7,9 +7,9 @@
  *   - `@typescript/native-preview` = 7.0.0-dev.20260322.1, pulled in as a peer
  *     of tsdown and reachable as `node_modules/.bin/tsgo`.
  *
- * They disagree. The preview does not report TS6059, so a gateway module
+ * They disagree. The preview does not report TS6059, so a runtime module
  * importing outside the runtime package passed the lane ladder, the merge
- * finish checks and every local run, and failed the mai gateway build (deploy
+ * finish checks and every local run, and failed the mai runtime build (deploy
  * 40, 2026-08-30). The difference was reproduced on one machine in a fresh
  * clone: same file, same tsconfig, exit 0 from one binary and exit 1 from the
  * other.

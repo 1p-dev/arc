@@ -47,7 +47,7 @@ function createLoggedHookRunner(
 
 /**
  * Initialize the global hook runner with a plugin registry.
- * Called when plugins are loaded during gateway startup and for per-agent
+ * Called when plugins are loaded during runtime startup and for per-agent
  * registry activations. Per-agent registries may load workspace plugins in
  * non-"full" registration mode, which silently drops typed hooks (api.on).
  * To avoid losing the gateway-level typed hooks, skip re-initialisation when
@@ -63,7 +63,7 @@ export function initializeGlobalHookRunner(
     return;
   }
 
-  // The gateway's own hooks (plugin-migration chunk 22): the typed ones ride
+  // The runtime's own hooks (plugin-migration chunk 22): the typed ones ride
   // the global runner, appended after every plugin's; the legacy internal one
   // registers once, under the config's own gate.
   installCoreInternalHooks(config);
@@ -88,7 +88,7 @@ export function getGlobalHookRunner(): HookRunner | null {
   return state.hookRunner;
 }
 
-/** Resolve security-sensitive Engram hooks from the frozen gateway registry. */
+/** Resolve security-sensitive Engram hooks from the frozen runtime registry. */
 export function getGatewayPluginHookRunner(): HookRunner | null {
   const registry = getGatewayPluginToolRegistry();
   if (!registry) return null;

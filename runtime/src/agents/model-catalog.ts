@@ -335,7 +335,7 @@ export function __setModelCatalogAugmentForTest(
 
 // Runtime cache invalidation. Called when `models.*` config paths change via
 // hot reload so the next models.list picks up newly configured providers
-// without requiring a full gateway restart.
+// without requiring a full runtime restart.
 export function resetModelCatalogCache() {
   modelCatalogPromise = null;
   hasLoggedModelCatalogError = false;

@@ -2,7 +2,7 @@
  * routing -- inspect and control the Model Router (which models serve which
  * work) on this instance.
  *
- * Deliberately thin over the same gateway RPCs the Settings -> Routing UI
+ * Deliberately thin over the same runtime RPCs the Settings -> Routing UI
  * uses; no local routing logic:
  *   - `routing.get`: the full routing table (rules, lists, default chain).
  *   - `routing.set`: replace the table (every write helper here does a
@@ -16,7 +16,7 @@
  * routing; set_chat affects only the calling session. All changes apply from
  * the next message -- no restart. This tool is the LLM's managed surface for
  * routing (the config-routing skill documents it); rule validation stays at
- * the gateway's routing.set write boundary.
+ * the runtime's routing.set write boundary.
  */
 
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
@@ -99,7 +99,7 @@ async function getRoutingState(): Promise<{
       table: payload?.table ?? {},
       unavailable: Array.isArray(payload?.unavailable) ? payload.unavailable : [],
       diagnostics: Array.isArray(payload?.diagnostics) ? payload.diagnostics : [],
-      // Older gateways omit `roles`; an empty list simply means "not advertised".
+      // Older runtimes omit `roles`; an empty list simply means "not advertised".
       roles: Array.isArray(payload?.roles) ? payload.roles : [],
     };
   });

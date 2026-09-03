@@ -1,5 +1,5 @@
 /**
- * Chunk 14 (site admin / platform) pin: the `surface.presence` gateway method
+ * Chunk 14 (site admin / platform) pin: the `surface.presence` runtime method
  * at its RPC boundary. Written against the plugin implementation
  * (`plugin/src/rpc/surface.ts`) and repointed, unchanged, at the core handler
  * map it became (`runtime/src/gateway/server-methods/surface.ts`).
@@ -73,7 +73,7 @@ async function presence(params?: Record<string, unknown>): Promise<Response> {
     respond: (ok: boolean, payload: unknown, error: unknown) => {
       response = { ok, payload, error };
     },
-    // `api.logger` on the plugin side; the gateway hands the plugin registry
+    // `api.logger` on the plugin side; the runtime hands the plugin registry
     // this exact logger, so the sink is unchanged.
     context: { logGateway: { warn: (message: string) => warnings.push(message) } },
   } as never);

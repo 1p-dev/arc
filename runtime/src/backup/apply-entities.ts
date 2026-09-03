@@ -238,7 +238,7 @@ export const agentApplier: EntityApplier = {
 
     // 1. Upsert openclaw.json entry -- under the shared config lock with a
     //    fresh in-lock read and a runtime snapshot refresh (#139). The raw
-    //    write this replaces was invisible to the running gateway, whose next
+    //    write this replaces was invisible to the running runtime, whose next
     //    own write mirror-upserted its STALE agents list back over the freshly
     //    restored agent (restore silently reverted until restart).
     let incoming: EasyAgentEntry = { ...rawIncoming, id: targetId };

@@ -6,7 +6,7 @@
 // platform's existing synthetic-message convention: a `[[oc:<kind>]]` prefix
 // (see SYNTHETIC_USER_MESSAGE_PREFIXES in runtime/src/sessions/operator-engagement.ts).
 // That prefix is already recognised everywhere a synthetic turn must be ignored
-// -- session-index title/preview (isSyntheticRuntimeText), the gateway title
+// -- session-index title/preview (isSyntheticRuntimeText), the runtime title
 // extractor (SYNTHETIC_USER_TEXT_RE), and operator-engagement detection -- so we
 // only add the chat-transcript hide on the UI side here. Pair it with a fixed
 // session key when you also want reload-stability.

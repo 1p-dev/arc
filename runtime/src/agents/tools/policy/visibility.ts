@@ -1,5 +1,5 @@
 /**
- * Tiered tool visibility: the decision logic, owned by the gateway.
+ * Tiered tool visibility: the decision logic, owned by the runtime.
  *
  * Extracted verbatim from the plugin's `resolveToolVisibility`
  * (plugin/src/tools-visibility.ts) as stage one of the tool-policy-ownership
@@ -65,9 +65,9 @@ export function requiresToolLoader(
  * rather than repetition so the two cannot drift apart; if they ever need to
  * differ, this is the seam to split.
  *
- * This is the layer that DECIDES. The gateway keeps the same rule in
+ * This is the layer that DECIDES. The runtime keeps the same rule in
  * requiredRuntimeToolNames (runtime/src/agents/required-runtime-tools.ts),
- * but that one protects a tool from the gateway's own policy filter and cannot
+ * but that one protects a tool from the runtime's own policy filter and cannot
  * attach a tool this filter dropped -- which is why #339's first fix did not
  * hold. platform-tests/unit/required-runtime-tools-seam.test.ts fails if the two
  * diverge; stage-one step 2 collapses them onto this module and retires it.

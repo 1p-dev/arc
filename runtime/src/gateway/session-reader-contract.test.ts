@@ -1,8 +1,8 @@
 /**
- * Producer half of the gateway session-reader contract.
+ * Producer half of the runtime session-reader contract.
  *
  * The search indexer is a separate service that mirrors this HTTP surface's
- * wire shape in its own parser. On 2026-08-04 the gateway re-sourced compaction
+ * wire shape in its own parser. On 2026-08-04 the runtime re-sourced compaction
  * reports from native entries, dropped `reportEntryId`, and every runtime-side
  * caller kept working while the indexer's parser threw on every session that
  * had a report — silently disabling full reindex for twelve days. Nothing
@@ -146,7 +146,7 @@ describe("gateway session-reader wire contract", () => {
     await seedReaderFixture();
     // The harness reset unlinks the state dir between tests, so a cached
     // getEasyDb() handle would point at a deleted inode and the seeded reports
-    // would be invisible to the server. Drop it, start the gateway, then seed.
+    // would be invisible to the server. Drop it, start the runtime, then seed.
     closeEasyDb();
     const harness = await createGatewaySuiteHarness();
     seedReports();

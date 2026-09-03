@@ -12,7 +12,7 @@ import { ensureVoiceTunnel } from "./tunnel-runtime.js";
  *    runtime those api proxies late-bound to, so the runner is unchanged. The
  *    call registry keeps EVERY candidate runner and prefers the one that
  *    works, because a hook-only evaluation registering later must not
- *    displace a gateway-bound one (2026-07-15); the gateway's runner
+ *    displace a gateway-bound one (2026-07-15); the runtime's runner
  *    registers through the same registry.
  * 2. The tunnel. It was created at plugin boot (before listen); it is created
  *    in the sidecar step now (just after listen) -- flagged with the move:

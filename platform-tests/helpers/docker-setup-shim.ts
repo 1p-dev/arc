@@ -7,7 +7,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 /**
  * Every plugin-SDK seam the container pre-flight imports.
  *
- * `plugin/scripts/docker-setup.mjs` runs before the gateway and resolves these
+ * `plugin/scripts/docker-setup.mjs` runs before the runtime and resolves these
  * the way the image does: `/app/team-orchestration/node_modules/easy -> /app`,
  * whose `exports` map points at the built dist. A source checkout has neither
  * the link nor the dist, so a test that spawns the script builds the shim
@@ -20,7 +20,7 @@ const PREFLIGHT_SEAMS = ["easy-filesystem-migrations", "state-paths"] as const;
 /**
  * Lay out a throwaway directory the pre-flight can be spawned from: a copy of
  * the script and its sibling, plus a `node_modules/easy` package whose exports
- * re-export the gateway's TypeScript source. Run the result under `tsx`.
+ * re-export the runtime's TypeScript source. Run the result under `tsx`.
  *
  * Returns the directory; the script itself is `<dir>/docker-setup.mjs`.
  */

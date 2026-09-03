@@ -1,7 +1,7 @@
 /**
  * Stable public URLs for permanently hosted apps, managed directly through
  * Easy Admin. The persisted domain is independent of the volatile local port,
- * so an operator's link can survive a gateway or pod restart.
+ * so an operator's link can survive a runtime or pod restart.
  *
  * A first allocation asks Easy Admin to mint a domain. On later boots, the
  * existing domain is pointed at the current port instead of minting a new URL.

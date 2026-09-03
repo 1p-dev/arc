@@ -124,11 +124,11 @@ describe("resolveChannelDefaultAccountId", () => {
   });
 
   it("treats a throw from defaultAccountId as 'no default' instead of propagating", () => {
-    // Regression for the gateway restart loop on ai.host.example.com (gateway 0.2.89):
+    // Regression for the runtime restart loop on ai.host.example.com (runtime 0.2.89):
     // the email plugin throws "no email accounts configured" instead of
     // returning undefined when there are no accounts. Periodic
     // channel-health-monitor snapshots fired this on a timer and the unhandled
-    // rejection killed the gateway process.
+    // rejection killed the runtime process.
     const plugin = makePlugin({
       listAccountIds: () => ["fallback"],
       defaultAccountId: () => {

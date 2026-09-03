@@ -2,10 +2,10 @@
  * The platform's build identity: version, commit and build time.
  *
  * One owner (operator ruling, 2026-08-28: "the platform version is from the
- * gateway now"). The VERSION is the gateway's stamped package.json, the same
+ * runtime now"). The VERSION is the runtime's stamped package.json, the same
  * fact `src/version.ts` resolves for the CLI banner and the runtime service
  * version; the commit and build time come from the `build-info.json` the
- * gateway build writes beside its dist (`scripts/write-build-info.ts`: on an
+ * runtime build writes beside its dist (`scripts/write-build-info.ts`: on an
  * image build from the CI-supplied commit, on a bare-metal deploy from the
  * staged checkout). The plugin's own stamp is no longer read for any of the
  * three: on a same-commit deploy the two stamps differed only in build time,
@@ -42,7 +42,7 @@ export const UNSTAMPED_COMMIT = "dev";
 export const UNSTAMPED_BUILT_AT = "unknown";
 
 /**
- * Where the gateway build writes its stamp, relative to the module reading it:
+ * Where the runtime build writes its stamp, relative to the module reading it:
  * `dist/build-info.json` from `dist/<domain>/<module>.js`, and the two
  * neighbours `src/version.ts` already walks.
  */
@@ -89,7 +89,7 @@ function commitFromCheckout(moduleUrl: string): string | null {
 /**
  * Resolve the build identity. `version` and `moduleUrl` are injectable so the
  * derivation is testable against a fixture tree; the defaults are the running
- * gateway's own.
+ * runtime's own.
  */
 export function resolveEasyBuildInfo(
   options: {
@@ -110,7 +110,7 @@ export function resolveEasyBuildInfo(
 
 let cached: EasyBuildInfo | null = null;
 
-/** The running gateway's build identity, resolved once per process. */
+/** The running runtime's build identity, resolved once per process. */
 export function getEasyBuildInfo(): EasyBuildInfo {
   cached ??= resolveEasyBuildInfo();
   return cached;

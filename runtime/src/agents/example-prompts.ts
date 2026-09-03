@@ -2,7 +2,7 @@
  * Example prompts for the homepage "try this" rotator.
  *
  * The web homepage shows a single box with a rotating example prompt. The
- * gateway decides which prompts to serve for a given agent; the UI just
+ * runtime decides which prompts to serve for a given agent; the UI just
  * rotates through whatever batch it gets back.
  *
  * Resolution order for any agent X (see {@link resolveExamplePrompts}):

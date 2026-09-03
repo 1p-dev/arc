@@ -854,7 +854,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
   it("binds the canonical session key so the live activity can be routed", async () => {
     // The emission alone is not enough: clients filter agent events by EXACT
     // session key. On the manual path runId is the session id, which no chat
-    // run registered, so the gateway fell back to a store lookup returning the
+    // run registered, so the runtime fell back to a store lookup returning the
     // agent-REQUEST form ("aa:<chatId>") and every frame was silently
     // discarded -- wire-measured emitted=2, routableToSession=0. Registering
     // the canonical key makes the resolver's first branch hit instead.

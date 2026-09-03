@@ -3,7 +3,7 @@
  *
  * Secrets are stored keyed by opaque tokens (`vault:UUID`). Each entry
  * expires after a configurable TTL. The vault is never persisted to
- * disk -- a gateway restart wipes every token regardless of TTL. For
+ * disk -- a runtime restart wipes every token regardless of TTL. For
  * credentials that need to survive restarts, callers should use the
  * `persist: { name }` flow on `user_prompt secret`; it writes to the encrypted
  * durable vault and returns a native reference. Plaintext resolution remains
@@ -55,7 +55,7 @@ const DEFAULT_TTL_MS = 60 * 60 * 1000; // 1 hour (non-owner / sandbox)
  * coordinator/worker subagents that may not run until much later. The
  * original 15-min owner TTL expired mid-flow during a long Apollo.io
  * orchestrator run on 2026-05-13 (the in-memory map was actually wiped
- * by a gateway restart, but the short window made it worse). Bumped to
+ * by a runtime restart, but the short window made it worse). Bumped to
  * 24h so the working-session lifetime, not the TTL, is what governs
  * expiry. Non-owner / sandbox callers keep the shorter 1h default as a
  * defence-in-depth boundary.

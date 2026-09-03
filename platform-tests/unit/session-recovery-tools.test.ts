@@ -1,13 +1,13 @@
 /**
  * Characterisation of the session-recovery tool family at the tool boundary
- * (plugin-migration chunk 09): argument validation, the exact gateway calls
+ * (plugin-migration chunk 09): argument validation, the exact runtime calls
  * each tool makes, the result shapes, and the filesystem side of the archive
  * restore and the reset-stub finder. The delete and trash-restore tools have
  * their own suite (session-delete-trash); this one covers the other eight.
  *
  * Real session store (EASY_STATE_DIR), real easy.db catalogue and trash index;
- * the loopback gateway and the transcript readers are doubled because there is
- * no gateway in a unit test.
+ * the loopback runtime and the transcript readers are doubled because there is
+ * no runtime in a unit test.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
@@ -23,8 +23,8 @@ const files = vi.hoisted(() => ({
 const events = vi.hoisted(() => ({ emitSessionIndexUpdated: vi.fn() }));
 
 vi.mock("../../runtime/src/gateway/loopback/client.js", async (importOriginal) => ({
-  // importOriginal plus one override: the recovery tools reach the gateway
-  // through the loopback client, and there is no gateway in a unit test.
+  // importOriginal plus one override: the recovery tools reach the runtime
+  // through the loopback client, and there is no runtime in a unit test.
   ...(await importOriginal<Record<string, unknown>>()),
   withLoopbackGateway: async (run: (client: { request: typeof gateway.request }) => unknown) =>
     run({ request: gateway.request }),
@@ -95,7 +95,7 @@ afterEach(() => {
   setDbPathForTests(null);
 });
 
-/** A gateway that answers each method from a table and refuses anything else. */
+/** A runtime that answers each method from a table and refuses anything else. */
 function answer(table: Record<string, unknown | ((params: any) => unknown)>) {
   gateway.request.mockImplementation(async (method: string, params: unknown) => {
     if (!(method in table)) throw new Error(`Unexpected RPC: ${method}`);

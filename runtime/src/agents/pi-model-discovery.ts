@@ -426,7 +426,7 @@ export async function discoverModels(
     ...(deferInitialRefresh ? { deferInitialRefresh: true } : {}),
   });
   const registry = new DiscoveredModelRegistry(runtime, credentials);
-  // Register the curated providers from the gateway catalogue so curated model
+  // Register the curated providers from the runtime catalogue so curated model
   // ids resolve via registry.find() with no openclaw.json row (model-system v2
   // stage 2). Behaviour-neutral while the boot injector still runs -- inline
   // config rows win resolution first. Fail-open inside the helper. google and

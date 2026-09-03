@@ -11,7 +11,7 @@ import { vaultClear, vaultInvalidate, vaultResolve, vaultSize, vaultStore } from
  * registry of its own. The secret transport is a rendezvous across that split:
  * `plugin/src/http-handler.ts` mints a token through the seam when the UI
  * posts a plaintext, and whichever trusted component resolves it may live in
- * the gateway's own graph. Two module-scoped maps would make every token
+ * the runtime's own graph. Two module-scoped maps would make every token
  * "unknown" in the graph that did not mint it -- a plausible product failure,
  * not a crash.
  *
@@ -68,7 +68,7 @@ describe("vault secret transport across plugin loader module graphs", () => {
   it("invalidates from the plugin graph a token the gateway graph minted", () => {
     const token = vaultStore("minted-by-the-gateway-graph");
     expect(pluginGraph.vaultInvalidate(token)).toBe(true);
-    // One store: the gateway graph sees it gone, and a second invalidation
+    // One store: the runtime graph sees it gone, and a second invalidation
     // from either side reports nothing removed.
     expect(vaultResolve(token)).toBeNull();
     expect(vaultInvalidate(token)).toBe(false);

@@ -184,7 +184,7 @@ export type OperatorSourceCallback = (
 // time in a registry of its own -- and the split runs straight through the
 // operator channel: `channels/operator/setup.ts` installs the sender,
 // the config reader and the return adapters in the PLUGIN's graph, while the
-// `operator.*` core handlers read them in the gateway's.
+// `operator.*` core handlers read them in the runtime's.
 //
 // Two copies would not fail loudly. `askOperator` would find no sender and
 // report `sender_not_wired` for every external channel while still succeeding
@@ -805,8 +805,8 @@ export async function notifyOpenChat(
 ): Promise<NotifyInAppActionResult> {
   // Validate the target at mint time (#477). A notification pointing at an
   // unknown agent is a dead end for the operator: the click opens a chat
-  // whose every send the gateway rejects. Refusing here surfaces the mistake
-  // to the calling agent instead. Omitted / "main" is the gateway's implicit
+  // whose every send the runtime rejects. Refusing here surfaces the mistake
+  // to the calling agent instead. Omitted / "main" is the runtime's implicit
   // default and is never roster-checked, so a transiently unreadable roster
   // cannot block default-agent nudges.
   const target = params.agentId?.trim();

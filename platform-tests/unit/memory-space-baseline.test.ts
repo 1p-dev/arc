@@ -465,7 +465,7 @@ describe("Memory Space structural baseline", () => {
 
 /**
  * The two exports the eleven cases above never named, added before the module
- * moves to the gateway. Both are load-bearing for identity: the canonical root
+ * moves to the runtime. Both are load-bearing for identity: the canonical root
  * is what the fingerprint is taken over, and the fingerprint is what makes a
  * Space swapped underneath a caller detectable.
  */

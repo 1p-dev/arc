@@ -9,7 +9,7 @@ import { migrateSessionEntryInPlace } from "./store-migrations.js";
 import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 /**
- * The gateway session-metadata store, row-addressable in SQLite.
+ * The runtime session-metadata store, row-addressable in SQLite.
  *
  * Replaces the per-agent `sessions.json` whole-file rewrite (measured at ~1s of
  * event-loop-blocking CPU per write on a 17MB / ~1800-session store, growing
@@ -18,8 +18,8 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
  *
  * Design mirrors the Model Router store (`agents/routing/store.ts`): node:sqlite
  * (sync, fast point queries), WAL, one shared file `<state>/sessions.db`, the
- * gateway process is the single writer, and the store is fail-open -- if SQLite
- * is unavailable the gateway must keep booting (callers fall back to the legacy
+ * runtime process is the single writer, and the store is fail-open -- if SQLite
+ * is unavailable the runtime must keep booting (callers fall back to the legacy
  * file path). See planning/session-store/session-store-db-migration.md.
  *
  * Schema is hybrid: the indexed recency column (`updated_at`), dedicated title
@@ -112,7 +112,7 @@ function comparableDbPath(file: string): string {
 
 /**
  * Run a synchronous cold-path operation against one explicit sessions DB while
- * preserving the gateway's active connection and test override. JavaScript
+ * preserving the runtime's active connection and test override. JavaScript
  * cannot interleave another store call while the callback is running.
  */
 export function withSessionsDbPathSync<T>(file: string, callback: () => T): T {
@@ -202,7 +202,7 @@ function migrate(db: DatabaseSync): void {
     // queried by them (transcript resolution + reconcile both read `sessionId`
     // from the `data_json` blob). Drop them so the schema only carries columns
     // that are actually read. Guarded: a drop failure must degrade to "column
-    // stays, unused", never crash-loop the gateway into the file fallback.
+    // stays, unused", never crash-loop the runtime into the file fallback.
     try {
       const cols = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
       if (cols.some((c) => c.name === "session_id")) {
@@ -293,7 +293,7 @@ function open(): StoreState | null {
       // NORMAL preserves database consistency in WAL mode while avoiding an
       // extra fsync on every small metadata write. A host power loss may lose
       // the most recent committed metadata transaction, which is preferable to
-      // making routine lifecycle writes stall the shared gateway event loop.
+      // making routine lifecycle writes stall the shared runtime event loop.
       db.exec("PRAGMA synchronous = NORMAL;");
       migrate(db);
       state = { db, statements: new Map() };
@@ -308,11 +308,11 @@ function open(): StoreState | null {
         // already closed / never opened
       }
       // Self-heal once: a 0-byte sessions.db -- e.g. a root-owned placeholder
-      // created during k8s volume/permission setup before the gateway's own
+      // created during k8s volume/permission setup before the runtime's own
       // user could -- makes node:sqlite throw "attempt to write a readonly
       // database" / EACCES on the first write, which would otherwise fail-open
       // permanently (no migration). A 0-byte file is never a real store (a real
-      // one carries the schema), so remove it and recreate fresh; the gateway
+      // one carries the schema), so remove it and recreate fresh; the runtime
       // owns the state dir. NEVER delete a non-empty DB -- that would lose data;
       // for that case we fail-open to the legacy sessions.json instead.
       if (attempt === 0 && file !== ":memory:" && isZeroByteFile(file)) {
@@ -326,7 +326,7 @@ function open(): StoreState | null {
           // fall through to fail-open
         }
       }
-      // Fail-open: the gateway must keep booting even if SQLite is unavailable.
+      // Fail-open: the runtime must keep booting even if SQLite is unavailable.
       // Callers fall back to the legacy sessions.json path.
       openFailed = true;
       openFailureCode = errorCode(err);
@@ -875,7 +875,7 @@ export function dbCountEntriesNewerThan(storePath: string, updatedAt: number): n
  * Read multiple entries by key in one query (bounded multi-point). Returns only
  * the keys that exist, keyed by the `session_key` as stored. O(k), never O(N) --
  * the scale-safe primitive for callers that resolve a SMALL fixed candidate set
- * of keys (e.g. gateway alias/legacy-key candidates) instead of materialising the
+ * of keys (e.g. runtime alias/legacy-key candidates) instead of materialising the
  * whole map. Keys are deduped to keep the `IN` list (and the prepared-statement
  * cache) bounded.
  */
@@ -1457,7 +1457,7 @@ export function migrationMarkerKey(storePath: string): string {
 /**
  * Only truncate a WAL that is actually worth the pause: the TRUNCATE
  * checkpoint is a synchronous exec on the shared connection (busy_timeout
- * 5000), so it can block the gateway event loop for seconds — acceptable to
+ * 5000), so it can block the runtime event loop for seconds — acceptable to
  * reclaim tens of MB under disk pressure, not for an already-small WAL.
  */
 const WAL_CHECKPOINT_MIN_BYTES = 4 * 1024 * 1024;

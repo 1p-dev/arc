@@ -1,4 +1,4 @@
-// Public gateway/client helpers for plugins that talk to the host gateway surface.
+// Public gateway/client helpers for plugins that talk to the host runtime surface.
 
 export * from "../gateway/channel-status-patches.js";
 export { GatewayClient } from "../gateway/client.js";

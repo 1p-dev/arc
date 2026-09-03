@@ -12,7 +12,7 @@ import { consumeUpdatesForAgent, hasPendingUpdates, initUpdates } from "./agent-
  * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so this module is evaluated a SECOND time in a
  * registry of its own. That is the production shape: the plugin's boot fills
- * the queues through the `update-gate` seam (`initUpdates`), and the gateway's
+ * the queues through the `update-gate` seam (`initUpdates`), and the runtime's
  * prompt builder drains them on an agent's first turn. Two module-scoped
  * queues would deliver nothing, with a boot log that says the notes were
  * found. The state is held on

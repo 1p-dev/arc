@@ -191,7 +191,7 @@ async function pollDownloads() {
       }
     }
   } catch {
-    // Keep polling through transient gateway or network failures.
+    // Keep polling through transient runtime or network failures.
   }
   downloadPollTimer = window.setTimeout(pollDownloads, DOWNLOAD_POLL_MS);
 }

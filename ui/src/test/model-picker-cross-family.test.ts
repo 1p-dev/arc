@@ -28,7 +28,7 @@ describe("getModelFitStatus across tokeniser families", () => {
   });
 
   it("treats a cross-provider switch as cross-family too", () => {
-    // An absent family means "this provider's own", mirroring the gateway's
+    // An absent family means "this provider's own", mirroring the runtime's
     // curatedTokenizerFamily fallback. Anthropic to OpenAI is a real tokeniser
     // change and must warn, not just the Anthropic 4.7 split.
     expect(

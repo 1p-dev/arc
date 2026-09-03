@@ -58,7 +58,7 @@ const discoveryCache = new Map<string, { expiresAt: number; result: PluginDiscov
 
 // Freshness is owned by the explicit clears (install/enable/disable flows call
 // clearPluginManifestRegistryCache, which cascades here; out-of-process
-// installs restart the gateway via the plugins.* restart-class config reload),
+// installs restart the runtime via the plugins.* restart-class config reload),
 // so the TTL only bounds staleness for unsignalled external edits. The old 1s
 // TTL made the boot-time skill/watcher train (one call per agent workspace,
 // ~600ms apart under starvation) miss on almost every call -- #234.

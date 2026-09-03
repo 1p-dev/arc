@@ -876,7 +876,7 @@ export default function SystemResources() {
   const fetchRef = useRef(0);
 
   const connected = status === "connected";
-  // features is only populated after hello-ok; older gateways lack the RPCs
+  // features is only populated after hello-ok; older runtimes lack the RPCs
   // entirely and get the friendly empty state below instead of failed calls.
   const capable = (features?.methods ?? []).includes("system.resources.status");
 
@@ -1094,7 +1094,7 @@ export default function SystemResources() {
   const hasCpuSeries = samples.some((s) => s.cpuPercent !== null);
 
   // One explain button for every branch below. It used to be written inline on
-  // the "gateway too old" branch only, so the page an operator actually reads
+  // the "runtime too old" branch only, so the page an operator actually reads
   // -- the happy path, with the live numbers on it -- was the one place that
   // could not explain itself.
   const explainAction = (
@@ -1130,7 +1130,7 @@ export default function SystemResources() {
     );
   }
 
-  // The gateway is capable but the monitor reports itself unavailable
+  // The runtime is capable but the monitor reports itself unavailable
   // (resources.enabled=false, or the sampler never produced a snapshot).
   // Without this branch the page would sit on "Waiting for the first resource
   // sample…" forever — a misleading loading state for a real configuration.

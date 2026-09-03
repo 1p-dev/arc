@@ -1,7 +1,7 @@
 /**
  * Post-restart orphan recovery for subagent sessions.
  *
- * After a SIGUSR1 gateway reload aborts in-flight subagent LLM calls,
+ * After a SIGUSR1 runtime reload aborts in-flight subagent LLM calls,
  * this module scans for orphaned sessions (those with `abortedLastRun: true`
  * that are still tracked as active in the subagent registry) and sends a
  * synthetic resume message to restart their work.
@@ -25,7 +25,7 @@ import type { SubagentRunRecord } from "./subagent-registry.types.js";
 
 const log = createSubsystemLogger("subagent-orphan-recovery");
 
-/** Delay before attempting recovery to let the gateway finish bootstrapping. */
+/** Delay before attempting recovery to let the runtime finish bootstrapping. */
 const DEFAULT_RECOVERY_DELAY_MS = 5_000;
 
 /**
@@ -73,7 +73,7 @@ function extractMessageText(msg: unknown): string | undefined {
 }
 
 /**
- * Send a resume message to an orphaned subagent session via the gateway agent method.
+ * Send a resume message to an orphaned subagent session via the runtime agent method.
  */
 async function resumeOrphanedSession(params: {
   sessionKey: string;
@@ -120,7 +120,7 @@ async function resumeOrphanedSession(params: {
 }
 
 /**
- * Scan for and resume orphaned subagent sessions after a gateway restart.
+ * Scan for and resume orphaned subagent sessions after a runtime restart.
  *
  * An orphaned session is one where:
  * 1. It has an active (not ended) entry in the subagent run registry
@@ -194,7 +194,7 @@ export async function recoverOrphanedSubagentSessions(params: {
 
         // Resume the session with the original task context.
         // We intentionally do NOT clear abortedLastRun before attempting
-        // the resume — if callGateway fails (e.g. gateway still booting),
+        // the resume — if callGateway fails (e.g. runtime still booting),
         // the flag stays true so the next restart can retry.
         const resumed = await resumeOrphanedSession({
           sessionKey: childSessionKey,
@@ -260,8 +260,8 @@ const SAFE_MODE_RECHECK_MS = 60_000;
 
 /**
  * Schedule orphan recovery after a delay, with retry logic.
- * The delay gives the gateway time to fully bootstrap after restart.
- * If recovery fails (e.g. gateway not yet ready), retries with exponential backoff.
+ * The delay gives the runtime time to fully bootstrap after restart.
+ * If recovery fails (e.g. runtime not yet ready), retries with exponential backoff.
  */
 export function scheduleOrphanRecovery(params: {
   getActiveRuns: () => Map<string, SubagentRunRecord>;

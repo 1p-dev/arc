@@ -61,7 +61,7 @@ export async function ensureWalkthroughSessionKey(params: {
     }
 
     // Same shape the UI's chat kickoff mints, so the key round-trips through
-    // the /chat/agent/main/aa/<uuid> route and reaches the gateway verbatim.
+    // the /chat/agent/main/aa/<uuid> route and reaches the runtime verbatim.
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     await writeUpdateDb(dbPath, {
       ...db,

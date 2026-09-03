@@ -1,8 +1,8 @@
 /**
- * Shared shape checker for the gateway session-reader contract.
+ * Shared shape checker for the runtime session-reader contract.
  *
  * Both sides of the wire import this file so they cannot disagree about what
- * the contract means: the gateway suite checks that live HTTP responses match
+ * the contract means: the runtime suite checks that live HTTP responses match
  * the declared shape, and the search-indexer suite checks that the same
  * declared sample still parses. Keep it dependency-free and framework-free.
  */

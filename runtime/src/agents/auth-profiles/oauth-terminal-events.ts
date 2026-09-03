@@ -15,7 +15,7 @@ import type { AuthProfileStore, OAuthRefreshFailureState } from "./types.js";
  * Only the transition is announced. Re-persisting an already terminal state
  * for the same credential, transient failures with a retryAt, and the
  * in-flight checkpoint say nothing. Subscribers live on a globalThis
- * singleton so gateway chunks share one registry (the #442 pattern), and a
+ * singleton so runtime chunks share one registry (the #442 pattern), and a
  * throwing subscriber cannot affect the refresh path that emitted.
  */
 export interface OAuthTerminalCredentialEvent {

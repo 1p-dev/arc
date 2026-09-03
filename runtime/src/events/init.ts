@@ -90,7 +90,7 @@ export function initializePluginEvents(api: Pick<EasyPluginApi, "logger">): void
   state.watcherInstance = bootTimeSync("events:workspace-watcher", () => startWorkspaceWatcher(api.logger));
 
   // Emit startup events so the search indexer picks up any changes
-  // that happened while the gateway was down. Delayed to let the
+  // that happened while the runtime was down. Delayed to let the
   // search indexer service finish starting.
   setTimeout(() => {
     bootTimeSync("events:startup-emit", () => {
@@ -128,7 +128,7 @@ function resolveSkillRoots(): string[] {
   }
 
   // The skills the plugin SHIPS. This was `import.meta.url` plus `..` while
-  // this file lived inside the plugin bundle; from the gateway that resolves
+  // this file lived inside the plugin bundle; from the runtime that resolves
   // `runtime/src/skills`, which exists nowhere, and the miss is silent. The
   // canon answers for all three install layouts instead.
   const extensionDir = resolveEasyBundledSkillsDir();

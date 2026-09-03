@@ -1605,7 +1605,7 @@ describe("gateway chat history index certified append fast path", () => {
     writeTranscript([msg("e1", null, "user", "one"), second]);
     const initial = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
 
-    // The gateway would observe this changed snapshot as the `from` state for
+    // The runtime would observe this changed snapshot as the `from` state for
     // its later append. It therefore cannot bridge the index's old snapshot.
     writeTranscript([msg("e1", null, "user", "six"), second]);
     appendWithCertificate(msg("e3", "e2", "user", "three"), 1);

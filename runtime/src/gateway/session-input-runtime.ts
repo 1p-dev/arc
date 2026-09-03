@@ -60,7 +60,7 @@ function resolveGatewayBoundRunAuthority(
 /**
  * Binds the public plugin runtime to the durable queue. Authority remains
  * outside caller parameters and is admitted only from the authenticated
- * gateway request that is currently enqueueing a connection setup turn.
+ * runtime request that is currently enqueueing a connection setup turn.
  */
 export function createGatewayBoundSessionInputRuntime(
   target: GatewaySessionInputDeliveryTarget,

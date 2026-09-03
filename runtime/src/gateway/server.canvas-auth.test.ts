@@ -311,7 +311,7 @@ describe("gateway canvas host auth", () => {
         // The Canvas A2UI bundle and its route were removed (operator ruling
         // 2026-08-30). `/__openclaw__/a2ui` is not a canvas path any more, so the
         // canvas auth gate does not claim it (401 was the old answer) and nothing
-        // serves the A2UI page. What answers instead is whatever the gateway's
+        // serves the A2UI page. What answers instead is whatever the runtime's
         // ordinary chain does with an unknown path, which is not this lane's to pin.
         const a2ui = await fetch(`http://127.0.0.1:${listener.port}/__openclaw__/a2ui/`);
         expect(a2ui.status).not.toBe(401);

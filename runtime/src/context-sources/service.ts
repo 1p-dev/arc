@@ -194,7 +194,7 @@ export async function resolveFoldEndpoints(): Promise<FoldEndpoint[]> {
  * One per-source Fold client cache for the process, not one per module scope.
  *
  * Plugin code reaches this module through `easy/plugin-sdk/easy-context-sources`,
- * which the plugin loader evaluates in its own graph, while the gateway's own
+ * which the plugin loader evaluates in its own graph, while the runtime's own
  * callers import it directly. The cache is invalidated by
  * `clearFoldSourceClientCache` when a source's credential or endpoint changes;
  * with two caches that invalidation clears one of them and the other keeps
@@ -338,7 +338,7 @@ function legacyResourceSourceIds(
  * Legacy defaults were agent-wide. Preserve their useful intent without
  * retaining that unsafe runtime shape by copying each selected source to every
  * project the central Projects store currently resolves for that agent. The
- * gateway import owns the destination transaction and marker; normal CRUD below
+ * runtime import owns the destination transaction and marker; normal CRUD below
  * never writes the legacy tables.
  */
 export function ensureContextSourceStoreReady(): void {

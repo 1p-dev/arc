@@ -20,9 +20,9 @@ export function resolveCanonicalAuthStorePath(): string {
 // One-time, per-process decision: should EVERY agent's auth read/write resolve
 // the single canonical store? This is the SYSTEM DEFAULT -- opt out only with an
 // explicit `EASY_AUTH_SINGLE_STORE=0|false|off` (a safety kill-switch). The
-// dangerous part is that the gateway reads state-dir-relative while the canonical
+// dangerous part is that the runtime reads state-dir-relative while the canonical
 // is HOME-relative, so on k8s the per-agent symlink is the ONLY bridge. So even
-// as the default we centralise ONLY when it is provably safe: the gateway default
+// as the default we centralise ONLY when it is provably safe: the runtime default
 // path already IS the canonical, OR no state-dir copy exists, OR the state-dir
 // path is a symlink resolving onto the canonical (bridge intact). If a DIVERGENT
 // real file sits at the state-dir path, we DEFER centralisation (it would orphan
@@ -57,7 +57,7 @@ export function isAuthSingleStoreEnabled(): boolean {
     const stateExists = fs.existsSync(stateDefault);
     const canonicalExists = fs.existsSync(canonical);
     if (path.resolve(stateDefault) === path.resolve(canonical)) {
-      // The gateway's default path already IS the canonical (already collapsed).
+      // The runtime's default path already IS the canonical (already collapsed).
       singleStoreDecision = true;
     } else if (!stateExists) {
       // No state-dir copy: the canonical is authoritative (fresh install, or one
@@ -94,7 +94,7 @@ export function isAuthSingleStoreEnabled(): boolean {
 /**
  * Re-evaluate the safety guard after the locked one-time filesystem migration.
  *
- * The gateway deliberately caches its normal path-resolution decision. The
+ * The runtime deliberately caches its normal path-resolution decision. The
  * boot migration is the one operation that can safely change the underlying
  * path topology, so it must explicitly invalidate and verify that decision
  * before plugin work starts using the canonical store.

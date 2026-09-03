@@ -372,7 +372,7 @@ export async function ensureAgentWorkspace(params: {
   const dir = resolveUserPath(rawDir);
   await fs.mkdir(dir, { recursive: true });
 
-  // The passthrough agent (the gateway's tool-less fallback proxy) is bare by
+  // The passthrough agent (the runtime's tool-less fallback proxy) is bare by
   // design: its system prompt is stripped and it holds no tools. It must NEVER
   // carry workspace bootstrap files -- a seeded AGENTS.md is injected into the
   // wire prompt every turn, and on the Anthropic OAuth (Claude subscription)

@@ -107,7 +107,7 @@ export const TOOLS_JOB_CREATOR = [
  * never make sense for main:
  *
  *   - `task_spawn_worker`     -- delegated worker dispatch is a coord move
- *   - `task_approve_plan`     -- operator approval fires via gateway RPC
+ *   - `task_approve_plan`     -- operator approval fires via runtime RPC
  *   - `task_reject_plan`        (`job.approvePlan` / `job.rejectPlan`),
  *                                not a main-side LLM tool call
  *   - `job_request_input`     -- only a coord ASKS for input; the originating
@@ -143,7 +143,7 @@ export const TOOLS_ORCHESTRATION = [
  *                          spawns server-side, but the tool itself has
  *                          no operator/UI flow -- only the coord LLM
  *                          calls it.
- *   - `task_approve_plan`  operator approval flows through the gateway
+ *   - `task_approve_plan`  operator approval flows through the runtime
  *   - `task_reject_plan`     RPC (`job.approvePlan` / `job.rejectPlan`);
  *                          the LLM tool is only useful inside a coord
  *                          that pre-approves something programmatically.
@@ -264,7 +264,7 @@ export const TOOLS_SESSIONS: string[] = [];
 /**
  * ACP coding-harness launcher. This is deliberately separate from Easy-agent
  * messaging: `runtime="acp"` is current, while `runtime="subagent"` remains a
- * warning-emitting compatibility path inside the gateway tool.
+ * warning-emitting compatibility path inside the runtime tool.
  */
 export const TOOLS_ACP_HARNESS = ["oc_sessions_spawn"];
 
@@ -352,7 +352,7 @@ export const TOOLS_MODELS_ROUTING = [
 ];
 
 /**
- * Built-in host file + shell tools (the gateway "coding" built-ins from
+ * Built-in host file + shell tools (the runtime "coding" built-ins from
  * createEasyCodingTools / the sandbox DEFAULT_TOOL_ALLOW). Made AVAILABLE
  * (loadable via tools_load) -- NOT force-loaded -- to every active role, so the
  * operator agent (main) and any agent can attach them on demand. They stay out

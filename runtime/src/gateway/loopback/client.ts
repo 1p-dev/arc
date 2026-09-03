@@ -1,9 +1,9 @@
 /**
- * Shared loopback gateway client helper for callers that need to drive gateway
+ * Shared loopback runtime client helper for callers that need to drive runtime
  * RPCs (sessions.*, models.*, ...) rather than in-process functions.
  *
  * ALWAYS uses loopback. These callers run in the same process and pod as the
- * gateway, so the right address for this client is 127.0.0.1, period. On k8s
+ * runtime, so the right address for this client is 127.0.0.1, period. On k8s
  * tenants OPENCLAW_GATEWAY_URL is set to the public URL (e.g. https://ai.host.example.com)
  * for the UI and Easy auth client to read. If we honour it here, the client tries to
  * open a WebSocket through Cloudflare which returns HTTP 200 instead of a
@@ -43,7 +43,7 @@ export async function withLoopbackGateway<T>(
 }
 
 /**
- * Open a one-shot loopback gateway client authenticated as an admin operator.
+ * Open a one-shot loopback runtime client authenticated as an admin operator.
  *
  * Exposed for the temporary session-recovery tools in
  * `agents/tools/sessions/session-recovery.ts` (agency-agent/agency-agent#74).

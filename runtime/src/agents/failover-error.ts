@@ -314,7 +314,7 @@ export function describeFailoverError(err: unknown): {
       retryAfterMs: err.retryAfterMs,
     };
   }
-  // A draining gateway is not a FailoverError and its message classifies as
+  // A draining runtime is not a FailoverError and its message classifies as
   // nothing, so it used to arrive at the HTTP layer with no reason and no
   // status and be rendered "internal error: ..." at 500 -- a fault the caller
   // would page on rather than a restart it should retry (#509). The reason

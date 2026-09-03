@@ -284,7 +284,7 @@ describe("sessions sqlite store", () => {
     const dbFile = path.join(root, "sessions.db");
     closeSessionsDb();
     // Simulate the placeholder seen on a fresh k8s deploy: a 0-byte, unwritable
-    // sessions.db created by a root process before the gateway's user could.
+    // sessions.db created by a root process before the runtime's user could.
     fs.writeFileSync(dbFile, "");
     try {
       fs.chmodSync(dbFile, 0o444);

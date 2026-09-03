@@ -106,7 +106,7 @@ type DevicePairingStateFile = {
   pendingById: Record<string, DevicePairingPendingRequest>;
   pairedByDeviceId: Record<string, PairedDevice>;
   // [patch:g1] deviceIds an operator has revoked/removed. The bootstrap
-  // auto-approve path (gateway message-handler) refuses these so a revoked
+  // auto-approve path (runtime message-handler) refuses these so a revoked
   // device cannot silently re-pair; the browser must re-login with a fresh
   // device identity. Serialised as a string[] in devices/revoked.json.
   revokedDeviceIds: Set<string>;
@@ -368,7 +368,7 @@ function scopesWithinApprovedDeviceBaseline(params: {
 /**
  * Reconcile a runtime-owned device identity without opening an auto-pair path
  * for user devices. The caller must supply a device ID that matches the public
- * key; only gateway startup calls this with its private on-disk identity.
+ * key; only runtime startup calls this with its private on-disk identity.
  */
 export async function reconcileReservedDevicePairing(params: {
   deviceId: string;
@@ -951,7 +951,7 @@ export async function revokeDeviceToken(params: {
   });
 }
 
-// [patch:g1] True if an operator has revoked/removed this deviceId. The gateway
+// [patch:g1] True if an operator has revoked/removed this deviceId. The runtime
 // bootstrap auto-approve path consults this to refuse a silent re-pair; the
 // browser must re-login with a fresh device identity (a new deviceId is not on
 // the denylist). Permanent by design -- revoked deviceIds are never re-enabled.

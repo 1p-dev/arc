@@ -3,13 +3,13 @@ import type { SecretInput } from "./types.secrets.js";
 export type GatewayBindMode = "auto" | "lan" | "loopback" | "custom" | "tailnet";
 
 export type GatewayTlsConfig = {
-  /** Enable TLS for the gateway server. */
+  /** Enable TLS for the runtime server. */
   enabled?: boolean;
   /** Auto-generate a self-signed cert if cert/key are missing (default: true). */
   autoGenerate?: boolean;
-  /** PEM certificate path for the gateway server. */
+  /** PEM certificate path for the runtime server. */
   certPath?: string;
-  /** PEM private key path for the gateway server. */
+  /** PEM private key path for the runtime server. */
   keyPath?: string;
   /** Optional PEM CA bundle for TLS clients (mTLS or custom roots). */
   caPath?: string;
@@ -97,7 +97,7 @@ export type TalkConfigResponse = TalkConfig & {
 };
 
 export type GatewayControlUiConfig = {
-  /** If false, the Gateway will not serve the Control UI (default /). */
+  /** If false, the Runtime will not serve the Control UI (default /). */
   enabled?: boolean;
   /** Optional base path prefix for the Control UI (e.g. "/openclaw"). */
   basePath?: string;
@@ -140,7 +140,7 @@ export type GatewayTrustedProxyConfig = {
    */
   requiredHeaders?: string[];
   /**
-   * Optional allowlist of user identities that can access the gateway.
+   * Optional allowlist of user identities that can access the runtime.
    * If empty or omitted, all authenticated users from the proxy are allowed.
    * Example: ["nick@example.com", "admin@company.org"]
    */
@@ -148,7 +148,7 @@ export type GatewayTrustedProxyConfig = {
 };
 
 export type GatewayAuthConfig = {
-  /** Authentication mode for Gateway connections. Defaults to token when unset. */
+  /** Authentication mode for Runtime connections. Defaults to token when unset. */
   mode?: GatewayAuthMode;
   /** Shared token for token mode (plaintext or SecretRef). */
   token?: SecretInput;
@@ -179,28 +179,28 @@ export type GatewayAuthRateLimitConfig = {
 export type GatewayTailscaleMode = "off" | "serve" | "funnel";
 
 export type GatewayTailscaleConfig = {
-  /** Tailscale exposure mode for the Gateway control UI. */
+  /** Tailscale exposure mode for the Runtime control UI. */
   mode?: GatewayTailscaleMode;
   /** Reset serve/funnel configuration on shutdown. */
   resetOnExit?: boolean;
 };
 
 export type GatewayRemoteConfig = {
-  /** Whether remote gateway surfaces are enabled. Default: true when absent. */
+  /** Whether remote runtime surfaces are enabled. Default: true when absent. */
   enabled?: boolean;
-  /** Remote Gateway WebSocket URL (ws:// or wss://). */
+  /** Remote Runtime WebSocket URL (ws:// or wss://). */
   url?: string;
   /** Transport for macOS remote connections (ssh tunnel or direct WS). */
   transport?: "ssh" | "direct";
-  /** Token for remote auth (when the gateway requires token auth). */
+  /** Token for remote auth (when the runtime requires token auth). */
   token?: SecretInput;
-  /** Password for remote auth (when the gateway requires password auth). */
+  /** Password for remote auth (when the runtime requires password auth). */
   password?: SecretInput;
-  /** Expected TLS certificate fingerprint (sha256) for remote gateways. */
+  /** Expected TLS certificate fingerprint (sha256) for remote runtimes. */
   tlsFingerprint?: string;
-  /** SSH target for tunneling remote Gateway (user@host). */
+  /** SSH target for tunneling remote Runtime (user@host). */
   sshTarget?: string;
-  /** SSH identity file path for tunneling remote Gateway. */
+  /** SSH identity file path for tunneling remote Runtime. */
   sshIdentity?: string;
 };
 
@@ -222,7 +222,7 @@ export type GatewayReloadConfig = {
 
 export type GatewayHttpChatCompletionsConfig = {
   /**
-   * If false, the Gateway will not serve `POST /v1/chat/completions`.
+   * If false, the Runtime will not serve `POST /v1/chat/completions`.
    * Default: false when absent.
    */
   enabled?: boolean;
@@ -265,7 +265,7 @@ export type GatewayHttpChatCompletionsImagesConfig = {
 
 export type GatewayHttpResponsesConfig = {
   /**
-   * If false, the Gateway will not serve `POST /v1/responses` (OpenResponses API).
+   * If false, the Runtime will not serve `POST /v1/responses` (OpenResponses API).
    * Default: false when absent.
    */
   enabled?: boolean;
@@ -336,7 +336,7 @@ export type GatewayHttpResponsesImagesConfig = {
 
 export type GatewayHttpProxyConfig = {
   /**
-   * If false, the Gateway will not serve the scoped OpenAI-compatible endpoint
+   * If false, the Runtime will not serve the scoped OpenAI-compatible endpoint
    * (`/proxy/openai/v1/*`). Default: true when absent.
    */
   enabled?: boolean;
@@ -391,29 +391,29 @@ export type GatewayNodesConfig = {
     /** Pin to a specific node id/name (optional). */
     node?: string;
   };
-  /** Additional node.invoke commands to allow on the gateway. */
+  /** Additional node.invoke commands to allow on the runtime. */
   allowCommands?: string[];
   /** Commands to deny even if they appear in the defaults or node claims. */
   denyCommands?: string[];
 };
 
 export type GatewayToolsConfig = {
-  /** Tools to deny via gateway HTTP /tools/invoke (extends defaults). */
+  /** Tools to deny via runtime HTTP /tools/invoke (extends defaults). */
   deny?: string[];
   /** Tools to explicitly allow (removes from default deny list). */
   allow?: string[];
 };
 
 export type GatewayConfig = {
-  /** Single multiplexed port for Gateway WS + HTTP (default: 18789). */
+  /** Single multiplexed port for Runtime WS + HTTP (default: 18789). */
   port?: number;
   /**
-   * Explicit gateway mode. When set to "remote", local gateway start is disabled.
-   * When set to "local", the CLI may start the gateway locally.
+   * Explicit runtime mode. When set to "remote", local runtime start is disabled.
+   * When set to "local", the CLI may start the runtime locally.
    */
   mode?: "local" | "remote";
   /**
-   * Bind address policy for the Gateway WebSocket + Control UI HTTP server.
+   * Bind address policy for the Runtime WebSocket + Control UI HTTP server.
    * - auto: Loopback (127.0.0.1) if available, else 0.0.0.0 (fallback to all interfaces)
    * - lan: 0.0.0.0 (all interfaces, no fallback)
    * - loopback: 127.0.0.1 (local-only)
@@ -435,7 +435,7 @@ export type GatewayConfig = {
   nodes?: GatewayNodesConfig;
   /**
    * IPs of trusted reverse proxies (e.g. Traefik, nginx). When a connection
-   * arrives from one of these IPs, the Gateway trusts `x-forwarded-for`
+   * arrives from one of these IPs, the Runtime trusts `x-forwarded-for`
    * to determine the client IP for local pairing and HTTP checks.
    */
   trustedProxies?: string[];

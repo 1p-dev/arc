@@ -105,7 +105,7 @@ function shouldUseLocalPairingFallback(opts: DevicesRpcOpts, error: unknown): bo
     return false;
   }
   if (typeof opts.url === "string" && opts.url.trim().length > 0) {
-    // Explicit --url might point at a remote/tunneled gateway; never silently
+    // Explicit --url might point at a remote/tunneled runtime; never silently
     // switch to local pairing files in that case.
     return false;
   }

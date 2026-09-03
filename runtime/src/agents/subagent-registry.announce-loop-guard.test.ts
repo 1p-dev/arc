@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
- * Regression test for #18264: Gateway announcement delivery loop.
+ * Regression test for #18264: Runtime announcement delivery loop.
  *
  * When `runSubagentAnnounceFlow` repeatedly returns `false` (deferred),
  * `finalizeSubagentCleanup` must eventually give up rather than retrying

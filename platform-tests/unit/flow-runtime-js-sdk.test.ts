@@ -250,7 +250,7 @@ describe("FlowdownRuntime JavaScript SDK", () => {
     // A tool-using agent can run far longer than the 30s base transport timeout;
     // the transport timer must track the per-call timeoutMs and the spawned CLI
     // child must inherit it via FLOWDOWN_RUNTIME_TIMEOUT_MS, or the child is
-    // killed before the gateway can answer ("flowdown CLI timed out").
+    // killed before the runtime can answer ("flowdown CLI timed out").
     const spawned: Array<{ args: string[]; env: Record<string, string | undefined> }> = [];
     const spawnImpl = ((
       _cmd: string,

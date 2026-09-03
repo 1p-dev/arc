@@ -46,9 +46,9 @@ const DELETE_GRACE_MS = 6000;
 const STICKERS_LS_KEY = "agency-agent:notes:open-stickers";
 const STICKER_POSITIONS_LS_KEY = "agency-agent:notes:sticker-positions";
 // Cached content for currently-pinned notes only. Lets stickers render
-// instantly on reload (with last-known content) before the gateway refresh
+// instantly on reload (with last-known content) before the runtime refresh
 // returns. Notes that are not on the desk aren't cached -- the popover loads
-// them lazily from the gateway.
+// them lazily from the runtime.
 const ACTIVE_NOTES_CACHE_LS_KEY = "agency-agent:notes:active-cache";
 
 function readStickersFromStorage(): StickerEntry[] {

@@ -1,11 +1,11 @@
 /**
- * Registering a connected profile in gateway config, and flushing what caches
+ * Registering a connected profile in runtime config, and flushing what caches
  * the old config.
  *
  * RAW WRITER. The canonical config goes through `mutateConfigFile` -- locked,
  * CAS-checked, with a live snapshot refresh -- and legacy copies
  * (`clawdbot.json`, a secondary state dir) get a raw `writeLegacyConfigCopySync`,
- * because they are not the gateway's live file and the lock machinery does not
+ * because they are not the runtime's live file and the lock machinery does not
  * apply to them. `configFilesAlias` is what keeps those two apart: it compares
  * dev+ino and then realpath, so a legacy path that is really the canonical file
  * behind a symlink is excluded from the raw loop rather than clobbering the
@@ -44,7 +44,7 @@ export function findLegacyConfigFiles(stateDir: string, canonicalPath: string): 
 }
 
 /**
- * Patch gateway config to register an auth profile.
+ * Patch runtime config to register an auth profile.
  *
  * Returns true if the config was actually changed (i.e. a restart is needed),
  * false if the profile already existed.
@@ -59,8 +59,8 @@ export async function patchGatewayConfig(
   let changed = false;
 
   // Canonical config: locked write with a runtime snapshot refresh (#139).
-  // The raw write this replaces was invisible to the running gateway, and the
-  // gateway's next own config write could silently revert a just-connected
+  // The raw write this replaces was invisible to the running runtime, and the
+  // runtime's next own config write could silently revert a just-connected
   // credential's profile entry.
   const canonicalPath = getConfigPath();
   try {
@@ -99,7 +99,7 @@ export async function patchGatewayConfig(
   }
 
   // Legacy copies (clawdbot.json / a secondary state dir): best-effort raw
-  // writes as before -- they are not the gateway's live config file, so the
+  // writes as before -- they are not the runtime's live config file, so the
   // lock/snapshot machinery does not apply to them.
   for (const configPath of findLegacyConfigFiles(stateDir, canonicalPath)) {
     try {
@@ -133,7 +133,7 @@ export async function patchGatewayConfig(
  * Flush the runtime model/provider caches so the just-written auth profile is
  * picked up on the next request. Sends SIGUSR2 -- the lightweight in-process
  * cache flush handled in openclaw run-loop.ts -- NOT SIGUSR1, which re-execs
- * the whole gateway (warm-up, dropped in-flight work). Every caller here is an
+ * the whole runtime (warm-up, dropped in-flight work). Every caller here is an
  * auth-write path (connect / re-auth / refresh / remove) that only needs the
  * auth snapshot cache cleared, so a flush is sufficient and far less
  * disruptive than a restart. The flush clears auth snapshots synchronously, so

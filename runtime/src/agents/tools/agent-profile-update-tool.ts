@@ -126,7 +126,7 @@ export function createAgentProfileUpdateTool() {
           message: `Writing profile.json failed (${e}), so nothing changed. Retry.`,
         });
       }
-      // profile.json is the registry; drop the gateway's cached copy so the
+      // profile.json is the registry; drop the runtime's cached copy so the
       // next read reflects this without waiting on a stat tick.
       clearAgentProfileCache(agentId);
 

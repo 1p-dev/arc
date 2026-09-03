@@ -3,7 +3,7 @@
 // for (agent, task=job, scope) -- and not a chain built from a model the spawn
 // pinned on it.
 //
-// The live defect (mai, gateway ef6e2df59): every job-spawned subagent died on
+// The live defect (mai, runtime ef6e2df59): every job-spawned subagent died on
 // its first model call walking a two-entry openai-codex-only chain
 // [gpt-5.6-terra, gpt-5.6-sol] while the router answered
 // primary anthropic/claude-opus-5, fallbacks [sol, terra] for the same
@@ -15,7 +15,7 @@
 // pin + fallbacks = [terra, sol] and the anthropic primary was never tried.
 //
 // This is the wiring pin: it drives the real spawn against a real routing
-// store shaped like mai's, doubles only the outermost boundary (the gateway
+// store shaped like mai's, doubles only the outermost boundary (the runtime
 // call and the session store) and lets the model resolution run for real.
 import fs from "node:fs";
 import os from "node:os";

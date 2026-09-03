@@ -512,7 +512,7 @@ export async function installLaunchAgent({
     actionHint: "openclaw gateway install --force",
   });
   // `bootstrap` already loads RunAtLoad agents. Avoid `kickstart -k` here:
-  // on slow macOS guests it SIGTERMs the freshly booted gateway and pushes the
+  // on slow macOS guests it SIGTERMs the freshly booted runtime and pushes the
   // real listener startup past setup's health deadline.
 
   // Ensure we don't end up writing to a clack spinner line (wizards show progress without a newline).
@@ -537,7 +537,7 @@ export async function restartLaunchAgent({
   const plistPath = resolveLaunchAgentPlistPath(serviceEnv);
   const serviceTarget = `${domain}/${label}`;
 
-  // Restart requests issued from inside the managed gateway process tree need a
+  // Restart requests issued from inside the managed runtime process tree need a
   // detached handoff. A direct `kickstart -k` would terminate the caller before
   // it can finish the restart command.
   if (isCurrentProcessLaunchdServiceLabel(label)) {

@@ -1,7 +1,7 @@
 /**
  * Self-retry for a full sweep that failed mid-run (issue #424).
  *
- * A transient gateway failure (a dropped connection under load) used to abort
+ * A transient runtime failure (a dropped connection under load) used to abort
  * the whole sweep and leave the pending sweep cursor waiting for the next
  * hourly delta tick to resume it -- up to an hour with the repair path down.
  * This scheduler resumes sooner, and is deliberately timid about it:
@@ -12,7 +12,7 @@
  *   the interrupted sweep, never a restart.
  * - At fire time it re-checks the world: a run already active means the tick
  *   or a driver got there first; nothing pending means the job is already
- *   done; an unhealthy gateway is left alone rather than hammered.
+ *   done; an unhealthy runtime is left alone rather than hammered.
  * - At most `maxAttempts` consecutive retries per failure episode, reset by
  *   any successful run. Past the cap, behaviour is exactly the old one: the
  *   hourly tick owns the resume.

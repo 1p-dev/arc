@@ -141,7 +141,7 @@ function applyDamage(l: Layout, damage: Damage): void {
       fs.chmodSync(l.agentHome, 0o755);
       break;
     case "key-dir-mode":
-      // A jail that is intact but a gateway key dir the whole box can read.
+      // A jail that is intact but a runtime key dir the whole box can read.
       fs.chmodSync(l.keyDir, 0o755);
       break;
     case "authorized-keys-dir-mode":

@@ -139,7 +139,7 @@ export function createEasyAuthApi(baseUrl: string, getToken: () => string): Easy
       try {
         return await request<{ gatewayReachable: boolean }>("/api/auth/gateway-status");
       } catch {
-        // Fail open: an unavailable gateway surfaces its own error on login.
+        // Fail open: an unavailable runtime surfaces its own error on login.
         return { gatewayReachable: true };
       }
     },

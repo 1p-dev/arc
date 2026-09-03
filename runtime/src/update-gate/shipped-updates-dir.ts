@@ -1,5 +1,5 @@
 /**
- * Where the shipped release notes are on THIS installation -- the gateway's
+ * Where the shipped release notes are on THIS installation -- the runtime's
  * answer to the question `plugin/src/updates.ts` answers by adjacency to the
  * plugin bundle (plugin-migration chunk 22, ruling R2 of 2026-08-30).
  *
@@ -23,10 +23,10 @@ import { VERSION_UPDATES_DIRNAME } from "./shipped-notes.js";
 type Env = NodeJS.ProcessEnv;
 
 /**
- * The candidate release-notes directories for a given gateway package root.
+ * The candidate release-notes directories for a given runtime package root.
  * One per layout the content fact knows, which since ruling R4 is one:
  * `<package root>/assets/version-updates` (the former `ops/updates`, shipped
- * as a gateway asset). Exported so the layout can be pinned without a real
+ * as a runtime asset). Exported so the layout can be pinned without a real
  * install.
  */
 export function easyShippedUpdatesDirCandidates(

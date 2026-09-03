@@ -2,12 +2,12 @@
  * Flush all model/provider caches.
  *
  * One operation, three surfaces:
- *   - gateway RPC  `models.flushCaches`  (UI "Flush caches" button, SDK/CLI)
+ *   - runtime RPC  `models.flushCaches`  (UI "Flush caches" button, SDK/CLI)
  *   - agent tool   `oc_flush_model_caches` (the LLM, e.g. heal-models-providers)
  *   - signal       SIGUSR2                 (what both of the above send)
  *
- * The plugin runs in the same process as the gateway, so it raises SIGUSR2 on
- * its own pid. The gateway's SIGUSR2 handler (openclaw run-loop.ts) clears the
+ * The plugin runs in the same process as the runtime, so it raises SIGUSR2 on
+ * its own pid. The runtime's SIGUSR2 handler (openclaw run-loop.ts) clears the
  * in-memory core caches (auth-profile snapshots, model catalog, provider
  * runtime hooks, plugin manifest registry, model pricing, per-provider model
  * caches). That is now the only handler: the plugin's own listener, which
@@ -18,7 +18,7 @@
  * model or provider view": a retired model still listed, a refreshed token not
  * picked up, a catalogue edit not visible, a provider that won't go away.
  *
- * What was actually cleared is in the gateway's log, not in this response --
+ * What was actually cleared is in the runtime's log, not in this response --
  * see the note on `triggerFlush` for why this surface cannot honestly say.
  */
 
@@ -29,7 +29,7 @@ import type { EasyPluginApi } from "../../plugins/types.js";
  * (#581).
  *
  * It used to answer with a hardcoded list, which had drifted to three missing
- * and one that named nothing at all: the gateway clears `cli-credentials`,
+ * and one that named nothing at all: the runtime clears `cli-credentials`,
  * `image-model-discovery` and `providers-store-open` too, while
  * `easy-models-disk-catalog` appears in no code anywhere -- it was in the
  * constant from the beginning (e7733fca6) and never corresponded to a cache.
@@ -43,13 +43,13 @@ import type { EasyPluginApi } from "../../plugins/types.js";
  *   - `process.kill(self, "SIGUSR2")` delivers on a LATER TICK. When this
  *     function returns, nothing has been cleared yet, so a list describes what
  *     is expected to happen, not what happened.
- *   - The signal fans out to independent handlers -- the gateway's core caches
+ *   - The signal fans out to independent handlers -- the runtime's core caches
  *     and the easy-models disk catalogue -- so no single caller sees the union.
  *   - Each cache is cleared under its own try/catch, so a flush can partially
- *     fail; the gateway's result carries `failed` alongside `cleared`, and a
+ *     fail; the runtime's result carries `failed` alongside `cleared`, and a
  *     constant cannot express that at all.
  *
- * The gateway already logs the truth, from the flush's own return value:
+ * The runtime already logs the truth, from the flush's own return value:
  * `model/provider caches flushed (cleared: ...; failed: ...)`. That log is the
  * authoritative record, and pointing at it beats restating a guess.
  *
@@ -58,7 +58,7 @@ import type { EasyPluginApi } from "../../plugins/types.js";
  * drift, and it would still be answering before the work had happened.
  */
 function triggerFlush(): { signal: "SIGUSR2"; flush: "requested" } {
-  // Raise SIGUSR2 on our own process; the gateway and easy-models handlers each
+  // Raise SIGUSR2 on our own process; the runtime and easy-models handlers each
   // clear their own caches when the signal is delivered.
   process.kill(process.pid, "SIGUSR2");
   // Named `flush` rather than `status`: the agent-tool envelope below has its
@@ -66,7 +66,7 @@ function triggerFlush(): { signal: "SIGUSR2"; flush: "requested" } {
   return { signal: "SIGUSR2", flush: "requested" };
 }
 
-/** Register the `models.flushCaches` gateway RPC (UI / SDK callers). */
+/** Register the `models.flushCaches` runtime RPC (UI / SDK callers). */
 export function registerModelCacheFlushMethod(api: EasyPluginApi): void {
   (api as any).registerGatewayMethod(
     "models.flushCaches",

@@ -205,7 +205,7 @@ export type DiscordAutoPresenceConfig = {
   enabled?: boolean;
   /** Poll interval for evaluating runtime availability state (ms). Default: 30000. */
   intervalMs?: number;
-  /** Minimum spacing between actual gateway presence updates (ms). Default: 15000. */
+  /** Minimum spacing between actual runtime presence updates (ms). Default: 15000. */
   minUpdateIntervalMs?: number;
   /** Optional custom status text while runtime is healthy; supports plain text. */
   healthyText?: string;
@@ -229,7 +229,7 @@ export type DiscordAccountConfig = {
   /** If false, do not start this Discord account. Default: true. */
   enabled?: boolean;
   token?: SecretInput;
-  /** HTTP(S) proxy URL for Discord gateway WebSocket connections. */
+  /** HTTP(S) proxy URL for Discord runtime WebSocket connections. */
   proxy?: string;
   /** Allow bot-authored messages to trigger replies (default: false). Set "mentions" to gate on mentions. */
   allowBots?: boolean | "mentions";
@@ -316,7 +316,7 @@ export type DiscordAccountConfig = {
   slashCommand?: DiscordSlashCommandConfig;
   /** Thread binding lifecycle settings (focus/subagent thread sessions). */
   threadBindings?: DiscordThreadBindingsConfig;
-  /** Privileged Gateway Intents (must also be enabled in Discord Developer Portal). */
+  /** Privileged Runtime Intents (must also be enabled in Discord Developer Portal). */
   intents?: DiscordIntentsConfig;
   /** Voice channel conversation settings. */
   voice?: DiscordVoiceConfig;
@@ -353,8 +353,8 @@ export type DiscordAccountConfig = {
     runTimeoutMs?: number;
   };
   /**
-   * Carbon EventQueue configuration. Controls how Discord gateway events are processed.
-   * `listenerTimeout` only covers gateway listener work such as normalization and enqueue.
+   * Carbon EventQueue configuration. Controls how Discord runtime events are processed.
+   * `listenerTimeout` only covers runtime listener work such as normalization and enqueue.
    * It does not control the lifetime of queued inbound agent turns.
    */
   eventQueue?: {

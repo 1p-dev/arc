@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({ refreshSkillIndex: vi.fn(async () => ({ count: 0 })) }));
 
-// Doubles follow the code: these modules moved into the gateway and import
+// Doubles follow the code: these modules moved into the runtime and import
 // their dependencies directly, so a double on the seam is inert.
 vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -30,7 +30,7 @@ import { applyPackToAgent } from "../../runtime/src/agents/forge/apply-pack.js";
  * Installing a pack's skills into a new agent's workspace is only half the
  * job: until the search index is refreshed the UI's `skills.status` cannot see
  * them, so a freshly forged agent appears to have no skills until someone
- * restarts the gateway. Nothing fails, nothing logs -- the agent is simply
+ * restarts the runtime. Nothing fails, nothing logs -- the agent is simply
  * wrong on screen.
  *
  * It must fire ONCE per applied pack, not once per skill, and it must not fire

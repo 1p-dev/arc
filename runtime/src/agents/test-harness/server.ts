@@ -421,7 +421,7 @@ const CHECKPOINT_PAD_LINE =
   "- Harness filler retained so the checkpoint reaches the requested size; it carries no state.";
 
 /**
- * A checkpoint the gateway's decoder accepts, built from the request itself.
+ * A checkpoint the runtime's decoder accepts, built from the request itself.
  *
  * Every bullet cites the first and last entry markers the source carries, in
  * the exact `{fromEntryId, toEntryId}` shape the validator parses; a source
@@ -438,7 +438,7 @@ function buildCheckpoint(
   const first = markers[0]?.entryId;
   const last = markers.at(-1)?.entryId;
   const cite = first && last ? ` ${JSON.stringify({ fromEntryId: first, toEntryId: last })}` : "";
-  // One bullet per canonical heading, in the gateway's own order. The filler,
+  // One bullet per canonical heading, in the runtime's own order. The filler,
   // when asked for, sits under "## Critical context" so the cap cuts INSIDE a
   // finished artefact rather than before its structure is complete.
   const bullets: Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string> = {

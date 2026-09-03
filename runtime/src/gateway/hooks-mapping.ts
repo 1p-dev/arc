@@ -458,7 +458,7 @@ function resolveContainedPath(baseDir: string, target: string, label: string): s
   // (`path.dirname(CONFIG_PATH)`, which since 2026-09-02 answers `~/.easy`)
   // while `target` is PERSISTED and may still carry `~/.openclaw` for the
   // very same directory. A raw `path.relative` reads that as an escape and
-  // the gateway refuses to start -- deploy 93, mai, 2026-09-02. For a base
+  // the runtime refuses to start -- deploy 93, mai, 2026-09-02. For a base
   // that is not under the config home (a tenant's `/data/state`, an explicit
   // override) `isWithinAnyHomeSpelling` reduces to the raw check, and a path
   // outside every spelling is still outside.

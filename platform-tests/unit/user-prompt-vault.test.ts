@@ -1,6 +1,6 @@
 /**
  * Characterisation pins for `user-prompt-vault.ts`, written by chunk 18 before
- * the module moves into the gateway. The migration suite drives it end to end
+ * the module moves into the runtime. The migration suite drives it end to end
  * and pins the four behaviours that matter to a migration; the source-id
  * grammar, the metadata defaults, the tag and alias sets and the exact grant
  * action list are contract for `oc_vault` and the browser capture page and had

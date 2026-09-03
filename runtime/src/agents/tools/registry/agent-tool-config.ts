@@ -3,7 +3,7 @@
  *
  * Stores each agent's group assignment and per-agent allow/deny overrides
  * in `plugin-state.json` under `toolConfig[agentId]`. We never write this
- * to openclaw.json -- the gateway's strict schema rejects unknown keys.
+ * to openclaw.json -- the runtime's strict schema rejects unknown keys.
  *
  * The resolved tool config (profile/alsoAllow/deny) is written to
  * openclaw.json by the provisioning sweep; this file only holds the

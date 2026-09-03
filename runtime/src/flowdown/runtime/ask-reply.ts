@@ -4,7 +4,7 @@
  *
  * Split out of `plugin/src/runtime/dispatcher.ts`. It stopped needing the plugin
  * api in the previous series, when the parse went onto a slot; this is what lets
- * the acceptance smoke path reach it from the gateway.
+ * the acceptance smoke path reach it from the runtime.
  *
  * A schema "wants a structured parse" when a human answers it in prose that
  * should become fields -- an enum/const-constrained object, or a oneOf/anyOf

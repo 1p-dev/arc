@@ -3,7 +3,7 @@
  * R10). Pinned: a read before registration is refused BY NAME -- an empty
  * model list would stage a kimi harness config that silently lacks every
  * proxy model -- and evaluating the inference module registers the real
- * lister, which is the ordering the gateway guarantees
+ * lister, which is the ordering the runtime guarantees
  * (server-methods/api-keys.ts evaluates it unconditionally).
  */
 import { describe, expect, it } from "vitest";

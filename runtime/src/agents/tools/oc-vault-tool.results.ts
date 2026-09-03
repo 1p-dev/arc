@@ -27,7 +27,7 @@ export function boundedErrorText(value: string): string {
  * request was malformed, or the item simply refused that shape of grant.
  *
  * Classification is by `name` as well as `instanceof`: the class this module
- * imports from the SDK declaration is not necessarily the one the gateway
+ * imports from the SDK declaration is not necessarily the one the runtime
  * constructs, so `instanceof` alone can silently misfile a real denial as an
  * unavailable vault.
  *

@@ -15,12 +15,12 @@ const log = createSubsystemLogger("resource-monitor");
  * the Manage -> System graphs.
  *
  * SQLite via node:sqlite, file `<state>/resource-monitor/history.db`, the
- * gateway process is the single writer. Raw samples roll up to 1-minute and
+ * runtime process is the single writer. Raw samples roll up to 1-minute and
  * 10-minute buckets so 30 days of history stays under a few thousand rows.
  *
  * Deliberately fail-open (same discipline as the routing store): if SQLite is
  * unavailable, writes are dropped with a warning and reads behave as empty --
- * monitoring degrades, the gateway never crash-loops over history data.
+ * monitoring degrades, the runtime never crash-loops over history data.
  */
 
 const SCHEMA_VERSION = 1;

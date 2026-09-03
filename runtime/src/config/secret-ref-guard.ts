@@ -11,7 +11,7 @@ import { REDACTED_SENTINEL } from "./redact-snapshot.js";
  *
  * It happened on 2026-08-19: a `config.get` was followed 200ms later by a
  * config write, which cost both Telegram bot tokens, both Slack tokens and the
- * gateway auth token. The secrets themselves were never touched -- the vault
+ * runtime auth token. The secrets themselves were never touched -- the vault
  * items stayed `active` -- but nothing could find them any more, and the
  * poisoned file rotated through every backup within hours, so the clean copies
  * were gone by the time anyone noticed.

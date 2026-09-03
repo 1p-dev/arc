@@ -48,7 +48,7 @@ function activityGroupStableKey(parts: ActivityPart[]): string | null {
   return null;
 }
 
-/** Map raw gateway tool names to human-friendly labels. */
+/** Map raw runtime tool names to human-friendly labels. */
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
   // Easy core -- filesystem
   read: "Read file",

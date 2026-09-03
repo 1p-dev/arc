@@ -1,7 +1,7 @@
 // Moved out of `plugin/src/hooks/prompt-builder.ts` by plugin-migration chunk 22, body verbatim:
-// every `easy/plugin-sdk/*` seam import became the gateway module the seam re-exported, the
+// every `easy/plugin-sdk/*` seam import became the runtime module the seam re-exported, the
 // plugin's own relative imports became this directory's siblings, the shipped release-notes
-// directory comes from the gateway fact (update-gate/shipped-updates-dir.ts, ruling R2) and
+// directory comes from the runtime fact (update-gate/shipped-updates-dir.ts, ruling R2) and
 // the disk safeguard is read through jobs/orchestrator/disk-safeguard.ts (chunk 19's module).
 // Its bytes are pinned per section in platform-tests/unit/prompt-builder-bytes.test.ts.
 import * as nodePath from "path";
@@ -81,7 +81,7 @@ function shippedUpdatesDirOnce(): string {
  *
  * Two phases are handled in a single callback (Easy fires both):
  *   1. `phase === "tools"`: returns `{ toolVisibilityInputs }` -- the
- *      gathered visibility inputs. The gateway decides the per-turn allow
+ *      gathered visibility inputs. The runtime decides the per-turn allow
  *      list from them (resolveTurnAllowList, agents/tools/policy/) at the
  *      attempt-site intersection; this phase decides nothing.
  *   2. `phase === "context"` (default): builds the system prompt for this
@@ -147,7 +147,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // phase DECIDES NOTHING: it gathers the visibility inputs the plugin
     // still holds (prompt config, stored-policy allowlist, session loads,
     // registry names, speak-back mode, the persisted jail floor) and returns
-    // them as `toolVisibilityInputs`. The gateway computes the allow list
+    // them as `toolVisibilityInputs`. The runtime computes the allow list
     // from them (resolveTurnAllowList, agents/tools/policy/) at the
     // attempt-site intersection. See planning/tiered-tools-visibility/README.md.
     if (event.phase === "tools") {
@@ -234,7 +234,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       }
     }
 
-    // The gateway owns the state machine and keeps this status in memory.
+    // The runtime owns the state machine and keeps this status in memory.
     // Prompt construction only reads that cached state, and only for the
     // configured default agent that remains available for recovery.
     let diskSafeguardDirective = "";
@@ -454,14 +454,14 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const largeUploadSection =
       pendingLargeUploads.length > 0 ? renderLargeUploadSection(pendingLargeUploads) : "";
 
-    // Live component-versions block (Gateway / Orchestrator / Fold /
+    // Live component-versions block (Runtime / Orchestrator / Fold /
     // Voice / Search). Cached in-memory, refreshed in the background by
     // startComponentVersionRefresh(); returns empty string when nothing
     // is known so the section disappears entirely.
     const componentVersionsSection = buildComponentVersionsSection();
 
     const buildSharedSystemPrompt = (): string => {
-      // The gateway turns appendFinalSystemContext into a separate provider
+      // The runtime turns appendFinalSystemContext into a separate provider
       // system block. Keep only the guaranteed cache prefix here so Anthropic
       // receives an explicit breakpoint before role and agent-specific text.
       return [

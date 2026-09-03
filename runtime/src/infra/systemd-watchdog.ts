@@ -10,13 +10,13 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 const log = createSubsystemLogger("gateway/liveness");
 
 /**
- * Gateway liveness watchdog for systemd hosts (#468).
+ * Runtime liveness watchdog for systemd hosts (#468).
  *
  * A blocked event loop reads as `active (running)` to systemd forever: on
- * 2026-08-19 a single synchronous loop wedged the gateway for 25 minutes and
+ * 2026-08-19 a single synchronous loop wedged the runtime for 25 minutes and
  * the only detector was an operator failing to log in (#464). This module is
  * the other half of that fix: while the unit carries `WatchdogSec=`, the
- * gateway must keep sending `WATCHDOG=1` over `NOTIFY_SOCKET`, and it sends it
+ * runtime must keep sending `WATCHDOG=1` over `NOTIFY_SOCKET`, and it sends it
  * from a plain timer ON the event loop, so that the heartbeat stops the moment
  * the loop does. Never move this to a worker thread: a worker keeps beating
  * while the loop is dead, which defeats the whole mechanism.
@@ -30,11 +30,11 @@ const log = createSubsystemLogger("gateway/liveness");
  * transient unit before this shipped.
  *
  * Why `NotifyAccess=all` and why WATCHDOG_PID is deliberately ignored: the
- * unit's main PID is the CLI respawn wrapper (`entry.ts` re-execs the gateway
+ * unit's main PID is the CLI respawn wrapper (`entry.ts` re-execs the runtime
  * with NODE_OPTIONS and stays as the parent); the process whose loop can wedge
  * is the child, and `systemd-notify` sends from its own short-lived PID. Both
  * are non-main members of the cgroup, so `NotifyAccess=main` would silently
- * discard every heartbeat and the watchdog would kill a healthy gateway every
+ * discard every heartbeat and the watchdog would kill a healthy runtime every
  * window. The unit drop-in that pairs with this module is installed by
  * `scripts/install-gateway-watchdog.sh`.
  *
@@ -103,7 +103,7 @@ export type StartSystemdWatchdogOptions = {
 
 /**
  * Arm the heartbeat. Idempotent per process (globalThis singleton): in-process
- * gateway restarts re-run startup but must not stack timers. Returns null when
+ * runtime restarts re-run startup but must not stack timers. Returns null when
  * systemd did not ask for a watchdog.
  */
 export function startSystemdWatchdog(
@@ -167,7 +167,7 @@ export function startSystemdWatchdog(
   };
 
   const timer = setIntervalFn(tick, config.intervalMs);
-  // Must not keep the process alive on its own; the gateway decides when to exit.
+  // Must not keep the process alive on its own; the runtime decides when to exit.
   (timer as { unref?: () => void }).unref?.();
 
   logger.info(
@@ -192,9 +192,9 @@ export function startSystemdWatchdog(
 /**
  * Deliberate unhappy-path drill (#468): `EASY_WATCHDOG_DRILL_BLOCK_AFTER_MS=<n>`
  * blocks the event loop forever n ms after arming, so an operator can watch
- * systemd kill and restart the gateway and the post-restart notice appear.
+ * systemd kill and restart the runtime and the post-restart notice appear.
  * Only honoured when the watchdog is armed (NOTIFY_SOCKET + WATCHDOG_USEC),
- * so it can never wedge an unsupervised gateway; it logs loudly before it
+ * so it can never wedge an unsupervised runtime; it logs loudly before it
  * blocks. Never set this on a host you are not drilling.
  */
 export function scheduleWatchdogDrillIfRequested(
@@ -236,7 +236,7 @@ export function scheduleWatchdogDrillIfRequested(
 /**
  * systemd only exposes `$SERVICE_RESULT` to `ExecStopPost=`, never to the
  * next `ExecStart=`, so the unit drop-in runs a stop-post hook that writes
- * this marker when the previous instance died of the watchdog. The gateway
+ * this marker when the previous instance died of the watchdog. The runtime
  * consumes it on the next boot and turns it into an ERROR journal line plus a
  * durable operator card (see gateway/watchdog-restart-notices.ts).
  */

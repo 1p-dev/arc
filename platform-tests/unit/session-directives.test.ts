@@ -83,7 +83,7 @@ describe("the forge session flag", () => {
 
   it("has NO durable fallback -- the flag is the only authority", () => {
     // Unlike the flow editor below, forge does not consult the session index.
-    // A gateway restart therefore drops every forge session, by design; pin it
+    // A runtime restart therefore drops every forge session, by design; pin it
     // so the asymmetry is deliberate rather than discovered.
     sessionIndex.get.mockReturnValue({ kind: "forge" });
     expect(isForgeSession("agent:main:restarted")).toBe(false);
@@ -124,7 +124,7 @@ describe("the flow-editor session state", () => {
 
   it("falls back to the session index when the map is cold", () => {
     // THIS is the difference from forge: the map is a hot cache, the session
-    // index is durable, so a flow-editor session survives a gateway restart.
+    // index is durable, so a flow-editor session survives a runtime restart.
     sessionIndex.get.mockReturnValue({ kind: "flow-editor" });
     expect(isFlowEditorSession(key)).toBe(true);
     expect(getFlowEditorState(key)).toBeUndefined();

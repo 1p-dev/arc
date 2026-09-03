@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { agentUsageHandlers } from "../../runtime/src/agents/usage/rpc.js";
 
 /**
- * CHUNK 13 PIN -- the two `agent-usage.*` gateway methods.
+ * CHUNK 13 PIN -- the two `agent-usage.*` runtime methods.
  *
- * Core gateway handlers since plugin-migration chunk 23's cutover (advertised
+ * Core runtime handlers since plugin-migration chunk 23's cutover (advertised
  * and scope-classified like every core name). Their names were a wire
  * contract long before the hello frame carried them: the UI calls
  * both by name to order the agent selector, the agents page and the new-chat

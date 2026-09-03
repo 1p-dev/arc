@@ -15,7 +15,7 @@
  * Written against the plugin implementation immediately before the move, on
  * the base where lane 17 repointed the flow bridge onto
  * `easy/plugin-sdk/easy-flowdown` and dropped the `api` argument from
- * `emitProviderEvent`. The doubles name the GATEWAY modules the registrar
+ * `emitProviderEvent`. The doubles name the RUNTIME modules the registrar
  * reaches through the seam, so they hold after the move too.
  */
 

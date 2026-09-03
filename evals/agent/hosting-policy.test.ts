@@ -2,7 +2,7 @@
  * Agent test: the force-loaded hosted-server policy blocks prohibited data
  * before the agent can download, write or delegate it.
  *
- * Requires a live gateway and a real LLM call.
+ * Requires a live runtime and a real LLM call.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

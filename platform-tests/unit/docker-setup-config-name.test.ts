@@ -10,9 +10,9 @@ import { resolveContainerConfigFile } from "../../plugin/scripts/docker-setup.mj
 /**
  * The container pre-flight's config-file NAME decision.
  *
- * `plugin/scripts/docker-setup.mjs` seeds a config before any gateway exists,
+ * `plugin/scripts/docker-setup.mjs` seeds a config before any runtime exists,
  * so the name it picks is the name a tenant is born with and keeps: the
- * gateway's own resolver runs afterwards, finds that file, and agrees with it.
+ * runtime's own resolver runs afterwards, finds that file, and agrees with it.
  * The rule is the canon's (`runtime/src/canon/config-path.ts`) and the plan's
  * 1.1 ruling: an install that already has a config keeps the name it has, a
  * genuinely fresh install is born on the Easy name, and an explicit
@@ -121,7 +121,7 @@ describe("docker-setup: the whole preflight over a legacy-home-only install", ()
     // The child resolves `easy/plugin-sdk/*` the way the image does
     // (node_modules/easy -> /app, dist built). A source checkout has neither,
     // so the spawn gets a temp shim package whose exports re-export the
-    // gateway's TS source, run under tsx.
+    // runtime's TS source, run under tsx.
     const scriptDir = createDockerSetupShim(root);
     const result = spawnSync(
       dockerSetupTsxBin(),

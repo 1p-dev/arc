@@ -2,7 +2,7 @@
  * Regression cover for issue #258: project filtering used to run AFTER ranking and
  * limiting, so an authorised hit ranked below the fetch cutoff was lost for good.
  *
- * The reproduction these tests encode was measured on the developer's own gateway:
+ * The reproduction these tests encode was measured on the developer's own runtime:
  * a 114-session project whose chats are named after "email" returned ZERO results
  * for that word, because none of its documents reached the globally ranked page.
  */
@@ -159,7 +159,7 @@ describe("project-scoped search ranks inside the authorised set (#258)", () => {
     for (const [docId, type, cols] of rows) {
       insertDoc(fixture.db, { docId, type, title: "budget", body: "budget review", ...cols });
     }
-    // An agent row identified only by source_id: the gateway filter reads
+    // An agent row identified only by source_id: the runtime filter reads
     // `agent_id || source_id`, so the query has to check both columns.
     insertDoc(fixture.db, {
       docId: "agent-by-source", type: "agent", sourceId: "agent-2",

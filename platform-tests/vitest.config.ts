@@ -18,10 +18,10 @@ export default defineConfig({
     // Load .env.test for connection config
     env: {},
     setupFiles: ["./setup.ts"],
-    // Generous timeouts -- we're talking to a real gateway
+    // Generous timeouts -- we're talking to a real runtime
     testTimeout: 60_000,
     hookTimeout: 60_000,
-    // Sequential -- tests share a single SQLite database via the gateway.
+    // Sequential -- tests share a single SQLite database via the runtime.
     // Parallel execution causes "database is locked" errors and connection
     // exhaustion (WebSocket hookTimeout failures).
     pool: "forks",
@@ -30,10 +30,10 @@ export default defineConfig({
     // 3.3GB measured, GC sawtooth on a rising floor) until the child died and
     // the parent reported ERR_IPC_CHANNEL_CLOSED -- taking every file it had
     // not reached with it (#596). fileParallelism keeps the one-file-at-a-time
-    // ordering the shared SQLite gateway needs, while letting the pool recycle
+    // ordering the shared SQLite runtime needs, while letting the pool recycle
     // the worker so memory is released between files.
     fileParallelism: false,
-    // Alias the gateway's plugin SDK so unit tests can import plugin code
+    // Alias the runtime's plugin SDK so unit tests can import plugin code
     // without a published npm dependency (the package is named `easy`; the
     // directory is runtime). Every pattern accepts both package names --
     // `easy`, and `openclaw` for one release after the rename (R1 step 4) --
@@ -42,7 +42,7 @@ export default defineConfig({
     // the v4 targetResolver tests) overlay this with vi.mock("easy/...").
     //
     // ONLY THE EXCEPTIONS ARE LISTED. The last-resort catch-all at the bottom
-    // maps every subpath to its gateway SOURCE, so an entry is worth writing
+    // maps every subpath to its runtime SOURCE, so an entry is worth writing
     // only when the answer is something else -- the entries below all point at
     // dist. Fifty entries that merely restated the catch-all were deleted on
     // 2026-08-29: each was a line two lanes had to insert into on the same
@@ -85,7 +85,7 @@ export default defineConfig({
       {
         // LAST RESORT, and it must stay last: every explicit entry above wins, including
         // the ones that deliberately point at dist. This catches the subpaths a suite
-        // never imports but its GRAPH reaches -- a gateway module pulls the plugin
+        // never imports but its GRAPH reaches -- a runtime module pulls the plugin
         // runtime, that pulls a channel extension, and the extension imports a dozen
         // subpaths nobody listed here. Before this, such a suite died at collection naming
         // a file it had never heard of (skills-load-notes-limit, on
@@ -96,7 +96,7 @@ export default defineConfig({
         replacement: resolve(__dirname, "../runtime/src/plugin-sdk/$1.ts"),
       },
       // `ws` is a transitive dep of plugin/src (subagentRuntimeFallback) that
-      // platform-tests/ does not itself depend on; point it at the gateway's copy so a
+      // platform-tests/ does not itself depend on; point it at the runtime's copy so a
       // unit test can import plugin modules whose graph reaches it without a
       // socket ever being opened.
       { find: /^ws$/, replacement: resolve(__dirname, "../runtime/node_modules/ws/index.js") },

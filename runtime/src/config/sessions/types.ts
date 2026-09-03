@@ -90,7 +90,7 @@ export type SessionEntry = {
    * client drove a turn). Platform-initiated re-entries into the same session
    * -- job completion callbacks, needs-input prompts, announce turns -- arrive
    * on a synthetic WRITE-scope client, so without this the owner-only tool set
-   * (`oc_cron`, `webhook`, `gateway`, ...) would silently disappear for exactly
+   * (`oc_cron`, `webhook`, `runtime`, ...) would silently disappear for exactly
    * the turns that need to schedule follow-up work. Only ever consulted for
    * runs that are not external-user provenance, so a non-owner reaching the
    * session cannot inherit owner powers.
@@ -269,7 +269,7 @@ export type SessionEntry = {
   loadedSkills?: string[];
   /**
    * G1 fork extension: conversation modes enabled for this session. Modes are
-   * gateway state, separate from the skills and tools they make available.
+   * runtime state, separate from the skills and tools they make available.
    */
   conversationModes?: string[];
   /** G1 fork: conversation-scoped TODOs, agent-managed and read-only in the UI. */

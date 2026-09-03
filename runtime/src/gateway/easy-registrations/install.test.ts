@@ -191,9 +191,9 @@ describe("the flipped registration surface", () => {
    * no-op, never a throw; refusal is for cross-owner collisions). The flip
    * commit replaced the old harness guard with this parity suite and lost
    * the twice-case; the in-process restart path (runGatewayLoop's fallback
-   * arm, reachable from config.patch / the gateway tool / /restart) calls
+   * arm, reachable from config.patch / the runtime tool / /restart) calls
    * startGatewayServer -> installEasyRegistrations AGAIN in the same module
-   * graph, and the second pass threw "core gateway method already
+   * graph, and the second pass threw "core runtime method already
    * registered: platform.versions" -- a deploy-63-class exit one config
    * change away ({971} full-site run, 137 reds, 2026-08-31).
    */

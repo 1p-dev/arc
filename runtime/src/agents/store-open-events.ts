@@ -1,6 +1,6 @@
 // A store that fails to open is a configuration the operator did not choose.
 //
-// `providers` and `routing` both fail open on purpose: the gateway must not
+// `providers` and `routing` both fail open on purpose: the runtime must not
 // crash-loop over a store it cannot read, so it boots on fallbacks instead --
 // provider connection from `openclaw.json`, routing from the platform default
 // chain. That part is right. What was wrong is that it happened in silence: one
@@ -8,7 +8,7 @@
 // the instance serves a configuration nobody picked (#558).
 //
 // The stores cannot write the notice themselves. They live under agents/ and the
-// notice writer is runtime-side, so they publish here and the gateway subscribes
+// notice writer is runtime-side, so they publish here and the runtime subscribes
 // -- the same shape as the terminal-credential notices, and for the same reason.
 
 export type StoreOpenFailureEvent = {
@@ -30,7 +30,7 @@ export type StoreOpenFailureEvent = {
  * A store whose recorded schema version is not one this build knows how to read.
  *
  * Distinct from a failed open, and deliberately not folded into it: a store that
- * cannot be opened is NOT being used, and the gateway serves from a fallback the
+ * cannot be opened is NOT being used, and the runtime serves from a fallback the
  * failure notice names. This store IS opened and IS being read -- every forward
  * migration block simply skipped, because they are all `current < N` and the
  * recorded version is not below any of them. Telling the operator it fell back

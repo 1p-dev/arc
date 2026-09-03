@@ -478,7 +478,7 @@ export function sessionIndexOnMessage(params: {
   role?: string;
   agentId?: string;
   /** True for internal bookkeeping messages (`internal_system` provenance,
-   *  e.g. gateway system entries) that are not conversation content. */
+   *  e.g. runtime system entries) that are not conversation content. */
   internal?: boolean;
   /** Read-state decision for one visible assistant item. Undefined preserves
    *  the current state; true increments the unattended-item count; false
@@ -1105,7 +1105,7 @@ export function sessionIndexAddTokens(params: {
   const lastTurnPromptTokens = normalizeTokenCount(params.lastTurnPromptTokens); // secret-scan-ok -- numeric usage count
   const lastTurnInput =
     params.lastTurnInput !== undefined ? normalizeTokenCount(params.lastTurnInput) : input;
-  // Falls back to the summed output only for gateways that predate the
+  // Falls back to the summed output only for runtimes that predate the
   // last-call figure; newer ones supply the final sub-call's completion.
   const lastTurnOutput =
     params.lastTurnOutput !== undefined ? normalizeTokenCount(params.lastTurnOutput) : output;

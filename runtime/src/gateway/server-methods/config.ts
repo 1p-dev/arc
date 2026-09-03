@@ -85,7 +85,7 @@ async function writeConfigOrRespond(
 }
 
 // [g1-patch] Refuse config writes unless the caller has acknowledged loading the
-// config-safety skill family. A bad config change bricks the gateway and
+// config-safety skill family. A bad config change bricks the runtime and
 // recovery requires shell access. The flag forces the agent through the skill
 // router so it dry-runs / picks the right config-<section> child skill first.
 // UI callers (e.g. ProviderSetupScreen) acknowledge on the operator's behalf
@@ -529,7 +529,7 @@ export const configHandlers: GatewayRequestHandlers = {
     // re-applied an already-applied edit because its Apply button stayed dirty).
     // Acknowledge without writing or restarting. Without this, an empty patch
     // falls through to the SIGUSR1 restart below -- which is exactly the
-    // "deleting a model restarts the gateway" report (the delete persisted on the
+    // "deleting a model restarts the runtime" report (the delete persisted on the
     // prior patch; the trailing no-op patch caused the restart).
     if (changedPaths.length === 0) {
       context?.logGateway?.info(
@@ -550,11 +550,11 @@ export const configHandlers: GatewayRequestHandlers = {
     }
 
     // Honour the reload plan: a change that the config-reload watcher classifies
-    // as hot (models / providers / auth / etc.) does NOT need a gateway restart.
+    // as hot (models / providers / auth / etc.) does NOT need a runtime restart.
     // The watcher hot-applies it on the write below; we additionally flush the
     // model/provider caches in-process so it takes effect immediately. This
     // stops routine edits (e.g. removing a provider) from re-execing the
-    // gateway. Only fall through to the SIGUSR1 restart when the plan demands it.
+    // runtime. Only fall through to the SIGUSR1 restart when the plan demands it.
     if (changedPaths.length > 0 && !reloadPlan.restartGateway) {
       context?.logGateway?.info(
         `config.patch write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} hot=true (no restart)`,

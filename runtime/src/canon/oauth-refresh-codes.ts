@@ -15,9 +15,9 @@
  */
 
 /**
- * Every structured error code the gateway recognizes on an OAuth refresh
+ * Every structured error code the runtime recognizes on an OAuth refresh
  * exchange, from any source: provider token endpoints, pi adapter metadata,
- * and the gateway's own exchange plumbing.
+ * and the runtime's own exchange plumbing.
  */
 export const OAUTH_REFRESH_RECOGNIZED_CODES: ReadonlySet<string> = new Set([
   "access_denied",
@@ -82,8 +82,8 @@ export const OAUTH_REFRESH_TERMINAL_CODES: ReadonlySet<string> = new Set([
 
 /**
  * The subset of codes pi's patched OAuth adapters can attach as validated
- * metadata. Narrower than the gateway recognition set on purpose: the extra
- * gateway codes are minted by the gateway's own exchange plumbing
+ * metadata. Narrower than the runtime recognition set on purpose: the extra
+ * runtime codes are minted by the runtime's own exchange plumbing
  * (exchange_failed, network_error, ...) and never appear in provider token
  * responses that pi adapters read.
  *

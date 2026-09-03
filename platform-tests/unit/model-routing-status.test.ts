@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Characterisation pins for the two smallest model modules in chunk 11, both of
  * which had NO test of their own: `agents/tools/model-routing-status.ts` (the routing
  * key spelling and the availability vocabulary the `models` and `providers`
- * tools both read) and `agents/tools/session-effort.ts`. Both are gateway
+ * tools both read) and `agents/tools/session-effort.ts`. Both are runtime
  * modules since chunk 11; this suite moved with them in specifier only.
  *
  * They matter more than their size. `modelRoutingKey` is a second spelling of
@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * leaf precisely so consumers can afford to import it; and
  * `automaticRoutingStatus`'s `manualSelectionAvailable` rule is the one place
  * that says WHICH unavailability an operator can still override by hand. When
- * these collapse onto the gateway's owners, these cases are what proves the
+ * these collapse onto the runtime's owners, these cases are what proves the
  * answers did not move.
  */
 
@@ -22,7 +22,7 @@ let routingGet: Record<string, unknown> = {};
 let requestThrows: Error | null = null;
 
 /**
- * The modules moved to the gateway in chunk 11, so they import the loopback
+ * The modules moved to the runtime in chunk 11, so they import the loopback
  * client DIRECTLY instead of through `easy/plugin-sdk/easy-gateway`. Mocking
  * the seam here would be inert -- the suite would pass while every case ran
  * against a real connection attempt -- so the mock follows the import.
@@ -175,7 +175,7 @@ describe("getResolvedSessionEffort", () => {
   });
 
   it("leaves isOverride NULL when the gateway does not report provenance", async () => {
-    // An older gateway answers a level and no provenance. Null is not false:
+    // An older runtime answers a level and no provenance. Null is not false:
     // the tool must be able to say "I do not know whether this is an override"
     // rather than assert that it is not.
     chatActivity = { thinkingLevel: "medium" };

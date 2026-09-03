@@ -6,7 +6,7 @@
  * for it to be filed. The bug-report skill must carry that text through to
  * the final package instead of re-pouring it into its own template.
  *
- * Requires a live gateway and a real LLM call.
+ * Requires a live runtime and a real LLM call.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

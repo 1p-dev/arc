@@ -201,7 +201,7 @@ describe("directive behavior", () => {
       });
       expect(allowlistedStatusText).toContain(TEST_MODEL_REF);
       expect(allowlistedStatusText).toContain("openai/gpt-4.1-mini");
-      // `agents.defaults.models` EXTENDS the gateway catalogue and never
+      // `agents.defaults.models` EXTENDS the runtime catalogue and never
       // narrows it (buildAllowedModelSet), so a catalogue row absent from the
       // allowlist stays selectable and listed.
       expect(allowlistedStatusText).toContain("anthropic/claude-sonnet-4-1");

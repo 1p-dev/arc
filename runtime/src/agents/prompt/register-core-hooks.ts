@@ -1,5 +1,5 @@
 /**
- * The three prompt hooks register onto the gateway's own hook registry
+ * The three prompt hooks register onto the runtime's own hook registry
  * (`plugins/core-registrations.ts`) from HERE, at import, rather than being
  * named by that registry: the registry sits on every plugin-sdk seam's graph
  * and naming the builder there would drag its whole cone into every plugin

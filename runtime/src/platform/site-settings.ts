@@ -22,7 +22,7 @@ const SITE_LOGO_FORMAT_VERSION = 1;
 const MAX_HELP_URL_CHARS = 2048;
 
 /**
- * Deployment-provided help-centre URL: the HELP_URL env var on the gateway
+ * Deployment-provided help-centre URL: the HELP_URL env var on the runtime
  * process. White-label deployments point the sidebar Help item at their own
  * docs; unset instances fall back to the UI's built-in default. Env-derived
  * only — never persisted in site-settings.json, so the settings RPC can

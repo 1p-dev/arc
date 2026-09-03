@@ -5,32 +5,32 @@
  * (see `ui/src/pages/Settings.tsx` → `versionRows`) -- ONLY those sources,
  * no new probes:
  *
- *   - Gateway ← resolvePlatformVersion() (see below)
+ *   - Runtime ← resolvePlatformVersion() (see below)
  *   - Fold    ← foldHealth() `.version`
  *   - Voice   ← the tunnel slot's client, status().voiceBotVersion
  *   - Search  ← getSearchIndexerStatus() `.version`
  *
- * Gateway and the orchestration plugin ship from one repo and one running
- * instance, so there is a SINGLE "Gateway" version, not a separate
+ * Runtime and the orchestration plugin ship from one repo and one running
+ * instance, so there is a SINGLE "Runtime" version, not a separate
  * "Orchestrator" line. `resolvePlatformVersion()` (below) renders it:
- *   - Docker/CI (rolled to k8s): the release tag is stamped into the gateway
+ *   - Docker/CI (rolled to k8s): the release tag is stamped into the runtime
  *     package.json + plugin build-info, so the tag shows.
- *   - Bare metal / local: the deploy stamps the gateway build time into the
+ *   - Bare metal / local: the deploy stamps the runtime build time into the
  *     package.json dev version, which we render as a plain `M.D.HHMM` date --
- *     the last time the gateway was built, uniform with UI / Voice / Search.
+ *     the last time the runtime was built, uniform with UI / Voice / Search.
  *
  * Storage is in-process only — there is no disk persistence, so the cache
- * clears the moment the gateway restarts (typically how a deploy lands a new
+ * clears the moment the runtime restarts (typically how a deploy lands a new
  * version). Next refresh tick repopulates it from the live sources. It sits on
  * a process-wide slot rather than in module scope: the plugin's boot STARTS
  * the refresh through the `easy-component-versions` seam, which the plugin
  * loader evaluates in a second module graph, while the prompt builder READS
- * the cache from the gateway's graph. Two module-scoped caches would leave
+ * the cache from the runtime's graph. Two module-scoped caches would leave
  * the builder's copy empty for ever, and the block would simply be absent
  * from every prompt -- no error, no log line.
  *
  * Refresh shape:
- *   - Sync sources (Gateway / Voice) are read on every
+ *   - Sync sources (Runtime / Voice) are read on every
  *     `getComponentVersions()` call -- they are already in-process and
  *     have no I/O cost.
  *   - Async sources (Fold / Search) are refreshed in the background by
@@ -91,7 +91,7 @@ const state = resolveGlobalSingleton<ComponentVersionsState>(
  * dev/sentinel markers a non-release build ships: the bare `0.0.0`, the
  * `0.0.0-dev.*` package.json stamp, and any `...-dev.<timestamp>...` dev stamp
  * the deploy scripts bake (e.g. "0.3.25-dev.202606162215.0542cc5a"). Anything
- * that isn't a release falls through to a clean date stamp, keeping the Gateway
+ * that isn't a release falls through to a clean date stamp, keeping the Runtime
  * row uniform with UI / Voice / Search on bare metal.
  */
 function isReleaseTag(v: unknown): v is string {
@@ -115,10 +115,10 @@ function devDateFromStamp(v: string): string | undefined {
   return `${mo}.${dd}.${ts.slice(8, 10)}${ts.slice(10, 12)}`;
 }
 
-/** Read the running gateway's `easy/package.json` `.version`. */
+/** Read the running runtime's `easy/package.json` `.version`. */
 function readEasyPackageVersion(): string | undefined {
   try {
-    // Prefer the direct require.resolve, but the gateway does not list
+    // Prefer the direct require.resolve, but the runtime does not list
     // `./package.json` in its exports map, so we have to fall back to
     // walking up from the package's main entry to find the file.
     let pkgPath: string | undefined;
@@ -154,21 +154,21 @@ function readEasyPackageVersion(): string | undefined {
 }
 
 /**
- * The single platform ("Gateway") version. Gateway and the orchestration plugin
+ * The single platform ("Runtime") version. Runtime and the orchestration plugin
  * build from one repo and ship as one running instance, so there is ONE value:
  *
  *   - Release builds (CI image rolled to k8s, or a released-tag host sync): a
- *     clean release tag is stamped into the gateway package.json (and the
+ *     clean release tag is stamped into the runtime package.json (and the
  *     plugin build-info on CI). Shown verbatim, e.g. "0.3.25".
- *   - Dev / bare-metal builds: the deploy stamps the gateway build time into the
+ *   - Dev / bare-metal builds: the deploy stamps the runtime build time into the
  *     package.json version as `<base>-dev.<utc>.<sha>`. We render that build
- *     time as a clean `M.D.HHMM` date -- "the last time the gateway was built".
+ *     time as a clean `M.D.HHMM` date -- "the last time the runtime was built".
  *
- * The gateway package.json is read first; the gateway's own build identity
+ * The runtime package.json is read first; the runtime's own build identity
  * (`getBuildInfo()`, the same stamped package.json) is the fallback. A pure
  * local run with nothing stamped reports the `0.0.0` sentinel.
  *
- * Resolved once per process: the file cannot change under a running gateway
+ * Resolved once per process: the file cannot change under a running runtime
  * (a deploy restarts it), and until chunk 22 this probe read package.json on
  * every context turn of every agent (F4).
  */
@@ -227,7 +227,7 @@ async function refreshSearch(): Promise<void> {
       state.searchVersion = v;
     }
     // A cold or unreachable indexer answers without a version. That is the
-    // common case at boot on k8s, where gateway and indexer start together --
+    // common case at boot on k8s, where runtime and indexer start together --
     // keep the last known value instead of dropping the line for a window.
   } catch {
     // Same for a hard failure.
@@ -241,7 +241,7 @@ async function refreshAllAsync(): Promise<void> {
 /**
  * Kick off an immediate refresh of the async sources and schedule the
  * periodic refresh. Idempotent — safe to call multiple times. Called once
- * from gateway boot (`src/gateway/easy-boot.ts`, chunk 23).
+ * from runtime boot (`src/gateway/easy-boot.ts`, chunk 23).
  */
 export function startComponentVersionRefresh(): void {
   if (state.refreshTimer) return;
@@ -264,20 +264,20 @@ export function getComponentVersions(): ComponentVersions {
 }
 
 /**
- * Register the `platform.versions` gateway RPC so the Settings UI can
+ * Register the `platform.versions` runtime RPC so the Settings UI can
  * consume the same cache that the system-prompt block uses. One source
  * of truth on the server, two surfaces (system prompt + Site settings).
  *
  * The RPC kicks a fresh refresh of the async sources (Fold + Search)
  * BEFORE responding. This mirrors the live-call pattern that Settings
  * used to follow (one `search.indexer.status` + one `fold.status` per
- * Settings open) -- on k8s the gateway and search-indexer pods start
+ * Settings open) -- on k8s the runtime and search-indexer pods start
  * at the same time, so the boot-time refresh can land while the
  * indexer is still cold, leaving `state.searchVersion` stuck as undefined
  * for the full 5-min cache window. Refreshing on RPC call closes that
  * gap, and the prompt-builder's cached reads benefit as a side-effect.
  *
- * Sync sources (Gateway / Voice) are already in-process and read on each
+ * Sync sources (Runtime / Voice) are already in-process and read on each
  * call regardless.
  */
 export function registerComponentVersionsRpc(api: EasyPluginApi): void {

@@ -8,7 +8,7 @@
 // escalationFor) and `buildBranchMap` from `flowdown/lib/stateMachine.ts`. Keep the two
 // in sync; platform-tests/unit/stepper-parity.test.ts asserts they return identical results.
 //
-// The artifact does NOT re-parse the FLOW.md — the gateway parses once at spawn and
+// The artifact does NOT re-parse the FLOW.md — the runtime parses once at spawn and
 // passes the parsed `steps` (FlowStep[]) in, so only the stepping logic is vendored,
 // not the parser.
 

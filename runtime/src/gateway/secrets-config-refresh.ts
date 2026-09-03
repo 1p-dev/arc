@@ -5,7 +5,7 @@ import type { GatewayConfigReloader } from "./config-reload.js";
 type ApplyChannelSourceConfig = GatewayConfigReloader["applyChannelSourceConfig"];
 
 /**
- * Keep config writes safe while the gateway is still starting.
+ * Keep config writes safe while the runtime is still starting.
  *
  * Plugin boot can write config before the channel reloader exists. Secret
  * resolution may activate that source immediately, but channels still start
