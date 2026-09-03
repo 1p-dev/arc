@@ -1297,7 +1297,9 @@ export function createContextConnectionsService(
       for (const project of targetProjects) {
         const links = linksByProject.get(project.id)?.get("agent") ?? [];
         for (const link of links) {
-          if (!linkMembership(link).mutable) immutableAgents.add(link.entityId);
+          if (!linkMembership(link).mutable) {
+            immutableAgents.add(link.entityId);
+          }
         }
       }
     }

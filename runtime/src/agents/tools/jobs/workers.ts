@@ -24,7 +24,9 @@ const WORKER_STALE_MS = 15 * 60 * 1000;
  *  the "phantom active" shape from #112. Shared by derivedState and the
  *  active/terminal counts so the summary can never disagree with the rows. */
 function isWorkerStaleSuspect(worker: WorkerRun): boolean {
-  if (!ACTIVE_WORKER_STATUSES.includes(worker.status)) return false;
+  if (!ACTIVE_WORKER_STATUSES.includes(worker.status)) {
+    return false;
+  }
   const lastSeenAt = worker.lastSeenAt ?? worker.linkedAt ?? worker.spawnedAt;
   const lastSeenMs = Date.parse(lastSeenAt);
   return Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs > WORKER_STALE_MS;

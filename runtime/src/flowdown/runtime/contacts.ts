@@ -312,7 +312,9 @@ export function listContacts(filter: ListContactsFilter): Contact[] {
     contacts = contacts.filter((c) => {
       const have = new Set(c.tags);
       for (const t of required) {
-        if (!have.has(t)) return false;
+        if (!have.has(t)) {
+          return false;
+        }
       }
       return true;
     });

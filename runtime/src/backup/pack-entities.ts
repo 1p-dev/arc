@@ -81,7 +81,9 @@ export const jobPacker: EntityPacker = {
     try {
       const ws = JSON.parse(String(bundle.job.workspaces ?? "[]")) as string[];
       for (const wid of ws) {
-        if (wid) deps.add(depId("workspace", wid));
+        if (wid) {
+          deps.add(depId("workspace", wid));
+        }
       }
     } catch {
       // ignore

@@ -666,7 +666,9 @@ function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
     }
     const req = Array.isArray(b.required) ? b.required : [];
     for (const r of req) {
-      if (typeof r === "string") requiredCounts[r] = (requiredCounts[r] ?? 0) + 1;
+      if (typeof r === "string") {
+        requiredCounts[r] = (requiredCounts[r] ?? 0) + 1;
+      }
     }
   }
   for (const [k, consts] of Object.entries(constsByProp)) {

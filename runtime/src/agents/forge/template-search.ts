@@ -267,7 +267,9 @@ export function buildIdf(templates: ForgeTemplateLite[], tokens: string[]): (tok
   for (const tok of tokens) {
     let count = 0;
     for (const t of templates) {
-      if (bestFieldHit(t, tok) > 0) count++;
+      if (bestFieldHit(t, tok) > 0) {
+        count++;
+      }
     }
     df.set(tok, count);
   }
@@ -294,7 +296,9 @@ function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
   // alias hit alone should qualify the template (it clears the primary gate).
   if (t.searchKeywords) {
     for (const k of t.searchKeywords) {
-      if (contains(k, tok)) return 4;
+      if (contains(k, tok)) {
+        return 4;
+      }
     }
   }
 
@@ -311,7 +315,9 @@ function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
   // Weight 2: capabilities, skill slugs, skill friendly names
   if (t.capabilities) {
     for (const c of t.capabilities) {
-      if (contains(c, tok)) return 2;
+      if (contains(c, tok)) {
+        return 2;
+      }
     }
   }
   const meta = t.skills?.meta;
@@ -346,7 +352,9 @@ function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
   }
   if (t.antiPatterns) {
     for (const a of t.antiPatterns) {
-      if (contains(a, tok)) return 1;
+      if (contains(a, tok)) {
+        return 1;
+      }
     }
   }
   if (contains(t.channel, tok)) {
@@ -451,14 +459,20 @@ function agentFieldHit(p: AgentProfileLike, tok: string): number {
   // by "vacation" just like its template).
   if (p.searchKeywords) {
     for (const k of p.searchKeywords) {
-      if (c(k)) return 4;
+      if (c(k)) {
+        return 4;
+      }
     }
   }
   if (c(p.description) || c(p.strengths) || c(p.domain)) {
     return 3;
   }
   if (p.capabilities) {
-    for (const cap of p.capabilities) if (c(cap)) return 2;
+    for (const cap of p.capabilities) {
+      if (c(cap)) {
+        return 2;
+      }
+    }
   }
   return 0;
 }

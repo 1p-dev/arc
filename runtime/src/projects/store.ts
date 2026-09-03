@@ -390,7 +390,9 @@ function insertLinks(
  */
 function strongestAccess(values: Iterable<ResourceAccessPolicy>): ResourceAccessPolicy {
   for (const value of values) {
-    if (value === "manage") return "manage";
+    if (value === "manage") {
+      return "manage";
+    }
   }
   return "use";
 }

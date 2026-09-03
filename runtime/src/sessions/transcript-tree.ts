@@ -692,7 +692,9 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
   // reach a root through the re-parented chain.
   let leaf: EntryMeta | null = null;
   for (const e of index.entries) {
-    if (e.id && !removedIds.has(e.id)) leaf = e;
+    if (e.id && !removedIds.has(e.id)) {
+      leaf = e;
+    }
   }
   if (leaf) {
     const seen = new Set<string>();

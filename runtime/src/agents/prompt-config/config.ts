@@ -466,7 +466,9 @@ const CACHE_SHARED_ROLE_IDS = Object.keys(ROLE_FORCE_DEFAULTS).filter(
 
 function intersectRoleSkillDefaults(getDefaults: (role: string) => readonly string[]): string[] {
   const [firstRole, ...remainingRoles] = CACHE_SHARED_ROLE_IDS;
-  if (!firstRole) return [];
+  if (!firstRole) {
+    return [];
+  }
   const remainingSets = remainingRoles.map((role) => new Set(getDefaults(role)));
   return getDefaults(firstRole).filter((name) => remainingSets.every((roleSkills) => roleSkills.has(name)));
 }
@@ -711,7 +713,9 @@ const DEFAULT_TOOL_FORCE = [...TOOLS_DISCOVERY_KERNEL, "read", "write"];
  * job lifecycle in production until fixed.
  */
 export function getDefaultForceLoadedTools(agentId: string): string[] {
-  if (ROLE_TOOL_FORCE_DEFAULTS[agentId]) return ROLE_TOOL_FORCE_DEFAULTS[agentId];
+  if (ROLE_TOOL_FORCE_DEFAULTS[agentId]) {
+    return ROLE_TOOL_FORCE_DEFAULTS[agentId];
+  }
   const role = inferPromptConfigRoleHint({ agentId });
   return ROLE_TOOL_FORCE_DEFAULTS[role] ?? DEFAULT_TOOL_FORCE;
 }
@@ -721,7 +725,9 @@ export function getDefaultForceLoadedTools(agentId: string): string[] {
  * getDefaultForceLoadedTools.
  */
 export function getDefaultHintedTools(agentId: string): string[] {
-  if (ROLE_TOOL_HINT_DEFAULTS[agentId]) return ROLE_TOOL_HINT_DEFAULTS[agentId];
+  if (ROLE_TOOL_HINT_DEFAULTS[agentId]) {
+    return ROLE_TOOL_HINT_DEFAULTS[agentId];
+  }
   const role = inferPromptConfigRoleHint({ agentId });
   return ROLE_TOOL_HINT_DEFAULTS[role] ?? [];
 }
@@ -784,7 +790,9 @@ function stripDeprecatedForceLoadedToolNames(forceLoaded: string[]): string[] {
  * agents fall through to the per-role default via getDefaultForceLoadedSkills.
  */
 export function getDefaultForceLoadedSkillsForAgent(agentId: string, isSandbox: boolean): string[] {
-  if (isSandbox) return [...SANDBOX_FORCE];
+  if (isSandbox) {
+    return [...SANDBOX_FORCE];
+  }
   return getDefaultForceLoadedSkills(agentId);
 }
 
@@ -849,7 +857,9 @@ function migrateConfig(config: any): PromptConfig {
  */
 export function coerceToCustomMode(config: PromptConfig): { config: PromptConfig; changed: boolean } {
   const mode = config.basePrompt?.mode;
-  if (mode === "custom" || mode === "none") return { config, changed: false };
+  if (mode === "custom" || mode === "none") {
+    return { config, changed: false };
+  }
   return {
     config: {
       ...config,
@@ -937,7 +947,9 @@ function includesAny(haystack: string, needles: readonly string[]): boolean {
   const paddedHaystack = ` ${haystack} `;
   return needles.some((needle) => {
     const normalisedNeedle = normaliseRoleText(needle);
-    if (!normalisedNeedle) return false;
+    if (!normalisedNeedle) {
+      return false;
+    }
     return paddedHaystack.includes(` ${normalisedNeedle} `);
   });
 }
@@ -956,7 +968,9 @@ export function inferSkillsRoleHint(params: {
   description?: string;
   sandbox?: boolean;
 }): SkillsRoleHint {
-  if (params.sandbox) return "sandbox";
+  if (params.sandbox) {
+    return "sandbox";
+  }
 
   const directId = normaliseRoleText(params.agentId);
   switch (directId) {
@@ -978,7 +992,9 @@ export function inferSkillsRoleHint(params: {
     [params.agentId, params.domain, params.title, params.description].filter(Boolean).join(" "),
   );
 
-  if (!haystack) return "general";
+  if (!haystack) {
+    return "general";
+  }
 
   if (
     includesAny(haystack, [
@@ -1116,13 +1132,21 @@ export function buildForgedSkillsConfig(params: {
 
 /** Get the default PromptConfig for a given role. */
 export function getDefaultConfig(role: AgentRoleHint): PromptConfig {
-  if (role === "engram") return defaultEngramConfig();
-  if (role === "passthrough") return defaultPassthroughConfig();
+  if (role === "engram") {
+    return defaultEngramConfig();
+  }
+  if (role === "passthrough") {
+    return defaultPassthroughConfig();
+  }
   // Sandboxed agents get a minimal base. The sandbox-agent-core skill is the
   // entire kernel prompt -- no Easy base, no job/skill preload chatter.
-  if (role === "sandbox") return defaultSandboxConfig();
+  if (role === "sandbox") {
+    return defaultSandboxConfig();
+  }
   // Workers get minimal base prompt (saves ~22k tokens); main and coordinator get full.
-  if (role === "worker") return defaultActiveConfig("minimal");
+  if (role === "worker") {
+    return defaultActiveConfig("minimal");
+  }
   return defaultActiveConfig("full");
 }
 
@@ -1242,7 +1266,9 @@ export async function enforceCustomModeOnDisk(
     try {
       const raw = await fs.readFile(filePath, "utf-8");
       const parsed = JSON.parse(raw);
-      if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) continue;
+      if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) {
+        continue;
+      }
       const migrated = migrateConfig(parsed);
       const { config: coerced, changed } = coerceToCustomMode(migrated);
       if (changed) {
@@ -1286,7 +1312,9 @@ export async function writePromptConfigIfMissing(workspaceDir: string, config: P
     await fs.writeFile(filePath, JSON.stringify(config, null, 2) + "\n", { encoding: "utf-8", flag: "wx" });
     return true;
   } catch (err: any) {
-    if (err.code === "EEXIST") return false;
+    if (err.code === "EEXIST") {
+      return false;
+    }
     throw err;
   }
 }
@@ -1313,10 +1341,14 @@ export async function stripDeprecatedForceLoadedFromConfig(
   workspaceDir: string,
 ): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
-  if (!config?.skills?.forceLoaded?.length) return { changed: false, removed: [] };
+  if (!config?.skills?.forceLoaded?.length) {
+    return { changed: false, removed: [] };
+  }
   const before = config.skills.forceLoaded;
   const removed = before.filter((n) => DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
-  if (removed.length === 0) return { changed: false, removed: [] };
+  if (removed.length === 0) {
+    return { changed: false, removed: [] };
+  }
   const after = before.filter((n) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
   const next: PromptConfig = {
     ...config,
@@ -1343,13 +1375,17 @@ export async function stripDeprecatedHintedFromConfig(
   includeWorkerOnly: boolean = true,
 ): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
-  if (!config?.skills?.hinted?.length) return { changed: false, removed: [] };
+  if (!config?.skills?.hinted?.length) {
+    return { changed: false, removed: [] };
+  }
   const before = config.skills.hinted;
   const retired = includeWorkerOnly
     ? new Set([...RETIRED_HINTED_SKILLS, ...DEPRECATED_HINTED_SKILLS])
     : new Set(RETIRED_HINTED_SKILLS);
   const removed = before.filter((n) => retired.has(n));
-  if (removed.length === 0) return { changed: false, removed: [] };
+  if (removed.length === 0) {
+    return { changed: false, removed: [] };
+  }
   const after = before.filter((n) => !retired.has(n));
   const next: PromptConfig = {
     ...config,
@@ -1363,10 +1399,14 @@ export async function stripDeprecatedForceLoadedToolsFromConfig(
   workspaceDir: string,
 ): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
-  if (!config?.tools?.forceLoaded?.length) return { changed: false, removed: [] };
+  if (!config?.tools?.forceLoaded?.length) {
+    return { changed: false, removed: [] };
+  }
   const before = config.tools.forceLoaded;
   const removed = before.filter((n) => DEPRECATED_FORCE_LOADED_TOOLS.includes(n));
-  if (removed.length === 0) return { changed: false, removed: [] };
+  if (removed.length === 0) {
+    return { changed: false, removed: [] };
+  }
   config.tools.forceLoaded = stripDeprecatedForceLoadedToolNames(before);
   await writePromptConfig(workspaceDir, config);
   return { changed: true, removed };
@@ -1439,10 +1479,14 @@ export function clearPromptConfigCache(): void {
 /** Check if a standard bootstrap file is enabled in the config. */
 export function isBootstrapFileEnabled(config: PromptConfig, filename: string): boolean {
   // Always-loaded files cannot be disabled
-  if ((ALWAYS_LOADED_FILES as readonly string[]).includes(filename)) return true;
+  if ((ALWAYS_LOADED_FILES as readonly string[]).includes(filename)) {
+    return true;
+  }
   const val = config.bootstrap.standard[filename];
   // Files in DEFAULT_OFF_FILES are off unless explicitly enabled
-  if (val === undefined && DEFAULT_OFF_FILES.includes(filename)) return false;
+  if (val === undefined && DEFAULT_OFF_FILES.includes(filename)) {
+    return false;
+  }
   return val !== false;
 }
 
@@ -1458,6 +1502,8 @@ export function shouldSuppressBasePrompt(config: PromptConfig): boolean {
 
 /** Get custom system prompt text if mode is "custom". */
 export function getCustomBasePrompt(config: PromptConfig): string | undefined {
-  if (config.basePrompt.mode === "custom") return config.basePrompt.customText;
+  if (config.basePrompt.mode === "custom") {
+    return config.basePrompt.customText;
+  }
   return undefined;
 }
