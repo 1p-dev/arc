@@ -89,7 +89,7 @@ const DEVICES_ASSIST_DEF = defineAssist({
       "wired.",
   },
   summary:
-    "The Devices page: the devices paired to this instance -- what is connected, and the controls to " +
+    "The Devices page: the devices paired to this installation -- what is connected, and the controls to " +
     "pair a new one or revoke access.",
   context:
     "Pairing and revoking devices is a security action the operator owns; no agent tool does it. " +
@@ -313,7 +313,7 @@ export default function Devices() {
               title="Help with devices"
             />
           )}
-          description={`Devices paired with this instance, including protected system connections.${
+          description={`Devices paired with this installation, including protected system connections.${
             devices.length > 0 ? ` ${devices.length} paired.` : ""
           }`}
           actions={(
@@ -405,7 +405,7 @@ export default function Devices() {
                   </span>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  Coordinator and local gateway operations · Cannot be revoked
+                  Coordinator and local runtime operations · Cannot be revoked
                 </div>
               </div>
             </div>

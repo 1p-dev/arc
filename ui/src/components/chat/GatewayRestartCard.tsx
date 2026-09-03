@@ -35,7 +35,7 @@ export function GatewayRestartCard({ taskId, jobId, taskTitle, jobTitle }: Gatew
         <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--status-warn)/0.18)]">
           <RefreshCw className="h-3 w-3" strokeWidth={2.5} />
         </span>
-        <span className="font-medium shrink-0">Gateway restarted</span>
+        <span className="font-medium shrink-0">Runtime restarted</span>
         <span className="truncate opacity-80">
           — resumed “{taskTitle}”{jobTitle ? ` in ${jobTitle}` : ""}
         </span>

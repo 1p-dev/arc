@@ -237,7 +237,7 @@ function ServicePickerModal({
                     <div className="text-[11px] text-muted-foreground mt-1">Not set up on this server</div>
                   )}
                   {service.available && !isSupported && (
-                    <div className="text-[11px] text-muted-foreground mt-1">Needs a gateway update</div>
+                    <div className="text-[11px] text-muted-foreground mt-1">Needs a runtime update</div>
                   )}
                 </div>
               </button>
@@ -412,7 +412,7 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
         }
       }
       if (!entry?.fields?.length) {
-        toast.error(`${providerLabel(id)} needs a gateway update.`);
+        toast.error(`${providerLabel(id)} needs a runtime update.`);
         return;
       }
       setFormModal({ provider: id, fields: entry.fields });

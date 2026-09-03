@@ -221,7 +221,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     placeholder: "Z.AI API key",
     connect: { type: "openai_compat" },
     apiKeyWarning:
-      "Each Z.AI API key can be used on one instance only. Use a separate key for each instance you connect.",
+      "Each Z.AI API key can be used on one installation only. Use a separate key for each installation you connect.",
     apiKeyHelp: {
       url: "https://z.ai",
       linkText: "Create a Z.AI account",
@@ -1150,7 +1150,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           {phase === "cli-instructions" && selected && (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">
-                {selected.name} requires an interactive sign-in on the gateway host.
+                {selected.name} requires an interactive sign-in on the runtime host.
                 Run the following command:
               </p>
               <div className="space-y-2">
@@ -1430,7 +1430,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           {phase === "saving" && (
             <div className="flex flex-col items-center gap-3 py-4">
               <Loader2 className="w-5 h-5 animate-spin text-primary" />
-              <p className="text-sm text-muted-foreground">Updating gateway config&hellip;</p>
+              <p className="text-sm text-muted-foreground">Updating runtime config&hellip;</p>
             </div>
           )}
 
@@ -1493,7 +1493,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
             {selected ? `Add ${selected.name}` : "Add a provider"}
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Your gateway needs an LLM provider to power agents.
+            Your runtime needs an LLM provider to power agents.
           </p>
         </div>
 

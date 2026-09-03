@@ -91,8 +91,8 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/activity": { title: "Messages", subtitle: "Operator inbox and history" },
   "/admin/usage": { title: "Usage" },
   "/admin/usage/calls": { title: "API calls", subtitle: "Individual calls through the LLM endpoints" },
-  "/admin": { title: "Admin", subtitle: "Instance configuration and supervision" },
-  "/admin/branding": { title: "Branding", subtitle: "How this instance looks to everyone" },
+  "/admin": { title: "Admin", subtitle: "Installation configuration and supervision" },
+  "/admin/branding": { title: "Branding", subtitle: "How this installation looks to everyone" },
   "/admin/user": { title: "User", subtitle: "Your name, picture and theme" },
   "/admin/gateway": { title: "Maintenance", subtitle: "Connection, restart and session settings" },
   "/admin/providers": { title: "Providers", subtitle: "Connected model providers and accounts" },
@@ -123,7 +123,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/api-keys": { title: "API keys", subtitle: "Keys external apps authenticate with" },
   "/admin/channels": { title: "Communications", subtitle: "Connected platforms and accounts" },
   "/admin/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
-  "/admin/resources": { title: "Resources", subtitle: "CPU, memory, and gateway resource usage" },
+  "/admin/resources": { title: "Resources", subtitle: "CPU, memory, and runtime resource usage" },
   "/admin/fold": { title: "Fold", subtitle: "Search indexing and token usage" },
   "/admin/engram": { title: "Engram", subtitle: "Memory sleep queue, safety, and scheduling" },
   "/admin/engram/history": { title: "Engram", subtitle: "Memory sleep run history" },
@@ -134,7 +134,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/vault/activity": { title: "Vault", subtitle: "Sharing history and audit" },
   "/admin/backups": { title: "Backups", subtitle: "Export and restore platform state" },
   "/debug/sessions": { title: "Conversations", subtitle: "Conversation inspector" },
-  "/admin/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
+  "/admin/logs": { title: "System Logs", subtitle: "Runtime and plugin logs" },
 };
 
 /**
@@ -1004,7 +1004,7 @@ function TokenUsagePanel({ name, tokenUsage }: { name: string; tokenUsage: Sessi
     return (
       <div className="px-3 py-3">
         <p className="text-xs text-muted-foreground">
-          No usage tracked yet. Once {name} runs a request through the gateway, usage will appear here.
+          No usage tracked yet. Once {name} runs a request through the runtime, usage will appear here.
         </p>
       </div>
     );

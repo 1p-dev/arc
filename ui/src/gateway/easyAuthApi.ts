@@ -65,7 +65,7 @@ export function createEasyAuthApi(baseUrl: string, getToken: () => string): Easy
     try {
       res = await fetch(url, { ...options, headers });
     } catch (err) {
-      throw new EasyAuthNetworkError(url, `Cannot reach the Easy gateway at ${url}`, err);
+      throw new EasyAuthNetworkError(url, `Cannot reach the Easy runtime at ${url}`, err);
     }
 
     if (!res.ok) {

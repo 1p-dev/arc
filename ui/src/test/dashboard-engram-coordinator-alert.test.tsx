@@ -151,10 +151,10 @@ describe("EngramCoordinatorAlert", () => {
   });
 
   it("surfaces a failed refresh even when a stale healthy snapshot remains", () => {
-    state.error = "Gateway request failed.";
+    state.error = "Runtime request failed.";
     render(<MemoryRouter><EngramCoordinatorAlert /></MemoryRouter>);
 
     expect(screen.getByRole("alert", { name: "Engram coordinator status" })).toHaveTextContent("Engram status is unavailable");
-    expect(screen.getByText("Gateway request failed.")).toBeInTheDocument();
+    expect(screen.getByText("Runtime request failed.")).toBeInTheDocument();
   });
 });

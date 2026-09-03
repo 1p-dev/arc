@@ -330,7 +330,7 @@ export function ModelInfoModal({
             {routingStatus === "loading"
               ? "Checking automatic routing status…"
               : routingStatus === "error"
-                ? "Automatic routing status is unavailable while the gateway is disconnected."
+                ? "Automatic routing status is unavailable while the runtime is disconnected."
                 : ignored
                   ? "Automatic routing currently skips this model. It remains available for manual selection."
                   : "Ignore this model in automatic routing. It will remain available for manual selection."}

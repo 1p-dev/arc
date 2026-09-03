@@ -252,7 +252,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
     <div className="bg-card border border-border rounded-xl p-6 space-y-4">
       {!voiceEnabled && (
         <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-400">
-          Voice mode is unavailable. Set <code className="font-mono text-xs bg-yellow-500/10 px-1 py-0.5 rounded">VOICE_BOT_URL</code> on the gateway to connect to the shared voice bot.
+          Voice mode is unavailable. Set <code className="font-mono text-xs bg-yellow-500/10 px-1 py-0.5 rounded">VOICE_BOT_URL</code> on the runtime to connect to the shared voice bot.
         </div>
       )}
       <div className="flex items-start justify-between gap-4">

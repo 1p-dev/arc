@@ -785,7 +785,7 @@ function AgentDetailContent({
               <li>Security group assignment</li>
             </ul>
             <p className="text-xs text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] mb-3">
-              The gateway will restart after deletion. The page will reload automatically.
+              The runtime will restart after deletion. The page will reload automatically.
             </p>
             <label className="flex items-center gap-2 text-sm mb-4 cursor-pointer">
               <input
@@ -833,7 +833,7 @@ function AgentDetailContent({
               All data will be lost{deleteMovingFiles ? " (workspace files will be copied to the default workspace first)" : ""}. There is no way to recover this agent after deletion.
             </p>
             <p className="text-xs text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] mb-4">
-              The gateway will restart after this operation completes.
+              The runtime will restart after this operation completes.
             </p>
             <div className="flex items-center justify-end gap-2">
               <button

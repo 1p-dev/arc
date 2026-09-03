@@ -21,7 +21,7 @@ describe("agent tool configuration client", () => {
     );
   });
 
-  it("loads after a gateway connection that arrives after mount", async () => {
+  it("loads after a runtime connection that arrives after mount", async () => {
     let status = "disconnected";
     let onStatus: ((next: string) => void) | undefined;
     const request = vi.fn(async () => ({

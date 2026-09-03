@@ -3511,7 +3511,7 @@ export function useJobHealthCheck() {
           gw.request("agent", {
             message:
               `[[oc:gateway-restart]] ${markerPayload}\n\n` +
-              `[Gateway restart] The gateway restarted while you were working on ` +
+              `[Runtime restart] The runtime restarted while you were working on ` +
               `task "${t.taskTitle}" (${t.taskId}) in job "${t.jobTitle}". ` +
               `Your prior context is still in this session -- pick up where you left off. ` +
               `If you had already completed the work, call task_complete now; otherwise resume.`,

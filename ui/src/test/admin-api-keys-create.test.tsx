@@ -129,7 +129,7 @@ afterEach(() => {
 });
 
 describe("Admin > API keys: creating one", () => {
-  it("shows the one-time secret the gateway returned", async () => {
+  it("shows the one-time secret the runtime returned", async () => {
     await createKey();
 
     // The show-once dialog, with the secret in the field built to hold it.
@@ -148,7 +148,7 @@ describe("Admin > API keys: creating one", () => {
     await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(TOKEN));
   });
 
-  it("titles the dialog with the name the gateway stored, not the one that was typed", async () => {
+  it("titles the dialog with the name the runtime stored, not the one that was typed", async () => {
     // The gateway is the authority on what the key is called: it canonicalises
     // the name (a trim today) and the record it returns is what `apikeys.list`
     // will show from here on. Reading the typed string instead would leave the
@@ -171,7 +171,7 @@ describe("Admin > API keys: creating one", () => {
     await createKey();
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith("The gateway did not return a key."),
+      expect(mocks.toastError).toHaveBeenCalledWith("The runtime did not return a key."),
     );
     expect(screen.queryByText(/copy it now/i)).toBeNull();
   });
@@ -186,7 +186,7 @@ describe("Admin > API keys: creating one", () => {
   });
 });
 
-describe("the mocked payload is the gateway's, not a guess", () => {
+describe("the mocked payload is the runtime's, not a guess", () => {
   it("is anchored to the handler, so a contract change is discoverable from here", () => {
     // #666 existed because nothing on the UI side could see the gateway's
     // shape. A UI unit test cannot run the handler, so it reads it: if

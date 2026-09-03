@@ -88,7 +88,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("signing in while the instance is unavailable", () => {
+describe("signing in while the installation is unavailable", () => {
   it("keeps the button spinning and retries on a timer", async () => {
     state.login.mockRejectedValue(unavailable());
 
@@ -113,7 +113,7 @@ describe("signing in while the instance is unavailable", () => {
     expect(state.login).toHaveBeenCalledTimes(3);
   });
 
-  it("stops retrying and connects once the instance answers", async () => {
+  it("stops retrying and connects once the installation answers", async () => {
     state.login
       .mockRejectedValueOnce(unavailable())
       .mockResolvedValue({ gatewayUrl: "wss://gw.example.test", token: "t" });

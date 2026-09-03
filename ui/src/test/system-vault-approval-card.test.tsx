@@ -113,7 +113,7 @@ describe("SystemNoticeCard vault approval", () => {
     expect(headline()).toBe("worker-a needs approval to use Billing API key");
   });
 
-  it("reads structured ids when the gateway sends them", () => {
+  it("reads structured ids when the runtime sends them", () => {
     renderCard(
       legacyPending({
         requestId: "req-structured",

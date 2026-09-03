@@ -690,7 +690,7 @@ describe("useChatSync", () => {
     }
   });
 
-  it("persists a voice hand-off before accepting it while the gateway is disconnected", async () => {
+  it("persists a voice hand-off before accepting it while the runtime is disconnected", async () => {
     const gateway = new MockGatewayClient();
     gateway.status = "disconnected";
     const sessionKey = "agent:test:aa:voice-outbox-disconnected";
@@ -1130,7 +1130,7 @@ describe("useChatSync", () => {
     const gateway = new MockGatewayClient();
     const originalRequest = gateway.request.getMockImplementation()!;
     gateway.request.mockImplementation(async (method, params) => {
-      if (method === "chat.send") throw new Error("Gateway connection closed");
+      if (method === "chat.send") throw new Error("Runtime connection closed");
       return originalRequest(method, params);
     });
     const sessionKey = "agent:test:aa:browser-command-failure";
@@ -1371,7 +1371,7 @@ describe("useChatSync", () => {
         return {
           ok: false,
           error: {
-            message: "gateway persisted failure",
+            message: "runtime persisted failure",
             details: { chatFailurePersisted: true },
           },
         };
@@ -2035,7 +2035,7 @@ describe("useChatSync", () => {
     expect(result.current.isQueuePaused).toBe(false);
   });
 
-  it("keeps a server-receipted voice delivery owned across a gateway restart", async () => {
+  it("keeps a server-receipted voice delivery owned across a runtime restart", async () => {
     const gateway = new MockGatewayClient();
     gateway.snapshot = { bootedAtMs: 10_000 };
     const sessionKey = "agent:test:aa:durable-voice-restart";
@@ -5124,7 +5124,7 @@ describe("useChatSync", () => {
     }
   });
 
-  it("retains legacy history compatibility when the gateway does not advertise the pager", async () => {
+  it("retains legacy history compatibility when the runtime does not advertise the pager", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: [], events: [] };
     gateway.historyPageSupported = false;
@@ -5281,7 +5281,7 @@ describe("useChatSync", () => {
     }
   });
 
-  it("uses a bounded message delta when an older gateway has no targeted push", async () => {
+  it("uses a bounded message delta when an older runtime has no targeted push", async () => {
     vi.useFakeTimers();
     try {
       const gateway = new MockGatewayClient();
@@ -6489,7 +6489,7 @@ describe("useChatSync", () => {
     });
   });
 
-  it("stops processing instantly when the gateway broadcasts an abort", async () => {
+  it("stops processing instantly when the runtime broadcasts an abort", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-abort";
     const { result } = renderHook(

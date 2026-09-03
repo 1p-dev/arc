@@ -7,7 +7,7 @@ import { GatewayContext } from "@/gateway/store";
 import { useAgentUsage } from "@/hooks/useAgentUsage";
 
 describe("useAgentUsage readiness", () => {
-  it("does not expose the cached order as authoritative before gateway hydration settles", async () => {
+  it("does not expose the cached order as authoritative before runtime hydration settles", async () => {
     let gatewayStatus = "connecting";
     let statusListener!: (status: string) => void;
     let resolveRequest!: (value: {

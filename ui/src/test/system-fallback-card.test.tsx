@@ -259,7 +259,7 @@ describe("the explainer (ruling: give the cards an explainer)", () => {
     expect(screen.queryByText(/You pinned openai\/gpt-4.1-mini/)).not.toBeInTheDocument();
   });
 
-  it("shows the gateway's sentence and the walk, in the order given", () => {
+  it("shows the runtime's sentence and the walk, in the order given", () => {
     render(<SystemNoticeCard system={{ type: "model-fallback", severity: "info", data: PINNED_PROVIDER_OFF }} text="Serving from anthropic/claude-opus-4-5." />);
     fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
 
@@ -350,7 +350,7 @@ describe("the explainer (ruling: give the cards an explainer)", () => {
  * actually ended it; the card's job is to not undo that by promising something
  * equally untrue about what happens next.
  */
-describe("a turn the instance took away", () => {
+describe("a turn the installation took away", () => {
   function interruption(data?: Record<string, unknown>) {
     render(
       <SystemNoticeCard
@@ -374,7 +374,7 @@ describe("a turn the instance took away", () => {
   it("promises nothing about timing after a stop", () => {
     interruption({ interruptedBy: "stop", deliveredChars: 42 });
 
-    expect(screen.getByText(/It will answer when the instance is running again/)).toBeInTheDocument();
+    expect(screen.getByText(/It will answer when the installation is running again/)).toBeInTheDocument();
     expect(screen.queryByText(/send again in a moment/)).not.toBeInTheDocument();
     expect(screen.queryByText(/shortly/)).not.toBeInTheDocument();
   });

@@ -128,7 +128,7 @@ export function SystemResourcesPanel({
 
       {stale && (
         <div className="mx-3 mb-1.5 rounded-md border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-2.5 py-1.5 text-[11px] leading-snug text-[hsl(var(--status-warn))]">
-          Readings are stale: no fresh sample from the gateway.
+          Readings are stale: no fresh sample from the runtime.
         </div>
       )}
 

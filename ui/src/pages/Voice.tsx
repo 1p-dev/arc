@@ -572,7 +572,7 @@ export default function VoicePage() {
 
   const startCall = useCallback(async () => {
     if (!ready) {
-      setError("Connect to the gateway before starting a voice call.");
+      setError("Connect to the runtime before starting a voice call.");
       return;
     }
 
@@ -614,7 +614,7 @@ export default function VoicePage() {
       assertVoiceGeneration(callGenerationRef.current, generation);
       callRef.current = preparedCall;
       vbUrl = preparedSession.voiceBotUrl ?? null;
-      if (!vbUrl) throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
+      if (!vbUrl) throw new Error("Runtime did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the runtime.");
       voiceBotUrlRef.current = vbUrl;
 
       // Prime the agent lane independently. The speech connection must not
@@ -713,7 +713,7 @@ export default function VoicePage() {
             <>
               <Badge variant={isConnected ? "default" : "secondary"}>{transportState}</Badge>
               {botReady ? <Badge variant="outline">bot ready</Badge> : null}
-              {!ready ? <Badge variant="destructive">gateway required</Badge> : null}
+              {!ready ? <Badge variant="destructive">runtime required</Badge> : null}
             </>
           )}
         />
@@ -723,7 +723,7 @@ export default function VoicePage() {
             <CardHeader>
               <CardTitle>Call Setup</CardTitle>
               <CardDescription>
-                This page uses gateway voice session APIs and the WebSocket voice client.
+                This page uses runtime voice session APIs and the WebSocket voice client.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -752,7 +752,7 @@ export default function VoicePage() {
               <Separator />
 
               <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground space-y-0.5">
-                <div>Gateway status: {gatewayStatus}</div>
+                <div>Runtime status: {gatewayStatus}</div>
                 <div>Voice transport: {voiceBotUrlRef.current ?? "not set"}</div>
                 <div>Stored credentials: {credentialsLoading ? "loading..." : credentials.length}</div>
               </div>

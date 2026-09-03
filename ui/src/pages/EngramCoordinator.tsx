@@ -103,8 +103,8 @@ export default function EngramCoordinator() {
     return (
       <PageShell stickyHeader={stickyHeader} fullBleedHeader>
         <div className="rounded-xl border border-border bg-card px-5 py-8 text-center">
-          <p className="text-sm font-semibold text-foreground">Engram coordination is not available on this gateway.</p>
-          <p className="mt-1 text-xs text-muted-foreground">Update the gateway to manage memory sleep from this page.</p>
+          <p className="text-sm font-semibold text-foreground">Engram coordination is not available on this runtime.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Update the runtime to manage memory sleep from this page.</p>
         </div>
       </PageShell>
     );

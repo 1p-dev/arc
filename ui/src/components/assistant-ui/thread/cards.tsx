@@ -1254,16 +1254,16 @@ const DISK_SAFEGUARD_NOTICE_BODY =
  */
 const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   restart:
-    "The gateway restarted mid-response. The agent knows what happened, and you can send again in a moment.",
+    "The runtime restarted mid-response. The agent knows what happened, and you can send again in a moment.",
   stop:
-    "The instance stopped mid-response, so this turn was cut short. The agent knows what happened. It will answer when the instance is running again.",
+    "The installation stopped mid-response, so this turn was cut short. The agent knows what happened. It will answer when the installation is running again.",
 } as const;
 
 /** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
  *  they are already sitting in transcripts. They keep the original wording
  *  rather than being retro-labelled with a cause nobody recorded. */
 const GATEWAY_RESTART_NOTICE_TEXT =
-  "The gateway restarted mid-response, the agent is aware of the situation";
+  "The runtime restarted mid-response, the agent is aware of the situation";
 
 function gatewayInterruptionText(data: Record<string, unknown> | undefined): string {
   const interruptedBy = data?.interruptedBy;

@@ -128,7 +128,7 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
   },
   summary:
     "The LLM Endpoints page: OpenAI-compatible HTTP endpoints that give external apps direct access to every model " +
-    "connected to this instance. These are raw model streams, " +
+    "connected to this installation. These are raw model streams, " +
     "not Easy agents or their sandboxed sessions. The endpoint card shows its base URL for SDKs and agents, the raw " +
     "endpoint paths, model count and a copy-paste quickstart; the table below manages the keys (create, expiry, revoke).",
   skills: ["ui-endpoints"],
@@ -232,9 +232,9 @@ export default function Endpoints() {
 
         {missingMethod ? (
           <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3">
-            <div className="text-sm font-semibold text-foreground">Your gateway doesn't support endpoints yet</div>
+            <div className="text-sm font-semibold text-foreground">Your runtime doesn't support endpoints yet</div>
             <div className="text-xs text-muted-foreground mt-0.5">
-              This page needs a newer version of the Easy gateway. Update the gateway, then reload this page.
+              This page needs a newer version of the Easy runtime. Update the runtime, then reload this page.
             </div>
           </div>
         ) : error ? (
@@ -276,7 +276,7 @@ export default function Endpoints() {
                   <Loader2 className="animate-spin" size={16} /> Loading endpoints…
                 </div>
               ) : (endpoints ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground py-2">The gateway reported no endpoints.</p>
+                <p className="text-sm text-muted-foreground py-2">The runtime reported no endpoints.</p>
               ) : (
                 <div className="grid gap-4 md:grid-cols-2">
                   {(endpoints ?? []).map((ep) => (
@@ -318,7 +318,7 @@ function EndpointCard({
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary">{ep.label}</Badge>
         {!ep.enabled && (
-          <span className="text-xs text-muted-foreground">Disabled in gateway config</span>
+          <span className="text-xs text-muted-foreground">Disabled in runtime config</span>
         )}
         <span className="ml-auto text-xs text-muted-foreground">
           {ep.modelCount} model{ep.modelCount === 1 ? "" : "s"} available

@@ -183,7 +183,7 @@ describe("Flows project scope", () => {
     renderPage("/manage/flows");
 
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Showing flows on this instance/)).toBeInTheDocument();
+    expect(screen.getByText(/Showing flows on this installation/)).toBeInTheDocument();
     expect(screen.getByText("Flow library")).toBeInTheDocument();
   });
 

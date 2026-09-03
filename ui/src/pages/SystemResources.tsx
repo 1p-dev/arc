@@ -826,7 +826,7 @@ const SYSTEM_ASSIST_DEF = defineAssist({
     level: "partial",
     notes:
       "The agent can inspect the same live resource and ownership-safe browser diagnostics, explain " +
-      "gateway memory and command reservations, and read recent cleanup events. The charts remain a " +
+      "runtime memory and command reservations, and read recent cleanup events. The charts remain a " +
       "visual page view. Monitoring and browser cleanup run automatically. The one action here is Clean " +
       "up storage, which asks the operator's agent to do the work rather than deleting anything itself.",
   },
@@ -1114,14 +1114,14 @@ export default function SystemResources() {
             icon={Cpu}
             title="Resources"
             titleAction={explainAction}
-            description="CPU, memory, and pressure for this instance."
+            description="CPU, memory, and pressure for this installation."
           />
           <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">
             <p className="text-sm font-medium text-foreground">
-              Resource monitoring isn't available on this gateway.
+              Resource monitoring isn't available on this runtime.
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              The connected gateway predates the resource monitor. Update the gateway to see live
+              The connected runtime predates the resource monitor. Update the runtime to see live
               CPU, memory, and pressure data here.
             </p>
           </div>
@@ -1142,15 +1142,15 @@ export default function SystemResources() {
             icon={Cpu}
             title="Resources"
             titleAction={explainAction}
-            description="CPU, memory, and pressure for this instance."
+            description="CPU, memory, and pressure for this installation."
           />
           <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">
             <p className="text-sm font-medium text-foreground">
-              Resource monitoring is turned off on this gateway.
+              Resource monitoring is turned off on this runtime.
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              The gateway supports monitoring but is not currently sampling — it is disabled in the
-              gateway configuration, or the monitor stopped after repeated errors. History from
+              The runtime supports monitoring but is not currently sampling — it is disabled in the
+              runtime configuration, or the monitor stopped after repeated errors. History from
               earlier sessions may still be available below once sampling resumes.
             </p>
           </div>
@@ -1168,7 +1168,7 @@ export default function SystemResources() {
           icon={Cpu}
           title="Resources"
           titleAction={explainAction}
-          description="CPU, memory, and pressure for this instance, sampled every 10 seconds across the whole container."
+          description="CPU, memory, and pressure for this installation, sampled every 10 seconds across the whole container."
           actions={
             snapshot ? (
               <StatusPill
@@ -1245,7 +1245,7 @@ export default function SystemResources() {
           <div className="rounded-lg border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
             {connected
               ? "Waiting for the first resource sample…"
-              : "Connecting to the gateway…"}
+              : "Connecting to the runtime…"}
           </div>
         )}
 
@@ -1523,7 +1523,7 @@ export default function SystemResources() {
           {!snapshot?.disk || snapshot.disk.mounts.length === 0 ? (
             <p className={`text-sm text-muted-foreground ${SECTION_BODY_CLASS}`}>
               {snapshot
-                ? "Disk usage is currently unknown — the watched mounts are unreadable, or this gateway predates disk monitoring."
+                ? "Disk usage is currently unknown — the watched mounts are unreadable, or this runtime predates disk monitoring."
                 : "No disk data available."}
             </p>
           ) : (
@@ -1601,7 +1601,7 @@ export default function SystemResources() {
             </p>
           ) : !browser ? (
             <p className={`text-sm text-muted-foreground ${SECTION_BODY_CLASS}`}>
-              Managed-browser diagnostics are unavailable on this gateway. Update it to see warm
+              Managed-browser diagnostics are unavailable on this runtime. Update it to see warm
               sessions, ownership-proved process totals, and recent automatic releases.
             </p>
           ) : (

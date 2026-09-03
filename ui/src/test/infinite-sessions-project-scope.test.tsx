@@ -41,7 +41,7 @@ describe("useInfiniteSessions project scope", () => {
     expect(lastParams().projectId).toBe("project-a");
   });
 
-  it("omits it entirely for an instance-wide list", async () => {
+  it("omits it entirely for an installation-wide list", async () => {
     renderHook(() => useInfiniteSessions({}), { wrapper });
 
     await waitFor(() => expect(request).toHaveBeenCalled());

@@ -213,7 +213,7 @@ export default function Alerts() {
     const errMsg = errPayload.message
       ?? errPayload.error
       ?? (res.error as { message?: string } | undefined)?.message
-      ?? "Save failed. The gateway may not have the operator.setConfig method -- try restarting it after rebuilding the plugin.";
+      ?? "Save failed. The runtime may not have the operator.setConfig method -- try restarting it after rebuilding the plugin.";
     setSaveError(errMsg);
     return false;
   }, [gw]);

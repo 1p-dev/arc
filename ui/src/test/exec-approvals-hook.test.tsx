@@ -5,7 +5,7 @@ import { useExecApprovals } from "@/gateway/execApprovals";
 import { GatewayContext } from "@/gateway/store";
 
 describe("useExecApprovals", () => {
-  it("hydrates pending approvals, consumes live events and resolves through the gateway", async () => {
+  it("hydrates pending approvals, consumes live events and resolves through the runtime", async () => {
     const eventHandlers = new Map<string, (payload: unknown) => void>();
     const request = vi.fn(async (method: string) =>
       method === "exec.approval.list"

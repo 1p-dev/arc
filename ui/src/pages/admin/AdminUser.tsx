@@ -24,7 +24,7 @@ const USER_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin > User: the operator's own name, role badge and avatar, shown in the sidebar user card and " +
-    "beside their chat messages, plus the browser-local light/dark theme. The instance's own name, logo " +
+    "beside their chat messages, plus the browser-local light/dark theme. The installation's own name, logo " +
     "and colours are on Admin > Branding.",
   skills: ["ui-site"],
   panel: { autoOpen: true, title: "User", placeholder: "Ask about your name or theme…" },

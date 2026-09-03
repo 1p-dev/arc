@@ -176,7 +176,7 @@ export function DevelopmentTestingSection() {
               Current disk health
             </CardTitle>
             <CardDescription className="mt-1">
-              Live gateway readings. Real free space excludes the synthetic test mount.
+              Live runtime readings. Real free space excludes the synthetic test mount.
             </CardDescription>
           </div>
           {resources.data?.stale ? <Badge variant="warn">Stale readings</Badge> : null}
@@ -231,7 +231,7 @@ export function DevelopmentTestingSection() {
             <div>
               <CardTitle>Disk health override</CardTitle>
               <CardDescription className="mt-1 max-w-2xl">
-                Persist a simulated free-space percentage for safeguard testing. The gateway keeps it across restarts until you clear it.
+                Persist a simulated free-space percentage for safeguard testing. The runtime keeps it across restarts until you clear it.
               </CardDescription>
             </div>
             <Badge
@@ -267,10 +267,10 @@ export function DevelopmentTestingSection() {
           </Alert>
 
           {status !== "connected" ? (
-            <p className="text-sm text-muted-foreground">Connect to the gateway to use development overrides.</p>
+            <p className="text-sm text-muted-foreground">Connect to the runtime to use development overrides.</p>
           ) : features && !supported ? (
             <p className="text-sm text-muted-foreground">
-              This gateway build does not support the disk health override.
+              This runtime build does not support the disk health override.
             </p>
           ) : null}
 

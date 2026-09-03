@@ -16,7 +16,7 @@ const TOOL_RESULT_MISMATCH =
   "have a corresponding `tool_use` block in the previous message.";
 
 describe("parseModelFailureSummary", () => {
-  it("preserves every provider and model error in gateway order", () => {
+  it("preserves every provider and model error in runtime order", () => {
     const raw =
       "All models failed (4): " +
       "openai-codex/gpt-5.6-terra: API Error: server is overloaded (overloaded) | " +
@@ -58,7 +58,7 @@ describe("parseModelFailureSummary", () => {
 });
 
 describe("parseTerminalModelFailure", () => {
-  it("accepts the gateway's safe presentation contract", () => {
+  it("accepts the runtime's safe presentation contract", () => {
     expect(
       parseTerminalModelFailure({
         reason: "auth",
@@ -108,7 +108,7 @@ describe("classifyLLMError — transcript corruption", () => {
     expect(classifyLLMError(raw)?.type).toBe("transcript_corrupt");
   });
 
-  it("classifies the gateway's already-rewritten corruption copies", () => {
+  it("classifies the runtime's already-rewritten corruption copies", () => {
     expect(classifyLLMError("Session history looks corrupted (tool call input missing). Use /new.")?.type)
       .toBe("transcript_corrupt");
     expect(classifyLLMError("Message ordering conflict - please try again.")?.type)
@@ -146,7 +146,7 @@ describe("classifyLLMError — overloaded", () => {
       .toBe("rate_limit");
   });
 
-  it("classifies the gateway's transient-throttle copy as overloaded (provider-side)", () => {
+  it("classifies the runtime's transient-throttle copy as overloaded (provider-side)", () => {
     // The gateway rewrites Anthropic's bare "Rate limited" throttle to this copy;
     // the UI must read it as an overload (provider busy), not the user's limit, so
     // the "Easy is working" reassurance and a calm retry treatment apply.
@@ -172,7 +172,7 @@ describe("classifyLLMError — aborts", () => {
     expect(cat?.type).toBe("aborted");
   });
 
-  it("classifies the gateway interrupt notice and extracts the reason", () => {
+  it("classifies the runtime interrupt notice and extracts the reason", () => {
     const userStop = classifyLLMError("[Response interrupted by user]");
     expect(userStop?.type).toBe("aborted");
     expect(userStop?.type === "aborted" && userStop.reason).toMatch(/stopped/i);
@@ -226,7 +226,7 @@ describe("classifyLLMError — detail-less run failure (run_incomplete)", () => 
     expect(classifyLLMError("API rate limit reached. Please try again later.")?.type).toBe("rate_limit");
   });
 
-  it("classifies the gateway's persisted run-incomplete entry text (cross-layer contract)", () => {
+  it("classifies the runtime's persisted run-incomplete entry text (cross-layer contract)", () => {
     // The gateway now persists a `run-incomplete` system entry with this exact
     // text; the UI must map it to run_incomplete so the card + Continue render.
     expect(classifyLLMError("The agent run failed. No detailed error was captured.")?.type).toBe(

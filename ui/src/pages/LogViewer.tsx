@@ -291,7 +291,7 @@ export default function LogViewer() {
       <PageHeader
         icon={FileText}
         title="System Logs"
-        description="Tail the gateway log stream. Filter by level or text, pause to inspect a moment, or export the current view."
+        description="Tail the runtime log stream. Filter by level or text, pause to inspect a moment, or export the current view."
       />
       {/* Toolbar — two rows on mobile (search + actions on row 1, level
           chips on row 2) so the INFO/WARN/ERROR pills don't get clipped
@@ -434,7 +434,7 @@ export default function LogViewer() {
               ) : entries.length === 0 ? (
                 <>
                   <span className="font-medium text-foreground">No log entries yet</span>
-                  <span className="text-xs">Waiting for the gateway to emit a log line. The stream tails live.</span>
+                  <span className="text-xs">Waiting for the runtime to emit a log line. The stream tails live.</span>
                 </>
               ) : (
                 <>

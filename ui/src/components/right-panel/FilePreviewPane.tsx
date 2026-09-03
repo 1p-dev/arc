@@ -178,7 +178,7 @@ export default function FilePreviewPane({
   const resolveAssetUrl = useCallback(
     async (assetPath: string) => {
       const base = gateway.httpBaseUrl;
-      if (!base || !gateway.token) throw new Error("Gateway unavailable");
+      if (!base || !gateway.token) throw new Error("Runtime unavailable");
       const u = new URL("/__jobs__/workspace-file", base);
       u.searchParams.set("workspaceId", target.workspaceId);
       u.searchParams.set("path", assetPath);

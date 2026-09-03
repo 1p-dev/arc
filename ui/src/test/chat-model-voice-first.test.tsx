@@ -508,7 +508,7 @@ describe("ChatModelProvider voice-first session", () => {
 
   it("keeps an earlier live patch failure visible through later queued changes", async () => {
     state.request
-      .mockRejectedValueOnce(new Error("gateway disconnected"))
+      .mockRejectedValueOnce(new Error("runtime disconnected"))
       .mockResolvedValueOnce({
         ok: true,
         payload: {
@@ -542,8 +542,8 @@ describe("ChatModelProvider voice-first session", () => {
     expect(applied).toBe(false);
     expect(state.request).toHaveBeenCalledTimes(2);
     expect(modelContext?.activeModel).toBe("anthropic/claude-opus-4-8");
-    expect(modelContext?.applyError).toBe("gateway disconnected");
-    expect(state.toastError).toHaveBeenCalledWith("gateway disconnected");
+    expect(modelContext?.applyError).toBe("runtime disconnected");
+    expect(state.toastError).toHaveBeenCalledWith("runtime disconnected");
     await expect(context.awaitPendingSessionSettings()).resolves.toBe(true);
   });
 });

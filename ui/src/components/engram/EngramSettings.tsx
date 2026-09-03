@@ -309,7 +309,7 @@ function CoordinatorSettingsForm({
           <ToggleSetting
             id="engram-resource-pause"
             label="Pause under resource pressure"
-            description="Delay new starts when the instance needs breathing room. Active runs continue."
+            description="Delay new starts when the installation needs breathing room. Active runs continue."
             checked={draft.pauseOnResourcePressure}
             onCheckedChange={(value) => patch("pauseOnResourcePressure", value)}
           />

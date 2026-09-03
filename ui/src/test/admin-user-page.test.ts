@@ -16,7 +16,7 @@ function instanceChildren() {
 }
 
 describe("Admin > User", () => {
-  it("is its own page under Instance", () => {
+  it("is its own page under Installation", () => {
     const row = instanceChildren().find((child) => child.to === "/admin/user");
     expect(row?.label).toBe("User");
     expect(app).toContain('<Route path="/admin/user" element={<AdminUser />} />');
@@ -46,7 +46,7 @@ describe("Admin > Branding", () => {
     expect(branding).not.toContain("brandingTabForPath");
   });
 
-  it("still sits under Instance on its own route", () => {
+  it("still sits under Installation on its own route", () => {
     const row = instanceChildren().find((child) => child.to === "/admin/branding");
     expect(row?.label).toBe("Branding");
   });

@@ -1007,7 +1007,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       if (!preservePreparedSessionOnFailure) callRef.current = preparedCall;
 
       if (!vbUrl) {
-        throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
+        throw new Error("Runtime did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the runtime.");
       }
       if (!preservePreparedSessionOnFailure) voiceBotUrlRef.current = vbUrl;
 
@@ -1322,7 +1322,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const startCall = useCallback(async () => {
     disconnectNotifiedRef.current = false;
     if (!ready) {
-      setError("Gateway not connected");
+      setError("Runtime not connected");
       return;
     }
 

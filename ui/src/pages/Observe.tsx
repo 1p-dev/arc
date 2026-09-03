@@ -156,15 +156,15 @@ const OBSERVE_ASSIST_DEF = defineAssist({
   summary:
     "The Observe page has two tabs. Trace is a viewer over captured agent turns — provider and model, the exact " +
     "system prompt, the last user turn, the full set of tools the agent had (name, description, and schema), and " +
-    "input/output token counts. Conversations is the full raw-transcript inspector over every gateway conversation: each " +
+    "input/output token counts. Conversations is the full raw-transcript inspector over every runtime conversation: each " +
     "message with its raw per-message metadata (real provider usage, model, stop reason, provenance, system-entry " +
     "data, tool calls), with endless scroll. It is a diagnostic for seeing what an agent actually received and did.",
   context:
     "This is a developer-facing diagnostic (shown only when development mode is on). Trace captures appear " +
     "automatically after any agent answers a prompt — there is nothing to configure. Conversations lists every conversation " +
-    "the gateway has loaded; click a row to read its full transcript. Use it to answer 'what did this agent get " +
-    "sent and what did it do' questions. If it says the gateway plugin is not loaded, the capture/session backend " +
-    "is unavailable until the plugin is rebuilt and the gateway restarted. For token spend across the platform, " +
+    "the runtime has loaded; click a row to read its full transcript. Use it to answer 'what did this agent get " +
+    "sent and what did it do' questions. If it says the runtime plugin is not loaded, the capture/session backend " +
+    "is unavailable until the plugin is rebuilt and the runtime restarted. For token spend across the platform, " +
     "the Usage page is the place, not this one.",
   panel: {
     autoOpen: true,
@@ -342,11 +342,11 @@ export default function Observe() {
             {error === "plugin_not_loaded" ? (
               <div className="space-y-4 rounded-xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] p-4 max-w-2xl">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">Gateway plugin not loaded</h3>
+                  <h3 className="text-sm font-semibold text-foreground">Runtime plugin not loaded</h3>
                   <p className="mt-1 text-sm text-muted-foreground">
                     The Observe page needs the{" "}
                     <code className="rounded bg-muted px-1.5 py-0.5 text-xs">observe.*</code> RPCs from the
-                    team-orchestration plugin. Rebuild the plugin and restart the gateway, then refresh.
+                    team-orchestration plugin. Rebuild the plugin and restart the runtime, then refresh.
                   </p>
                 </div>
                 <Button onClick={() => void refresh()} variant="outline" size="sm" className="rounded-full">

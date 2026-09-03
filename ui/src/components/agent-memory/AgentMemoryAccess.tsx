@@ -178,7 +178,7 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
         >
           {!enabled ? (
             <p className="text-sm text-muted-foreground">
-              Projects are not available on this gateway.
+              Projects are not available on this runtime.
             </p>
           ) : projectQuery.isPending ? (
             <p className="text-sm text-muted-foreground" role="status">

@@ -140,7 +140,7 @@ export default function FlowRuns() {
               : !ready
                 ? "Loading project scope..."
                 : !projectsEnabled
-                  ? `${FLOWS_LEAD} Showing flows on this instance.`
+                  ? `${FLOWS_LEAD} Showing flows on this installation.`
                   : allProjects
                     ? `${FLOWS_LEAD} Showing flows across all projects.`
                     : `${FLOWS_LEAD} Showing flows in ${selectedProject?.name ?? "the selected project"}.`}

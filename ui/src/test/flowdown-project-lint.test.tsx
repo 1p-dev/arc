@@ -30,7 +30,7 @@ describe("Flowdown project lint request", () => {
     });
   });
 
-  it("sends the selected project to the lint gateway and refreshes after a project change", async () => {
+  it("sends the selected project to the lint runtime and refreshes after a project change", async () => {
     const { rerender } = renderHook(() =>
       useFlowdownLintAndCaps("workspace-one", "flows/example/FLOW.md", 1),
     );

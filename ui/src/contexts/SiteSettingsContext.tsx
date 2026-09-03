@@ -303,7 +303,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     });
 
     if (status !== "connected") {
-      throw new Error("Gateway is not connected");
+      throw new Error("Runtime is not connected");
     }
 
     const res = await gateway.request("site.settings.set", { settings: patch });

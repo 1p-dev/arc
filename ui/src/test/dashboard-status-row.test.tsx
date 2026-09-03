@@ -351,7 +351,7 @@ describe("DashboardStatusRow", () => {
       .not.toHaveTextContent("Z.AI balance exhausted");
   });
 
-  it("links aggregate jobs and gateway commands to their respective live views", () => {
+  it("links aggregate jobs and runtime commands to their respective live views", () => {
     state.feed.cards = [
       automationCard({}),
       automationCard({

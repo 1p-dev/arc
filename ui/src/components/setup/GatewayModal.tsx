@@ -21,7 +21,7 @@ interface PhaseCopy {
 const PHASE_COPY: Record<ConnectionPhase, PhaseCopy> = {
   connecting: { title: "Connecting", subtitle: "Establishing connection…" },
   reconnecting: { title: "Reconnecting", subtitle: "This will happen automatically." },
-  verifying: { title: "Checking gateway", subtitle: "Verifying connection…" },
+  verifying: { title: "Checking runtime", subtitle: "Verifying connection…" },
   error: { title: "Establishing Connection", subtitle: "This is done automatically." },
 };
 

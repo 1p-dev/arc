@@ -318,7 +318,7 @@ describe("SystemResources page", () => {
     expect(screen.queryByText("Scheduled tasks")).not.toBeInTheDocument();
   });
 
-  it("focuses section hashes and shows ownership-safe browser, gateway, and command detail", async () => {
+  it("focuses section hashes and shows ownership-safe browser, runtime, and command detail", async () => {
     renderPage();
 
     const browserSection = document.getElementById("browser-processes");
@@ -426,7 +426,7 @@ describe("SystemResources page", () => {
     expect(screen.getByText(/pages closed, sign-in kept/)).toBeInTheDocument();
   });
 
-  it("keeps a formal browser area with an honest fallback for older gateways", () => {
+  it("keeps a formal browser area with an honest fallback for older runtimes", () => {
     state.data = {
       ...resourcesState(),
       browser: null,

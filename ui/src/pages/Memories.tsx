@@ -486,10 +486,10 @@ export default function Memories() {
           title="Memories"
           description={
             <>
-              Storage spaces this instance can read from and write to. Each memory system has its own
+              Storage spaces this installation can read from and write to. Each memory system has its own
               contract: who reads it, who writes, how content is filed.{" "}
               <span className="text-foreground font-medium">Internal</span> memories stay private to
-              your instance; <span className="text-foreground font-medium">public</span> ones are
+              your installation; <span className="text-foreground font-medium">public</span> ones are
               surfaced to bots, customers, and the world.
             </>
           }
@@ -513,7 +513,7 @@ export default function Memories() {
             width instead of squeezing to a sliver. */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2 sm:gap-3">
           <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
-          <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
+          <StatTile label="INTERNAL" value={internalCount} hint="private to this installation" />
           <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
         </div>
 
@@ -2538,7 +2538,7 @@ export function FilesTab({ detail }: { detail: MemorySystemDetail }) {
           if (!cancelled) {
             setResolved(null);
             setError(
-              `No registered workspace matches ${detail.workspace_path}. The memory system points to a workspace that isn't in this gateway's workspace list.`,
+              `No registered workspace matches ${detail.workspace_path}. The memory system points to a workspace that isn't in this runtime's workspace list.`,
             );
             setLoadedScopeKey(projectScopeKey);
             setLoading(false);

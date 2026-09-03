@@ -19,7 +19,7 @@ function gatewayWith(payload: unknown = {}) {
   return { gateway: { request } as unknown as GatewayClient, request };
 }
 
-describe("Engram coordinator gateway API", () => {
+describe("Engram coordinator runtime API", () => {
   it("uses the bounded status, queue and history contracts", async () => {
     const { gateway, request } = gatewayWith({
       items: [],
@@ -92,7 +92,7 @@ describe("Engram coordinator gateway API", () => {
     ]);
   });
 
-  it("surfaces gateway mutation failures", async () => {
+  it("surfaces runtime mutation failures", async () => {
     const request = vi.fn().mockResolvedValue({ ok: false, error: { message: "operator only" } });
     const gateway = { request } as unknown as GatewayClient;
 

@@ -285,9 +285,9 @@ export default function Webhooks() {
 
         {error && (() => {
           const isMissingMethod = /unknown method:/i.test(error);
-          const title = isMissingMethod ? "Gateway plugin not loaded" : "Couldn't reach the gateway";
+          const title = isMissingMethod ? "Runtime plugin not loaded" : "Couldn't reach the runtime";
           const detail = isMissingMethod
-            ? "The Easy plugin (where Webhooks lives) isn't loaded on your gateway. Restart the gateway from the Easy repo to enable this page."
+            ? "The Easy plugin (where Webhooks lives) isn't loaded on your runtime. Restart the runtime from the Easy repo to enable this page."
             : error;
           return (
             <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">
@@ -309,7 +309,7 @@ export default function Webhooks() {
 
         {caps && !caps.webhooks.available && (
           <div className="rounded-md border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-3 py-3 text-sm text-foreground">
-            <div className="font-medium mb-1">Webhooks are not available on this gateway.</div>
+            <div className="font-medium mb-1">Webhooks are not available on this runtime.</div>
             <div className="text-xs">{caps.webhooks.reason}</div>
           </div>
         )}
@@ -555,8 +555,8 @@ export default function Webhooks() {
         <div className="text-xs text-slate-500 leading-relaxed">
           <p className="font-medium text-slate-700 mb-1">About the kinds</p>
           <ul className="list-disc list-inside space-y-1 pl-1">
-            <li><span className="font-medium text-slate-700">notify</span>: a gateway <code className="font-mono">/webhooks/&lt;name&gt;</code> POST that renders a message and delivers it straight to a channel — no agent turn, no flow. Minted by the <code className="font-mono">webhook</code> tool or declared in <code className="font-mono">hooks.mappings</code>.</li>
-            <li><span className="font-medium text-slate-700">agent turn</span>: a gateway <code className="font-mono">/webhooks</code> endpoint (the built-in <code className="font-mono">wake</code>/<code className="font-mono">agent</code>, a minted one, or a mapping) that runs an isolated agent turn on the payload.</li>
+            <li><span className="font-medium text-slate-700">notify</span>: a runtime <code className="font-mono">/webhooks/&lt;name&gt;</code> POST that renders a message and delivers it straight to a channel — no agent turn, no flow. Minted by the <code className="font-mono">webhook</code> tool or declared in <code className="font-mono">hooks.mappings</code>.</li>
+            <li><span className="font-medium text-slate-700">agent turn</span>: a runtime <code className="font-mono">/webhooks</code> endpoint (the built-in <code className="font-mono">wake</code>/<code className="font-mono">agent</code>, a minted one, or a mapping) that runs an isolated agent turn on the payload.</li>
             <li><span className="font-medium text-slate-700">one-shot</span>: per-run URL minted by <code className="font-mono">rt.webhook.register()</code> from inside a flow. Dies after one POST or expiry, whichever comes first.</li>
             <li><span className="font-medium text-slate-700">flow trigger</span>: persistent URL declared in a flow's <code className="font-mono">## Trigger</code>. Every POST starts a new flow run. Owned by <code className="font-mono">flow.build</code> — remove the flow to revoke.</li>
             <li><span className="font-medium text-slate-700">consumer</span>: non-flow callback or event-topic registered by another plugin / subsystem. Lifecycle owned by whatever subsystem registered it.</li>

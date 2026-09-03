@@ -77,12 +77,12 @@ describe("Agent Detail registration gate", () => {
   });
 
   it("shows a roster failure instead of treating it as a missing agent", () => {
-    state.monitor.error = "gateway unavailable";
+    state.monitor.error = "runtime unavailable";
 
     renderRoute();
 
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Could not load this agent: gateway unavailable",
+      "Could not load this agent: runtime unavailable",
     );
     expect(screen.queryByRole("heading", { name: "Agent not found" })).not.toBeInTheDocument();
     expect(state.toolsTab).not.toHaveBeenCalled();

@@ -66,8 +66,8 @@ export function VoiceHealthSection() {
     };
 
     if (gatewayStatus !== "connected") {
-      updateCheck(0, { status: "idle", detail: "Skipped -- gateway not connected" });
-      skip(1, "gateway not connected");
+      updateCheck(0, { status: "idle", detail: "Skipped -- runtime not connected" });
+      skip(1, "runtime not connected");
       return;
     }
 
@@ -89,7 +89,7 @@ export function VoiceHealthSection() {
         status: tunnelConfigured ? "pass" : "fail",
         detail: tunnelConfigured
           ? `${res.payload?.voiceBotUrl}`
-          : res.payload?.reason || "VOICE_BOT_URL is not set on the gateway",
+          : res.payload?.reason || "VOICE_BOT_URL is not set on the runtime",
       });
     } catch {
       updateCheck(0, { status: "fail", detail: "Could not query tunnel status" });
@@ -112,7 +112,7 @@ export function VoiceHealthSection() {
       updateCheck(1, {
         status: tunnelConnected ? "pass" : "fail",
         detail: tunnelConnected
-          ? `Gateway ${res.payload?.gatewayId}`
+          ? `Runtime ${res.payload?.gatewayId}`
           : "Tunnel WebSocket is not connected to the voice-bot",
       });
     } catch {
@@ -206,7 +206,7 @@ export function VoiceHealthSection() {
             ) : null}
           </h2>
           <p className="text-xs text-muted-foreground">
-            Traces the real voice path: gateway tunnel to shared voice-bot.
+            Traces the real voice path: runtime tunnel to shared voice-bot.
             {voiceBotVersion && <span className="ml-2 font-mono">v{voiceBotVersion}</span>}
           </p>
         </div>

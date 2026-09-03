@@ -157,7 +157,7 @@ function showGatewayReconnectedToast(
   const description = uiStale
     ? `Reload when you are ready to pick it up. · ${reconnectedAt}`
     : restartConfirmed
-      ? `The gateway restarted and is back online. · ${reconnectedAt}`
+      ? `The runtime restarted and is back online. · ${reconnectedAt}`
       : `The live connection is back. · ${reconnectedAt}`;
 
   toast.warning(title, {

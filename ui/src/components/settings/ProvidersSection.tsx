@@ -1517,7 +1517,7 @@ export function ProvidersSection({
                           title={
                             p.envSource === "process"
                               ? "This key comes from a container/system env var. Migrate copies it into the secure store (no restart); the env var stays as an inert fallback."
-                              : "This provider's key lives in an env var (legacy). Migrate moves it into the secure store so it's managed here -- no gateway restart."
+                              : "This provider's key lives in an env var (legacy). Migrate moves it into the secure store so it's managed here -- no runtime restart."
                           }
                         >
                           {migrating === p.id ? (

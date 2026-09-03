@@ -670,7 +670,7 @@ const MAKE_RULE_PROMPT = {
   label: "Help me with routing rules",
   prompt:
     "What are model routing rules, and what are they used for? Explain briefly, show me my " +
-    "current routing, and suggest a sensible routing setup for this instance. Ask me before " +
+    "current routing, and suggest a sensible routing setup for this installation. Ask me before " +
     "changing anything.",
 };
 
@@ -720,7 +720,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Per-chat effort is controlled from the chat composer and outranks these defaults.",
     },
     summary:
-      "Settings → Agent Models, Effort tab: instance-wide global and per-model thinking defaults. " +
+      "Settings → Agent Models, Effort tab: installation-wide global and per-model thinking defaults. " +
       "Per-chat effort wins, followed by a per-model override, the global default, an agent-specific " +
       "default, and the model catalogue default. Changes apply immediately through hashed atomic config patches.",
     skills: ["ui-models"],

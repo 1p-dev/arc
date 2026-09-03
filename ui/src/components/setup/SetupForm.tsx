@@ -260,7 +260,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               Your AI operations,<br />one dashboard.
             </h2>
             <p className="text-base opacity-60 leading-relaxed">
-              Sign in to your instance to deploy agent teams, coordinate jobs, and keep every run on track, all from one place.
+              Sign in to your installation to deploy agent teams, coordinate jobs, and keep every run on track, all from one place.
             </p>
           </div>
 
@@ -281,12 +281,12 @@ export function SetupForm({ initialError }: SetupFormProps) {
         <div className="w-full max-w-sm">
           <div className="space-y-2 mb-8">
             <h1 className="text-2xl font-bold text-foreground tracking-tight">
-              {direct ? "Connect to gateway" : "Sign in"}
+              {direct ? "Connect to runtime" : "Sign in"}
             </h1>
             <p className="text-sm text-muted-foreground">
               {direct
-                ? "Enter your gateway URL and token."
-                : "Enter your instance URL and credentials to get started."}
+                ? "Enter your runtime URL and token."
+                : "Enter your installation URL and credentials to get started."}
             </p>
           </div>
 
@@ -294,7 +294,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
             {direct ? (<>
             {/* Direct mode: Gateway URL + Token */}
             <div className="space-y-2">
-              <label htmlFor="gateway-url" className="text-sm font-medium text-foreground">Gateway URL</label>
+              <label htmlFor="gateway-url" className="text-sm font-medium text-foreground">Runtime URL</label>
               <input
                 id="gateway-url"
                 name="gateway-url"
@@ -328,7 +328,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
                   autoCorrect="off"
                   spellCheck={false}
                   className={inputCls + " pr-11 font-mono"}
-                  placeholder="Gateway auth token"
+                  placeholder="Runtime auth token"
                   type={showPassword ? "text" : "password"}
                   value={form.token}
                   onChange={(e) => set("token", e.target.value)}
@@ -449,7 +449,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
             {!direct && !gatewayReachable && !retryingConnection && (
               <div className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                <span>Your instance is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</span>
+                <span>Your installation is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</span>
               </div>
             )}
 

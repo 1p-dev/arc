@@ -360,7 +360,7 @@ export function EntityProjectsTab({
   if (!enabled) {
     return (
       <p className="py-12 text-center text-sm text-muted-foreground">
-        Projects are not available on this gateway.
+        Projects are not available on this runtime.
       </p>
     );
   }

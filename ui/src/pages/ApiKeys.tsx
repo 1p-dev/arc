@@ -155,7 +155,7 @@ const API_KEYS_ASSIST_DEF = defineAssist({
       "The assistant can explain what a key is for, how expiry and revocation work, and what to do about a leaked one. Creating and revoking keys is an operator-only security action; no agent tool is wired for it.",
   },
   summary:
-    "Admin > API keys: the credentials external apps use to reach this instance's LLM endpoints. Each row shows " +
+    "Admin > API keys: the credentials external apps use to reach this installation's LLM endpoints. Each row shows " +
     "the key's name, its safe prefix, when it was made, when it expires, when it was last used, and what it has " +
     "spent over the last 30 days in tokens and cost. The full key is shown exactly once, at creation. Revoking " +
     "one cuts off every app using it immediately. The endpoints themselves are on Admin > LLM Endpoints.",
@@ -323,7 +323,7 @@ export default function ApiKeys() {
         ...(expiresAt === null ? {} : { expiresAt }),
       });
       const token = res.token;
-      if (!token) throw new Error("The gateway did not return a key.");
+      if (!token) throw new Error("The runtime did not return a key.");
       setCreateOpen(false);
       setKeyName("");
       setExpiryPreset("never");
@@ -367,7 +367,7 @@ export default function ApiKeys() {
               title="Help with API keys"
             />
           }
-          description="The credentials external apps use to reach this instance. Each is shown in full exactly once, when you create it."
+          description="The credentials external apps use to reach this installation. Each is shown in full exactly once, when you create it."
         />
 
         {error ? (

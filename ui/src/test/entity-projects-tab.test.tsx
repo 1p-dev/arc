@@ -216,10 +216,10 @@ describe("EntityProjectsTab", () => {
     expect(defaultProject).toBeDisabled();
   });
 
-  it("shows the capability fallback on older gateways", () => {
+  it("shows the capability fallback on older runtimes", () => {
     state.enabled = false;
     renderTab({ entityType: "workspace", entityId: "workspace-1", entityLabel: "this workspace" });
-    expect(screen.getByText("Projects are not available on this gateway.")).toBeInTheDocument();
+    expect(screen.getByText("Projects are not available on this runtime.")).toBeInTheDocument();
     expect(state.getEntityProjectIds).not.toHaveBeenCalled();
   });
 

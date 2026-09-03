@@ -278,7 +278,7 @@ describe("ActiveAgents", () => {
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
     expect(screen.getByText("Launch plan")).toBeInTheDocument();
     expect(screen.getByText("Market research")).toBeInTheDocument();
-    expect(screen.getByText(/Live conversations on this instance\. 2 active conversations\./)).toBeInTheDocument();
+    expect(screen.getByText(/Live conversations on this installation\. 2 active conversations\./)).toBeInTheDocument();
   });
 
   it("does not mount the active-conversation request while project scope is unresolved", () => {

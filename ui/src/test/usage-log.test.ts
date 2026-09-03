@@ -98,7 +98,7 @@ describe("normaliseUsageLog", () => {
     expect(normaliseUsageLog({ events: [null, 3, "x"] }).events).toEqual([]);
   });
 
-  it("does not invent a duration when the gateway did not record one", () => {
+  it("does not invent a duration when the runtime did not record one", () => {
     const [event] = normaliseUsageLog({ events: [{ id: 6 }] }).events;
 
     expect(event?.durationMs).toBeNull();

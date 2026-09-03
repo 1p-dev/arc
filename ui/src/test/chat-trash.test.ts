@@ -242,7 +242,7 @@ describe("chat trash lifecycle", () => {
     });
   });
 
-  it("purges the gateway session before removing the trash row", async () => {
+  it("purges the runtime session before removing the trash row", async () => {
     const request = vi.fn()
       .mockResolvedValueOnce({ ok: true, payload: { aborted: false } })
       .mockResolvedValueOnce({ ok: true, payload: { activeKey: "agent:main:aa:chat-3", members: [] } })
@@ -444,7 +444,7 @@ describe("chat trash lifecycle", () => {
     ]);
   });
 
-  it("leaves an absent linked child for gateway force verification", async () => {
+  it("leaves an absent linked child for runtime force verification", async () => {
     const root = trashedChat({
       sessionKey: "agent:main:aa:broken-root",
       sessionId: "session-root",
@@ -577,7 +577,7 @@ describe("chat trash lifecycle", () => {
     ]);
   });
 
-  it("keeps the trash row when gateway purging fails", async () => {
+  it("keeps the trash row when runtime purging fails", async () => {
     const request = vi.fn()
       .mockResolvedValueOnce({ ok: true, payload: { aborted: false } })
       .mockResolvedValueOnce({ ok: true, payload: { activeKey: "agent:main:aa:chat-4", members: [] } })

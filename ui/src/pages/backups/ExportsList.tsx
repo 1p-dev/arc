@@ -109,7 +109,7 @@ export async function runCreateExport(
     const msg = err instanceof Error ? err.message : String(err);
     toast.error(
       /unknown method/i.test(msg)
-        ? "Backup isn't available on this gateway — rebuild the Easy plugin and restart the gateway."
+        ? "Backup isn't available on this runtime — rebuild the Easy plugin and restart the runtime."
         : msg,
     );
     return false;

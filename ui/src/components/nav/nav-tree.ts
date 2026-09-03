@@ -110,15 +110,15 @@ export const MAIN_NAV: NavNode[] = [
 ];
 
 export const ADMIN_NAV: NavNode[] = [
-  { key: "admin-overview", to: "/admin", label: "Overview", description: "Instance name, gateway state and version, and every Admin page", icon: LayoutDashboard },
+  { key: "admin-overview", to: "/admin", label: "Overview", description: "Installation name, runtime state and version, and every Admin page", icon: LayoutDashboard },
   {
     key: "admin-instance",
-    label: "Instance",
+    label: "Installation",
     icon: Server,
     children: [
       { key: "admin-resources", to: "/admin/resources", label: "Resources", description: "Live machine health: memory, CPU, disk, pressure, browser processes and top processes", icon: Cpu },
-      { key: "admin-maintenance", to: "/admin/gateway", label: "Gateway", icon: Wrench, description: "Connection details, session key and language, live status, Advanced and Development toggles, flush caches, restart, and component versions" },
-      { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this instance looks to everyone: its name, logo and colours" },
+      { key: "admin-maintenance", to: "/admin/gateway", label: "Runtime", icon: Wrench, description: "Connection details, session key and language, live status, Advanced and Development toggles, flush caches, restart, and component versions" },
+      { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this installation looks to everyone: its name, logo and colours" },
       { key: "admin-user", to: "/admin/user", label: "User", icon: UserRound, description: "Your own name, role and picture, and the light or dark theme for this browser" },
       { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", icon: BarChart3 },
       { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Export and import projects or selected resources as portable zip archives", icon: Archive },
@@ -152,7 +152,7 @@ export const ADMIN_NAV: NavNode[] = [
     icon: ShieldCheck,
     children: [
       { key: "admin-vault", to: "/admin/vault", label: "Vault", description: "Encrypted API keys, private keys, passwords, bundles and secure notes", icon: FileKey2 },
-      { key: "admin-api-keys", to: "/admin/api-keys", label: "API keys", description: "The keys external apps use to reach this instance through its LLM endpoints", icon: KeyRound },
+      { key: "admin-api-keys", to: "/admin/api-keys", label: "API keys", description: "The keys external apps use to reach this installation through its LLM endpoints", icon: KeyRound },
       { key: "admin-devices", to: "/admin/devices", label: "Devices", description: "Paired devices: pair a new one or revoke access", icon: MonitorSmartphone },
     ],
   },

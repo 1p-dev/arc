@@ -14,7 +14,7 @@ const PROJECTS_ASSIST_DEF = defineAssist({
       "and this chat's project are separate scopes, so changing one must never be presented as changing the other. " +
       "The Advanced tab starts a logged assistant review for project deletion and requires an itemised plan " +
       "and explicit confirmation before any destructive action. " +
-      "Projects can be switched off on a gateway, in which case the page and tools are unavailable.",
+      "Projects can be switched off on a runtime, in which case the page and tools are unavailable.",
   },
   summary:
     "Manage the currently selected project: review recent chats and metrics, manage its details, update " +
@@ -51,7 +51,7 @@ export default function Projects() {
     return (
       <PageShell>
         <p className="py-12 text-center text-sm text-muted-foreground">
-          Projects are not available on this gateway.
+          Projects are not available on this runtime.
         </p>
       </PageShell>
     );

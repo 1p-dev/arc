@@ -102,7 +102,7 @@ export function SystemResourcesChip({
       : "text-[hsl(var(--topbar-icon-color))]";
 
   const title = stale
-    ? "Resources: readings are stale (no fresh sample from the gateway)"
+    ? "Resources: readings are stale (no fresh sample from the runtime)"
     : `Resources: memory ${memStr}${memPct !== null ? ` (${Math.round(memPct)}% of limit)` : ""} · CPU ${cpuStr} (${snapshot.state})`;
 
   return (

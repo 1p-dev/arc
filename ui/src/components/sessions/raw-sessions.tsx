@@ -1233,7 +1233,7 @@ export function SessionDetailView({
         </div>
         <div className="sm:ml-9">
           <MetadataDisclosure title="Session index metadata" data={session as unknown as Record<string, unknown>} />
-          {meta.meta ? <MetadataDisclosure title="Gateway session metadata" data={meta.meta} /> : null}
+          {meta.meta ? <MetadataDisclosure title="Runtime session metadata" data={meta.meta} /> : null}
           {meta.tokenBreakdown ? (
             <MetadataDisclosure title="Token analysis" data={meta.tokenBreakdown} />
           ) : null}

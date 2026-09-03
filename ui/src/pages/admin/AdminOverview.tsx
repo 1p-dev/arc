@@ -20,8 +20,8 @@ const OVERVIEW_ASSIST = defineAssist({
     notes: "A directory page. The pages it links to carry their own coverage.",
   },
   summary:
-    "Admin > Overview: the landing page of the Admin menu. Shows the instance name, gateway " +
-    "connection state and gateway version, then links to every Admin page grouped as the menu " +
+    "Admin > Overview: the landing page of the Admin menu. Shows the installation name, runtime " +
+    "connection state and runtime version, then links to every Admin page grouped as the menu " +
     "groups them.",
   panel: {
     autoOpen: true,
@@ -67,7 +67,7 @@ export default function AdminOverview() {
         <PageHeader
           icon={LayoutDashboard}
           title="Admin"
-          description="Everything you configure or supervise about this instance."
+          description="Everything you configure or supervise about this installation."
         />
       }
     >
@@ -75,11 +75,11 @@ export default function AdminOverview() {
         <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-1">
-              <dt className="text-xs font-medium text-muted-foreground">Instance</dt>
+              <dt className="text-xs font-medium text-muted-foreground">Installation</dt>
               <dd className="text-sm text-foreground">{settings.siteName || "Easy"}</dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-xs font-medium text-muted-foreground">Gateway</dt>
+              <dt className="text-xs font-medium text-muted-foreground">Runtime</dt>
               <dd className="flex items-center gap-2 text-sm text-foreground">
                 <span
                   aria-hidden="true"
