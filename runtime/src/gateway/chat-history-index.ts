@@ -127,6 +127,17 @@ const ORPHAN_SWEEP_CURSOR_META_KEY = "chat_history_orphan_sweep_cursor";
 const log = createSubsystemLogger("gateway/chat-history-index");
 const LOCATOR_CATCHUP_BATCH_SIZE = 16;
 const LOCATOR_CATCHUP_INTERVAL_MS = 1_000;
+// The 1s cadence is for catching up fast when there is something to catch up.
+// When both lanes report idle there is nothing to be quick about, and the tick
+// is not free: picking a candidate scans `session_locator_state` (no index on
+// the ordering) and joins it to `session_index` and `chat_history_index`, then
+// sorts in a temp b-tree. Measured on a 7.4k-session tenant that is ~10ms of
+// synchronous SQLite per pick, and the two lanes together were 68% of the whole
+// gateway's non-idle CPU on a tenant with no traffic at all (#679). The catch-up
+// the pickers look for is a one-time v6 -> v7 header promotion, so on a tenant
+// whose rows are all current the answer is permanently empty and the scan is
+// permanent waste. Back off to a slow poll while idle and wake on a hint.
+const LOCATOR_CATCHUP_IDLE_MAX_INTERVAL_MS = 60_000;
 const LOCATOR_CATCHUP_FAILED_RETRY_MS = 5 * 60 * 1000;
 const MAX_LOCATOR_PRIORITY_HINTS = 256;
 
@@ -237,6 +248,13 @@ interface SessionLocatorCatchupRuntime {
   resolverHints: Map<string, true>;
   foregroundReads: Map<string, number>;
   stats: SessionLocatorCatchupStats;
+  /**
+   * Consecutive ticks that found no work, driving the idle backoff. Optional so
+   * a runtime already published on `globalThis` by an earlier evaluation of this
+   * module keeps working without a version bump (the loader evaluates the graph
+   * twice; a bump would discard the live scheduler's state).
+   */
+  idleStreak?: number;
 }
 
 const runtimeCacheGlobal = globalThis as typeof globalThis & {
@@ -2779,6 +2797,7 @@ function queueLocatorPriorityHint(sessionKey: string, reason: SessionLocatorPrio
   hints.delete(sessionKey);
   hints.set(sessionKey, true);
   trimLocatorPriorityHints(hints);
+  wakeSessionLocatorCatchup();
 }
 
 function writeLocatorReady(sessionKey: string, cursorSeq: number): void {
@@ -3263,21 +3282,34 @@ function runReportRepairWorkerSlice(): boolean {
   return true;
 }
 
-/** Alternate the two cheap derived-index lanes; fall through when one is idle. */
-export function runSessionLocatorBackgroundSliceForTests(): void {
+/**
+ * Alternate the two cheap derived-index lanes; fall through when one is idle.
+ * Returns whether this slice found anything to do, which is what the scheduler
+ * backs off on.
+ */
+export function runSessionLocatorBackgroundSliceForTests(): boolean {
   const runtime = locatorCatchupRuntime();
   const lane = runtime.nextLane;
   runtime.nextLane = lane === "locator" ? "report" : "locator";
   if (lane === "report") {
-    if (!runReportRepairWorkerSlice()) {
-      runSessionLocatorCatchupSliceForTests();
+    if (runReportRepairWorkerSlice()) {
+      return true;
     }
-    return;
+    return runSessionLocatorCatchupSliceForTests().status !== "idle";
   }
   const locator = runSessionLocatorCatchupSliceForTests();
-  if (locator.status === "idle") {
-    runReportRepairWorkerSlice();
+  if (locator.status !== "idle") {
+    return true;
   }
+  return runReportRepairWorkerSlice();
+}
+
+/** Doubling backoff from the base cadence to the idle ceiling. */
+export function locatorCatchupDelayMs(idleStreak: number): number {
+  const streak = Number.isFinite(idleStreak) ? Math.max(0, Math.floor(idleStreak)) : 0;
+  const steps = Math.min(streak, 30);
+  const delay = LOCATOR_CATCHUP_INTERVAL_MS * 2 ** steps;
+  return Math.min(delay, LOCATOR_CATCHUP_IDLE_MAX_INTERVAL_MS);
 }
 
 function scheduleSessionLocatorCatchupSlice(): void {
@@ -3285,18 +3317,42 @@ function scheduleSessionLocatorCatchupSlice(): void {
   if (!runtime.started || runtime.timer) {
     return;
   }
-  runtime.timer = setTimeout(() => {
-    runtime.timer = undefined;
-    if (!runtime.started) {
-      return;
-    }
-    try {
-      runSessionLocatorBackgroundSliceForTests();
-    } finally {
-      scheduleSessionLocatorCatchupSlice();
-    }
-  }, LOCATOR_CATCHUP_INTERVAL_MS);
+  runtime.timer = setTimeout(
+    () => {
+      runtime.timer = undefined;
+      if (!runtime.started) {
+        return;
+      }
+      try {
+        const worked = runSessionLocatorBackgroundSliceForTests();
+        runtime.idleStreak = worked ? 0 : (runtime.idleStreak ?? 0) + 1;
+      } finally {
+        scheduleSessionLocatorCatchupSlice();
+      }
+    },
+    locatorCatchupDelayMs(runtime.idleStreak ?? 0),
+  );
   runtime.timer.unref?.();
+}
+
+/**
+ * A hint is new work arriving while the loop may be asleep, so it returns the
+ * scheduler to the base cadence rather than waiting out a backed-off delay. The
+ * re-arm keeps the base interval instead of firing now: a hint must not turn
+ * into synchronous SQLite work on the caller's own tick.
+ */
+function wakeSessionLocatorCatchup(): void {
+  const runtime = locatorCatchupRuntime();
+  const wasIdle = (runtime.idleStreak ?? 0) > 0;
+  runtime.idleStreak = 0;
+  if (!runtime.started || !wasIdle) {
+    return;
+  }
+  if (runtime.timer) {
+    clearTimeout(runtime.timer);
+    runtime.timer = undefined;
+  }
+  scheduleSessionLocatorCatchupSlice();
 }
 
 /** Start the single low-priority in-process locator catch-up loop. */
@@ -3331,6 +3387,7 @@ export function resetSessionLocatorCatchupRuntimeForTests(): void {
   runtime.resolverHints.clear();
   runtime.foregroundReads.clear();
   runtime.nextLane = "locator";
+  runtime.idleStreak = 0;
   runtime.stats = {
     slices: 0,
     rows: 0,

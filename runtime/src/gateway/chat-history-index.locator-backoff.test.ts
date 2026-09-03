@@ -1,0 +1,108 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import {
+  locatorCatchupDelayMs,
+  prioritizeSessionLocator,
+  resetSessionLocatorCatchupRuntimeForTests,
+  startSessionLocatorCatchupWorker,
+  stopSessionLocatorCatchupWorker,
+} from "./chat-history-index.js";
+import { resetCompactionReportsStoreForTest } from "./compaction-reports-store.js";
+
+/**
+ * #679. The locator catch-up loop fired every second for ever, and each firing
+ * pays for picking a candidate: a scan of `session_locator_state`, two joins and
+ * a temp-b-tree sort. On the ai.host.example.com tenant (7.4k sessions, no traffic) the
+ * two lanes were 68% of the whole gateway's non-idle CPU, and the promotion they
+ * look for was already complete, so every one of those scans found nothing.
+ *
+ * The loop must therefore back off while it is finding nothing, and come back to
+ * the base cadence the moment something hints at work.
+ */
+
+let tempDir: string;
+let originalStateDir: string | undefined;
+
+beforeEach(() => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "locator-backoff-"));
+  originalStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = tempDir;
+  setEasyDbPathForTests(path.join(tempDir, "easy.db"));
+  resetSessionLocatorCatchupRuntimeForTests();
+  resetCompactionReportsStoreForTest();
+});
+
+afterEach(() => {
+  stopSessionLocatorCatchupWorker();
+  vi.useRealTimers();
+  resetSessionLocatorCatchupRuntimeForTests();
+  resetCompactionReportsStoreForTest();
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  if (originalStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = originalStateDir;
+  }
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+/** Virtual milliseconds between consecutive firings of the catch-up timer. */
+function observedDelays(count: number): number[] {
+  const delays: number[] = [];
+  let previous = Date.now();
+  for (let i = 0; i < count; i += 1) {
+    vi.advanceTimersToNextTimer();
+    const now = Date.now();
+    delays.push(now - previous);
+    previous = now;
+  }
+  return delays;
+}
+
+describe("session locator catch-up idle backoff", () => {
+  it("doubles the delay from the base cadence to the idle ceiling", () => {
+    expect(locatorCatchupDelayMs(0)).toBe(1_000);
+    expect(locatorCatchupDelayMs(1)).toBe(2_000);
+    expect(locatorCatchupDelayMs(2)).toBe(4_000);
+    expect(locatorCatchupDelayMs(6)).toBe(60_000);
+    // The cap holds however long the tenant stays quiet, and a silly streak
+    // cannot overflow the shift into 0 or Infinity.
+    expect(locatorCatchupDelayMs(400)).toBe(60_000);
+    expect(locatorCatchupDelayMs(-1)).toBe(1_000);
+  });
+
+  it("stops scanning once a second when there is nothing to catch up", () => {
+    vi.useFakeTimers();
+    startSessionLocatorCatchupWorker();
+
+    const delays = observedDelays(8);
+
+    // First tick keeps the base cadence: an idle tenant must still be checked
+    // promptly once after the worker starts.
+    expect(delays[0]).toBe(1_000);
+    // ...and then the loop gets out of the way.
+    expect(delays.at(-1)).toBe(60_000);
+    for (let i = 1; i < delays.length; i += 1) {
+      expect(delays[i]).toBeGreaterThanOrEqual(delays[i - 1]);
+    }
+    // Eight idle firings used to cost eight seconds of wall time and eight
+    // candidate scans; they now span more than three minutes.
+    const total = delays.reduce((sum, value) => sum + value, 0);
+    expect(total).toBeGreaterThan(180_000);
+  });
+
+  it("returns to the base cadence when a hint arrives while it is backed off", () => {
+    vi.useFakeTimers();
+    startSessionLocatorCatchupWorker();
+    const backedOff = observedDelays(8);
+    expect(backedOff.at(-1)).toBe(60_000);
+
+    prioritizeSessionLocator("agent:main:aa:hinted", "watched");
+
+    expect(observedDelays(1)).toEqual([1_000]);
+  });
+});
