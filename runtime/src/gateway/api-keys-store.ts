@@ -9,7 +9,11 @@ import { getEasyDb } from "../easy-db/database.js";
 // (easy-db/database.ts). The easy.db handle is shared, so a separate
 // store-path override would be redundant and is deliberately not exported.
 
-export type ApiKeyScope = "completions" | "history.read";
+// `phone-line`: the key a telephony provider presents on /v1/chat/completions
+// for one registered line (voice/telephony/lines.ts). The direct endpoint,
+// which refuses every other scoped key, accepts this scope as a line and
+// nothing else; the line row, not the key, says which agent answers.
+export type ApiKeyScope = "completions" | "history.read" | "phone-line";
 
 export type ApiKeyRecord = {
   id: string;
@@ -32,7 +36,7 @@ const API_KEY_ID_PREFIX = "ak_";
 const KEY_PREFIX_DISPLAY_LENGTH = 12;
 const LAST_USED_WRITE_THROTTLE_MS = 60_000;
 
-const KNOWN_SCOPES = new Set<string>(["completions", "history.read"]);
+const KNOWN_SCOPES = new Set<string>(["completions", "history.read", "phone-line"]);
 
 type ApiKeyRow = {
   id: string;

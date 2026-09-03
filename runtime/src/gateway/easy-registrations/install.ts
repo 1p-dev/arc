@@ -126,6 +126,7 @@ import { onProjectsChanged } from "../../projects/events.js";
 import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
 import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
 import { registerEasyVaultReferenceSources } from "../../vault/reference-sources.js";
+import { installPhoneLineWebhooks } from "../../voice/telephony/lines.js";
 import { workspaceCallerContext } from "../../workspaces/access.js";
 import { registerCoreGatewayHandler } from "../server-methods.js";
 import { registerCoordinatorSpawnGuard } from "./coordinator-spawn-guard.js";
@@ -421,6 +422,9 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   registerContactsGatewayV4(api);
   registerWebhookVerbs(api);
   registerWebhookIngressRoute(api);
+  // Phone lines: the subscription rows persist, the in-process callbacks do
+  // not. Re-arm one per registered line so /webhooks/<lineId> delivers again.
+  bootTimeSync("phone-lines:webhooks", () => installPhoneLineWebhooks());
   startDispatcherV4(api);
 
   // §15 lifecycle: rehydrate the runs a restart interrupted (operator ruling,

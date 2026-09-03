@@ -1,0 +1,323 @@
+/**
+ * The phone line registry: one row per line in `<state>/phone-lines.db`.
+ *
+ * A line is a key (planning/voice/telephony-bridge.md): the `ek_` key the
+ * provider presents lives in the api-keys store; this store holds what the
+ * key means -- the agent it is scoped to, the provider, the numbers, which
+ * numbers are the operator's, the control recipe and the webhook secret.
+ *
+ * Mirrors agents/providers/store.ts: node:sqlite, the runtime process the
+ * single writer, deliberately fail-open. If the file cannot be opened, reads
+ * answer "no lines" and writes throw; the runtime must never crash-loop over
+ * telephony data.
+ */
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { resolveEasyStateDir } from "../../canon/paths.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { normalizeControlRecipe, type PhoneLineControlRecipe } from "./control.js";
+
+const log = createSubsystemLogger("phone-lines-store");
+
+const SCHEMA_VERSION = 1;
+
+export const PHONE_LINE_MODES = ["brain", "consult"] as const;
+export type PhoneLineMode = (typeof PHONE_LINE_MODES)[number];
+export const DEFAULT_PHONE_LINE_MODE: PhoneLineMode = "brain";
+
+export function isPhoneLineMode(value: unknown): value is PhoneLineMode {
+  return typeof value === "string" && (PHONE_LINE_MODES as readonly string[]).includes(value);
+}
+
+export type PhoneLineRecord = {
+  lineId: string;
+  /** The agent every call on this line is answered by. */
+  agentId: string;
+  name?: string;
+  /** An open string: `vapi` first; any platform that takes a custom-LLM URL, posts webhook events and exposes say and end controls. */
+  provider: string;
+  /** `brain`: the provider calls our /v1 every turn (v1, the only mode implemented). `consult` is reserved for v2. */
+  mode: PhoneLineMode;
+  /** The line's own numbers. */
+  numbers: string[];
+  /** Numbers that belong to the operator: calls from them join the agent's main chat. */
+  operatorNumbers: string[];
+  control?: PhoneLineControlRecipe;
+  /** The api-keys row holding the line key's hash. */
+  apiKeyId: string;
+  keyPrefix: string;
+  /** Presented by the provider on webhook events; a line without one relies on the call id alone. */
+  webhookSecret?: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+type StoreState = {
+  db: DatabaseSync;
+  statements: Map<string, ReturnType<DatabaseSync["prepare"]>>;
+};
+
+let state: StoreState | null = null;
+let openFailed = false;
+let dbPathOverride: string | null = null;
+
+/** Test hook: point the store at a temp file (null = default state dir). */
+export function setPhoneLinesDbPathForTests(p: string | null): void {
+  closePhoneLinesStore();
+  dbPathOverride = p;
+  openFailed = false;
+}
+
+export function closePhoneLinesStore(): void {
+  try {
+    state?.db.close();
+  } catch {
+    // already closed
+  }
+  state = null;
+}
+
+function phoneLinesDbPath(): string {
+  if (dbPathOverride) {
+    return dbPathOverride;
+  }
+  // Hermetic tests that do not point the store anywhere get an empty
+  // in-memory db, never a developer's real registry.
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+    return ":memory:";
+  }
+  return path.join(resolveEasyStateDir(), "phone-lines.db");
+}
+
+function migrate(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS phone_lines (
+      line_id               TEXT PRIMARY KEY,
+      agent_id              TEXT NOT NULL,
+      name                  TEXT,
+      provider              TEXT NOT NULL,
+      mode                  TEXT NOT NULL DEFAULT 'brain',
+      numbers_json          TEXT NOT NULL,
+      operator_numbers_json TEXT NOT NULL,
+      control_json          TEXT,
+      api_key_id            TEXT NOT NULL,
+      key_prefix            TEXT NOT NULL,
+      webhook_secret        TEXT,
+      created_at            INTEGER NOT NULL,
+      updated_at            INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_phone_lines_agent ON phone_lines(agent_id);
+    CREATE INDEX IF NOT EXISTS idx_phone_lines_api_key ON phone_lines(api_key_id);
+    CREATE TABLE IF NOT EXISTS phone_lines_settings (
+      key        TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL
+    );
+  `);
+  const row = db.prepare(`SELECT value_json FROM phone_lines_settings WHERE key = 'schema_version'`).get() as
+    | { value_json: string }
+    | undefined;
+  const current = row ? Number(JSON.parse(row.value_json)) : 0;
+  if (!Number.isFinite(current) || current > SCHEMA_VERSION) {
+    // The store-open notices (agents/store-open-events.ts) word each store
+    // for the operator and know only providers and routing; a telephony
+    // registry is not worth a third wording yet, so this one logs.
+    log.warn(
+      `phone lines store schema ${row?.value_json ?? "unreadable"} is newer than this build's ${SCHEMA_VERSION}`,
+    );
+  }
+  if (current < SCHEMA_VERSION) {
+    db.prepare(
+      `INSERT INTO phone_lines_settings (key, value_json) VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    ).run(JSON.stringify(SCHEMA_VERSION));
+  }
+}
+
+function open(): StoreState | null {
+  if (state) {
+    return state;
+  }
+  if (openFailed) {
+    return null;
+  }
+  try {
+    const sqlite = requireNodeSqlite();
+    const file = phoneLinesDbPath();
+    if (file !== ":memory:") {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+    }
+    const db = new sqlite.DatabaseSync(file);
+    // Same order and value as the providers store (#563): busy_timeout first,
+    // because the WAL pragma is itself a write on a database not yet in WAL.
+    db.exec("PRAGMA busy_timeout = 5000;");
+    db.exec("PRAGMA journal_mode = WAL;");
+    migrate(db);
+    state = { db, statements: new Map() };
+    return state;
+  } catch (err) {
+    openFailed = true;
+    const detail = err instanceof Error ? err.message : String(err);
+    log.warn(`phone lines store unavailable: ${detail}; lines read as none until restart`);
+    return null;
+  }
+}
+
+function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
+  let prepared = s.statements.get(sql);
+  if (!prepared) {
+    prepared = s.db.prepare(sql);
+    s.statements.set(sql, prepared);
+  }
+  return prepared;
+}
+
+function requireStore(): StoreState {
+  const s = open();
+  if (!s) {
+    throw new Error("phone line store unavailable");
+  }
+  return s;
+}
+
+type PhoneLineRow = {
+  line_id: string;
+  agent_id: string;
+  name: string | null;
+  provider: string;
+  mode: string;
+  numbers_json: string;
+  operator_numbers_json: string;
+  control_json: string | null;
+  api_key_id: string;
+  key_prefix: string;
+  webhook_secret: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+function parseStringList(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseControl(raw: string | null): PhoneLineControlRecipe | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    return normalizeControlRecipe(JSON.parse(raw) as unknown);
+  } catch {
+    return undefined;
+  }
+}
+
+function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
+  const control = parseControl(row.control_json);
+  return {
+    lineId: row.line_id,
+    agentId: row.agent_id,
+    ...(row.name ? { name: row.name } : {}),
+    provider: row.provider,
+    mode: isPhoneLineMode(row.mode) ? row.mode : DEFAULT_PHONE_LINE_MODE,
+    numbers: parseStringList(row.numbers_json),
+    operatorNumbers: parseStringList(row.operator_numbers_json),
+    ...(control ? { control } : {}),
+    apiKeyId: row.api_key_id,
+    keyPrefix: row.key_prefix,
+    ...(row.webhook_secret ? { webhookSecret: row.webhook_secret } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const SELECT_COLUMNS = `line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json,
+  api_key_id, key_prefix, webhook_secret, created_at, updated_at`;
+
+/** Every line, oldest first; a line for one agent when `agentId` is given. Fail-open: empty when the store is unavailable. */
+export function listPhoneLines(filter?: { agentId?: string }): PhoneLineRecord[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  try {
+    const rows = filter?.agentId
+      ? (stmt(s, `SELECT ${SELECT_COLUMNS} FROM phone_lines WHERE agent_id = ? ORDER BY created_at ASC`).all(
+          filter.agentId,
+        ) as PhoneLineRow[])
+      : (stmt(s, `SELECT ${SELECT_COLUMNS} FROM phone_lines ORDER BY created_at ASC`).all() as PhoneLineRow[]);
+    return rows.map(rowToRecord);
+  } catch (err) {
+    log.warn(`phone lines read failed: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
+
+export function getPhoneLine(lineId: string): PhoneLineRecord | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  try {
+    const row = stmt(s, `SELECT ${SELECT_COLUMNS} FROM phone_lines WHERE line_id = ?`).get(lineId) as
+      | PhoneLineRow
+      | undefined;
+    return row ? rowToRecord(row) : undefined;
+  } catch (err) {
+    log.warn(`phone line read failed: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
+/** The line a presented key belongs to: the auth path's lookup, so it fails closed on any error. */
+export function getPhoneLineByApiKeyId(apiKeyId: string): PhoneLineRecord | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  try {
+    const row = stmt(s, `SELECT ${SELECT_COLUMNS} FROM phone_lines WHERE api_key_id = ?`).get(apiKeyId) as
+      | PhoneLineRow
+      | undefined;
+    return row ? rowToRecord(row) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Insert a line. Throws when the store is unavailable or the id exists: registration must not half-succeed silently. */
+export function insertPhoneLine(record: PhoneLineRecord): void {
+  const s = requireStore();
+  stmt(
+    s,
+    `INSERT INTO phone_lines
+       (line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json,
+        api_key_id, key_prefix, webhook_secret, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    record.lineId,
+    record.agentId,
+    record.name ?? null,
+    record.provider,
+    record.mode,
+    JSON.stringify(record.numbers),
+    JSON.stringify(record.operatorNumbers),
+    record.control ? JSON.stringify(record.control) : null,
+    record.apiKeyId,
+    record.keyPrefix,
+    record.webhookSecret ?? null,
+    record.createdAt,
+    record.updatedAt,
+  );
+}
+
+export function deletePhoneLine(lineId: string): boolean {
+  const s = requireStore();
+  const result = stmt(s, `DELETE FROM phone_lines WHERE line_id = ?`).run(lineId);
+  return Number(result.changes) > 0;
+}

@@ -15,6 +15,7 @@ import { createAgentsListTool } from "./tools/agents-list-tool.js";
 import { createBrowserTool } from "./tools/browser-tool.js";
 import { createChannelPairingTool } from "./tools/channel-pairing-tool.js";
 import { createChatFoldersTool } from "./tools/chat-folders-tool.js";
+import { createPhoneLineTool } from "./tools/phone-line-tool.js";
 import type { AnyAgentTool } from "./tools/common.js";
 import { createConnectionsTool } from "./tools/connections-tool.js";
 import { createCronTool } from "./tools/cron-tool.js";
@@ -211,6 +212,17 @@ export function createEasyTools(
       : createChatFoldersTool({
           agentSessionKey: options?.agentSessionKey,
         });
+  // Telephone lines and live-call control (planning/voice/telephony-bridge.md).
+  // register and remove gate on the sender's owner flag in-tool; the rest
+  // answer honestly when the agent has no line.
+  const phoneLineTool =
+    requesterAgentId === FALLBACK_AGENT_ID || isEngramAgentId(requesterAgentId)
+      ? null
+      : createPhoneLineTool({
+          agentId: requesterAgentId,
+          sessionKey: options?.agentSessionKey,
+          senderIsOwner: options?.senderIsOwner,
+        });
   const channelPairingAgentIds = resolveSessionAgentIds({
     sessionKey: options?.agentSessionKey,
     config: resolvedConfig,
@@ -220,6 +232,7 @@ export function createEasyTools(
     channelPairingAgentIds.sessionAgentId === channelPairingAgentIds.defaultAgentId ? createChannelPairingTool() : null;
   const tools: AnyAgentTool[] = [
     ...(chatFoldersTool ? [chatFoldersTool] : []),
+    ...(phoneLineTool ? [phoneLineTool] : []),
     createBrowserTool({
       sandboxBridgeUrl: options?.sandboxBrowserBridgeUrl,
       allowHostControl: options?.allowHostBrowserControl,
@@ -408,6 +421,7 @@ export function createEasyTools(
     "teammate",
     "chat_folders",
     "session_reports",
+    "phone_line",
   ]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {

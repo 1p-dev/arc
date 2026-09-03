@@ -211,6 +211,14 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     includeInOpenClawGroup: true,
   },
   {
+    id: "phone_line",
+    label: "phone_line",
+    description: "Register phone lines and control live telephone calls",
+    sectionId: "messaging",
+    profiles: [],
+    includeInOpenClawGroup: true,
+  },
+  {
     id: "message",
     label: "message",
     description: "Send messages",
