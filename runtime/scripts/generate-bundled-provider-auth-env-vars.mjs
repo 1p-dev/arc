@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { resolvePluginManifestPathIn } from "./lib/plugin-manifest-filenames.mjs";
 import { writeTextFileIfChanged } from "./runtime-postbuild-shared.mjs";
 
 const GENERATED_BY = "scripts/generate-bundled-provider-auth-env-vars.mjs";
@@ -51,7 +52,7 @@ export function collectBundledProviderAuthEnvVars(params = {}) {
       continue;
     }
 
-    const manifestPath = path.join(extensionsRoot, dirent.name, "openclaw.plugin.json");
+    const manifestPath = resolvePluginManifestPathIn(path.join(extensionsRoot, dirent.name));
     if (!fs.existsSync(manifestPath)) {
       continue;
     }

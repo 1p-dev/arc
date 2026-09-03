@@ -30,13 +30,15 @@ import { resolveBundledProviderCompatPluginIds } from "./providers.js";
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// Easy-authored: easy-models was created in this repository on 2026-05-29, so
+// it carries the Easy spelling of the manifest pair.
 const EASY_MODELS_MANIFEST = path.resolve(
   here,
   "..",
   "..",
   "extensions",
   "easy-models",
-  "openclaw.plugin.json",
+  "easy.plugin.json",
 );
 
 describe("the shipped easy-models manifest", () => {

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../canon/paths.js";
+import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import { resolveStateDir } from "./paths.js";
@@ -44,7 +45,7 @@ export interface ContainerConfigReconcileResult {
 function manifestId(pluginRoot: string): string | undefined {
   try {
     const parsed = JSON.parse(
-      fs.readFileSync(path.join(pluginRoot, "openclaw.plugin.json"), "utf8"),
+      fs.readFileSync(resolvePluginManifestPathIn(pluginRoot), "utf8"),
     ) as { id?: unknown };
     return typeof parsed.id === "string" && parsed.id.trim() ? parsed.id.trim() : undefined;
   } catch {

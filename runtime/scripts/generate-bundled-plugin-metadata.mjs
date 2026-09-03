@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { formatGeneratedModule } from "./lib/format-generated-module.mjs";
+import { resolvePluginManifestPathIn } from "./lib/plugin-manifest-filenames.mjs";
 import { writeTextFileIfChanged } from "./runtime-postbuild-shared.mjs";
 
 const GENERATED_BY = "scripts/generate-bundled-plugin-metadata.mjs";
@@ -148,7 +149,7 @@ export function collectBundledPluginMetadata(params = {}) {
     }
 
     const pluginDir = path.join(extensionsRoot, dirent.name);
-    const manifestPath = path.join(pluginDir, "openclaw.plugin.json");
+    const manifestPath = resolvePluginManifestPathIn(pluginDir);
     const packageJsonPath = path.join(pluginDir, "package.json");
     if (!fs.existsSync(manifestPath) || !fs.existsSync(packageJsonPath)) {
       continue;

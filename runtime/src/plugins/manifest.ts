@@ -1,12 +1,23 @@
 import fs from "node:fs";
-import path from "node:path";
+import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { MANIFEST_KEY } from "../compat/legacy-names.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isRecord } from "../utils.js";
 import type { PluginConfigUiHint, PluginKind } from "./types.js";
 
-export const PLUGIN_MANIFEST_FILENAME = "openclaw.plugin.json";
-export const PLUGIN_MANIFEST_FILENAMES = [PLUGIN_MANIFEST_FILENAME] as const;
+/**
+ * The manifest filename pair is a canon fact
+ * (`canon/plugin-manifest-filename.ts`): `easy.plugin.json` for Easy-authored
+ * extensions, `openclaw.plugin.json` for the ones inherited from the upstream
+ * fork, both accepted and the Easy one preferred. Re-exported here so the
+ * plugins domain keeps one import site for it.
+ */
+export {
+  EASY_PLUGIN_MANIFEST_FILENAME,
+  hasPluginManifestIn,
+  INHERITED_PLUGIN_MANIFEST_FILENAME,
+  PLUGIN_MANIFEST_FILENAMES,
+} from "../canon/plugin-manifest-filename.js";
 
 export type PluginManifest = {
   id: string;
@@ -138,13 +149,7 @@ function normalizeProviderAuthChoices(
 }
 
 export function resolvePluginManifestPath(rootDir: string): string {
-  for (const filename of PLUGIN_MANIFEST_FILENAMES) {
-    const candidate = path.join(rootDir, filename);
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return path.join(rootDir, PLUGIN_MANIFEST_FILENAME);
+  return resolvePluginManifestPathIn(rootDir);
 }
 
 export function loadPluginManifest(

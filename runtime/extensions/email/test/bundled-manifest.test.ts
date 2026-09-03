@@ -17,7 +17,9 @@ function readJson(filePath: string): Record<string, any> {
 }
 
 const packageJson = readJson(path.join(extensionRoot, "package.json"));
-const manifest = readJson(path.join(extensionRoot, "openclaw.plugin.json"));
+// Easy-authored: the email channel started life in this repository as the
+// plugin-email-channel scaffold (2026-04-13), so it carries the Easy spelling.
+const manifest = readJson(path.join(extensionRoot, "easy.plugin.json"));
 
 describe("email bundled-extension declarations", () => {
   it("declares the email channel under its frozen id and leaves the entry to the generated metadata", () => {

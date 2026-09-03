@@ -129,7 +129,7 @@ This is development work rather than configuration. The procedure lives in the `
 2. Add a curated group in `runtime/src/catalog/curated-models.ts`: a complete `cost` in USD per million tokens, `contextWindow` as served on that surface, capability grades, an honest `effort` spec and exactly one `recommended: true` row.
 3. Register dispatch in `runtime/src/catalog/register-curated-providers.ts`, with a credential gate in `runtime/src/agents/pi-model-discovery.ts` so an id from an unconnected provider cannot resolve and then fail auth.
 4. Add the connection facts to `known-providers.ts`.
-5. Add an extension under `runtime/extensions/<id>/` whose `model-definitions.ts` derives from `easy/plugin-sdk/curated-models` instead of declaring rows, and whose `openclaw.plugin.json` declares `providers`, `providerAuthEnvVars` and `providerAuthChoices`. Regenerate the generated manifests with the scripts in `runtime/scripts/`.
+5. Add an extension under `runtime/extensions/<id>/` whose `model-definitions.ts` derives from `easy/plugin-sdk/curated-models` instead of declaring rows, and whose `easy.plugin.json` declares `providers`, `providerAuthEnvVars` and `providerAuthChoices`. Regenerate the generated manifests with the scripts in `runtime/scripts/`.
 6. Add the setup card and the provider family entries in `ui/src/components/`, and the picker suppression hook in `runtime/extensions/easy-models/index.ts`.
 7. Keep a subscription surface and a per-token surface as separate providers, mirroring `openai` and `openai-codex`. A plan-billed surface carries `cost` of zero on every row.
 
