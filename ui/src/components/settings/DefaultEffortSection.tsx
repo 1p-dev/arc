@@ -366,9 +366,10 @@ export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelC
         <div className="flex-1 min-w-0">
           <h3 className="text-sm font-semibold">Default effort</h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            How hard models think when a chat hasn't set its own level (the chat's effort control
-            always wins). Per-model overrides outrank the global default; levels a model doesn't
-            support snap to the nearest one it does.
+            How hard models think when nothing more specific says otherwise. A chat's own effort
+            control wins, then a level set on a routing entry for that work, then these: per-model
+            overrides outrank the global default, and levels a model doesn't support snap to the
+            nearest one it does.
           </p>
         </div>
         {(loading || saving) && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}

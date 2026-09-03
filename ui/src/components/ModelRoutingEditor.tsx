@@ -15,6 +15,13 @@ import type { ModelConfig } from "@/components/model-routing";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
 import {
+  CHAIN_ENTRY_THINKING_LEVELS,
+  formatChainEntry,
+  isChainEntryThinkingLevel,
+  splitTrailingThinkingLevel,
+} from "@/lib/chainEntry";
+import { clampEffortToSpec, effortLabel } from "@/lib/effort";
+import {
   availabilityToneClasses,
   nearestAvailabilityDeadline,
   resolveChainEntryState,
@@ -95,10 +102,16 @@ export function ModelRoutingEditor({
   // rows stay scrollable on touch (a `draggable` row swallows touch scroll on
   // iOS Safari). Only the grip is wired up. See useReorderDrag.
 
+  // An entry is `provider/model[level]` (lib/chainEntry.ts): the level is the
+  // entry's own and rides with it; every lookup against the catalogue uses the
+  // bare ref, and the level is written back through the same grammar.
+  const bareRef = (id: string) => splitTrailingThinkingLevel(id).ref;
+
   const handlePickerSelect = useCallback((modelId: string) => {
     // Uniqueness by RESOLVED model, not raw string: "provider/id" and a bare
     // "id" naming the same catalogue row must not coexist in one chain.
-    const refKey = (ref: string) => {
+    const refKey = (raw: string) => {
+      const ref = splitTrailingThinkingLevel(raw).ref;
       const m = connectedModels.find((c) => buildModelKey(c.provider, c.id) === ref || c.id === ref);
       return m ? buildModelKey(m.provider, m.id) : ref;
     };
@@ -122,7 +135,8 @@ export function ModelRoutingEditor({
   const reorder = useReorderDrag(handleReorder);
 
   // Label resolver
-  const resolveLabel = (id: string): string => {
+  const resolveLabel = (raw: string): string => {
+    const id = bareRef(raw);
     const m = connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
     if (m) return displayModelName(m);
     return id.split("/").pop() ?? id;
@@ -131,8 +145,9 @@ export function ModelRoutingEditor({
   // Capability grade of a row's model for the chain's serving role. Absent
   // capabilities or an undeclared role = unknown = no badge (same leniency
   // the runtime applies).
-  const resolveRoleGrade = (id: string): "limited" | "unsupported" | undefined => {
+  const resolveRoleGrade = (raw: string): "limited" | "unsupported" | undefined => {
     if (!role) return undefined;
+    const id = bareRef(raw);
     const m = connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
     const grade = m?.capabilities?.[role];
     return grade === "limited" || grade === "unsupported" ? grade : undefined;
@@ -142,18 +157,20 @@ export function ModelRoutingEditor({
   // the chain's role -- routing chains drive agentic work by default, so the
   // explicit Agentic / Not-Agentic grade (and relative cost) belongs on each
   // row, never inferred from a blank.
-  const resolveModel = (id: string) =>
-    connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
+  const resolveModel = (raw: string) => {
+    const id = bareRef(raw);
+    return connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
+  };
 
   // Everything to show beside this row -- the routing store's compile-skip
   // flag and the account/provider availability -- from the ONE derivation the
   // Default tab's summary banner also counts through, so a count above the
   // list can never disagree with the rows in it.
-  const resolveEntryState = (id: string) =>
-    resolveChainEntryState({ ref: id, models: connectedModels, flags: unavailableModels, now: Date.now() });
+  const resolveEntryState = (raw: string) =>
+    resolveChainEntryState({ ref: bareRef(raw), models: connectedModels, flags: unavailableModels, now: Date.now() });
 
-  const resolveProvider = (id: string): string | undefined => {
-    const parts = id.split("/");
+  const resolveProvider = (raw: string): string | undefined => {
+    const parts = bareRef(raw).split("/");
     return parts.length >= 2 ? parts[0] : undefined;
   };
 
@@ -209,10 +226,27 @@ export function ModelRoutingEditor({
               const roleGrade = resolveRoleGrade(modelId);
               const entryState = resolveEntryState(modelId);
               const entryChips = entryState.chips;
+              // The entry's own thinking level. The choices are the model's own
+              // list (Default first; Off where the model can switch reasoning
+              // off), the whole vocabulary for a model the catalogue does not
+              // carry; a level the model cannot express stays selectable and
+              // says what it will run at.
+              const entry = splitTrailingThinkingLevel(modelId);
+              const spec = resolveModel(modelId)?.effort;
+              const levelOptions: readonly string[] = spec?.levels?.length ? spec.levels : CHAIN_ENTRY_THINKING_LEVELS;
+              const levelUnsupported = entry.thinking !== undefined && !levelOptions.includes(entry.thinking);
+              const clampedLevel =
+                levelUnsupported && spec && entry.thinking ? clampEffortToSpec(entry.thinking, spec) : null;
+              const setLevel = (value: string) =>
+                onChange(
+                  modelList.map((id, j) =>
+                    j === i ? formatChainEntry(entry.ref, isChainEntryThinkingLevel(value) ? value : null) : id,
+                  ),
+                );
 
               return (
                 <div
-                  key={modelId}
+                  key={entry.ref}
                   {...reorder.itemProps(i)}
                   className={`group flex items-center gap-2 px-3 ${py} rounded-xl border transition-all ${
                     isDraggingThis
@@ -338,6 +372,46 @@ export function ModelRoutingEditor({
                   </div>
 
                   <div className="flex items-center gap-0.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+
+                  {/* The entry's thinking level. Stops the row's click so
+                      choosing a level never opens the information panel. */}
+                  <div
+                    className="flex items-center gap-1 shrink-0 mr-1"
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                  >
+                    <select
+                      aria-label={`Thinking level for ${resolveLabel(modelId)}`}
+                      title="How hard this model thinks when it answers on this route. Default follows the instance's effort settings; a chat that sets its own level wins over both."
+                      value={entry.thinking ?? ""}
+                      disabled={saving}
+                      onChange={(e) => setLevel(e.target.value)}
+                      className={`h-7 rounded-md border bg-background px-1.5 text-[11px] text-foreground outline-none focus:ring-2 focus:ring-brand-icon/40 ${
+                        levelUnsupported ? "border-amber-500/60" : "border-border"
+                      }`}
+                    >
+                      <option value="">Default</option>
+                      {levelOptions.map((level) => (
+                        <option key={level} value={level}>
+                          {effortLabel(level, spec?.binary, false) ?? level}
+                        </option>
+                      ))}
+                      {levelUnsupported && entry.thinking && (
+                        <option value={entry.thinking}>
+                          {effortLabel(entry.thinking, spec?.binary, false) ?? entry.thinking} (not supported)
+                        </option>
+                      )}
+                    </select>
+                    {clampedLevel && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10"
+                        title={`${resolveLabel(modelId)} cannot express ${effortLabel(entry.thinking, spec?.binary, false)}; it will run at ${effortLabel(clampedLevel, spec?.binary, false)}.`}
+                      >
+                        <TriangleAlert className="w-3 h-3" />
+                        runs at {effortLabel(clampedLevel, spec?.binary, true)}
+                      </span>
+                    )}
+                  </div>
 
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button

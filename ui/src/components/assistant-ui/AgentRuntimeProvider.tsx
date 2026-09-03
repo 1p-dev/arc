@@ -512,6 +512,8 @@ export function AgentRuntimeProvider({
     modelOverride,
     sessionThinkingLevel,
     sessionThinkingLevelIsOverride,
+    sessionThinkingLevelSource,
+    sessionRouteThinking,
     sessionFastMode,
     sessionModelFallback,
     hasMoreOlder,
@@ -744,12 +746,20 @@ export function AgentRuntimeProvider({
         ...(sessionThinkingLevelIsOverride !== null
           ? { thinkingLevelIsOverride: sessionThinkingLevelIsOverride }
           : {}),
+        // Where the level came from and the route's per-entry levels ride with
+        // the level itself; an old runtime sends neither, and null then means
+        // "not known" rather than "none".
+        ...(sessionThinkingLevel !== null
+          ? { thinkingLevelSource: sessionThinkingLevelSource, routeThinking: sessionRouteThinking }
+          : {}),
         ...(sessionFastMode !== null ? { fastMode: sessionFastMode } : {}),
       });
     }
   }, [
     sessionThinkingLevel,
     sessionThinkingLevelIsOverride,
+    sessionThinkingLevelSource,
+    sessionRouteThinking,
     sessionFastMode,
     restoreSettings,
   ]);

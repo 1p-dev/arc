@@ -99,6 +99,13 @@ interface ChatModelContextValue {
   /** Whether activeEffort is an explicit chat override. False means the
    *  selected model should follow its configured instance default. */
   activeEffortIsOverride: boolean | null;
+  /** Which tier of the thinking ladder set activeEffort: "session" (the chat's
+   *  own), "entry" (the routing chain entry for the current model), a default
+   *  tier, or null until known. */
+  activeEffortSource: string | null;
+  /** The session's route: each chain entry's own level keyed by
+   *  `provider/model`, so the picker can show what a model would land on. */
+  routeThinking: Record<string, string> | null;
   /** Session fast-mode flag (null = not set / unknown). */
   activeFast: boolean | null;
   /** True while a settings change awaits the next turn. Run params freeze at
@@ -136,6 +143,8 @@ interface ChatModelContextValue {
   restoreSettings: (settings: {
     thinkingLevel?: string | null;
     thinkingLevelIsOverride?: boolean | null;
+    thinkingLevelSource?: string | null;
+    routeThinking?: Record<string, string> | null;
     fastMode?: boolean | null;
   }) => void;
   /** Restore the fallback notice from the server (chat.activity / lifecycle). */
@@ -206,6 +215,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const [activeEffort, setActiveEffort] = useState<string | null>(null);
   const [activeEffortIsOverride, setActiveEffortIsOverride] = useState<boolean | null>(null);
+  const [activeEffortSource, setActiveEffortSource] = useState<string | null>(null);
+  const [routeThinking, setRouteThinking] = useState<Record<string, string> | null>(null);
   // Guards patch responses from overwriting a newer optimistic effort choice
   // that happens to use the same level but has different override provenance.
   const effortRevisionRef = useRef(0);
@@ -377,6 +388,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
             resolved?: {
               thinkingLevel?: string;
               thinkingLevelIsOverride?: boolean;
+              thinkingLevelSource?: string;
             };
             modelRefused?: { message?: string };
           }
@@ -397,6 +409,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           if (effortRevisionRef.current === effortRevision) {
             setActiveEffort((cur) => (cur === expectedEffort ? resolvedEffort : cur));
             setActiveEffortIsOverride(resolvedIsOverride);
+            setActiveEffortSource(
+              payload.resolved.thinkingLevelSource ?? (resolvedIsOverride ? "session" : null),
+            );
           }
         } else if (entry.thinkingLevel !== undefined) {
           confirmedSettingsRef.current.effort = entry.thinkingLevel ?? null;
@@ -406,6 +421,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
               cur === expectedEffort ? (entry.thinkingLevel ?? null) : cur,
             );
             setActiveEffortIsOverride(entry.thinkingLevel != null);
+            setActiveEffortSource(entry.thinkingLevel != null ? "session" : null);
           }
         }
         if (entry.fastMode !== undefined) {
@@ -516,6 +532,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       effortRevisionRef.current += 1;
       setActiveEffort(level);
       setActiveEffortIsOverride(true);
+      setActiveEffortSource("session");
       if (chatStartedRef.current && sessionKeyRef.current) {
         queueOrApplyLivePatch({ thinkingLevel: level });
       } else {
@@ -628,6 +645,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     (settings: {
       thinkingLevel?: string | null;
       thinkingLevelIsOverride?: boolean | null;
+      thinkingLevelSource?: string | null;
+      routeThinking?: Record<string, string> | null;
       fastMode?: boolean | null;
     }) => {
       if (
@@ -643,6 +662,12 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       if (settings.thinkingLevelIsOverride !== undefined) {
         confirmedSettingsRef.current.effortIsOverride = settings.thinkingLevelIsOverride;
         setActiveEffortIsOverride(settings.thinkingLevelIsOverride);
+      }
+      if (settings.thinkingLevelSource !== undefined) {
+        setActiveEffortSource(settings.thinkingLevelSource);
+      }
+      if (settings.routeThinking !== undefined) {
+        setRouteThinking(settings.routeThinking);
       }
       if (settings.fastMode !== undefined) {
         confirmedSettingsRef.current.fast = settings.fastMode;
@@ -684,6 +709,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 modelReady,
                 activeEffort,
                 activeEffortIsOverride,
+                activeEffortSource,
+                routeThinking,
                 activeFast,
                 pendingApply,
                 revertQueuedModel,

@@ -4,7 +4,8 @@ export const MODELS_SUB_TABS = [
     label: "Default",
     path: "/admin/models",
     segment: "",
-    description: "The models your agents use when nothing more specific applies. The first one answers; the rest are there for when it cannot.",
+    description:
+      "The models your agents use when nothing more specific applies. The first one answers; the rest are there for when it cannot. Each entry can carry its own thinking level, and that level goes with it.",
   },
   {
     key: "effort",
@@ -12,7 +13,7 @@ export const MODELS_SUB_TABS = [
     path: "/admin/models/effort",
     segment: "effort",
     description:
-      "How hard your agents think by default. A single chat can still be set to think harder or less, and that choice wins over this one.",
+      "How hard your agents think by default. A routing entry can set its own level for particular work, and a single chat can still be set to think harder or less; the chat's choice wins over both.",
   },
   {
     key: "advanced",

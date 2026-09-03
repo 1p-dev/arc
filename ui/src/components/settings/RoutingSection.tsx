@@ -30,6 +30,7 @@ import {
 } from "@/components/settings/model-tabs";
 import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { resolveChainEntryState } from "@/lib/modelAvailability";
@@ -111,7 +112,9 @@ function chainCapabilities(
   models: { provider: string; id: string; capabilities?: Record<string, string> }[],
 ): Record<string, "native" | "limited" | "unsupported"> | undefined {
   const merged: Record<string, "native" | "limited" | "unsupported"> = {};
-  for (const ref of chain) {
+  for (const raw of chain) {
+    // An entry may carry its own thinking level (`provider/model[level]`).
+    const ref = splitTrailingThinkingLevel(raw).ref;
     const m = models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref);
     if (m?.capabilities?.agentic === "limited" || m?.capabilities?.agentic === "unsupported") {
       merged.agentic = "limited";
