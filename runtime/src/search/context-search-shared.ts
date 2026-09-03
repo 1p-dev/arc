@@ -186,6 +186,20 @@ export class TimeoutError extends Error {
   }
 }
 
+/**
+ * A source the call asked for that could not be searched at all: no client
+ * could be built for it, or it carries no Fold project to query. Nothing was
+ * asked of the backend, so it is not a failed search -- but it is not an empty
+ * one either, and returning `[]` for it made the two indistinguishable (#676).
+ * Thrown by a provider, classified by the fan-out into a `not searched` line.
+ */
+export class SourceNotSearchedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SourceNotSearchedError";
+  }
+}
+
 export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new TimeoutError(ms)), ms);
