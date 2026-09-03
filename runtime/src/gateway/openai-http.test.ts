@@ -3,8 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { readAbortReason } from "../agents/abort-reason.js";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
-import { cheapestCuratedChatModelForProvider } from "../catalog/curated-models.js";
-import { emitAgentEvent } from "../infra/agent-events.js";
+import { emitAgentEvent, registerAgentRunContext } from "../infra/agent-events.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
@@ -24,6 +23,11 @@ import { buildAssistantDeltaResult } from "./test-helpers.agent-results.js";
 import { agentCommand, getFreePort, installGatewayTestHooks, testState, withGatewayServer } from "./test-helpers.js";
 
 installGatewayTestHooks({ scope: "suite" });
+
+const { deliverSystemSessionInputMock } = vi.hoisted(() => ({ deliverSystemSessionInputMock: vi.fn() }));
+vi.mock("../agents/session-input/system-delivery.js", () => ({
+  deliverSystemSessionInput: deliverSystemSessionInputMock,
+}));
 
 let startGatewayServer: typeof import("./server.js").startGatewayServer;
 let enabledServer: Awaited<ReturnType<typeof startServer>>;
@@ -1632,11 +1636,20 @@ describe("client disconnect", () => {
 
 describe("telephony: a phone line's key on /v1/chat/completions", () => {
   // A line is a key. These prove the resolver binds the provider's request to
-  // its chat, runs only the newest caller utterance as a typed `caller` entry
-  // on the voice surface as a non-owner, and leaves the browser path alone.
+  // its chat, that the newest caller utterance goes to that chat as a typed
+  // `caller` entry through the one sanctioned delivery helper (with the voice
+  // routing that makes it a phone turn), that this response streams the run
+  // it becomes and nothing else, and that the browser path is untouched. The
+  // helper is a double here: the queued run is played back as agent events
+  // under the delivery's idempotency key, which is the id the real queue
+  // runs it under (session-input/gateway.ts).
   let lineKey: string;
   let lineId: string;
   let previousPublicUrl: string | undefined;
+  /** The provider's call-control endpoint, played by a local server that records what it is asked. */
+  let controlServer: ReturnType<typeof import("node:http").createServer>;
+  let controlUrl: string;
+  const controlRequests: Array<{ url: string; body: unknown }> = [];
 
   beforeAll(async () => {
     previousPublicUrl = process.env.EASY_PUBLIC_URL;
@@ -1649,12 +1662,28 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
         protection: "memory",
       }),
     });
+    const { createServer } = await import("node:http");
+    controlServer = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => {
+        raw += String(chunk);
+      });
+      req.on("end", () => {
+        controlRequests.push({ url: req.url ?? "", body: raw ? JSON.parse(raw) : undefined });
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end('{"status":"ok"}');
+      });
+    });
+    await new Promise<void>((resolve) => controlServer.listen(0, "127.0.0.1", resolve));
+    const address = controlServer.address() as { port: number };
+    controlUrl = `http://127.0.0.1:${address.port}/call/control`;
     const receipt = await registerPhoneLine({
       agentId: "main",
       projectId: "project-e2e",
       provider: "vapi",
       numbers: ["+442079460000"],
       operatorNumbers: ["+447700900000"],
+      control: { url: "{{controlUrl}}", actions: { end: { type: "end-call" } } },
     });
     lineId = receipt.line.lineId;
     // The provider learns the key through the vault; the test plays the provider.
@@ -1662,8 +1691,9 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     expect(JSON.stringify(receipt)).not.toContain(lineKey);
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     closeVaultRuntimeForTests();
+    await new Promise<void>((resolve) => controlServer.close(() => resolve()));
     if (previousPublicUrl === undefined) {
       delete process.env.EASY_PUBLIC_URL;
     } else {
@@ -1671,30 +1701,50 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     }
   });
 
-  type CapturedOpts = {
-    sessionKey?: string;
-    runContext?: { routing?: { surface?: string; voiceMode?: boolean } };
-    senderIsOwner?: boolean;
-    thinkingOnce?: string;
-    discardAbortedTurnWithoutReply?: boolean;
-    allowModelOverride?: boolean;
-    provider?: string;
-    model?: string;
-    message?: string;
-    inputSystemEntry?: { type: string; text: string; data?: Record<string, unknown> };
+  type Delivered = {
+    sessionKey: string;
+    idempotencyKey: string;
+    input: {
+      kind: string;
+      type: string;
+      text: string;
+      data?: Record<string, unknown>;
+      routing?: { surface?: string; voiceMode?: boolean; scope?: string };
+    };
+    steerMode?: string;
   };
 
-  function captureRun(): { opts: () => CapturedOpts | undefined } {
-    let captured: CapturedOpts | undefined;
-    agentCommand.mockClear();
-    agentCommand.mockImplementationOnce((async (opts: CapturedOpts) => {
-      captured = opts;
-      return { payloads: [{ text: "Certainly." }] };
-    }) as never);
-    return { opts: () => captured };
+  /**
+   * Script the chat's answer to the next delivered turn: the double records
+   * the delivery, registers the queued run under the idempotency key, and
+   * plays the reply back as agent events, the way the runner emits them.
+   */
+  function scriptTurn(
+    reply: (delivered: Delivered) => { deltas: string[] } | { hold: Promise<void>; deltas: string[] },
+  ) {
+    let captured: Delivered | undefined;
+    deliverSystemSessionInputMock.mockClear();
+    deliverSystemSessionInputMock.mockImplementationOnce(async (params: Delivered) => {
+      captured = params;
+      const runId = params.idempotencyKey;
+      registerAgentRunContext(runId, { sessionKey: params.sessionKey });
+      const scripted = reply(params);
+      setTimeout(async () => {
+        emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "start" } });
+        for (const delta of scripted.deltas) {
+          emitAgentEvent({ runId, stream: "assistant", data: { delta, text: delta } });
+        }
+        if ("hold" in scripted) {
+          await scripted.hold;
+        }
+        emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "end" } });
+      }, 10);
+      return { deliveryId: `delivery-${runId}`, status: "queued" as const };
+    });
+    return { delivered: () => captured };
   }
 
-  function vapiBody(callId: string, customer: string, userTurns: string[]) {
+  function vapiBody(callId: string, customer: string, userTurns: string[], extra: Record<string, unknown> = {}) {
     const messages: Array<{ role: string; content: string }> = [{ role: "system", content: "You are the clinic." }];
     for (const [index, turn] of userTurns.entries()) {
       messages.push({ role: "user", content: turn });
@@ -1710,77 +1760,83 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
         type: "inboundPhoneCall",
         customer: { number: customer },
         phoneNumber: { number: "+442079460000" },
+        monitor: { controlUrl },
+        ...extra,
       },
     };
   }
 
-  it("binds a stranger's call to a per-call chat and runs only the newest utterance as a caller entry", async () => {
+  function spokenOf(sse: string): string {
+    return parseSseDataLines(sse)
+      .filter((d) => d !== "[DONE]")
+      .map((d) => JSON.parse(d) as { choices?: Array<{ delta?: { content?: string } }> })
+      .flatMap((c) => c.choices ?? [])
+      .map((choice) => choice.delta?.content)
+      .filter((v): v is string => typeof v === "string")
+      .join("");
+  }
+
+  it("binds a stranger's call to a per-call chat and delivers only the newest utterance as a caller entry the reply answers", async () => {
     const callId = `vapi-${Date.now()}-a`;
-    const first = captureRun();
+    const first = scriptTurn((d) => ({ deltas: [`[[e:say]]You asked: ${d.input.text}[[/e:say]]`] }));
     const res = await postChatCompletions(
       enabledPort,
-      vapiBody(callId, "+447700900123", ["Hello, is that the clinic?"]),
+      { ...vapiBody(callId, "+447700900123", ["Hello, is that the clinic?"]), stream: true },
       { authorization: `Bearer ${lineKey}` },
     );
     expect(res.status).toBe(200);
-    await res.text();
-    const opts = first.opts();
-    expect(opts).toMatchObject({
+    const spoken = spokenOf(await res.text());
+    // The reply is to the caller's words, delivered as the typed entry with
+    // the voice routing, on the per-call chat, and it comes back spoken.
+    expect(first.delivered()).toMatchObject({
       sessionKey: `agent:main:voice:${callId}`,
-      runContext: { routing: { surface: "voice", voiceMode: true } },
-      senderIsOwner: false,
-      message: "Hello, is that the clinic?",
+      input: {
+        kind: "system",
+        type: "caller",
+        text: "Hello, is that the clinic?",
+        data: { callId, from: "+447700900123" },
+        routing: { surface: "voice", voiceMode: true, scope: "telephony" },
+      },
     });
-    expect(opts?.inputSystemEntry).toMatchObject({
-      type: "caller",
-      text: "Hello, is that the clinic?",
-      data: { callId, from: "+447700900123" },
-    });
-    expect(opts?.message).not.toContain(HISTORY_CONTEXT_MARKER);
-    // A phone turn never thinks, discards itself when cancelled before it
-    // spoke, and runs the provider's cheapest chat model when no voice route
-    // exists (a server-side override, so it needs the override permission).
-    expect(opts?.thinkingOnce).toBe("off");
-    expect(opts?.discardAbortedTurnWithoutReply).toBe(true);
-    if (opts?.model) {
-      expect(opts.allowModelOverride).toBe(true);
-      expect(opts.model).toBe(cheapestCuratedChatModelForProvider(opts.provider ?? ""));
-    } else {
-      expect(opts?.allowModelOverride).toBe(false);
-    }
+    expect(first.delivered()?.steerMode).toBeUndefined();
+    expect(first.delivered()?.input.text).not.toContain(HISTORY_CONTEXT_MARKER);
+    expect(spoken).toBe("You asked: Hello, is that the clinic?");
+    // The agent command is not the path any more: no run is started here.
+    expect(agentCommand).not.toHaveBeenCalled();
 
-    // The provider resends the whole history; only the newest utterance runs.
-    const second = captureRun();
+    // The provider resends the whole history; only the newest utterance goes.
+    const second = scriptTurn(() => ({ deltas: ["[[e:say]]Tomorrow at ten.[[/e:say]]"] }));
     const again = await postChatCompletions(
       enabledPort,
-      vapiBody(callId, "+447700900123", ["Hello, is that the clinic?", "I would like to book an appointment."]),
+      {
+        ...vapiBody(callId, "+447700900123", ["Hello, is that the clinic?", "Can I book for tomorrow?"]),
+        stream: true,
+      },
       { authorization: `Bearer ${lineKey}` },
     );
     expect(again.status).toBe(200);
-    await again.text();
-    expect(second.opts()).toMatchObject({
-      sessionKey: `agent:main:voice:${callId}`,
-      message: "I would like to book an appointment.",
-    });
-    expect(second.opts()?.inputSystemEntry?.text).toBe("I would like to book an appointment.");
-    expect(getVoiceSession({ callId })?.transport).toBe("telephony");
+    expect(spokenOf(await again.text())).toBe("Tomorrow at ten.");
+    expect(second.delivered()?.input.text).toBe("Can I book for tomorrow?");
+    expect(second.delivered()?.sessionKey).toBe(`agent:main:voice:${callId}`);
     endVoiceSession({ callId });
   });
 
   it("lands the operator's own number in the main chat, and refuses it while a browser call is live there", async () => {
     const callId = `vapi-${Date.now()}-b`;
-    const run = captureRun();
-    const res = await postChatCompletions(enabledPort, vapiBody(callId, "+447700900000", ["It is me."]), {
-      authorization: `Bearer ${lineKey}`,
-    });
+    const run = scriptTurn(() => ({ deltas: ["[[e:say]]Hello.[[/e:say]]"] }));
+    const res = await postChatCompletions(
+      enabledPort,
+      { ...vapiBody(callId, "+447700900000", ["It is me."]), stream: true },
+      { authorization: `Bearer ${lineKey}` },
+    );
     expect(res.status).toBe(200);
     await res.text();
-    expect(run.opts()?.sessionKey).toBe("agent:main:main");
+    expect(run.delivered()?.sessionKey).toBe("agent:main:main");
     endVoiceSession({ callId });
 
     startVoiceSession({ sessionKey: "agent:main:main", callId: `browser-${Date.now()}`, transport: "pipecat" });
     try {
-      agentCommand.mockClear();
+      deliverSystemSessionInputMock.mockClear();
       const refused = await postChatCompletions(
         enabledPort,
         vapiBody(`vapi-${Date.now()}-c`, "+447700900000", ["Hello again."]),
@@ -1789,40 +1845,38 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
       expect(refused.status).toBe(409);
       const body = (await refused.json()) as { error: { code: string } };
       expect(body.error.code).toBe("telephony_chat_busy");
-      expect(agentCommand).not.toHaveBeenCalled();
+      expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
     } finally {
       endVoiceSession({ sessionKey: "agent:main:main" });
     }
   });
 
-  it("treats a request with no user message as a greeting turn", async () => {
+  it("treats a request with no user message as a greeting turn, delivered as a tool-free notice", async () => {
     const callId = `vapi-${Date.now()}-d`;
-    const run = captureRun();
-    const res = await postChatCompletions(enabledPort, vapiBody(callId, "+447700900124", []), {
-      authorization: `Bearer ${lineKey}`,
-    });
+    const run = scriptTurn(() => ({ deltas: ["[[e:say]]Hi, you're through to the clinic.[[/e:say]]"] }));
+    const res = await postChatCompletions(
+      enabledPort,
+      { ...vapiBody(callId, "+447700900124", []), stream: true },
+      { authorization: `Bearer ${lineKey}` },
+    );
     expect(res.status).toBe(200);
-    await res.text();
-    expect(run.opts()?.inputSystemEntry).toMatchObject({ type: "system-notice", text: TELEPHONY_GREETING_TEXT });
+    expect(spokenOf(await res.text())).toBe("Hi, you're through to the clinic.");
+    expect(run.delivered()?.input).toMatchObject({
+      type: "system-notice",
+      text: TELEPHONY_GREETING_TEXT,
+      routing: { surface: "voice", voiceMode: true, scope: "telephony" },
+    });
     endVoiceSession({ callId });
   });
 
   it("records what was spoken when the provider drops the stream mid-reply, so the next turn can see a barge-in", async () => {
     const callId = `vapi-${Date.now()}-g`;
     const said = "I can book that for you, one moment ok"; // 38 characters, the mai shape
-    agentCommand.mockClear();
     let releaseRun!: () => void;
     const held = new Promise<void>((resolve) => {
       releaseRun = resolve;
     });
-    agentCommand.mockImplementationOnce((async (opts: { runId: string; abortSignal?: AbortSignal }) => {
-      emitAgentEvent({ runId: opts.runId, stream: "assistant", data: { delta: `[[e:say]]${said}` } });
-      await Promise.race([
-        held,
-        new Promise((resolve) => opts.abortSignal?.addEventListener("abort", resolve, { once: true })),
-      ]);
-      return { payloads: [{ text: `[[e:say]]${said} and the rest that was never spoken.[[/e:say]]` }] };
-    }) as never);
+    scriptTurn(() => ({ hold: held, deltas: [`[[e:say]]${said}`] }));
     // Collect SSE until the spoken text has reached the wire (the role chunk
     // comes first, on its own or with the content).
     let received = "";
@@ -1866,53 +1920,38 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     }
   });
 
-  it("strips [hangup] from what the provider speaks and ends the call after the goodbye", async () => {
+  it("answers 'hang up' with a goodbye, strips [hangup], and asks the provider to end the call after it", async () => {
     const callId = `vapi-${Date.now()}-e`;
-    agentCommand.mockClear();
-    agentCommand.mockImplementationOnce((async (opts: { runId: string }) =>
-      buildAssistantDeltaResult({
-        opts,
-        emit: emitAgentEvent,
-        deltas: ["[[e:say]]Bye for ", "now.[[/e:say]] [hang", "up]"],
-        text: "[[e:say]]Bye for now.[[/e:say]] [hangup]",
-      })) as never);
+    controlRequests.length = 0;
+    const run = scriptTurn(() => ({ deltas: ["[[e:say]]Goodbye, ", "take care.[[/e:say]] [hang", "up]"] }));
     const res = await postChatCompletions(
       enabledPort,
-      { ...vapiBody(callId, "+447700900125", ["goodbye"]), stream: true },
+      { ...vapiBody(callId, "+447700900125", ["hang up"]), stream: true },
       { authorization: `Bearer ${lineKey}` },
     );
     expect(res.status).toBe(200);
     const text = await res.text();
-    const content = parseSseDataLines(text)
-      .filter((d) => d !== "[DONE]")
-      .map((d) => JSON.parse(d) as { choices?: Array<{ delta?: { content?: string } }> })
-      .flatMap((c) => c.choices ?? [])
-      .map((choice) => choice.delta?.content)
-      .filter((v): v is string => typeof v === "string")
-      .join("");
-    expect(content).toBe("Bye for now.");
+    expect(run.delivered()?.input.text).toBe("hang up");
+    expect(spokenOf(text)).toBe("Goodbye, take care.");
     expect(text).not.toContain("[hangup]");
     expect(text).not.toContain("e:say");
     expect(getVoiceSession({ callId })?.transport).toBe("telephony");
-    // The goodbye plays first: 800 ms plus 60 ms a character, then the exit.
-    await new Promise((resolve) => setTimeout(resolve, 800 + 12 * 60 + 400));
+    // The goodbye plays first: 800 ms plus 60 ms a character, then the exit
+    // posts the line's "end" action to THIS call's control URL.
+    await new Promise((resolve) => setTimeout(resolve, 800 + "Goodbye, take care.".length * 60 + 400));
     expect(getVoiceSession({ callId })).toBeUndefined();
+    expect(controlRequests).toEqual([{ url: "/call/control", body: { type: "end-call" } }]);
   });
 
   it("speaks only the say block and keeps the chat-only text out of the provider's stream", async () => {
     const callId = `vapi-${Date.now()}-f`;
-    agentCommand.mockClear();
-    agentCommand.mockImplementationOnce((async (opts: { runId: string }) =>
-      buildAssistantDeltaResult({
-        opts,
-        emit: emitAgentEvent,
-        deltas: [
-          "[[e:say]]One moment, let me check.",
-          "[[/e:say]] Operator: the booking system",
-          " is slow this morning.",
-        ],
-        text: "[[e:say]]One moment, let me check.[[/e:say]] Operator: the booking system is slow this morning.",
-      })) as never);
+    scriptTurn(() => ({
+      deltas: [
+        "[[e:say]]One moment, let me check.",
+        "[[/e:say]] Operator: the booking system",
+        " is slow this morning.",
+      ],
+    }));
     const res = await postChatCompletions(
       enabledPort,
       { ...vapiBody(callId, "+447700900126", ["check my booking"]), stream: true },
@@ -1926,11 +1965,42 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     endVoiceSession({ callId });
   });
 
+  it("never speaks another channel's run on the same chat, and closes as soon as its own run ends", async () => {
+    const callId = `vapi-${Date.now()}-h`;
+    const telegramRunId = `telegram-${Date.now()}`;
+    scriptTurn((d) => {
+      // A Telegram turn lands on the same chat while the phone turn runs.
+      registerAgentRunContext(telegramRunId, { sessionKey: d.sessionKey });
+      setTimeout(() => {
+        emitAgentEvent({ runId: telegramRunId, stream: "lifecycle", data: { phase: "start" } });
+        emitAgentEvent({
+          runId: telegramRunId,
+          stream: "assistant",
+          data: { delta: "[[e:say]]Lorem ipsum dolor sit amet.[[/e:say]]", text: "" },
+        });
+      }, 5);
+      return { deltas: ["[[e:say]]Mine only.[[/e:say]]"] };
+    });
+    const startedAt = Date.now();
+    const res = await postChatCompletions(
+      enabledPort,
+      { ...vapiBody(callId, "+447700900129", ["say something"]), stream: true },
+      { authorization: `Bearer ${lineKey}` },
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(spokenOf(text)).toBe("Mine only.");
+    expect(text).not.toContain("Lorem");
+    expect(Date.now() - startedAt).toBeLessThan(3_000);
+    emitAgentEvent({ runId: telegramRunId, stream: "lifecycle", data: { phase: "end" } });
+    endVoiceSession({ callId });
+  });
+
   it("refuses a line registered before its secrets moved to the vault, until it is registered again", async () => {
     const legacy = await registerPhoneLine({ agentId: "main", projectId: "project-e2e", provider: "vapi" });
     const legacyKey = (await readPhoneLineSecret(legacy.line.lineId, legacy.line.keyVaultItemId))!;
     writeLegacyPlaintextSecretForTests(legacy.line.lineId, "leaked-plaintext");
-    agentCommand.mockClear();
+    deliverSystemSessionInputMock.mockClear();
     const res = await postChatCompletions(enabledPort, vapiBody(`vapi-${Date.now()}-legacy`, "+447700900127", ["hi"]), {
       authorization: `Bearer ${legacyKey}`,
     });
@@ -1938,11 +2008,11 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     const body = (await res.json()) as { error: { code: string; message: string } };
     expect(body.error.code).toBe("phone_line_reregister");
     expect(body.error.message).toContain("Remove the line and register it again");
-    expect(agentCommand).not.toHaveBeenCalled();
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 
   it("refuses a request that carries no call id", async () => {
-    agentCommand.mockClear();
+    deliverSystemSessionInputMock.mockClear();
     const res = await postChatCompletions(
       enabledPort,
       { model: "easy", messages: [{ role: "user", content: "hi" }] },
@@ -1951,11 +2021,24 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe("telephony_call_id_missing");
-    expect(agentCommand).not.toHaveBeenCalled();
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 
   it("leaves the browser voice path untouched: gateway token, voice surface, owner, history stuffed", async () => {
-    const run = captureRun();
+    let captured:
+      | {
+          inputSystemEntry?: unknown;
+          senderIsOwner?: boolean;
+          runContext?: { routing?: { surface?: string } };
+          message?: string;
+        }
+      | undefined;
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: typeof captured) => {
+      captured = opts;
+      return { payloads: [{ text: "Certainly." }] };
+    }) as never);
+    deliverSystemSessionInputMock.mockClear();
     const res = await postChatCompletions(
       enabledPort,
       {
@@ -1970,10 +2053,10 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     );
     expect(res.status).toBe(200);
     await res.text();
-    const opts = run.opts();
-    expect(opts?.inputSystemEntry).toBeUndefined();
-    expect(opts?.senderIsOwner).toBe(true);
-    expect(opts?.runContext?.routing?.surface).toBe("voice");
-    expect(opts?.message).toContain(HISTORY_CONTEXT_MARKER);
+    expect(captured?.inputSystemEntry).toBeUndefined();
+    expect(captured?.senderIsOwner).toBe(true);
+    expect(captured?.runContext?.routing?.surface).toBe("voice");
+    expect(captured?.message).toContain(HISTORY_CONTEXT_MARKER);
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 });

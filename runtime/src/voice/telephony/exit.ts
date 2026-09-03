@@ -22,6 +22,11 @@ const log = createSubsystemLogger("phone-lines");
 export type TelephonyEndReason = "webhook" | "hangup" | "idle" | "operator" | "stale-at-boot" | "unanswered";
 
 /** The ended entry's `outcome`, worded for the card (Lane C reads caller-hung-up, agent-hung-up and idle; the rest show as ended). */
+/** The provider was asked to end the call and refused; the chat is closed, the phone may still be up. */
+export const TELEPHONY_OUTCOME_PROVIDER_REFUSED = "provider-refused-hangup";
+/** How much of the provider's answer a control failure keeps in the journal. */
+const CONTROL_FAILURE_BODY_CHARS = 300;
+
 export const TELEPHONY_OUTCOME_BY_REASON: Record<TelephonyEndReason, string> = {
   webhook: "caller-hung-up",
   hangup: "agent-hung-up",
@@ -86,7 +91,14 @@ export async function endTelephonyCall(params: {
         vars: { callId: session.callId, ...(controlUrl ? { controlUrl } : {}) },
       });
       if (!provider.ok) {
-        log.warn(`telephone call ${session.callId}: provider end failed (${provider.error})`);
+        // The status alone explained nothing on mai (2026-09-03: a 400 to
+        // "end" with the documented body, cause unknown); the provider's own
+        // words, bounded, make the next failure legible from the journal.
+        const body = provider.response?.trim().slice(0, CONTROL_FAILURE_BODY_CHARS);
+        log.warn(
+          `telephone call ${session.callId}: provider end failed (${provider.error}` +
+            `${provider.status ? ` status=${provider.status}` : ""}${body ? ` body=${JSON.stringify(body)}` : ""})`,
+        );
       }
     } else {
       log.warn(
@@ -105,7 +117,10 @@ export async function endTelephonyCall(params: {
     return { ended: false, ...(provider ? { provider } : {}) };
   }
   closeCallRow(deps, session, reason);
-  deps.recordVoiceCallEnded(ended, { outcome: TELEPHONY_OUTCOME_BY_REASON[reason] });
+  // The chat's ended card must not report a clean end the provider refused:
+  // the phone stayed up on mai after "operator-hung-up" was recorded.
+  const outcome = provider && !provider.ok ? TELEPHONY_OUTCOME_PROVIDER_REFUSED : TELEPHONY_OUTCOME_BY_REASON[reason];
+  deps.recordVoiceCallEnded(ended, { outcome });
   log.info(`telephone call ${session.callId} ended (${reason}) on ${session.sessionKey}`);
   return { ended: true, ...(provider ? { provider } : {}) };
 }
