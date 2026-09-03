@@ -5,6 +5,7 @@ import {
   EASY_STATE_DIR_ENV,
   formatLegacyEnvNotice,
   readEasyEnv,
+  requireEasyEnvAlias,
   setLegacyEnvNoticeEmitterForTests,
 } from "../canon/env-names.js";
 import { applyCliProfileEnv, parseCliProfileArgs } from "./profile.js";
@@ -69,6 +70,7 @@ describe("applyCliProfileEnv", () => {
     expect(env.EASY_PROFILE).toBe("dev");
     expect(env.EASY_STATE_DIR).toBe(expectedStateDir);
     expect(env.EASY_CONFIG_PATH).toBe(path.join(expectedStateDir, "openclaw.json"));
+    expect(env.EASY_GATEWAY_PORT).toBe("19001");
     expect(env.OPENCLAW_GATEWAY_PORT).toBe("19001");
   });
 
@@ -84,6 +86,10 @@ describe("applyCliProfileEnv", () => {
     });
     expect(env.EASY_STATE_DIR).toBe("/custom");
     expect(env.OPENCLAW_GATEWAY_PORT).toBe("19099");
+    // The host's port is respected, not shadowed: writing the Easy name here
+    // would leave two ports in one environment and the canon would answer the
+    // profile's default over the value the host actually asked for.
+    expect(env.EASY_GATEWAY_PORT).toBeUndefined();
     expect(env.EASY_CONFIG_PATH).toBe(path.join("/custom", "openclaw.json"));
   });
 
@@ -123,6 +129,30 @@ describe("applyCliProfileEnv spelling discipline", () => {
     expect(env.OPENCLAW_STATE_DIR).toBe(expectedStateDir);
     expect(env.EASY_CONFIG_PATH).toBe(expectedConfigPath);
     expect(env.OPENCLAW_CONFIG_PATH).toBe(expectedConfigPath);
+    // The `--dev` port is a derived default like the rest: the bundled
+    // device-pair and mattermost extensions still read the legacy spelling
+    // directly, so a port written under the Easy name alone leaves them on
+    // 18789 while the runtime listens on 19001.
+    expect(env.EASY_GATEWAY_PORT).toBe("19001");
+    expect(env.OPENCLAW_GATEWAY_PORT).toBe("19001");
+  });
+
+  it("leaves a host-set legacy gateway port as found, so the genuine notice survives", () => {
+    const env: Record<string, string | undefined> = { OPENCLAW_GATEWAY_PORT: "19099" };
+    const captured: string[] = [];
+    setLegacyEnvNoticeEmitterForTests((line) => captured.push(line));
+    try {
+      applyCliProfileEnv({ profile: "dev", env, homedir: () => "/home/peter" });
+
+      expect(env.OPENCLAW_GATEWAY_PORT).toBe("19099");
+      expect(env.EASY_GATEWAY_PORT).toBeUndefined();
+      expect(readEasyEnv(env as NodeJS.ProcessEnv, requireEasyEnvAlias("EASY_GATEWAY_PORT"))).toBe(
+        "19099",
+      );
+      expect(captured).toEqual([formatLegacyEnvNotice(requireEasyEnvAlias("EASY_GATEWAY_PORT"))]);
+    } finally {
+      setLegacyEnvNoticeEmitterForTests(null);
+    }
   });
 
   it("respects an explicit EASY_STATE_DIR and derives the config path from it", () => {

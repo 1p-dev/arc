@@ -49,10 +49,19 @@ import { ensureGatewayStartupAuth } from "./startup-auth.js";
  * runtime before the repair) is pinned with the verbatim container argv in
  * cli/program/config-guard.test.ts.
  *
- * `OPENCLAW_DISABLE_CONFIG_CACHE=1` is set because two boots share this test
+ * `EASY_DISABLE_CONFIG_CACHE=1` is set because two boots share this test
  * process; each shipped boot is its own process with a cold cache, and the
  * flag is what makes the second in-process boot read cold the way a real one
  * does.
+ *
+ * Every env name below is the EASY spelling deliberately. `EASY_TEST_FAST`,
+ * `EASY_BUNDLED_PLUGIN_ROOT` and `EASY_DISABLE_CONFIG_CACHE` are read as bare
+ * `env.EASY_X` literals (the 1.2 flip), and the canon's boot mapping does not
+ * run under vitest, so the OpenClaw spelling reaches nothing here. This file
+ * held the retired spellings after the flip and every one of them was inert:
+ * the `EASY_TEST_FAST` short-circuit in `canon/config-path.ts` stayed on and
+ * the resolver answered `.openclaw`/`openclaw.json` in four cases that exist
+ * to prove it answers the Easy names (2026-09-03).
  */
 
 const tempDirs: string[] = [];
@@ -271,12 +280,12 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
       {
         HOME: home,
         USERPROFILE: undefined,
-        OPENCLAW_TEST_FAST: undefined,
+        EASY_TEST_FAST: undefined,
         EASY_STATE_DIR: stateDir,
         EASY_CONFIG_DIR: oldHome,
         EASY_CONFIG_PATH: undefined,
-        OPENCLAW_BUNDLED_PLUGIN_ROOT: app,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_BUNDLED_PLUGIN_ROOT: app,
+        EASY_DISABLE_CONFIG_CACHE: "1",
       },
       async () => {
         setEasyDbPathForTests(path.join(stateDir, "easy.db"));
@@ -406,12 +415,12 @@ describe("the 171 jump, token-present control (F2's negative space)", () => {
       {
         HOME: home,
         USERPROFILE: undefined,
-        OPENCLAW_TEST_FAST: undefined,
-        OPENCLAW_STATE_DIR: undefined,
-        OPENCLAW_CONFIG_DIR: undefined,
-        OPENCLAW_CONFIG_PATH: undefined,
-        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_TEST_FAST: undefined,
+        EASY_STATE_DIR: undefined,
+        EASY_CONFIG_DIR: undefined,
+        EASY_CONFIG_PATH: undefined,
+        EASY_BUNDLED_PLUGIN_ROOT: emptyApp,
+        EASY_DISABLE_CONFIG_CACHE: "1",
       },
       async () => {
         setEasyDbPathForTests(path.join(oldHome, "easy.db"));
@@ -470,12 +479,12 @@ describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
       {
         HOME: home,
         USERPROFILE: undefined,
-        OPENCLAW_TEST_FAST: undefined,
+        EASY_TEST_FAST: undefined,
         EASY_STATE_DIR: undefined,
         EASY_CONFIG_DIR: undefined,
         EASY_CONFIG_PATH: undefined,
-        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_BUNDLED_PLUGIN_ROOT: emptyApp,
+        EASY_DISABLE_CONFIG_CACHE: "1",
       },
       async () => {
         setEasyDbPathForTests(path.join(oldHome, "easy.db"));
@@ -589,12 +598,12 @@ describe("the re-homed install (mai, 2026-09-02: the real tree carries the Easy 
       {
         HOME: home,
         USERPROFILE: undefined,
-        OPENCLAW_TEST_FAST: undefined,
+        EASY_TEST_FAST: undefined,
         EASY_STATE_DIR: undefined,
         EASY_CONFIG_DIR: undefined,
         EASY_CONFIG_PATH: undefined,
-        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_BUNDLED_PLUGIN_ROOT: emptyApp,
+        EASY_DISABLE_CONFIG_CACHE: "1",
       },
       async () => {
         setEasyDbPathForTests(path.join(realHome, "easy.db"));
@@ -652,12 +661,12 @@ describe("the fresh install (never learns the old name)", () => {
       {
         HOME: home,
         USERPROFILE: undefined,
-        OPENCLAW_TEST_FAST: undefined,
+        EASY_TEST_FAST: undefined,
         EASY_STATE_DIR: undefined,
         EASY_CONFIG_DIR: undefined,
         EASY_CONFIG_PATH: undefined,
-        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_BUNDLED_PLUGIN_ROOT: emptyApp,
+        EASY_DISABLE_CONFIG_CACHE: "1",
       },
       async () => {
         setEasyDbPathForTests(path.join(root, "easy.db"));
@@ -817,12 +826,12 @@ describe("the directory rename, load paths (mai, bare metal)", () => {
         {
           HOME: home,
           USERPROFILE: undefined,
-          OPENCLAW_TEST_FAST: undefined,
+          EASY_TEST_FAST: undefined,
           EASY_STATE_DIR: undefined,
           EASY_CONFIG_DIR: undefined,
           EASY_CONFIG_PATH: undefined,
-          OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
-          OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+          EASY_BUNDLED_PLUGIN_ROOT: emptyApp,
+          EASY_DISABLE_CONFIG_CACHE: "1",
         },
         async () => {
           setEasyDbPathForTests(path.join(easyHome, "easy.db"));
@@ -869,12 +878,12 @@ describe("the directory rename, load paths (mai, bare metal)", () => {
       {
         HOME: home,
         USERPROFILE: undefined,
-        OPENCLAW_TEST_FAST: undefined,
+        EASY_TEST_FAST: undefined,
         EASY_STATE_DIR: undefined,
         EASY_CONFIG_DIR: undefined,
         EASY_CONFIG_PATH: undefined,
-        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_BUNDLED_PLUGIN_ROOT: emptyApp,
+        EASY_DISABLE_CONFIG_CACHE: "1",
       },
       async () => {
         setEasyDbPathForTests(path.join(easyHome, "easy.db"));
@@ -904,12 +913,12 @@ describe("the directory rename, load paths (mai, bare metal)", () => {
       {
         HOME: home,
         USERPROFILE: undefined,
-        OPENCLAW_TEST_FAST: undefined,
+        EASY_TEST_FAST: undefined,
         EASY_STATE_DIR: undefined,
         EASY_CONFIG_DIR: undefined,
         EASY_CONFIG_PATH: undefined,
-        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_BUNDLED_PLUGIN_ROOT: emptyApp,
+        EASY_DISABLE_CONFIG_CACHE: "1",
       },
       async () => {
         setEasyDbPathForTests(path.join(easyHome, "easy.db"));
@@ -959,12 +968,12 @@ describe("the directory rename, load paths (mai, bare metal)", () => {
       {
         HOME: home,
         USERPROFILE: undefined,
-        OPENCLAW_TEST_FAST: undefined,
+        EASY_TEST_FAST: undefined,
         EASY_STATE_DIR: stateDir,
         EASY_CONFIG_DIR: oldHome,
         EASY_CONFIG_PATH: undefined,
-        OPENCLAW_BUNDLED_PLUGIN_ROOT: app,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_BUNDLED_PLUGIN_ROOT: app,
+        EASY_DISABLE_CONFIG_CACHE: "1",
       },
       async () => {
         setEasyDbPathForTests(path.join(stateDir, "easy.db"));

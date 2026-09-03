@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { captureEnv } from "../../../test/helpers/extensions/env.js";
+import { captureEnv, withEnv } from "../../../test/helpers/extensions/env.js";
 import { hasAnyWhatsAppAuth, listWhatsAppAuthDirs } from "./accounts.js";
 
 describe("hasAnyWhatsAppAuth", () => {
@@ -15,9 +15,9 @@ describe("hasAnyWhatsAppAuth", () => {
   };
 
   beforeEach(() => {
-    envSnapshot = captureEnv(["OPENCLAW_OAUTH_DIR"]);
-    tempOauthDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-oauth-"));
-    process.env.OPENCLAW_OAUTH_DIR = tempOauthDir;
+    envSnapshot = captureEnv(["EASY_OAUTH_DIR"]);
+    tempOauthDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-oauth-"));
+    process.env.EASY_OAUTH_DIR = tempOauthDir;
   });
 
   afterEach(() => {
@@ -55,5 +55,74 @@ describe("hasAnyWhatsAppAuth", () => {
     } finally {
       fs.rmSync(customDir, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * The question the override cases cannot answer: a real install stores its
+ * WhatsApp creds under the state dir, with no `EASY_OAUTH_DIR` set anywhere.
+ * `resolveOAuthDir` falls back to `<stateDir>/credentials`, and the state dir
+ * comes from the canon resolver, so these fixtures are shaped like a tenant
+ * and the resolver picks the directory each one actually has: the existing
+ * install keeps its `.openclaw` tree, a fresh one is born on `.easy`. If
+ * either were missed, every WhatsApp install on that shape would be asked to
+ * re-link.
+ */
+describe("hasAnyWhatsAppAuth without an oauth-dir override", () => {
+  let tempHome: string | undefined;
+
+  beforeEach(() => {
+    tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "easy-wa-home-"));
+  });
+
+  afterEach(() => {
+    if (tempHome) {
+      fs.rmSync(tempHome, { recursive: true, force: true });
+      tempHome = undefined;
+    }
+  });
+
+  function seedCreds(stateDirName: string): void {
+    const dir = path.join(tempHome ?? "", stateDirName, "credentials", "whatsapp", "default");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "creds.json"), JSON.stringify({ me: {} }));
+  }
+
+  it("finds the creds of an existing install, which keeps the old state-dir name", () => {
+    seedCreds(".openclaw");
+
+    const found = withEnv(
+      {
+        HOME: tempHome,
+        USERPROFILE: tempHome,
+        EASY_OAUTH_DIR: undefined,
+        EASY_STATE_DIR: undefined,
+        EASY_HOME: undefined,
+      },
+      () => hasAnyWhatsAppAuth({}),
+    );
+
+    expect(found).toBe(true);
+  });
+
+  it("finds the creds of a fresh install, which is born on the Easy state-dir name", () => {
+    seedCreds(".easy");
+
+    const found = withEnv(
+      {
+        HOME: tempHome,
+        USERPROFILE: tempHome,
+        EASY_OAUTH_DIR: undefined,
+        EASY_STATE_DIR: undefined,
+        EASY_HOME: undefined,
+        // The fast-path short-circuit answers the canonical old name without
+        // looking at the disk, which is exactly the branch a fresh install
+        // does not take.
+        EASY_TEST_FAST: undefined,
+      },
+      () => hasAnyWhatsAppAuth({}),
+    );
+
+    expect(found).toBe(true);
   });
 });

@@ -84,9 +84,9 @@ describe("matrix client storage paths", () => {
   function createMigrationEnv(stateDir: string): NodeJS.ProcessEnv {
     return {
       HOME: path.dirname(stateDir),
-      OPENCLAW_HOME: path.dirname(stateDir),
-      OPENCLAW_STATE_DIR: stateDir,
-      OPENCLAW_TEST_FAST: "1",
+      EASY_HOME: path.dirname(stateDir),
+      EASY_STATE_DIR: stateDir,
+      EASY_TEST_FAST: "1",
     } as NodeJS.ProcessEnv;
   }
 

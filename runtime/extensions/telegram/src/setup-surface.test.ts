@@ -92,6 +92,12 @@ describe("telegramSetupWizard.prepare", () => {
 });
 
 describe("telegramSetupWizard.finalize", () => {
+  /**
+   * The commands are STORED spelled `openclaw` and rewritten at render time by
+   * `formatCliCommand` -> `replaceCliName`, whose default became `easy` with
+   * the command rename. Both bin names work on a host, so the note shows the
+   * one the product calls itself and the pins name it.
+   */
   it("shows global config commands for the default account", async () => {
     const note = await runFinalize(
       {
@@ -105,11 +111,11 @@ describe("telegramSetupWizard.finalize", () => {
     );
 
     expect(note).toHaveBeenCalledWith(
-      expect.stringContaining('openclaw config set channels.telegram.dmPolicy "allowlist"'),
+      expect.stringContaining('easy config set channels.telegram.dmPolicy "allowlist"'),
       "Telegram DM access warning",
     );
     expect(note).toHaveBeenCalledWith(
-      expect.stringContaining(`openclaw config set channels.telegram.allowFrom '["YOUR_USER_ID"]'`),
+      expect.stringContaining(`easy config set channels.telegram.allowFrom '["YOUR_USER_ID"]'`),
       "Telegram DM access warning",
     );
   });
@@ -132,13 +138,13 @@ describe("telegramSetupWizard.finalize", () => {
 
     expect(note).toHaveBeenCalledWith(
       expect.stringContaining(
-        'openclaw config set channels.telegram.accounts.alerts.dmPolicy "allowlist"',
+        'easy config set channels.telegram.accounts.alerts.dmPolicy "allowlist"',
       ),
       "Telegram DM access warning",
     );
     expect(note).toHaveBeenCalledWith(
       expect.stringContaining(
-        `openclaw config set channels.telegram.accounts.alerts.allowFrom '["YOUR_USER_ID"]'`,
+        `easy config set channels.telegram.accounts.alerts.allowFrom '["YOUR_USER_ID"]'`,
       ),
       "Telegram DM access warning",
     );

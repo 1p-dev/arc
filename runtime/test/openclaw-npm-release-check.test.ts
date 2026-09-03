@@ -7,6 +7,7 @@ import {
   parseReleaseTagVersion,
   parseReleaseVersion,
   resolveNpmCommandInvocation,
+  type PackageJson,
   utcCalendarDayDistance,
 } from "../scripts/openclaw-npm-release-check.ts";
 
@@ -217,30 +218,50 @@ describe("collectReleaseTagErrors", () => {
 });
 
 describe("collectReleasePackageMetadataErrors", () => {
+  /**
+   * The metadata a release is allowed to publish. `bin` carries BOTH command
+   * names and both point at the one launcher: `easy` is the command since the
+   * rename, `openclaw` keeps working for a release, and `easy.mjs` is the file
+   * they share. Every case below starts from this and breaks one field, so a
+   * fixture can never drift into "valid except for something nobody noticed".
+   */
+  function releasePackage(overrides: Partial<PackageJson> = {}): PackageJson {
+    return {
+      name: "easy",
+      description: "Multi-channel AI gateway with extensible messaging integrations",
+      license: "MIT",
+      repository: { url: "git+https://github.com/openclaw/openclaw.git" },
+      bin: { easy: "easy.mjs", openclaw: "easy.mjs" },
+      peerDependencies: { "node-llama-cpp": "3.16.2" },
+      peerDependenciesMeta: { "node-llama-cpp": { optional: true } },
+      ...overrides,
+    };
+  }
+
   it("validates the expected npm package metadata", () => {
+    expect(collectReleasePackageMetadataErrors(releasePackage())).toEqual([]);
+  });
+
+  it("requires both command names to point at the launcher", () => {
     expect(
-      collectReleasePackageMetadataErrors({
-        name: "easy",
-        description: "Multi-channel AI gateway with extensible messaging integrations",
-        license: "MIT",
-        repository: { url: "git+https://github.com/openclaw/openclaw.git" },
-        bin: { openclaw: "openclaw.mjs" },
-        peerDependencies: { "node-llama-cpp": "3.16.2" },
-        peerDependenciesMeta: { "node-llama-cpp": { optional: true } },
-      }),
-    ).toEqual([]);
+      collectReleasePackageMetadataErrors(releasePackage({ bin: { openclaw: "easy.mjs" } })),
+    ).toContain('package.json bin.easy must be "easy.mjs"; found "".');
+    expect(
+      collectReleasePackageMetadataErrors(releasePackage({ bin: { easy: "easy.mjs" } })),
+    ).toContain('package.json bin.openclaw must be "easy.mjs"; found "".');
+  });
+
+  it("rejects a command name still pointing at the retired launcher", () => {
+    expect(
+      collectReleasePackageMetadataErrors(
+        releasePackage({ bin: { easy: "easy.mjs", openclaw: "openclaw.mjs" } }),
+      ),
+    ).toContain('package.json bin.openclaw must be "easy.mjs"; found "openclaw.mjs".');
   });
 
   it("requires node-llama-cpp to stay an optional peer", () => {
     expect(
-      collectReleasePackageMetadataErrors({
-        name: "easy",
-        description: "Multi-channel AI gateway with extensible messaging integrations",
-        license: "MIT",
-        repository: { url: "git+https://github.com/openclaw/openclaw.git" },
-        bin: { openclaw: "openclaw.mjs" },
-        peerDependencies: { "node-llama-cpp": "3.16.2" },
-      }),
+      collectReleasePackageMetadataErrors(releasePackage({ peerDependenciesMeta: undefined })),
     ).toContain('package.json peerDependenciesMeta["node-llama-cpp"].optional must be true.');
   });
 });

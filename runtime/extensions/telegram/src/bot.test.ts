@@ -56,7 +56,7 @@ function resolveSkillCommands(config: Parameters<typeof listNativeCommandSpecsFo
  *
  * The router owns the default model now, so `agents.defaults.model` no longer
  * decides it. Two details make this fiddly:
- *  - the store is pointed at a temp FILE via `OPENCLAW_TEST_ROUTING_DB` rather
+ *  - the store is pointed at a temp FILE via `EASY_TEST_ROUTING_DB` rather
  *    than `setRoutingDbPathForTests`, because the default is a per-module-
  *    instance `:memory:` database and the mock graph loads the store more than
  *    once;
@@ -66,7 +66,7 @@ function resolveSkillCommands(config: Parameters<typeof listNativeCommandSpecsFo
  *    that the harness never reads.
  */
 const routingDbDir = mkdtempSync(join(tmpdir(), "telegram-bot-routing-"));
-process.env.OPENCLAW_TEST_ROUTING_DB = join(routingDbDir, "routing.db");
+process.env.EASY_TEST_ROUTING_DB = join(routingDbDir, "routing.db");
 
 function seedRoutingDefault(models: string[]): () => void {
   closeRoutingStore();
@@ -88,7 +88,7 @@ describe("createTelegramBot", () => {
   afterAll(() => {
     process.env.TZ = ORIGINAL_TZ;
     closeRoutingStore();
-    delete process.env.OPENCLAW_TEST_ROUTING_DB;
+    delete process.env.EASY_TEST_ROUTING_DB;
     rmSync(routingDbDir, { force: true, recursive: true });
   });
 

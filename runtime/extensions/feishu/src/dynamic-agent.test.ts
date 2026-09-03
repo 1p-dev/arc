@@ -30,11 +30,11 @@ async function withTempDynamicConfig(run: (root: string) => Promise<void>) {
   await fs.writeFile(configPath, '{"bindings":[]}\n', "utf8");
   await withEnvAsync(
     {
-      OPENCLAW_AGENT_FILES: "only",
-      OPENCLAW_CONFIG_PATH: configPath,
-      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
-      OPENCLAW_STATE_DIR: root,
-      OPENCLAW_TEST_FAST: "1",
+      EASY_AGENT_FILES: "only",
+      EASY_CONFIG_PATH: configPath,
+      EASY_DISABLE_CONFIG_CACHE: "1",
+      EASY_STATE_DIR: root,
+      EASY_TEST_FAST: "1",
     },
     async () => {
       clearRuntimeConfigSnapshot();

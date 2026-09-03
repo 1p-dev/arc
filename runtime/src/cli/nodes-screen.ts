@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { resolveCliName } from "./cli-name.js";
 import { writeBase64ToFile } from "./nodes-camera.js";
 import { asRecord, asString, resolveTempPathParts } from "./nodes-media-utils.js";
 
@@ -28,9 +29,16 @@ export function parseScreenRecordPayload(value: unknown): ScreenRecordPayload {
   };
 }
 
+/**
+ * The recording's filename carries the CLI's own name, the way the camera and
+ * canvas captures beside it do (`nodes-camera.ts`, `nodes-canvas.ts`). It was
+ * the one hardcoded `openclaw-` prefix left in the media trio, so a run under
+ * the Easy name still produced `openclaw-screen-record-*.mp4`.
+ */
 export function screenRecordTempPath(opts: { ext: string; tmpDir?: string; id?: string }) {
   const { tmpDir, id, ext } = resolveTempPathParts(opts);
-  return path.join(tmpDir, `openclaw-screen-record-${id}${ext}`);
+  const cliName = resolveCliName();
+  return path.join(tmpDir, `${cliName}-screen-record-${id}${ext}`);
 }
 
 export async function writeScreenRecordToFile(filePath: string, base64: string) {
