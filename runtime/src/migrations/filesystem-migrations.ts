@@ -11,7 +11,7 @@
  * Callers: `config/` and the boot path through the
  * `easy/plugin-sdk/easy-filesystem-migrations` seam -- `plugin/src/auth-
  * profiles-link.ts` (chunk 11), `plugin/src/operator-channel-store.ts`
- * (chunk 16) and `plugin/scripts/docker-setup.mjs`, the container pre-flight
+ * (chunk 16) and `ops/deploy/docker-setup.mjs`, the container pre-flight
  * script, which runs as a plain node script before the runtime starts and
  * resolves the seam through the image's `node_modules/easy -> /app` symlink.
  *

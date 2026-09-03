@@ -163,7 +163,7 @@ describe("easy-vault packaging contract", () => {
   });
 
   it("limits historical path recovery to proven durable-path changes", () => {
-    const setup = read("plugin/scripts/docker-setup.mjs");
+    const setup = read("ops/deploy/docker-setup.mjs");
     const recovery = setup.slice(
       setup.indexOf("const HISTORICAL_PATH_RECOVERY_MARKER"),
       setup.indexOf("// One-time recovery of the plugin's orchestration.db"),

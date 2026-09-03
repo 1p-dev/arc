@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 /**
  * What the container seed IS, and what its basename is worth.
  *
- * `plugin/scripts/docker-setup.mjs` copies `SEED_CONFIG` into `CONFIG_FILE` on
+ * `ops/deploy/docker-setup.mjs` copies `SEED_CONFIG` into `CONFIG_FILE` on
  * a tenant's first boot. The two names are independent facts:
  *
  *   - the DESTINATION's name is the canon's. `resolveContainerConfigFile()`
@@ -29,7 +29,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const read = (rel: string): string => readFileSync(path.join(repoRoot, rel), "utf8");
 
-const dockerSetup = read("plugin/scripts/docker-setup.mjs");
+const dockerSetup = read("ops/deploy/docker-setup.mjs");
 
 /** The literal a `const NAME = "..."` declaration holds. */
 function constantIn(source: string, name: string): string {

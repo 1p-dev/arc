@@ -125,7 +125,7 @@ function fresh() {
  * env-pinned by the image -- with nothing in either. That is what a tenant
  * provisioned today looks like on its first boot, and it is a different
  * question from the home-default `fresh` shape: here the container pre-flight
- * (`plugin/scripts/docker-setup.mjs`) seeds a config from the shipped
+ * (`ops/deploy/docker-setup.mjs`) seeds a config from the shipped
  * `/app/deploy` template BEFORE the gateway runs, so the name the pre-flight
  * chooses is the name the resolver then finds and agrees with for the life of
  * the install.

@@ -3,7 +3,7 @@
 export { resolveOAuthDir, resolveStateDir, STATE_DIR } from "../config/paths.js";
 // The config-file NAMING fact, for the one caller that has to choose a config
 // name before any runtime exists: the container pre-flight
-// (plugin/scripts/docker-setup.mjs) seeds a config before start.sh launches the
+// (ops/deploy/docker-setup.mjs) seeds a config before start.sh launches the
 // runtime, so the name it picks is the name a tenant is born with. It asks the
 // canon through this seam rather than carrying a second copy of the rule
 // (AGENTS.md, one owner per fact); the image resolves the seam to the built

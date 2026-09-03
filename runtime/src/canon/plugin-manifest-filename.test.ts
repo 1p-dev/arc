@@ -115,7 +115,7 @@ describe("canon plugin-manifest-filename: source pins on the copies", () => {
     // pin-bundled-plugins.mjs derives the bundled plugin ids from the manifest
     // of each /app/<id> root; the bundled-wins invariant silently stops
     // covering an id whose manifest it cannot read (issue #76's shape).
-    const source = readRepoFile("plugin/scripts/pin-bundled-plugins.mjs");
+    const source = readRepoFile("ops/deploy/pin-bundled-plugins.mjs");
     for (const filename of PLUGIN_MANIFEST_FILENAMES) {
       expect(source).toContain(`"${filename}"`);
     }

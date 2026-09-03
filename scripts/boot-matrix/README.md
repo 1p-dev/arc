@@ -74,7 +74,7 @@ byte-identical, no `Config overwrite` line, no new links, no Easy-named entry).
 env-pinned by the image. This is a tenant provisioned today, on its first boot.
 
 It asks a different question from `fresh`. On a tenant the container pre-flight
-(`plugin/scripts/docker-setup.mjs`) seeds a config from the shipped
+(`ops/deploy/docker-setup.mjs`) seeds a config from the shipped
 `/app/deploy` template **before the gateway runs**, so the name the pre-flight
 picks is the name the resolver then finds and agrees with for the life of the
 install. Until 2026-09-03 that name was hardcoded to the legacy one and a fresh

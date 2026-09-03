@@ -661,7 +661,7 @@ fi
 # already onboarded and silently skips the first-run chat -- far worse
 # than a visible crash-loop that retries a clean boot.
 log "Running pre-flight setup (docker-setup.mjs)..."
-if ! su -s /bin/sh node -c "node /app/team-orchestration/scripts/docker-setup.mjs"; then
+if ! su -s /bin/sh node -c "node /app/deploy/docker-setup.mjs"; then
     fail "pre-flight setup failed; refusing to start the gateway (will retry on container restart)"
 fi
 log "Pre-flight setup finished."

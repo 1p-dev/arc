@@ -429,8 +429,9 @@ RUN ln -s /app/dist/extensions /app/extensions \
 ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
 # The plugin directory's CONTENT moved to /app/assets with ruling R4 (see the
-# assets COPY above); what remains here is the pre-flight tooling: start.sh
-# runs /app/team-orchestration/scripts/docker-setup.mjs before the gateway.
+# assets COPY above). The container pre-flight start.sh runs before the gateway
+# moved out of it too and ships with the rest of the deploy files, at
+# /app/deploy/docker-setup.mjs (COPY ops/deploy below).
 COPY --chown=node:node plugin /app/team-orchestration
 # (The flowdown compiler-library shadow copies and the plugin bundle build
 # retired with THE FLIP, chunk 23: the flipped wiring compiles inside the
@@ -442,15 +443,11 @@ COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 # /app/team-orchestration/version-updates -- ship at /app/assets/version-updates
 # since ruling R4, riding the assets COPY above.)
 
-# The node_modules/easy symlink stays for ONE consumer: scripts/docker-setup.mjs
-# still resolves `easy/plugin-sdk/easy-filesystem-migrations` through it at
-# container pre-flight (both spellings realpath to /app, one module instance).
-# The skills-index bake moved into the gateway build chain (pnpm build:docker,
-# ruling R4), so nothing is built here any more.
-RUN cd /app/team-orchestration \
-    && mkdir -p node_modules \
-    && ln -sfn /app node_modules/easy \
-    && ln -sfn /app node_modules/openclaw
+# (The node_modules/easy symlink retired with the pre-flight's move: its one
+# consumer was docker-setup.mjs, and at /app/deploy the script sits INSIDE the
+# `easy` package, so Node answers `easy/plugin-sdk/...` by self-reference
+# through /app/package.json's exports map. The skills-index bake moved into the
+# gateway build chain with ruling R4, so nothing is built here any more.)
 
 # easy-models is a bundled gateway extension (runtime/extensions/easy-models):
 # compiled into /app/dist/extensions/easy-models by the runtime build above,

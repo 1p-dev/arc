@@ -108,15 +108,52 @@ describe("the gateway package is named easy", () => {
 });
 
 describe("every resolution layer maps both names onto one target", () => {
-  it("the image links node_modules/easy and node_modules/openclaw at /app for both bundles", () => {
+  it("the image resolves the pre-flight's bare specifier by self-reference, with no node_modules link", () => {
+    // The image used to link `node_modules/easy` and `node_modules/openclaw` at
+    // /app inside the retired plugin directory, for ONE consumer: the container
+    // pre-flight resolving easy/plugin-sdk/* before the gateway starts. The
+    // pre-flight now ships at /app/deploy, inside the `easy` package itself, so
+    // Node answers the bare specifier through /app/package.json's own exports
+    // map -- self-reference -- and the link is gone. easy-models compiles into
+    // /app/dist/extensions since the flip, so nothing else chained through it.
     const dockerfile = read("Dockerfile");
-    // Both links, at the same target, in one RUN. Their one surviving consumer
-    // is scripts/docker-setup.mjs resolving easy/plugin-sdk/* at container
-    // pre-flight; easy-models compiles into /app/dist/extensions since the
-    // flip, so there are no per-extension node_modules left to chain through,
-    // and the plugin bundle (whose build.mjs kept the SDK external under both
-    // names) retired with the plugin.
-    expect(dockerfile).toMatch(/&& ln -sfn \/app node_modules\/easy \\\n\s+&& ln -sfn \/app node_modules\/openclaw\n/u);
+    expect(dockerfile).toContain("COPY --chown=node:node ops/deploy /app/deploy");
+    expect(dockerfile).not.toMatch(/ln -sfn \/app node_modules\/easy/u);
+
+    // Self-reference, proven rather than assumed, on the layout the image has:
+    // the package root, its exports map, and the script one directory inside it.
+    const app = mkdtempSync(path.join(os.tmpdir(), "easy-selfref-"));
+    try {
+      mkdirSync(path.join(app, "dist", "plugin-sdk"), { recursive: true });
+      mkdirSync(path.join(app, "deploy"), { recursive: true });
+      writeFileSync(
+        path.join(app, "package.json"),
+        JSON.stringify({
+          name: manifest().name,
+          version: "0.0.0",
+          type: "module",
+          exports: { "./plugin-sdk/state-paths": "./dist/plugin-sdk/state-paths.js" },
+        }),
+        "utf8",
+      );
+      writeFileSync(
+        path.join(app, "dist", "plugin-sdk", "state-paths.js"),
+        'export const EASY_CONFIG_FILENAME = "easy.json";\n',
+        "utf8",
+      );
+      const probe = path.join(app, "deploy", "probe.mjs");
+      writeFileSync(
+        probe,
+        [
+          `import { EASY_CONFIG_FILENAME } from "${manifest().name}/plugin-sdk/state-paths";`,
+          "process.stdout.write(EASY_CONFIG_FILENAME);",
+        ].join("\n"),
+        "utf8",
+      );
+      expect(execFileSync(process.execPath, [probe]).toString("utf8")).toBe("easy.json");
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+    }
   });
 
   it("esbuild's package externals cover every subpath under both names", () => {

@@ -77,14 +77,12 @@ RUN --mount=type=cache,id=runtime-pnpm-store,target=/root/.local/share/pnpm/stor
 
 COPY runtime/ ./
 
-# Verbatim from the production Dockerfile, and load-bearing: `build:docker`
-# below runs scripts/copy-sandbox-cli.ts, which reads the sandbox provisioning
-# CLI from `../plugin/scripts` relative to the runtime package and THROWS when
-# it is absent (deliberately, so the miss is loud). This stage carries
-# `runtime/` alone, so the script is copied in at the same position relative to
-# the workdir. Missing here since 8ca1aaed8 landed the pair on main, which
-# failed every harness build from that commit on.
-COPY plugin/scripts/sandbox-agent.sh /plugin/scripts/sandbox-agent.sh
+# (No COPY for the sandbox provisioning CLI: `build:docker` below runs
+# scripts/copy-sandbox-cli.ts, which now reads it from runtime/scripts, so
+# `COPY runtime/ ./` above already supplies it. While the script lived outside
+# the package this stage had to copy it in at the right relative position, and
+# the line was missing here from 8ca1aaed8 until 2026-09-03, which failed every
+# harness build in between.)
 
 RUN for dir in /app/extensions /app/.agent /app/.agents; do \
       if [ -d "$dir" ]; then \
@@ -141,13 +139,12 @@ RUN ln -s /app/dist/extensions /app/extensions \
 
 ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
-# Pre-flight tooling (docker-setup.mjs) and the flowdown runtime CLI.
+# The retired plugin directory (content only) and the flowdown runtime CLI.
+# The pre-flight (docker-setup.mjs) ships with the deploy files below, and at
+# /app/deploy it resolves `easy/plugin-sdk/...` by self-reference through
+# /app/package.json, so the node_modules/easy link it needed is gone.
 COPY --chown=node:node plugin /app/team-orchestration
 COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
-RUN cd /app/team-orchestration \
-    && mkdir -p node_modules \
-    && ln -sfn /app node_modules/easy \
-    && ln -sfn /app node_modules/openclaw
 
 # Deploy files (the real start script).
 COPY --chown=node:node ops/deploy /app/deploy
