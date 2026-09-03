@@ -60,7 +60,20 @@ export type ImapMonitorDiagnostic = {
   maxFailures: number;
   delayMs: number | null;
   nextRetryAt: number | null;
+  /**
+   * For a close at the watch stage, why it was counted as a failure instead
+   * of a session ending. Null anywhere else. Diagnosing the 2026-09-03 miss
+   * meant reading the source and guessing between clauses, because the log
+   * said only that a transport failure had happened; this is so the next one
+   * arrives with the answer attached.
+   */
+  watchCycleReason: string | null;
 };
+
+/** Why a close at the watch stage was, or was not, a session ending. */
+type WatchCloseVerdict =
+  | { cycle: true }
+  | { cycle: false; reason: "not-watch-stage" | "not-transient" | "never-connected" | "inside-floor" };
 
 export type PersistedImapFailureState = {
   version: 1;
@@ -287,7 +300,8 @@ export class ImapMonitor {
         await this.cancelStableReset();
         const error = toError(err);
         const classification = classifyImapFailure(error, this.failureStage);
-        if (this.isWatchCycle(classification)) {
+        const verdict = this.classifyWatchClose(classification);
+        if (verdict.cycle) {
           // Not a failure. The `finally` below still closes and detaches the
           // client; the loop then reconnects with no delay.
           await this.reportWatchCycle();
@@ -315,6 +329,7 @@ export class ImapMonitor {
           maxFailures: decision.maxFailures,
           delayMs: decision.action === "retry" ? decision.delayMs : null,
           nextRetryAt: decision.action === "retry" ? decision.retryAt : null,
+          watchCycleReason: classification.stage === "watch" ? verdict.reason : null,
         };
         this.hooks.onDiagnostic?.(diagnostic, this.account);
         if (decision.action === "fail") {
@@ -549,17 +564,38 @@ export class ImapMonitor {
    * climbed, the account reported "reconnecting", and mail waited for the
    * next retry.
    *
-   * A watch-stage transport loss with no drain in flight is that cycle. By
-   * the time we are watching, the connection has authenticated, opened the
-   * folder and drained, so the account demonstrably works; the only thing
-   * the uptime is asked here is whether the close came back fast enough to
-   * be a hot loop, which `watchCycleFloorMs` answers.
+   * By the time we are watching, the connection has authenticated, opened the
+   * folder and drained, so the account demonstrably works. The only thing the
+   * uptime is asked is whether the close came back fast enough to be a hot
+   * loop, which `watchCycleFloorMs` answers.
+   *
+   * A drain in flight used to disqualify a close as well, on the reasoning
+   * that a session lost mid-fetch might be a fault rather than a session
+   * ending. It is not a usable signal, and it was wrong twice over.
+   *
+   * It is not measurable: whether `_draining` is still set when the close
+   * surfaces depends on which of a dead socket's two consequences -- the
+   * rejected fetch and the 'close' event -- reaches a microtask first. The
+   * same provider close therefore classified itself differently from one
+   * session to the next. On mai on 2026-09-03 an 83-minute session took the
+   * failure path with a 5s backoff at 06:52:24 while a 60-second session
+   * cycled correctly a minute later.
+   *
+   * And it was not protecting anything. Nothing is lost when a drain is
+   * interrupted: the cursor advances only after a handler returns, so the
+   * next connect refetches. The case it was meant to catch -- a message whose
+   * fetch kills the connection every time -- is caught better by the floor,
+   * because the retry's drain runs immediately after SELECT and so dies well
+   * inside it.
    */
-  private isWatchCycle(classification: ImapFailureClassification): boolean {
-    if (classification.stage !== "watch" || classification.kind !== "transient") return false;
-    if (this._draining) return false;
-    if (this.connectedAtMs === null) return false;
-    return this.now() - this.connectedAtMs >= this.retryPolicy.watchCycleFloorMs;
+  private classifyWatchClose(classification: ImapFailureClassification): WatchCloseVerdict {
+    if (classification.stage !== "watch") return { cycle: false, reason: "not-watch-stage" };
+    if (classification.kind !== "transient") return { cycle: false, reason: "not-transient" };
+    if (this.connectedAtMs === null) return { cycle: false, reason: "never-connected" };
+    if (this.now() - this.connectedAtMs < this.retryPolicy.watchCycleFloorMs) {
+      return { cycle: false, reason: "inside-floor" };
+    }
+    return { cycle: true };
   }
 
   /**
@@ -852,9 +888,13 @@ export class ImapMonitor {
           // let that orphaned rejection surface as an unhandledRejection.
           idleDone.catch(() => {});
           const startedAt = this.now();
+          // connectionLost first: when both have already settled, Promise.race
+          // takes the earlier array entry, and a lost connection is the
+          // truthful outcome to report rather than whatever IDLE returned on
+          // the way down.
           await Promise.race([
-            idleDone,
             this.connectionLost ?? new Promise<never>(() => {}),
+            idleDone,
           ]);
           if (!this.running) break;
           const elapsedMs = this.now() - startedAt;
@@ -999,6 +1039,9 @@ function formatDiagnosticLog(
     `failures=${diagnostic.failureCount}`,
     `budget=${diagnostic.maxFailures}`,
   ];
+  if (diagnostic.watchCycleReason !== null) {
+    fields.push(`cycle=no:${logToken(diagnostic.watchCycleReason)}`);
+  }
   if (diagnostic.delayMs !== null) fields.push(`delayMs=${diagnostic.delayMs}`);
   if (diagnostic.nextRetryAt !== null) {
     fields.push(`nextRetryAt=${new Date(diagnostic.nextRetryAt).toISOString()}`);
