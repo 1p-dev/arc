@@ -169,6 +169,7 @@ import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
+import { isTelephonyRoutingScope, telephonyModelForRoute } from "../voice/telephony/model.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
 import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
 import { resolveAgentRunContext } from "./agent/run-context.js";
@@ -679,7 +680,8 @@ function runAgentAttempt(params: {
     runId: params.runId,
     lane: params.opts.lane,
     abortSignal: combineModelFallbackAbortSignals(params.opts.abortSignal, params.candidateAbortSignal),
-    discardAbortedTurnWithoutReply: params.opts.discardAbortedTurnWithoutReply,
+    discardAbortedTurnWithoutReply:
+      params.opts.discardAbortedTurnWithoutReply ?? isTelephonyRoutingScope(params.runContext.routing?.scope),
     deferAttemptTimeoutLifecycle: true,
     extraSystemPrompt: params.opts.extraSystemPrompt,
     clientMessageId: params.opts.clientMessageId,
@@ -1348,7 +1350,13 @@ async function agentCommandInternalAdmitted(
       });
     }
 
-    let resolvedThinkLevel = thinkOnce ?? thinkOverride ?? persistedThinking;
+    // A telephone turn thinks as little as its model allows unless the command
+    // was given a one-shot level; the reconciliation below clamps "off" to the
+    // model's lowest level where it cannot switch reasoning off, and the
+    // session's own level is untouched because it never matched this value.
+    const telephonyThinkOnce =
+      thinkOnce === undefined && isTelephonyRoutingScope(opts.runContext?.routing?.scope) ? "off" : undefined;
+    let resolvedThinkLevel = thinkOnce ?? telephonyThinkOnce ?? thinkOverride ?? persistedThinking;
     const resolvedVerboseLevel =
       verboseOverride ?? persistedVerbose ?? (agentCfg?.verboseDefault as VerboseLevel | undefined);
 
@@ -1489,10 +1497,16 @@ async function agentCommandInternalAdmitted(
       scope: runContext.routing?.scope ?? derivedRouting.scope,
     };
     const route = resolveRoute({ cfg, context: routingContext });
-    const voiceRouteOverridesSessionModel = route.voiceSpecific === true;
+    // A telephone turn (scope "telephony", carried on its routing) takes the
+    // voice route when one exists and otherwise the provider's cheapest chat
+    // model, and either way bypasses the chat's sticky model the way a voice
+    // route does: a caller waits on every token (voice/telephony/model.ts).
+    const telephonyTurn = isTelephonyRoutingScope(routingContext.scope);
+    const telephonyModel = telephonyTurn ? telephonyModelForRoute(route) : undefined;
+    const voiceRouteOverridesSessionModel = route.voiceSpecific === true || telephonyModel !== undefined;
     const { provider: defaultProvider, model: defaultModel } = normalizeModelRef(
-      route.primary.provider,
-      route.primary.model,
+      telephonyModel?.provider ?? route.primary.provider,
+      telephonyModel?.model ?? route.primary.model,
     );
     let provider = defaultProvider;
     let model = defaultModel;

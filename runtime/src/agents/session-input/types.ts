@@ -46,6 +46,22 @@ export type SessionSystemInput = {
   data?: Record<string, unknown>;
   /** Keep an internal continuation in model history without showing its assistant reply. */
   suppressAssistantDisplay?: boolean;
+  /**
+   * Routing context for the turn this input starts, the same three fields the
+   * `agent` method takes: the surface the turn is on, whether it is a live
+   * voice turn, and the run scope routing rules can target. A telephone
+   * caller's turn arrives this way (surface "voice", scope "telephony"), so
+   * the model router and the runner's voice defaults see it as the voice turn
+   * it is rather than as a chat turn on the same session. Ignored when the
+   * input joins an active run: that run keeps its own routing.
+   */
+  routing?: SessionInputRouting;
+};
+
+export type SessionInputRouting = {
+  surface?: string;
+  voiceMode?: boolean;
+  scope?: string;
 };
 
 export type SessionInput = SessionUserInput | SessionSystemInput;

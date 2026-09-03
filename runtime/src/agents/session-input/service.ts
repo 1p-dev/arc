@@ -147,6 +147,9 @@ function assertInput(input: unknown): asserts input is SessionInput {
   ) {
     throw new Error("session system input modelContextLimit must be a positive integer");
   }
+  if (input.routing !== undefined && !isPlainObject(input.routing)) {
+    throw new Error("session system input routing must be an object");
+  }
   if (input.data !== undefined && !isPlainObject(input.data)) {
     throw new Error("session system input data must be an object");
   }

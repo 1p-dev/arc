@@ -71,6 +71,8 @@ export type SubagentRunParams = {
     surface?: string;
     voiceMode?: boolean;
   };
+  /** The run scope routing rules can target, declared directly; a `routeRole` derives one when this is absent. */
+  routingScope?: string;
   /** Run a typed system entry as the turn input instead of prompting with `message`. */
   inputSystemEntry?: InputSystemEntry;
   /** Append a prepared batch of typed entries, then continue the agent exactly once. */
