@@ -137,6 +137,32 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // and the verdict are the script's and never restated here.
     expect(yaml).toContain('bash scripts/ci/battery-run-lane.sh "$LANE"');
   });
+
+  it("uploads the lane log from a path upload-artifact can actually see", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    // Run 33751029440 finished with ZERO artifacts while every upload step
+    // reported success: actions/upload-artifact@v4 excludes hidden paths
+    // unless told otherwise, and the directories were `.battery-logs/` and
+    // `.battery-rows/`. The lane log is the only evidence of why a lane
+    // failed, so a hidden path threw the whole run's evidence away.
+    expect(yaml).toContain("path: battery-logs/");
+    expect(yaml).toContain("path: battery-rows/");
+    expect(yaml).not.toMatch(/path: \.battery-(logs|rows)\//);
+    // And an upload that finds nothing must be an ERROR: warn is what let the
+    // loss go unnoticed.
+    expect(yaml).not.toContain("if-no-files-found: warn");
+    // Uploads still run when the lane failed -- the failing case is the one
+    // whose log anybody wants.
+    const uploads = yaml.match(/- name: Upload lane (log|row)\n\s+if: always\(\)/g);
+    expect(uploads?.length).toBe(2);
+  });
+
+  it("fails the job on the lane's own classification, not on a rederived verdict", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toContain("if: ${{ steps.lane.outputs.lane_status != 'pass' }}");
+    expect(yaml).toContain("Battery harness fault");
+    expect(yaml).toContain("Battery lane failed");
+  });
 });
 
 describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
@@ -145,27 +171,60 @@ describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
    * can be driven through outcomes a real battery would take an hour to
    * produce -- including the one that matters most, a lane that says nothing.
    */
-  const stubTree = (transcript: string, exitCode = 0) => {
+  const stubTree = (transcript: string, exitCode = 0, laneLog?: string) => {
     const dir = tempTree();
     mkdirSync(join(dir, "scripts/ci"), { recursive: true });
     writeFileSync(
       join(dir, "scripts/ci/battery-run-lane.sh"),
       readFileSync(join(ROOT, "scripts/ci/battery-run-lane.sh")),
     );
+    // The stub stands in for test-all.sh: it records its argv, prints a
+    // transcript on stdout, and optionally writes the per-lane log file the
+    // real script writes into $TEST_ALL_OUT.
+    const writeLog = laneLog
+      ? `printf '%s\\n' ${JSON.stringify(laneLog)} > "$TEST_ALL_OUT/runtime-commands.log"\n`
+      : "";
     writeFileSync(
       join(dir, "scripts/test-all.sh"),
-      `#!/usr/bin/env bash\nprintf '%s ' "$@" > "$(dirname "$0")/argv.txt"\ncat <<'TRANSCRIPT'\n${transcript}\nTRANSCRIPT\nexit ${exitCode}\n`,
+      `#!/usr/bin/env bash\nprintf '%s ' "$@" > "$(dirname "$0")/argv.txt"\n${writeLog}cat <<'TRANSCRIPT'\n${transcript}\nTRANSCRIPT\nexit ${exitCode}\n`,
     );
     return dir;
   };
+  const laneEnv = (dir: string) => ({
+    ...process.env,
+    TEST_ALL_OUT: join(dir, "logs"),
+    BATTERY_ROWS: join(dir, "rows"),
+  });
+  const runLane = (dir: string, lane: string) =>
+    execFileSync("bash", [join(dir, "scripts/ci/battery-run-lane.sh"), lane], {
+      cwd: dir,
+      encoding: "utf8",
+      env: laneEnv(dir),
+    });
+  const runLaneFails = (dir: string, lane: string) => {
+    try {
+      execFileSync("bash", [join(dir, "scripts/ci/battery-run-lane.sh"), lane], {
+        cwd: dir,
+        encoding: "utf8",
+        env: laneEnv(dir),
+        stdio: "pipe",
+      });
+    } catch (error) {
+      const e = error as { status?: number; stdout?: string; stderr?: string };
+      return { status: e.status ?? -1, out: `${e.stdout ?? ""}${e.stderr ?? ""}` };
+    }
+    return { status: 0, out: "" };
+  };
   const rowOf = (dir: string, lane: string) =>
-    readFileSync(join(dir, ".battery-rows", `${lane}.tsv`), "utf8").trim().split("\t");
+    readFileSync(join(dir, "rows", `${lane}.tsv`), "utf8").trim().split("\t");
+  /** lane, exit, line, verdict, status */
+  const statusOf = (dir: string, lane: string) => rowOf(dir, lane)[4];
 
   it("drives the lane through test-all.sh's own lane selection", () => {
     const dir = stubTree(
       "=== runtime-commands START ===\n=== runtime-commands exit=0 files 122/0f tests 987/0f ===\nRESULT: all lanes clean",
     );
-    const out = sh(join(dir, "scripts/ci/battery-run-lane.sh"), ["runtime-commands"], dir);
+    const out = runLane(dir, "runtime-commands");
     expect(out).toContain("files 122/0f tests 987/0f");
     expect(readFileSync(join(dir, "scripts/argv.txt"), "utf8")).toBe(
       "--no-lock --lanes=runtime-commands ",
@@ -175,6 +234,7 @@ describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
       "0",
       "=== runtime-commands exit=0 files 122/0f tests 987/0f ===",
       "RESULT: all lanes clean",
+      "pass",
     ]);
   });
 
@@ -183,9 +243,10 @@ describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
       "=== runtime-unit exit=1 files 1505/1f tests 13807/3f ===\nRESULT: NOT CLEAN -- see the lanes above",
       1,
     );
-    const failed = shFails(join(dir, "scripts/ci/battery-run-lane.sh"), ["runtime-unit"], dir);
+    const failed = runLaneFails(dir, "runtime-unit");
     expect(failed.status).toBe(1);
     expect(rowOf(dir, "runtime-unit")[1]).toBe("1");
+    expect(statusOf(dir, "runtime-unit")).toBe("fail");
   });
 
   it("passes a known-red typecheck whose VERDICT is clean", () => {
@@ -196,21 +257,66 @@ describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
       "=== tc-tests exit=1 known-red, unchanged (23 pre-existing) ===\nRESULT: all lanes clean",
       0,
     );
-    sh(join(dir, "scripts/ci/battery-run-lane.sh"), ["tc-tests"], dir);
+    runLane(dir, "tc-tests");
     const row = rowOf(dir, "tc-tests");
     expect(row[1]).toBe("0");
     expect(row[2]).toContain("known-red, unchanged (23 pre-existing)");
+    expect(statusOf(dir, "tc-tests")).toBe("pass");
   });
 
   it("REFUSES to call a silent lane green", () => {
     // The failure this whole design exists for: the lane produced no line of
     // its own, so nothing measurable happened -- whatever the exit code says.
     const dir = stubTree("something went wrong before any lane started", 0);
-    const failed = shFails(join(dir, "scripts/ci/battery-run-lane.sh"), ["runtime-browser"], dir);
-    expect(failed.status).toBe(1);
+    const failed = runLaneFails(dir, "runtime-browser");
+    // 2, not 1: no lane line at all is a harness fault, not a test failure.
+    expect(failed.status).toBe(2);
     const row = rowOf(dir, "runtime-browser");
-    expect(row[1]).toBe("1");
     expect(row[2]).toContain("NO-LANE-LINE");
+    expect(statusOf(dir, "runtime-browser")).toBe("harness");
+  });
+
+  it("calls NO-SUMMARY a harness fault, separately from a test failure", () => {
+    // This is what run 33751029440 produced for every vitest lane, including
+    // ones that had exited 0: test-all.sh could not parse the counts, so it
+    // said NO-SUMMARY and exited 1. Reported as a test failure it sends the
+    // reader to look for a broken test that does not exist.
+    const dir = stubTree(
+      "=== search-indexer exit=0 NO-SUMMARY ===\nRESULT: NOT CLEAN -- see the lanes above",
+      1,
+    );
+    const failed = runLaneFails(dir, "search-indexer");
+    expect(failed.status).toBe(2);
+    expect(statusOf(dir, "search-indexer")).toBe("harness");
+    expect(failed.out).toContain("status=harness");
+    // The lane's own exit code is kept, and it is NOT the failure's cause.
+    expect(failed.out).toContain("lane_exit=0");
+  });
+
+  it("takes the summary-line reading every run, and says when there is none", () => {
+    const dir = stubTree(
+      "=== runtime-commands exit=0 files 1/0f tests 2/0f ===\nRESULT: all lanes clean",
+    );
+    // The stub writes no lane log, which is itself the reading worth printing.
+    expect(runLane(dir, "runtime-commands")).toContain("NO LANE LOG");
+
+    const withLog = stubTree(
+      "=== runtime-commands exit=0 files 1/0f tests 2/0f ===\nRESULT: all lanes clean",
+      0,
+      " Test Files  1 passed (1)\n      Tests  2 passed (2)",
+    );
+    const out = runLane(withLog, "runtime-commands");
+    // The single fact that decides whether test-all.sh's `^ +Test Files` can
+    // match: where the line starts.
+    expect(out).toContain("first character: [ ]");
+    expect(out).toContain('column of "Test Files": 2');
+
+    const atColumnZero = stubTree(
+      "=== runtime-commands exit=0 files 1/0f tests 2/0f ===\nRESULT: all lanes clean",
+      0,
+      "Test Files  1 passed (1)",
+    );
+    expect(runLane(atColumnZero, "runtime-commands")).toContain('column of "Test Files": 1');
   });
 });
 
@@ -330,7 +436,7 @@ describe("the summary table cannot report a lane it never heard from", () => {
 
   it("prints the counts in test-all.sh's own shape", () => {
     const dir = rowsDir({
-      "runtime-gateway": "runtime-gateway\t0\t=== runtime-gateway exit=0 files 291/0f tests 3131/0f ===\tRESULT: all lanes clean\n",
+      "runtime-gateway": "runtime-gateway\t0\t=== runtime-gateway exit=0 files 291/0f tests 3131/0f ===\tRESULT: all lanes clean\tpass\n",
     });
     const table = sh(summary, [dir, matrix("runtime-gateway"), "skipped", "abc1234"]);
     expect(table).toContain("| `runtime-gateway` | 0 | 291/0f | 3131/0f | files 0, tests 0 |");
@@ -339,7 +445,7 @@ describe("the summary table cannot report a lane it never heard from", () => {
 
   it("NAMES a lane whose job wrote no row, and fails the battery for it", () => {
     const dir = rowsDir({
-      "runtime-gateway": "runtime-gateway\t0\t=== runtime-gateway exit=0 files 291/0f tests 3131/0f ===\tRESULT: all lanes clean\n",
+      "runtime-gateway": "runtime-gateway\t0\t=== runtime-gateway exit=0 files 291/0f tests 3131/0f ===\tRESULT: all lanes clean\tpass\n",
     });
     const failed = shFails(summary, [dir, matrix("runtime-gateway", "tests-unit"), "skipped", "abc1234"]);
     expect(failed.status).toBe(1);
@@ -350,7 +456,7 @@ describe("the summary table cannot report a lane it never heard from", () => {
 
   it("names a known-red typecheck with the baseline test-all.sh judged it against", () => {
     const dir = rowsDir({
-      "tc-tests": "tc-tests\t0\t=== tc-tests exit=1 known-red, unchanged (23 pre-existing) ===\tRESULT: all lanes clean\n",
+      "tc-tests": "tc-tests\t0\t=== tc-tests exit=1 known-red, unchanged (23 pre-existing) ===\tRESULT: all lanes clean\tpass\n",
     });
     const table = sh(summary, [dir, matrix("tc-tests"), "skipped", "abc1234"]);
     // The number is read from scripts/typecheck-baseline.txt the way
@@ -369,9 +475,9 @@ describe("the summary table cannot report a lane it never heard from", () => {
 
   it("carries test-all.sh's honesty flags into the table rather than dropping them", () => {
     const dir = rowsDir({
-      "runtime-line": "runtime-line\t0\t=== runtime-line exit=0 ZERO-COLLECTION ===\tRESULT: lanes clean, but COLLECTED NOTHING\n",
+      "runtime-line": "runtime-line\t0\t=== runtime-line exit=0 ZERO-COLLECTION ===\tRESULT: lanes clean, but COLLECTED NOTHING\tpass\n",
       "runtime-unit":
-        "runtime-unit\t1\t=== runtime-unit exit=1 files 1505/1f tests 13807/3f SUB-LANES:1 MAYBE-TRUNCATED ===\tRESULT: NOT CLEAN\n",
+        "runtime-unit\t1\t=== runtime-unit exit=1 files 1505/1f tests 13807/3f SUB-LANES:1 MAYBE-TRUNCATED ===\tRESULT: NOT CLEAN\tfail\n",
     });
     const failed = shFails(summary, [dir, matrix("runtime-line", "runtime-unit"), "skipped", "abc1234"]);
     expect(failed.out).toContain("ZERO-COLLECTION");
@@ -380,7 +486,7 @@ describe("the summary table cannot report a lane it never heard from", () => {
 
   it("expects a boot-matrix row only when that job actually ran", () => {
     const dir = rowsDir({
-      "tc-ui": "tc-ui\t0\t=== tc-ui exit=0 clean ===\tRESULT: all lanes clean\n",
+      "tc-ui": "tc-ui\t0\t=== tc-ui exit=0 clean ===\tRESULT: all lanes clean\tpass\n",
     });
     // Skipped by input: not expected, not named, battery still clean.
     expect(sh(summary, [dir, matrix("tc-ui"), "skipped", "abc1234"])).not.toContain("boot-matrix");
@@ -389,6 +495,23 @@ describe("the summary table cannot report a lane it never heard from", () => {
     expect(failed.status).toBe(1);
     expect(failed.out).toContain("| `boot-matrix` |");
     expect(failed.out).toContain("**NO RESULT**");
+  });
+
+  it("renders a harness fault as one, not as a failing test suite", () => {
+    // The row run 33751029440 produced for every vitest lane. A table that
+    // renders it like a red suite is telling the reader something it does not
+    // know: those lanes' tests may have passed.
+    const dir = rowsDir({
+      "search-indexer":
+        "search-indexer\t2\t=== search-indexer exit=0 NO-SUMMARY ===\tRESULT: NOT CLEAN\tharness\n",
+    });
+    const failed = shFails(summary, [dir, matrix("search-indexer"), "skipped", "abc1234"]);
+    expect(failed.status).toBe(1);
+    expect(failed.out).toContain("**HARNESS FAULT**");
+    expect(failed.out).toContain("says nothing about whether its tests passed");
+    expect(failed.out).toContain("**RESULT: HARNESS FAULT -- search-indexer.**");
+    // and it must NOT claim the battery is merely "not clean"
+    expect(failed.out).not.toContain("**RESULT: NOT CLEAN");
   });
 
   it("refuses a matrix that names no lanes at all", () => {

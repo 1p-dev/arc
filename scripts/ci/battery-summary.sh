@@ -53,6 +53,7 @@ echo "| lane | exit | files | tests | failures | note |"
 echo "|---|---|---|---|---|---|"
 
 failed=0
+harness_faults=""
 while read -r lane; do
   [ -n "$lane" ] || continue
   row="$ROWS/${lane}.tsv"
@@ -62,7 +63,7 @@ while read -r lane; do
     continue
   fi
   # Field 4 is the lane's own RESULT: line; the exit column already carries it.
-  IFS=$'\t' read -r _ rc line _verdict < "$row"
+  IFS=$'\t' read -r _ rc line _verdict status < "$row"
   summary="$(printf '%s' "$line" | sed -E 's/^=== [^ ]+ (exit=[0-9]+ )?//; s/ ===$//')"
   files="-"
   tests="-"
@@ -84,6 +85,12 @@ while read -r lane; do
   case "$lane" in
     tc-*) note="${note} (baseline $(baseline_for "$lane"))" ;;
   esac
+  case "${status:-}" in
+    harness)
+      note="**HARNESS FAULT** -- ${note}: test-all.sh could not read this lane's counts, so the run says nothing about whether its tests passed"
+      harness_faults="${harness_faults:+$harness_faults }$lane"
+      ;;
+  esac
   [ "$rc" = "0" ] || failed=1
   echo "| \`$lane\` | $rc | $files | $tests | $fails | ${note:- } |"
 done <<EOF
@@ -95,7 +102,11 @@ echo "Counts are \`scripts/test-all.sh\`'s own, in its \`files N/Ff tests N/Ff\`
 echo "\`exit\` is that script's VERDICT for the lane: a \`tc-*\` package that is known-red"
 echo "exits non-zero every run, and only crossing the baseline named beside it is a failure."
 echo
-if [ "$failed" = "0" ]; then
+if [ -n "$harness_faults" ]; then
+  echo "**RESULT: HARNESS FAULT -- ${harness_faults}.** Those lanes produced no readable"
+  echo "counts, so this battery says nothing about them either way. Read their uploaded"
+  echo "logs; the rest of the table stands on its own."
+elif [ "$failed" = "0" ]; then
   echo "**RESULT: every lane clean.**"
 else
   echo "**RESULT: NOT CLEAN -- see the rows above with a non-zero exit or NO RESULT.**"
