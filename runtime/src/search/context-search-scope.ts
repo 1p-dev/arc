@@ -25,10 +25,12 @@ import {
 import {
   resolveEffectiveContextSources,
   type ContextProjectRelation,
+  type ContextSourcePolicySource,
   type ContextSourceSelection,
   type EffectiveContextProjectScope,
   type EffectiveContextSources,
 } from "../knowledge/context-source-resolver.js";
+import { foldEndpointKey, listInstanceFoldEndpoints } from "../knowledge/fold-instance-endpoints.js";
 import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
@@ -220,6 +222,29 @@ export function contextSourceResourceScope(projectScope: ProjectContextSearchSco
 }
 
 /**
+ * The facts the source policy classifies a registered source by.
+ *
+ * Two of them are stored on the row (`isManual`, the endpoint) and one is a
+ * property of this instance's configuration (whether that endpoint is one of
+ * ours), so they are read together here, once per call, and handed to the
+ * policy. The endpoint set is read once for the whole list rather than per
+ * source: it parses `FOLD_ENDPOINTS`.
+ */
+function toPolicySources(sources: readonly ContextSource[]): ContextSourcePolicySource[] {
+  const instanceKeys = new Set(listInstanceFoldEndpoints().map((endpoint) => foldEndpointKey(endpoint.url)));
+  return sources.map((source) => {
+    const endpointUrl = source.endpointUrl ?? (source.config as { url?: unknown }).url;
+    const key = foldEndpointKey(typeof endpointUrl === "string" ? endpointUrl : null);
+    return {
+      id: source.id,
+      type: source.type,
+      custom: source.isManual === true,
+      instanceEndpoint: key !== "" && instanceKeys.has(key),
+    };
+  });
+}
+
+/**
  * Build one source-policy snapshot from central project APIs, then resolve it
  * with the pure policy. Callers which already know effective ancestor project
  * IDs can pass them to buildProjectContextSearchScope; no inherited edge is
@@ -253,7 +278,7 @@ export function resolveContextSearchSources(
       }
     : undefined;
   return resolveEffectiveContextSources({
-    sources,
+    sources: toPolicySources(sources),
     projectScope: effectiveProjectScope,
     memoryBindings: resourceBindings.memories,
     workspaceBindings: resourceBindings.workspaces,

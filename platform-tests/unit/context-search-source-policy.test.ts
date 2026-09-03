@@ -42,6 +42,7 @@ import { createManualFoldSource } from "../../runtime/src/plugin-sdk/context-sou
 import {
   getProjectSourceIds,
   listSources,
+  setProjectSources,
   upsertSource,
 } from "../../runtime/src/context-sources/service.js";
 import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
@@ -182,6 +183,48 @@ function seedInstanceCatalogueProject(): string {
     },
   });
   return projectId;
+}
+
+/** A Memory Space whose Fold project sits on the instance's own endpoint: the
+ *  same endpoint as the row above, so the only thing separating them is the
+ *  Space. Ownership beats membership, so this one must stay the Space's
+ *  (issue #688) and never become an ordinary connectable source. */
+function seedInstanceMemorySpaceProject(): { projectId: string; spaceProjectId: string } {
+  const projectId = seedInstanceCatalogueProject();
+  const spaceProjectId = createProject({ name: "Space owner" }).id;
+  const now = new Date().toISOString();
+  getDb()
+    .prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, purpose, categories, access_json,
+      fold_project, fold_project_id, is_legacy_engram, created_at, updated_at
+    ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, 0, ?, ?)`)
+    .run(
+      "handbook",
+      join(directory, "handbook", "workspace"),
+      join(directory, "handbook", "memory"),
+      JSON.stringify({
+        audience: "internal",
+        owners: [],
+        agents: { "*": { r: false, w: false, s: false } },
+      }),
+      "handbook",
+      "55555555-5555-4555-8555-555555555555",
+      now,
+      now,
+    );
+  setProjectMemoryAccess({ projectId: spaceProjectId, memoryId: "handbook", linkPolicy: "use" });
+  upsertSource({
+    id: "fold:handbook",
+    type: "fold",
+    name: "Handbook index",
+    config: {
+      slug: "handbook",
+      projectId: "55555555-5555-4555-8555-555555555555",
+      url: "https://fold.instance.test",
+      tokenVar: "FOLD_TOKEN",
+    },
+  });
+  return { projectId, spaceProjectId };
 }
 
 const noProviders = {
@@ -579,17 +622,16 @@ describe("context_search project source policy", () => {
   );
 
   /**
-   * The instance's own Fold projects, as they stand before this lane.
+   * The instance's own Fold projects.
    *
    * `syncSources` discovers every project on every endpoint the instance
    * registers and writes it as a `fold:<slug>` row carrying that endpoint's URL
-   * and token var, so the credential is already resolvable. What hides it is
-   * the management snapshot's `isManual === true` filter: the policy never sees
-   * the row, and the two management verbs answer as though the project were a
-   * stranger's. These two cases pin that, endpoint and all, at the site the
-   * lane changes.
+   * and token var, so the credential is already resolvable. The management view
+   * lists it as on this instance and not connected, and the ordinary connect
+   * verbs take it -- while a row on a Fold this instance does not register
+   * stays out, which the `fold:discovered` cases above are the control for.
    */
-  it("hides a project on the instance's own Fold endpoint from source management", async () => {
+  it("lists a project on the instance's own Fold as on this instance, not connected", async () => {
     const projectId = seedInstanceCatalogueProject();
     const sessionKey = "agent:main:aa:context-instance-catalogue";
     setSessionProjectId(sessionKey, projectId);
@@ -597,13 +639,14 @@ describe("context_search project source policy", () => {
 
     const output = await tool.execute("call", { action: "sources" });
 
-    expect(output).toContain("0 visible");
-    expect(output).not.toContain("fold:test-p-map");
-    expect(output).not.toContain("test-p-map index");
+    expect(output).toContain("1 visible");
+    expect(output).toContain("0/8 connected");
+    expect(output).toContain("  fold:test-p-map  | test-p-map index  (on this instance)");
+    expect(output).not.toContain("* fold:test-p-map");
   });
 
   it.each(["set_defaults", "add_defaults"] as const)(
-    "refuses to connect a project on the instance's own Fold endpoint through %s",
+    "connects a project on the instance's own Fold through %s",
     async (action) => {
       const projectId = seedInstanceCatalogueProject();
       const sessionKey = "agent:main:aa:context-instance-connect";
@@ -612,10 +655,57 @@ describe("context_search project source policy", () => {
 
       const output = await tool.execute("call", { action, sourceIds: ["fold:test-p-map"] });
 
-      expect(output).toContain("not an explicitly added custom standalone Fold source");
-      expect(getProjectSourceIds(projectId)).toEqual([]);
+      expect(getProjectSourceIds(projectId)).toEqual(["fold:test-p-map"]);
+      expect(output).toContain("* fold:test-p-map  | test-p-map index  (on this instance)");
     },
   );
+
+  it("searches a connected instance project and reaches it through the project connection", async () => {
+    const projectId = seedInstanceCatalogueProject();
+    setProjectSources(projectId, ["fold:test-p-map"]);
+
+    const resolution = resolveContextSearchSources(
+      "main",
+      listSources(),
+      buildProjectContextSearchScope(projectId, "main"),
+      { kind: "automatic" },
+    );
+
+    expect(resolution.allowedSourceIds).toEqual(["fold:test-p-map"]);
+    expect(resolution.provenance["fold:test-p-map"]?.via).toBe("project_connection");
+  });
+
+  it("keeps a Memory Space's Fold project on the same endpoint under the Space's rules", async () => {
+    const { projectId, spaceProjectId } = seedInstanceMemorySpaceProject();
+    const sessionKey = "agent:main:aa:context-instance-space";
+    setSessionProjectId(sessionKey, projectId);
+    const tool = createContextSearchTool("main", undefined, sessionKey);
+
+    // Being on this instance does not turn a Space's index into an ordinary
+    // source: management neither lists it nor lets it be connected by hand.
+    const listing = await tool.execute("call", { action: "sources" });
+    expect(listing).toContain("1 visible");
+    expect(listing).not.toContain("fold:handbook");
+
+    const refusal = await tool.execute("call", {
+      action: "add_defaults",
+      sourceIds: ["fold:handbook"],
+    });
+    expect(refusal).toContain(
+      "resource-derived sources are managed through project Memory Space/Workspace links",
+    );
+    expect(getProjectSourceIds(projectId)).toEqual([]);
+
+    // And the Space's own project still reaches it, through the Space.
+    const spaceResolution = resolveContextSearchSources(
+      "main",
+      listSources(),
+      buildProjectContextSearchScope(spaceProjectId, "main"),
+      { kind: "automatic" },
+    );
+    expect(spaceResolution.allowedSourceIds).toContain("fold:handbook");
+    expect(spaceResolution.provenance["fold:handbook"]?.via).toBe("memory");
+  });
 
   it("keeps project-linked Memory Space sources in runtime search resolution", () => {
     const { projectB } = seedMemorySource();

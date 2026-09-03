@@ -18,8 +18,9 @@ import {
   ContextSourceMemoryBinding,
   ContextSourceWorkspaceBinding,
 } from "../knowledge/context-source-resolver.js";
-import { FoldClient, getFoldBaseUrl, getFoldClient } from "../knowledge/fold-client.js";
+import { FoldClient, getFoldClient } from "../knowledge/fold-client.js";
 import { resolveFoldEndpointCredential } from "../knowledge/fold-endpoint-credentials.js";
+import { listInstanceFoldEndpoints, type FoldEndpointDescriptor } from "../knowledge/fold-instance-endpoints.js";
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
@@ -105,50 +106,19 @@ export type ContextSourceResourceSnapshot = ContextSourceResourceBindings & {
 // Fold endpoint config
 // ---------------------------------------------------------------------------
 
-export type FoldEndpoint = {
-  url: string;
-  /** Name of env var holding the token (e.g. "FOLD_TOKEN") */
-  tokenVar: string;
-  label?: string;
-};
+export type FoldEndpoint = FoldEndpointDescriptor;
 
 /**
- * Resolve all configured Fold endpoints.
- * 1. Default endpoint from FOLD_URL + FOLD_TOKEN env vars
- * 2. Additional endpoints from FOLD_ENDPOINTS env var (JSON array)
- *    Format: [{ "url": "https://fold.example.com", "tokenVar": "FOLD_G1_TOKEN", "label": "g1" }]
+ * The configured Fold endpoints this instance can actually authenticate.
+ *
+ * The descriptor list itself moved to `fold-instance-endpoints.ts`, where the
+ * source policy and the credential fallback read it too. This adds the one
+ * thing the catalogue sync needs on top: an endpoint with no resolvable token
+ * is dropped rather than listed and then failed against.
  */
 export async function resolveFoldEndpoints(): Promise<FoldEndpoint[]> {
-  const descriptors: FoldEndpoint[] = [];
-
-  const url = getFoldBaseUrl();
-  if (url) {
-    descriptors.push({ url, tokenVar: "FOLD_TOKEN", label: "local" });
-  }
-
-  // Additional from FOLD_ENDPOINTS
-  const extra = process.env.FOLD_ENDPOINTS?.trim();
-  if (extra) {
-    try {
-      const parsed = JSON.parse(extra);
-      if (Array.isArray(parsed)) {
-        for (const ep of parsed) {
-          if (ep.url && ep.tokenVar) {
-            descriptors.push({
-              url: ep.url,
-              tokenVar: ep.tokenVar,
-              label: ep.label ?? new URL(ep.url).hostname,
-            });
-          }
-        }
-      }
-    } catch {
-      // Malformed JSON -- skip
-    }
-  }
-
   const endpoints: FoldEndpoint[] = [];
-  for (const descriptor of descriptors) {
+  for (const descriptor of listInstanceFoldEndpoints()) {
     if (await resolveFoldEndpointCredential(descriptor)) {
       endpoints.push(descriptor);
     }

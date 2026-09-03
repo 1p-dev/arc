@@ -26,16 +26,23 @@ const state = resolveGlobalSingleton<{ service: Promise<ContextConnectionsServic
 
 async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
   const { getContextSourceResourceSourceIds, listSources } = await import("../context-sources/service.js");
+  const { foldEndpointKey, listInstanceFoldEndpoints } = await import("../knowledge/fold-instance-endpoints.js");
   const sources = listSources();
   const resourceDerivedSourceIds = getContextSourceResourceSourceIds(sources);
-  return sources.map((source) => ({
-    id: source.id,
-    type: source.type,
-    name: source.name,
-    description: source.description,
-    custom: source.isManual === true,
-    resourceDerived: resourceDerivedSourceIds.has(source.id),
-  }));
+  const instanceKeys = new Set(listInstanceFoldEndpoints().map((endpoint) => foldEndpointKey(endpoint.url)));
+  return sources.map((source) => {
+    const endpointUrl = source.endpointUrl ?? (source.config as { url?: unknown }).url;
+    const key = foldEndpointKey(typeof endpointUrl === "string" ? endpointUrl : null);
+    return {
+      id: source.id,
+      type: source.type,
+      name: source.name,
+      description: source.description,
+      custom: source.isManual === true,
+      resourceDerived: resourceDerivedSourceIds.has(source.id),
+      instanceEndpoint: key !== "" && instanceKeys.has(key),
+    };
+  });
 }
 
 async function buildDefaultService(): Promise<ContextConnectionsService> {

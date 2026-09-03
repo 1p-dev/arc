@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   resolveEffectiveContextSources,
+  sourceManageableAsProjectConnection,
   type ContextSourceMemoryBinding,
   type ContextSourceWorkspaceBinding,
   type EffectiveContextProjectScope,
@@ -247,6 +248,71 @@ describe("effective context source resolver", () => {
       "resource_source_derived",
       "resource_source_derived",
     ]);
+  });
+
+  /**
+   * Which registered sources a project may list and connect. Three kinds reach
+   * this branch: added by hand, a project on one of this instance's own Fold
+   * endpoints, and a row discovered on an endpoint the instance no longer
+   * registers. Only the last is refused, and the reason names it as such rather
+   * than as a missing connection.
+   */
+  it("offers hand-added and instance sources to management and refuses the rest", () => {
+    const result = resolveEffectiveContextSources({
+      sources: [
+        { id: "fold:added", type: "fold", custom: true, instanceEndpoint: false },
+        { id: "fold:on-this-instance", type: "fold", custom: false, instanceEndpoint: true },
+        { id: "fold:elsewhere", type: "fold", custom: false, instanceEndpoint: false },
+      ],
+      projectScope: scope("fold:on-this-instance"),
+      memoryBindings: [],
+      workspaceBindings: [],
+      selection: { kind: "management-visible" },
+    });
+
+    expect(result.allowedSourceIds).toEqual(["fold:added", "fold:on-this-instance"]);
+    expect(result.provenance["fold:added"]).toEqual({
+      via: "management_catalogue",
+      projectRelation: null,
+    });
+    // Connected, and still described by what it is: the relation says connected.
+    expect(result.provenance["fold:on-this-instance"]).toEqual({
+      via: "instance_catalogue",
+      projectRelation: "direct",
+    });
+    expect(result.rejected).toEqual([
+      { sourceId: "fold:elsewhere", reason: "source_not_manageable", projectRelations: [] },
+    ]);
+  });
+
+  /** A source with no classification is treated as hand-added, which is what
+   *  every caller that predates the instance-endpoint fact was passing. */
+  it("treats an unclassified source as hand-added", () => {
+    const result = resolveEffectiveContextSources({
+      sources: [{ id: "fold:ordinary", type: "fold" }],
+      projectScope: scope(),
+      memoryBindings: [],
+      workspaceBindings: [],
+      selection: { kind: "management-visible" },
+    });
+
+    expect(result.allowedSourceIds).toEqual(["fold:ordinary"]);
+    expect(sourceManageableAsProjectConnection({ id: "fold:ordinary", type: "fold" })).toBe(true);
+  });
+
+  /** Ownership beats membership stays ahead of all of it: a Space's index on
+   *  the instance's own endpoint is still the Space's (issue #688). */
+  it("keeps a resource-backed source out of management even on this instance", () => {
+    const result = resolveEffectiveContextSources({
+      sources: [{ id: "fold:project", type: "fold", custom: false, instanceEndpoint: true }],
+      projectScope: scope(),
+      memoryBindings: [memory("fold:project")],
+      workspaceBindings: [],
+      selection: { kind: "management-visible" },
+    });
+
+    expect(result.allowedSourceIds).toEqual([]);
+    expect(result.rejected.map((entry) => entry.reason)).toEqual(["resource_source_derived"]);
   });
 
   it("preserves inherited provenance from the central scope resolver", () => {

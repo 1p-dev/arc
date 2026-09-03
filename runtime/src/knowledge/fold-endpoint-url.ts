@@ -1,0 +1,80 @@
+/**
+ * Where this instance's own Fold lives: the URL, and nothing else.
+ *
+ * Split out of `fold-client.ts` because "is this endpoint ours" is a question
+ * cheap modules need to answer. `context-sources/store.ts` is one: it is the
+ * whole of the `easy/plugin-sdk/context-sources` seam, a deliberately tiny
+ * graph of 17 modules, and reaching this fact through the Fold client took that
+ * graph to 3,507 -- the HTTP client, the request gate, the credential migration
+ * and the vault behind it (measured 2026-09-03, before the split). The URL is
+ * non-secret routing metadata read from the environment or the config file;
+ * credentials and the client are a separate weight, and now a separate module.
+ */
+
+import { readFileSync } from "node:fs";
+import { resolveEasyConfigPath } from "../canon/paths.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+
+/**
+ * The once-read endpoint config, held on the process rather than in module
+ * scope.
+ *
+ * Plugin code reaches this through `easy/plugin-sdk/*`, which the plugin loader
+ * evaluates in its own graph. Two module scopes would mean two config caches,
+ * read at different moments: one graph can answer `isFoldConfigured()` true
+ * while the other answers false for the same process, and the two never
+ * reconcile because neither ever re-reads.
+ */
+type FoldEndpointUrlState = {
+  configCache: { url: string | null } | undefined;
+};
+
+const state = resolveGlobalSingleton<FoldEndpointUrlState>(
+  Symbol.for("easy.knowledge.fold-endpoint-url.state"),
+  () => ({ configCache: undefined }),
+);
+
+function readFoldConfigFromEasy(): { url: string | null } {
+  if (state.configCache !== undefined) {
+    return state.configCache;
+  }
+  try {
+    // The config path is resolved by the canon, never spelled out: k8s and bare
+    // metal put it in different places. Read once and cached below, so an
+    // operator's edit needs a restart.
+    const raw = readFileSync(resolveEasyConfigPath(), "utf-8");
+    const parsed = JSON.parse(raw) as { fold?: { url?: unknown } };
+    const url = typeof parsed?.fold?.url === "string" && parsed.fold.url.trim() ? parsed.fold.url.trim() : null;
+    state.configCache = { url };
+  } catch {
+    state.configCache = { url: null };
+  }
+  return state.configCache;
+}
+
+export function resolveFoldUrl(): string | null {
+  // The URL is non-secret routing metadata. Credential resolution and legacy
+  // token migration are owned by fold-endpoint-credentials.
+  const envUrl = process.env.FOLD_URL?.trim() || null;
+  return envUrl ?? readFoldConfigFromEasy().url;
+}
+
+export function isFoldConfigured(): boolean {
+  return Boolean(resolveFoldUrl());
+}
+
+/** The resolved Fold endpoint URL (env-first, openclaw.json fallback),
+ *  trailing-slash-normalised. Null when unconfigured. Lets callers compare a
+ *  stored `fold_endpoint_url` against the endpoint the client actually talks
+ *  to -- healing a binding against the WRONG endpoint on multi-endpoint
+ *  installs would corrupt it. */
+export function getFoldBaseUrl(): string | null {
+  const url = resolveFoldUrl();
+  return url ? url.replace(/\/+$/, "") : null;
+}
+
+/** Drop the once-read config. Cleared by `resetFoldClientStateForTests`, which
+ *  is where the whole of this state used to live. */
+export function resetFoldEndpointUrlCacheForTests(): void {
+  state.configCache = undefined;
+}

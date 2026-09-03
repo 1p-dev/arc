@@ -154,7 +154,8 @@ export type ContextConnectionPreviewSource = {
     | "project_connection"
     | "memory"
     | "workspace"
-    | "management_catalogue";
+    | "management_catalogue"
+    | "instance_catalogue";
   projectRelation: "direct" | "inherited" | null;
   resources: Array<{
     entityType: "memory" | "workspace";
@@ -170,7 +171,8 @@ export type ContextConnectionPreviewUnavailable = {
     | "project_connection"
     | "memory"
     | "workspace"
-    | "management_catalogue";
+    | "management_catalogue"
+    | "instance_catalogue";
   projectRelation: "direct" | "inherited" | null;
   resources: Array<{
     entityType: "memory" | "workspace";

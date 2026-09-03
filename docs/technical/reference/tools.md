@@ -41,7 +41,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `connections` | Set up and manage tenant-owned external connections through Easy, including Google Workspace OAuth | core | `agent-admin` | main | - |
 | `contact_lists_manage` | Create, rename, describe, list, or delete CONTACT LISTS, the named directories that own contacts. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `contacts_manage` | Add, update, list, or remove people (and their channels) in a contacts directory. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
-| `context_connections` | Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and explicitly added standalone Fold sources apply to a project. | deferred | - | coordinator, main, worker | - |
+| `context_connections` | Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and standalone Fold sources apply to a project. | deferred | - | coordinator, main, worker | - |
 | `context_search` | Default discovery search across Fold, project-scoped indexed content, skills, tools, Flowdown and Forge templates. | deferred | - | coordinator, main, worker | - |
 | `debug_job_trace` | Trace a job's execution across all agent sessions with token usage and relationships. | deferred | `job-debug` | coordinator, main | - |
 | `debug_session_list` | List sessions with optional filtering by agent, label, or recency. | deferred | `job-debug` | coordinator, main | - |
