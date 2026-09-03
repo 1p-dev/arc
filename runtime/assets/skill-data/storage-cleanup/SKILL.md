@@ -4,7 +4,7 @@ parent: heal
 description: "Operator-requested storage cleanup at any disk level, driven by a fixed allowlist of reclaimable caches and expired backups. Measures first, verifies every path against the allowlist before removing it, reports what it will do and what it is deliberately leaving, and asks item by item for anything outside the list. Never decides for itself that something looks disposable."
 tier: core
 tags: [storage, disk, cleanup, caches, allowlist, operator-gated]
-metadata: { "openclaw": { "emoji": "\U0001F9F9" } }
+metadata: { "easy": { "emoji": "\U0001F9F9" } }
 ---
 
 # Storage cleanup

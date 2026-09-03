@@ -6,7 +6,7 @@ tags: [foodora, food, delivery, orders, deliveroo, tracking]
 homepage: https://ordercli.sh
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "🛵",
         "requires": { "bins": ["ordercli"] },

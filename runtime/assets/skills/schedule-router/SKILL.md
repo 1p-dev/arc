@@ -2,7 +2,7 @@
 name: schedule-router
 description: "Routes pure reminders, ambient condition checks, timing and event requests, plus work already classified as a scheduled task, to a precise schedule, a Sentry pass, a watcher, or a trigger. For a routine, workflow, automation, or recurring task that produces a deliverable or takes an action on each run, load work-router first to choose scheduled task versus flow."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5D3"
     always: false
 disable-model-invocation: true

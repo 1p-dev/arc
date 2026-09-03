@@ -5,7 +5,7 @@ tier: deferred
 tags: [document, read, extract, markdown, office, pdf, pptx, docx, xlsx]
 homepage: https://github.com/microsoft/markitdown
 metadata:
-  openclaw:
+  easy:
     emoji: "📑"
     requires:
       bins: ["markitdown"]

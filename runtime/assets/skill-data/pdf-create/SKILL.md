@@ -5,7 +5,7 @@ parent: pdf
 tier: deferred
 tags: [pdf, create, report, print, html, css, markdown, weasyprint, pandoc]
 metadata:
-  openclaw:
+  easy:
     emoji: "🧾"
 disable-model-invocation: true
 ---

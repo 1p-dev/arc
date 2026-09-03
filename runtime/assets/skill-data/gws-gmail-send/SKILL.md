@@ -3,7 +3,7 @@ name: gws-gmail-send
 version: 1.0.0
 description: "Gmail: Send an email."
 metadata:
-  openclaw:
+  easy:
     emoji: "📧"
     category: "productivity"
     requires:

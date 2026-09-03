@@ -2,7 +2,7 @@
 name: deep-research-pro
 description: "Multi-source deep research: search the web, synthesise findings across many sources, and deliver a cited report. Run it inline for a quick dig, or escalate a deep report to a coordinated job -- the coordinator fans the sub-questions out to parallel researcher workers and you synthesise the results. Use when the user asks to research a topic, do a deep dive, investigate, find out about something, compare options, or produce a sourced / referenced report. Triggers: 'research X', 'deep dive into Y', 'compare A vs B', 'what's the current state of ...'. Runs on the built-in web_search + web_fetch tools; no extra API keys."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔬"
     always: false
 tier: deferred

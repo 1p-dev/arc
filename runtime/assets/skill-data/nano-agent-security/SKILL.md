@@ -2,7 +2,7 @@
 name: nano-agent-security
 description: Security boundary for secret collection and use by ordinary agents.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F512"
     always: false
 disable-model-invocation: true

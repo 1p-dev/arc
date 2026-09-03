@@ -6,7 +6,7 @@ tags: [email, imap, smtp, himalaya, inbox, mail]
 homepage: https://github.com/pimalaya/himalaya
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "📧",
         "requires": { "bins": ["himalaya"] },

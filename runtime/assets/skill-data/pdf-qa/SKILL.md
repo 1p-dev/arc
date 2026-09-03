@@ -5,7 +5,7 @@ parent: pdf
 tier: deferred
 tags: [pdf, qa, validate, render, preview, visual-review]
 metadata:
-  openclaw:
+  easy:
     emoji: "✅"
 disable-model-invocation: true
 ---

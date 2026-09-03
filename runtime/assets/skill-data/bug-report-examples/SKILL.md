@@ -5,7 +5,7 @@ description: Decision examples for the bug-report scope gate, feature-request bo
 tier: deferred
 tags: [support, bug-report, feature-request, triage, privacy, examples]
 metadata:
-  openclaw:
+  easy:
     emoji: "🧭"
 disable-model-invocation: true
 ---

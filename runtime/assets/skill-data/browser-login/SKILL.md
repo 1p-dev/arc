@@ -5,7 +5,7 @@ parent: playwright
 tier: deferred
 tags: [browser, login, authentication, 2fa, vnc, novnc, profile, handoff]
 metadata:
-  {"openclaw": {"emoji": "🖥️"}}
+  {"easy": {"emoji": "🖥️"}}
 disable-model-invocation: true
 ---
 

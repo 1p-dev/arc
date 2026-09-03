@@ -2,7 +2,7 @@
 name: system-knowledge
 description: What Easy is, the agentic harness it runs on, where the docs live, and the config-change rules. Read this when the operator asks about the platform itself, or when you need to know whether a capability is base-harness behaviour or an Easy subsystem.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F30E"
     always: false
 disable-model-invocation: true

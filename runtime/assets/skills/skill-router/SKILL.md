@@ -4,7 +4,7 @@ description: "The map and single search entry for everything to do with skills: 
 tier: core
 tags: [skills, routing, map, overview, create, author, write, edit, first-principles, marketplace, import, install, refactor, split, configure, capture, learn]
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5FA"
     always: false
 disable-model-invocation: true

@@ -2,7 +2,7 @@
 name: claude-code-setup
 description: "Install and set up Claude Code on this instance so it can be used as a coding harness (in chat via acpx, and as `claude --print`). Walks the on-demand flow: install the CLI, enable the ACP runtime, connect the user's Claude account (with their permission), and verify. Load when the user says: set up / install Claude Code, use Claude Code here, connect Claude Code, enable the Claude coding agent, Claude Code says not authenticated. Sibling of codex-setup / gemini-setup (same shape, different harness)."
 metadata:
-  openclaw:
+  easy:
     emoji: "🧰"
 tier: deferred
 tags: [coding, claude-code, setup, install, acp, acpx, onboarding, harness]

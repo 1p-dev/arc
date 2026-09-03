@@ -2,7 +2,7 @@
 name: agent-ops
 description: Operational guidelines for file editing, config safety, workspace directories, delivering files, and platform formatting. Read when working with files, config, or delivering output.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4CB"
     always: false
 disable-model-invocation: true

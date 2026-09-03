@@ -3,7 +3,7 @@ name: config-misc
 description: "Writing to the remaining smaller sections: `env`, `ui`, `web`, `canvasHost`, `discovery`, `cron`, `update`, `cli`, `meta`, `wizard`. Also reminders that `meta.*` and `wizard.*` are system-managed and should not be hand-edited."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9F0"
 disable-model-invocation: true
 ---

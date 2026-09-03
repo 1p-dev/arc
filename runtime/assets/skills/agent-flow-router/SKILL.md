@@ -5,7 +5,7 @@ color: violet
 emoji: "🤝"
 vibe: The agent shape's router — charter in, concierge backbone underneath, the LLM driving the loop.
 metadata:
-  openclaw:
+  easy:
     emoji: "🤝"
     always: false
 tier: core

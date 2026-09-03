@@ -2,7 +2,7 @@
 name: watchers
 description: "Set up a watcher or trigger: watch a file and tell me when it changes, poll an API and notify me when a value changes, or take an inbound webhook and message me -- without a flow. Read before arming any watch/poll/notify-on-event. Covers the one-shot file watcher, the durable poll watcher, change detection, self-disable, and the pre-flight notify self-test. Triggers: watch this file, tell me when it changes, notify me when X changes, poll an API, watch for, alert me when, ping me if."
 metadata:
-  openclaw:
+  easy:
     emoji: "👁️"
     always: false
 disable-model-invocation: true

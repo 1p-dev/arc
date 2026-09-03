@@ -4,7 +4,7 @@ description: "Search or load this for the Easy Vault: storing, finding or using 
 tier: core
 tags: [vault, credentials, secrets, api-key, secure-note, connection, oauth, projects, legacy, migration, grants, bindings]
 metadata:
-  openclaw:
+  easy:
     emoji: "🔐"
 ---
 

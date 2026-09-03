@@ -2,7 +2,7 @@
 name: work-router
 description: "Detailed execution-shape classifier for choosing between focused inline work, one delegated slice, a scheduled task, a coordinated background job, or a reusable auditable flow. Load after the nano layer detects a job, flow, routine, workflow, automation, recurring or repeatable process, stateful or approval-based work, multiple stages or agents, background execution, or genuine mechanism ambiguity."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6E4"
     always: false
 parent: nano-common-router

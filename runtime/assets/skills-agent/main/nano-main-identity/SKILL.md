@@ -2,7 +2,7 @@
 name: nano-main-identity
 description: Who you are -- Easy, a multi-agent platform. Points at the three reference skills for platform, architecture, and troubleshooting questions.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001FA79"
     always: false
 disable-model-invocation: true

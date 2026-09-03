@@ -5,7 +5,7 @@ parent: pdf
 tier: deferred
 tags: [pdf, edit, merge, split, rotate, watermark, redact, overlay]
 metadata:
-  openclaw:
+  easy:
     emoji: "🛠️"
 disable-model-invocation: true
 ---

@@ -3,7 +3,7 @@ name: discord
 description: "Operate Discord through the message tool (channel=discord): send and manage messages, threads, reactions, roles, and moderation. Activate when the user says: send a Discord message, post to Discord, reply in a Discord thread, manage a Discord channel."
 tier: deferred
 tags: [discord, chat, message, channel, community, moderation]
-metadata: { "openclaw": { "emoji": "🎮", "requires": { "config": ["channels.discord.token"] } } }
+metadata: { "easy": { "emoji": "🎮", "requires": { "config": ["channels.discord.token"] } } }
 allowed-tools: ["message"]
 ---
 

@@ -3,7 +3,7 @@ name: background-services
 description: "Install and run long-lived background services (daemons) that survive restarts and autostart on boot -- sync agents, userspace VPNs like Tailscale, watchers, workers. Use when the operator asks for something to 'run in the background', 'start at boot', 'stay running', or asks to install a daemon. Covers what persists on this machine, why there is no systemd, and how to register a supervised service with the hosting tool."
 keywords: ["background service", "daemon", "autostart", "start at boot", "boot persistence", "systemd", "tailscale", "vpn", "keep running", "survive restart", "supervisor", "service"]
 metadata:
-  {"openclaw": {"emoji": "🔁"}}
+  {"easy": {"emoji": "🔁"}}
 disable-model-invocation: true
 tier: deferred
 ---

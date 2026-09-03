@@ -3,7 +3,7 @@ name: config-models
 description: "The `models.*` schema-safety + overlay reference -- the `api` adapter enum, strict keys, compat, merge/replace mode, the issue #63 crash-loop lesson. Adding providers and keys has moved to the providers store and `providers` tool: connections live in providers.db, key material in the encrypted vault, and auth profiles contain native references. Model selection belongs to `routing`. Read before touching an inline/custom provider block or debugging the overlay."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9E0"
 disable-model-invocation: true
 ---

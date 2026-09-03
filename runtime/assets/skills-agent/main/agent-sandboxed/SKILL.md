@@ -2,7 +2,7 @@
 name: agent-sandboxed
 description: How to design, create, equip, and maintain sandboxed (customer-facing) agents. Read this before creating any agent that will interact with users outside your organisation, or any time an operator asks about public-facing bots, support agents, intake forms, or external automations.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6E1\uFE0F"
     always: false
 ---

@@ -2,7 +2,7 @@
 name: search-router
 description: "Advanced routing and tuning for `context_search`: deliberate query angles, filters, source-access changes, result-score interpretation and backend-capacity diagnosis. Load when a normal search needs adjustment or explanation; routine discovery is already covered by `nano-loop` and the tool result."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔍"
     always: false
 disable-model-invocation: true

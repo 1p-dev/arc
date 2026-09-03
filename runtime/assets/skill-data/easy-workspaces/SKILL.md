@@ -2,7 +2,7 @@
 name: easy-workspaces
 description: "Workspaces and the live preview pane: how agents work with files, how to edit together with the operator, how to preview running sites, and how workspaces connect to memory and search."
 metadata:
-  openclaw:
+  easy:
     emoji: "📁"
 disable-model-invocation: true
 ---

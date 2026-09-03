@@ -2,7 +2,7 @@
 name: channel-webchat
 description: Formatting and behaviour rules when the user is chatting through the Easy web UI. Auto-force-loaded from the live webchat context, with `:aa:` session-key inference as fallback. Covers rendered markdown, the live preview pane (standard vs wide mode), inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F310"
     always: false
 disable-model-invocation: true

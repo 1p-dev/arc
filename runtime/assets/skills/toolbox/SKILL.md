@@ -2,7 +2,7 @@
 name: toolbox
 description: "Install and manage persistent CLI tools -- pip packages, npm globals, custom binaries. Tools survive container restarts. Use when you need a tool that is not already installed."
 metadata:
-  {"openclaw": {"emoji": "🧰", "always": true}}
+  {"easy": {"emoji": "🧰", "always": true}}
 disable-model-invocation: true
 ---
 

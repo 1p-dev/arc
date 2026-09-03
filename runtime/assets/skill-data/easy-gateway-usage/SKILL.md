@@ -2,7 +2,7 @@
 name: easy-gateway-usage
 description: "Explain the top-bar Background services indicator, how outside tools use Easy's language models, why Fold indexing uses tokens, and the difference between its live gauge and persisted per-item Fold usage."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔌"
 tier: deferred
 tags: [runtime, usage, fold, memory, completions, providers, tokens]

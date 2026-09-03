@@ -4,7 +4,7 @@ description: "Pull current, version-accurate documentation for any external libr
 tier: deferred
 tags: [context7, documentation, api-docs, sdk, library, framework, external-api, current-docs, mcp, reference]
 homepage: https://context7.com
-metadata: { "openclaw": { "emoji": "📚" } }
+metadata: { "easy": { "emoji": "📚" } }
 ---
 
 # context7

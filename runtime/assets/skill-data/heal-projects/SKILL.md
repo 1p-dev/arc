@@ -3,7 +3,7 @@ name: heal-projects
 parent: heal
 description: Diagnose and safely repair Easy Project faults, including missing or wrong membership, project-scoped Knowledge, Memory and Workspace access, standalone Fold sources, default main/System agents, chat assignment and search-context mismatches.
 metadata:
-  openclaw:
+  easy:
     emoji: "🧭"
     always: false
 disable-model-invocation: true

@@ -3,7 +3,7 @@ name: gws-gmail
 version: 1.0.0
 description: "Gmail: Send, read, and manage email."
 metadata:
-  openclaw:
+  easy:
     emoji: "📧"
     category: "productivity"
     requires:

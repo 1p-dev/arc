@@ -5,7 +5,7 @@ description: Run the mandatory disk-capacity preflight before software installat
 tier: deferred
 tags: [hosting, disk, storage, download, install, capacity, safety]
 metadata:
-  openclaw:
+  easy:
     emoji: "💽"
 disable-model-invocation: true
 ---

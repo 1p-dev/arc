@@ -3,7 +3,7 @@ name: heal-vault-migration
 description: Hidden runbook for finding, repairing and safely converting legacy ENV, config and credential-file consumers without breaking existing installations.
 parent: heal
 metadata:
-  openclaw:
+  easy:
     emoji: "🔐"
 disable-model-invocation: true
 ---

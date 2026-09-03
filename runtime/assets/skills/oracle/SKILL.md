@@ -6,7 +6,7 @@ tags: [oracle, llm, review, analysis, bundling, consult]
 homepage: https://askoracle.dev
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "🧿",
         "requires": { "bins": ["oracle"] },

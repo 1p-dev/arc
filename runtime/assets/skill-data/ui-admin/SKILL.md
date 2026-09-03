@@ -3,7 +3,7 @@ name: ui-admin
 description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Site, Maintenance, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Communications, Webhooks, Alerts or LLM Endpoints."
 parent: ui-assistant
 metadata:
-  openclaw:
+  easy:
     emoji: "⚙️"
 disable-model-invocation: true
 ---

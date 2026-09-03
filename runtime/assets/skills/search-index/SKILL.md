@@ -2,7 +2,7 @@
 name: search-index
 description: "Full-text search across jobs, tasks, sessions, chat messages, workspace files, agents, skills, and configuration. Tools for querying, checking status, and triggering reindexes."
 metadata:
-  {"openclaw": {"emoji": "🔍", "always": true}}
+  {"easy": {"emoji": "🔍", "always": true}}
 disable-model-invocation: true
 ---
 

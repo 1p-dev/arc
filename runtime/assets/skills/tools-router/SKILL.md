@@ -4,7 +4,7 @@ description: "Routes any 'give an agent a tool / wrap a capability / connect an 
 tier: core
 tags: [tools, routing, map, custom, dynamic, alias, http, api, wrap, sandbox, mcp, cli]
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9F0"
     always: false
 disable-model-invocation: true

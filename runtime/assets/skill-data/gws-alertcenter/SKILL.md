@@ -3,7 +3,7 @@ name: gws-alertcenter
 version: 1.0.0
 description: "Google Workspace Alert Center: Manage Workspace security alerts."
 metadata:
-  openclaw:
+  easy:
     emoji: "🚨"
     category: "productivity"
     requires:

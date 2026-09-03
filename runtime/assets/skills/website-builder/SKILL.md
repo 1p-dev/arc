@@ -3,7 +3,7 @@ name: website-builder
 description: "Interactively build websites with live preview. DEFAULT BEHAVIOUR: always start with an interactive options page (hosting + interactive-page + refero-styles) — show real style thumbnails, layout sketches, palettes, sections checklist; let the operator pick visually and submit a structured brief. SKIP THE PICKER ONLY when the operator has named a concrete reference / style / spec up front. 'Build me a demo website', 'make a landing page', any topic-only or vibe-only brief → picker FIRST, code AFTER. Pre-flight skills_load: interactive-page, refero-styles, frontend-design."
 keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "hosting", "interactive-page"]
 metadata:
-  {"openclaw": {"emoji": "🏗️"}}
+  {"easy": {"emoji": "🏗️"}}
 disable-model-invocation: true
 tier: deferred
 ---

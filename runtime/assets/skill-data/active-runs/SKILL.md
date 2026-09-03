@@ -5,7 +5,7 @@ color: amber
 emoji: "🫀"
 vibe: A run that dies with the process leaves a fingerprint. Read the fingerprint instead of guessing.
 metadata:
-  openclaw:
+  easy:
     emoji: "🫀"
     always: false
 tier: deferred

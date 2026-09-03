@@ -5,7 +5,7 @@ color: amber
 emoji: "♻️"
 vibe: Models and providers are config + auth on disk, wrapped in caches. When a cache disagrees with disk, the operator sees a stale or phantom model. Flush the caches; don't invent models that aren't there.
 metadata:
-  openclaw:
+  easy:
     emoji: "♻️"
     always: false
 tier: core

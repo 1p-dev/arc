@@ -3,7 +3,7 @@ name: config-channels
 description: "Writing to `channels.*` -- per-provider messaging config (telegram, discord, slack, whatsapp, signal, imessage, msteams, irc, googlechat, bluebubbles + extension channels like matrix, zalo, nostr). Read before adding a channel, rotating a token, or changing group/DM policy."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4E1"
 disable-model-invocation: true
 ---

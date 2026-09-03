@@ -5,7 +5,7 @@ tier: deferred
 tags: [x, twitter, api, tweet, social, timeline]
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "🐦",
         "requires": { "bins": ["xurl"] },

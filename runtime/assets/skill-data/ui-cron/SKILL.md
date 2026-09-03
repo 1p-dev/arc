@@ -3,7 +3,7 @@ name: ui-cron
 description: "The Scheduled Jobs page (/cron): ordinary scheduled jobs plus short current-chat timers. Create, edit, run now or delete ordinary jobs; timer rows show callback progress and stay read-only. The oc_cron and timer tools manage them; the cron-scheduling skill has full schedule semantics."
 parent: ui-manage
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F551"
 disable-model-invocation: true
 ---

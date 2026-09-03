@@ -2,7 +2,7 @@
 name: agent-create-sandboxed
 description: "Build path for a SANDBOXED (customer-facing / jailed) agent, after agent-router picked that fork. Covers the pack-vs-roleBody source decision, the sandbox-specific critical rules lifted from the agent-sandboxed skill, tool authoring hand-off, and the test-vs-production question. Load from agent-router; the full lifecycle and security model stay in agent-sandboxed."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F512"
     always: false
 ---

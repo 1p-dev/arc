@@ -3,7 +3,7 @@ name: ui-active-agents
 description: "The Active agents page (/manage/active-agents/by-project): genuinely live agent conversations grouped by project, with agent and sort selectors, streaming latest-message previews, chat links, run timing, the turn-queue panel (concurrency budget, queued runs with positions, pause reasons, the operator's Pause/Resume control), and the Stop agent control. Load when the operator asks who is working now, why work is queued or paused, wants the live chat behind a running agent, or needs an exact project-scoped link."
 parent: ui-manage
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F7E2"
 disable-model-invocation: true
 ---

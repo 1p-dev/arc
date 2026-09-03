@@ -2,7 +2,7 @@
 name: migrate-memory-systems
 description: One-time migration that sweeps every existing Memory Space and moves each to its v2 home without changing its internal layout: shared Spaces into the shared "Memory systems" workspace and an agent's canonical primary Memory into <agent-ws>/memory. Relocates the existing Fold project without a re-index through `fold_relocate`. Load when the operator asks to migrate, relocate, upgrade or consolidate existing Memory Spaces. Idempotent and re-runnable; skips Spaces already in their v2 home.
 metadata:
-  openclaw:
+  easy:
     emoji: "📦"
 ---
 

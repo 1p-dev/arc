@@ -3,7 +3,7 @@ name: config-auth
 description: "Provider/model auth -- named auth profiles, per-provider failover ordering, billing-failure cooldown tuning. NOTE: profiles + account order have MOVED to the auth-profiles store (auth-profiles.json), managed by the `providers` tool (connect / set_order) + Settings -> Providers, not `site_admin`; this section is now mainly the cooldown-tuning reference. NOT `gateway.auth.*` (runtime HTTP/WebSocket access -- that's config-gateway)."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F510"
 disable-model-invocation: true
 ---

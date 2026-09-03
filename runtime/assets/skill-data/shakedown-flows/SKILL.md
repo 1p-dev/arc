@@ -3,7 +3,7 @@ name: shakedown-flows
 parent: shakedown
 description: Deep-dive shakedown probes for flows -- authoring, lint, the managed compile, running, triggers, approvals, healing, history -- and the one end-to-end flow that is started before any lane and read last. Load when the shakedown's Automation lane came back red or unclear, when recent change landed in the flow runtime or compiler, or to run the end-to-end flow by hand.
 metadata:
-  openclaw:
+  easy:
     emoji: "🧵"
     always: false
 disable-model-invocation: true

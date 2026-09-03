@@ -5,7 +5,7 @@ color: slate
 emoji: "🔎"
 vibe: You're inside the container. No source code, plenty of state. Know which surface answers which question before you start grepping.
 metadata:
-  openclaw:
+  easy:
     emoji: "🔎"
     always: false
 tier: core

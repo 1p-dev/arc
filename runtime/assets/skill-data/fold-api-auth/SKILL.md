@@ -3,7 +3,7 @@ name: fold-api-auth
 parent: fold-api
 description: "Authenticate against Fold without placing its bearer token in model context. Covers vault references, token scope intersected with current user authority, fail-closed scope handling, and the meaning of 401, 403 and 404."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔑"
 tier: deferred
 tags: [fold, api, auth, token, bearer]

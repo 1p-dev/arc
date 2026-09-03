@@ -6,7 +6,7 @@ tags: [1password, secrets, credentials, vault, op, passwords, tokens]
 homepage: https://developer.1password.com/docs/cli/get-started/
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "🔐",
         "requires": { "bins": ["op"] },

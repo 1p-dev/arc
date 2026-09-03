@@ -2,7 +2,7 @@
 name: easy-memory-search
 description: "How Easy remembers: the Search / Work / Save loop, memory systems (internal vs public), AGENTS.md priming, Fold semantic search, and the unified context_search."
 metadata:
-  openclaw:
+  easy:
     emoji: "🧠"
 disable-model-invocation: true
 ---

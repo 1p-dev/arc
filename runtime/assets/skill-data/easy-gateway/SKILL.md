@@ -2,7 +2,7 @@
 name: easy-gateway
 description: "How the UI (and voice bot) talk to Easy: one persistent connection, auth, live events. Read this when answering a user question about connectivity, auth, or why the UI behaves the way it does."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔌"
 disable-model-invocation: true
 ---

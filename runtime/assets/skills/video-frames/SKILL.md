@@ -6,7 +6,7 @@ tags: [video, frames, ffmpeg, extract, clip, thumbnail]
 homepage: https://ffmpeg.org
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "🎬",
         "requires": { "bins": ["ffmpeg"] },

@@ -4,7 +4,7 @@ description: Hidden contract for finding Easy vault items and using immutable re
 parent: vault-router
 tier: deferred
 metadata:
-  openclaw:
+  easy:
     emoji: "🔐"
 disable-model-invocation: true
 ---

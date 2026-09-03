@@ -2,7 +2,7 @@
 name: communication
 description: "The unified way to reach the human operator -- ask questions, send notifications, configure channels. When anything in the system (an agent, a flow, a cron job, a webhook) needs the operator, it comes through here. Covers operator_ask / operator_notify / operator_open_chat / operator_channel_config tools, the /admin/channels UI, routing across Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE / in-app, and how replies flow back."
 metadata:
-  openclaw:
+  easy:
     emoji: "📨"
     always: false
 tier: core

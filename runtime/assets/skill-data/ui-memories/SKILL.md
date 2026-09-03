@@ -3,7 +3,7 @@ name: ui-memories
 description: "The Memories page (/manage/memories) and one Memory Space's Readme, Read, Write, Files, Fold, Access, Sleep and Projects tabs. Covers semantic search, Fold health and usage, pause or resume, incremental indexing and confirmed full re-index."
 parent: ui-manage
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9E0"
 disable-model-invocation: true
 ---

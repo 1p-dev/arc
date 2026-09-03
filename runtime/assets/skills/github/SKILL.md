@@ -5,7 +5,7 @@ tier: deferred
 tags: [github, gh, issues, pull-request, pr, ci, code-review, api]
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "🐙",
         "requires": { "bins": ["gh"] },

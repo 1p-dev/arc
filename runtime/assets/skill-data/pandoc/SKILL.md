@@ -5,7 +5,7 @@ tier: deferred
 tags: [pandoc, convert, markdown, html, pdf, docx, epub, odt]
 homepage: https://pandoc.org
 metadata:
-  openclaw:
+  easy:
     emoji: "📄"
     requires:
       bins: ["pandoc"]

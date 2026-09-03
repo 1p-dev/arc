@@ -3,7 +3,7 @@ name: telegram-connect
 description: "Connect a Telegram bot to Easy and route it to a specific agent -- BotFather token capture (never pasted in chat), a second account alongside any existing bot, the account-scoped binding that decides which agent answers, DM/group policy, and pairing. Load when the operator says connect Telegram, add a Telegram bot, put this agent on Telegram, rotate the bot token, or 'my bot answers as the wrong agent'."
 tags: [telegram, channel, bot, connect, binding, botfather, routing]
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4AC"
 ---
 

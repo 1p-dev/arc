@@ -3,7 +3,7 @@ name: config-skills
 description: "Writing to `skills.*` -- bundled-skill allowlist, discovery dirs, watcher/debounce, install preferences, load limits, and per-skill `entries.*` config. Covers trusted native vault references, broker bindings and legacy credential projection recovery."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4DA"
 disable-model-invocation: true
 ---

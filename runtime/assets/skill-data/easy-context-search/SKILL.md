@@ -2,7 +2,7 @@
 name: easy-context-search
 description: "The unified `context_search` tool: one natural-language search that fans out to memory, full-text, skills, tools, flows, and semantic (Fold). How to query it and when to reach for narrower tools."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔍"
 disable-model-invocation: true
 ---

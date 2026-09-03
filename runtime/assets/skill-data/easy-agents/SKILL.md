@@ -2,7 +2,7 @@
 name: easy-agents
 description: "Easy's agents: which trusted internal agents ship out of the box, how to forge new workers or standalone sandboxed agents, how tool profiles and sandboxing work, and how cron jobs keep agents on schedule."
 metadata:
-  openclaw:
+  easy:
     emoji: "🤖"
 disable-model-invocation: true
 ---

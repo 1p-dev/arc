@@ -3,7 +3,7 @@ name: ui-manage
 description: "Router for the Manage area of the Easy web UI (/manage/*, /agents, /workspaces, /activity and /cron). One hop to the relevant ui-* leaf or platform skill. Instance configuration and supervision live in the Admin menu -- see the ui-admin skill."
 parent: ui-assistant
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5C2"
 disable-model-invocation: true
 ---

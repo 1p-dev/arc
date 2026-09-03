@@ -2,7 +2,7 @@
 name: avatar-pool
 description: How to pick a face from the spare avatar pool -- for a newly forged agent, or to change YOUR OWN avatar (any agent can restyle itself; omit agentId in avatar_set). Browse with avatar_browse (filter by gender/category/text, show previews by embedding each result's imageUrl in chat markdown, never inlined bytes), assign with avatar_set source "pool:<slug>", match the persona name to the avatar's apparent gender, and how the pool is hosted (bundled images served by the /__avatar-pool__/<slug> runtime route). Load when forging a CRAFT or synthesised agent (they ship no avatar), when swapping an agent's look, or when asked to change your own avatar. Referenced by agent-router, forge, synthesise-peks.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5BC"
     always: false
 disable-model-invocation: true

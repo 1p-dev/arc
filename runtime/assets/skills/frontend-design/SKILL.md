@@ -2,7 +2,7 @@
 name: frontend-design
 description: "Create distinctive, production-grade frontend interfaces with high design quality. Generates creative, polished code that avoids generic AI aesthetics. Function first, form follows."
 metadata:
-  {"openclaw": {"emoji": "🎨", "always": true}}
+  {"easy": {"emoji": "🎨", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

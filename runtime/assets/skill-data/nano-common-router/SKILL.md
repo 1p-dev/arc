@@ -2,7 +2,7 @@
 name: nano-common-router
 description: The router-of-routers every agent keeps in prompt. For a kind of platform request, load the matching router skill — it picks the lane and names the detail skill. Trigger → load router.
 metadata:
-  openclaw:
+  easy:
     emoji: "🔀"
     always: false
 disable-model-invocation: true

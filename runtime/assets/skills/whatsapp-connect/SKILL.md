@@ -2,7 +2,7 @@
 name: whatsapp-connect
 description: "Connect WhatsApp messaging channel. Handles QR code generation, display via serve_file, scan confirmation, DM/group policy configuration, and disconnection. Use when the user asks to connect, link, set up, or configure WhatsApp."
 metadata:
-  {"openclaw": {"emoji": "📱"}}
+  {"easy": {"emoji": "📱"}}
 disable-model-invocation: true
 ---
 

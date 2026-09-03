@@ -5,7 +5,7 @@ color: indigo
 emoji: "🌐"
 vibe: A permanent site is four surfaces: a registry entry, a live process, a listening port and a public URL binding. When one disagrees, the operator sees a dead link. Make them agree.
 metadata:
-  openclaw:
+  easy:
     emoji: "🌐"
     always: false
 tier: core

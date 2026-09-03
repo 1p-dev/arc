@@ -5,7 +5,7 @@ color: emerald
 emoji: "📐"
 vibe: Turns rough process ideas into readable, auditable Flowdown source that people can understand before implementation.
 metadata:
-  openclaw:
+  easy:
     emoji: "📐"
 disable-model-invocation: true
 ---

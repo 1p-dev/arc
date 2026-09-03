@@ -3,7 +3,7 @@ name: config-plugins
 description: "Writing to `plugins.*` -- enabling/disabling extensions, allow/deny lists, load paths, plugin-managed slots (memory, contextEngine), per-plugin config payloads, plugin hooks policy, subagent model-override trust, and the install records that `openclaw plugins update` reads. Read before enabling, configuring, or upgrading any plugin."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F50C"
 disable-model-invocation: true
 ---

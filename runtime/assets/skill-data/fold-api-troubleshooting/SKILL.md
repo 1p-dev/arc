@@ -3,7 +3,7 @@ name: fold-api-troubleshooting
 parent: fold-api
 description: "Diagnose Fold API problems: reachability, safe HTTP status meanings, empty or stale search results, unavailable services and stalled jobs. Health, token usage, pause and indexing controls live in the fold-api-runtime skill."
 metadata:
-  openclaw:
+  easy:
     emoji: "🩺"
 tier: deferred
 tags: [fold, api, troubleshooting, errors, debugging, tokens, pause]

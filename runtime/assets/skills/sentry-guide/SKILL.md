@@ -2,7 +2,7 @@
 name: sentry-guide
 description: "The approximate/ambient timing lane (formerly heartbeat). Use for 'remind me later / sometime this afternoon / around then', 'keep an eye on X', and recurring context-aware monitoring that should surface only when something needs attention. Sentry polls on a coarse interval, so it cannot hit an exact or short time -- that is cron-scheduling's job. Read before arming an ambient watch, a fuzzy 'later' reminder, or recurring background checks."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6E1"
     always: false
 disable-model-invocation: true

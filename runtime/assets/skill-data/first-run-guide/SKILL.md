@@ -3,7 +3,7 @@ name: first-run-guide
 parent: easy-system
 description: "Continue the retained welcome chat after first-install onboarding: complete model routing first, then ask whether to learn about the operator or their business, keep getting acquainted, and give a calm, selective orientation to how Easy works. Load persistently before the full app opens."
 metadata:
-  openclaw:
+  easy:
     emoji: "👋"
 disable-model-invocation: true
 ---

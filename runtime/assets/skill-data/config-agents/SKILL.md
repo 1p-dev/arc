@@ -3,7 +3,7 @@ name: config-agents
 description: "Writing to `agents.*` -- `agents.defaults`, `agents.default` (id of fallback agent), `agents.list[]`. Covers identity, workspace, memorySearch, compaction, sandbox (Docker), runtime mode (embedded vs ACP), heartbeat, per-agent tool overrides. NOTE: model selection has MOVED to the Model Router -- the `model` keys here are migrated and unread; use the `routing` tool / config-routing. Read before `agent_create` or editing any per-agent override."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F916"
 disable-model-invocation: true
 ---

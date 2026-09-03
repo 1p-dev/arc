@@ -6,7 +6,7 @@ tags: [places, google, location, maps, search, business]
 homepage: https://github.com/steipete/goplaces
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "📍",
         "requires": { "bins": ["goplaces"] },

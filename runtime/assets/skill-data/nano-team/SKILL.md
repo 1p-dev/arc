@@ -2,7 +2,7 @@
 name: nano-team
 description: "Team awareness: if your AGENTS.md names a team, use the team skill to route off-role work to a better-suited teammate; any agent or team change follows team-management."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F465"
     always: false
 disable-model-invocation: true

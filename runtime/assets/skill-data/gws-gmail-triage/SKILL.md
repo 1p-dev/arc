@@ -3,7 +3,7 @@ name: gws-gmail-triage
 version: 1.0.0
 description: "Gmail: Show unread inbox summary (sender, subject, date)."
 metadata:
-  openclaw:
+  easy:
     emoji: "📧"
     category: "productivity"
     requires:

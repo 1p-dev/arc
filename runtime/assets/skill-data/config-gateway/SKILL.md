@@ -3,7 +3,7 @@ name: config-gateway
 description: "Writing to `gateway.*` -- port, bind, auth, TLS, Control UI, HTTP endpoints, reload mode, nodes, push, tailscale, remote. This is the most dangerous section to edit: a wrong bind or auth change locks you out and the only recovery is shell on the host. Read before touching anything under `gateway`."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6AA"
 disable-model-invocation: true
 ---

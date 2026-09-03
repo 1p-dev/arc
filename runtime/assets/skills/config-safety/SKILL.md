@@ -4,7 +4,7 @@ description: "MANDATORY before any write to `openclaw.json` -- agent file-edit, 
 tier: deferred
 tags: [config, openclaw, schema, validation, safety, providers, models]
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6E1"
     always: false
 disable-model-invocation: true

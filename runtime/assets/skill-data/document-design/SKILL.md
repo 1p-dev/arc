@@ -5,7 +5,7 @@ parent: presentations
 tier: deferred
 tags: [document-design, presentation-design, pdf-design, typography, layout, brand, template]
 metadata:
-  openclaw:
+  easy:
     emoji: "🎨"
 disable-model-invocation: true
 ---

@@ -2,7 +2,7 @@
 name: codex-setup
 description: "Install and set up OpenAI Codex on this instance so it can be used as a coding harness (in chat via acpx, and as the `codex` CLI). Walks the on-demand flow: install the CLI, enable the ACP runtime, connect the user's OpenAI/Codex account (with their permission), and verify. Load when the user says: set up / install Codex, use Codex here, connect Codex, enable the Codex coding agent. Sibling of claude-code-setup / gemini-setup (same shape, different harness)."
 metadata:
-  openclaw:
+  easy:
     emoji: "⌁"
 tier: deferred
 tags: [coding, codex, openai, setup, install, acp, acpx, onboarding, harness]

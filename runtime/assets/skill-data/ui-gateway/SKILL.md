@@ -3,7 +3,7 @@ name: ui-gateway
 description: "The Admin → Runtime page (/admin/gateway): the running runtime's connection details and live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime in the app, and read-only component versions. Branding lives on Admin → Branding; the heal-models-providers skill fixes stale model lists."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F527"
 disable-model-invocation: true
 ---

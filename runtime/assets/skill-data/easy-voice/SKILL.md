@@ -2,7 +2,7 @@
 name: easy-voice
 description: "Voice chat on Easy: what the voice experience feels like, how to start a voice session, and how it composes with chat, flows, and memory."
 metadata:
-  openclaw:
+  easy:
     emoji: "🎙️"
 disable-model-invocation: true
 ---

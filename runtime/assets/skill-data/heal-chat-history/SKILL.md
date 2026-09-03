@@ -5,7 +5,7 @@ color: emerald
 emoji: "🧷"
 vibe: Recover the proven transcript generation, preserve newer live generations, and never turn an uncertain probe into a deletion.
 metadata:
-  openclaw:
+  easy:
     emoji: "🧷"
     always: false
 tier: core

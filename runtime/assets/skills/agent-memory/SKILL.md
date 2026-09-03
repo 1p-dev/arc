@@ -2,7 +2,7 @@
 name: agent-memory
 description: Detailed reference for unusual save-side filing questions, guide failures and skill-note maintenance. Ordinary saves use the force-loaded nano-saving-memory instruction and call save_memory directly.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9E0"
     always: false
 disable-model-invocation: true

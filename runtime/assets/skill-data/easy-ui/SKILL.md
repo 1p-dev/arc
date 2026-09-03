@@ -2,7 +2,7 @@
 name: easy-ui
 description: "Tour of the Easy UI: sidebar navigation, every main page, what the user does on each, and how pages link together. Read this to answer 'how do I ...?' questions or to guide a user to the right place in the interface."
 metadata:
-  openclaw:
+  easy:
     emoji: "🧭"
 disable-model-invocation: true
 ---

@@ -6,7 +6,7 @@ tags: [gif, search, image, download, meme, animation]
 homepage: https://gifgrep.com
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "🧲",
         "requires": { "bins": ["gifgrep"] },

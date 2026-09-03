@@ -5,7 +5,7 @@ color: teal
 emoji: "🧱"
 vibe: The shape catalogue -- match a process to a building block, copy its reference flow, compose the rest.
 metadata:
-  openclaw:
+  easy:
     emoji: "🧱"
 disable-model-invocation: true
 tier: core

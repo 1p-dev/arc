@@ -2,7 +2,7 @@
 name: provider-setup
 description: Set up a Flowdown trigger provider interactively from the operator chat — configure the connection, capture a sample event, register, and activate after explicit operator approval. Use when a flow needs to start from email, schedules, webhooks, APIs, files, queues, feeds, calendars, or any other external source.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F50C"
     always: false
 disable-model-invocation: true

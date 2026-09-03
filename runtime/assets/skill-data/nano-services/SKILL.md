@@ -2,7 +2,7 @@
 name: nano-services
 description: Service registry at `services.json` in the State directory -- record every service you host, deploy, or create on this machine. Update on every add/remove/change. Source of truth for what's running; consult when asked to check service health.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4CB"
     always: false
 disable-model-invocation: true

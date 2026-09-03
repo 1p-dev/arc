@@ -5,7 +5,7 @@ tier: deferred
 tags: [voice-call, plugin, self-hosted, twilio, telnyx, plivo]
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "📞",
         "skillKey": "voice-call",

@@ -3,7 +3,7 @@ name: config-secrets
 description: "Writing native Easy vault references and operator-managed external secret providers into config. Covers the `{source:vault,provider:easy,id}` contract used by channel tokens and plugin secrets, plus legacy/external env, file and exec adapters. Read before writing any SecretRef or configuring `secrets.*`."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F511"
 disable-model-invocation: true
 ---

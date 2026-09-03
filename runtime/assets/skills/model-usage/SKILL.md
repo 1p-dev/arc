@@ -4,7 +4,7 @@ description: "Find where this instance's tokens and model spend are actually goi
 tier: deferred
 tags: [usage, cost, tokens, spend, sessions, model, providers, report, billing]
 metadata:
-  openclaw:
+  easy:
     emoji: "📊"
 ---
 

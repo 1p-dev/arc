@@ -3,7 +3,7 @@ name: ui-workspaces
 description: "The Workspaces area (/workspaces and a workspace's Files, Cloud sync, Knowledge and Projects tabs): file work, cloud sync, Fold health and indexing links, and project Use or Use and update connections."
 parent: ui-assistant
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4C1"
 disable-model-invocation: true
 ---

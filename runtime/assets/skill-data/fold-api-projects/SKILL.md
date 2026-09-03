@@ -3,7 +3,7 @@ name: fold-api-projects
 parent: fold-api
 description: "Inspect and manage Fold project records over HTTP: list or create projects, review and remove confirmed orphans, relocate local projects, sync remote projects, and inspect background jobs. Runtime health, usage, pause and indexing controls live in the fold-api-runtime skill."
 metadata:
-  openclaw:
+  easy:
     emoji: "📚"
 tier: deferred
 tags: [fold, api, projects, reindex, sync, jobs]

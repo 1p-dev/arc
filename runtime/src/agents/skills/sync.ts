@@ -37,7 +37,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { newStemmer } from "snowball-stemmers";
-import { readFrontmatterMetadataBlock } from "../../canon/frontmatter-metadata-key.js";
+import { FRONTMATTER_METADATA_KEY, readFrontmatterMetadataBlock } from "../../canon/frontmatter-metadata-key.js";
 import {
   easyConfigHomePath,
   easyStatePath,
@@ -722,7 +722,7 @@ function generateCatalogue(): string {
 name: skill-catalogue
 description: "Find specialised skills beyond the core set. Use when your task doesn't match any listed skill, or you need capabilities like research, writing, design, admin, or specific Google Workspace services."
 metadata:
-  {"openclaw": {"emoji": "🔍", "always": true}}
+  {"${FRONTMATTER_METADATA_KEY}": {"emoji": "🔍", "always": true}}
 tier: core
 ---
 

@@ -3,7 +3,7 @@ name: ui-providers
 description: "The Admin → Providers tab: the connected AI services (sign-in status, which account/plan each is on, provider order that picks the default model), and what you can and cannot do for the operator. The models-providers skill covers the runtime model/provider surface, the config-routing skill covers how provider order sets the default, the heal-models-providers skill fixes stale model lists, the who-am-i skill reads accounts."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F50C"
 disable-model-invocation: true
 ---

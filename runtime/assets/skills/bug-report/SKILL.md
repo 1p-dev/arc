@@ -2,7 +2,7 @@
 name: bug-report
 description: Capture and submit a private, privacy-checked report for an unresolved Easy fault that might be a platform issue, or an Easy feature request, without diagnosing or promising a fix. Confirm the request concerns Easy before collecting contact details. For a fault, require the operator to confirm that their Admin panel offers no update, that they installed the offered update and the fault remains, or that the offered update itself cannot be completed. General AI guidance, ordinary task help, third-party service problems, and requests to bypass CAPTCHA, Cloudflare or other access protections stay with the local Easy agent. Include the running Easy version, exact failure times, minimum necessary technical evidence, and a clear one-sentence overall goal. File a report the operator wrote or approved exactly as written, and compose from the template only when the body is written here. Keep restricted and irrelevant information out, require approval for any volunteered private detail, session handle and support access, guide the user one short step at a time, show one final report and privacy disclosure, retry transient failures, and disclose exactly what was sent.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F41E"
     always: false
 disable-model-invocation: true

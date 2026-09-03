@@ -2,7 +2,7 @@
 name: easy-models-auth
 description: "Which LLMs the platform can run, how the operator authenticates with providers, and how to change the model per session, per agent, or platform-wide."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔑"
 disable-model-invocation: true
 ---

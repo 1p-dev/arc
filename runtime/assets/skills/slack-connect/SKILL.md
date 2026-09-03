@@ -3,7 +3,7 @@ name: slack-connect
 description: "Guides Slack workspace connection, reconnection and repair in Easy. Use when the operator asks to connect or set up Slack, create the Slack app, update its manifest or scopes, rotate its tokens, fix missing_scope or not_in_channel, or asks whether Slack setup needs a runtime restart."
 tier: deferred
 tags: [slack, connect, setup, manifest, socket-mode, token, permissions, troubleshooting]
-metadata: { "openclaw": { "emoji": "🔌" } }
+metadata: { "easy": { "emoji": "🔌" } }
 disable-model-invocation: true
 ---
 

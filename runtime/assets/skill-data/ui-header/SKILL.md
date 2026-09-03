@@ -3,7 +3,7 @@ name: ui-header
 description: "The web UI's top bar: project identity and selector, contextual back controls, search, provider-account status with Background services, the separate live resource gauge, and notes or inbox shortcuts."
 parent: ui-layout
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F51D"
 disable-model-invocation: true
 ---

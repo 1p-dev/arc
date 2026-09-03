@@ -3,7 +3,7 @@ name: ui-projects
 description: "The Manage Project page (/project): a project groups one initiative's work, including agents, workspaces, memories, jobs, flows, scheduled tasks, contact lists, project-owned skills and context connections. The global header selector chooses one concrete project or All projects; this page is available only for a concrete project. It has Overview, Agents, Automations, Resources, Knowledge, Instructions and Advanced tabs. Feature-gated: it may be off on a runtime."
 parent: ui-assistant
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5C2"
 disable-model-invocation: true
 ---
