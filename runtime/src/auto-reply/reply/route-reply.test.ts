@@ -292,7 +292,13 @@ describe("routeReply", () => {
         blocks: [
           expect.objectContaining({
             type: "actions",
-            block_id: "openclaw_reply_select_1",
+            // The Easy block-id prefix (r2-wire). Safe to rename without a
+            // compat reader: the confirmation rewrite matches an inbound
+            // block_id against the blocks of the SAME inbound payload, so a
+            // message posted under the old prefix keeps working. The ACTION
+            // ids, which do come back on their own, stay dual-named and are
+            // read through isSlackReplyActionId.
+            block_id: "easy_reply_select_1",
           }),
         ],
       }),
