@@ -56,6 +56,30 @@ const sh = (script: string, args: string[], cwd = ROOT, env?: Record<string, str
     env: env ? { ...process.env, ...env } : process.env,
   });
 
+/**
+ * Runs a script and returns BOTH its status and its output, whichever way it
+ * exits. Needed because the two siblings each lose half the answer: sh() throws
+ * on a non-zero exit, and shFails() returns an empty string on a zero one. A pin
+ * that asserts on what a script PRINTED must not also depend on how it exited --
+ * that coupling is what broke the colour pin in CI run 33784096559, where a real
+ * lane was unhealthy, the runner threw, and a pin about parsing failed for a
+ * reason it never meant to assert.
+ */
+const shAny = (script: string, args: string[], cwd = ROOT, env?: Record<string, string>) => {
+  const opts = {
+    cwd,
+    encoding: "utf8" as const,
+    stdio: "pipe" as const,
+    env: env ? { ...process.env, ...env } : process.env,
+  };
+  try {
+    return { status: 0, out: execFileSync("bash", [script, ...args], opts) };
+  } catch (error) {
+    const e = error as { status?: number; stdout?: string; stderr?: string };
+    return { status: e.status ?? -1, out: `${e.stdout ?? ""}${e.stderr ?? ""}` };
+  }
+};
+
 /** Runs a script expected to FAIL, and returns what it said while failing. */
 const shFails = (script: string, args: string[], cwd = ROOT, env?: Record<string, string>) => {
   try {
@@ -181,16 +205,32 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // load-bearing without anyone remembering. search-indexer is the smallest
     // lane that actually prints counts -- runtime-line collects nothing, so it
     // never exercises the row regex at all.
-    // sh(), not shFails(): this run SUCCEEDS, and shFails returns an empty
-    // string on success by design. Asserting `not.toContain("NO-SUMMARY")`
-    // against "" passes vacuously -- the same read-an-absence-as-evidence trap
-    // that hid a missing config file earlier today.
-    const out = sh(join(ROOT, "scripts/test-all.sh"), ["--no-lock", "--lanes=search-indexer"], ROOT, {
+    // shAny(), because this pin is about PARSING and must not also depend on the
+    // lane passing. The first version used sh(), which throws on a non-zero
+    // exit; in CI run 33784096559 search-indexer was genuinely unhealthy (5 of 8
+    // files red), the runner threw, and this pin failed for a reason it never
+    // asserted. Using shFails() instead would have been the opposite error --
+    // it returns "" on success, and `not.toContain(...)` against "" passes
+    // vacuously.
+    //
+    // So: assert that a count line was PARSED, and say nothing about the verdict.
+    // The regex deliberately allows a failing lane -- what matters is that the
+    // summariser read numbers out of coloured output rather than reporting
+    // NO-SUMMARY, which is what it did before the ANSI strip landed.
+    const r = shAny(join(ROOT, "scripts/test-all.sh"), ["--no-lock", "--lanes=search-indexer"], ROOT, {
       FORCE_COLOR: "3",
       NO_COLOR: "",
     });
-    expect(out).toMatch(/=== search-indexer exit=0 files \d+\/0f tests \d+\/0f/);
-    expect(out).not.toContain("NO-SUMMARY");
+    // The lane's OWN row is what must carry counts. Asserting
+    // `not.toContain("NO-SUMMARY")` across the whole output was wrong for a
+    // third reason, found by forcing the lane to fail: the NOT CLEAN verdict
+    // line literally reads "...a non-zero exit or NO-SUMMARY", so the phrase is
+    // present in any run with a failing lane. The assertion has to look at the
+    // row, not the transcript.
+    const row = r.out.split("\n").find((line) => line.startsWith("=== search-indexer exit="));
+    expect(row, "the lane printed no row at all").toBeDefined();
+    expect(row).toMatch(/^=== search-indexer exit=\d+ files \d+\/\d+f tests \d+\/\d+f/);
+    expect(row).not.toContain("NO-SUMMARY");
   });
 
   it("fails the job on the lane's own classification, not on a rederived verdict", () => {
