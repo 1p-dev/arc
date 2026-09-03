@@ -163,12 +163,31 @@ function buildAnthropicQuickstart(
       `  apiKey: "ek_...",`,
       `});`,
     ].join("\n"),
-    agents: [
-      `# Claude Code:`,
-      `export ANTHROPIC_BASE_URL="${baseUrl}"`,
-      `export ANTHROPIC_AUTH_TOKEN="ek_..."`,
-      `# Then run: claude`,
-    ].join("\n"),
+    agents: ep.translate
+      ? [
+          `# Claude Code:`,
+          `export ANTHROPIC_BASE_URL="${baseUrl}"`,
+          `export ANTHROPIC_AUTH_TOKEN="ek_..."`,
+          `export ANTHROPIC_MODEL="<provider/model>"`,
+          `# Then run: claude`,
+          ``,
+          `# Claude Code drives only model ids its own release knows, so map`,
+          `# the qualified id in ~/.claude/settings.json. The id is still sent`,
+          `# verbatim; behavesAs decides client-side handling only.`,
+          `{`,
+          `  "modelPicker": {`,
+          `    "options": [`,
+          `      { "model": "<provider/model>", "behavesAs": "claude-sonnet-4-6" }`,
+          `    ]`,
+          `  }`,
+          `}`,
+        ].join("\n")
+      : [
+          `# Claude Code:`,
+          `export ANTHROPIC_BASE_URL="${baseUrl}"`,
+          `export ANTHROPIC_AUTH_TOKEN="ek_..."`,
+          `# Then run: claude`,
+        ].join("\n"),
     note: ep.translate
       ? "This endpoint serves every connected model family, so ids are qualified (provider/model) and features Anthropic has that the chosen family does not are dropped, named in an x-easy-proxy-unsupported response header."
       : "This endpoint serves Claude models only, under their plain Anthropic ids, and forwards your request and its anthropic-beta headers to the provider unchanged.",

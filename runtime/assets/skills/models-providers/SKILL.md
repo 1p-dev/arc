@@ -148,6 +148,14 @@ When a user asks how to call this instance's models from their own app or script
 
 The Anthropic base URLs stop before `/v1` because those clients append `/v1/messages` themselves; the OpenAI one includes it because those clients append `/chat/completions`. Copy the base URL from Admin > LLM Endpoints rather than assembling it.
 
+Claude Code pointed at the any-model endpoint also needs a `behavesAs` mapping in its own settings, because it drives only model IDs its release describes and a qualified `provider/model` is not one:
+
+```json
+{ "modelPicker": { "options": [{ "model": "google/gemini-3-flash-preview", "behavesAs": "claude-sonnet-4-6" }] } }
+```
+
+The ID is still sent verbatim; `behavesAs` names a model that release knows and decides client-side handling only. Without it Claude Code warns, assumes a 200k context window for auto-compaction (`CLAUDE_CODE_MAX_CONTEXT_TOKENS` sets the real one) and switches to a prompt profile that puts instruction in a `system`-role message, which the Anthropic wire has no room for.
+
 Auth is a tenant API key (prefix `ek_`) with the `completions` scope, sent as `Authorization: Bearer ek_...` or `x-api-key: ek_...`, and it opens all three. Keys are created and revoked in the web UI at `/admin/api-keys` (under Security; they were on `/admin/endpoints` until 2026-08-18), with optional expiry; the full key is shown once at creation. You can explain all of this and link the page, but creating or revoking keys is operator-only in the UI.
 
 An endpoint serves the models in Easy's runtime catalogue for which the tenant holds a plain API key, and the strict Anthropic one serves only the Claude models among those. A tenant whose Anthropic access is a Claude subscription rather than an API key therefore has an empty strict endpoint: that is the boundary working, not a fault, because subscription credentials are never forwarded to an outside caller's request. Send model IDs exactly as `GET .../models` gives them.

@@ -24,7 +24,9 @@ Each endpoint has its own card with the base URL its clients expect, the route t
 | An Anthropic-wire client to a model from another family | **Anthropic-compatible (any model)**, `provider/model` ids |
 | An OpenAI SDK, Codex CLI, Aider, Roo Code, Cline | **OpenAI-compatible**, `provider/model` ids |
 
-The Claude-models endpoint sends the request to the provider untouched, so thinking, prompt caching, tool schemas and beta headers all keep working. The any-model one translates, which costs whatever the chosen family does not have: those losses come back in an `x-easy-proxy-unsupported` response header rather than silently, and it has no token-counting route because only Claude models can be counted exactly.
+The Claude-models endpoint sends the request to the provider untouched, so thinking, prompt caching, tool schemas and beta headers all keep working. The any-model one translates, which costs whatever the chosen family does not have: those losses come back in an `x-easy-proxy-unsupported` response header rather than silently, and it has no token-counting route because only Claude models can be counted exactly. The same header carries `reasoning-budget` when a `max_tokens` too small for the model's thinking would otherwise return an empty answer.
+
+Claude Code on the any-model endpoint needs one thing on its own side: a `behavesAs` row in its settings mapping the qualified `provider/model` ID to a model that Claude Code release knows, because it drives only IDs its release describes. The endpoint card's quickstart shows the block. Without it the client warns, assumes a 200k context window, and sends instruction in a `system`-role message that the Anthropic wire has no room for.
 
 A card showing zero models means the instance holds no API-key credential for that endpoint's models. On the Claude-models card that is usually a tenant whose Anthropic access is a subscription: subscriptions are never forwarded to an outside caller, so the fix is an Anthropic API key on the Providers page, not a new access key.
 
