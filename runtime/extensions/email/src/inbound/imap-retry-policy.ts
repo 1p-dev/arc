@@ -31,16 +31,28 @@ export type ImapRetryPolicy = {
   jitterRatio: number;
   stableAfterMs: number;
   /**
-   * How long a connection must have watched the folder for its loss to count
-   * as the provider cycling a connection rather than a failure. A session
-   * that logged in, opened the mailbox and held IDLE for this long has proved
-   * the account works, so when it ends cleanly with nothing in flight the
-   * monitor reconnects at once and the retry ladder stays where it is (#673).
-   * Wall-clock stability alone could not do this: a provider whose idle
-   * cadence matched `stableAfterMs` reset the episode a second too late every
-   * time, and the account read as permanently reconnecting.
+   * The point below which a watch-stage close is too fast to be a session
+   * ending, and is treated as a failure again.
+   *
+   * A connection that logged in, opened the mailbox and reached the watch
+   * stage has already proved the account works, and it has already drained,
+   * so mail has been ingested. When such a connection ends cleanly with
+   * nothing in flight the provider closed a session, and the monitor
+   * reconnects at once without touching the retry ladder (#673).
+   *
+   * This is deliberately NOT a threshold for "healthy". Providers decide how
+   * long a session lives and they are not consistent about it: on 2026-09-03
+   * imap.gmail.com closed a 30m33s session on the operator-slug account and
+   * then a 91s one two minutes later, both with nothing in flight. A
+   * threshold pitched at what a healthy session ought to look like sat
+   * between those two and sent the second one back down the backoff ladder.
+   * So the floor is pitched at the other question -- is this fast enough to
+   * be a hot loop? -- which has an answer that does not depend on the
+   * provider. Below it, a server that accepts the login and drops the
+   * connection immediately still reaches the bounded ladder and opens the
+   * circuit, rather than reconnecting for ever.
    */
-  healthyUptimeMs: number;
+  watchCycleFloorMs: number;
 };
 
 export type ImapRetryDecision =
@@ -88,7 +100,7 @@ export const DEFAULT_IMAP_RETRY_POLICY: Readonly<ImapRetryPolicy> = Object.freez
   cooldownThresholdMs: 30 * MINUTE,
   jitterRatio: 0.1,
   stableAfterMs: 5 * MINUTE,
-  healthyUptimeMs: 2 * MINUTE,
+  watchCycleFloorMs: 15 * SECOND,
 });
 
 type ErrorLike = {

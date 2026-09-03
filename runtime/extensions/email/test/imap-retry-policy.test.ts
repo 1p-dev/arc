@@ -235,12 +235,20 @@ describe("decideImapRetry", () => {
     expect(DEFAULT_IMAP_RETRY_POLICY.stableAfterMs).toBe(5 * 60_000);
   });
 
-  it("treats two watched minutes as a healthy session", () => {
-    // A connection that lived this long and then ended cleanly was cycled by
-    // the provider, not lost, so it must not climb the ladder (#673). Keep it
-    // well under the idle cadence of any real provider.
-    expect(DEFAULT_IMAP_RETRY_POLICY.healthyUptimeMs).toBe(2 * 60_000);
-    expect(DEFAULT_IMAP_RETRY_POLICY.healthyUptimeMs).toBeLessThan(
+  it("puts the watch-cycle floor below every session length a provider produces", () => {
+    // Measured on mai on 2026-09-03, one operator-slug account, two minutes
+    // apart: imap.gmail.com closed a 30m33s session and then a 91s session,
+    // both with nothing in flight. The first read as a cycle and the second
+    // as a transport failure purely because the threshold sat between them,
+    // so the account went back to "reconnecting" with a 5s backoff.
+    //
+    // The floor is not a guess at what "healthy" means -- providers decide
+    // that and they are not consistent. It is the point below which a close
+    // is fast enough to be a hot loop rather than a session ending, and it
+    // has to sit well under the shortest session a provider really produces.
+    expect(DEFAULT_IMAP_RETRY_POLICY.watchCycleFloorMs).toBe(15_000);
+    expect(DEFAULT_IMAP_RETRY_POLICY.watchCycleFloorMs).toBeLessThan(91_000);
+    expect(DEFAULT_IMAP_RETRY_POLICY.watchCycleFloorMs).toBeLessThan(
       DEFAULT_IMAP_RETRY_POLICY.stableAfterMs,
     );
   });
