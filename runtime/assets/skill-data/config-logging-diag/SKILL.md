@@ -3,7 +3,7 @@ name: config-logging-diag
 description: "Writing to `logging.*` and `diagnostics.*` -- log level, console style, redaction patterns, OpenTelemetry export, cache-trace JSONL, diagnostic flag enable, stuck-session warnings. Read before changing log verbosity, enabling OTel, or adding debug flags."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4DD"
 disable-model-invocation: true
 ---

@@ -2,7 +2,7 @@
 name: kimi-setup
 description: "Install and set up the Kimi Code CLI (Moonshot AI) on this instance so it can be used as a coding harness (in chat via acpx, and as the `kimi` CLI). Walks the on-demand flow: install the CLI, enable the ACP runtime, sign in with the user's Kimi/Moonshot account, and verify. Load when the user says: set up / install Kimi, use Kimi here, enable the Kimi coding agent, kimi cli. Sibling of claude-code-setup / codex-setup / gemini-setup (same shape, different harness)."
 metadata:
-  openclaw:
+  easy:
     emoji: "🌙"
 tier: deferred
 tags: [coding, kimi, moonshot, setup, install, acp, acpx, onboarding, harness]

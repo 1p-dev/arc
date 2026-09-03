@@ -6,7 +6,7 @@ tags: [obsidian, notes, markdown, vault, knowledge, pkm]
 homepage: https://help.obsidian.md
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "💎",
         "requires": { "bins": ["obsidian-cli"] },

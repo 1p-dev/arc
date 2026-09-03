@@ -3,7 +3,7 @@ name: ui-engram
 description: "Page layer for the Engram coordinator (/admin/engram): global Memory Space sleep status, durable queue, run history, scheduling, health checks, safety cooldown and operator-only circuit recovery. Names the memory_system_sleep_trigger tool for queueing one run and points to the memory-system and heal skills for deeper material."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F319"
 disable-model-invocation: true
 ---

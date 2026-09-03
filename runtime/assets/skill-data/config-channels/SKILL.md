@@ -3,7 +3,7 @@ name: config-channels
 description: "Writing to `channels.*` -- per-provider messaging config (telegram, discord, slack, whatsapp, signal, imessage, msteams, irc, googlechat, bluebubbles + extension channels like matrix, zalo, nostr). Read before adding a channel, rotating a token, or changing group/DM policy."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4E1"
 disable-model-invocation: true
 ---
@@ -293,7 +293,7 @@ The operator supplies the link, because nothing records that a new account id is
 "the same bot" as an old one:
 
 ```
-openclaw agents pin-delivery --session <old session key> --channel <channel> --to <peer> --account <new account id>
+easy agents pin-delivery --session <old session key> --channel <channel> --to <peer> --account <new account id>
 ```
 
 Ask them which conversation belongs to the new account rather than inferring it.

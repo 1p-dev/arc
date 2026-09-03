@@ -2,7 +2,7 @@
 name: recruiting-analytics
 parent: recruiting-core
 description: "Read the funnel as an instrument — segment before you diagnose, find the one stage that leaks, and judge it all by quality of hire."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

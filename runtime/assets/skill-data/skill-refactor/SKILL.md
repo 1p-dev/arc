@@ -5,7 +5,7 @@ description: "Audits an existing SKILL.md and proposes a refactor when it has gr
 tier: deferred
 tags: [skills, refactor, router, audit, split, progressive-disclosure, maintenance]
 metadata:
-  openclaw:
+  easy:
     emoji: "✂️"
 disable-model-invocation: true
 ---

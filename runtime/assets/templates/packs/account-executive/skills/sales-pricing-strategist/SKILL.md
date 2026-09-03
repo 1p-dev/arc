@@ -2,7 +2,7 @@
 name: sales-pricing-strategist
 parent: sales-core
 description: "Structure deals so price is a fraction of quantified value, defend it with give-get trades, and stop discount creep before it compounds."
-metadata: {"openclaw": {"emoji": "💰", "always": false}}
+metadata: {"easy": {"emoji": "💰", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -125,6 +125,11 @@ function arrayField(content, name) {
   }
   return raw ? [raw] : [];
 }
+// Source-pinned copy of src/canon/frontmatter-metadata-key.ts. This script runs
+// at build time, before any TypeScript exists, so it cannot import the canon;
+// canon/frontmatter-metadata-key.test.ts fails when the two lists disagree.
+const FRONTMATTER_METADATA_KEYS = ["easy", "openclaw"];
+
 function emoji(content) {
   const e = field(content, "emoji");
   if (e) {
@@ -133,9 +138,12 @@ function emoji(content) {
   const meta = field(content, "metadata");
   if (meta) {
     try {
-      const j = JSON.parse(meta)?.openclaw?.emoji;
-      if (j) {
-        return j;
+      const parsed = JSON.parse(meta);
+      for (const key of FRONTMATTER_METADATA_KEYS) {
+        const j = parsed?.[key]?.emoji;
+        if (j) {
+          return j;
+        }
       }
     } catch {
       /* multi-line / json5 */

@@ -4,7 +4,7 @@ description: "Router for presentation work: create or redesign an editable Power
 tier: deferred
 tags: [router, presentation, powerpoint, pptx, slides, deck, design, edit, create, validate]
 metadata:
-  openclaw:
+  easy:
     emoji: "📊"
 disable-model-invocation: true
 ---

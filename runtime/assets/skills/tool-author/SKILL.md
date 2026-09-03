@@ -4,7 +4,7 @@ description: How to design, validate, and red-team a dynamic tool (alias or HTTP
 tier: core
 tags: [tools, dynamic, author, alias, http, sandbox, custom, wrap, api]
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6E0️"
     always: false
 ---

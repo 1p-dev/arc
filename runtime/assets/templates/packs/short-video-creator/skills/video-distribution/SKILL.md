@@ -2,7 +2,7 @@
 name: video-distribution
 parent: video-core
 description: "Earn distribution: the real per-platform retention thresholds, the send/save mechanics that widen reach, caption-as-search, and length/format fit without re-shooting."
-metadata: {"openclaw": {"emoji": "🚀", "always": false}}
+metadata: {"easy": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

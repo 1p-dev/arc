@@ -2,7 +2,7 @@
 name: shakedown
 description: "Drive an automated shakedown of a running Easy instance. Two halves: scripted lanes across the big subsystems -- turns, team chat, jobs, memory, Fold and search, projects and workspaces, models and providers, coding harnesses, automation, vault, media, health, channels -- and natural-language scenarios, ordinary requests sent to agents who are not told they are being tested, which is the only way to find out whether skill routing, tool choice and judgement actually work. Then deliberately break and interrupt things to see what holds. Broad by design: it proves each subsystem works at all and routes to a shakedown-* deep dive when a lane comes back red or unclear. Provider-independent -- it inventories what this instance actually has and skips what is absent rather than failing it. Answers with one verdict -- OK, OK with abnormalities, or FAIL -- and a short list of what broke, backed by a full report. Includes a separate operator-assisted pass for things a human must do by hand (dropping images and PDFs, voice calls, channel pairing). For developers testing a build, not for customer instances. Triggers: shakedown, test the platform, smoke test everything, regression sweep, does everything still work, soak test, break the platform, verify this build."
 metadata:
-  openclaw:
+  easy:
     emoji: "🧨"
     always: false
 tier: deferred

@@ -3,7 +3,7 @@ name: context-sources
 parent: search-router
 description: Manage which agents, Memory Spaces, Workspaces and standalone Fold sources contribute to context_search in an Easy Project. Load when inspecting effective context, connecting project context, changing Memory Space search access, or diagnosing why a project can or cannot search a source.
 metadata:
-  openclaw:
+  easy:
     emoji: "📚"
     always: false
 disable-model-invocation: true

@@ -2,7 +2,7 @@
 name: flow-webhooks
 description: "Inbound webhooks for flow runs — register a one-shot URL from inside an artifact, hand it to an external service (Stripe, GitHub, Twilio, an internal microservice), wait for the callback, resume the flow. Use when: a flow needs to call an outside service that promises to call back, when authoring a `webhook-then-approve`-shaped flow, when checking whether webhooks are available on this runtime, or when debugging why a registered webhook never fired."
 metadata:
-  openclaw:
+  easy:
     emoji: "🪝"
 disable-model-invocation: true
 ---

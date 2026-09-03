@@ -3,7 +3,7 @@ name: config-session-commands
 description: "Writing to `session.*`, `commands.*`, `messages.*`, and `approvals.*` -- session scope/reset/sendPolicy/maintenance, chat commands (native/text/bash/config/mcp/plugins/debug/restart), message envelope/queue/typing/ack reactions/TTS, exec approval routing. Read before changing how conversations are scoped, what commands operators can run, or how messages are rendered."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4AC"
 disable-model-invocation: true
 ---

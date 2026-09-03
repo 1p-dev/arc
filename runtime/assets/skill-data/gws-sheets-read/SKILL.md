@@ -3,7 +3,7 @@ name: gws-sheets-read
 version: 1.0.0
 description: "Google Sheets: Read values from a spreadsheet."
 metadata:
-  openclaw:
+  easy:
     emoji: "📊"
     category: "productivity"
     requires:

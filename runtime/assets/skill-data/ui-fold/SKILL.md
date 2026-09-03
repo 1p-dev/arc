@@ -3,7 +3,7 @@ name: ui-fold
 description: "The global Fold page at /admin/fold: health, indexed content, memory counts, token usage, search, pause or resume, and incremental or full re-index controls across every accessible Fold item."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "🪺"
 disable-model-invocation: true
 ---

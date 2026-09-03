@@ -2,7 +2,7 @@
 name: learning-assessor
 parent: learning-core
 description: Measure demonstrated capability — competency frameworks, assessment design, and skills-gap analysis that survive contact with real raters and real work.
-metadata: {"openclaw":{"emoji":"📊","always":false}}
+metadata: {"easy":{"emoji":"📊","always":false}}
 disable-model-invocation: true
 ---
 

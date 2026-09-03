@@ -2,7 +2,7 @@
 name: travel-flight-search
 parent: travel-core
 description: "Flight search done right: real fare APIs, the fare-class/basic-economy traps that wreck a 'cheap' fare, routing and connection realities — search and compare only, never books."
-metadata: {"openclaw": {"emoji": "✈️", "always": false}}
+metadata: {"easy": {"emoji": "✈️", "always": false}}
 disable-model-invocation: true
 ---
 

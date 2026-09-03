@@ -2,7 +2,7 @@
 name: mobile-performance
 parent: mobile-core
 description: "Profiler-first cold start, jank, memory, and battery: the real enforcement thresholds and the field-data method, not the lab numbers everyone repeats."
-metadata: {"openclaw": {"emoji": "⚡", "always": false}}
+metadata: {"easy": {"emoji": "⚡", "always": false}}
 disable-model-invocation: true
 ---
 

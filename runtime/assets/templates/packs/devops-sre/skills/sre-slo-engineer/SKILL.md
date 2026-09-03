@@ -2,7 +2,7 @@
 name: sre-slo-engineer
 parent: devops-core
 description: "SLO/SLI design, error-budget policy, and multi-window multi-burn-rate alerting — the exact numbers, statistical traps, and policy escape-hatches practitioners hit in production."
-metadata: {"openclaw": {"emoji": "🛡️", "always": false}}
+metadata: {"easy": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

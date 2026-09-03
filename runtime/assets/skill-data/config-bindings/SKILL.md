@@ -3,7 +3,7 @@ name: config-bindings
 description: "Writing to `bindings[]` -- routing rules that map incoming traffic (channel + optional peer/account/guild/team/roles) to a specific `agents.list[].id`. Also covers ACP-typed bindings (`type: \"acp\"`) for persistent ACP conversation ownership, and delivery bindings (`type: \"delivery\"`) that pin one chat's outbound destination and route matching inbound senders back into it. Read before adding a new agent to a chat, before changing default-agent routing, before troubleshooting 'why did the wrong agent respond'."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F500"
 disable-model-invocation: true
 ---

@@ -5,7 +5,7 @@ parent: presentations
 tier: deferred
 tags: [pptx, powerpoint, slides, create, edit, inspect, render]
 metadata:
-  openclaw:
+  easy:
     emoji: "🖥️"
 disable-model-invocation: true
 ---

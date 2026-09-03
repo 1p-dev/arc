@@ -2,7 +2,7 @@
 name: testing-accessibility-auditor
 parent: frontend-core
 description: "Manual-first a11y auditing — the WCAG 2.2 criteria, ARIA live, and focus traps that automated scanners and a green Lighthouse score can't see."
-metadata: {"openclaw":{"emoji":"♿","always":false}}
+metadata: {"easy":{"emoji":"♿","always":false}}
 disable-model-invocation: true
 ---
 

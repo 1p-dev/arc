@@ -2,7 +2,7 @@
 name: memory-router
 description: Router for memory recall, saving, project/global Memory connections, creating/filling a Memory Space, the Memories UI, and Fold. Load when a request is about remembering, recalling, or managing Memory Spaces; it names the detail skill for each lane.
 metadata:
-  openclaw:
+  easy:
     emoji: "🧠"
     always: false
 disable-model-invocation: true

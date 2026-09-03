@@ -1,7 +1,7 @@
 ---
 name: growth-core
 description: "The always-applies growth operating method — the gates, the growth model, and the high-tempo experiment loop every engagement runs on, plus the router to the branch PEKs."
-metadata: {"openclaw": {"emoji": "🚀", "always": false}}
+metadata: {"easy": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

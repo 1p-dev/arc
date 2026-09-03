@@ -2,7 +2,7 @@
 name: success-qbr
 parent: success-core
 description: "Value-anchored QBRs/EBRs that prove ROI against the bought outcome and surface the next goal — the business-case reframe, the customer-talks-50% rule, and the propose-first deck, not a status recap."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

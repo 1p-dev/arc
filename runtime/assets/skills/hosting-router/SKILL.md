@@ -4,7 +4,7 @@ description: "Routes any 'put it on the internet / make it reachable / give it a
 tier: core
 tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, runtime, host, public, go-live]
 metadata:
-  openclaw:
+  easy:
     emoji: "🌐"
     always: false
 disable-model-invocation: true

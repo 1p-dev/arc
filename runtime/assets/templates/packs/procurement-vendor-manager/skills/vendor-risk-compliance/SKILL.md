@@ -2,7 +2,7 @@
 name: vendor-risk-compliance
 parent: procurement-core
 description: "Diligencing the vendor you're about to depend on: tier by exposure, demand security/data/financial evidence that actually counts, and monitor continuously — never one-shot."
-metadata: {"openclaw": {"emoji": "🛡️", "always": false}}
+metadata: {"easy": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

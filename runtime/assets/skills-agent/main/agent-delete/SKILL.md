@@ -2,7 +2,7 @@
 name: agent-delete
 description: "Remove an agent safely and completely -- the confirm-locked agent_delete tool, the follow-ups it deliberately leaves to you (team roster, channel bindings, cron jobs, on-disk data), how to confirm a sandbox deprovision by absence, and the leftover that makes a same-id rebuild fail. Load from agent-router when asked to delete, remove or retire an agent."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5D1"
     always: false
 ---

@@ -20,11 +20,11 @@ description: "Create production-grade frontend interfaces"
 tier: deferred
 tags: [design, ui, css, react, frontend]
 metadata:
-  {"openclaw": {"emoji": "🎨"}}
+  {"easy": {"emoji": "🎨"}}
 ---
 ```
 
-Core skills use `metadata.openclaw.always: true` rather than a `tier` field (Easy convention).
+Core skills use `metadata.easy.always: true` rather than a `tier` field (Easy convention). The older `openclaw` spelling of that key is still read, so an imported skill keeps working.
 
 ## Skill sources (precedence order)
 

@@ -2,7 +2,7 @@
 name: fold-api
 description: "Router for using a Fold instance over its HTTP API. Use when an agent needs to search or read indexed content, write a memory, inspect a project, control indexing, check health or token usage, manage authentication, or diagnose a failure. Routes to the focused fold-api-* child skills and the Easy-specific fold-tools skill."
 metadata:
-  openclaw:
+  easy:
     emoji: "🪺"
     always: false
 tier: core

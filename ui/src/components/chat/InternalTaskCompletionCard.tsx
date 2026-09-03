@@ -2,7 +2,7 @@
 // Renders the runtime's internal task-completion event (a subagent or cron
 // child finished; the runtime injects a user-role prompt telling the parent
 // agent to announce the result). The raw prompt is internal plumbing --
-// "OpenClaw runtime context (internal): ... <<<BEGIN_UNTRUSTED_CHILD_RESULT>>>"
+// "Easy runtime context (internal): ... <<<BEGIN_UNTRUSTED_CHILD_RESULT>>>"
 // -- and must never show verbatim in the operator's chat. UserMessage detects
 // the header and renders each event as a regular agent-style message (the
 // child agent's avatar, name, and layout via TeamChatMessageCard) with the
@@ -12,7 +12,12 @@ import {
   type TeamChatStatusNote,
 } from "@/components/chat/TeamChatMessageCard";
 
-const HEADER_RE = /^\s*OpenClaw runtime context \(internal\):/;
+// Both spellings, for good. The runtime emits the Easy one
+// (runtime/src/canon/internal-context-marker.ts, 2026-09-03); the OpenClaw one
+// is what every transcript already on disk carries, and a card that stopped
+// matching it would show the raw internal block in the operator's chat for the
+// whole of their history.
+const HEADER_RE = /^\s*(?:Easy|OpenClaw) runtime context \(internal\):/;
 const EVENT_MARKER = "[Internal task completion event]";
 const RESULT_BEGIN = "<<<BEGIN_UNTRUSTED_CHILD_RESULT>>>";
 const RESULT_END = "<<<END_UNTRUSTED_CHILD_RESULT>>>";

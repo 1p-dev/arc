@@ -2,7 +2,7 @@
 name: analytics-sql-explorer
 parent: analytics-core
 description: "Warehouse SQL for exploration — the fan-out, window-frame, and dedup traps that silently return wrong numbers, plus the cost guardrails that keep an open-ended dig cheap."
-metadata: {"openclaw":{"emoji":"🗃️","always":false}}
+metadata: {"easy":{"emoji":"🗃️","always":false}}
 disable-model-invocation: true
 ---
 

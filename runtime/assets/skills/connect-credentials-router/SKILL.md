@@ -4,7 +4,7 @@ description: "Routes any 'connect / hook up / authenticate / store a key / add m
 tier: core
 tags: [credentials, connect, secret, api-key, vault, auth, account, oauth, routing, map, password, token, hook-up, authenticate]
 metadata:
-  openclaw:
+  easy:
     emoji: "🔑"
     always: false
 disable-model-invocation: true

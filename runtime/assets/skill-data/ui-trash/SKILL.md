@@ -3,7 +3,7 @@ name: ui-trash
 description: "The Trash page (/trash): deleted chats grouped by project, project scope, preview, individual and bulk restore, permanent deletion, linked child-chat handling and immutable generation safety. The session recovery tools can restore or delete an exact known chat; selection and bulk controls stay on the page."
 parent: ui-assistant
 metadata:
-  openclaw:
+  easy:
     emoji: "🗑️"
 disable-model-invocation: true
 ---

@@ -2,7 +2,7 @@
 name: analytics-dashboard-builder
 parent: analytics-core
 description: "Design dashboards that drive a decision, not just display numbers — perceptual chart choice, threshold-first KPIs, and context that answers 'is that good?'"
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

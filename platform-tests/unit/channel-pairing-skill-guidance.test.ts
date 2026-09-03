@@ -14,7 +14,10 @@ describe("channel pairing skill guidance", () => {
     const loadTool = 'tools_load({ tools: ["channel_pairing"] })';
     const listPairing = 'channel_pairing(action="list", channel="slack")';
     const approvePairing = 'channel_pairing(action="approve", channel="slack"';
-    const cliFallback = "openclaw pairing approve slack <code>";
+    // The command word moved with the product name (2026-09-03): skill prose
+    // is static, so nothing rewrites it at render time and what is written
+    // here is what the model reads and repeats.
+    const cliFallback = "easy pairing approve slack <code>";
 
     expect(slack).toContain(loadTool);
     expect(slack).toContain(listPairing);

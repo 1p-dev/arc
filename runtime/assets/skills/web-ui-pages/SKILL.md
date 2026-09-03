@@ -2,7 +2,7 @@
 name: web-ui-pages
 description: Hardcoded directory of the Easy web UI with each page's relative route, what the user does there, and the deep-link patterns (job IDs, workspace IDs, search scopes, etc.). Covers the whole UI plus the Admin pages agents link to most; the admin-ui-pages skill is the complete Admin directory. Load this when the webchat agent wants to send the user to a specific page — e.g. "open the Memories page", "see this job", "jump to provider settings".
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9ED"
 ---
 

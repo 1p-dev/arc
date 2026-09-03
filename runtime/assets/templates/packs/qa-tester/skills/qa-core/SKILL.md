@@ -1,7 +1,7 @@
 ---
 name: qa-core
 description: "The always-applies QA operating method — the gates, evidence rules, and order every quality engagement runs on, plus the router to the testing branches."
-metadata: {"openclaw": {"emoji": "📸", "always": false}}
+metadata: {"easy": {"emoji": "📸", "always": false}}
 disable-model-invocation: true
 ---
 

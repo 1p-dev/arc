@@ -2,7 +2,7 @@
 name: responsibilities
 description: Full division of labour between main and workers. Covers shared task/job, skill and credential work, main-owned platform administration and worker domain execution. Read when the quick rule in `nano-worker-responsibilities` is not enough to decide ownership.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5C2\uFE0F"
     always: false
 disable-model-invocation: true

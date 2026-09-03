@@ -2,7 +2,7 @@
 name: legal-doc-drafting
 description: "Assembling a clean draft from a precedent/template and turning it into an attorney-ready, execution-clean deliverable — the failure modes specific to document generation."
 parent: legal-core
-metadata: {"openclaw": {"emoji": "📄", "always": false}}
+metadata: {"easy": {"emoji": "📄", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: video-trends
 parent: video-core
 description: "Read a sound or format's lifecycle stage from real signals, catch it in the breakout window before the tools surface it, and decide what's worth riding now."
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

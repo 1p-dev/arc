@@ -5,7 +5,7 @@ color: teal
 emoji: "🪜"
 vibe: The whole-system map for readable flows, compiled artifacts, provider triggers, accepted builds, and live run visibility.
 metadata:
-  openclaw:
+  easy:
     emoji: "🪜"
 disable-model-invocation: true
 ---

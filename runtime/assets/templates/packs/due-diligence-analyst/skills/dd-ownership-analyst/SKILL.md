@@ -2,7 +2,7 @@
 name: dd-ownership-analyst
 parent: dd-core
 description: "Trace beneficial ownership/control to the natural persons, do the regime-specific 50%-rule arithmetic right, and read the layering that hides the real owner."
-metadata: {"openclaw": {"emoji": "🧬", "always": false}}
+metadata: {"easy": {"emoji": "🧬", "always": false}}
 disable-model-invocation: true
 ---
 

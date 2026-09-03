@@ -2,7 +2,7 @@
 name: data-orchestration
 parent: data-core
 description: "Scheduler-trap field notes for Airflow/Dagster: data-interval off-by-ones, depends_on_past deadlocks, catchup stampedes, deferrable sensors."
-metadata: {"openclaw": {"emoji": "🗓️", "always": false}}
+metadata: {"easy": {"emoji": "🗓️", "always": false}}
 disable-model-invocation: true
 ---
 

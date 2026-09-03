@@ -3,7 +3,7 @@ name: session-logs
 description: "Search and analyse your own session logs (older or parent conversations) with jq. Activate when the user says: search my past sessions, what did we discuss earlier, find that old conversation, look through my history."
 tier: deferred
 tags: [session, logs, history, search, conversations, recall]
-metadata: { "openclaw": { "emoji": "📜", "requires": { "bins": ["jq", "rg"] } } }
+metadata: { "easy": { "emoji": "📜", "requires": { "bins": ["jq", "rg"] } } }
 ---
 
 # session-logs

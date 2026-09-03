@@ -2,7 +2,7 @@
 name: easy-system
 description: "YOU ARE Easy. Read this skill when you need to understand how the platform works, what features exist, how to combine them, where to point the user in the UI, or when the user asks for a canvas, preview, or collaborative editing."
 metadata:
-  openclaw:
+  easy:
     emoji: "🏗️"
 disable-model-invocation: true
 ---

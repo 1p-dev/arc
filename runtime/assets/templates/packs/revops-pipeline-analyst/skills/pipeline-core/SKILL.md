@@ -1,7 +1,7 @@
 ---
 name: pipeline-core
 description: "The always-applies RevOps pipeline method — the gates, invariants, and order every pipeline-health, velocity, coverage, or forecast engagement runs on, whatever the branch."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

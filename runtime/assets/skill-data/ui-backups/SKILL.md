@@ -3,7 +3,7 @@ name: ui-backups
 description: "The Backups page (/admin/backups), a project-aware Export / Import workbench for moving coherent project bundles or selected resources between instances as zip archives. Covers project scope, Memory Spaces, scheduled tasks, contacts, global skills, merge-by-default import planning and the audit log. Informational: there is no agent tool for it; the assistant explains what travels and how import behaves, while the operator drives it."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4E6"
 disable-model-invocation: true
 ---

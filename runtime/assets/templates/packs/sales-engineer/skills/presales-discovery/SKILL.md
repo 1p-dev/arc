@@ -2,7 +2,7 @@
 name: presales-discovery
 parent: presales-core
 description: "Technical/functional discovery that decides win-loss before the demo: three-state mapping, the no-decision causes, and testing the champion."
-metadata: {"openclaw": {"emoji": "🔍", "always": false}}
+metadata: {"easy": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

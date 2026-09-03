@@ -2,7 +2,7 @@
 name: cron-scheduling
 description: "Rules and guardrails for creating and configuring cron jobs. Read this before using the cron tool or advising users on scheduled tasks."
 metadata:
-  openclaw:
+  easy:
     emoji: "⏰"
     always: false
 disable-model-invocation: true

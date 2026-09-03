@@ -2,7 +2,7 @@
 name: realty-neighborhood
 parent: realty-core
 description: "Sourced neighbourhood/market briefs — absorption read correctly, the cost-of-ownership facts buyers miss, and the post-2026 line on schools/crime."
-metadata: {"openclaw": {"emoji": "🗺️", "always": false}}
+metadata: {"easy": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: docs-reference
 parent: docs-core
 description: "Reference writing — API/CLI/config: document what the spec can't express, every error by its discriminating code, the cross-cutting contract once."
-metadata: {"openclaw": {"emoji": "📑", "always": false}}
+metadata: {"easy": {"emoji": "📑", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -3,7 +3,7 @@ name: gws-people
 version: 1.0.0
 description: "Google People: Manage contacts and profiles."
 metadata:
-  openclaw:
+  easy:
     emoji: "👤"
     category: "productivity"
     requires:

@@ -3,7 +3,7 @@ name: config-hooks
 description: "Writing to `hooks.*` -- channel/event hook mappings (wake/agent actions), Gmail push hooks, and internal hooks (typed handlers loaded from disk). Read before wiring an inbound webhook, adding a Gmail push subscription, or registering a custom hook module."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9F2"
 disable-model-invocation: true
 ---
@@ -137,7 +137,7 @@ hooks.gmail.thinking                    -- "off" | "minimal" | "low" | "medium" 
 
 `entries.<id>` uses `.passthrough()` for the inner config so handler-defined keys are accepted without schema churn.
 
-`load.extraDirs` and `installs` come from `openclaw hooks install` / similar CLI ops.
+`load.extraDirs` and `installs` come from `easy hooks install` / similar CLI ops.
 
 ## `approvals.exec` (related)
 

@@ -3,7 +3,7 @@ name: gws-drive
 version: 1.0.0
 description: "Google Drive: Manage files, folders, and shared drives."
 metadata:
-  openclaw:
+  easy:
     emoji: "💾"
     category: "productivity"
     requires:

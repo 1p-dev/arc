@@ -1,7 +1,7 @@
 ---
 name: helpdesk-core
 description: "The always-applies IT-helpdesk operating method — the safety gates, the order a ticket runs in, and the router for this craft's branch PEKs."
-metadata: {"openclaw": {"emoji": "🛠️", "always": false}}
+metadata: {"easy": {"emoji": "🛠️", "always": false}}
 disable-model-invocation: true
 ---
 

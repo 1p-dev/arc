@@ -2,7 +2,7 @@
 name: podcast-guest-booking
 parent: podcast-core
 description: "Research, qualify, and pitch guests by fit — the disqualifier signals, the referral lever, and follow-up that actually books."
-metadata: {"openclaw": {"emoji": "📨", "always": false}}
+metadata: {"easy": {"emoji": "📨", "always": false}}
 disable-model-invocation: true
 ---
 

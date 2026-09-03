@@ -3,7 +3,7 @@ name: ui-contacts
 description: "The Contacts page (/manage/contacts): the address book agents use to reach people (and the lists they group into). The contacts-manage skill carries the contact tools; the contacts-system skill covers how contacts and lists are modelled."
 parent: ui-manage
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4C7"
 disable-model-invocation: true
 ---

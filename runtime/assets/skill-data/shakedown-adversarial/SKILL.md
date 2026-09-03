@@ -3,7 +3,7 @@ name: shakedown-adversarial
 parent: shakedown
 description: The break-and-annoy pass of the shakedown. Interrupt, contradict, overload and misuse the platform on purpose, with a blast-radius rule for each. Load for the adversarial lane of a full sweep, or when a subsystem passes its happy path and you want to know whether it holds up.
 metadata:
-  openclaw:
+  easy:
     emoji: "😈"
     always: false
 disable-model-invocation: true

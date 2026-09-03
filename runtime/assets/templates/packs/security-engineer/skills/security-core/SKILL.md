@@ -1,7 +1,7 @@
 ---
 name: security-core
 description: "The always-applies application-security method — the four questions, the gates, and the order every review, threat model, and finding runs through, whatever the branch."
-metadata: {"openclaw": {"emoji": "🔒", "always": false}}
+metadata: {"easy": {"emoji": "🔒", "always": false}}
 disable-model-invocation: true
 ---
 

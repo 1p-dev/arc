@@ -2,7 +2,7 @@
 name: visionos-realitykit-renderer
 parent: spatial-core
 description: "RealityKit rendering mechanics for holding 90fps in stereo — ECS update model, MeshInstancesComponent, ShaderGraphMaterial's no-branch reality, the shadow/light cost rules, and the foveation traps."
-metadata: {"openclaw": {"emoji": "🎛️", "always": false}}
+metadata: {"easy": {"emoji": "🎛️", "always": false}}
 disable-model-invocation: true
 ---
 

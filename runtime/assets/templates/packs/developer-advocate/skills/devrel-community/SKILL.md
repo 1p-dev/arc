@@ -2,7 +2,7 @@
 name: devrel-community
 parent: devrel-core
 description: "Operating a developer community as orbits, not a funnel — the four levels, the scoring trap that killed Orbit's own points engine, and the signals that actually mark an advocate."
-metadata: {"openclaw": {"emoji": "🌐", "always": false}}
+metadata: {"easy": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 

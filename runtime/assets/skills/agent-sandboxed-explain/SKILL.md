@@ -3,7 +3,7 @@ name: agent-sandboxed-explain
 description: "Plain-language explanation of what Easy sandboxed agents are, what information they can use, which actions they can take, and why they do not join teams or jobs. Available to EVERY agent: any agent can explain sandboxing, but only main can create or alter an agent. Load when an operator asks what a sandboxed, jailed, customer-facing or public agent can or cannot do, how it differs from a worker, or whether it can access data, tools, channels or other agents."
 tags: [sandbox, agents, customer-facing, capabilities, explanation]
 metadata:
-  openclaw:
+  easy:
     emoji: "🔒"
 ---
 

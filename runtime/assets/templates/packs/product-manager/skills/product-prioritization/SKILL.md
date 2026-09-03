@@ -2,7 +2,7 @@
 name: product-prioritization
 parent: product-core
 description: "Sequencing and trade-offs: when scoring helps vs lies, the duration-not-value reversal, fixed scope vs fixed deadline, and defending focus by trading instead of refusing."
-metadata: {"openclaw": {"emoji": "🎯", "always": false}}
+metadata: {"easy": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

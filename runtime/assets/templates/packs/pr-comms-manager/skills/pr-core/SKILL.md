@@ -1,7 +1,7 @@
 ---
 name: pr-core
 description: "The always-applies earned-media method — the gates, invariants, and order every media-relations engagement runs on, and the router to the branch PEKs."
-metadata: {"openclaw": {"emoji": "🎙️", "always": false}}
+metadata: {"easy": {"emoji": "🎙️", "always": false}}
 disable-model-invocation: true
 ---
 

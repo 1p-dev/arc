@@ -2,7 +2,7 @@
 name: webinar-engagement
 parent: webinar-core
 description: "Hold the room: where to place polls/chat/Q&A against the drop-off curve, the interaction mix that actually moves the score, and how to recover a sagging room mid-talk."
-metadata: {"openclaw": {"emoji": "💬", "always": false}}
+metadata: {"easy": {"emoji": "💬", "always": false}}
 disable-model-invocation: true
 ---
 

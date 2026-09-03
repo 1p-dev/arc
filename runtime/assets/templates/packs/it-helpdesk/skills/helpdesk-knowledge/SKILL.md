@@ -2,7 +2,7 @@
 name: helpdesk-knowledge
 description: "Turn each resolution into reusable documentation — KCS articles, known-error DB entries, and runbooks that deflect the next ticket instead of re-solving it."
 parent: helpdesk-core
-metadata: {"openclaw": {"emoji": "📚", "always": false}}
+metadata: {"easy": {"emoji": "📚", "always": false}}
 disable-model-invocation: true
 ---
 

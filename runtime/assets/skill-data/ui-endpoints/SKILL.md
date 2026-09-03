@@ -3,7 +3,7 @@ name: ui-endpoints
 description: "Three Admin pages: LLM Endpoints (/admin/endpoints -- the OpenAI-compatible base URL and raw paths for external apps, qualified Easy model names, copyable quickstarts), API keys (/admin/api-keys, under Security -- the keys those apps authenticate with, one-time display, expiry and revocation) and the API call log (a tab of Usage at /admin/usage/calls -- individual calls with model, prompt size and excerpt, tokens, cost and outcome). Informational because key lifecycle is operator-only in the UI."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "🔑"
 disable-model-invocation: true
 ---

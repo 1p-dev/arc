@@ -2,7 +2,7 @@
 name: webdev-responsive-design-pro
 parent: frontend-core
 description: "Container-query-era responsive CSS: where fluid sizing silently breaks zoom a11y, the auto-fit overflow trap, and viewport/pointer units that actually behave on real devices."
-metadata: {"openclaw": {"emoji": "📱", "always": false}}
+metadata: {"easy": {"emoji": "📱", "always": false}}
 disable-model-invocation: true
 ---
 

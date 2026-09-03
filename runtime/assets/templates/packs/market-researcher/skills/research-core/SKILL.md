@@ -1,7 +1,7 @@
 ---
 name: research-core
 description: "The always-applies market-research operating method — the gates, invariants, and order every research question runs on, plus the router to the branch PEKs."
-metadata: {"openclaw": {"emoji": "🔍", "always": false}}
+metadata: {"easy": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

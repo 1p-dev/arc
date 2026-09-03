@@ -2,7 +2,7 @@
 name: things-we-can-do
 description: "What Easy is actually capable of, in operator terms -- websites, videos, research, channels, agents, automations, and more. Each capability lists example operator phrasings and a few keywords to drop into `context_search` to surface the live skills, flows, and sessions that implement it. Read when the operator asks 'what can you do', 'what are my options', 'show me ideas', or when you want better keywords for `context_search` than your first guess. Also covers which agent should pick up each kind of work -- not every agent does every category."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9ED"
     always: false
 tier: core

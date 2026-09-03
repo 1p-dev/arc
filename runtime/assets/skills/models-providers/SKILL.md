@@ -4,7 +4,7 @@ description: "The map and single entry for everything to do with models and prov
 tier: core
 tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search]
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9ED"
     always: false
 disable-model-invocation: true

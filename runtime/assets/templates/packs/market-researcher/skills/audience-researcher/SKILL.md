@@ -2,7 +2,7 @@
 name: audience-researcher
 parent: research-core
 description: "Define the market by jobs-to-be-done and the struggling moment, rebuild the ICP from won/lost separation, and rank segments by fit × winnability — not size."
-metadata: {"openclaw": {"emoji": "🎯", "always": false}}
+metadata: {"easy": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

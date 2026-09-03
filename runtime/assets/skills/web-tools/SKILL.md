@@ -2,7 +2,7 @@
 name: web-tools
 description: "Quick reference for web search, research, scraping, and browsing tools available to agents. Read this to know which tool to pick for web tasks."
 metadata:
-  {"openclaw": {"emoji": "🌐", "always": true}}
+  {"easy": {"emoji": "🌐", "always": true}}
 disable-model-invocation: true
 tier: deferred
 ---

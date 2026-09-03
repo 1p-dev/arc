@@ -2,7 +2,7 @@
 name: cloud-drives
 description: "Connect and manage cloud drive sync (Google Drive, Dropbox, OneDrive, Box) for workspaces using the workspace_cloud_* tools. Read this when the user asks to connect a cloud drive or cloud account, sync a folder with Google Drive / Dropbox / OneDrive / Box, attach or detach a cloud folder, or asks why their files aren't syncing. Covers the connect flow (browser OAuth), creating a cloud folder, folder attach conventions, where to write files so they actually sync, sync monitoring, and how to read sync errors."
 metadata:
-  openclaw:
+  easy:
     emoji: "☁️"
     always: false
 ---

@@ -2,7 +2,7 @@
 name: coding-router
 description: "Decide how a coding request gets done and tell the user where the platform's own agent loop stops being the best tool. Routes bounded or mechanical coding to an inline coding agent and advanced or complex work towards a specialised harness such as Claude Code or Codex, with an operator choice. Read this before starting any build, implement, refactor, debug, or fix-the-test request."
 metadata:
-  openclaw:
+  easy:
     emoji: "🧰"
 tier: deferred
 tags: [coding, routing, triage, orchestration, harness, claude-code, codex]

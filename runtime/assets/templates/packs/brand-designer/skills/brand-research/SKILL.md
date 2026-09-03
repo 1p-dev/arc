@@ -2,7 +2,7 @@
 name: brand-research
 parent: brand-core
 description: "Audit the category as a measurable code-map (not a vibe), then build moodboards that argue for the position instead of leaking your taste."
-metadata: {"openclaw": {"emoji": "🔍", "always": false}}
+metadata: {"easy": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

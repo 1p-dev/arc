@@ -1,7 +1,7 @@
 ---
 name: nano-todo
 description: Universal conversation TODO discipline. Force-loaded for every active agent.
-metadata: {"openclaw": {"emoji": "☑️"}}
+metadata: {"easy": {"emoji": "☑️"}}
 disable-model-invocation: true
 ---
 

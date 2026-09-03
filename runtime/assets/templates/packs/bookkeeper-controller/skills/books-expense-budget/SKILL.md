@@ -2,7 +2,7 @@
 name: books-expense-budget
 parent: books-core
 description: "Budget-vs-actual that survives audit: per-account variance bands, phasing over /12, fixed/variable within relevant range, one-time vs run-rate."
-metadata: {"openclaw": {"emoji": "💸", "always": false}}
+metadata: {"easy": {"emoji": "💸", "always": false}}
 disable-model-invocation: true
 ---
 

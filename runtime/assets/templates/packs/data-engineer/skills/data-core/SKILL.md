@@ -1,7 +1,7 @@
 ---
 name: data-core
 description: "The always-applies data-engineering method — the idempotency/immutability invariants, gates, and order every pipeline runs on, plus the router to branch PEKs."
-metadata: {"openclaw": {"emoji": "🔧", "always": false}}
+metadata: {"easy": {"emoji": "🔧", "always": false}}
 disable-model-invocation: true
 ---
 

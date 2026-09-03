@@ -3,7 +3,7 @@ name: gws-modelarmor
 version: 1.0.0
 description: "Google Model Armor: Filter user-generated content for safety."
 metadata:
-  openclaw:
+  easy:
     emoji: "🛡️"
     category: "productivity"
     requires:

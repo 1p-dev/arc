@@ -2,7 +2,7 @@
 name: live-translator
 description: "Real-time multi-language translation for group conversations in chat. Maintain a participant list, detect each participant's language, and translate every message into every other participant's language. Activate when the user says: translate this chat, live translation, translate between us, multi-language meeting, group translator, be our interpreter, set up translation for X and Y, or pastes messages in mixed languages and asks you to bridge. Acts as an intelligent participant, not just a relay."
 metadata:
-  openclaw:
+  easy:
     emoji: "🌐"
 tier: deferred
 tags: [translator, translation, interpreter, multilingual, language, group-chat, live-translation, bridge, conversation, meeting]

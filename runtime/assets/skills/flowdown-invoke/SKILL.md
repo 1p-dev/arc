@@ -4,7 +4,7 @@ description: Start / run / kick off / fire a Flowdown flow. Load this WHENEVER t
 color: indigo
 emoji: "▶️"
 metadata:
-  openclaw:
+  easy:
     emoji: "▶️"
 tier: core
 tags: [flowdown, invoke, run, start, fire, kick-off, agent]

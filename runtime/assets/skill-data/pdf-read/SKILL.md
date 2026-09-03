@@ -5,7 +5,7 @@ parent: pdf
 tier: deferred
 tags: [pdf, read, analyse, extract, ocr, tables]
 metadata:
-  openclaw:
+  easy:
     emoji: "🔎"
 disable-model-invocation: true
 ---

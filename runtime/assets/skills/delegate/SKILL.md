@@ -2,7 +2,7 @@
 name: delegate
 description: "Everything you do with a background helper. Start one for a self-contained slice, continue it through the same session, inspect its transcript, and fold its explicit reply back into your work. Tool: teammate for new and existing chats; oc_sessions_history for inspection. Not a job and not a conversation handoff."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6F0"
     always: false
 disable-model-invocation: true

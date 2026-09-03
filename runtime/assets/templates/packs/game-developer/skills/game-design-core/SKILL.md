@@ -1,7 +1,7 @@
 ---
 name: game-design-core
 description: "The always-applies game-systems-design method — the gates, invariants, and order every GDD and system spec runs on, whatever the branch."
-metadata: {"openclaw": {"emoji": "🎮", "always": false}}
+metadata: {"easy": {"emoji": "🎮", "always": false}}
 disable-model-invocation: true
 ---
 

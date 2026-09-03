@@ -2,7 +2,7 @@
 name: pm-agile
 parent: pm-core
 description: "The sprint craft pm-core doesn't cover: traceability that survives squash-merge, Work Item Age as the live metric, throughput-as-forecast, and a sprint protected at the goal not the item list."
-metadata: {"openclaw": {"emoji": "🔁", "always": false}}
+metadata: {"easy": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

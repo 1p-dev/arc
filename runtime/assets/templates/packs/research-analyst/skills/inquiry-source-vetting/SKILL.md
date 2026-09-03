@@ -2,7 +2,7 @@
 name: inquiry-source-vetting
 description: "Score a source before trusting it — credibility, recency, independence, bias — via lateral reading (SIFT) and the Admiralty reliability/credibility scale, then verify the specific claim against the primary record."
 parent: inquiry-core
-metadata: {"openclaw": {"emoji": "🔎", "always": false}}
+metadata: {"easy": {"emoji": "🔎", "always": false}}
 disable-model-invocation: true
 ---
 

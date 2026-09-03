@@ -3,7 +3,7 @@ name: ui-messaging
 description: "The Messaging page (/admin/channels): every registered messaging and email connection, live status, secure assistant-led setup, refresh, test and disconnect controls. The config-channels skill covers shared setup; slack-connect, email-connect and channel-specific skills carry each connection's details."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4AC"
 disable-model-invocation: true
 ---

@@ -2,7 +2,7 @@
 name: qa-api-tester
 parent: qa-core
 description: "API/contract/integration testing — the breaking-change asymmetry, idempotency races, and the bugs a correctly-shaped 200 hides."
-metadata: {"openclaw": {"emoji": "🔌", "always": false}}
+metadata: {"easy": {"emoji": "🔌", "always": false}}
 disable-model-invocation: true
 ---
 

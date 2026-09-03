@@ -622,7 +622,9 @@ async function loadPack(
           const { meta: fm } = parseFrontmatter(skillMd);
           const name = typeof fm.name === "string" ? fm.name : undefined;
           const description = typeof fm.description === "string" ? fm.description : undefined;
-          // v1 skills stash emoji under metadata.openclaw.emoji; v2 use top-level `emoji`.
+          // v1 skills stash emoji inside the `metadata:` block; v2 use top-level `emoji`.
+          // The match below is key-agnostic on purpose, so it reads both spellings
+          // of the block key (canon/frontmatter-metadata-key.ts).
           let emoji: string | undefined = typeof fm.emoji === "string" ? fm.emoji : undefined;
           if (!emoji && typeof fm.metadata === "string") {
             const m = /"emoji"\s*:\s*"([^"]+)"/.exec(fm.metadata);

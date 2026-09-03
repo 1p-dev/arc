@@ -2,7 +2,7 @@
 name: support-automation
 parent: support-core
 description: "Designing the support bot's brain: intent mapping, the confidence and sentiment thresholds that decide answer-vs-handoff, and why the bot's own confidence lies."
-metadata: {"openclaw": {"emoji": "🤖", "always": false}}
+metadata: {"easy": {"emoji": "🤖", "always": false}}
 disable-model-invocation: true
 ---
 

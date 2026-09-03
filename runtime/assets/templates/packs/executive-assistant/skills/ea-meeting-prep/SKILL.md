@@ -2,7 +2,7 @@
 name: ea-meeting-prep
 parent: ea-core
 description: "Walking the principal into the room already oriented — the bring-up folder, a digested pre-read they actually read, 1:1 continuity, and capturing decisions, owners, and dates out the other side."
-metadata: {"openclaw": {"emoji": "📋", "always": false}}
+metadata: {"easy": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

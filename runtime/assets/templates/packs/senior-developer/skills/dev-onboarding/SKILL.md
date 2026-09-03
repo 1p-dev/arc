@@ -2,7 +2,7 @@
 name: dev-onboarding
 parent: dev-core
 description: Orienting in an unfamiliar codebase by where it churns, what changes together, and what runs — not by reading top to bottom.
-metadata: {"openclaw": {"emoji": "🧭", "always": false}}
+metadata: {"easy": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

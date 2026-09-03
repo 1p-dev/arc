@@ -3,7 +3,7 @@ name: gws-meet
 version: 1.0.0
 description: "Manage Google Meet conferences."
 metadata:
-  openclaw:
+  easy:
     emoji: "🎥"
     category: "productivity"
     requires:

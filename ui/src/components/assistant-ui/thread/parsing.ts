@@ -117,9 +117,12 @@ export function parseSubagentContext(text: string): ParsedSubagentContext | unde
 
 // ── Internal task completion event parsing ───────────────────────────
 
-// Retained for parity with the runtime marker family even though only the
-// event marker is matched below.
-export const INTERNAL_CONTEXT_MARKER = "OpenClaw runtime context (internal):";
+// The context marker itself used to be declared here "for parity" and was
+// never read: nothing in this file or anywhere else imported it, while the
+// event marker below does the matching. A spare copy of a string that has two
+// accepted spellings is how the wrong one gets copied into a new reader, so it
+// is gone. The one reader that needs it, the completion card, holds the pair
+// itself (components/chat/InternalTaskCompletionCard.tsx).
 export const INTERNAL_EVENT_MARKER = "[Internal task completion event]";
 
 export interface ParsedInternalEvent {

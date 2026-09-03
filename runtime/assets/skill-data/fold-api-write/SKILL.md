@@ -3,7 +3,7 @@ name: fold-api-write
 parent: fold-api
 description: "Write knowledge back into a Fold project over HTTP: save an agent memory (a decision, spec, post-mortem, or session note), update it, or delete one. Use when an agent wants to persist what it learned so future sessions can find it, or when correcting/removing a memory it owns. Trigger on 'save this to fold', 'write a fold memory', 'remember this in fold', 'record this decision in fold', 'update a fold memory', 'delete a fold memory'."
 metadata:
-  openclaw:
+  easy:
     emoji: "✍️"
 tier: deferred
 tags: [fold, api, write, memory, persist]

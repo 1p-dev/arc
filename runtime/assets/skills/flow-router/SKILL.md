@@ -5,7 +5,7 @@ color: violet
 emoji: "🔀"
 vibe: Keeps every Flowdown request on the right path, from authoring through compile, approval, runtime, and diagnostics.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F500"
     always: false
 tier: core

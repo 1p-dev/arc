@@ -1,7 +1,7 @@
 ---
 name: dd-core
 description: "The always-applies due-diligence operating method — the gates, evidence discipline, and order every public-source screening runs on, plus the router to the branch PEKs."
-metadata: {"openclaw": {"emoji": "📋", "always": false}}
+metadata: {"easy": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

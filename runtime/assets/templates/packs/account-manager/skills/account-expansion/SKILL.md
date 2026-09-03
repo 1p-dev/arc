@@ -2,7 +2,7 @@
 name: account-expansion
 parent: account-core
 description: "Land-and-expand mechanics: whitespace as a buying-centre map, product-qualified expansion signals, and timing upsell/cross-sell/seat/usage off ROI the customer can name."
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

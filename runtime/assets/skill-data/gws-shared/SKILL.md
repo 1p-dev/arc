@@ -3,7 +3,7 @@ name: gws-shared
 version: 1.2.11
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔗"
     category: "productivity"
 tier: deferred

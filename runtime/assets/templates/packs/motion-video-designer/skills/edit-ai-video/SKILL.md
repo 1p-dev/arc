@@ -2,7 +2,7 @@
 name: edit-ai-video
 parent: edit-core
 description: "AI-video prompt design for Veo/Sora/Runway/Kling: per-model mental models, the reference-not-seed continuity truth, lens/physics language, and the burned-in-subtitle trap."
-metadata: {"openclaw": {"emoji": "🤖", "always": false}}
+metadata: {"easy": {"emoji": "🤖", "always": false}}
 disable-model-invocation: true
 ---
 

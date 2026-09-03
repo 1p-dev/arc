@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME } from "../../runtime/src/canon/paths.js";
 import { buildSystemPathPromptSections } from "../../runtime/src/agents/prompt/system-paths.js";
 
 describe("cache-ordered system paths", () => {
@@ -119,6 +120,53 @@ describe("the exact bytes", () => {
         "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
       ].join("\n"),
     );
+  });
+
+  // The two lines that name the config file by name used to spell
+  // `openclaw.json` outright while the line under them printed the resolved
+  // path. On an install whose config is `easy.json` -- which the canon resolver
+  // now prefers -- the agent was told to avoid a file that is not there, and
+  // handed a state-dir listing naming an entry that does not exist. It reads
+  // like the platform calling itself by another name, which is what the
+  // operator saw the model repeat back on 2026-09-03.
+  it("names the config file the install actually has, on both spellings", () => {
+    const easy = buildSystemPathPromptSections({
+      stateDir: "/data/state",
+      configFile: "/data/state/easy.json",
+      workspaceDir: "/workspaces/assistant",
+    });
+
+    expect(easy.shared).toContain(
+      "State dir (gateway runtime; read freely; do NOT write `easy.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
+    );
+    expect(easy.shared).toContain("  easy.json (gateway config), agents/ (per-agent runtime state)");
+    expect(easy.shared).not.toContain("openclaw");
+
+    // The control: an install that really is `openclaw.json` reads exactly as
+    // it always did, byte for byte. This is a rename of nothing on those hosts.
+    const legacy = buildSystemPathPromptSections({
+      stateDir: "/data/state",
+      configFile: "/data/state/openclaw.json",
+      workspaceDir: "/workspaces/assistant",
+    });
+    expect(legacy.shared).toContain(
+      "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
+    );
+    expect(legacy.shared).toContain("  openclaw.json (gateway config), agents/ (per-agent runtime state)");
+  });
+
+  // The workspace-state marker is a real directory inside every workspace and
+  // the canon owns its spelling, so the line quotes the canon rather than a
+  // literal: the day that constant moves, the prompt moves with it.
+  it("takes the workspace-state marker from the canon, not from a literal", () => {
+    const result = buildSystemPathPromptSections({
+      stateDir: "/data/state",
+      configFile: "/data/state/easy.json",
+      workspaceDir: "/workspaces/assistant",
+    });
+
+    expect(result.agentSpecific).toContain(`${WORKSPACE_STATE_DIRNAME}/${WORKSPACE_STATE_FILENAME} (workspace metadata)`);
+    expect(result.agentSpecific).toContain(".openclaw/workspace-state.json (workspace metadata)");
   });
 
   // A trailing separator on the state dir is the normalisation this section

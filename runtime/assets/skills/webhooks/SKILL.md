@@ -2,7 +2,7 @@
 name: webhooks
 description: "Set up and manage inbound HTTP webhooks for Easy. Use when: someone wants a URL they can POST to that messages them / runs an agent turn on the payload, wiring external services (GitHub, CI, monitoring, forms) into the agent, enabling/disabling the hooks endpoint, creating custom hook mappings with transforms, or debugging delivery. The fast path is the `webhook` tool (create/list/revoke a URL in one call); config `hooks.mappings` is the operator/declarative path. Covers the tool, auth, mappings, transforms, GitHub setup, and security."
 metadata:
-  openclaw:
+  easy:
     emoji: "🪝"
 tier: deferred
 disable-model-invocation: true

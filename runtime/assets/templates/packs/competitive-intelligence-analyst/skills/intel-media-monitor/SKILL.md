@@ -2,7 +2,7 @@
 name: intel-media-monitor
 parent: intel-core
 description: "Trace the origin and arc of a competitor's coverage — who seeded it, which frame is winning, where it's heading — not the mention count."
-metadata: {"openclaw": {"emoji": "📰", "always": false}}
+metadata: {"easy": {"emoji": "📰", "always": false}}
 disable-model-invocation: true
 ---
 

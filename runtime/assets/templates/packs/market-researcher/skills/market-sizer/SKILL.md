@@ -2,7 +2,7 @@
 name: market-sizer
 parent: research-core
 description: "Size the opportunity bottom-up from named buyers and the budget they actually spend — not a defensible-sounding percentage of an analyst's headline."
-metadata: {"openclaw": {"emoji": "📐", "always": false}}
+metadata: {"easy": {"emoji": "📐", "always": false}}
 disable-model-invocation: true
 ---
 

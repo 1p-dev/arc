@@ -2,7 +2,7 @@
 name: evidence-collection
 parent: audit-core
 description: "Evidence field notes: proving population completeness via IPE/record-count reconciliation, the real frequency→sample-size table, and the PBC discipline that stops auditor pushback."
-metadata: {"openclaw": {"emoji": "🗂️", "always": false}}
+metadata: {"easy": {"emoji": "🗂️", "always": false}}
 disable-model-invocation: true
 ---
 

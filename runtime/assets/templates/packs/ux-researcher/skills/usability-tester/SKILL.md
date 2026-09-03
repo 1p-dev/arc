@@ -2,7 +2,7 @@
 name: usability-tester
 description: "Task-based usability testing done honestly — scenarios that hide the UI, think-aloud picked on purpose, a moderator who won't help, severity by frequency×impact×persistence, and discovery-n that never becomes prevalence."
 parent: ux-research-core
-metadata: {"openclaw": {"emoji": "🖱️", "always": false}}
+metadata: {"easy": {"emoji": "🖱️", "always": false}}
 disable-model-invocation: true
 ---
 

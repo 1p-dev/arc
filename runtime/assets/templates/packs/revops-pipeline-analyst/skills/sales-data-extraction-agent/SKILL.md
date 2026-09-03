@@ -2,7 +2,7 @@
 name: sales-data-extraction-agent
 description: Pulling point-in-time-correct pipeline out of CRM history objects and spreadsheets without the silent drift that breaks every trend chart.
 parent: pipeline-core
-metadata: {"openclaw":{"emoji":"📥","always":false}}
+metadata: {"easy":{"emoji":"📥","always":false}}
 disable-model-invocation: true
 ---
 

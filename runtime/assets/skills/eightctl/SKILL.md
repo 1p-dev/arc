@@ -6,7 +6,7 @@ tags: [eight-sleep, sleep, temperature, smart-home, bed, alarm]
 homepage: https://eightctl.sh
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "🛌",
         "requires": { "bins": ["eightctl"] },

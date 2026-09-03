@@ -2,7 +2,7 @@
 name: nano-main-responsibilities
 description: Main's side of the division of labour -- you own platform administration such as agent lifecycle, flows, triggers, channels, config and cross-workspace state. Check `responsibilities` for the full list.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5DD\uFE0F"
     always: false
 disable-model-invocation: true

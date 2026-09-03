@@ -5,7 +5,7 @@ color: teal
 emoji: "🧪"
 disable-model-invocation: true
 metadata:
-  openclaw:
+  easy:
     emoji: "🧪"
 ---
 

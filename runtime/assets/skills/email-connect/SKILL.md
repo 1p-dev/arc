@@ -2,7 +2,7 @@
 name: email-connect
 description: "Connect the operator's email so the agent can send and receive mail. Supports Gmail, Fastmail, iCloud, Outlook, Proton Bridge, or any IMAP/SMTP mailbox. Use when the user says any variation of 'connect my email', 'set up my Gmail', 'add my inbox', 'I want the agent to read/send email', 'link my mail', etc."
 metadata:
-  openclaw:
+  easy:
     emoji: "✉️"
 disable-model-invocation: true
 ---

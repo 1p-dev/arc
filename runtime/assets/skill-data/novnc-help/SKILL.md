@@ -5,7 +5,7 @@ parent: browser-login
 tier: deferred
 tags: [browser, login, authentication, vnc, novnc, remote-browser, user-help, mobile]
 metadata:
-  {"openclaw": {"emoji": "🖥️"}}
+  {"easy": {"emoji": "🖥️"}}
 disable-model-invocation: true
 ---
 

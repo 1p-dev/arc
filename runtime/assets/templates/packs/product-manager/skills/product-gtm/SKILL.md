@@ -2,7 +2,7 @@
 name: product-gtm
 parent: product-core
 description: "Take a built thing to market: position against the status quo, tier the launch to real impact, enable the field before going loud, and measure recurring adoption — not the GA spike."
-metadata: {"openclaw": {"emoji": "🚀", "always": false}}
+metadata: {"easy": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

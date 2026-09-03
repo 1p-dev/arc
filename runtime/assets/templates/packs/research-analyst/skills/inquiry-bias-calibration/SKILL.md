@@ -2,7 +2,7 @@
 name: inquiry-bias-calibration
 description: "De-bias the conclusion before it ships — premortem and red-team it, name and counter confirmation/anchoring/availability, and assign calibrated high/moderate/low confidence with the evidence driver and what would flip it."
 parent: inquiry-core
-metadata: {"openclaw": {"emoji": "⚖️", "always": false}}
+metadata: {"easy": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

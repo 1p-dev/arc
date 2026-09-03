@@ -2,7 +2,7 @@
 name: progression-designer
 parent: game-design-core
 description: "The growth curve done right: meaningful-node density, XP-curve math, level bands over full scaling, soft caps, and unlock pacing against mastery."
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

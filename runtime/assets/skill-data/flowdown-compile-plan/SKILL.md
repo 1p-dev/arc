@@ -5,7 +5,7 @@ color: indigo
 emoji: "📋"
 disable-model-invocation: true
 metadata:
-  openclaw:
+  easy:
     emoji: "📋"
 tier: core
 tags: [flowdown, compile, plan, context]

@@ -2,7 +2,7 @@
 name: projects
 description: "Understand, inspect, switch, create, update, delete, and organise Easy Projects, including Project Knowledge connections. Load when the operator asks what a project contains, which project a chat or entity belongs to, which agents can use its memories or Fold sources, to move work between projects, to create or rename a project, or to change the current chat's project. Uses project-set for inspection/navigation, context_connections for the validated knowledge graph, and project-admin-set for operator-only administration."
 metadata:
-  openclaw:
+  easy:
     emoji: "📁"
     always: false
 ---

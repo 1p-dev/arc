@@ -2,7 +2,7 @@
 name: meeting-scribe-followups
 parent: meeting-scribe-core
 description: "The 24-hour recap email — lead with next steps, 2-4 aligned points each owner+date, exactly one ask, drafted not sent. For the follow-up that converts momentum into a booked next step."
-metadata: {"openclaw": {"emoji": "✉️", "always": false}}
+metadata: {"easy": {"emoji": "✉️", "always": false}}
 disable-model-invocation: true
 ---
 

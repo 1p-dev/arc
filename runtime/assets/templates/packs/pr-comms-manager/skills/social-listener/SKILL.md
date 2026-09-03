@@ -2,7 +2,7 @@
 name: social-listener
 parent: pr-core
 description: "Reading the live conversation for crisis early-warning — velocity over volume, signal over noise, and what the data can't see."
-metadata: {"openclaw": {"emoji": "👂", "always": false}}
+metadata: {"easy": {"emoji": "👂", "always": false}}
 disable-model-invocation: true
 ---
 

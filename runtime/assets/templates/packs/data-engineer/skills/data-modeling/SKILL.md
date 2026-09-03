@@ -2,7 +2,7 @@
 name: data-modeling
 parent: data-core
 description: "Warehouse/lakehouse modeling field notes: microbatch incrementals, SCD-2 snapshot traps, surrogate-key collisions, grain fan-out, and CoW-vs-MoR reality."
-metadata: {"openclaw": {"emoji": "🧱", "always": false}}
+metadata: {"easy": {"emoji": "🧱", "always": false}}
 disable-model-invocation: true
 ---
 

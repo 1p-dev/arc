@@ -1,7 +1,7 @@
 ---
 name: podcast-core
 description: "The always-applies podcast-production method — the gates, invariants, and order every episode runs on, plus the router to the branch PEKs. Non-audio side only."
-metadata: {"openclaw": {"emoji": "🎧", "always": false}}
+metadata: {"easy": {"emoji": "🎧", "always": false}}
 disable-model-invocation: true
 ---
 

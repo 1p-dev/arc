@@ -6,7 +6,7 @@ compatibility: "Requires python3, curl, and network access to skillsmp.com, skil
 tier: deferred
 tags: [skills, install, search, create, build, test, validate, registry, manage, capabilities, plugins]
 metadata:
-  {"openclaw": {"emoji": "🧩"}, "requires-bins": "python3, curl"}
+  {"easy": {"emoji": "🧩"}, "requires-bins": "python3, curl"}
 disable-model-invocation: true
 ---
 

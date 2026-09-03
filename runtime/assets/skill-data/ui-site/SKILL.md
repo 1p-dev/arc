@@ -3,7 +3,7 @@ name: ui-site
 description: "Two Admin pages: Branding (/admin/branding -- the instance name and description, display logo and app icon, topbar/accent/topbar-icon colours) and User (/admin/user -- the operator's own name, role and avatar, plus the browser-local theme). The config-safety skill governs any branding/name write. Toggles, cache flush, restart and versions live on Admin → Runtime, which the ui-gateway skill covers."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F3A8"
 disable-model-invocation: true
 ---

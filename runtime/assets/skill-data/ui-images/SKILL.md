@@ -3,7 +3,7 @@ name: ui-images
 description: "The Admin → Images tab (labelled 'Image Models'; route /admin/images): choose the default model the image-generation tool uses. Generating images is the image_generate tool; the image-generation skill covers it and the per-provider differences. The models tool lists the catalogue (image-capable rows)."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4F7"
 disable-model-invocation: true
 ---

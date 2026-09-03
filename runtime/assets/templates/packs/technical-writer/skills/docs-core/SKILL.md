@@ -1,7 +1,7 @@
 ---
 name: docs-core
 description: "The always-applies documentation operating method — the Diátaxis compass, the docs-as-code gates, and the order every doc runs on, plus the router to this craft's branch PEKs."
-metadata: {"openclaw": {"emoji": "📚", "always": false}}
+metadata: {"easy": {"emoji": "📚", "always": false}}
 disable-model-invocation: true
 ---
 

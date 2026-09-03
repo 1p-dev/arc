@@ -2,7 +2,7 @@
 name: ai-automation-builder
 parent: ops-core
 description: Building no-code/low-code workflow automations (Zapier/Make/n8n) that survive production scale, not the happy-path demo.
-metadata: {"openclaw": {"emoji": "🤖", "always": false}}
+metadata: {"easy": {"emoji": "🤖", "always": false}}
 disable-model-invocation: true
 ---
 

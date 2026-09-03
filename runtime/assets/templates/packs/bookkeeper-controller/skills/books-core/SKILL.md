@@ -1,7 +1,7 @@
 ---
 name: books-core
 description: "The always-applies bookkeeping/controller method — the substantiation gates, cut-off rules, close order, and the router to every branch."
-metadata: {"openclaw": {"emoji": "📒", "always": false}}
+metadata: {"easy": {"emoji": "📒", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: travel-price-watch
 parent: travel-core
 description: "Read-only fare and hotel-rate watching: when to wait vs buy, how to catch a drop, and how the traveller reclaims the difference after booking."
-metadata: {"openclaw": {"emoji": "📉", "always": false}}
+metadata: {"easy": {"emoji": "📉", "always": false}}
 disable-model-invocation: true
 ---
 

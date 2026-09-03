@@ -3,7 +3,7 @@ name: config-gateway
 description: "Writing to `gateway.*` -- port, bind, auth, TLS, Control UI, HTTP endpoints, reload mode, nodes, push, tailscale, remote. This is the most dangerous section to edit: a wrong bind or auth change locks you out and the only recovery is shell on the host. Read before touching anything under `gateway`."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6AA"
 disable-model-invocation: true
 ---
@@ -161,7 +161,7 @@ gateway.nodes.allowCommands[] -- extra node.invoke commands beyond defaults (sec
 gateway.nodes.denyCommands[]  -- exact command-name block (does not inspect shell text)
 ```
 
-`openclaw security audit` flags `allowCommands` entries as risky overrides.
+`easy security audit` flags `allowCommands` entries as risky overrides.
 
 ## `gateway.push`
 

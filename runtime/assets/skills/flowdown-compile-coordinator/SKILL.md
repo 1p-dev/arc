@@ -5,7 +5,7 @@ color: indigo
 emoji: "🧭"
 vibe: Minimum contexts, deterministic gates, typed evidence.
 metadata:
-  openclaw:
+  easy:
     emoji: "🧭"
 tier: core
 tags: [flowdown, compile, coordinator, builds]

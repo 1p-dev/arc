@@ -2,7 +2,7 @@
 name: brand-strategist
 parent: brand-core
 description: "Positioning that holds with customers, not just in the room: competitive alternatives first, the one idea you own, archetype as a decision shortcut, and the messaging architecture every visual choice traces to."
-metadata: {"openclaw": {"emoji": "🧭", "always": false}}
+metadata: {"easy": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

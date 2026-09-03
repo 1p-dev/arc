@@ -2,7 +2,7 @@
 name: marketing-douyin-strategist
 parent: china-core
 description: "Douyin/Kuaishou short-video: win the per-second traffic-pool relay, then hand off to the live room — completion alone no longer carries you in 2026."
-metadata: {"openclaw": {"emoji": "🎵", "always": false}}
+metadata: {"easy": {"emoji": "🎵", "always": false}}
 disable-model-invocation: true
 ---
 

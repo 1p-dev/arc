@@ -2,7 +2,7 @@
 name: brand-mark
 parent: brand-core
 description: "Constructing the mark and its variant set so it survives optical reality, the real favicon stack, and recoloring — not the grid-and-golden-ratio theatre."
-metadata: {"openclaw": {"emoji": "✒️", "always": false}}
+metadata: {"easy": {"emoji": "✒️", "always": false}}
 disable-model-invocation: true
 ---
 

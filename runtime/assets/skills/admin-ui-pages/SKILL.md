@@ -2,7 +2,7 @@
 name: admin-ui-pages
 description: Complete directory of every page in the Easy web UI's Admin menu (/admin and its sub-routes) with what the operator does there and every sub-tab route. Load this when sending an operator to an Admin page that web-ui-pages does not list, or when you need a sub-tab route exactly. Triggers: admin page, admin route, where do I change this setting, providers page, vault page, alerts page, backups tab, engram settings, runtime restart, resources page.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5C2"
 ---
 

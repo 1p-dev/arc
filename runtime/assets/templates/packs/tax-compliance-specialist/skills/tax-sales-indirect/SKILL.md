@@ -2,7 +2,7 @@
 name: tax-sales-indirect
 parent: tax-core
 description: "Sales/use and VAT/GST footprint — where economic nexus triggers, why thresholds aren't a safety net, and the registration/remittance mechanics that convert a missed transaction tax into open-ended liability."
-metadata: {"openclaw": {"emoji": "🧾", "always": false}}
+metadata: {"easy": {"emoji": "🧾", "always": false}}
 disable-model-invocation: true
 ---
 

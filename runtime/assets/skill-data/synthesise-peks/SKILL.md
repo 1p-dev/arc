@@ -5,7 +5,7 @@ description: "Synthesise PEKs — Process Experience Knowledge distilled first-p
 tier: deferred
 tags: [skill, synthesise, pek, generate, forge, distil, research, first-principles, marketplace, author]
 metadata:
-  openclaw:
+  easy:
     emoji: "⚗️"
     always: false
 disable-model-invocation: true

@@ -2,7 +2,7 @@
 name: easy-architecture
 description: "High-level picture of Easy for the user -- what the platform consists of (chat, workspaces, agents, memory, voice, flows), how the parts fit together, and what you can build by combining them."
 metadata:
-  openclaw:
+  easy:
     emoji: "🏗️"
 disable-model-invocation: true
 ---

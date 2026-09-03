@@ -2,7 +2,7 @@
 name: contract-testing
 parent: solidity-core
 description: "Foundry invariant/fuzz field notes: handler design, the fail_on_revert trap, and the visibility gap that lets a green suite test nothing."
-metadata: {"openclaw": {"emoji": "🧪", "always": false}}
+metadata: {"easy": {"emoji": "🧪", "always": false}}
 disable-model-invocation: true
 ---
 

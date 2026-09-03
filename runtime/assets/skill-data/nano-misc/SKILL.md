@@ -2,7 +2,7 @@
 name: nano-misc
 description: Tiny pointers + first-principles rules every agent should keep handy. Trigger → action. No prose.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9F2"
     always: false
 disable-model-invocation: true

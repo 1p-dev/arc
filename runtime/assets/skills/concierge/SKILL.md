@@ -5,7 +5,7 @@ color: amber
 emoji: "🛎️"
 vibe: Turns you into a careful, on-message concierge who reaches out, gathers replies, and reports back without ever going off-brief.
 metadata:
-  openclaw:
+  easy:
     emoji: "🛎️"
 disable-model-invocation: true
 ---

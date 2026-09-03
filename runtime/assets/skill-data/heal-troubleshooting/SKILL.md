@@ -3,7 +3,7 @@ name: heal-troubleshooting
 parent: heal
 description: General first response when something in Easy looks broken: classify UI, login, connection, external-service access, chat, provider, orchestration and runtime symptoms; try safe user-side checks; use known repair tools; and gate dangerous config changes.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F527"
     always: false
 disable-model-invocation: true

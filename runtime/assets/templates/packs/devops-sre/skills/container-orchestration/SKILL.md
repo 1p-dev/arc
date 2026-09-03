@@ -2,7 +2,7 @@
 name: container-orchestration
 parent: devops-core
 description: "Kubernetes resource/probe/disruption config that quietly causes OOMKills, throttling at low CPU, drains that hang forever, and autoscaler death spirals."
-metadata: {"openclaw": {"emoji": "☸️", "always": false}}
+metadata: {"easy": {"emoji": "☸️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -3,7 +3,7 @@ name: config-tools
 description: "Writing global `tools.*` configuration -- allowlists, exec policy, web search/fetch, media understanding, links, subagents, sandbox, agent-to-agent, elevated, loop detection, filesystem, sessions visibility and message cross-context. Also explains the operator-managed boundary for per-agent policy. Read before changing what any agent can or cannot do."
 parent: config-safety
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F527"
 disable-model-invocation: true
 ---

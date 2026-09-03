@@ -2,7 +2,7 @@
 name: support-escalation
 parent: support-core
 description: "Severity routing, the briefing that survives the handoff, and the accept-handshake that stops a ticket falling between two teams."
-metadata: {"openclaw": {"emoji": "🔀", "always": false}}
+metadata: {"easy": {"emoji": "🔀", "always": false}}
 disable-model-invocation: true
 ---
 

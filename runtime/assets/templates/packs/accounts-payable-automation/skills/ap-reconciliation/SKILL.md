@@ -2,7 +2,7 @@
 name: ap-reconciliation
 parent: ap-core
 description: "Statement reconciliation, AP-to-GL tie-out, accruals, and month-end close: substantiate the payables balance and book uninvoiced liabilities to the right period — propose entries for a human to approve, never post or pay."
-metadata: {"openclaw": {"emoji": "⚖️", "always": false}}
+metadata: {"easy": {"emoji": "⚖️", "always": false}}
 disable-model-invocation: true
 ---
 

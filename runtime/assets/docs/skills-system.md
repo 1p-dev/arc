@@ -129,7 +129,7 @@ description: "Conduct structured literature reviews with systematic source disco
 tier: deferred
 tags: [research, academic, writing]
 metadata:
-  {"openclaw": {"emoji": "📖", "category": "research"}}
+  {"easy": {"emoji": "📖", "category": "research"}}
 ---
 ```
 

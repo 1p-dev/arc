@@ -2,7 +2,7 @@
 name: ai-agent-workflows
 parent: ai-core
 description: "Wiring multi-step LLM systems: pick the right topology, manage context across steps, and the orchestration gotchas that only bite in production."
-metadata: {"openclaw": {"emoji": "🔀", "always": false}}
+metadata: {"easy": {"emoji": "🔀", "always": false}}
 disable-model-invocation: true
 ---
 

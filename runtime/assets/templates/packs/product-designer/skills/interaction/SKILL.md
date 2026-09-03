@@ -2,7 +2,7 @@
 name: interaction
 parent: design-core
 description: "How controls behave across their lifecycle — states, motion physics, and gesture settling where products feel broken or fluid."
-metadata: {"openclaw": {"emoji": "✨", "always": false}}
+metadata: {"easy": {"emoji": "✨", "always": false}}
 disable-model-invocation: true
 ---
 

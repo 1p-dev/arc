@@ -2,7 +2,7 @@
 name: ui-assistant-sitemap
 description: "Coverage map of the Easy web UI, including page chrome, Projects, Workspaces, Memories, Resources, Fold, Vault, Engram, LLM Endpoints and Trash. Each row names the route, purpose, honest coverage and ui-* skill."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F5FA"
 disable-model-invocation: true
 ---

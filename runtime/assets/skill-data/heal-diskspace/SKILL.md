@@ -4,7 +4,7 @@ parent: heal
 description: "Operator-led recovery when disk space is critically low or the hard low-disk safeguard has stopped agent work. Stops ordinary work, asks whether recovery belongs in this chat or a dedicated chat, waits for explicit authorisation, then uses fresh resource readings and narrowly safe cleanup actions until the shared safeguard clears. Never deletes user data without item-specific approval."
 tier: core
 tags: [heal, disk, storage, safeguard, recovery, operator-gated]
-metadata: { "openclaw": { "emoji": "💾" } }
+metadata: { "easy": { "emoji": "💾" } }
 ---
 
 # Heal Disk Space
@@ -35,7 +35,7 @@ Read attribution correctly, because two of its properties decide where to look:
 
 An entry showing **not measurable** is a folder the runtime is not permitted to read -- sandbox homes are root-owned with per-principal private directories, so its size can never be reported and its bytes are counted under that leftover. Do not try to `chmod` or `sudo` your way into it, and do not treat it as reclaimable: it holds other principals' work.
 
-Categories come from the instance's own directories, so an unfamiliar label is a real directory under the state dir or the openclaw home, not an error. `tools` (package-manager and toolchain caches: npm, uv, pip, dotnet) is frequently the largest genuinely reclaimable category and is the clearest candidate for the confirmed-cache rule below; `sessions`, `workspace` and `databases` are user data and are not.
+Categories come from the instance's own directories, so an unfamiliar label is a real directory under the state dir or the config home, not an error. `tools` (package-manager and toolchain caches: npm, uv, pip, dotnet) is frequently the largest genuinely reclaimable category and is the clearest candidate for the confirmed-cache rule below; `sessions`, `workspace` and `databases` are user data and are not.
 
 The early disk-pressure system has already attempted its bounded maintenance before escalation. Do not blindly repeat history rollup, cron pruning, or WAL work.
 

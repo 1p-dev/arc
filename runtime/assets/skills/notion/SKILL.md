@@ -6,7 +6,7 @@ tags: [notion, notes, database, pages, wiki, docs]
 homepage: https://developers.notion.com
 metadata:
   {
-    "openclaw": { "emoji": "📝", "requires": { "bins": ["curl"] } },
+    "easy": { "emoji": "📝", "requires": { "bins": ["curl"] } },
   }
 ---
 

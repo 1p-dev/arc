@@ -2,7 +2,7 @@
 name: email-ab-test-strategist
 parent: email-core
 description: Designing email experiments that actually resolve — sizing, picking the metric that survives Apple MPP, and not calling fake winners.
-metadata: {"openclaw": {"emoji": "🧪", "always": false}}
+metadata: {"easy": {"emoji": "🧪", "always": false}}
 disable-model-invocation: true
 ---
 

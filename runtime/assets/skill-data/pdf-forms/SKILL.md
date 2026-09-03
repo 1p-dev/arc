@@ -5,7 +5,7 @@ parent: pdf
 tier: deferred
 tags: [pdf, forms, acroform, fill, fields]
 metadata:
-  openclaw:
+  easy:
     emoji: "🧩"
 disable-model-invocation: true
 ---

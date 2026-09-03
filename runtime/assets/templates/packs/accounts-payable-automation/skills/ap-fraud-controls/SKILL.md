@@ -2,7 +2,7 @@
 name: ap-fraud-controls
 parent: ap-core
 description: "Duplicate, business-email-compromise, and anomaly screening for invoices and payment-instruction changes — the safety-critical filter before any invoice reaches a proposed run."
-metadata: {"openclaw": {"emoji": "🛡️", "always": false}}
+metadata: {"easy": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

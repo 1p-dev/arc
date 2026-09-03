@@ -2,7 +2,7 @@
 name: seo-cro-optimiser
 parent: growth-core
 description: "Landing-page CRO and A/B test design — turning arriving traffic into action without fooling yourself with noise."
-metadata: {"openclaw": {"emoji": "📐", "always": false}}
+metadata: {"easy": {"emoji": "📐", "always": false}}
 disable-model-invocation: true
 ---
 

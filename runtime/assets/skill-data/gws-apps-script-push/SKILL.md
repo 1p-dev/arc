@@ -3,7 +3,7 @@ name: gws-apps-script-push
 version: 1.0.0
 description: "Google Apps Script: Upload local files to an Apps Script project."
 metadata:
-  openclaw:
+  easy:
     emoji: "🚀"
     category: "productivity"
     requires:

@@ -2,7 +2,7 @@
 name: account-qbr
 parent: account-core
 description: "Run QBRs/EBRs as pre-wired decision meetings that prove value + innovation and pre-negotiate the renewal — not a status recap nobody asked for."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

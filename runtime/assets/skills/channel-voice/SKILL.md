@@ -2,7 +2,7 @@
 name: channel-voice
 description: Strict speech-style rules for live voice calls. The call lifecycle pins this skill into the prompt for the duration of a call, so it is already loaded whenever you are on a call -- follow it for every spoken reply between the call-started and call-ended notices. Covers no-markdown, stop-means-stop, background-noise handling, response speed, speed-control tag, and interruption resume.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4DE"
     always: false
 disable-model-invocation: true

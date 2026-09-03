@@ -2,7 +2,7 @@
 name: ea-travel
 parent: ea-core
 description: "End-to-end trip coordination — one source-of-truth itinerary, real connection/ground buffers, a living preference & loyalty profile, pre-built contingencies, and day-of monitoring with rebook thresholds."
-metadata: {"openclaw": {"emoji": "✈️", "always": false}}
+metadata: {"easy": {"emoji": "✈️", "always": false}}
 disable-model-invocation: true
 ---
 

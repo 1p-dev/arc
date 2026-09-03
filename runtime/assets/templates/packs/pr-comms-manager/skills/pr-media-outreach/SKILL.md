@@ -2,7 +2,7 @@
 name: pr-media-outreach
 parent: pr-core
 description: "The pitch craft: targeting, pitch anatomy, embargoes vs exclusives, reactive sourcing, and follow-up discipline — turning a real story into a yes."
-metadata: {"openclaw": {"emoji": "📨", "always": false}}
+metadata: {"easy": {"emoji": "📨", "always": false}}
 disable-model-invocation: true
 ---
 

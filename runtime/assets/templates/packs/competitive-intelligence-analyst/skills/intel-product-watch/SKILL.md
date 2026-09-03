@@ -2,7 +2,7 @@
 name: intel-product-watch
 parent: intel-core
 description: "Track a rival's products, pricing, packaging and releases from their own surfaces and archives — read the delta over time, including the plans they don't render."
-metadata: {"openclaw": {"emoji": "🌐", "always": false}}
+metadata: {"easy": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 

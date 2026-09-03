@@ -2,7 +2,7 @@
 name: helpdesk-identity-access
 description: "Reset password/MFA, unlock, and grant access through verified, approved channels — out-of-band identity proofing, anti-vishing, least-privilege, propose-first."
 parent: helpdesk-core
-metadata: {"openclaw": {"emoji": "🔐", "always": false}}
+metadata: {"easy": {"emoji": "🔐", "always": false}}
 disable-model-invocation: true
 ---
 

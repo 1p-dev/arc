@@ -3,7 +3,7 @@ name: shakedown-data
 parent: shakedown
 description: Deep-dive shakedown probes for projects, workspaces, cloud sync, the vault and session recovery. Load when the shakedown's Projects-and-workspaces or Vault lane came back red or unclear, or when recent change landed in project membership, files, credentials or sessions.
 metadata:
-  openclaw:
+  easy:
     emoji: "🗄"
     always: false
 disable-model-invocation: true

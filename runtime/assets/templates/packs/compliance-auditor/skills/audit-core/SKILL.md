@@ -1,7 +1,7 @@
 ---
 name: audit-core
 description: "The always-applies compliance-audit method — scope, risk, evidence, and sampling invariants every framework engagement runs on, and the router to the framework + workflow branches."
-metadata: {"openclaw": {"emoji": "📋", "always": false}}
+metadata: {"easy": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

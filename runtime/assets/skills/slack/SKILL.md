@@ -3,7 +3,7 @@ name: slack
 description: "Operate Slack through the message tool: send, read, edit, delete and download messages; use threads, reactions and pins; and inspect members or emoji. Activate for Slack posts, DMs, replies, reactions, pins, message history or other Slack actions."
 tier: deferred
 tags: [slack, chat, message, channel, thread, react, pin, team]
-metadata: { "openclaw": { "emoji": "💬", "requires": { "config": ["channels.slack"] } } }
+metadata: { "easy": { "emoji": "💬", "requires": { "config": ["channels.slack"] } } }
 allowed-tools: ["message"]
 ---
 

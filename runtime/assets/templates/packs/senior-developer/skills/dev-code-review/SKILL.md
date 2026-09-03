@@ -2,7 +2,7 @@
 name: dev-code-review
 parent: dev-core
 description: Review a diff for correctness, security, and maintainability by tracing how the change propagates — not by scanning lines for style.
-metadata: {"openclaw": {"emoji": "👁️", "always": false}}
+metadata: {"easy": {"emoji": "👁️", "always": false}}
 disable-model-invocation: true
 ---
 

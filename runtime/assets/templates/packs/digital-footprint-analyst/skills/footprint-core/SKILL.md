@@ -1,7 +1,7 @@
 ---
 name: footprint-core
 description: "The always-applies method for digital-footprint OSINT — the capture/verify/pivot gates, the order of infrastructure pivots, and the router to each investigation branch."
-metadata: {"openclaw": {"emoji": "🔎", "always": false}}
+metadata: {"easy": {"emoji": "🔎", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: nano-config-safety
 description: "STOP gate before any platform config change -- `site_admin` action `update_config`/`update_agent`/`batch`, runtime `config.patch`/`config.apply` RPC, or any attempt to write `openclaw.json`. Routes to `config-safety` (which then loads the right `config-<section>` child). A bad config change bricks the platform."
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6D1"
     always: false
 disable-model-invocation: true

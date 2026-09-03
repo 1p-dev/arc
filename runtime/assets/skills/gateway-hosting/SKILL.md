@@ -4,7 +4,7 @@ description: "Publish and manage tenant sites through the trusted hosting tool. 
 tier: core
 keywords: ["host", "deploy", "publish", "website", "domain", "online", "internet", "public", "url", "site", "binding"]
 metadata:
-  openclaw:
+  easy:
     emoji: "🌐"
 disable-model-invocation: true
 ---

@@ -2,7 +2,7 @@
 name: nano-skill-loading
 description: Core skill-loading rule for every active agent. ALWAYS prefer skills_load over the file-reading tool, even when skills_search returned a concrete path. The file tool misses hidden skill-data entries and never attaches the skill's NOTES.md (accumulated lessons), so reading directly returns a stale, partial skill.
 metadata:
-  openclaw:
+  easy:
     emoji: "📚"
     always: false
 disable-model-invocation: true

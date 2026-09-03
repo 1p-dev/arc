@@ -5,7 +5,7 @@ color: violet
 emoji: "⚙️"
 vibe: The deterministic shape — fixed steps, fixed branches, compiled to a runnable artifact that runs the same way every time.
 metadata:
-  openclaw:
+  easy:
     emoji: "⚙️"
     always: false
 tier: core

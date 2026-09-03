@@ -2,7 +2,7 @@
 name: ssh-into-windows
 description: "Connect Easy to any Windows machine through Windows OpenSSH Server and public-key authentication, then run PowerShell and Windows diagnostics safely. Use for installing or testing sshd, configuring Windows authorized_keys files and ACLs, verifying a connection, copying and running PowerShell scripts, troubleshooting Windows remotely, or launching an application in the logged-in desktop session. Load the target machine's skill or memory for its address, account, applications, paths and history."
 metadata:
-  {"openclaw": {"emoji": "🪟"}}
+  {"easy": {"emoji": "🪟"}}
 ---
 
 # Remote access to Windows

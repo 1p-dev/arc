@@ -6,7 +6,7 @@ tags: [blog, rss, atom, feed, monitor, watch, news, updates]
 homepage: https://github.com/Hyaxia/blogwatcher
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "📰",
         "requires": { "bins": ["blogwatcher"] },

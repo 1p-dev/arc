@@ -2,7 +2,7 @@
 name: easy-skills-prompts
 description: "Skills (how agents acquire expertise), the learning loop (skills improve over time), and how the operator controls what an agent sees in its prompt via per-agent prompt config and update delivery."
 metadata:
-  openclaw:
+  easy:
     emoji: "📜"
 disable-model-invocation: true
 ---

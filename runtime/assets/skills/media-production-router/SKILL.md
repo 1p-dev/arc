@@ -4,7 +4,7 @@ description: "Routes any 'make or process a media asset' request to the skill th
 tier: core
 tags: [media, image, video, slideshow, animation, motion-graphics, audio, tts, voiceover, routing, map, generate, render, edit, html, composition, captions, subtitles, audio-reactive, social-ad, promo, product-tour, url-to-video, hyperframes, gsap, ffmpeg, higgsfield, seedance, banana-pro, nano-banana, soul-cinema, gpt-2, cinematography, character-sheet, scene-plate, outfit-reference, gif, frames, thumbnail, spectrogram]
 metadata:
-  openclaw:
+  easy:
     emoji: "🎬"
     always: false
 disable-model-invocation: true

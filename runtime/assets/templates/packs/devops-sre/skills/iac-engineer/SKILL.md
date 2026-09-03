@@ -2,7 +2,7 @@
 name: iac-engineer
 parent: devops-core
 description: "IaC field notes for Terraform/OpenTofu: where plan/state/refactors silently destroy things, and how to draw state boundaries that contain the blast."
-metadata: {"openclaw": {"emoji": "🏗️", "always": false}}
+metadata: {"easy": {"emoji": "🏗️", "always": false}}
 disable-model-invocation: true
 ---
 

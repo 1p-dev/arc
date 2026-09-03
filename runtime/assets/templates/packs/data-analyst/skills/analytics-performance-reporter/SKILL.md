@@ -2,7 +2,7 @@
 name: analytics-performance-reporter
 parent: analytics-core
 description: "Turn a validated finding into an exec narrative that survives the room: decompose the move, name the action, defend the number."
-metadata: {"openclaw": {"emoji": "📉", "always": false}}
+metadata: {"easy": {"emoji": "📉", "always": false}}
 disable-model-invocation: true
 ---
 

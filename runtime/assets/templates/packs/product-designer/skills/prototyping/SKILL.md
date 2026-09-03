@@ -2,7 +2,7 @@
 name: prototyping
 parent: design-core
 description: "Build the cheapest artifact that answers one question and survives the real task — and label the spike so nobody ships it."
-metadata: {"openclaw": {"emoji": "⚡", "always": false}}
+metadata: {"easy": {"emoji": "⚡", "always": false}}
 disable-model-invocation: true
 ---
 

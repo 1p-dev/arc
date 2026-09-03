@@ -3,7 +3,7 @@ name: gws-vault
 version: 1.0.0
 description: "Google Vault: Manage eDiscovery holds and exports."
 metadata:
-  openclaw:
+  easy:
     emoji: "🗄️"
     category: "productivity"
     requires:

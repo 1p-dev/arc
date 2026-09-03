@@ -2,7 +2,7 @@
 name: opencode-setup
 description: "Install and set up OpenCode on this instance so it can be used as a coding harness (in chat via acpx, and as the `opencode` CLI). Walks the on-demand flow: install the CLI, enable the ACP runtime, connect a provider with the user's permission, and verify. Load when the user says: set up / install OpenCode, use OpenCode here, enable the OpenCode coding agent. Sibling of claude-code-setup / codex-setup / gemini-setup (same shape, different harness)."
 metadata:
-  openclaw:
+  easy:
     emoji: "⌥"
 tier: deferred
 tags: [coding, opencode, setup, install, acp, acpx, onboarding, harness]

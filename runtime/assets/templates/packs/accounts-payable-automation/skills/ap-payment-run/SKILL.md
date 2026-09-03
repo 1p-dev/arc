@@ -2,7 +2,7 @@
 name: ap-payment-run
 parent: ap-core
 description: "Assemble a PROPOSED payment run for human approval — select what's approved-to-pay, time it for discounts vs cash, and hand off a clean batch; never executes, releases, or touches a rail."
-metadata: {"openclaw": {"emoji": "📋", "always": false}}
+metadata: {"easy": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

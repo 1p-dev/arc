@@ -5,7 +5,7 @@ color: slate
 emoji: "🛠️"
 vibe: The control surface for Flowdown builds, runs, providers, and runtime diagnostics.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F6E0"
     always: false
 tags: [flowdown, sdk, cli, runtime, providers, gateway-methods]

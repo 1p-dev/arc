@@ -3,7 +3,7 @@ name: ui-jobs
 description: "The Jobs area (/jobs and a job's detail): background multi-agent work -- a coordinator plans, dispatches workers, and reports back. What the page shows (the job list, and a job's Team / Tasks / Plan / Files / Messages / Activity tabs) and how to start and follow a job. The work-router skill decides when something should be a job; the job tools start and inspect them."
 parent: ui-assistant
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9F0"
 disable-model-invocation: true
 ---

@@ -2,7 +2,7 @@
 name: learning-onboarding
 parent: learning-core
 description: "New-hire onboarding and ramp — sequence 30/60/90 to time-to-competence with real signals, not a week-one firehose."
-metadata: {"openclaw": {"emoji": "📋", "always": false}}
+metadata: {"easy": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

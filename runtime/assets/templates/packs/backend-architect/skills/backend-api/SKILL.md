@@ -2,7 +2,7 @@
 name: backend-api
 parent: backend-core
 description: "The mechanics of API/event contracts that bite in production — keyset cursors, idempotency-key edge cases, RFC 9457 errors, and version-vs-evolution."
-metadata: {"openclaw": {"emoji": "🔗", "always": false}}
+metadata: {"easy": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true
 ---
 

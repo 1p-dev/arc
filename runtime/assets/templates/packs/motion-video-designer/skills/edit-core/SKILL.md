@@ -1,7 +1,7 @@
 ---
 name: edit-core
 description: "The always-applies editorial method — what every cut, EDL, shot list, and AI-video brief runs on, plus the router to the branch PEKs."
-metadata: {"openclaw": {"emoji": "🎬", "always": false}}
+metadata: {"easy": {"emoji": "🎬", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -3,7 +3,7 @@ name: fold-api-search
 parent: fold-api
 description: "Find and read indexed content in a Fold project over HTTP: semantic search, reading the actual files behind the results, listing/filtering memories by tag or author, and pulling an AI-ready context bundle for a task. Use when you need to drive Fold search directly rather than through context_search -- 'where is X', 'how does Y work', 'read this exact file from fold'. Trigger on 'search fold', 'query fold', 'find code with fold', 'read a fold file', 'fold context for', 'where is X in the repo'."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔎"
 tier: deferred
 tags: [fold, api, search, read, context, retrieval]

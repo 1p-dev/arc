@@ -2,7 +2,7 @@
 name: qa-security
 parent: qa-core
 description: "Adversarial QA probing — prove forbidden things are forbidden with a working exploit, focused on the authz failures scanners can't reach."
-metadata: {"openclaw": {"emoji": "🛡️", "always": false}}
+metadata: {"easy": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 

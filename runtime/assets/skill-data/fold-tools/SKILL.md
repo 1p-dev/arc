@@ -3,7 +3,7 @@ name: fold-tools
 parent: fold-api
 description: "Easy's Fold layer: the fold_status and fold_indexing tools, fold.* runtime RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Easy and the raw Fold API."
 metadata:
-  openclaw:
+  easy:
     emoji: "🔧"
 tier: deferred
 tags: [fold, easy, runtime, workspace, attach, detach, tools]

@@ -2,7 +2,7 @@
 name: nano-main-router
 description: Main-agent specifics for steps 1 and 2 of the loop -- memory recall via context_search (not a hand-read file), cross-project semantic search via any configured Fold MCP server, native channel controls and user_prompt for structured user input, communication skill for async operator reach, and matching the user's technical level.
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F9ED"
     always: false
 disable-model-invocation: true

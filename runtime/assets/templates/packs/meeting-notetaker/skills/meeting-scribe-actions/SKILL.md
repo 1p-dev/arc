@@ -2,7 +2,7 @@
 name: meeting-scribe-actions
 description: "Action items done right — one named human owner + a verb + a real due date, the verbal-acceptance moment captured, and carryover/aging of items inherited from prior meetings made impossible to ignore."
 parent: meeting-scribe-core
-metadata: {"openclaw": {"emoji": "✅", "always": false}}
+metadata: {"easy": {"emoji": "✅", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: edit-paper-cut
 parent: edit-core
 description: "Paper cut to conformable EDL: log selects, build string-out→assembly→rough→fine, write a CMX3600 cut sheet whose reel names and timecode survive the conform."
-metadata: {"openclaw": {"emoji": "✂️", "always": false}}
+metadata: {"easy": {"emoji": "✂️", "always": false}}
 disable-model-invocation: true
 ---
 

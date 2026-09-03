@@ -2,7 +2,7 @@
 name: data-ingestion
 parent: data-core
 description: "Ingestion field notes: incremental extract, log-based CDC, watermark/slot traps, and the source-capture gotchas that take production down."
-metadata: {"openclaw": {"emoji": "📥", "always": false}}
+metadata: {"easy": {"emoji": "📥", "always": false}}
 disable-model-invocation: true
 ---
 

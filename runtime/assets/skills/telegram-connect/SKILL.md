@@ -3,7 +3,7 @@ name: telegram-connect
 description: "Connect a Telegram bot to Easy and route it to a specific agent -- BotFather token capture (never pasted in chat), a second account alongside any existing bot, the account-scoped binding that decides which agent answers, DM/group policy, and pairing. Load when the operator says connect Telegram, add a Telegram bot, put this agent on Telegram, rotate the bot token, or 'my bot answers as the wrong agent'."
 tags: [telegram, channel, bot, connect, binding, botfather, routing]
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F4AC"
 ---
 
@@ -81,7 +81,7 @@ ever applies to the default account. `defaultAccount` stays whatever it was.
 
 **Finding the operator's Telegram user id**, which `allowFrom` needs and they
 almost never know: have them DM the bot once, then read `from.id` from
-`openclaw logs --follow`. That beats sending them to a third-party id bot,
+`easy logs --follow`. That beats sending them to a third-party id bot,
 which hands their identity to a stranger. `@username` is not an id: a
 username left in `allowFrom` authorises nobody -- it is ignored, with one
 warning in the logs -- so replace any you find with the numeric id.

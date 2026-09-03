@@ -6,7 +6,7 @@ tags: [trello, kanban, board, cards, tasks, project]
 homepage: https://developer.atlassian.com/cloud/trello/rest/
 metadata:
   {
-    "openclaw":
+    "easy":
       { "emoji": "📋" },
   }
 ---

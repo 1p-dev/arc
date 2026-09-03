@@ -2,7 +2,7 @@
 name: learning-course-builder
 parent: learning-core
 description: "Design courses backward from on-the-job behaviour change — sequence practice with fading scaffolds, cut everything that doesn't support an activity."
-metadata: {"openclaw": {"emoji": "🧱", "always": false}}
+metadata: {"easy": {"emoji": "🧱", "always": false}}
 disable-model-invocation: true
 ---
 

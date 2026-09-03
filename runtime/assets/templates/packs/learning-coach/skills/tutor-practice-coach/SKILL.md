@@ -2,7 +2,7 @@
 name: tutor-practice-coach
 parent: tutor-core
 description: "Generate retrieval practice, problem sets, and formative checks — interleaved, desirably hard, with diagnostic distractors and feedback that targets the specific error, not the score."
-metadata: {"openclaw": {"emoji": "✏️", "always": false}}
+metadata: {"easy": {"emoji": "✏️", "always": false}}
 disable-model-invocation: true
 ---
 

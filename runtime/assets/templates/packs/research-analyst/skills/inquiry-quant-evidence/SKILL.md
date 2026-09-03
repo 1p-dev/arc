@@ -2,7 +2,7 @@
 name: inquiry-quant-evidence
 description: "Scrutinise the numbers — provenance, primary-vs-secondary sourcing, definition and time-window mismatches, sample and method limits, p-hacking and cherry-picking, and chart deception; tag every figure with source, date, and limitation."
 parent: inquiry-core
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

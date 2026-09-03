@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
+import { INTERNAL_CONTEXT_MARKER } from "../canon/internal-context-marker.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
 import * as configSessions from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions/types.js";
@@ -337,7 +338,12 @@ describe("subagent announce formatting", () => {
     };
     const msg = call?.params?.message as string;
     expect(call?.params?.sessionKey).toBe("agent:main:main");
-    expect(msg).toContain("OpenClaw runtime context (internal):");
+    // The block the parent turn carries opens with the Easy marker; the
+    // legacy spelling stays accepted by readers (canon/internal-context-marker.ts)
+    // but is no longer emitted.
+    expect(msg).toContain(INTERNAL_CONTEXT_MARKER);
+    expect(msg).toContain("Easy runtime context (internal):");
+    expect(msg).not.toContain("OpenClaw runtime context (internal):");
     expect(msg).toContain("[Internal task completion event]");
     expect(msg).toContain("session_id: child-session-123");
     expect(msg).toContain("subagent task");

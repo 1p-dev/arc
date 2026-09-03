@@ -2,7 +2,7 @@
 name: finance-cash-flow-planner
 parent: finance-core
 description: "The 13-week direct-method cash view, runway/zero-cash discipline, and the liquidity gotchas that compound into a covenant breach."
-metadata: {"openclaw": {"emoji": "📉", "always": false}}
+metadata: {"easy": {"emoji": "📉", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: security-supply-chain
 parent: security-core
 description: "Supply-chain triage that survives contact with reality: reachability + EPSS/KEV ordering, what VEX actually delivers, npm/pnpm cooldown configs, and the malicious-package classes provenance won't catch."
-metadata: {"openclaw": {"emoji": "📦", "always": false}}
+metadata: {"easy": {"emoji": "📦", "always": false}}
 disable-model-invocation: true
 ---
 

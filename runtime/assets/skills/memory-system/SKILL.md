@@ -2,7 +2,7 @@
 name: memory-system
 description: Router skill for creating or administering a Memory Space through a short plain-English conversation. Load when the operator says "create a memory system", "make a place to remember X", "build a knowledge base for Y", "I want to store Z", or asks to inspect, configure or remove an existing Memory Space. Creation records purpose, visibility and scope without inventing a taxonomy; Engram shapes the space from real material during sleep.
 metadata:
-  openclaw:
+  easy:
     emoji: "🧠"
     always: false
 disable-model-invocation: true

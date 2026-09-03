@@ -2,7 +2,7 @@
 name: claudeish
 description: "Work a coding task the way Claude Code works, but with Easy's tools and conventions. A craft playbook: plan before non-trivial edits, search Fold before reading, read before you write, make surgical diffs, verify by running, fan out read-heavy work to sub-agents, and report honestly. Load it when the user says: work like Claude Code, code this properly, be careful/surgical with this change, do a proper engineering pass, plan-then-implement a code change. Pairs with coding-router (which decides tier) and claw-code / acp-router (the harnesses)."
 metadata:
-  openclaw:
+  easy:
     emoji: "🧠"
 tier: deferred
 tags: [coding, engineering, claude-code, craft, editing, verification, planning]

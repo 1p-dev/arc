@@ -2,7 +2,7 @@
 name: backend-cloud
 parent: backend-core
 description: "Cloud topology, IaC, and networking where the bill, the blast radius, and the control-plane SPOF are the real design constraints."
-metadata: {"openclaw": {"emoji": "☁️", "always": false}}
+metadata: {"easy": {"emoji": "☁️", "always": false}}
 disable-model-invocation: true
 ---
 

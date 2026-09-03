@@ -2,7 +2,7 @@
 name: easy-orchestration
 description: "Jobs, tasks, and the coordinator: how to delegate multi-agent work, when to use a job vs. a flow, how plans and approval gates work, how the operator stays in the loop."
 metadata:
-  openclaw:
+  easy:
     emoji: "🎯"
 disable-model-invocation: true
 ---

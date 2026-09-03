@@ -5,7 +5,7 @@ tier: deferred
 tags: [tts, speech, sherpa, offline, local, voice, onnx]
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "🔉",
         "os": ["darwin", "linux", "win32"],

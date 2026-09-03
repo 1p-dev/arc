@@ -3,7 +3,7 @@ name: ui-search-index
 description: "Page layer for Admin > Chat Index (/admin/search and its Chats, Search and Recent runs tabs): the sidebar's chat cache, the full-text index that context_search queries, how to read a running rebuild, and what the rebuild buttons actually do. Sits behind the Advanced toggle."
 parent: ui-admin
 metadata:
-  openclaw:
+  easy:
     emoji: "\U0001F50E"
 disable-model-invocation: true
 ---

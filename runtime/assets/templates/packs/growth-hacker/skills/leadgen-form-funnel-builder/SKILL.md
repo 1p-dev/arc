@@ -2,7 +2,7 @@
 name: leadgen-form-funnel-builder
 parent: growth-core
 description: Capture forms and lead funnels — multi-step sequencing, progressive profiling, and friction reduction with real conversion mechanics.
-metadata: {"openclaw": {"emoji": "🔗", "always": false}}
+metadata: {"easy": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true
 ---
 

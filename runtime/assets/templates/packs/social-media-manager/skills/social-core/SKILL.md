@@ -1,7 +1,7 @@
 ---
 name: social-core
 description: "The always-applies social operating method — the gates, distribution mechanics, and order every social engagement runs on, whatever the platform or branch."
-metadata: {"openclaw": {"emoji": "📣", "always": false}}
+metadata: {"easy": {"emoji": "📣", "always": false}}
 disable-model-invocation: true
 ---
 

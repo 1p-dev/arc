@@ -2,7 +2,7 @@
 // its bytes are pinned in platform-tests/unit/system-paths-prompt.test.ts and the prompt-builder pins.
 
 import nodePath from "node:path";
-import { isSamePath } from "../../canon/paths.js";
+import { isSamePath, WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME } from "../../canon/paths.js";
 
 export interface SystemPathPromptOptions {
   stateDir: string;
@@ -33,11 +33,17 @@ export function buildSystemPathPromptSections(options: SystemPathPromptOptions):
   const configLivesInState = isSamePath(nodePath.dirname(configFile), stateDir, {
     realpath: false,
   });
+  // The config file's own name, not a literal. Both lines below named
+  // `openclaw.json` outright, so on an install whose config is `easy.json` the
+  // prompt told the agent to avoid a file that is not there and listed a state
+  // dir entry that does not exist -- while the line beneath it printed the real
+  // path. On an install that really is `openclaw.json` the bytes are the same.
+  const configFileName = nodePath.basename(configFile);
   const sharedLines = [
     "## System paths",
     "",
-    `State dir (gateway runtime; read freely; do NOT write \`openclaw.json\` directly, use \`site_admin\` action=\`update_config\` or \`update_agent\`): \`${stateDir}\``,
-    "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
+    `State dir (gateway runtime; read freely; do NOT write \`${configFileName}\` directly, use \`site_admin\` action=\`update_config\` or \`update_agent\`): \`${stateDir}\``,
+    `  ${configFileName} (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)`,
     "",
     `Config file (single source of truth, ${configLivesInState ? "lives inside the state dir above" : "explicit override via EASY_CONFIG_PATH"}): \`${configFile}\``,
     "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
@@ -71,7 +77,7 @@ export function buildSystemPathPromptSections(options: SystemPathPromptOptions):
       "## Agent workspace",
       "",
       `Workspace dir (your own files; free to read and write with \`write\`/\`edit\`): \`${workspaceDir}\``,
-      "  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
+      `  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), ${WORKSPACE_STATE_DIRNAME}/${WORKSPACE_STATE_FILENAME} (workspace metadata)`,
     ].join("\n"),
   };
 }

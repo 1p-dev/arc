@@ -2,7 +2,7 @@
 name: strategy-channel-strategist
 description: Pick the one channel your product fits, prove it with cheap tests, and sequence the rest — not a balanced "mix".
 parent: growth-core
-metadata: {"openclaw": {"emoji": "🧭", "always": false}}
+metadata: {"easy": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 
