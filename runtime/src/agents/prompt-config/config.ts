@@ -869,7 +869,7 @@ function migrateConfig(config: any): PromptConfig {
  * keeps Easy from emitting its built-in base prompt sections.
  *
  * Passthrough and Engram keep "none". Easy supplies Engram's complete
- * gateway-owned base prompt; everything else is coerced to "custom".
+ * runtime-owned base prompt; everything else is coerced to "custom".
  */
 export function coerceToCustomMode(config: PromptConfig): { config: PromptConfig; changed: boolean } {
   const mode = config.basePrompt?.mode;

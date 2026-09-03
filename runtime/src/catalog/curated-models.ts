@@ -1,4 +1,4 @@
-// THE curated model catalogue -- the gateway-owned single source of truth.
+// THE curated model catalogue -- the runtime-owned single source of truth.
 //
 // This lives in the gateway (runtime) and is exposed to plugins via the
 // plugin-SDK subpath `easy/plugin-sdk/curated-models`. Every consumer reads

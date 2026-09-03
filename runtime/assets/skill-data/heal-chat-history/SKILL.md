@@ -21,7 +21,7 @@ disable-model-invocation: true
 | --- | --- | --- |
 | Transcript JSONLs | Message content and generation lineage | The session header `id` must match the filename generation ID. Reset, deleted and live variants can all belong to one chat lifetime. |
 | `sessions.db` through the gateway SessionStore | Current sessionKey to sessionId routing, runtime metadata and parent links | Use gateway session RPCs. Never read or edit a retired `sessions.json` file as current state. |
-| `$EASY_STATE_DIR/easy.db` | Active chat catalogue, project membership and immutable typed Trash records | `session_index`, `session_projects` and `trash_index` are gateway-owned. Use catalogue or Trash APIs and lifecycle RPCs. |
+| `$EASY_STATE_DIR/easy.db` | Active chat catalogue, project membership and immutable typed Trash records | `session_index`, `session_projects` and `trash_index` are runtime-owned. Use catalogue or Trash APIs and lifecycle RPCs. |
 | In-process binding cache | Current runtime transcript-path bindings | `oc_sessions_reload` clears it; `oc_sessions_repoint` clears it as part of an identity change. SIGUSR1 does not. |
 
 Search is a derived index rebuilt from transcripts and domain events. Chat-history paging offsets also live in `easy.db`, but remain a separate disposable cache. Restore leaves paging offsets intact; verified permanent purge removes offsets for every captured generation.

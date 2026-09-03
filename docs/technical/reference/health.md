@@ -31,7 +31,7 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
 {
   "ready": true,
   "status": "healthy",
-  "gateway": "ready",
+  "runtime": "ready",
   "warmup": "ready",
   "elapsedMs": "integer or null",
   "timestamp": "ISO 8601 string"
@@ -44,7 +44,7 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
 {
   "ready": false,
   "status": "unhealthy",
-  "gateway": "warm-up failed",
+  "runtime": "warm-up failed",
   "warmup": "failed",
   "error": "string or null",
   "elapsedMs": "integer or null",
@@ -58,7 +58,7 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
 {
   "ready": false,
   "status": "starting",
-  "gateway": "warming up",
+  "runtime": "warming up",
   "warmup": "warm-up status, or starting when none was read",
   "elapsedMs": "integer or null",
   "timestamp": "ISO 8601 string"

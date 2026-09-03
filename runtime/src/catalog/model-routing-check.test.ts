@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 
 import { checkAndFixModelRouting } from "./model-routing-check.js";
-// Curated id lists now live on the gateway-owned catalogue, read through the
+// Curated id lists now live on the runtime-owned catalogue, read through the
 // plugin-SDK subpath (aliased to ../runtime/dist/plugin-sdk in vitest.config).
 import { recommendedModelForProvider } from "./curated-models.js";
 

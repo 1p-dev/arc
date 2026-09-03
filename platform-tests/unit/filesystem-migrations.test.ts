@@ -282,7 +282,7 @@ describe("auth profile store migration", () => {
 
       // The boot sequence, in the order auth-profiles-link.ts runs it
       // (`runtime/src/agents/auth-profiles/symlinks.ts`, which imports these
-      // directly -- both it and this module are gateway-owned since chunk 11).
+      // directly -- both it and this module are runtime-owned since chunk 11).
       centraliseAuthProfileFile(sourcePath, canonicalPath);
       reconcileCanonicalAuthProfileStore(canonicalPath);
 

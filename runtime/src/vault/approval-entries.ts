@@ -217,7 +217,7 @@ const registry = resolveGlobalSingleton<{ current?: VaultApprovalEntryEmitters }
   () => ({}),
 );
 
-/** Install the gateway-side emitters. Returns an unregister function. */
+/** Install the runtime-side emitters. Returns an unregister function. */
 export function registerVaultApprovalEmitters(next: VaultApprovalEntryEmitters): () => void {
   registry.current = next;
   return () => {

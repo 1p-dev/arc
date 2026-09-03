@@ -602,7 +602,7 @@ export function runEasyBootSequence({
   // One-shot backfill of the robust Fold binding (project_id / endpoint_url /
   // token_var). Idempotent — picks up any memory_systems rows that have
   // only the legacy slug-based fold_project set and copies in the UUID +
-  // endpoint identity from the gateway-owned Fold source store. Runs after a
+  // endpoint identity from the runtime-owned Fold source store. Runs after a
   // short delay so the initial source sync has a chance to land first.
   void (async () => {
     try {

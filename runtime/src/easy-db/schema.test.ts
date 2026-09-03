@@ -288,7 +288,7 @@ describe("easy.db schema", () => {
     db.close();
   });
 
-  it("creates the gateway-owned Engram coordinator state", () => {
+  it("creates the runtime-owned Engram coordinator state", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
 
@@ -664,7 +664,7 @@ describe("easy.db schema", () => {
     db.close();
   });
 
-  it("creates gateway-owned OAuth intents without secret-bearing columns", () => {
+  it("creates runtime-owned OAuth intents without secret-bearing columns", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
 

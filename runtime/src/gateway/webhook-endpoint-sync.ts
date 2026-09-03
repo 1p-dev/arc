@@ -1,7 +1,7 @@
 // Gateway side of the unified-webhook registry (Plan 04): turn config-declared
 // hooks (`hooks.mappings`) + the built-in /hooks endpoints into registry rows, so
 // they show up and get fire-tracked in /manage/webhooks alongside the Flowdown
-// webhooks. The registry is gateway-owned (`../infra/webhook-endpoints.js`), so we
+// webhooks. The registry is runtime-owned (`../infra/webhook-endpoints.js`), so we
 // call it directly -- no bridge.
 //
 // Called after the gateway resolves hooks config -- on boot (server-runtime-config)

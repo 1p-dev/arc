@@ -170,7 +170,7 @@ function resolveGatewayRunOptions(opts: GatewayRunOpts, command?: Command): Gate
 
 async function runGatewayCommand(opts: GatewayRunOpts) {
   coreBootMark("cli-entry"); // uptime here = node start + bundle load/eval (pre-main)
-  // Destructive config recovery (backup-ring restore) is gateway-only: a
+  // Destructive config recovery (backup-ring restore) is runtime-only: a
   // crash-looping gateway is worse than a one-write-back restore, but no other
   // process gets to rewrite the config it merely failed to read. Must be set
   // before the first loadConfig() below.

@@ -40,7 +40,7 @@ import { extractGatewayChannelFromSessionKey } from "../routing/session-key-chan
  * stopSessionLocatorRuntime, so its presence IS the "is the locator running"
  * check. Importing prioritizeSessionLocator directly would call it after the
  * runtime had stopped, and would pull the chat-history index into this module's
- * graph. Both sides are gateway-owned now, so this is no longer a cross-package
+ * graph. Both sides are runtime-owned now, so this is no longer a cross-package
  * bridge; collapsing it needs a lifecycle answer, not just an import.
  */
 

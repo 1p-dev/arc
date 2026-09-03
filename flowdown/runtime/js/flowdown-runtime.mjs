@@ -445,7 +445,7 @@ export class FlowdownRuntime {
 
   // SURFACE.md verb names (snake_case) as aliases. The JS SDK's
   // canonical method names are camelCase; the verb names mirror the
-  // gateway-side RPC labels so templates/examples can stay readable
+  // runtime-side RPC labels so templates/examples can stay readable
   // and language-agnostic-looking. Both forms are supported.
   ask_agent(options) {
     return this.askAgent(options);

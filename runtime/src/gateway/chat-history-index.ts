@@ -1,6 +1,6 @@
 /**
  * Chat history byte-offset index — fast backward pagination over session
- * transcripts, stored in the gateway-owned easy.db.
+ * transcripts, stored in the runtime-owned easy.db.
  *
  * Why this exists: `chat.history` (and the gateway's `readSessionMessages`)
  * read and parse the ENTIRE JSONL transcript on every call, regardless of

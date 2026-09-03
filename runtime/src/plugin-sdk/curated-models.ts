@@ -1,4 +1,4 @@
-// Public plugin-SDK surface for the gateway-owned curated model catalogue.
+// Public plugin-SDK surface for the runtime-owned curated model catalogue.
 //
 // The catalogue DATA + projections live in `src/catalog/curated-models.ts`
 // (the gateway's single source of truth). This subpath re-exports that surface

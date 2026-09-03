@@ -14,7 +14,7 @@ function completionOnly(params: { warning: string; warn?: (message: string) => v
   } satisfies EngramPromptBuildResolution;
 }
 
-/** Resolve the complete Engram prompt from the gateway-owned immutable resource. */
+/** Resolve the complete Engram prompt from the runtime-owned immutable resource. */
 export async function resolveEngramPromptBuildResult(params: {
   warn?: (message: string) => void;
 }): Promise<EngramPromptBuildResolution> {

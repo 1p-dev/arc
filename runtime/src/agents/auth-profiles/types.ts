@@ -177,7 +177,7 @@ export type AuthProfileStore = {
   externalCliRemoved?: Record<string, RemovedProfileTombstone>;
   /**
    * Durable operator intent per profile: this account is not to be used
-   * (canon availability, rulings 19/21). Gateway-owned; deliberately OUTSIDE
+   * (canon availability, rulings 19/21). Runtime-owned; deliberately OUTSIDE
    * `usageStats` so failure-bookkeeping resets can never touch it. Lifted
    * only by an explicit re-enable or a deliberate reconnect
    * (`applyAuthProfileUpdate`) -- never by automatic sync or bootstrap paths,

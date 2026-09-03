@@ -43,7 +43,7 @@ Follow the official CLI get-started steps. Don't guess install commands.
 6. Verify access inside tmux: `op whoami`.
 7. If multiple accounts: use `--account` or `OP_ACCOUNT`.
 
-Agents may list vaults and non-secret item metadata, but must not run `op read`, `op run`, `op inject`, export an item value, or write it to a file. To use a credential, ask the operator to capture it directly into Easy vault, or configure 1Password as a trusted gateway-side external adapter. Then use the native reference through a trusted integration or `easy-vault` as described by `vault-use`.
+Agents may list vaults and non-secret item metadata, but must not run `op read`, `op run`, `op inject`, export an item value, or write it to a file. To use a credential, ask the operator to capture it directly into Easy vault, or configure 1Password as a trusted runtime-side external adapter. Then use the native reference through a trusted integration or `easy-vault` as described by `vault-use`.
 
 ## REQUIRED tmux session (T-Max)
 

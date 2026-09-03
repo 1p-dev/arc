@@ -1,4 +1,4 @@
-// Unified inbound-webhook registry (Plan 04) -- gateway-owned.
+// Unified inbound-webhook registry (Plan 04) -- runtime-owned.
 //
 // One row per inbound endpoint, whatever it dispatches to (flow_trigger /
 // agent_turn / notify / one_shot / consumer). The single source of truth for

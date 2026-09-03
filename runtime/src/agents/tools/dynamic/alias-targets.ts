@@ -195,7 +195,7 @@ export async function invokeAliasTarget(
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      // sessionKey "main" resolves to the owner session gateway-side. The
+      // sessionKey "main" resolves to the owner session runtime-side. The
       // REAL calling agent is recorded by the plugin-side audit row in
       // executor.ts -- this loopback hop is owner-identity by design.
       body: JSON.stringify({ tool: target, args, sessionKey: "main" }),

@@ -1,5 +1,5 @@
 /**
- * Context sources -- gateway-owned registry plus per-project Fold connections.
+ * Context sources -- runtime-owned registry plus per-project Fold connections.
  *
  * Built-in providers (FTS5, skills) are not stored here; they always run.
  * This module manages dynamic Fold sources. Standalone sources connect to a
@@ -333,7 +333,7 @@ function legacyResourceSourceIds(
 }
 
 /**
- * One-time cutover from the plugin database to gateway-owned easy.db.
+ * One-time cutover from the plugin database to runtime-owned easy.db.
  *
  * Legacy defaults were agent-wide. Preserve their useful intent without
  * retaining that unsafe runtime shape by copying each selected source to every

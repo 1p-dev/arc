@@ -28,7 +28,7 @@
  * State lives on globalThis: the plugin modules that still call in are
  * evaluated several times per process (hook ctx vs gateway ctx vs each agent
  * ctx), so the profiler must be a process singleton -- the same pattern the
- * plugin's boot-era `__*` guards used (the boot sequence is gateway-owned
+ * plugin's boot-era `__*` guards used (the boot sequence is runtime-owned
  * now, `src/gateway/easy-boot.ts`).
  * Each unique span name is recorded only the FIRST time it completes, so the
  * report stays a clean cold-boot picture despite register() firing ~6 times.

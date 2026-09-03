@@ -76,9 +76,9 @@ clawdock-approve <request-id>
 
 | Command            | Description                     |
 | ------------------ | ------------------------------- |
-| `clawdock-start`   | Start the gateway               |
-| `clawdock-stop`    | Stop the gateway                |
-| `clawdock-restart` | Restart the gateway             |
+| `clawdock-start`   | Start the runtime               |
+| `clawdock-stop`    | Stop the runtime                |
+| `clawdock-restart` | Restart the runtime             |
 | `clawdock-status`  | Check container status          |
 | `clawdock-logs`    | View live logs (follows output) |
 
@@ -86,7 +86,7 @@ clawdock-approve <request-id>
 
 | Command                   | Description                                    |
 | ------------------------- | ---------------------------------------------- |
-| `clawdock-shell`          | Interactive shell inside the gateway container |
+| `clawdock-shell`          | Interactive shell inside the runtime container |
 | `clawdock-cli <command>`  | Run OpenClaw CLI commands                      |
 | `clawdock-exec <command>` | Execute arbitrary commands in the container    |
 
@@ -102,7 +102,7 @@ clawdock-approve <request-id>
 
 | Command              | Description                                       |
 | -------------------- | ------------------------------------------------- |
-| `clawdock-fix-token` | Configure gateway authentication token (run once) |
+| `clawdock-fix-token` | Configure runtime authentication token (run once) |
 
 ### Maintenance
 
@@ -115,8 +115,8 @@ clawdock-approve <request-id>
 
 | Command              | Description                               |
 | -------------------- | ----------------------------------------- |
-| `clawdock-health`    | Run gateway health check                  |
-| `clawdock-token`     | Display the gateway authentication token  |
+| `clawdock-health`    | Run runtime health check                  |
+| `clawdock-token`     | Display the runtime authentication token  |
 | `clawdock-cd`        | Jump to the OpenClaw project directory    |
 | `clawdock-config`    | Open the OpenClaw config directory        |
 | `clawdock-workspace` | Open the workspace directory              |
@@ -126,7 +126,7 @@ clawdock-approve <request-id>
 
 ### Check Status and Logs
 
-**Restart the gateway:**
+**Restart the runtime:**
 
 ```bash
 clawdock-restart
@@ -184,7 +184,7 @@ Then refresh your browser.
 
 ### Fix Token Mismatch Issues
 
-If you see "gateway token mismatch" errors:
+If you see "runtime token mismatch" errors:
 
 ```bash
 clawdock-fix-token
@@ -194,7 +194,7 @@ This will:
 
 1. Read the token from your `.env` file
 2. Configure it in the OpenClaw config
-3. Restart the gateway
+3. Restart the runtime
 4. Verify the configuration
 
 ### Permission Denied

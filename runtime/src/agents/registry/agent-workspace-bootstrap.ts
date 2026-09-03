@@ -153,7 +153,7 @@ async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
   // `default-example-prompts.md` is the platform-wide fallback for the homepage
   // prompt rotator. Seeding it into main (seed-once, so the operator/agent can
   // edit it) is what makes every agent without its own example-prompts.md fall
-  // back to a real list. Read back gateway-side by the agent.examplePrompts RPC.
+  // back to a real list. Read back runtime-side by the agent.examplePrompts RPC.
   const mainOnlyFiles = ["AUDIO.md", "default-example-prompts.md"] as const;
   const result: Array<[string, string]> = [];
   for (const filename of [...WORKSPACE_FILES, ...mainOnlyFiles]) {

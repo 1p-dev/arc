@@ -815,7 +815,7 @@ export type SessionProjectMirrorReconcileResult = {
 };
 
 /**
- * Repair the orchestration session index from the gateway-owned Project store.
+ * Repair the orchestration session index from the runtime-owned Project store.
  * Existing index rows only are considered, and `updatedAt` is deliberately
  * untouched so recovery cannot change recent-chat ordering.
  */

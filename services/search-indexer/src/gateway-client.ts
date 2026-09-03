@@ -336,7 +336,7 @@ function requestJson(params: {
   });
 }
 
-/** Read the gateway-owned credential immediately before each request so rotation is live. */
+/** Read the runtime-owned credential immediately before each request so rotation is live. */
 export function readGatewayApiKeyFile(filePath: string): string {
   try {
     const stat = fs.lstatSync(filePath);

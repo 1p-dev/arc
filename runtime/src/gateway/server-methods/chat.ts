@@ -1345,7 +1345,7 @@ export const chatHandlers: GatewayRequestHandlers = {
   },
   "chat.send": async ({ params, respond, context, client }) => {
     // G1 patch (turn-timing): anchor the turn before any handler work so the
-    // gateway-side prep (validation, attachments, session load) is measurable.
+    // runtime-side prep (validation, attachments, session load) is measurable.
     markGatewayEntry((params as { sessionKey?: string })?.sessionKey);
     if (!validateChatSendParams(params)) {
       respond(

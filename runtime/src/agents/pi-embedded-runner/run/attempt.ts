@@ -2829,7 +2829,7 @@ export async function runEmbeddedAttempt(
         // streamAnthropic for GCP IAM auth instead of Anthropic API keys.
         activeSession.agent.streamFunction = createAnthropicVertexStreamFnForModel(params.model);
       } else {
-        // Force the stable gateway-owned API-registry stream reference.
+        // Force the stable runtime-owned API-registry stream reference.
         activeSession.agent.streamFunction = streamSimple;
       }
 

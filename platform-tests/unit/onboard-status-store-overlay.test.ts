@@ -114,7 +114,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     writeAuthStore({ profiles });
   };
 
-  it("projects the provider switch per row, alias-normalised once gateway-side (#488)", () => {
+  it("projects the provider switch per row, alias-normalised once runtime-side (#488)", () => {
     // anthropic switched off, openai on; kimi switched off under its alias
     // spelling -- a row for the canonical id must still read as off.
     makeProvidersDb(dir, [

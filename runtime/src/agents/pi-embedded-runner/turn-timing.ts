@@ -95,7 +95,7 @@ export function aliasGatewayEntry(
   }
 }
 
-/** Mark the embedded run about to enqueue on its lanes; logs gateway-side prep time. */
+/** Mark the embedded run about to enqueue on its lanes; logs runtime-side prep time. */
 export function markRunEnqueued(sessionKey: string | undefined): void {
   if (!turnTimingEnabled() || !sessionKey) return;
   const e = entryFor(sessionKey);

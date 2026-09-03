@@ -12,7 +12,7 @@
  *
  * STATE DIR vs CONFIG FILE (read this before touching paths):
  *   - The "state dir" is EASY_STATE_DIR (=/data/state in the image). It is
- *     the root for gateway-owned runtime state: the config file, devices/,
+ *     the root for runtime-owned runtime state: the config file, devices/,
  *     agents/, state credentials, canvas/, cron/, identity/, sessions, etc.
  *     Workspaces, installed skills, canonical auth and legacy user-prompt
  *     credentials have intentional HOME/platform-resolved locations.
@@ -102,7 +102,7 @@ const DURABLE_CLI_HOMES = [".claude", ".codex"];
  * tenant has set that harness up (the durable dir already exists, or a real ~/.<name>
  * is present to migrate). On k8s the pod home is ephemeral, so after a roll ~/.<name>
  * is gone while <stateDir>/<name> (PVC) survives -- recreate the symlink so acpx / the
- * CLI find the login immediately, before the gateway even starts. The gateway-side
+ * CLI find the login immediately, before the gateway even starts. The runtime-side
  * bridge (provisionCliFromCanonical) creates this on first connect; this only
  * re-asserts it across rolls. Fully fault-isolated: NEVER throws out of boot (a throw
  * here would fail the whole box at start.sh).

@@ -118,7 +118,7 @@ Keep `hybrid` -- it applies hot edits in-process and restarts only when a key ch
 
 ## `gateway.tools`
 
-Gateway-wide tool exposure overlay -- coarser than agent/tool profiles.
+Runtime-wide tool exposure overlay -- coarser than agent/tool profiles.
 
 ```
 gateway.tools.allow[]  -- absolute allowlist (overrides profiles)

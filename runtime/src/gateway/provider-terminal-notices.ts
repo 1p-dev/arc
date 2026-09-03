@@ -15,7 +15,7 @@ const log = createSubsystemLogger("agents/auth");
 // waiting silently in `providers.health` until someone asks. #444 was found by
 // the operator waking up to expired providers; this card is the difference.
 //
-// Lives gateway-side so auth-profiles stays free of gateway imports; wired
+// Lives runtime-side so auth-profiles stays free of gateway imports; wired
 // from server.impl.ts next to the credential-degradation notices.
 
 function providerLabel(provider: string): string {

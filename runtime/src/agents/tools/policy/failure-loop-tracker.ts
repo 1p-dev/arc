@@ -34,7 +34,7 @@
  * eagerly on success / user-message / reset, so in practice only sessions with
  * an in-flight failing run hold an entry.
  *
- * Gateway-owned since chunk 07 stage two; the plugin's hooks (the tool-result
+ * Runtime-owned since chunk 07 stage two; the plugin's hooks (the tool-result
  * writer and the prompt builder) reach it through
  * `easy/plugin-sdk/easy-tool-visibility`.
  */

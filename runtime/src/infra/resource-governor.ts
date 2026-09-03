@@ -33,7 +33,7 @@ const log = createSubsystemLogger("resource-governor");
  *    exempt from admission decisions by idempotency-key and session-key shape.
  *  - VISIBILITY: every posture change is recorded as a history event and
  *    emitted to subscribers (transcript card + UI broadcast are wired
- *    gateway-side); the first restricted decision per choke per posture
+ *    runtime-side); the first restricted decision per choke per posture
  *    stretch is recorded too.
  *
  * Enforces by default. `resources.governor.mode: "dark"` remains available

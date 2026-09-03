@@ -399,7 +399,7 @@ In the GitHub repo settings → Webhooks → Add webhook:
 **Option A — Custom header (simplest):**
 GitHub webhooks don't support custom `Authorization` headers natively. An operator may configure a separate trusted proxy that adds the bearer header, but the token must remain outside agent commands and model context.
 
-**Option B — Gateway-owned HMAC validation:**
+**Option B — Runtime-owned HMAC validation:**
 Use a persistent Flowdown webhook trigger with `signingSecretRef` and grant its
 `flow-webhook:<workspaceId>:<flowName>:<name>` integration principal permission
 to use that vault item. The runtime verifies the raw request before the payload
@@ -440,7 +440,7 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
 - [ ] **Disable session key overrides** — keep `allowRequestSessionKey: false` unless needed
 - [ ] **Restrict session key prefixes** — if overrides enabled, set `allowedSessionKeyPrefixes: ["hook:"]`
 - [ ] **Keep behind proxy** — hooks should be behind Traefik/Caddy/Cloudflare, not exposed directly
-- [ ] **Validate signatures** — use the gateway-owned HMAC verifier; transforms never receive signing secrets
+- [ ] **Validate signatures** — use the runtime-owned HMAC verifier; transforms never receive signing secrets
 - [ ] **Don't trust content** — payloads are wrapped with safety boundaries by default; only set `allowUnsafeExternalContent: true` for fully trusted internal sources
 
 ---

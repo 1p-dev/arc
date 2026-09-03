@@ -12,7 +12,7 @@
  *
  * The subject is `runtime/src/flowdown/ingress/readiness.ts`; plugin modules
  * reach the assessors through the `easy/plugin-sdk/easy-flowdown` seam, but
- * not this reduction -- it stays gateway-only.
+ * not this reduction -- it stays runtime-only.
  */
 
 import { describe, expect, it } from "vitest";

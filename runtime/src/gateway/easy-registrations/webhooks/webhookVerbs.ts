@@ -21,7 +21,7 @@
 // programmer errors throw.
 
 import type { EasyPluginApi } from "../../../plugins/types.js";
-// The unified-endpoint registry is gateway-owned (Plan 04); we read it via the
+// The unified-endpoint registry is runtime-owned (Plan 04); we read it via the
 // plugin-sdk re-export (plugin -> gateway, the allowed direction). webhook.list
 // surfaces it; the lifecycle RPCs manage it.
 import { listEndpoints, revokeEndpoint, setEndpointEnabled } from "../../../infra/webhook-endpoints.js";

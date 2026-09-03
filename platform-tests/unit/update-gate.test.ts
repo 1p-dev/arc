@@ -11,7 +11,7 @@ import {
   seedUpdateDbIfMissing,
   updateDbPath,
 } from "../../runtime/src/update-gate/index.js";
-// The gate is gateway-owned and so is resolving the shipped notes (chunk 23);
+// The gate is runtime-owned and so is resolving the shipped notes (chunk 23);
 // the notes ship as a gateway asset since ruling R4.
 import { easyShippedUpdatesDirCandidates } from "../../runtime/src/update-gate/shipped-updates-dir.js";
 import { resolveEasyPackageRootSync } from "../../runtime/src/infra/openclaw-root.js";

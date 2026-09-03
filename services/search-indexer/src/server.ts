@@ -261,7 +261,7 @@ export function buildMembershipFilter(membership: SearchMembership | undefined):
   if (workspaces) branches.push(`(d.type = 'workspace_file' AND ${workspaces})`);
 
   // Agent documents identify themselves by either column, so both are checked --
-  // the gateway-side filter reads `agent_id || source_id` for the same reason.
+  // the runtime-side filter reads `agent_id || source_id` for the same reason.
   const agentsById = idsIn("d.agent_id", membership.agents);
   const agentsBySource = idsIn("d.source_id", membership.agents);
   if (agentsById && agentsBySource) {

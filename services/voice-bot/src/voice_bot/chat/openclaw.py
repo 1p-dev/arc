@@ -41,7 +41,7 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
             # Model Router surface. The gateway reads this header and nothing
             # else to mark a request as a live call, so without it every spoken
             # turn resolves as `surface=api` and a `surface=voice` rule only
-            # ever reaches the gateway-side prime turn.
+            # ever reaches the runtime-side prime turn.
             "x-easy-routing-surface": "voice",
         }
 

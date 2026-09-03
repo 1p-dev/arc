@@ -13,7 +13,7 @@
  * fail before the change ships.
  *
  * Companion: tool discovery / tools_list / tools_search filtering is
- * checked separately by the gateway-side scoping tests. This file
+ * checked separately by the runtime-side scoping tests. This file
  * locks in the SOURCE-OF-TRUTH arrays in agent-groups-access.ts +
  * agent-tool-groups.ts.
  */

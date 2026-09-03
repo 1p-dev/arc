@@ -3,7 +3,7 @@
  *
  * The search indexer is a separate service that mirrors this HTTP surface's
  * wire shape in its own parser. On 2026-08-04 the gateway re-sourced compaction
- * reports from native entries, dropped `reportEntryId`, and every gateway-side
+ * reports from native entries, dropped `reportEntryId`, and every runtime-side
  * caller kept working while the indexer's parser threw on every session that
  * had a report — silently disabling full reindex for twelve days. Nothing
  * failed, because the indexer's fixtures still described the retired shape and

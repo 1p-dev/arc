@@ -128,7 +128,7 @@ Once `wait` returned `connected: true`, the runtime brings the WhatsApp account 
 If the self-message doesn't appear within ~30s:
 
 1. Ask the user to open **WhatsApp → Settings → Linked Devices** on the phone and look for the device entry that matches the link time.
-2. **If the device is NOT listed**: linking timed out on the phone side; this is the broken-connect state. Call `whatsapp_connect({ action: "disconnect" })` to clear the bogus credentials gateway-side, then start over from Step 2 once all channel config is stable. The next start is a fresh device-link attempt, so count it against WhatsApp's 3-per-hour allowance and confirm first if it is the third.
+2. **If the device is NOT listed**: linking timed out on the phone side; this is the broken-connect state. Call `whatsapp_connect({ action: "disconnect" })` to clear the bogus credentials runtime-side, then start over from Step 2 once all channel config is stable. The next start is a fresh device-link attempt, so count it against WhatsApp's 3-per-hour allowance and confirm first if it is the third.
 3. **If the device IS listed**: the device link completed on both sides. Re-check the chosen DM policy. For the recommended `"allowlist"` setup, the user's number must be in `allowFrom`. Then run `whatsapp_connect({ action: "status" })`. If status is healthy and config is right but inbound still does not arrive, this is a routing problem. Surface it to the operator.
 
 Do **not** try to "wait a bit longer" or call `wait` again — once the phone has timed out, no amount of patience brings the link back. Disconnect, then retry.

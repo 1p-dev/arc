@@ -266,7 +266,7 @@ export async function prepareAgentExecRuntime(
   // defaults to exactly such a directory, so EVERY harness failed there, on
   // both bare metal and k8s, however healthy it actually was.
   //
-  // Grant traverse on the gateway-owned ancestors and rwx on the directory
+  // Grant traverse on the runtime-owned ancestors and rwx on the directory
   // itself, the same shape the credential-bundle grant uses. Fails soft: the
   // spawn then hits the same EACCES it would have anyway.
   if (!isInside(workspaceRoot, params.workdir)) {

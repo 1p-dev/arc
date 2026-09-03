@@ -66,7 +66,7 @@ function computeWebhooksCapability(): FeatureStatus {
   // A public URL alone is not enough: with `hooks.enabled` off the gateway serves
   // no inbound webhook at all, so reporting "available" here left the Webhooks page
   // showing a live-ingress banner over endpoints that could never answer (ticket
-  // 2408). The gate is checked properly gateway-side on every create and request;
+  // 2408). The gate is checked properly runtime-side on every create and request;
   // this is the advisory copy, so a config read that fails stays out of the way
   // rather than claiming the feature is off.
   if (!areInboundHooksEnabled()) {

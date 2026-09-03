@@ -185,7 +185,7 @@ function createUnavailableConnectionsRuntime(): PluginRuntime["connections"] {
 }
 
 // ── Process-global gateway subagent runtime ─────────────────────────
-// The gateway creates a real subagent runtime during startup, but gateway-owned
+// The gateway creates a real subagent runtime during startup, but runtime-owned
 // plugin registries may be loaded (and cached) before the gateway path runs.
 // A process-global holder lets explicitly gateway-bindable runtimes resolve the
 // active gateway subagent dynamically without changing the default behavior for

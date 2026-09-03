@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 # Connect & Credentials Router
 
-A thin map for "connect / hook up / authenticate / store a key / add my secret." Start named business connections with the gateway-owned `connections` catalogue. It publishes the adapter's staged `user_prompt` forms and capabilities, so a new service normally adds an adapter manifest rather than another agent tool. Load the named walkthrough skill when the catalogue adapter points to one.
+A thin map for "connect / hook up / authenticate / store a key / add my secret." Start named business connections with the runtime-owned `connections` catalogue. It publishes the adapter's staged `user_prompt` forms and capabilities, so a new service normally adds an adapter manifest rather than another agent tool. Load the named walkthrough skill when the catalogue adapter points to one.
 
 ## The rule that fixes the common failure
 

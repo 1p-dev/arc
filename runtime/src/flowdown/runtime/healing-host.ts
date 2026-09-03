@@ -13,7 +13,7 @@
  * The slot is `resolveGlobalSingleton(Symbol.for(...))` because the plugin
  * loader evaluates gateway modules a SECOND time through jiti: a
  * module-scoped variable here would leave the plugin registering into one copy
- * while gateway-side callers read another, and healing would look
+ * while runtime-side callers read another, and healing would look
  * unregistered on a system that had registered it.
  *
  * First call wins, and a later call in the same process is a NO-OP.

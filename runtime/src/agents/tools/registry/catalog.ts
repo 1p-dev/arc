@@ -1,7 +1,7 @@
 /**
  * The tool catalog: every tool an agent can discover, with the metadata
  * `tools_search`, `context_search`'s tool source, the `agent.tools.catalogue`
- * RPC and the not-found classifier read. Gateway-owned (plugin migration,
+ * RPC and the not-found classifier read. Runtime-owned (plugin migration,
  * chunk 05); the plugin reaches it through `easy/plugin-sdk/easy-tool-registry`.
  *
  * Plugin tools are registered via `api.registerTool(factory)`. The plugin's

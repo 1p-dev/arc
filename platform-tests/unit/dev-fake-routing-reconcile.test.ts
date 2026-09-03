@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * `dev-fake/routing.ts` (gateway-owned since chunk 11) had no coverage. It is the one boot step of
+ * `dev-fake/routing.ts` (runtime-owned since chunk 11) had no coverage. It is the one boot step of
  * this fixture that talks to the router, and it runs on EVERY boot -- including
  * with the flag off, where its job is to remove the fake routes. Two properties
  * matter and neither was held:

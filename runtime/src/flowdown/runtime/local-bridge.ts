@@ -156,7 +156,7 @@ export function startFlowRuntimeLocalBridge(
         // sees ok:true and returns the envelope as the success payload —
         // the artifact then destructures undefined fields out of it and
         // crashes downstream with a confusing error. Mirror the
-        // gateway-side isErrorEnvelope check in registerRuntimeMethod.
+        // runtime-side isErrorEnvelope check in registerRuntimeMethod.
         if (isErrorEnvelope(payload)) {
           writeJson(res, 500, { ok: false, error: payload });
           return;

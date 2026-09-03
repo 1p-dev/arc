@@ -9,7 +9,7 @@
  *   - Each gateway process gets a fresh restart GUID at boot.
  *   - On run start we record {sessionKey, runId, instanceId} in a tiny file;
  *     on run end/error we remove it.
- *   - At boot, stale sessions are handed to the gateway-owned durable session
+ *   - At boot, stale sessions are handed to the runtime-owned durable session
  *     input queue. The interrupted process GUID identifies this restart, and
  *     the queue consumes its continuation atomically on claim, before attempting
  *     it, so the same restart can never be replayed.

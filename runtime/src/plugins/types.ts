@@ -1569,7 +1569,7 @@ export type PluginHookBeforePromptBuildResult = {
    */
   appendSystemContext?: string;
   /**
-   * Appended after gateway-owned standing guidance as the final system-prompt
+   * Appended after runtime-owned standing guidance as the final system-prompt
    * section. Use only when ordering is part of the content contract.
    */
   appendFinalSystemContext?: string;

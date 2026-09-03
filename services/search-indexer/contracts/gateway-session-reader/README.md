@@ -1,19 +1,19 @@
 # Gateway session-reader contract
 
-The search indexer is a separate service that reads chat history over HTTP from the gateway. It mirrors the gateway's wire shape in its own parser, which means the two can drift, and drift here is silent: the gateway keeps serving every internal caller correctly while the indexer throws on real data.
+The search indexer is a separate service that reads chat history over HTTP from the runtime. It mirrors the runtime's wire shape in its own parser, which means the two can drift, and drift here is silent: the runtime keeps serving every internal caller correctly while the indexer throws on real data.
 
-That is not hypothetical. On 2026-08-04 commit `fa9f51ae1` re-sourced compaction reports from native Pi `type:"compaction"` entries and dropped `reportEntryId` from the record. The commit was right that no gateway-side call site changed. The indexer's parser still required the retired field, so every session carrying a report made `readReports` throw, which aborted the whole ~89k-document sweep. Full reindex was unavailable from 2026-08-04 until 2026-08-16 and nothing went red, because both suites tested against their own idea of the payload: the indexer's fixtures still described the old shape, and the gateway's endpoint test asserted a subset with `toMatchObject`, which cannot see a field disappear.
+That is not hypothetical. On 2026-08-04 commit `fa9f51ae1` re-sourced compaction reports from native Pi `type:"compaction"` entries and dropped `reportEntryId` from the record. The commit was right that no runtime-side call site changed. The indexer's parser still required the retired field, so every session carrying a report made `readReports` throw, which aborted the whole ~89k-document sweep. Full reindex was unavailable from 2026-08-04 until 2026-08-16 and nothing went red, because both suites tested against their own idea of the payload: the indexer's fixtures still described the old shape, and the runtime's endpoint test asserted a subset with `toMatchObject`, which cannot see a field disappear.
 
 This directory is the fix. `contract.json` is the single description of what the three reader endpoints emit, and both services test against it.
 
 ## The files
 
-- **`contract.json`** — for each endpoint: the request form, a `shape` declaration, and a `sample` payload captured from the live gateway.
+- **`contract.json`** — for each endpoint: the request form, a `shape` declaration, and a `sample` payload captured from the live runtime.
 - **`check-shape.mjs`** — the checker, imported by both test suites so they cannot disagree about what the contract means.
 - **Producer test** — `runtime/src/gateway/session-reader-contract.test.ts` boots the real gateway, fetches all three endpoints with a real `history.read` key, and checks the live responses against `shape`.
 - **Consumer test** — `search-indexer/src/__tests__/gateway-reader-contract.test.ts` replays each `sample` through the indexer's real `createGatewayHistoryReader` client.
 
-The coupling is what gives the guard its teeth. Change the gateway's output and the producer test fails, because `shape` no longer describes reality. The only way to make it pass is to edit `contract.json`, which immediately re-points the consumer test at the new payload and tells you whether the indexer's parser survives it. Neither side can move alone.
+The coupling is what gives the guard its teeth. Change the runtime's output and the producer test fails, because `shape` no longer describes reality. The only way to make it pass is to edit `contract.json`, which immediately re-points the consumer test at the new payload and tells you whether the indexer's parser survives it. Neither side can move alone.
 
 ## Shape declarations
 
@@ -30,7 +30,7 @@ Nulls are load-bearing, not noise. A detail-less compaction produces a report ro
 
 ## Changing the wire
 
-1. Make the gateway change.
+1. Make the runtime change.
 2. Run the producer test. It fails and names each path that moved.
 3. Update `contract.json`: adjust `shape`, and re-capture `sample` from the live response rather than editing it by hand. A sample that was typed rather than observed is exactly the thing that failed to catch the 2026-08-04 change.
 4. Run the consumer test. If the indexer's parser cannot take the new shape, fix the parser, or make the change additive.
@@ -49,7 +49,7 @@ cd search-indexer && npm run test:contract
 
 The contract sits inside `services/search-indexer/` rather than at the repo root because it is consumer-driven and because the search-indexer image builds with this package directory as its Docker context. Keeping it here means the image can run the consumer test as a build gate (`npm run test:contract`, wired into the Dockerfile) without widening the build context to the whole repository. The gateway's test reaches in by relative path; the runtime image never needs the contract, since `runtime/**/*.test.ts` is dockerignored.
 
-That build gate is deliberately one file. It replays recorded payloads through the real client, needs no network, database or gateway, and takes about a second. Resist adding the rest of the suite to it: it is a smoke check on the wire contract, and a slow gate is one people delete.
+That build gate is deliberately one file. It replays recorded payloads through the real client, needs no network, database or runtime, and takes about a second. Resist adding the rest of the suite to it: it is a smoke check on the wire contract, and a slow gate is one people delete.
 
 ## What this does not cover
 

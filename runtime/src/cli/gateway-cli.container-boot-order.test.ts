@@ -370,7 +370,7 @@ describe("container gateway boot order", () => {
   });
 
   it("still fails closed for an ordinary CLI command on the source-less config", async () => {
-    // The human contract is the config-guard's gateway-only allowance, and the
+    // The human contract is the config-guard's runtime-only allowance, and the
     // F1 salvage must not widen it: sanitize is a boot-path read, the guard
     // reads the STRICT snapshot, and `message` on this config still exits 1.
     const fixture = await createContainerFixture({ installsRecord: { version: "1.0.0" } });

@@ -607,7 +607,7 @@ describe("role coverage", () => {
     expect(agentAt).toBeGreaterThan(projectAt);
   });
 
-  it("excludes the engram agent, which owns a gateway-side prompt boundary", async () => {
+  it("excludes the engram agent, which owns a runtime-side prompt boundary", async () => {
     state.sessionProjects.set("agent:engram:aa:1", "proj-alpha");
     writeSiteFile("Site rule.");
     writeProjectFile("proj-alpha", "Project rule.");

@@ -12,7 +12,7 @@
 // to a different service), but registration is blocked elsewhere so
 // no rows ever exist to match.
 //
-// Simple HMAC verification is gateway-owned and resolves a native vault
+// Simple HMAC verification is runtime-owned and resolves a native vault
 // reference through an integration grant. Provider-specific signing schemes
 // need a trusted verifier; secret material never enters the artifact.
 

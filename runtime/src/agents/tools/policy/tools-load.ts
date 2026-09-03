@@ -19,7 +19,7 @@
  * Loads PERSIST for the rest of the session. Re-loading an already-loaded
  * tool is a no-op -- detected and skipped.
  *
- * Gateway-owned since chunk 07 stage two, beside the policy it enforces: the
+ * Runtime-owned since chunk 07 stage two, beside the policy it enforces: the
  * hard exclusions, the per-agent allowlist and the owner-only names are all
  * this directory's. The plugin still REGISTERS the tool (`api.registerTool`
  * with this factory, through `easy/plugin-sdk/easy-tool-visibility`), so what

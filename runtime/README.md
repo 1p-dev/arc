@@ -48,9 +48,9 @@ itself is renamed to `gateway/` at the end of the migration.
 ```bash
 pnpm install          # workspace install (root + extensions)
 pnpm build            # full build -> dist/
-pnpm gateway:dev      # run the gateway from source (dev)
+pnpm gateway:dev      # run the runtime from source (dev)
 pnpm gateway:watch    # run from source with watch/restart
 ```
 
-The production gateway image is built by the repository root `Dockerfile`,
+The production runtime image is built by the repository root `Dockerfile`,
 which compiles this directory from source. See [dev-skills/build/SKILL.md](../dev-skills/build/SKILL.md).

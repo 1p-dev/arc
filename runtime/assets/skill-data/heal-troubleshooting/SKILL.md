@@ -79,7 +79,7 @@ Routing: model/provider-side classes (auth, outage, stale/`Unknown model`) -> `h
 
 ## 4. Known faults with a safe repair tool
 
-Before reaching for admin-level action, check whether the symptom matches a known fault that already has a tested in-process repair. These tools are dry-run first, use the gateway-owned stores and have hard caps.
+Before reaching for admin-level action, check whether the symptom matches a known fault that already has a tested in-process repair. These tools are dry-run first, use the runtime-owned stores and have hard caps.
 
 ### Missing / broken chat in the sidebar -- `oc_session_index_repair`
 

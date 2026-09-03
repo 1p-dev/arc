@@ -112,7 +112,7 @@ export interface EntryMeta {
   seqKind: TranscriptSeqEntryKind | null;
   /** Occupies one `seq` slot -- numbered identically to chat.history.page
    *  (message, compaction, or model/effort switch marker). The classifier is
-   *  gateway-owned (the session-transcript seam died with its last plugin consumer, chunk 22 series 3), so the
+   *  runtime-owned (the session-transcript seam died with its last plugin consumer, chunk 22 series 3), so the
    *  seqs the UI sends to fork/rewind/delete count the same records. */
   isSeqEntry: boolean;
   /** Assistant entry carrying at least one toolCall block. */

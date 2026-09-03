@@ -25,7 +25,7 @@ import {
 /**
  * Handle `onboard.oauth.refresh` RPC.
  *
- * Sends operator refresh intent to the gateway-owned provider dispatcher and
+ * Sends operator refresh intent to the runtime-owned provider dispatcher and
  * two-phase persistence coordinator.
  *
  * Params:

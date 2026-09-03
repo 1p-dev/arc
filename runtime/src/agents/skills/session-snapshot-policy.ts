@@ -5,7 +5,7 @@ export type AgentSkillsSnapshotResolution<T> = {
   needsPersistence: boolean;
 };
 
-/** Engram has a gateway-owned prompt and native tool surface, so it must not
+/** Engram has a runtime-owned prompt and native tool surface, so it must not
  * discover, load, or persist workspace skills. Ordinary agents retain their
  * existing snapshot resolution path. */
 export function resolveAgentSkillsSnapshotForRun<T>(params: {

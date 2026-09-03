@@ -15,7 +15,7 @@ import { registerNodesStatusCommands } from "./register.status.js";
 export function registerNodesCli(program: Command) {
   const nodes = program
     .command("nodes")
-    .description("Manage gateway-owned nodes (pairing, status, invoke, and media)")
+    .description("Manage runtime-owned nodes (pairing, status, invoke, and media)")
     .addHelpText(
       "after",
       () =>

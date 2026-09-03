@@ -41,7 +41,7 @@ export type {
  * as the expected identity: that is how a Space swapped underneath a caller is
  * detected rather than silently rebuilt. The internals the maintenance runs on
  * -- the layout table, the deferral signal, the containment check -- stay
- * gateway-only.
+ * runtime-only.
  */
 export {
   canonicalMemorySpaceRoot,

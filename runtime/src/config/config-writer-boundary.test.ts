@@ -640,7 +640,7 @@ describe("production config writer boundary", () => {
       // The boot chain's pluginData migration, formerly plugin/src/boot/init.ts,
       // moved into the gateway's boot sequence in plugin-migration chunk 23.
       "runtime/src/gateway/easy-boot.ts",
-      // Gateway-owned since chunk 11; a pin by path follows the file it pins.
+      // Runtime-owned since chunk 11; a pin by path follows the file it pins.
       "runtime/src/dev-fake/index.ts",
     ]) {
       const source = await readRepoSource(caller);

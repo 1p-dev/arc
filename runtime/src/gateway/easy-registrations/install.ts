@@ -126,7 +126,7 @@ import { createFlowPatchTool } from "./runtime/flowPatchTool.js";
 import { createFlowInstantiateTool } from "./runtime/flowInstantiateTool.js";
 import { createFlowStepTool } from "../../agents/tools/flowdown/flow-step.js";
 import { createFlowResponseTool } from "./runtime/flowResponseTool.js";
-// The sessions domain is gateway-owned (runtime src/sessions, src/chat-catalog,
+// The sessions domain is runtime-owned (runtime src/sessions, src/chat-catalog,
 // src/agents/tools/sessions); the plugin still registers its hooks and tools
 // and starts its reaper, through the migration seam, until chunks 22 and 23
 // take those registrations too.
@@ -138,7 +138,7 @@ import { sessionIndexReassignProject } from "../../chat-catalog/session-index.js
 import { createActiveRunsTool } from "../../agents/tools/active-runs.js";
 import { createSubagentRunsTool } from "../../agents/tools/subagent-runs.js";
 import { createFlushModelCachesTool, registerModelCacheFlushMethod } from "../../agents/tools/model-cache-flush.js";
-// The two ACP harness tools, now gateway-owned. oc_acp_test is the smoke test
+// The two ACP harness tools, now runtime-owned. oc_acp_test is the smoke test
 // that surfaces the real ACP error (e.g. "Authentication required") instead of
 // an opaque acpx exit code; oc_acpx_setup is the safe, idempotent config enable
 // via the sanctioned writer, plus status.

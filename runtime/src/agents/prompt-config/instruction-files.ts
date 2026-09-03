@@ -50,7 +50,7 @@ export const INSTRUCTION_RENDER_MAX_CHARS = 20_000;
  *   - sandboxed (jailed) agents, whose operating contract is the sandbox
  *     kernel plus their own `AGENTS.md`, and which must not be handed
  *     host-side instructions or their filesystem locations.
- *   - engram, which runs on a gateway-owned prompt boundary.
+ *   - engram, which runs on a runtime-owned prompt boundary.
  *
  * Passthrough never reaches either call site: its base prompt is suppressed
  * upstream.

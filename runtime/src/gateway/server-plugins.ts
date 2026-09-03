@@ -658,7 +658,7 @@ function createGatewaySubagentRuntime(options?: {
 }
 
 /**
- * Gateway-only dispatch for a durable session-input row. Ambient request
+ * Runtime-only dispatch for a durable session-input row. Ambient request
  * authority is ignored; only the narrow run/model authorization stored on
  * that row is delegated to the agent turn.
  */
@@ -692,7 +692,7 @@ export function loadGatewayPlugins(params: {
 }) {
   setPluginSubagentOverridePolicies(params.cfg);
   // Set the process-global gateway subagent runtime BEFORE loading plugins.
-  // Gateway-owned registries may already exist from schema loads, so the
+  // Runtime-owned registries may already exist from schema loads, so the
   // gateway path opts those runtimes into late binding rather than changing
   // the default subagent behavior for every plugin runtime in the process.
   const gatewaySubagent = createGatewaySubagentRuntime();

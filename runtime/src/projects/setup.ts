@@ -388,7 +388,7 @@ export async function ensureProjectDefaults(): Promise<ProjectDefaultsReconcileR
 
 /**
  * Cover compatibility callers which still use the gateway's built-in
- * project.create method. Creation itself remains gateway-owned; this listener
+ * project.create method. Creation itself remains runtime-owned; this listener
  * asynchronously adds the plugin-owned Workspace resources afterwards.
  */
 export function registerProjectDefaultWorkspaceReconciler(

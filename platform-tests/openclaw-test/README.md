@@ -43,7 +43,7 @@ client.close();
 
 ### `GatewaySSH`
 
-SSH shell into the gateway host. Query DB, read config, check processes.
+SSH shell into the runtime host. Query DB, read config, check processes.
 
 ```typescript
 import { GatewaySSH } from "openclaw-test";
@@ -57,7 +57,7 @@ const output = await ssh.exec("ls -la ~/.openclaw/");
 // Query the orchestration database
 const rows = await ssh.queryDb("SELECT * FROM jobs WHERE status = 'active'");
 
-// Read gateway config
+// Read runtime config
 const config = await ssh.gatewayConfig();
 
 // Check service status
@@ -152,8 +152,8 @@ await teardownTestContext(ctx);
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENCLAW_URL` | Yes | -- | Gateway URL (e.g. `openclaw.gateway:18789`) |
-| `OPENCLAW_TOKEN` | Yes | -- | Gateway auth token |
+| `OPENCLAW_URL` | Yes | -- | Runtime URL (e.g. `openclaw.gateway:18789`) |
+| `OPENCLAW_TOKEN` | Yes | -- | Runtime auth token |
 | `GATEWAY_SSH_HOST` | No | `openclaw.gateway` | SSH host |
 | `GATEWAY_SSH_USER` | No | `operator` | SSH username |
 | `GATEWAY_SSH_KEY` | No | `~/.ssh/id_ed25519` | SSH private key path |

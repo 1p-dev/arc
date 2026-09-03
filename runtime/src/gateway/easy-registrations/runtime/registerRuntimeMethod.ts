@@ -33,7 +33,7 @@ export function registerRuntimeMethod(
       // The handlers in v4 sometimes return an {error, message}
       // envelope to signal a controlled-failure outcome (e.g.
       // run_not_found). Surface those as respond(false, ...) so the
-      // gateway-side caller sees an error rather than a success
+      // runtime-side caller sees an error rather than a success
       // wrapping the error envelope.
       if (isErrorEnvelope(payload)) {
         respond(false, payload);

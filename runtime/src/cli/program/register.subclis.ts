@@ -111,7 +111,7 @@ const entries: SubCliEntry[] = [
   },
   {
     name: "nodes",
-    description: "Manage gateway-owned node pairing and node commands",
+    description: "Manage runtime-owned node pairing and node commands",
     hasSubcommands: true,
     register: async (program) => {
       const mod = await import("../nodes-cli.js");

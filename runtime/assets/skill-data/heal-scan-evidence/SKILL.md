@@ -184,7 +184,7 @@ curl -s http://localhost:8080/health        -- pod-level readiness signal
 
 **Fold admin API (port 3030):**
 
-Do not inspect an admin key or call this API directly from an agent process. Use the Fold tools routed by `fold-api` and the Fold service log. A `providers_unavailable` log entry with no configured embedding provider means Fold is paused; recovery is Fold-side, not gateway-side. If the trusted tools cannot expose the required health detail, hand the check to `main` or the operator.
+Do not inspect an admin key or call this API directly from an agent process. Use the Fold tools routed by `fold-api` and the Fold service log. A `providers_unavailable` log entry with no configured embedding provider means Fold is paused; recovery is Fold-side, not runtime-side. If the trusted tools cannot expose the required health detail, hand the check to `main` or the operator.
 
 **Runtime (port 18789):**
 

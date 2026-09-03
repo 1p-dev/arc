@@ -2,7 +2,7 @@ import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import type { SystemEntryType } from "../sessions/system-entry.js";
 
 /**
- * Gateway-owned security ceiling for the reserved Engram agent. This is
+ * Runtime-owned security ceiling for the reserved Engram agent. This is
  * intentionally independent of plugin prompt and tool-policy hooks: a hook
  * failure must never widen the runtime surface.
  */
@@ -117,7 +117,7 @@ export function resolveSystemEntryToolDisable(params: {
 
 /**
  * Resolve the general plugin hook runner without exposing Engram runs to
- * observational or mutating hooks. The canonical prompt is gateway-owned and
+ * observational or mutating hooks. The canonical prompt is runtime-owned and
  * never passes through the plugin hook runner.
  */
 export function resolveGenericPluginHookRunner<T>(params: {

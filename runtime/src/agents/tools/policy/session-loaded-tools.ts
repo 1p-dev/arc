@@ -15,7 +15,7 @@
  * while gathering and must not become async for it. Writes go through
  * `SessionStore.update`, which holds a file lock and merges atomically.
  *
- * Gateway-owned since chunk 07 stage two; the plugin's tools-visibility,
+ * Runtime-owned since chunk 07 stage two; the plugin's tools-visibility,
  * tools_search and tools_list reach these through
  * `easy/plugin-sdk/easy-tool-visibility`.
  */

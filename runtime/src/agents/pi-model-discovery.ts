@@ -432,7 +432,7 @@ export async function discoverModels(
   // config rows win resolution first. Fail-open inside the helper. google and
   // cloud-ollama register only when a real credential exists (stage 5 gate).
   registerCuratedProviders(registry, resolveCuratedProviderGates(agentDir));
-  // Dev-only protocol harness. It is a gateway-owned registration rather than
+  // Dev-only protocol harness. It is a runtime-owned registration rather than
   // an openclaw.json row, and is absent unless its explicit environment gate is
   // enabled. All three shipped wire adapters share one loopback server.
   try {

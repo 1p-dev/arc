@@ -15,7 +15,7 @@ This is the most failure-prone section. Issue [#63](https://github.com/agency-ag
 ## READ FIRST -- provider connection has moved out of config
 
 Provider CONNECTION (endpoint, api type, enabled, discovery, order) now lives in
-the gateway-owned **providers store** (`providers.db`), not `openclaw.json`. A
+the runtime-owned **providers store** (`providers.db`), not `openclaw.json`. A
 config overlay re-injects each connected provider into `models.providers` for
 legacy readers -- always with `models: []`, because the model list comes from
 the runtime's baked-in **curated catalogue** (known brands) or **live

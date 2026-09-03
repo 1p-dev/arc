@@ -8,7 +8,7 @@
 // the instance serves a configuration nobody picked (#558).
 //
 // The stores cannot write the notice themselves. They live under agents/ and the
-// notice writer is gateway-side, so they publish here and the gateway subscribes
+// notice writer is runtime-side, so they publish here and the gateway subscribes
 // -- the same shape as the terminal-credential notices, and for the same reason.
 
 export type StoreOpenFailureEvent = {

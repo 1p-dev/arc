@@ -27,7 +27,7 @@ Find the chat with read-only evidence, widening only as needed:
 5. Inspect global Trash with the current-project filter first, then All Projects. A typed Trash proof takes precedence over archive-only recovery.
 6. Run `oc_sessions_find_reset_stubs` for one agent and a narrow key prefix when a live row points to an absent JSONL or a directive-only reset stub. Treat its archive proposals as candidates until the header and a few real turns match the intended chat.
 
-Do not use retired divergence scanners as an action source. They predate the gateway-owned catalogue, shared SessionStore and immutable Trash generation proof.
+Do not use retired divergence scanners as an action source. They predate the runtime-owned catalogue, shared SessionStore and immutable Trash generation proof.
 
 ## Choose the narrowest repair
 

@@ -71,10 +71,10 @@ Specs that don't pin a project run against `chromium`.
   surfaces that have produced the most operator bug reports: Memories
   stat-tile collisions, Alerts/Channels rows pushing buttons off-screen,
   topbar logo/avatar visibility, bottom-tab-bar tap targets, composer
-  not hidden by the tab bar. Skipped without gateway env vars.
+  not hidden by the tab bar. Skipped without runtime env vars.
 
   **Device-pairing caveat**: even with `PLAYWRIGHT_GATEWAY_URL` +
-  `PLAYWRIGHT_GATEWAY_TOKEN` set, the gateway will land the test browser
+  `PLAYWRIGHT_GATEWAY_TOKEN` set, the runtime will land the test browser
   on a "Device Pairing Required" screen — it stamps each browser/profile
   with a per-device identity and waits for approval. Two options to
   unblock these tests locally:
@@ -97,7 +97,7 @@ Specs that don't pin a project run against `chromium`.
   sizes to `ws-hot-path.baseline.json`. Fails on a method that joins the
   hot path, a response over 1.5x its recorded size, any response over
   128 KiB, or a fetch that starts repeating. Opt-in, because it needs a
-  live UI over a live gateway:
+  live UI over a live runtime:
 
   ```sh
   PLAYWRIGHT_WS_HOT_PATH=1 PLAYWRIGHT_NO_WEB_SERVER=1 \
@@ -119,7 +119,7 @@ Specs that don't pin a project run against `chromium`.
 ## Not yet covered
 
 - **Agent-to-agent handoff** (`HandoffCard` / `SubagentInlineTranscript`).
-  Needs a gateway with at least two agents wired up so a parent can
+  Needs a runtime with at least two agents wired up so a parent can
   spawn a subagent via `oc_sessions_spawn` and we can watch the inline
   transcript stream. The plumbing is there in `composer.spec.ts`'s
   beforeEach -- just add a test that submits a "/spawn ..." message and

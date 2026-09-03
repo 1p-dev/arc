@@ -829,7 +829,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // in place for rollback safety. The gateway now owns its derived index in
   // easy.db, and new plugin databases no longer create these tables.
   // Legacy context_sources/agent_context_defaults follow the same rule: the
-  // plugin imports them once into gateway-owned fold_sources/project_fold_sources
+  // plugin imports them once into runtime-owned fold_sources/project_fold_sources
   // in easy.db, then stops reading or writing them during normal operation.
   // Memory sleep columns. The durable start/run/fault fields close the
   // restart and failed-launch gaps left by the original in-process-only gate.

@@ -1,5 +1,5 @@
 /**
- * Compaction against the test harness provider -- gateway-side smoke.
+ * Compaction against the test harness provider -- runtime-side smoke.
  *
  * Deterministic and LLM-free: the harness answers every provider request,
  * including the compaction the overflow triggers. What this proves that a unit

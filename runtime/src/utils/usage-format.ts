@@ -31,7 +31,7 @@ type ModelsJsonCostCache = {
 
 let modelsJsonCostCache: ModelsJsonCostCache | null = null;
 
-// Cost index from the gateway-owned curated catalogue, keyed by modelKey. This
+// Cost index from the runtime-owned curated catalogue, keyed by modelKey. This
 // is the fallback that keeps usage cost display correct for curated models once
 // the model-system v2 scrub removes their rows from openclaw.json / models.json
 // (those rows carry the catalogue cost today, written by the boot injector).

@@ -46,7 +46,7 @@ import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js
  *    and the design says it keeps doing so, so this test must not accidentally
  *    pin it as inert.
  *  - `checkAndFixModelRouting` -- rewrites stale curated pins; the fixture pins
- *    no models at all, so it finds no edits. Gateway-owned since chunk 11
+ *    no models at all, so it finds no edits. Runtime-owned since chunk 11
  *    (`runtime/src/catalog/model-routing-check.ts`); the boot chain still
  *    reaches it through the `easy-model-routing-check` seam.
  *  - `ensureCoreAgents` -- the agent provisioning sweep, named here on

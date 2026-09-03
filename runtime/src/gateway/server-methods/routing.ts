@@ -47,7 +47,7 @@ import {
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
-// Model Router control plane. Routing data lives in the gateway-owned SQLite
+// Model Router control plane. Routing data lives in the runtime-owned SQLite
 // store (no config writes, no restarts): `routing.set` replaces the whole
 // table after Zod validation, `routing.test` is a pure simulation, the
 // session/activation methods back per-chat routes and scoped (voice)

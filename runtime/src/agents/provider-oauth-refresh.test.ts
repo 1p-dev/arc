@@ -66,7 +66,7 @@ describe("exchangeProviderOAuthCredential", () => {
     expect(pi.refreshPiOAuthCredential).not.toHaveBeenCalled();
   });
 
-  it("falls back to the gateway-owned Chutes exchange with the same signal", async () => {
+  it("falls back to the runtime-owned Chutes exchange with the same signal", async () => {
     const input = credential("chutes");
     const signal = new AbortController().signal;
     chutes.refreshChutesTokens.mockResolvedValue({

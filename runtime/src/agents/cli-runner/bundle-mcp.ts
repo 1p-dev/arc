@@ -15,7 +15,7 @@ type PreparedCliBundleMcpConfig = {
   cleanup?: () => Promise<void>;
   /** Managed temp dir holding the merged mcp.json, when one was written. The
    * caller must grant the runtime principal read access before an isolated
-   * spawn: the dir is 0700 gateway-owned and the backend runs as its own OS
+   * spawn: the dir is 0700 runtime-owned and the backend runs as its own OS
    * user. */
   mcpConfigDir?: string;
 };

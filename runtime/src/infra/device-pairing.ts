@@ -366,7 +366,7 @@ function scopesWithinApprovedDeviceBaseline(params: {
 }
 
 /**
- * Reconcile a gateway-owned device identity without opening an auto-pair path
+ * Reconcile a runtime-owned device identity without opening an auto-pair path
  * for user devices. The caller must supply a device ID that matches the public
  * key; only gateway startup calls this with its private on-disk identity.
  */

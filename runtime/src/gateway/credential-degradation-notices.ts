@@ -16,7 +16,7 @@ const log = createSubsystemLogger("secrets");
 // card; the agent sees the entry on replay. The operator notification (inbox
 // plus external channels) is the plugin's job, subscribed to the same event.
 //
-// Lives gateway-side so secrets/ stays free of gateway imports; wired from
+// Lives runtime-side so secrets/ stays free of gateway imports; wired from
 // server.impl.ts next to the resource-pressure notices.
 
 function titleCase(segment: string): string {

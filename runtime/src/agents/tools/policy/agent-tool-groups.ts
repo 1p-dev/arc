@@ -240,7 +240,7 @@ export const TOOLS_PROVISIONING = [
   // level. The underlying providers.connect RPC is admin-scoped too.
   "providers",
   // Tenant-owned OAuth setup. The native Easy tool accepts only native
-  // Vault references and keeps OAuth state and token handling gateway-side.
+  // Vault references and keeps OAuth state and token handling runtime-side.
   "connections",
   // Approve inbound DM pairing without shelling back into the Easy CLI. Main
   // only, beside the other operator-owned connection setup surfaces.

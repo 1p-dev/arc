@@ -64,7 +64,7 @@ describe("describeMediaToolLocalRoots", () => {
     try {
       managedRoot = resolveManagedEasyTmpDir();
     } catch {
-      // A host whose /tmp cannot carry a private gateway-owned root degrades to
+      // A host whose /tmp cannot carry a private runtime-owned root degrades to
       // the plain temp root by design, and there is nothing to assert there.
       return;
     }

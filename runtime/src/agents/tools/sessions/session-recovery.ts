@@ -101,7 +101,7 @@ const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Prom
   withLoopbackGateway(fn);
 
 /**
- * Populate the gateway-owned chat catalogue immediately after a transcript is
+ * Populate the runtime-owned chat catalogue immediately after a transcript is
  * adopted into the authoritative runtime store. The normal
  * session_start/message hooks do not run for an imported transcript, so
  * without this step the chat exists but remains invisible to catalogue

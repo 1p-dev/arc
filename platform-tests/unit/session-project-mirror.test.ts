@@ -44,7 +44,7 @@ function insertIndexRow(
          (sessionKey, sessionId, agentId, projectId, createdAt, updatedAt)
        VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(sessionKey, `id:${sessionKey}`, "main", projectId, updatedAt, updatedAt);
-  // The gateway-owned schema now repairs Project scope on INSERT. Corrupt the
+  // The runtime-owned schema now repairs Project scope on INSERT. Corrupt the
   // mirror explicitly to preserve this boot-reconciliation regression shape.
   db.prepare("UPDATE session_index SET projectId = ? WHERE sessionKey = ?").run(
     projectId,

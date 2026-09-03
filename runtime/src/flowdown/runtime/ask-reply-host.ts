@@ -11,7 +11,7 @@
  *
  * `resolveGlobalSingleton` rather than a module variable because the plugin
  * loader evaluates gateway modules a second time through jiti: registration
- * happens in the plugin's graph and every caller reads it gateway-side.
+ * happens in the plugin's graph and every caller reads it runtime-side.
  *
  * Registration is IDEMPOTENT and never throws. `register()` runs more than once
  * per process, and this is `runtime/dispatcher.ts`'s own capability -- the file

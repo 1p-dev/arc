@@ -941,7 +941,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return deliver(params);
     },
 
-    /** Gateway-only authority seam. Public runtime delivery never calls this method. */
+    /** Runtime-only authority seam. Public runtime delivery never calls this method. */
     deliverWithRunAuthority(
       params: DeliverSessionInputParams,
       runAuthority: SessionInputRunAuthority,
@@ -949,7 +949,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return deliver(params, { runAuthority });
     },
 
-    /** Gateway-only authorization seam. Public runtime callers cannot stamp rows. */
+    /** Runtime-only authorization seam. Public runtime callers cannot stamp rows. */
     deliverWithModelOverrideAuthorization(
       params: DeliverSessionInputParams,
     ): DeliverSessionInputResult {

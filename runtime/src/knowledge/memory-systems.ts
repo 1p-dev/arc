@@ -2154,7 +2154,7 @@ export function listTrashedMemorySystems(workspacePaths: string[]): TrashedMemor
  * Backfill the robust Fold binding (project_id / endpoint_url / token_var)
  * on memory_systems rows that have only the old slug-based fold_project set.
  *
- * Reads the gateway-owned Fold source store for each unbound row's
+ * Reads the runtime-owned Fold source store for each unbound row's
  * fold_project slug; if a
  * matching `fold:<slug>` source exists with config.projectId, copies the
  * UUID + url + tokenVar over. Runs once at boot (idempotent — a second

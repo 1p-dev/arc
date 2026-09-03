@@ -210,7 +210,7 @@ export type FlowRuntimeCredentialExecutor = (
 /**
  * The trusted credential-execution seam, on a process-wide slot rather than a
  * module variable. The plugin installs it at boot through the seam and every
- * reader here is gateway-side; the loader evaluates this module a second time,
+ * reader here is runtime-side; the loader evaluates this module a second time,
  * so a module variable would leave the installer writing one copy and the
  * readers finding none.
  */

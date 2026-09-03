@@ -273,7 +273,7 @@ export function installUncaughtExceptionHandler(): void {
     // rejection. Without this, a single channel's transient network blip could
     // crash-loop the entire tenant. Fatal runtime failures remain process-wide;
     // channel-owned config and unknown failures are isolated below, while other
-    // gateway-owned config and unknown failures still exit.
+    // runtime-owned config and unknown failures still exit.
     // Runtime-corruption signals remain process-fatal even when a plugin created
     // them. An account boundary must never hide an exhausted or broken runtime.
     if (isFatalError(error)) {

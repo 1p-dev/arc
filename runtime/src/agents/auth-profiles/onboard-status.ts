@@ -263,7 +263,7 @@ export type ProviderInfo = {
    *  `enabled: false`; #488). Provider-level intent, broader than the
    *  per-account `disabled` above: enforced at route compile and run-primary
    *  admission alike, so a true here means no model of this provider can be
-   *  picked, pinned or auto-selected. Always present; computed gateway-side
+   *  picked, pinned or auto-selected. Always present; computed runtime-side
    *  through the canon derivation with alias normalisation, so consumers never
    *  re-derive it. */
   providerSwitchedOff: boolean;

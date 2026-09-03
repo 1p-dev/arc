@@ -159,7 +159,7 @@ export function diagnoseGatewayMemory(params: {
     return {
       verdict: "healthy",
       headline: `The gateway holds ${mib(rss)} MiB, a normal share of the instance.`,
-      nextStep: "No gateway-side action needed; look at other processes if memory is tight.",
+      nextStep: "No runtime-side action needed; look at other processes if memory is tight.",
       shedableByAgent: true,
     };
   }

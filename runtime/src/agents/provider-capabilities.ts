@@ -48,7 +48,7 @@ const CORE_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities>> 
 };
 
 // THE authoritative static capability registry for BUNDLED provider plugins
-// (step 1 of moving bundled-provider data gateway-side, 2026-07-18). Resolution
+// (step 1 of moving bundled-provider data runtime-side, 2026-07-18). Resolution
 // consults THIS table first; the plugin-runtime lookup below runs ONLY for
 // providers absent here (workspace / third-party plugins). Before this flip,
 // every capability lookup -- including per-turn dispatch checks like

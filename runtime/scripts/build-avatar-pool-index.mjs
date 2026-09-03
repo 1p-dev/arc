@@ -65,7 +65,7 @@ try {
 // adopting a pool avatar later drops it from browse on the next rebuild.
 // The pack avatars are CONTENT and stay with the plugin until ruling R4 moves
 // them to runtime/assets at the end of the migration; this reach follows the
-// committed packs wherever they live. Absent packs (a gateway-only checkout)
+// committed packs wherever they live. Absent packs (a runtime-only checkout)
 // simply exclude nothing.
 const packsDir = path.join(runtimePackageRoot, "assets", "templates", "packs");
 const reservedHashes = new Set();

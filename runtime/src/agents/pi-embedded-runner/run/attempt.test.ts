@@ -159,7 +159,7 @@ describe("resolvePromptBuildHookResult", () => {
 });
 
 describe("resolveEngramPromptBuildResult", () => {
-  it("loads the gateway-owned prompt without consulting plugin hooks", async () => {
+  it("loads the runtime-owned prompt without consulting plugin hooks", async () => {
     await expect(resolveEngramPromptBuildResult({})).resolves.toEqual({
       canonicalPromptAvailable: true,
       systemPrompt: readEngramBasePrompt(),

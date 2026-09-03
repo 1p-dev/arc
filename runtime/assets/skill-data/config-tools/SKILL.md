@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 For any given tool call:
 1. `tools.deny` (global) -- absolute block
-2. `gateway.tools.deny` -- gateway-wide block
+2. `gateway.tools.deny` -- runtime-wide block
 3. `agents.list[].tools.deny` -- per-agent block
 4. `tools.allow` (global) -- absolute allowlist if set (overrides profile)
 5. `tools.alsoAllow` -- additive on top of profile

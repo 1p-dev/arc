@@ -669,7 +669,7 @@ export async function runCronIsolatedAgentTurn(params: {
             agentId,
             trigger: "cron",
             // Cron runs execute inside the gateway process and need the same
-            // explicit subagent late-binding as other gateway-owned runners.
+            // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,
             // Cron jobs are trusted local automation, so isolated runs should
             // inherit owner-only tooling like local `openclaw agent` runs.

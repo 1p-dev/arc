@@ -17,7 +17,7 @@
  * read as correct and still let the write through.
  *
  * Moved out of `plugin/src/rpc/prompt-config.ts` by chunk 13. Every module it
- * needs is gateway-owned, so it takes no dependencies from the host: the plugin
+ * needs is runtime-owned, so it takes no dependencies from the host: the plugin
  * keeps a thin registrar that hands over `api.registerGatewayMethod` and
  * nothing else. Pinned by `platform-tests/unit/prompt-config-rpc-contract.test.ts`.
  */

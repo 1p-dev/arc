@@ -2,7 +2,7 @@
 
 The operator's condition for a release is one sentence: **existing tenants on
 0.3.171 and later will all update seamlessly.** This harness proves it in
-Docker, at a named commit, with one command, against the real gateway.
+Docker, at a named commit, with one command, against the real runtime.
 
 ```
 bash scripts/lock.sh run --for 60 test-runner "boot matrix" -- bash scripts/boot-matrix/run.sh
@@ -31,12 +31,12 @@ around the whole run, as above, and say how long you will hold it.
 |---|---|---|
 | `tenant171` | A k8s tenant's PVC as it stood at v0.3.171, booting the current image | the shipped `CMD` (`sh /app/deploy/start.sh`) |
 | `tenant-fresh` | A brand-new k8s tenant: the same two chart-owned roots, both empty | the shipped `CMD` |
-| `fresh` | A brand-new home-default install: one empty home, no path env | the gateway entry, `--allow-unconfigured` |
+| `fresh` | A brand-new home-default install: one empty home, no path env | the runtime entry, `--allow-unconfigured` |
 | `baremetal` | A migrated bare-metal host: a real `~/.openclaw`, no path env, no mountpoint | the systemd-unit entry (`node /app/openclaw.mjs gateway`) |
 
 The two home-default shapes bind **loopback**. A non-loopback bind refuses to
 start without `gateway.controlUi.allowedOrigins`, which the tenant seed carries
-and a bare install does not; that refusal is the gateway working as designed and
+and a bare install does not; that refusal is the runtime working as designed and
 has nothing to do with a boot rehearsal. `/health` is polled from inside the
 container either way.
 
@@ -157,7 +157,7 @@ against the production file fails there. CI exercises those stages at tag time.
 
 Deliberately absent from the rehearsal image, and why none of it changes a boot
 verdict: the claw and easy-vault binaries (start.sh degrades to a warning and
-the gateway boots without the broker), chromium / playwright / acpx / mcporter
+the runtime boots without the broker), chromium / playwright / acpx / mcporter
 / uv (agent runtime tooling, reached long after readiness), sshd and the
 sandbox agent runtime (start.sh warns and continues), and `pnpm typecheck`
 inside the build (the lane ladder runs the host's typecheck; repeating it here

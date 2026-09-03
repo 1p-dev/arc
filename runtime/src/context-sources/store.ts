@@ -818,7 +818,7 @@ export function importLegacyFoldSourcesOnce(
  * owned only by agents that have since disappeared.
  *
  * The plugin identifies the orphan source IDs because it can see both the old
- * orchestration database and current project membership. This gateway-owned
+ * orchestration database and current project membership. This runtime-owned
  * transaction removes only the erroneous Default Project edge and manual flag
  * that predate the completed import. A source explicitly changed after cutover
  * is left untouched.

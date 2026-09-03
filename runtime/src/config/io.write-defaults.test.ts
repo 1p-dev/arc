@@ -20,7 +20,7 @@ import {
  * is sitting there looking deliberate (#454).
  *
  * Gateway-shaped on purpose: a runtime snapshot is active, which is the state
- * every gateway-side write happens in.
+ * every runtime-side write happens in.
  */
 describe("config writes persist only what the caller set", () => {
   it("adds no schema defaults the candidate never carried", async () => {

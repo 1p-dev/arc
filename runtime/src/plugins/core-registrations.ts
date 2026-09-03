@@ -221,7 +221,7 @@ export function resetCoreRegistrationsForTests(): void {
 /**
  * Commands the gateway registers ITSELF (plugin-migration chunk 23, ruling
  * R1). Same inversion as the hooks above: the definition module registers
- * itself from a gateway-only import, nothing here names it, and the loader
+ * itself from a runtime-only import, nothing here names it, and the loader
  * replays the list through `installCoreCommands()` after every activating
  * build -- core AFTER the registry entries, so during a migration window a
  * plugin-registered copy of the same name wins exactly as it did before the
@@ -254,7 +254,7 @@ export function clearCoreCommandsForTest(): void {
 /**
  * HTTP routes the gateway registers ITSELF (plugin-migration chunk 23, ruling
  * R1). Same inversion as the hooks and commands: the route module registers
- * itself from a gateway-only import, nothing here names it, and the
+ * itself from a runtime-only import, nothing here names it, and the
  * plugins-http dispatcher appends `coreHttpRoutes()` AFTER the active
  * registry's routes at match time -- so during a migration window a
  * plugin-registered route on the same path wins exactly as it did before its
@@ -288,7 +288,7 @@ export function clearCoreHttpRoutesForTest(): void {
  * twice in one turn -- so the cutover that populates this list deletes the
  * plugin's registrations in the same commit rather than relying on a
  * migration-window collision rule. The installer records each definition
- * into the tool registry itself (gateway-side probe), so nothing here names
+ * into the tool registry itself (runtime-side probe), so nothing here names
  * the registry's cone.
  */
 export function registerCoreToolFactory(factory: (ctx: unknown) => unknown): void {
