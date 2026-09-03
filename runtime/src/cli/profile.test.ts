@@ -7,7 +7,6 @@ import {
   readEasyEnv,
   setLegacyEnvNoticeEmitterForTests,
 } from "../canon/env-names.js";
-import { formatCliCommand } from "./command-format.js";
 import { applyCliProfileEnv, parseCliProfileArgs } from "./profile.js";
 
 describe("parseCliProfileArgs", () => {
@@ -101,9 +100,7 @@ describe("applyCliProfileEnv", () => {
 
     const resolvedHome = path.resolve("/srv/openclaw-home");
     expect(env.EASY_STATE_DIR).toBe(path.join(resolvedHome, ".openclaw-work"));
-    expect(env.EASY_CONFIG_PATH).toBe(
-      path.join(resolvedHome, ".openclaw-work", "openclaw.json"),
-    );
+    expect(env.EASY_CONFIG_PATH).toBe(path.join(resolvedHome, ".openclaw-work", "openclaw.json"));
   });
 });
 
@@ -163,72 +160,5 @@ describe("applyCliProfileEnv spelling discipline", () => {
     } finally {
       setLegacyEnvNoticeEmitterForTests(null);
     }
-  });
-});
-
-describe("formatCliCommand", () => {
-  it.each([
-    {
-      name: "no profile is set",
-      cmd: "openclaw doctor --fix",
-      env: {},
-      expected: "openclaw doctor --fix",
-    },
-    {
-      name: "profile is default",
-      cmd: "openclaw doctor --fix",
-      env: { EASY_PROFILE: "default" },
-      expected: "openclaw doctor --fix",
-    },
-    {
-      name: "profile is Default (case-insensitive)",
-      cmd: "openclaw doctor --fix",
-      env: { EASY_PROFILE: "Default" },
-      expected: "openclaw doctor --fix",
-    },
-    {
-      name: "profile is invalid",
-      cmd: "openclaw doctor --fix",
-      env: { EASY_PROFILE: "bad profile" },
-      expected: "openclaw doctor --fix",
-    },
-    {
-      name: "--profile is already present",
-      cmd: "openclaw --profile work doctor --fix",
-      env: { EASY_PROFILE: "work" },
-      expected: "openclaw --profile work doctor --fix",
-    },
-    {
-      name: "--dev is already present",
-      cmd: "openclaw --dev doctor",
-      env: { EASY_PROFILE: "dev" },
-      expected: "openclaw --dev doctor",
-    },
-  ])("returns command unchanged when $name", ({ cmd, env, expected }) => {
-    expect(formatCliCommand(cmd, env)).toBe(expected);
-  });
-
-  it("inserts --profile flag when profile is set", () => {
-    expect(formatCliCommand("openclaw doctor --fix", { EASY_PROFILE: "work" })).toBe(
-      "openclaw --profile work doctor --fix",
-    );
-  });
-
-  it("trims whitespace from profile", () => {
-    expect(formatCliCommand("openclaw doctor --fix", { EASY_PROFILE: "  jbopenclaw  " })).toBe(
-      "openclaw --profile jbopenclaw doctor --fix",
-    );
-  });
-
-  it("handles command with no args after openclaw", () => {
-    expect(formatCliCommand("openclaw", { EASY_PROFILE: "test" })).toBe(
-      "openclaw --profile test",
-    );
-  });
-
-  it("handles pnpm wrapper", () => {
-    expect(formatCliCommand("pnpm openclaw doctor", { EASY_PROFILE: "work" })).toBe(
-      "pnpm openclaw --profile work doctor",
-    );
   });
 });

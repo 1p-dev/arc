@@ -139,6 +139,9 @@ map_easy_env EASY_TURN_TIMING OPENCLAW_TURN_TIMING
 map_easy_env EASY_VAULT_KEY OPENCLAW_VAULT_KEY # secret-scan-ok: env mapping only
 map_easy_env EASY_VAULT_KEY_ID OPENCLAW_VAULT_KEY_ID # secret-scan-ok: env mapping only
 map_easy_env EASY_VAULT_ALLOW_ENV_KEY OPENCLAW_VAULT_ALLOW_ENV_KEY # secret-scan-ok: env mapping only
+# The tenant's PUBLIC gateway origin (plan 1.3). NOT EASY_GATEWAY_URL, which
+# is the former sidecar's INTERNAL URL and is set from a different chart value.
+map_easy_env EASY_GATEWAY_LISTEN_URL OPENCLAW_GATEWAY_URL
 # <<< easy-env-mapping
 
 # Classify the installation before this script creates any persistent state.
@@ -667,7 +670,7 @@ export EASY_SUPERVISED=1
 export OPENCLAW_SUPERVISED=1
 # util-linux su forwards TERM to its direct child. Replace the intermediary
 # shell so Kubernetes shutdown reaches the gateway's clean-shutdown handler.
-su -s /bin/sh node -c "exec env EASY_NO_RESPAWN=1 OPENCLAW_NO_RESPAWN=1 EASY_SUPERVISED=1 OPENCLAW_SUPERVISED=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &
+su -s /bin/sh node -c "exec env EASY_NO_RESPAWN=1 OPENCLAW_NO_RESPAWN=1 EASY_SUPERVISED=1 OPENCLAW_SUPERVISED=1 node /app/easy.mjs gateway --bind lan --port 18789" &
 OPENCLAW_PID=$!
 log "Gateway started (pid $OPENCLAW_PID)."
 

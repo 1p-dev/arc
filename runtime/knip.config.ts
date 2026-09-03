@@ -1,4 +1,5 @@
 const rootEntries = [
+  "easy.mjs!",
   "openclaw.mjs!",
   "src/index.ts!",
   "src/entry.ts!",

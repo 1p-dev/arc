@@ -50,7 +50,10 @@ describe("easy-vault packaging contract", () => {
     expect(dockerfile).toContain(
       "COPY --from=easy-vault-bin /easy-vault /usr/local/bin/easy-vault",
     );
-    expect(dockerfile).toContain("ln -s easy-vault /usr/local/bin/easy");
+    // R6 (2026-08-31): the runtime CLI owns the bare name `easy`, so the broker
+    // ships under its full name only. Pinned as an absence here and as the CLI
+    // owning that name in platform-tests/unit/easy-cli-naming.test.ts.
+    expect(dockerfile).not.toMatch(/ln -s\S* easy-vault \/usr\/local\/bin\/easy\b/u);
     expect(dockerfile).not.toMatch(/FROM\s+golang:/);
     expect(dockerfile).not.toMatch(/RUN\s+go\s+build/);
     expect(dockerfile).not.toMatch(/COPY\s+native\/easy-vault/);
@@ -190,7 +193,7 @@ describe("easy-vault packaging contract", () => {
     // literal: pinning the exact list meant adding one variable (EASY_SUPERVISED,
     // #416) failed this test while the contract it guards was untouched.
     const ENV_ASSIGNMENTS = String.raw`(?:[A-Z_][A-Z0-9_]*=\S+ )*`;
-    const GATEWAY_CMD = String.raw`node /app/openclaw\.mjs gateway --bind lan --port 18789`;
+    const GATEWAY_CMD = String.raw`node /app/easy\.mjs gateway --bind lan --port 18789`;
     expect(start).toMatch(
       new RegExp(String.raw`su -s /bin/sh node -c "exec env ${ENV_ASSIGNMENTS}${GATEWAY_CMD}" &`, "u"),
     );
@@ -228,7 +231,7 @@ describe("easy-vault packaging contract", () => {
       'RUNTIME_HELPER_SOURCE="${SCRIPT_DIR}/../plugin/scripts/runtime-principal.sh"',
     );
     expect(installer).toContain("/usr/local/bin/.runtime-principal.new");
-    expect(installer).toContain("ln -sfn easy-vault /usr/local/bin/easy");
+    expect(installer).not.toMatch(/ln -s\S* easy-vault \/usr\/local\/bin\/easy\b/u);
     expect(installer).toContain("ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal");
     expect(installer).toContain("openssh-client openssh-server passwd procps sudo util-linux");
     expect(installer).toContain('systemctl enable --now "$SSH_SERVICE"');

@@ -191,7 +191,7 @@ describe("restart sentinel message dedup", () => {
 
   it("points the operator at a command that exists rather than the disabled doctor", () => {
     const hint = formatDoctorNonInteractiveHint({ PATH: "/usr/bin:/bin" });
-    expect(hint).toContain("openclaw gateway status");
+    expect(hint).toContain("easy gateway status");
     expect(hint).not.toContain("doctor");
   });
 });

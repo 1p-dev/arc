@@ -2,12 +2,14 @@
 // the agent reports a model id. This includes custom models.json entries.
 
 import path from "node:path";
+import { CLI_LAUNCHER_BASENAMES } from "../canon/cli-launcher.js";
+import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
+import { curatedContextWindow } from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
 import { computeBackoff, type BackoffPolicy } from "../infra/backoff.js";
 import { consumeRootOptionToken, FLAG_TERMINATOR } from "../infra/cli-root-options.js";
 import { resolveEasyCodingAgentDir } from "./agent-paths.js";
-import { curatedContextWindow } from "../catalog/curated-models.js";
 import { lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { normalizeProviderId } from "./model-selection.js";
 
@@ -97,8 +99,8 @@ function isLikelyEasyCliProcess(argv: string[] = process.argv): boolean {
     .trim()
     .toLowerCase();
   return (
-    entryBasename === "openclaw" ||
-    entryBasename === "openclaw.mjs" ||
+    GATEWAY_PACKAGE_NAMES.includes(entryBasename) ||
+    CLI_LAUNCHER_BASENAMES.includes(entryBasename) ||
     entryBasename === "entry.js" ||
     entryBasename === "entry.mjs"
   );

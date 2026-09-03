@@ -4,22 +4,23 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * R1 stage 1 step 1: the gateway CLI answers to `easy` as well as `openclaw`.
+ * Plan step 1.3: the runtime CLI is `easy`, and it owns the bare name.
  *
- * The two names must stay the SAME entry point -- an alias, not a second CLI --
- * and both must ship, so the launcher stays in `files`. The old name is not
- * dropped here: tenants, the ops rule for pods (`node /app/openclaw.mjs ...`)
- * and every script in the tree still say `openclaw`, and removing it is stage 3
- * inside a rollback window.
+ * R1 stage 1 gave the package both `bin` names against one launcher file named
+ * `openclaw.mjs`. This step names the launcher after the product -- `easy.mjs`
+ * -- and keeps `openclaw.mjs` as a one-line shim, because the file PATH is a
+ * contract we do not own everywhere it is written down: the container CMD, the
+ * per-developer deploy scripts, hand-written systemd units on the hosts and an
+ * operator's muscle memory all say `openclaw.mjs`. The shim is what makes the
+ * rename a rename rather than a breakage, and it is why both files stay in
+ * `files`.
  *
- * The `bin` map governs npm and pnpm installs (developer machines, the public
- * installer). It does NOT put the CLI on PATH inside the tenant image: the
- * Dockerfiles symlink `/usr/local/bin/openclaw` by hand, and `/usr/local/bin/easy`
- * is ALREADY the credential broker's alias (`ln -s easy-vault`, pinned by
- * platform-tests/unit/easy-vault-packaging.test.ts, and installed the same way on bare
- * metal by scripts/install-easy-vault.sh). Who owns the bare name `easy` on a
- * tenant's PATH is a live question for the operator, so this stage claims the
- * package name only and the last case below pins that it has not been taken.
+ * The other half is the image's PATH. `/usr/local/bin/easy` was the credential
+ * broker's alias (`ln -s easy-vault`), which is why stage 1 could claim the
+ * package name only. Operator ruling R6 (2026-08-31) settles it: the symlink is
+ * deleted and the runtime CLI gets the name in the image the way the package
+ * already gives it on a host. The broker keeps `easy-vault` and gets no short
+ * alias; every caller in the tree already spells it in full.
  */
 
 const locationCandidates = [
@@ -40,38 +41,80 @@ const read = (path: string): string => readFileSync(resolve(repoRoot, path), "ut
 type GatewayManifest = {
   bin?: Record<string, string>;
   files?: string[];
+  exports?: Record<string, unknown>;
 };
 
 function manifest(): GatewayManifest {
   return JSON.parse(read("runtime/package.json")) as GatewayManifest;
 }
 
-describe("the gateway CLI ships under both names", () => {
-  it("binds `easy` to the same entry as `openclaw`", () => {
+const EASY_LAUNCHER = "easy.mjs";
+const LEGACY_LAUNCHER = "openclaw.mjs";
+
+describe("the runtime CLI ships under both names, from one launcher", () => {
+  it("binds `easy` and `openclaw` to the same launcher, which is now `easy.mjs`", () => {
     const bin = manifest().bin ?? {};
     expect(Object.keys(bin).sort()).toEqual(["easy", "openclaw"]);
-    expect(bin.easy).toBe(bin.openclaw);
+    expect(bin.easy).toBe(EASY_LAUNCHER);
+    expect(bin.openclaw).toBe(bin.easy);
   });
 
-  it("the shared entry exists, is a launcher, and is packaged", () => {
-    const bin = manifest().bin ?? {};
-    const entry = bin.easy;
-    expect(entry).toBeDefined();
-    const entryPath = resolve(repoRoot, "runtime", entry as string);
-    expect(existsSync(entryPath)).toBe(true);
-    expect(readFileSync(entryPath, "utf8").startsWith("#!")).toBe(true);
-    expect(manifest().files ?? []).toContain(entry);
+  it("packages both launchers, and both are executable node scripts", () => {
+    const files = manifest().files ?? [];
+    for (const launcher of [EASY_LAUNCHER, LEGACY_LAUNCHER]) {
+      const launcherPath = resolve(repoRoot, "runtime", launcher);
+      expect(existsSync(launcherPath), `${launcher} must exist`).toBe(true);
+      expect(readFileSync(launcherPath, "utf8").startsWith("#!")).toBe(true);
+      expect(files, `${launcher} must ship`).toContain(launcher);
+    }
   });
 
-  it("leaves `/usr/local/bin/easy` to the credential broker for now", () => {
-    // Stage 1 is additive: it may not quietly take a name another shipped
-    // binary already answers to. Both images link the gateway CLI as
-    // `openclaw`; neither may link it as `easy` without an operator ruling on
-    // who owns that name on a tenant's PATH.
+  it("keeps `openclaw.mjs` as a shim over `easy.mjs`, with no logic of its own", () => {
+    // The shim exists so that every path already written down -- the container
+    // CMD, ExecStart on a host, a deploy script -- keeps resolving. A second
+    // copy of the bootstrap would be a second thing to keep in step, so the
+    // pin is that it has no body: one import, and nothing that could drift.
+    const shim = read(`runtime/${LEGACY_LAUNCHER}`);
+    expect(shim).toContain(`./${EASY_LAUNCHER}`);
+    const code = shim
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#!") && !line.startsWith("//"));
+    expect(code).toEqual([`import "./${EASY_LAUNCHER}";`]);
+  });
+
+  it("points the `./cli-entry` export at the launcher that exists", () => {
+    expect(manifest().exports?.["./cli-entry"]).toBe(`./${EASY_LAUNCHER}`);
+  });
+});
+
+describe("the bare name `easy` on a tenant's PATH", () => {
+  it("belongs to the runtime CLI in both images (R6)", () => {
     for (const dockerfile of ["Dockerfile", "runtime/Dockerfile"]) {
       const text = read(dockerfile);
-      expect(text).toContain("/usr/local/bin/openclaw");
-      expect(text).not.toMatch(/openclaw\.mjs\s+\/usr\/local\/bin\/easy\b/u);
+      expect(text, `${dockerfile} links openclaw`).toMatch(
+        /ln -sf? \/app\/easy\.mjs \/usr\/local\/bin\/openclaw\b/u,
+      );
+      expect(text, `${dockerfile} links easy`).toMatch(
+        /ln -sf? \/app\/easy\.mjs \/usr\/local\/bin\/easy\b/u,
+      );
     }
+  });
+
+  it("is no longer the credential broker's alias, in either place that made it", () => {
+    // R6: the broker keeps `easy-vault` and gets no short alias. Two files made
+    // the symlink -- the image and the bare-metal installer -- and a census that
+    // found only the Dockerfile would leave bare metal answering the old way.
+    expect(read("Dockerfile")).not.toMatch(/ln -s\S* easy-vault \/usr\/local\/bin\/easy\b/u);
+    expect(read("scripts/install-easy-vault.sh")).not.toMatch(
+      /ln -s\S* easy-vault \/usr\/local\/bin\/easy\b/u,
+    );
+  });
+
+  it("still installs the broker under its own full name", () => {
+    // Control for the case above: proving the alias is gone is worthless if the
+    // binary went with it.
+    expect(read("Dockerfile")).toContain("/usr/local/bin/easy-vault");
+    expect(read("scripts/install-easy-vault.sh")).toContain("/usr/local/bin/easy-vault");
   });
 });

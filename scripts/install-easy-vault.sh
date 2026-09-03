@@ -220,7 +220,6 @@ install -d -o root -g root -m 0755 \
 install -d -o root -g easy-vault-control -m 0750 /etc/easy-vault
 install -o root -g root -m 0755 "${TMP_DIR}/easy-vault" /usr/local/bin/.easy-vault.new
 mv -f /usr/local/bin/.easy-vault.new /usr/local/bin/easy-vault
-ln -sfn easy-vault /usr/local/bin/easy
 install -o root -g root -m 0755 "$RUNTIME_HELPER_SOURCE" /usr/local/bin/.runtime-principal.new
 mv -f /usr/local/bin/.runtime-principal.new /usr/local/bin/runtime-principal
 install -o root -g root -m 0644 "${TMP_DIR}/easy-vault.sha256" /usr/local/share/easy-vault/easy-vault.sha256

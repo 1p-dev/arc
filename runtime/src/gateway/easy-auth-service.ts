@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { EASY_GATEWAY_LISTEN_URL_ENV } from "../canon/env-names.js";
 import { issueDeviceBootstrapToken } from "../infra/device-bootstrap.js";
 import {
   ADMIN_SCOPE,
@@ -142,9 +143,14 @@ const GATEWAY_URL_ENV_NAMES = [
   "SIDECAR_GATEWAYURL",
 ] as const;
 
+// The PUBLIC origin. The canon pair's legacy spelling is named through the
+// canon rather than as a literal, so the cut removes it in one place; the list
+// above it, GATEWAY_URL_ENV_NAMES, is the INTERNAL URL and shares no name with
+// this one on purpose.
 const PUBLIC_GATEWAY_URL_ENV_NAMES = [
   "EASY_GATEWAY_PUBLIC_URL",
-  "OPENCLAW_GATEWAY_URL",
+  EASY_GATEWAY_LISTEN_URL_ENV.easy,
+  EASY_GATEWAY_LISTEN_URL_ENV.legacy,
   "EASY_PUBLIC_URL",
 ] as const;
 

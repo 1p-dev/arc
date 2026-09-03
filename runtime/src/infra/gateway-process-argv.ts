@@ -1,3 +1,5 @@
+import { CLI_LAUNCHER_BASENAMES } from "../canon/cli-launcher.js";
+
 function normalizeProcArg(arg: string): string {
   return arg.replaceAll("\\", "/").toLowerCase();
 }
@@ -18,7 +20,7 @@ export function isGatewayArgv(args: string[], opts?: { allowGatewayBinary?: bool
   const entryCandidates = [
     "dist/index.js",
     "dist/entry.js",
-    "openclaw.mjs",
+    ...CLI_LAUNCHER_BASENAMES,
     "scripts/run-node.mjs",
     "src/entry.ts",
     "src/index.ts",

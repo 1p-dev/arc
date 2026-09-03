@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { SessionInputOrigin } from "../agents/session-input/types.js";
+import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import type { VaultService } from "../vault/service.js";
 import type {
   VaultAuthorizationContext,
@@ -140,7 +141,7 @@ export function resolveGoogleWorkspaceCallbackUrl(env: NodeJS.ProcessEnv = proce
   const raw =
     env.EASY_GATEWAY_PUBLIC_URL?.trim() ||
     env.EASY_PUBLIC_URL?.trim() ||
-    env.OPENCLAW_GATEWAY_URL?.trim();
+    readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
   if (!raw) {
     throw new Error("This Easy instance has no public gateway URL configured for OAuth callbacks");
   }

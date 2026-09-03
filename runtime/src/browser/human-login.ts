@@ -6,6 +6,7 @@ import net from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox/novnc-auth.js";
+import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import { loadConfig } from "../config/config.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -295,7 +296,8 @@ function resolvePublicLoginUrl(path: string): string {
   const candidates = [
     process.env.EASY_PUBLIC_URL,
     process.env.EASY_GATEWAY_PUBLIC_URL,
-    process.env.OPENCLAW_GATEWAY_URL,
+    readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV),
+    // Last, and a different fact: the former sidecar's INTERNAL URL.
     process.env.EASY_GATEWAY_URL,
   ];
   for (const candidate of candidates) {
@@ -1289,12 +1291,9 @@ async function waitForXDisplay(display: string, timeoutMs = 10_000): Promise<voi
 async function waitForWindowManager(display: string, timeoutMs = 5_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const info = await runCommand(
-      process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl",
-      ["-m"],
-      2_000,
-      { DISPLAY: display },
-    ).catch(() => "");
+    const info = await runCommand(process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl", ["-m"], 2_000, {
+      DISPLAY: display,
+    }).catch(() => "");
     if (/^Name:/m.test(info)) return true;
     if (Date.now() >= deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, 100));

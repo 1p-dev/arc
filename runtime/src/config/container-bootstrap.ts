@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import { isWithin } from "../canon/paths.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -406,7 +407,8 @@ export function applyContainerConfigBootstrap(
     changes.push("enabled device authentication");
   }
   const desiredOrigins = [EASY_RIDER_ORIGIN];
-  const publicUrlRaw = env.EASY_GATEWAY_PUBLIC_URL || env.OPENCLAW_GATEWAY_URL;
+  const publicUrlRaw =
+    env.EASY_GATEWAY_PUBLIC_URL || readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
   if (publicUrlRaw) {
     try {
       const url = new URL(publicUrlRaw);
