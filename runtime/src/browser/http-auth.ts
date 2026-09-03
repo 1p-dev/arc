@@ -1,4 +1,5 @@
 import type { IncomingMessage } from "node:http";
+import { BROWSER_PASSWORD_HEADER, readWireHeader } from "../canon/wire-headers.js";
 import { safeEqualSecret } from "../security/secret-equal.js";
 
 function firstHeaderValue(value: string | string[] | undefined): string {
@@ -48,7 +49,8 @@ export function isAuthorizedBrowserRequest(
   }
 
   if (auth.password) {
-    const passwordHeader = firstHeaderValue(req.headers["x-openclaw-password"]).trim();
+    const passwordHeader =
+      readWireHeader((name) => req.headers[name], BROWSER_PASSWORD_HEADER) ?? "";
     if (passwordHeader && safeEqualSecret(passwordHeader, auth.password)) {
       return true;
     }

@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ImageContent } from "../agents/command/types.js";
 import { describeModelRefusalForHttp, isModelRefusedError } from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
+import { SESSION_KEY_HEADER, readWireHeader } from "../canon/wire-headers.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpResponsesConfig } from "../config/types.gateway.js";
@@ -44,9 +45,9 @@ import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import {
-  getHeader,
   resolveGatewayRequestContext,
   resolveQualifiedModelOverride,
+  wireHeaderReader,
 } from "./http-utils.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
@@ -108,7 +109,12 @@ function createResponseSessionScope(params: {
   return normalizeResponseSessionScope({
     agentId: params.agentId,
     user: params.user,
-    requestedSessionKey: getHeader(params.req, "x-openclaw-session-key"),
+    // Both spellings. This read took the legacy name alone until 2026-09-03,
+    // while the session key for the turn itself (`resolveGatewayRequestContext`
+    // above) took either -- so a client that had migrated to the Easy spelling
+    // landed here with no requested key at all, and two such clients shared one
+    // scope: either could reuse the other's `previous_response_id`.
+    requestedSessionKey: readWireHeader(wireHeaderReader(params.req), SESSION_KEY_HEADER),
   });
 }
 

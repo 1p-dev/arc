@@ -418,7 +418,7 @@ describe("control requests", () => {
 });
 
 describe("LLM proxying", () => {
-  it("routes through the voice surface and forwards only x-openclaw-* headers", async () => {
+  it("routes through the voice surface and forwards only Easy wire headers", async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
         new Response("{}", { status: 200 }),
       );
@@ -445,6 +445,72 @@ describe("LLM proxying", () => {
       expect(headers.Authorization).toBe("Bearer tok-abc");
       expect(headers["x-openclaw-session"]).toBe("s1");
       expect(headers.cookie).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("carries the Easy twin of a wire header through as well", async () => {
+    // One voice-bot serves a whole cluster, so it sends BOTH spellings of every
+    // header. A filter keyed on the legacy prefix alone dropped the Easy half
+    // on the floor, and the reader on the far side never saw it.
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response("{}", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { socket } = connected();
+      socket.emit(
+        "message",
+        JSON.stringify({
+          type: "request",
+          id: "llm-2",
+          method: "llm.chat",
+          headers: {
+            "x-easy-session-key": "agent:main:voice:1",
+            "x-openclaw-session-key": "agent:main:voice:1",
+            "x-easy-transport": "voice",
+            "x-openclaw-transport": "voice",
+            "x-unrelated-header": "must-not-travel",
+          },
+          body: { stream: false },
+        }),
+      );
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const headers = fetchMock.mock.calls[0]![1]!.headers as Record<string, string>;
+      expect(headers["x-easy-session-key"]).toBe("agent:main:voice:1");
+      expect(headers["x-openclaw-session-key"]).toBe("agent:main:voice:1");
+      expect(headers["x-easy-transport"]).toBe("voice");
+      expect(headers["x-openclaw-transport"]).toBe("voice");
+      expect(headers["x-unrelated-header"]).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps its own auth and routing surface when a peer sends the same names", async () => {
+    // Widening the copy filter to the Easy family let a tunnel peer name
+    // `x-easy-routing-surface`; ours is applied last so it still wins.
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response("{}", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { socket } = connected();
+      socket.emit(
+        "message",
+        JSON.stringify({
+          type: "request",
+          id: "llm-3",
+          method: "llm.chat",
+          headers: { "x-easy-routing-surface": "api", authorization: "Bearer forged" },
+          body: { stream: false },
+        }),
+      );
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const headers = fetchMock.mock.calls[0]![1]!.headers as Record<string, string>;
+      expect(headers["x-easy-routing-surface"]).toBe("voice");
+      expect(headers.Authorization).toBe("Bearer tok-abc");
     } finally {
       vi.unstubAllGlobals();
     }

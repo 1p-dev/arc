@@ -1,3 +1,4 @@
+import { BROWSER_PASSWORD_HEADER } from "../canon/wire-headers.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { loadConfig } from "../config/config.js";
 import { isLoopbackHost } from "../gateway/net.js";
@@ -49,7 +50,11 @@ function withLoopbackBrowserAuthImpl(
   deps: LoopbackBrowserAuthDeps,
 ): RequestInit & { timeoutMs?: number } {
   const headers = new Headers(init?.headers ?? {});
-  if (headers.has("authorization") || headers.has("x-openclaw-password")) {
+  if (
+    headers.has("authorization") ||
+    headers.has(BROWSER_PASSWORD_HEADER.easy) ||
+    headers.has(BROWSER_PASSWORD_HEADER.legacy)
+  ) {
     return { ...init, headers };
   }
   if (!isLoopbackHttpUrl(url)) {
@@ -64,7 +69,7 @@ function withLoopbackBrowserAuthImpl(
       return { ...init, headers };
     }
     if (auth.password) {
-      headers.set("x-openclaw-password", auth.password);
+      headers.set(BROWSER_PASSWORD_HEADER.easy, auth.password);
       return { ...init, headers };
     }
   } catch {
@@ -85,7 +90,7 @@ function withLoopbackBrowserAuthImpl(
     if (bridgeAuth?.token) {
       headers.set("Authorization", `Bearer ${bridgeAuth.token}`);
     } else if (bridgeAuth?.password) {
-      headers.set("x-openclaw-password", bridgeAuth.password);
+      headers.set(BROWSER_PASSWORD_HEADER.easy, bridgeAuth.password);
     }
   } catch {
     // ignore

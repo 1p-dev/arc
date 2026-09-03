@@ -25,6 +25,13 @@ import {
   resolveToolProfilePolicy,
 } from "../agents/tool-policy.js";
 import { ToolInputError } from "../agents/tools/common.js";
+import {
+  ACCOUNT_ID_HEADER,
+  MESSAGE_CHANNEL_HEADER,
+  MESSAGE_TO_HEADER,
+  THREAD_ID_HEADER,
+  readWireHeader,
+} from "../canon/wire-headers.js";
 import { loadConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { logWarn } from "../logger.js";
@@ -47,7 +54,7 @@ import {
   sendJson,
   sendMethodNotAllowed,
 } from "./http-common.js";
-import { getBearerToken, getHeader } from "./http-utils.js";
+import { getBearerToken, wireHeaderReader } from "./http-utils.js";
 import { loadSessionEntry } from "./session-utils.js";
 
 const DEFAULT_BODY_BYTES = 2 * 1024 * 1024;
@@ -281,13 +288,15 @@ export async function handleToolsInvokeHttpRequest(
   const sessionKey =
     !rawSessionKey || rawSessionKey === "main" ? resolveMainSessionKey(cfg) : rawSessionKey;
 
-  // Resolve message channel/account hints (optional headers) for policy inheritance.
+  // Resolve message channel/account hints (optional headers) for policy
+  // inheritance. Names and both spellings come from `canon/wire-headers`.
+  const readHeader = wireHeaderReader(req);
   const messageChannel = normalizeMessageChannel(
-    getHeader(req, "x-openclaw-message-channel") ?? "",
+    readWireHeader(readHeader, MESSAGE_CHANNEL_HEADER) ?? "",
   );
-  const accountId = getHeader(req, "x-openclaw-account-id")?.trim() || undefined;
-  const agentTo = getHeader(req, "x-openclaw-message-to")?.trim() || undefined;
-  const agentThreadId = getHeader(req, "x-openclaw-thread-id")?.trim() || undefined;
+  const accountId = readWireHeader(readHeader, ACCOUNT_ID_HEADER);
+  const agentTo = readWireHeader(readHeader, MESSAGE_TO_HEADER);
+  const agentThreadId = readWireHeader(readHeader, THREAD_ID_HEADER);
 
   const {
     agentId,

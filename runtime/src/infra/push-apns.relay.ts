@@ -1,4 +1,9 @@
 import { URL } from "node:url";
+import {
+  APNS_RELAY_DEVICE_ID_HEADER,
+  APNS_RELAY_SIGNATURE_HEADER,
+  APNS_RELAY_SIGNED_AT_HEADER,
+} from "../canon/wire-headers.js";
 import type { GatewayConfig } from "../config/types.gateway.js";
 import {
   loadOrCreateDeviceIdentity,
@@ -40,9 +45,16 @@ export type ApnsRelayRequestSender = (params: {
 }) => Promise<ApnsRelayPushResponse>;
 
 const DEFAULT_APNS_RELAY_TIMEOUT_MS = 10_000;
-const GATEWAY_DEVICE_ID_HEADER = "x-openclaw-gateway-device-id";
-const GATEWAY_SIGNATURE_HEADER = "x-openclaw-gateway-signature";
-const GATEWAY_SIGNED_AT_HEADER = "x-openclaw-gateway-signed-at-ms";
+/**
+ * The LEGACY spelling on purpose, and the one place in the runtime that still
+ * emits one. The reader is the APNs relay, a separately deployed service that
+ * is not in this repository, so it cannot be paired from here and flipping our
+ * emitter alone would stop push arriving. `canon/wire-headers` reserves the
+ * Easy names so the two ends can be flipped together when someone owns both.
+ */
+const GATEWAY_DEVICE_ID_HEADER = APNS_RELAY_DEVICE_ID_HEADER.legacy;
+const GATEWAY_SIGNATURE_HEADER = APNS_RELAY_SIGNATURE_HEADER.legacy;
+const GATEWAY_SIGNED_AT_HEADER = APNS_RELAY_SIGNED_AT_HEADER.legacy;
 
 function normalizeNonEmptyString(value: string | undefined): string | null {
   const trimmed = value?.trim() ?? "";
