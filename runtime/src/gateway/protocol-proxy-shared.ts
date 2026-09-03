@@ -258,6 +258,19 @@ export function contentText(content: string | Array<TextContent | ImageContent>)
         .join("\n");
 }
 
+/**
+ * Does a message's role mean "this is instruction, not conversation"?
+ *
+ * The internal `Context` has one place for instruction, the system prompt, so
+ * every wire in front of it folds these roles into that field rather than
+ * carrying them on as turns. Both proxy wires answer the question the same
+ * way: a caller who reaches an OpenAI-shaped surface and an Anthropic-shaped
+ * one with the same conversation gets the same prompt out of it.
+ */
+export function isSystemRole(role: string | undefined): boolean {
+  return role === "system" || role === "developer";
+}
+
 export function hasImages(messages: Message[]): boolean {
   return messages.some((message) =>
     Array.isArray(message.content) ? message.content.some((part) => part.type === "image") : false,

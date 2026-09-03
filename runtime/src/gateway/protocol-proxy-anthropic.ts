@@ -5,9 +5,11 @@ import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
+  ANTHROPIC_DROPPED_FEATURES,
   AnthropicStreamRenderer,
   anthropicErrorBody,
   anthropicSseFrame,
+  isEmptyMaxTokensReply,
   parseAnthropicMessagesRequest,
   renderAnthropicMessage,
   type AnthropicDroppedFeature,
@@ -94,6 +96,24 @@ function announceDropped(res: ServerResponse, dropped: readonly AnthropicDropped
   }
   res.setHeader(PROXY_UNSUPPORTED_HEADER, dropped.join(","));
   log.debug?.(`anthropic proxy dropped [${dropped.join(",")}] translating for ${model}`);
+}
+
+/**
+ * The same header again, once the reply has proved the budget was too small.
+ *
+ * The request-time check only sees a budget the caller named; a model that
+ * reasons whether or not it was asked to can still spend everything on
+ * thinking. That is only knowable from the reply, and it is knowable in time:
+ * nothing has been written yet on a non-streaming call. On a stream the same
+ * fact reaches the client as `stop_reason: max_tokens` with no content.
+ */
+function announceReasoningBudget(
+  res: ServerResponse,
+  dropped: readonly AnthropicDroppedFeature[],
+  model: string,
+): void {
+  const named = [...new Set([...dropped, ANTHROPIC_DROPPED_FEATURES.reasoningBudget])].toSorted();
+  announceDropped(res, named, model);
 }
 
 /**
@@ -232,6 +252,9 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
         startedAt,
         prompt,
       });
+      if (resolved.model.reasoning && isEmptyMaxTokensReply(message)) {
+        announceReasoningBudget(res, parsed.dropped, resolved.id);
+      }
       sendJson(res, 200, renderAnthropicMessage({ id: `msg_${randomUUID()}`, model: parsed.requestedModel, message }));
       return;
     }

@@ -267,6 +267,7 @@ Every family the installation serves, behind the Anthropic wire. Model ids are q
 | Anthropic request | Becomes |
 |---|---|
 | `system`, string or text blocks | The system prompt, blocks joined in order |
+| A `system` or `developer` role inside `messages` | The same system prompt, after the top-level `system`, in wire order |
 | `messages[].content` text and base64 images | Text and image content, under the same image caps as the OpenAI surface |
 | `tool_use` block on an assistant turn | A tool call |
 | `tool_result` block inside a user turn | Its own tool-result message, in wire order, named from the matching `tool_use` |
@@ -291,6 +292,17 @@ Nothing is dropped silently. A request feature this surface cannot carry is name
 
 Anything whose loss would change what the model can do is refused with a 400 instead: a server-side tool (`web_search`, `code_execution` and the rest), `document`, `search_result` and `container_upload` content, server-tool result blocks, and remote image URLs. A model told it has a tool that will never execute waits for ever, which is worse than a clear refusal.
 
+Message roles are the one place this surface is more forgiving than the wire it speaks. The Anthropic wire has two, `user` and `assistant`, and a `system` role belongs in the top-level `system` field. Clients send one inside `messages` anyway (Claude Code does, whenever it does not recognise the model id), so it is folded into the system prompt rather than refused: the top-level `system` first, then each folded message in wire order, and `developer` treated the same way. Any other role is still refused, `Unsupported message role "<role>"`, and a request made only of system messages is refused too, because there is nothing in it to answer.
+
+#### A `max_tokens` too small to answer in
+
+On this wire `max_tokens` caps thinking and answer together. A reasoning model given a small cap can spend all of it thinking and return a valid 200 with an empty text block and `stop_reason: max_tokens`, which reads exactly like a model with nothing to say. That is named too, as `reasoning-budget` on the same header, from either of the two moments it becomes visible:
+
+- the request named a thinking budget and `max_tokens` leaves less than 1,024 tokens above it, which is the floor below which an answer has no room;
+- the reply came back empty at `stop_reason: max_tokens` from a model that reasons. Nothing has been written yet on a non-streaming call, so the header still reaches the caller. On a stream the same fact arrives as `message_delta` carrying `stop_reason: max_tokens` with no content blocks.
+
+Neither reserves tokens on the caller's behalf: `max_tokens` means what the caller said it means. Raise it, or turn thinking off with `"thinking": {"type": "disabled"}`, and the answer comes back.
+
 `POST /proxy/anthropic-any/v1/messages/count_tokens` answers 404 with a message saying why. Only Anthropic's own models can be counted exactly, and a number produced any other way would be a guess presented as a measurement; the Anthropic gateway protocol treats the counting route as optional and a client that does not find one counts through the messages endpoint instead.
 
 ### Pointing Claude Code at an installation
@@ -304,6 +316,30 @@ claude
 Use the strict base URL. The translating one works, but Claude Code sends the full Anthropic feature set to any `ANTHROPIC_BASE_URL` gateway, so a translated path drops capabilities it did not have to.
 
 To have the `/model` picker offer the installation's models, set `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`; discovery reads `GET /v1/models` under the base URL and keeps ids containing `claude` or `anthropic`.
+
+#### Mapping a model id Claude Code does not know
+
+The translating surface names models `provider/model`, and Claude Code drives only ids its own release describes. Give it one it does not know, by `ANTHROPIC_MODEL` or by picking it, and it says the id "isn't described by this version's model catalog" and asks for a `behavesAs` mapping. Put one in the client's settings, beside the env block above:
+
+```json
+{
+  "modelPicker": {
+    "options": [
+      {
+        "model": "google/gemini-3-flash-preview",
+        "label": "Gemini 3 Flash (via Easy)",
+        "behavesAs": "claude-sonnet-4-6"
+      }
+    ]
+  }
+}
+```
+
+`model` is sent verbatim, so the gateway still receives the qualified id. `behavesAs` names a model this Claude Code release does know, and decides client-side handling only: the prompt profile, capability and effort defaults. Claude Code reads `modelPicker` from user settings (`~/.claude/settings.json`), managed settings and `--settings`, and not from a project checkout.
+
+The mapping is worth setting for more than the warning. Without it Claude Code falls back to its unknown-model prompt profile, which puts the agent roster in a `system`-role message inside `messages` rather than in the top-level `system`. The translating surface folds that into the system prompt, but the strict surface forwards the body byte for byte, and the roles the Anthropic wire itself accepts are `user` and `assistant`.
+
+An unmapped id also leaves Claude Code assuming a 200k context window for auto-compaction. `CLAUDE_CODE_MAX_CONTEXT_TOKENS` sets the real one.
 
 ## What a call cannot do
 
