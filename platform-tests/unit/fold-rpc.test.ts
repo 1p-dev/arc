@@ -12,6 +12,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { foldHandlers } from "../../runtime/src/gateway/server-methods/fold.js";
+import { FoldEmbeddingUnavailableError } from "../../runtime/src/knowledge/fold-embedding-outage.js";
 import { FoldReindexActionError } from "../../runtime/src/knowledge/fold-runtime/reindex.js";
 import {
   FoldRuntimeServiceError,
@@ -170,6 +171,29 @@ describe("fold.* core handlers", () => {
         message: "Confirm the full reindex.",
         details: { indexedFiles: 12000 },
       },
+    });
+  });
+
+  it("names an embedding outage on fold.search rather than reporting a generic search failure", async () => {
+    // Fold 0.5.52 answers a search during a provider outage with
+    // `503 EMBEDDING_UNAVAILABLE` so callers can say "retry later" instead of
+    // "search failed" (fold#41). The UI reads this envelope.
+    holders.manager.foldSearch.mockRejectedValue(new FoldEmbeddingUnavailableError("429 RESOURCE_EXHAUSTED"));
+    const outage = await drive("fold.search", { workspaceId: "ws", query: "q" });
+    expect(outage).toEqual({
+      ok: false,
+      payload: {
+        error: "fold_embedding_unavailable",
+        message: "Fold's embedding provider is unavailable; retry later",
+      },
+    });
+
+    // CONTROL: every other search failure keeps the envelope it had.
+    holders.manager.foldSearch.mockRejectedValue(new Error("no such workspace"));
+    const other = await drive("fold.search", { workspaceId: "ws", query: "q" });
+    expect(other).toEqual({
+      ok: false,
+      payload: { error: "fold_search_failed", message: "no such workspace" },
     });
   });
 

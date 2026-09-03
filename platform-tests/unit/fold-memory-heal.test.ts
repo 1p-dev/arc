@@ -64,6 +64,9 @@ const foldMock = {
   deleteMemory: vi.fn(),
   health: vi.fn(),
   serverStatus: vi.fn(),
+  getProjectStatus: vi.fn(),
+  getJob: vi.fn(),
+  listJobs: vi.fn(),
 };
 
 vi.mock("../../runtime/src/knowledge/fold-client.js", async (importOriginal) => ({
@@ -178,6 +181,54 @@ describe("ensureMemorySystemIndexed", () => {
     const out = await ensureMemorySystemIndexed("kb-idx", { poll: true, timeoutMs: 60, pollIntervalMs: 10 });
     expect(out.status).toBe("verify_failed");
     expect(out.error).toMatch(/still reports 0/);
+  });
+
+  it("reports waiting, not failure, when Fold has paused the job it queued", async () => {
+    // fold#41 / Fold issue #39: a sustained provider outage PAUSES the job and
+    // Fold resumes it itself when the provider recovers, keeping its
+    // checkpoint. The attach used to answer "index verification FAILED ...
+    // Search will find nothing until this is resolved" for exactly that state,
+    // which is both wrong and an invitation to requeue work #681 forbids.
+    const { ensureMemorySystemIndexed } = await import("../../runtime/src/knowledge/fold-manager.js");
+    foldMock.getProjectStats.mockResolvedValue({ total_memories: 0 });
+    foldMock.reindexProject.mockResolvedValue({ job_id: "j-paused", status: "queued", message: "" });
+    foldMock.getJob.mockResolvedValue({
+      id: "j-paused",
+      job_type: "index_repo",
+      status: "paused",
+      blocked_reason: "provider_unavailable",
+    });
+
+    const out = await ensureMemorySystemIndexed("kb-idx", { poll: true, timeoutMs: 60, pollIntervalMs: 10 });
+
+    expect(out.status).toBe("waiting");
+    expect(out.job_id).toBe("j-paused");
+    expect(out.error).toBeUndefined();
+    expect(out.job?.waiting).toBe(true);
+    expect(out.job?.blockedReason).toBe("provider_unavailable");
+    // The reading is a reading: nothing was queued a second time.
+    expect(foldMock.reindexProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps verify_failed when the job simply finished and left the index empty", async () => {
+    // CONTROL for the case above: a completed job with per-file failures is a
+    // real problem and must not be softened into "waiting".
+    const { ensureMemorySystemIndexed } = await import("../../runtime/src/knowledge/fold-manager.js");
+    foldMock.getProjectStats.mockResolvedValue({ total_memories: 0 });
+    foldMock.reindexProject.mockResolvedValue({ job_id: "j-done", status: "queued", message: "" });
+    foldMock.getJob.mockResolvedValue({
+      id: "j-done",
+      job_type: "index_repo",
+      status: "completed",
+      failed_items: 4,
+      error: null,
+    });
+
+    const out = await ensureMemorySystemIndexed("kb-idx", { poll: true, timeoutMs: 60, pollIntervalMs: 10 });
+
+    expect(out.status).toBe("verify_failed");
+    expect(out.job?.failedItems).toBe(4);
+    expect(out.error).toContain("4 file(s)");
   });
 
   it("is a no-op when the index already covers the files", async () => {
@@ -618,118 +669,12 @@ describe("runFoldIndexReport", () => {
   // install it re-queued the same eight projects every boot for nothing.
   // Operator ruling 2026-09-03: no automatic reindex from ANY health reading.
   // Report it, and stop there.
-  it("reports an incomplete index, an embedding outage and a fold too old to answer — and queues nothing", async () => {
-    await wipeRegistry();
-    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
-    const { runFoldIndexReport } = await import("../../runtime/src/knowledge/fold-heal.js");
-    const mainWs = fs.mkdtempSync(path.join(stateDir, "main-ws-report-"));
-
-    // A memory system fold reports as behind: 3 of 5 files indexed, one
-    // skipped, one failed. The old probe reindexed exactly this shape.
-    const ws = path.join(stateDir, "ws-report");
-    const root = path.join(ws, "memories", "kb-report");
-    seedContractFiles(root);
-    for (const n of ["a.md", "b.md", "c.md"]) {
-      fs.writeFileSync(path.join(root, "memory", "inbox", n), "x\n");
-    }
-    registerMemorySystem({
-      slug: "kb-report", workspace_path: ws, system_root: root,
-      fold_project: "kb-report", fold_project_id: "pr-1",
-    });
-    // A second system on a fold too old to carry the file counts.
-    const oldRoot = path.join(ws, "memories", "kb-old");
-    seedContractFiles(oldRoot);
-    fs.writeFileSync(path.join(oldRoot, "memory", "inbox", "a.md"), "x\n");
-    registerMemorySystem({
-      slug: "kb-old", workspace_path: ws, system_root: oldRoot,
-      fold_project: "kb-old", fold_project_id: "pr-old",
-    });
-    // A workspace corpus with nothing indexed at all — the strongest reading
-    // there is, and still not a reason to queue work.
-    const corpusWs = path.join(stateDir, "agent-report");
-    fs.mkdirSync(path.join(corpusWs, "fold"), { recursive: true });
-    fs.writeFileSync(path.join(corpusWs, "fold", "one.md"), "1\n");
-    await seedWorkspace("ws-report-row", corpusWs, "wp-1", "fold");
-
-    foldMock.getProjectStats.mockImplementation(async (ref: string) => {
-      if (ref === "pr-1") {
-        return { total_memories: 9, indexed_files: 3, total_files: 5, files_skipped: 1, failed_items: 1 };
-      }
-      if (ref === "wp-1") {
-        return { total_memories: 0, indexed_files: 0, total_files: 2, files_skipped: 0, failed_items: 0 };
-      }
-      return { total_memories: 4 }; // pre-0.5.5x fold: no file counts at all
-    });
-    foldMock.serverStatus.mockResolvedValue({ embeddings: { available: false } });
-
-    const lines: string[] = [];
-    const result = await runFoldIndexReport({ mainWorkspace: mainWs, logger: { info: (m) => lines.push(m) } });
-
-    expect(result.checked).toBe(3);
-    expect(result.errors).toEqual([]);
-    // Nothing was queued. Fold's reindex route was never called at all.
-    expect(foldMock.reindexProject).not.toHaveBeenCalled();
-
-    // The reading is named, in fold's own terms, not in memory counts.
-    expect(lines).toContain("[fold-index] memory-system:kb-report: indexed 3/5 file(s), 1 skipped, 1 failed");
-    expect(lines).toContain("[fold-index] workspace:ws-report-row: indexed 0/2 file(s), 0 skipped, 0 failed");
-    expect(lines.some((l) => /embeddings UNAVAILABLE/.test(l))).toBe(true);
-    // The old server is reported once, and no count is invented for it.
-    const unavailable = lines.filter((l) => /stats unavailable on this Fold/.test(l));
-    expect(unavailable).toHaveLength(1);
-    expect(unavailable[0]).toContain("1 project(s)");
-    expect(lines.some((l) => /kb-old/.test(l))).toBe(false);
-
-    // CONTROL: the same fixture, the same mock, through the EXPLICIT repair
-    // path — an operator or agent asking — does queue. The assertion above is
-    // about who may ask, not about an unreachable fixture.
-    const { ensureMemorySystemIndexed } = await import("../../runtime/src/knowledge/fold-manager.js");
-    foldMock.getProject.mockResolvedValue({ id: "pr-1", slug: "kb-report", memory_count: 0 });
-    foldMock.reindexProject.mockResolvedValue({ job_id: "j1", status: "queued", message: "" });
-    expect((await ensureMemorySystemIndexed("kb-report")).status).toBe("reindex_queued");
-    expect(foldMock.reindexProject).toHaveBeenCalledWith("pr-1");
-  });
-
-  it("speaks once per change of state: an unchanged reading logs nothing on the next boot", async () => {
-    await wipeRegistry();
-    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
-    const { runFoldIndexReport } = await import("../../runtime/src/knowledge/fold-heal.js");
-    const mainWs = fs.mkdtempSync(path.join(stateDir, "main-ws-report2-"));
-
-    const ws = path.join(stateDir, "ws-report2");
-    const root = path.join(ws, "memories", "kb-steady");
-    seedContractFiles(root);
-    fs.writeFileSync(path.join(root, "memory", "inbox", "a.md"), "x\n");
-    registerMemorySystem({
-      slug: "kb-steady", workspace_path: ws, system_root: root,
-      fold_project: "kb-steady", fold_project_id: "st-1",
-    });
-    foldMock.serverStatus.mockResolvedValue({ embeddings: { available: true } });
-    foldMock.getProjectStats.mockResolvedValue({
-      total_memories: 2, indexed_files: 1, total_files: 2, files_skipped: 1, failed_items: 0,
-    });
-
-    const first: string[] = [];
-    const one = await runFoldIndexReport({ mainWorkspace: mainWs, logger: { info: (m) => first.push(m) } });
-    expect(one.reported).toContain("project:st-1");
-    expect(first.some((l) => /indexed 1\/2 file\(s\)/.test(l))).toBe(true);
-
-    const second: string[] = [];
-    const two = await runFoldIndexReport({ mainWorkspace: mainWs, logger: { info: (m) => second.push(m) } });
-    expect(two.checked).toBe(1);
-    expect(two.reported).toEqual([]);
-    expect(second).toEqual([]);
-    expect(foldMock.reindexProject).not.toHaveBeenCalled();
-
-    // A real change speaks again.
-    foldMock.getProjectStats.mockResolvedValue({
-      total_memories: 4, indexed_files: 2, total_files: 2, files_skipped: 0, failed_items: 0,
-    });
-    const third: string[] = [];
-    await runFoldIndexReport({ mainWorkspace: mainWs, logger: { info: (m) => third.push(m) } });
-    expect(third.some((l) => /indexed 2\/2 file\(s\)/.test(l))).toBe(true);
-    expect(foldMock.reindexProject).not.toHaveBeenCalled();
-  });
+  //
+  // The report's own behaviour is pinned in `fold-index-report.test.ts`,
+  // against a local HTTP fixture serving Fold 0.5.54's real shapes: the
+  // completeness numbers live on GET /projects/:id/status and never lived on
+  // /stats at all, so a client double agreeing with an invented stats shape
+  // would prove nothing. What stays here is the export guard.
 
   it("no longer exports the empty-index probe", async () => {
     const mod = await import("../../runtime/src/knowledge/fold-heal.js");

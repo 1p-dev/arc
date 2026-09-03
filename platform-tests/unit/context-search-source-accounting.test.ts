@@ -306,6 +306,34 @@ describe("context_search accounts for every source it was asked for", () => {
     expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
   });
 
+  it("names an embedding outage as its own condition, not as an HTTP failure", async () => {
+    // Fold 0.5.52 answers a search during a provider outage with a typed
+    // `503 EMBEDDING_UNAVAILABLE` (its issue #39) so that a caller can say
+    // "retry later". Rendered as `[fold:easy-docs] error: Fold API POST ...
+    // failed (503)` the agent cannot tell a quota outage that clears itself
+    // from a broken index, which is the #676 collapse in a new place.
+    const projectId = seedHealthySource();
+    respond = () => ({
+      status: 503,
+      body: { error: { code: "EMBEDDING_UNAVAILABLE", message: "All embedding providers failed: 429" } },
+    });
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "Flowdown compiler accepted build", sources: [SOURCE_ID] },
+      undefined,
+      projectId,
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(result.text).toContain("[fold:easy-docs] Fold's embedding provider is unavailable; retry later");
+    expect(result.text).not.toMatch(/\[fold:easy-docs\] error: /);
+    // It is an error, not an empty answer: the strand must not read as
+    // "searched and matched nothing".
+    expect(result.text).toContain("1 error(s)");
+    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+  });
+
   it("names every built-in strand that ran and matched nothing, not just Fold", async () => {
     const projectId = seedHealthySource();
     respond = () => ({ status: 200, body: { query: "q", results: [] } });
