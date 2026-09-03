@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { formatProductVersionLine } from "../../canon/product-name.js";
 import { resolveCommitHash } from "../../infra/git-commit.js";
 import { formatDocsLink } from "../../terminal/links.js";
 import { isRich, theme } from "../../terminal/theme.js";
@@ -111,9 +112,7 @@ export function configureProgramHelp(program: Command, ctx: ProgramContext) {
     hasRootVersionAlias(process.argv)
   ) {
     const commit = resolveCommitHash({ moduleUrl: import.meta.url });
-    console.log(
-      commit ? `OpenClaw ${ctx.programVersion} (${commit})` : `OpenClaw ${ctx.programVersion}`,
-    );
+    console.log(formatProductVersionLine(ctx.programVersion, commit));
     process.exit(0);
   }
 
