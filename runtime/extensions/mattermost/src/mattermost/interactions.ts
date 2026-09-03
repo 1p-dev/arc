@@ -6,7 +6,29 @@ import { updateMattermostPost, type MattermostClient, type MattermostPost } from
 
 const INTERACTION_MAX_BODY_BYTES = 64 * 1024;
 const INTERACTION_BODY_TIMEOUT_MS = 10_000;
-const SIGNED_CHANNEL_ID_CONTEXT_KEY = "__openclaw_channel_id";
+/**
+ * The channel id we sign into a button's integration context, so a click can be
+ * refused when it arrives claiming a different channel.
+ *
+ * Dual-named. The context travels inside the posted message's attachments and
+ * returns byte for byte, so a post made under the old key is clicked under the
+ * old key -- possibly years later. The HMAC is computed over whatever context
+ * the button carries and recomputed over whatever arrives, so the key NAME is
+ * no part of the signature scheme: reading either key costs the check nothing.
+ */
+export const SIGNED_CHANNEL_ID_CONTEXT_KEY = "__easy_channel_id";
+export const LEGACY_SIGNED_CHANNEL_ID_CONTEXT_KEY = "__openclaw_channel_id";
+
+/** The signed channel id off an inbound context, under either key. "" if absent. */
+export function readSignedChannelId(context: Record<string, unknown>): string {
+  for (const key of [SIGNED_CHANNEL_ID_CONTEXT_KEY, LEGACY_SIGNED_CHANNEL_ID_CONTEXT_KEY]) {
+    const value = context[key];
+    if (typeof value === "string" && value.trim()) {
+      return value.trim();
+    }
+  }
+  return "";
+}
 
 /**
  * Mattermost interactive message callback payload.
@@ -497,10 +519,7 @@ export function createMattermostInteractionHandler(params: {
       return;
     }
 
-    const signedChannelId =
-      typeof contextWithoutToken[SIGNED_CHANNEL_ID_CONTEXT_KEY] === "string"
-        ? contextWithoutToken[SIGNED_CHANNEL_ID_CONTEXT_KEY].trim()
-        : "";
+    const signedChannelId = readSignedChannelId(contextWithoutToken);
     if (signedChannelId && signedChannelId !== payload.channel_id) {
       log?.(
         `mattermost interaction: signed channel mismatch payload=${payload.channel_id} signed=${signedChannelId}`,

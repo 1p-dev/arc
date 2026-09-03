@@ -285,7 +285,7 @@ The runtime also serves `POST /v1/chat/completions`, `POST /v1/responses` and `G
 | Config | `gateway.http.endpoints.proxy` | `gateway.http.endpoints.chatCompletions`, `gateway.http.endpoints.responses` |
 | Authentication | A scoped `ek_` key only | The installation's shared credential |
 | What it addresses | A raw model | An agent, through the agent stack, or a model override on one |
-| Model field | A qualified `provider/model-id` | The same, or `openclaw:<agent id>` to address an agent and let routing choose |
+| Model field | A qualified `provider/model-id` | The same, or `easy:<agent id>` to address an agent and let routing choose (`openclaw:<agent id>` stays accepted) |
 
 Admin > LLM Endpoints advertises the proxy paths alone, and the customer guide points at the base URL of the proxy. Treat `/v1` as an internal route.
 

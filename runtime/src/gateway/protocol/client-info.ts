@@ -1,6 +1,24 @@
+/**
+ * The client ids the gateway knows, in their CANONICAL spelling: what our own
+ * clients emit and what gateway code compares against.
+ *
+ * A client id is a wire value with a long tail. It is signed into the device
+ * auth payload, recorded on the paired-device row, logged on every connect and
+ * -- since the stop-caller lane -- written into a worker's prompt as the name
+ * of whoever pressed stop. So a rename here is dual-named rather than
+ * swapped: `LEGACY_GATEWAY_CLIENT_IDS` holds the spellings the gateway keeps
+ * ACCEPTING, `normalizeGatewayClientId` folds one onto the other, and no stored
+ * row is rewritten -- a comparison goes through the canon instead.
+ *
+ * Two things must NOT canonicalise. The connect schema validates the RAW value,
+ * so both spellings appear there (`ACCEPTED_GATEWAY_CLIENT_IDS`). And
+ * `connectParams.client.id` itself is left exactly as the client sent it,
+ * because the device signature is computed over that string: rewriting it in
+ * place would invalidate every legacy client's signature at once.
+ */
 export const GATEWAY_CLIENT_IDS = {
   WEBCHAT_UI: "webchat-ui",
-  CONTROL_UI: "openclaw-control-ui",
+  CONTROL_UI: "easy-control-ui",
   WEBCHAT: "webchat",
   CLI: "cli",
   GATEWAY_CLIENT: "gateway-client",
@@ -14,6 +32,28 @@ export const GATEWAY_CLIENT_IDS = {
 } as const;
 
 export type GatewayClientId = (typeof GATEWAY_CLIENT_IDS)[keyof typeof GATEWAY_CLIENT_IDS];
+
+/**
+ * Spellings a client may still send. Keyed by the same names as
+ * `GATEWAY_CLIENT_IDS` so the alias map below cannot drift from the canon.
+ *
+ * These do not expire. A browser tab loaded before a deploy reconnects with the
+ * id it was built with, and a device paired years ago carries it on its row.
+ */
+export const LEGACY_GATEWAY_CLIENT_IDS = {
+  CONTROL_UI: "openclaw-control-ui",
+} as const satisfies Partial<Record<keyof typeof GATEWAY_CLIENT_IDS, string>>;
+
+export type LegacyGatewayClientId =
+  (typeof LEGACY_GATEWAY_CLIENT_IDS)[keyof typeof LEGACY_GATEWAY_CLIENT_IDS];
+
+/** Every id the connect schema admits: the canon plus the accepted aliases. */
+export type AcceptedGatewayClientId = GatewayClientId | LegacyGatewayClientId;
+
+export const ACCEPTED_GATEWAY_CLIENT_IDS: readonly AcceptedGatewayClientId[] = [
+  ...Object.values(GATEWAY_CLIENT_IDS),
+  ...Object.values(LEGACY_GATEWAY_CLIENT_IDS),
+];
 
 // Back-compat naming (internal): these values are IDs, not display names.
 export const GATEWAY_CLIENT_NAMES = GATEWAY_CLIENT_IDS;
@@ -32,7 +72,7 @@ export const GATEWAY_CLIENT_MODES = {
 export type GatewayClientMode = (typeof GATEWAY_CLIENT_MODES)[keyof typeof GATEWAY_CLIENT_MODES];
 
 export type GatewayClientInfo = {
-  id: GatewayClientId;
+  id: AcceptedGatewayClientId;
   displayName?: string;
   version: string;
   platform: string;
@@ -51,14 +91,41 @@ export type GatewayClientCap = (typeof GATEWAY_CLIENT_CAPS)[keyof typeof GATEWAY
 const GATEWAY_CLIENT_ID_SET = new Set<GatewayClientId>(Object.values(GATEWAY_CLIENT_IDS));
 const GATEWAY_CLIENT_MODE_SET = new Set<GatewayClientMode>(Object.values(GATEWAY_CLIENT_MODES));
 
+/** Accepted alias -> canonical. Built from the two tables so it cannot drift. */
+const CANONICAL_BY_LEGACY_CLIENT_ID = new Map<string, GatewayClientId>(
+  Object.entries(LEGACY_GATEWAY_CLIENT_IDS).map(([key, legacy]) => [
+    legacy,
+    GATEWAY_CLIENT_IDS[key as keyof typeof GATEWAY_CLIENT_IDS],
+  ]),
+);
+
+/**
+ * The canon for "which client is this": an accepted alias folds onto the
+ * canonical id, an unknown string is undefined. Every equality check against a
+ * `GATEWAY_CLIENT_IDS` member goes through here, so a legacy client keeps the
+ * behaviour its canonical twin gets.
+ */
 export function normalizeGatewayClientId(raw?: string | null): GatewayClientId | undefined {
   const normalized = raw?.trim().toLowerCase();
   if (!normalized) {
     return undefined;
   }
+  const canonical = CANONICAL_BY_LEGACY_CLIENT_ID.get(normalized);
+  if (canonical) {
+    return canonical;
+  }
   return GATEWAY_CLIENT_ID_SET.has(normalized as GatewayClientId)
     ? (normalized as GatewayClientId)
     : undefined;
+}
+
+/**
+ * Is this the Control UI, under either spelling? The origin check, the
+ * webchat-mutation exemption and the auth-failure hint all turn on it, so it is
+ * one predicate rather than an equality test repeated at three call sites.
+ */
+export function isControlUiClientId(raw?: string | null): boolean {
+  return normalizeGatewayClientId(raw) === GATEWAY_CLIENT_IDS.CONTROL_UI;
 }
 
 export function normalizeGatewayClientName(raw?: string | null): GatewayClientName | undefined {

@@ -94,6 +94,14 @@ function readNestedString(value: unknown, keys: Array<string | number>): string 
   return typeof found === "string" && found.trim() ? found.trim() : undefined;
 }
 
+/**
+ * The poll-id key an Adaptive Card carries. Dual-named: new cards are built
+ * with the Easy key, and the reader below takes the OpenClaw one for as long as
+ * Teams holds a message that carries it -- which is indefinitely.
+ */
+export const MSTEAMS_POLL_ID_KEY = "easyPollId";
+export const LEGACY_MSTEAMS_POLL_ID_KEY = "openclawPollId";
+
 export function extractMSTeamsPollVote(
   activity: { value?: unknown } | undefined,
 ): MSTeamsPollVote | null {
@@ -101,13 +109,22 @@ export function extractMSTeamsPollVote(
   if (!value || !isRecord(value)) {
     return null;
   }
+  // Teams stores the card with the message, so the key that comes back is
+  // whatever the card was built with. The Easy spellings are read first and the
+  // OpenClaw ones stay, unchanged, below them: a poll posted before the R2
+  // rename is voted on after it, and nothing rewrites a stored card.
   const pollId =
-    readNestedString(value, ["openclawPollId"]) ??
+    readNestedString(value, [MSTEAMS_POLL_ID_KEY]) ??
+    readNestedString(value, [LEGACY_MSTEAMS_POLL_ID_KEY]) ??
     readNestedString(value, ["pollId"]) ??
+    readNestedString(value, ["easy", "pollId"]) ??
+    readNestedString(value, ["easy", "poll", "id"]) ??
     readNestedString(value, ["openclaw", "pollId"]) ??
     readNestedString(value, ["openclaw", "poll", "id"]) ??
-    readNestedString(value, ["data", "openclawPollId"]) ??
+    readNestedString(value, ["data", MSTEAMS_POLL_ID_KEY]) ??
+    readNestedString(value, ["data", LEGACY_MSTEAMS_POLL_ID_KEY]) ??
     readNestedString(value, ["data", "pollId"]) ??
+    readNestedString(value, ["data", "easy", "pollId"]) ??
     readNestedString(value, ["data", "openclaw", "pollId"]);
   if (!pollId) {
     return null;
@@ -185,14 +202,14 @@ export function buildMSTeamsPollCard(params: {
         type: "Action.Submit",
         title: "Vote",
         data: {
-          openclawPollId: pollId,
+          [MSTEAMS_POLL_ID_KEY]: pollId,
           pollId,
         },
         msteams: {
           type: "messageBack",
-          text: "openclaw poll vote",
+          text: "easy poll vote",
           displayText: "Vote recorded",
-          value: { openclawPollId: pollId, pollId },
+          value: { [MSTEAMS_POLL_ID_KEY]: pollId, pollId },
         },
       },
     ],

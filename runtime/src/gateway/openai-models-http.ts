@@ -29,10 +29,16 @@ import { listAgentsForGateway } from "./session-utils.js";
  * thing.
  *
  * Agent selectors are listed alongside the models because they are valid values
- * for the same field: `openclaw:<id>` addresses an agent and lets routing choose
+ * for the same field: `easy:<id>` addresses an agent and lets routing choose
  * the model, and a client reading this list to decide what it may send needs to
- * see them. They are marked `owned_by: "openclaw"` so a caller can tell the two
+ * see them. They are marked `owned_by: "easy"` so a caller can tell the two
  * kinds apart without parsing the id.
+ *
+ * The advertised spelling is the Easy one (product gap 89). `openclaw:<id>` is
+ * still ACCEPTED by every POST surface and always will be -- it is pasted into
+ * third-party client configuration that nobody will migrate -- but a listing is
+ * what a new integration copies, so a listing should not teach the old name.
+ * `resolveAgentIdFromModel` in http-utils.ts owns which spellings are accepted.
  */
 
 export type OpenAiModelsHttpOptions = {
@@ -45,6 +51,11 @@ export type OpenAiModelsHttpOptions = {
 };
 
 export const OPENAI_MODELS_PATHNAME = "/v1/models";
+
+/** The agent-selector spelling this listing advertises. */
+export const AGENT_SELECTOR_PREFIX = "easy:";
+/** The `owned_by` marker that tells an agent selector from a served model. */
+export const AGENT_SELECTOR_OWNER = "easy";
 
 export async function handleOpenAiModelsHttpRequest(
   req: IncomingMessage,
@@ -91,10 +102,10 @@ export async function handleOpenAiModelsHttpRequest(
         owned_by: entry.provider,
       })),
       ...agents.map((agent) => ({
-        id: `openclaw:${agent.id}`,
+        id: `${AGENT_SELECTOR_PREFIX}${agent.id}`,
         object: "model" as const,
         created: 0,
-        owned_by: "openclaw",
+        owned_by: AGENT_SELECTOR_OWNER,
       })),
     ];
   } catch {

@@ -468,7 +468,10 @@ export class GatewayClient {
         }
         payload = buildDeviceAuthPayload({
           deviceId: identity.deviceId,
-          clientId: "openclaw-control-ui",
+          // R2: the Easy spelling is what we emit. The gateway accepts the
+          // OpenClaw one indefinitely (protocol/client-info.ts), so a tab still
+          // running the old bundle connects and signs exactly as it did.
+          clientId: "easy-control-ui",
           clientMode: "backend",
           role: "operator",
           scopes,
@@ -508,7 +511,7 @@ export class GatewayClient {
       minProtocol: 3,
       maxProtocol: 3,
       client: {
-        id: "openclaw-control-ui",
+        id: "easy-control-ui",
         displayName: describeClientName(),
         version: "0.1.0",
         platform: "web",

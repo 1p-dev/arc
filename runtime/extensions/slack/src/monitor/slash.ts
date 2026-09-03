@@ -32,7 +32,16 @@ import { resolveSlackRoomContextHints } from "./room-context.js";
 
 type SlackBlock = { type: string; [key: string]: unknown };
 
-const SLACK_COMMAND_ARG_ACTION_ID = "openclaw_cmdarg";
+// The action id on a slash-command argument menu. Slack keeps the ephemeral
+// message that carries it, so a menu posted before a deploy is picked from
+// after one: the handler and the options provider are registered under BOTH
+// spellings and only the rendered id moves.
+const SLACK_COMMAND_ARG_ACTION_ID = "easy_cmdarg";
+const LEGACY_SLACK_COMMAND_ARG_ACTION_ID = "openclaw_cmdarg";
+const SLACK_COMMAND_ARG_ACTION_IDS = [
+  SLACK_COMMAND_ARG_ACTION_ID,
+  LEGACY_SLACK_COMMAND_ARG_ACTION_ID,
+] as const;
 const SLACK_COMMAND_ARG_VALUE_PREFIX = "cmdarg";
 const SLACK_COMMAND_ARG_BUTTON_ROW_SIZE = 5;
 const SLACK_COMMAND_ARG_OVERFLOW_MIN = 3;
@@ -741,7 +750,13 @@ export async function registerSlackMonitorSlashCommands(params: {
     if (typeof appWithOptions.options !== "function") {
       return;
     }
-    appWithOptions.options(SLACK_COMMAND_ARG_ACTION_ID, async ({ ack, body }) => {
+    const handleArgOptions = async ({
+      ack,
+      body,
+    }: {
+      ack: (payload: { options: unknown[] }) => Promise<void>;
+      body: unknown;
+    }) => {
       if (ctx.shouldDropMismatchedSlackEvent?.(body)) {
         await ack({ options: [] });
         runtime.log?.("slack: drop slash arg options payload (mismatched app/team)");
@@ -778,7 +793,10 @@ export async function registerSlackMonitorSlashCommands(params: {
           value: choice.value,
         }));
       await ack({ options });
-    });
+    };
+    for (const actionId of SLACK_COMMAND_ARG_ACTION_IDS) {
+      appWithOptions.options(actionId, handleArgOptions);
+    }
   };
   // Treat external arg-menu registration as best-effort: if Bolt's app.options()
   // throws (e.g. from receiver init issues), disable external selects and fall back
@@ -870,5 +888,7 @@ export async function registerSlackMonitorSlashCommands(params: {
       });
     });
   };
-  registerArgAction(SLACK_COMMAND_ARG_ACTION_ID);
+  for (const actionId of SLACK_COMMAND_ARG_ACTION_IDS) {
+    registerArgAction(actionId);
+  }
 }

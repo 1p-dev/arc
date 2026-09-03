@@ -7,7 +7,7 @@ import {
 } from "easy/plugin-sdk/conversation-runtime";
 import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
 import { dispatchPluginInteractiveHandler } from "easy/plugin-sdk/plugin-runtime";
-import { SLACK_REPLY_BUTTON_ACTION_ID, SLACK_REPLY_SELECT_ACTION_ID } from "../../blocks-render.js";
+import { isSlackReplyActionId } from "../../blocks-render.js";
 import { authorizeSlackSystemEventSender } from "../auth.js";
 import type { SlackMonitorContext } from "../context.js";
 import { escapeSlackMrkdwn } from "../mrkdwn.js";
@@ -342,7 +342,7 @@ function buildSlackPluginInteractionData(params: {
     params.summary.value?.trim() ||
     params.summary.selectedValues?.map((value) => value.trim()).find(Boolean) ||
     "";
-  if (actionId === SLACK_REPLY_BUTTON_ACTION_ID || actionId === SLACK_REPLY_SELECT_ACTION_ID) {
+  if (isSlackReplyActionId(actionId)) {
     return payload || null;
   }
   return payload ? `${actionId}:${payload}` : actionId;
