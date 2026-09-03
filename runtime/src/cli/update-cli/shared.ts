@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { EASY_CLI_LAUNCHER } from "../../canon/cli-launcher.js";
 import { GATEWAY_PACKAGE_NAMES } from "../../canon/env-names.js";
 import { resolveEasyPackageRoot } from "../../infra/openclaw-root.js";
 import { readPackageName, readPackageVersion } from "../../infra/package-json.js";
@@ -260,7 +261,7 @@ export async function resolveGlobalManager(params: {
 }
 
 export async function tryWriteCompletionCache(root: string, jsonMode: boolean): Promise<void> {
-  const binPath = path.join(root, "openclaw.mjs");
+  const binPath = path.join(root, EASY_CLI_LAUNCHER);
   if (!(await pathExists(binPath))) {
     return;
   }

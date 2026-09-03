@@ -70,10 +70,7 @@ vi.mock("../runtime.js", async (importOriginal) => {
   return mockRuntimeModule(importOriginal<typeof import("../runtime.js")>, defaultRuntime);
 });
 
-function buildSnapshot(params: {
-  resolved: EasyConfig;
-  config: EasyConfig;
-}): ConfigFileSnapshot {
+function buildSnapshot(params: { resolved: EasyConfig; config: EasyConfig }): ConfigFileSnapshot {
   return {
     path: "/tmp/openclaw.json",
     exists: true,
@@ -523,14 +520,12 @@ describe("config cli", () => {
       expect(helpText).toContain("--batch-json");
       expect(helpText).toContain("--dry-run");
       expect(helpText).toContain("--allow-exec");
-      expect(helpText).toContain("openclaw config set gateway.port 19001 --strict-json");
+      expect(helpText).toContain("easy config set gateway.port 19001 --strict-json");
       expect(helpText).toContain(
-        "openclaw config set channels.discord.token --ref-provider default --ref-source",
+        "easy config set channels.discord.token --ref-provider default --ref-source",
       );
       expect(helpText).toContain("--ref-id DISCORD_BOT_TOKEN");
-      expect(helpText).toContain(
-        "openclaw config set --batch-file ./config-set.batch.json --dry-run",
-      );
+      expect(helpText).toContain("easy config set --batch-file ./config-set.batch.json --dry-run");
     });
   });
 

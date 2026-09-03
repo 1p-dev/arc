@@ -1,7 +1,11 @@
-import { replaceCliName, resolveCliName } from "./cli-name.js";
+import {
+  replaceCliName,
+  replaceCliNamePrefix,
+  resolveCliName,
+  startsWithCliName,
+} from "./cli-name.js";
 import { normalizeProfileName } from "./profile-utils.js";
 
-const CLI_PREFIX_RE = /^(?:pnpm|npm|bunx|npx)\s+openclaw\b|^openclaw\b/;
 const PROFILE_FLAG_RE = /(?:^|\s)--profile(?:\s|=|$)/;
 const DEV_FLAG_RE = /(?:^|\s)--dev(?:\s|$)/;
 
@@ -15,11 +19,15 @@ export function formatCliCommand(
   if (!profile) {
     return normalizedCommand;
   }
-  if (!CLI_PREFIX_RE.test(normalizedCommand)) {
+  // The command has already been rewritten into the invoked name, so the test
+  // below has to accept BOTH spellings. A copy of the prefix pattern that knew
+  // only the stored one stopped matching the moment the default became `easy`,
+  // and every profile user was handed a command for the wrong profile.
+  if (!startsWithCliName(normalizedCommand)) {
     return normalizedCommand;
   }
   if (PROFILE_FLAG_RE.test(normalizedCommand) || DEV_FLAG_RE.test(normalizedCommand)) {
     return normalizedCommand;
   }
-  return normalizedCommand.replace(CLI_PREFIX_RE, (match) => `${match} --profile ${profile}`);
+  return replaceCliNamePrefix(normalizedCommand, (match) => `${match} --profile ${profile}`);
 }

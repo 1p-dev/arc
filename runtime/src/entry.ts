@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { enableCompileCache } from "node:module";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { CLI_WRAPPER_ENTRY_PAIRS } from "./canon/cli-launcher.js";
 import { isRootHelpInvocation, isRootVersionInvocation } from "./cli/argv.js";
 import { applyCliProfileEnv, parseCliProfileArgs } from "./cli/profile.js";
 import { normalizeWindowsArgv } from "./cli/windows-argv.js";
@@ -19,11 +20,6 @@ import { isMainModule } from "./infra/is-main.js";
 import { ensureEasyExecMarkerOnProcess } from "./infra/openclaw-exec-env.js";
 import { installProcessWarningFilter } from "./infra/warning-filter.js";
 import { attachChildProcessBridge } from "./process/child-process-bridge.js";
-
-const ENTRY_WRAPPER_PAIRS = [
-  { wrapperBasename: "openclaw.mjs", entryBasename: "entry.js" },
-  { wrapperBasename: "openclaw.js", entryBasename: "entry.js" },
-] as const;
 
 function shouldForceReadOnlyAuthStore(argv: string[]): boolean {
   const tokens = argv.slice(2).filter((token) => token.length > 0 && !token.startsWith("-"));
@@ -43,7 +39,7 @@ function shouldForceReadOnlyAuthStore(argv: string[]): boolean {
 if (
   !isMainModule({
     currentFile: fileURLToPath(import.meta.url),
-    wrapperEntryPairs: [...ENTRY_WRAPPER_PAIRS],
+    wrapperEntryPairs: [...CLI_WRAPPER_ENTRY_PAIRS],
   })
 ) {
   // Imported as a dependency — skip all entry-point side effects.

@@ -590,8 +590,8 @@ describe("statusCommand", () => {
     expect(
       logs.some(
         (line) =>
-          line.includes("openclaw status --all") ||
-          line.includes("openclaw --profile isolated status --all"),
+          line.includes("easy status --all") ||
+          line.includes("easy --profile isolated status --all"),
       ),
     ).toBe(true);
   });

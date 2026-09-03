@@ -399,6 +399,7 @@ RUN for command_name in \
 COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/package.json .
+COPY --from=runtime-assets --chown=node:node /app/easy.mjs .
 COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
 # Bundled content (skills, skill-data, templates, docs, flow backbones,
 # release notes) plus the skills-index.json the build chain bakes: gateway
@@ -407,9 +408,14 @@ COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
 # /app/assets. Copied from the build stage, not the context, so the baked
 # index rides along.
 COPY --from=runtime-assets --chown=node:node /app/assets ./assets
+# The CLI answers to both names on PATH. `easy` is the product's; `openclaw` is
+# what every script, unit and shell history still says. `openclaw.mjs` stays on
+# disk beside `easy.mjs` for the same reason: paths written down elsewhere
+# (ExecStart, a deploy script) keep resolving through the shim.
 RUN ln -s /app/dist/extensions /app/extensions \
-    && ln -sf /app/openclaw.mjs /usr/local/bin/openclaw \
-    && chmod 755 /app/openclaw.mjs
+    && ln -sf /app/easy.mjs /usr/local/bin/easy \
+    && ln -sf /app/easy.mjs /usr/local/bin/openclaw \
+    && chmod 755 /app/easy.mjs /app/openclaw.mjs
 
 ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
@@ -458,7 +464,6 @@ COPY --from=easy-vault-bin /easy-vault /usr/local/bin/easy-vault
 COPY --from=easy-vault-bin /easy-vault.sha256 /usr/local/share/easy-vault/easy-vault.sha256
 RUN chmod 0755 /usr/local/bin/easy-vault \
     && chown root:root /usr/local/bin/easy-vault \
-    && ln -s easy-vault /usr/local/bin/easy \
     && cd /usr/local/bin \
     && sha256sum --check /usr/local/share/easy-vault/easy-vault.sha256
 

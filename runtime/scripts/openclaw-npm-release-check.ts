@@ -4,6 +4,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
+import { EASY_CLI_LAUNCHER } from "../src/canon/cli-launcher.js";
+import { GATEWAY_PACKAGE_NAMES } from "../src/canon/env-names.js";
 
 type PackageJson = {
   name?: string;
@@ -190,10 +192,14 @@ export function collectReleasePackageMetadataErrors(pkg: PackageJson): string[] 
       }.`,
     );
   }
-  if (pkg.bin?.openclaw !== "openclaw.mjs") {
-    errors.push(
-      `package.json bin.openclaw must be "openclaw.mjs"; found "${pkg.bin?.openclaw ?? ""}".`,
-    );
+  for (const binName of GATEWAY_PACKAGE_NAMES) {
+    if (pkg.bin?.[binName] !== EASY_CLI_LAUNCHER) {
+      errors.push(
+        `package.json bin.${binName} must be "${EASY_CLI_LAUNCHER}"; found "${
+          pkg.bin?.[binName] ?? ""
+        }".`,
+      );
+    }
   }
   if (pkg.peerDependencies?.["node-llama-cpp"] !== "3.16.2") {
     errors.push(

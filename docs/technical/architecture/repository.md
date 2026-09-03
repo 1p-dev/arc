@@ -30,7 +30,7 @@ Both images build from the repository root, so the root `.dockerignore` governs 
 
 The runtime image copies in:
 
-- the compiled runtime from `runtime/` as `/app/dist`, with its `node_modules`, `package.json` and `openclaw.mjs` entry file
+- the compiled runtime from `runtime/` as `/app/dist`, with its `node_modules`, `package.json` and the `easy.mjs` launcher (plus the `openclaw.mjs` shim beside it, so paths written down elsewhere keep resolving)
 - `runtime/assets/` as `/app/assets`
 - `plugin/` as `/app/team-orchestration`
 - `flowdown/runtime/` as `/app/flowdown/runtime`
@@ -44,7 +44,7 @@ Everything else is developer-only. `tests/`, `dev-skills/`, `ops/docs/`, `.githu
 
 ## The runtime source, `runtime/src/`
 
-Seventy-nine domain directories plus a handful of root modules. `runtime/src/entry.ts` is the process entry that the CLI wrapper `runtime/openclaw.mjs` loads once built; `runtime/src/index.ts` is the package `main`.
+Seventy-nine domain directories plus a handful of root modules. `runtime/src/entry.ts` is the process entry that the CLI launcher `runtime/easy.mjs` loads once built; `runtime/src/index.ts` is the package `main`.
 
 In this table and the two after it, the third column is a path inside the directory named in the first.
 

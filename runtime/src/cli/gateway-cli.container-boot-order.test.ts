@@ -66,22 +66,25 @@ vi.mock("../runtime.js", async (importOriginal) => {
   };
 });
 
-import { getCommandPathWithRootOptions } from "./argv.js";
 import { reconcileContainerConfigBeforePluginDiscovery } from "../config/container-bootstrap.js";
+import { getCommandPathWithRootOptions } from "./argv.js";
 import { addGatewayRunCommand } from "./gateway-cli/run.js";
 import { __test__ as configGuardTestHooks } from "./program/config-guard.js";
 import { registerPreActionHooks } from "./program/preaction.js";
 
 /** Verbatim from ops/deploy/start.sh, which is what the container runs. */
-const CONTAINER_ARGV = [
-  "node",
-  "/app/openclaw.mjs",
-  "gateway",
-  "--bind",
-  "lan",
-  "--port",
-  "18789",
-];
+const CONTAINER_ARGV = ["node", "/app/easy.mjs", "gateway", "--bind", "lan", "--port", "18789"];
+
+/**
+ * The same command through the launcher's OpenClaw name. Plan step 1.3 renamed
+ * the launcher and left `openclaw.mjs` as a shim, so this is what a host unit
+ * or a deploy script written before the rename still runs -- and it has to read
+ * as the same command, or the guard that was fixed here comes back for the
+ * installs that did not get updated.
+ */
+const LEGACY_CONTAINER_ARGV = CONTAINER_ARGV.map((token) =>
+  token === "/app/easy.mjs" ? "/app/openclaw.mjs" : token,
+);
 
 const RETIRED_ROOT_IDS = ["easy-models", "email"] as const;
 
@@ -238,6 +241,8 @@ describe("container gateway boot order", () => {
     // behaviour under repair -- it is why an allow-list keyed on argv[1] cannot
     // be trusted to recognise the boot, and why the fix below does not key on it.
     expect(getCommandPathWithRootOptions(CONTAINER_ARGV, 2)).toEqual(["gateway", "lan"]);
+    expect(getCommandPathWithRootOptions(LEGACY_CONTAINER_ARGV, 2)).toEqual(["gateway", "lan"]);
+    expect(getCommandPathWithRootOptions(["node", "easy", "gateway"], 2)).toEqual(["gateway"]);
     expect(getCommandPathWithRootOptions(["node", "openclaw", "gateway"], 2)).toEqual(["gateway"]);
   });
 
@@ -250,9 +255,9 @@ describe("container gateway boot order", () => {
         const before = await readConfigFileSnapshot();
         expect(before.exists).toBe(true);
         expect(before.valid).toBe(false);
-        expect(before.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n")).toContain(
-          "plugins.load.paths",
-        );
+        expect(
+          before.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n"),
+        ).toContain("plugins.load.paths");
         // Step 4: the id-level records never made the config invalid -- they are
         // warnings. Only the load paths were fatal, and only they needed the
         // guard out of the way. Both lists still have to converge off one boot.
@@ -332,9 +337,9 @@ describe("container gateway boot order", () => {
         const before = await readConfigFileSnapshot();
         expect(before.exists).toBe(true);
         expect(before.valid).toBe(false);
-        expect(before.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n")).toContain(
-          "plugins.installs.team-orchestration.source",
-        );
+        expect(
+          before.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n"),
+        ).toContain("plugins.installs.team-orchestration.source");
 
         runtime.startGatewayServer.mockImplementation(async () => {
           await reconcileContainerConfigBeforePluginDiscovery({

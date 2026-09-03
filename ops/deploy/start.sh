@@ -667,7 +667,7 @@ export EASY_SUPERVISED=1
 export OPENCLAW_SUPERVISED=1
 # util-linux su forwards TERM to its direct child. Replace the intermediary
 # shell so Kubernetes shutdown reaches the gateway's clean-shutdown handler.
-su -s /bin/sh node -c "exec env EASY_NO_RESPAWN=1 OPENCLAW_NO_RESPAWN=1 EASY_SUPERVISED=1 OPENCLAW_SUPERVISED=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &
+su -s /bin/sh node -c "exec env EASY_NO_RESPAWN=1 OPENCLAW_NO_RESPAWN=1 EASY_SUPERVISED=1 OPENCLAW_SUPERVISED=1 node /app/easy.mjs gateway --bind lan --port 18789" &
 OPENCLAW_PID=$!
 log "Gateway started (pid $OPENCLAW_PID)."
 
