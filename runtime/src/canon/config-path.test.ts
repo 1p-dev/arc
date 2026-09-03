@@ -259,7 +259,16 @@ describe("canon config-path: container preflight source pin", () => {
     }
     // And no hardcoded Easy config filename either: the preflight imports the
     // constant from the canon, so the fresh-install name has exactly one home.
-    expect(source).not.toContain(EASY_CONFIG_FILENAME);
+    //
+    // ONE carve-out, and it is not a naming decision: `SEED_CONFIG` is the path
+    // of the shipped seed INSIDE THE IMAGE, and the seed is copied to a
+    // destination this canon names. `ops/deploy` is copied into the image as a
+    // directory, so the seed's basename is read by nothing (that contract lives
+    // in platform-tests/unit/docker-setup-seed-config.test.ts). The carve-out
+    // cannot make this pin vacuous: if the pattern stops matching, nothing is
+    // removed and the assertion fails on the very line it meant to excuse.
+    const withoutSeed = source.replace(/^const SEED_CONFIG = "[^"]*";$/mu, "");
+    expect(withoutSeed).not.toContain(EASY_CONFIG_FILENAME);
     expect(readRepoFile("ops/deploy/start.sh")).toContain("docker-setup.mjs");
   });
 });
