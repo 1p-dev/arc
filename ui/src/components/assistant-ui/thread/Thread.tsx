@@ -28,6 +28,7 @@ import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
+import { LiveCallComposerHint } from "@/components/chat/LiveCallComposerHint";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
 import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
@@ -1297,6 +1298,14 @@ const Thread = ({
             <CompactionRunningIndicator />
           </div>
         )}
+        {/* One line while a telephone call is live on this chat: typed text
+            reaches the caller only through the agent's next spoken reply. */}
+        {!readOnly && runtimeSessionKey ? (
+          <LiveCallComposerHint
+            sessionKey={runtimeSessionKey}
+            className={compact ? "max-w-full" : "max-w-[795px]"}
+          />
+        ) : null}
         {readOnly ? (
           <div className="mx-auto w-full max-w-[795px] px-3 pb-3 text-center text-xs text-muted-foreground" role="note">
             {readOnlyNotice ?? "This Engram sleep session is read-only."}

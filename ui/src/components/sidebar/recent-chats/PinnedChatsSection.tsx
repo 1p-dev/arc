@@ -9,6 +9,7 @@ import { moveKeysAroundTarget, type useChatFolders } from "@/hooks/useChatFolder
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { SidebarChatDropZone } from "@/components/sidebar/recent-chats/SidebarChatDropZone";
 import type { SidebarSelectionBusyAction } from "./SidebarChatSelectionControls";
+import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { SidebarChatSelectButton, UnreadCountBadge } from "./row-parts";
 import { displayTitle, sessionRowActions } from "./session-rows";
 import type { ChatRowContext } from "./ChatRow";
@@ -62,7 +63,7 @@ export function PinnedChatsSection({
 }: PinnedChatsSectionProps): ReactNode {
   const navigate = useNavigate();
   const {
-    activeKey, activeKeyLookup, selectedKeys, busyKeys, draggedChatKeys,
+    activeKey, activeKeyLookup, liveCallKeys, selectedKeys, busyKeys, draggedChatKeys,
     selectionMode, selectionActions, rename, menuClosedAtRef, folderActionFor,
     projectActionFor, canDragChat, beginChatDrag, setDraggedChatKeys,
     onMenuAction, openSession, beginSelectionMode, clickSelection,
@@ -130,6 +131,7 @@ export function PinnedChatsSection({
               const unreadCount = s.unreadAgentCount;
               const protectedSession = isEngramSession(s.key, s.agentId);
               const isRunning = activeKeyLookup.has(s.key.toLowerCase());
+              const hasLiveCall = liveCallKeys.has(s.key.toLowerCase());
               const isSelected = selectedKeys.has(s.key);
               const selectionDisabled = protectedSession || isRunning;
               const pinnedOrderPosition = pinnedDropTarget?.key === s.key
@@ -290,6 +292,7 @@ export function PinnedChatsSection({
                     aria-pressed={selectionMode ? isSelected : undefined}
                   >
                     <span className="truncate flex-1">{title}</span>
+                    {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
                     <UnreadCountBadge count={isUnread ? unreadCount : 0} />
                   </button>
                   {busyKeys.has(s.key) ? (

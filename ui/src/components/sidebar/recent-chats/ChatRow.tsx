@@ -5,6 +5,7 @@ import { sessionTitle } from "@/components/session-helpers";
 import { isEngramSession } from "@/lib/agent-detail-policy";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import type { TaggedSessionRow } from "@/monitors/hooks";
+import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { SidebarChatSelectButton, UnreadCountBadge } from "./row-parts";
 import { type SessionMenuAction, displayTitle, sessionRowActions } from "./session-rows";
 /**
@@ -19,6 +20,8 @@ export interface ChatRowContext {
   activeKey: string | null;
   /** Lower-cased keys of chats mid-turn; these cannot be selected. */
   activeKeyLookup: Set<string>;
+  /** Lower-cased keys of chats with a live telephone call (lib/telephony-call-store). */
+  liveCallKeys: ReadonlySet<string>;
   effectivePinnedKeys: Set<string>;
   selectedKeys: Set<string>;
   /** Keys with a request in flight, shown as a spinner in place of the menu. */
@@ -56,7 +59,7 @@ export function renderChatRow(
   padLeft = 0,
 ): ReactNode {
   const {
-    activeKey, activeKeyLookup, effectivePinnedKeys, selectedKeys, busyKeys,
+    activeKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys,
     draggedChatKeys, selectionMode, selectionActions, rename, menuClosedAtRef,
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,
@@ -71,6 +74,7 @@ export function renderChatRow(
     const unreadCount = s.unreadAgentCount;
     const protectedSession = isEngramSession(s.key, s.agentId);
     const isRunning = activeKeyLookup.has(s.key.toLowerCase());
+    const hasLiveCall = liveCallKeys.has(s.key.toLowerCase());
     const isSelected = selectedKeys.has(s.key);
     const selectionDisabled = protectedSession || isRunning;
     if (rename.editingKey === s.key) {
@@ -114,6 +118,7 @@ export function renderChatRow(
         data-sidebar-navigation-row
         data-sidebar-navigation-current={!selectionMode && isActive ? "true" : undefined}
         data-sidebar-chat-unread={isUnread ? "true" : "false"}
+        data-sidebar-chat-live-call={hasLiveCall ? "true" : undefined}
         draggable={canDragChat(s.key, isSelected)}
         onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
         onDragEnd={() => setDraggedChatKeys([])}
@@ -179,6 +184,7 @@ export function renderChatRow(
             <div className="flex items-center gap-1.5 min-w-0">
               {isPinned && projectOrganisation && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
               <span className="min-w-0 flex-1 truncate">{title}</span>
+              {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
               <UnreadCountBadge count={isUnread ? unreadCount : 0} />
             </div>
           </div>
