@@ -368,6 +368,37 @@ describe("strict Anthropic endpoint: which models it serves", () => {
   });
 });
 
+describe("strict Anthropic endpoint: bad requests", () => {
+  it("calls an oversized body the caller's fault, not the upstream's", async () => {
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+    const { handleProtocolProxyAnthropicForwardRequest } = await import("./protocol-proxy-anthropic-strict.js");
+    const req = makeReq({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "x".repeat(4096) }],
+    });
+    const res = makeRes();
+    await handleProtocolProxyAnthropicForwardRequest(req, res, { maxBodyBytes: 128 });
+    await res.settled;
+    // 413, not the 502 an unmapped throw would have produced and sent whoever
+    // is debugging it to the provider's status page.
+    expect(res.statusCode).toBe(413);
+    expect(JSON.parse(res.bodyText())).toMatchObject({ type: "error", error: { type: "request_too_large" } });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses a body that is not a JSON object", async () => {
+    stubFetch({ body: MESSAGE_REPLY });
+    const { handleProtocolProxyAnthropicForwardRequest } = await import("./protocol-proxy-anthropic-strict.js");
+    const req = makeReq("not json at all");
+    const res = makeRes();
+    await handleProtocolProxyAnthropicForwardRequest(req, res, {});
+    await res.settled;
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.bodyText())).toMatchObject({ error: { type: "invalid_request_error" } });
+  });
+});
+
 describe("strict Anthropic endpoint: token counting", () => {
   it("forwards a count to the upstream counting route and bills nothing", async () => {
     const { calls } = stubFetch({ body: '{"input_tokens":2095}' });

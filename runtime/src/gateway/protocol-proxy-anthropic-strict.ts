@@ -3,7 +3,7 @@ import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { EasyConfig } from "../config/config.js";
-import { readRequestBodyWithLimit } from "../infra/http-body.js";
+import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { sendJson } from "./http-common.js";
@@ -404,6 +404,13 @@ async function forwardToUpstream(
     }
     if (error instanceof ProtocolRequestError) {
       sendStrictError(res, error.status, error.message);
+      return;
+    }
+    // A body over the cap, or one that stopped arriving, is the caller's fault
+    // and says so: without this it reads as an upstream failure, which sends
+    // whoever is debugging it to the provider's status page.
+    if (isRequestBodyLimitError(error)) {
+      sendStrictError(res, error.statusCode, error.message);
       return;
     }
     log.warn(`anthropic forward failed for ${target?.resolved.id ?? "unresolved"}: ${String(error)}`);
