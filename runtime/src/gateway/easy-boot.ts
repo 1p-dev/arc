@@ -55,6 +55,7 @@ import {
   setPromptSuppressSections,
   setUpdateGateTarget,
 } from "../infra/boot-state.js";
+import { startEventLoopMonitor } from "../infra/event-loop-monitor.js";
 import { initialiseFoldEndpointCredentials } from "../knowledge/fold-endpoint-credentials.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import { startComponentVersionRefresh } from "../platform/component-versions.js";
@@ -63,6 +64,7 @@ import type { PluginLogger } from "../plugins/types.js";
 import { reconcileAgentProjectLinks } from "../projects/entity-links.js";
 import { ensureProjectDefaults, registerProjectDefaultWorkspaceReconciler } from "../projects/setup.js";
 import { startPassthroughReaper } from "../sessions/passthrough-reaper.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { initUpdates } from "../update-gate/agent-updates.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
@@ -85,6 +87,25 @@ import {
  */
 const bundledRoots = () => [resolveEasyBundledContentDir("")];
 
+/**
+ * What a second pass through this function has to undo.
+ *
+ * `runEasyBootSequence` is not once per process: a SIGUSR1 reload -- which is
+ * what the config-change route emits (`server-reload-handlers.ts` ->
+ * `emitGatewayRestart`) -- closes the server and calls `startGatewayServer`
+ * again in the same process, and this function runs again with it (#685). Steps
+ * that are idempotent by their own guard need nothing here; a step that
+ * SUBSCRIBES has to drop the previous boot's subscription, and its disposer
+ * lives here. The slot rather than module scope, for the same reason as
+ * `src/infra/boot-state.ts`: a second evaluation of this module must see the
+ * same box.
+ */
+const bootOnce = resolveGlobalSingleton<{
+  disposeProjectWorkspaceReconciler: (() => void) | null;
+}>(Symbol.for("easy.gateway.boot-once"), () => ({
+  disposeProjectWorkspaceReconciler: null,
+}));
+
 export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: PluginLogger }): void {
   setBootLogger(log);
   const stateDir = resolveEasyStateDir();
@@ -106,19 +127,10 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
     });
 
   // ── Event loop lag monitor ────────────────────────────────────────────
-  {
-    const EL_CHECK_MS = 200;
-    let elLastCheck = Date.now();
-    const elInterval = setInterval(() => {
-      const now = Date.now();
-      const lag = now - elLastCheck - EL_CHECK_MS;
-      elLastCheck = now;
-      if (lag > 200) {
-        log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EL_CHECK_MS}ms)`);
-      }
-    }, EL_CHECK_MS);
-    elInterval.unref();
-  }
+  // Idempotent by its own guard: a SIGUSR1 reload re-enters this whole
+  // function, and the interval used to be created inline with nothing to stop
+  // the second one (#685).
+  startEventLoopMonitor(log);
 
   bootTimeSync("plugin-events:init", () => initializePluginEvents({ logger: log }));
 
@@ -446,7 +458,15 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
     }
   }).catch((err: unknown) => console.error("[workspace] startup migration failed:", err));
 
-  registerProjectDefaultWorkspaceReconciler({
+  // One live listener per process. `registerProjectDefaultWorkspaceReconciler`
+  // adds a subscriber to a Set and hands back the disposer; boot used to drop
+  // it, so a SIGUSR1 reload left the previous pass's listener subscribed and
+  // every later project creation provisioned its default Workspace once per
+  // reload the process had lived through (#685). The disposer is kept on a
+  // process-wide slot and fired before the new registration, so the listener
+  // that answers is always the current boot's.
+  bootOnce.disposeProjectWorkspaceReconciler?.();
+  bootOnce.disposeProjectWorkspaceReconciler = registerProjectDefaultWorkspaceReconciler({
     onFailure(projectId, error) {
       log.warn(
         `[projects] failed to provision default Workspace for ${projectId}: ${error instanceof Error ? error.message : String(error)}`,
