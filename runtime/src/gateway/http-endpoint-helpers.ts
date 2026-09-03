@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ApiKeyRecord } from "./api-keys-store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import {
@@ -23,8 +24,14 @@ export async function handleGatewayPostJsonEndpoint(
     rateLimiter?: AuthRateLimiter;
     localRuntimeOperation?: LocalRuntimeGatewayHttpOperation;
     allowAuthModeNone?: boolean;
+    /** See authorizeGatewayRouteBearerRequestOrReply: admit a phone-line key on this route. */
+    acceptPhoneLineKey?: boolean;
   },
-): Promise<false | { body: unknown; localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata } | undefined> {
+): Promise<
+  | false
+  | { body: unknown; localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata; phoneLineKey?: ApiKeyRecord }
+  | undefined
+> {
   const url = new URL(req.url ?? "/", `http://${req.headers.host || "localhost"}`);
   if (url.pathname !== opts.pathname) {
     return false;
@@ -36,6 +43,7 @@ export async function handleGatewayPostJsonEndpoint(
   }
 
   let localRuntimeCapability: LocalRuntimeGatewayCapabilityMetadata | undefined;
+  let phoneLineKey: ApiKeyRecord | undefined;
   if (opts.localRuntimeOperation) {
     const authorization = await authorizeGatewayRouteBearerRequestOrReply({
       req,
@@ -46,12 +54,15 @@ export async function handleGatewayPostJsonEndpoint(
       allowRealIpFallback: opts.allowRealIpFallback,
       rateLimiter: opts.rateLimiter,
       allowAuthModeNone: opts.allowAuthModeNone,
+      acceptPhoneLineKey: opts.acceptPhoneLineKey,
     });
     if (!authorization) {
       return undefined;
     }
     if (authorization.kind === "local-runtime-capability") {
       localRuntimeCapability = authorization.capability;
+    } else if (authorization.kind === "phone-line-key") {
+      phoneLineKey = authorization.key;
     }
   } else {
     const authorized = await authorizeGatewayBearerRequestOrReply({
@@ -73,5 +84,9 @@ export async function handleGatewayPostJsonEndpoint(
     return undefined;
   }
 
-  return localRuntimeCapability ? { body, localRuntimeCapability } : { body };
+  return {
+    body,
+    ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
+    ...(phoneLineKey ? { phoneLineKey } : {}),
+  };
 }

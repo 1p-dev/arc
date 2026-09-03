@@ -447,6 +447,49 @@ export function touchVoiceSession(sessionKey: string): VoiceSessionRecord | unde
   return updated;
 }
 
+/**
+ * Re-key a live record to a new call id and merge metadata, keeping the
+ * attempt (instanceId). A prepared outbound call is registered under our
+ * token; when the provider's first turn arrives the record takes the
+ * provider's call id so every later turn finds the chat by that id. Undefined
+ * when the session is not live.
+ */
+export function rebindVoiceSessionCall(params: {
+  sessionKey: string;
+  callId: string;
+  metadata?: Record<string, unknown>;
+}): VoiceSessionRecord | undefined {
+  const existing = sessionsBySessionKey.get(params.sessionKey);
+  if (!existing) {
+    return undefined;
+  }
+  const callId = cleanString(params.callId) ?? existing.callId;
+  const updated: VoiceSessionRecord = {
+    ...existing,
+    callId,
+    updatedAt: new Date().toISOString(),
+    metadata: cleanMetadata({ ...existing.metadata, ...params.metadata }) ?? existing.metadata,
+  };
+  return storeVoiceSession(updated, existing.callId);
+}
+
+/** Merge facts learned mid-call (a control URL, the last spoken reply) into the live record. */
+export function updateVoiceSessionMetadata(
+  sessionKey: string,
+  patch: Record<string, unknown>,
+): VoiceSessionRecord | undefined {
+  const existing = sessionsBySessionKey.get(sessionKey);
+  if (!existing) {
+    return undefined;
+  }
+  const updated: VoiceSessionRecord = {
+    ...existing,
+    updatedAt: new Date().toISOString(),
+    metadata: cleanMetadata({ ...existing.metadata, ...patch }) ?? existing.metadata,
+  };
+  return storeVoiceSession(updated);
+}
+
 export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord | undefined {
   const session = getVoiceSession(input);
   if (!session) {
@@ -569,7 +612,7 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
       enabled: true,
       event: "call-started",
       callId: session.callId,
-      ...(telephony ?? {}),
+      ...telephony,
     },
     // Scoped to instanceId, NOT callId: ending and restarting voice on the same
     // chat is a new prime, whilst a reconnect of the live instance is not.

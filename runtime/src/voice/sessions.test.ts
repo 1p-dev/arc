@@ -60,9 +60,11 @@ import {
   getVoiceSession,
   hasActiveVoiceCall,
   isVoiceSessionKey,
+  rebindVoiceSessionCall,
   recordVoiceCallEnded,
   startVoiceSession,
   touchVoiceSession,
+  updateVoiceSessionMetadata,
   VOICE_SKILL,
 } from "./sessions.js";
 
@@ -191,6 +193,55 @@ describe("voice session registration", () => {
     expect(hasActiveVoiceCall(`${sessionKey}-other`)).toBe(false);
     endVoiceSession({ sessionKey });
     expect(hasActiveVoiceCall(sessionKey)).toBe(false);
+  });
+
+  it("re-keys a prepared call to the provider's id, keeping the attempt and merging what it learned", () => {
+    const token = uniqueCallId("token");
+    const providerCallId = uniqueCallId("provider");
+    const sessionKey = `agent:main:chat:${token}`;
+    const prepared = startVoiceSession({
+      sessionKey,
+      callId: token,
+      transport: "telephony",
+      metadata: { lineId: "line-1", direction: "outbound", provider: "vapi" },
+    });
+    try {
+      const rebound = rebindVoiceSessionCall({
+        sessionKey,
+        callId: providerCallId,
+        metadata: { to: "+447700900555", controlUrl: "https://c/x" },
+      });
+      expect(rebound?.callId).toBe(providerCallId);
+      expect(rebound?.instanceId).toBe(prepared.instanceId);
+      expect(rebound?.metadata).toEqual({
+        lineId: "line-1",
+        direction: "outbound",
+        provider: "vapi",
+        to: "+447700900555",
+        controlUrl: "https://c/x",
+      });
+      expect(getVoiceSession({ callId: providerCallId })?.sessionKey).toBe(sessionKey);
+      expect(getVoiceSession({ callId: token })).toBeUndefined();
+      expect(rebindVoiceSessionCall({ sessionKey: "agent:main:chat:nobody", callId: "x" })).toBeUndefined();
+    } finally {
+      endVoiceSession({ sessionKey });
+    }
+  });
+
+  it("merges mid-call facts into the live record and ignores an unknown chat", () => {
+    const callId = uniqueCallId("meta");
+    const sessionKey = `agent:main:chat:${callId}`;
+    startVoiceSession({ sessionKey, callId, metadata: { a: 1 } });
+    try {
+      expect(updateVoiceSessionMetadata(sessionKey, { lastReplyText: "hi" })?.metadata).toEqual({
+        a: 1,
+        lastReplyText: "hi",
+      });
+      expect(getVoiceSession({ sessionKey })?.metadata).toEqual({ a: 1, lastReplyText: "hi" });
+      expect(updateVoiceSessionMetadata("agent:main:chat:nobody", { x: 1 })).toBeUndefined();
+    } finally {
+      endVoiceSession({ sessionKey });
+    }
   });
 
   it("touches only a live record", () => {

@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import {
+  CALL_ID_PATHS,
+  callerUtteranceIdempotencyKey,
+  describeTelephonyRequestForDebug,
+  detectBargeIn,
+  firstString,
+  isOperatorNumber,
+  normalizePhoneNumber,
+  readTelephonyRequest,
+} from "./request.js";
+
+/** A Vapi custom-LLM request as its documentation describes it. */
+function vapiBody(overrides: Record<string, unknown> = {}) {
+  return {
+    model: "easy",
+    stream: true,
+    messages: [
+      { role: "system", content: "You are a helpful assistant." },
+      { role: "assistant", content: "Hello, how can I help?" },
+      { role: "user", content: "Hi, is that the clinic?" },
+      { role: "assistant", content: "It is. What can I do for you today?" },
+      { role: "user", content: "I would like to book an appointment." },
+    ],
+    call: {
+      id: "vapi-call-1",
+      type: "inboundPhoneCall",
+      customer: { number: "+447700900123" },
+      phoneNumber: { number: "+442079460000" },
+      monitor: { controlUrl: "https://c.vapi.ai/vapi-call-1/control" },
+    },
+    ...overrides,
+  };
+}
+
+describe("readTelephonyRequest", () => {
+  it("reads the call, its direction, numbers and control URL, and only the newest utterance", () => {
+    expect(readTelephonyRequest(vapiBody())).toEqual({
+      callId: "vapi-call-1",
+      callIdPath: "call.id",
+      controlUrl: "https://c.vapi.ai/vapi-call-1/control",
+      callerNumber: "+447700900123",
+      lineNumber: "+442079460000",
+      direction: "inbound",
+      utterance: "I would like to book an appointment.",
+      providerLastAssistantText: "It is. What can I do for you today?",
+      userMessageCount: 2,
+      roles: ["system", "assistant", "user", "assistant", "user"],
+    });
+  });
+
+  it("walks the call id candidates in order and falls back to the OpenAI user field last", () => {
+    expect(CALL_ID_PATHS.at(-1)).toBe("user");
+    expect(readTelephonyRequest({ user: "u-1", call: { id: "c-1" } }).callIdPath).toBe("call.id");
+    expect(readTelephonyRequest({ user: "u-1", callId: "c-2" })).toMatchObject({ callId: "c-2", callIdPath: "callId" });
+    expect(readTelephonyRequest({ user: "u-1" })).toMatchObject({ callId: "u-1", callIdPath: "user" });
+    expect(readTelephonyRequest({ messages: [] }).callId).toBeUndefined();
+    expect(firstString({ a: { b: "  " } }, ["a.b", "a.c"])).toBeUndefined();
+  });
+
+  it("finds the prepare token wherever a provider carries it", () => {
+    expect(readTelephonyRequest({ call: { metadata: { callToken: "ct_1" } } }).callToken).toBe("ct_1");
+    expect(readTelephonyRequest({ metadata: { callToken: "ct_2" } }).callToken).toBe("ct_2");
+    expect(
+      readTelephonyRequest({ call: { assistantOverrides: { variableValues: { callToken: "ct_3" } } } }).callToken,
+    ).toBe("ct_3");
+  });
+
+  it("reads an outbound call, and treats a history ending in an assistant message as no utterance", () => {
+    const outbound = readTelephonyRequest(
+      vapiBody({
+        call: { id: "c-out", type: "outboundPhoneCall", customer: { number: "+1" }, phoneNumber: { number: "+2" } },
+        messages: [{ role: "system", content: "x" }],
+      }),
+    );
+    expect(outbound).toMatchObject({
+      direction: "outbound",
+      callerNumber: "+1",
+      lineNumber: "+2",
+      userMessageCount: 0,
+    });
+    expect(outbound.utterance).toBeUndefined();
+    expect(outbound.providerLastAssistantText).toBeUndefined();
+    const assistantLast = readTelephonyRequest(
+      vapiBody({
+        messages: [
+          { role: "user", content: "hello" },
+          { role: "assistant", content: "hi there" },
+        ],
+      }),
+    );
+    expect(assistantLast.utterance).toBeUndefined();
+    expect(assistantLast.providerLastAssistantText).toBe("hi there");
+  });
+
+  it("reads OpenAI content parts as text", () => {
+    const request = readTelephonyRequest(
+      vapiBody({
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "part one" },
+              { type: "text", text: "part two" },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(request.utterance).toContain("part one");
+    expect(request.utterance).toContain("part two");
+  });
+});
+
+describe("describeTelephonyRequestForDebug", () => {
+  it("names keys, paths and roles, never content", () => {
+    const line = describeTelephonyRequestForDebug(vapiBody());
+    expect(line).toContain("keys=[model,stream,messages,call]");
+    expect(line).toContain("call.keys=[id,type,customer,phoneNumber,monitor]");
+    expect(line).toContain("callId=call.id");
+    expect(line).toContain("callToken=none");
+    expect(line).toContain("controlUrl=call.monitor.controlUrl");
+    expect(line).toContain("roles=[system,assistant,user,assistant,user]");
+    expect(line).toContain("utterance=36chars");
+    expect(line).not.toContain("book an appointment");
+    expect(line).not.toContain("vapi-call-1");
+    expect(line).not.toContain("+4477");
+  });
+});
+
+describe("detectBargeIn", () => {
+  it("is a strict, shorter prefix of what we said, whitespace aside", () => {
+    const ours = "One moment please, let me check that for you.";
+    expect(detectBargeIn(ours, "One moment please,")).toBe(true);
+    expect(detectBargeIn(ours, "One  moment\nplease, let")).toBe(true);
+    expect(detectBargeIn(ours, ours)).toBe(false);
+    expect(detectBargeIn(ours, "Certainly, one moment.")).toBe(false);
+    expect(detectBargeIn(ours, "")).toBe(false);
+    expect(detectBargeIn(undefined, "One")).toBe(false);
+    expect(detectBargeIn(ours, undefined)).toBe(false);
+  });
+});
+
+describe("idempotency and numbers", () => {
+  it("keys an utterance by call, turn count and text", () => {
+    const key = callerUtteranceIdempotencyKey("c-1", 2, "hello");
+    expect(key).toMatch(/^caller:c-1:2:[A-Za-z0-9_-]{16}$/);
+    expect(callerUtteranceIdempotencyKey("c-1", 2, "hello")).toBe(key);
+    expect(callerUtteranceIdempotencyKey("c-1", 3, "hello")).not.toBe(key);
+    expect(callerUtteranceIdempotencyKey("c-1", 2, "hello?")).not.toBe(key);
+  });
+
+  it("compares numbers without spacing and punctuation", () => {
+    expect(normalizePhoneNumber("+44 (0)20 7946-0000")).toBe("+4402079460000");
+    expect(isOperatorNumber("+44 7700 900000", ["+447700900000"])).toBe(true);
+    expect(isOperatorNumber("+447700900001", ["+447700900000"])).toBe(false);
+    expect(isOperatorNumber(undefined, ["+447700900000"])).toBe(false);
+    expect(isOperatorNumber("   ", ["+447700900000"])).toBe(false);
+  });
+});

@@ -65,8 +65,8 @@ async function run(
   tool: ReturnType<typeof createPhoneLineTool>,
   params: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const result = await tool.execute!("call-1", params);
-  return JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text) as Record<string, unknown>;
+  const result = await tool.execute("call-1", params);
+  return JSON.parse((result as { content: Array<{ text: string }> }).content[0].text) as Record<string, unknown>;
 }
 
 const owner = { agentId: "main", sessionKey: "agent:main:main", senderIsOwner: true };

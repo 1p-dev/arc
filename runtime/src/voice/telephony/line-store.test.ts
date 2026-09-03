@@ -3,14 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  bindCallProviderId,
   closePhoneLinesStore,
   deletePhoneLine,
+  endCallRecord,
+  findOpenCall,
   getPhoneLine,
   getPhoneLineByApiKeyId,
+  insertCall,
   insertPhoneLine,
+  listOpenCalls,
   listPhoneLines,
+  type PhoneCallRecord,
   type PhoneLineRecord,
   setPhoneLinesDbPathForTests,
+  stampCallTurn,
 } from "./line-store.js";
 
 let directory: string;
@@ -84,5 +91,75 @@ describe("phone line store", () => {
     setPhoneLinesDbPathForTests(join(directory, "sound", "phone-lines.db"));
     insertPhoneLine(line());
     expect(listPhoneLines()).toHaveLength(1);
+  });
+});
+
+function call(overrides: Partial<PhoneCallRecord> = {}): PhoneCallRecord {
+  return {
+    id: "call_1",
+    providerCallId: "vapi-1",
+    lineId: "line_aaaaaaaaaaaa",
+    sessionKey: "agent:main:voice:vapi-1",
+    transport: "telephony",
+    direction: "inbound",
+    from: "+447700900123",
+    to: "+442079460000",
+    startedAt: 1_000,
+    lastTurnAt: 1_000,
+    ...overrides,
+  };
+}
+
+describe("calls", () => {
+  it("records a call, finds it open by provider id, stamps its turns and closes it once", () => {
+    insertCall(call());
+    expect(findOpenCall({ providerCallId: "vapi-1" })).toEqual(call());
+    expect(listOpenCalls().map((row) => row.id)).toEqual(["call_1"]);
+    expect(stampCallTurn("vapi-1", 5_000)).toBe(true);
+    expect(findOpenCall({ providerCallId: "vapi-1" })?.lastTurnAt).toBe(5_000);
+    expect(endCallRecord({ providerCallId: "vapi-1" }, "webhook", 9_000)).toBe(true);
+    expect(findOpenCall({ providerCallId: "vapi-1" })).toBeUndefined();
+    expect(listOpenCalls()).toEqual([]);
+    expect(endCallRecord({ providerCallId: "vapi-1" }, "idle", 9_500)).toBe(false);
+    expect(stampCallTurn("vapi-1", 9_600)).toBe(false);
+  });
+
+  it("binds a prepared call's provider id and numbers when it connects, keeping it findable by token until then", () => {
+    insertCall(
+      call({
+        id: "call_2",
+        providerCallId: undefined,
+        callToken: "ct_1",
+        direction: "outbound",
+        from: undefined,
+        to: undefined,
+      }),
+    );
+    expect(findOpenCall({ callToken: "ct_1" })?.id).toBe("call_2");
+    expect(findOpenCall({ providerCallId: "vapi-9" })).toBeUndefined();
+    expect(bindCallProviderId({ callToken: "ct_1", providerCallId: "vapi-9", from: "+2", to: "+1", now: 2_000 })).toBe(
+      true,
+    );
+    expect(findOpenCall({ providerCallId: "vapi-9" })).toMatchObject({
+      id: "call_2",
+      callToken: "ct_1",
+      providerCallId: "vapi-9",
+      from: "+2",
+      to: "+1",
+      lastTurnAt: 2_000,
+    });
+    expect(bindCallProviderId({ callToken: "ct_missing", providerCallId: "x" })).toBe(false);
+    expect(endCallRecord({ callToken: "ct_1" }, "stale-at-boot")).toBe(true);
+  });
+
+  it("answers nothing, and stamps nothing, when the store is unavailable", () => {
+    const blocker = join(directory, "blocked-calls");
+    writeFileSync(blocker, "not a directory");
+    setPhoneLinesDbPathForTests(join(blocker, "phone-lines.db"));
+    expect(findOpenCall({ providerCallId: "vapi-1" })).toBeUndefined();
+    expect(listOpenCalls()).toEqual([]);
+    expect(stampCallTurn("vapi-1")).toBe(false);
+    expect(endCallRecord({ providerCallId: "vapi-1" }, "idle")).toBe(false);
+    expect(() => insertCall(call())).toThrow(/unavailable/);
   });
 });

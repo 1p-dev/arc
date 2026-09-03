@@ -110,6 +110,24 @@ function migrate(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_phone_lines_agent ON phone_lines(agent_id);
     CREATE INDEX IF NOT EXISTS idx_phone_lines_api_key ON phone_lines(api_key_id);
+    CREATE TABLE IF NOT EXISTS calls (
+      id               TEXT PRIMARY KEY,
+      provider_call_id TEXT,
+      call_token       TEXT,
+      line_id          TEXT NOT NULL,
+      session_key      TEXT NOT NULL,
+      transport        TEXT NOT NULL,
+      direction        TEXT NOT NULL,
+      from_number      TEXT,
+      to_number        TEXT,
+      started_at       INTEGER NOT NULL,
+      last_turn_at     INTEGER NOT NULL,
+      ended_at         INTEGER,
+      outcome          TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_calls_provider ON calls(provider_call_id);
+    CREATE INDEX IF NOT EXISTS idx_calls_token ON calls(call_token);
+    CREATE INDEX IF NOT EXISTS idx_calls_open ON calls(ended_at);
     CREATE TABLE IF NOT EXISTS phone_lines_settings (
       key        TEXT PRIMARY KEY,
       value_json TEXT NOT NULL
@@ -320,4 +338,206 @@ export function deletePhoneLine(lineId: string): boolean {
   const s = requireStore();
   const result = stmt(s, `DELETE FROM phone_lines WHERE line_id = ?`).run(lineId);
   return Number(result.changes) > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Calls. The in-memory voice session registry stays the hot path; this table
+// is the durable copy (operator decision, 2026-09-03): one row per call, the
+// provider's call id and our token, the chat it landed in, and when it last
+// turned, so a restart can rehydrate a live call and end a stale one.
+
+export type PhoneCallRecord = {
+  id: string;
+  /** The provider's stable call id; absent until a prepared outbound call connects. */
+  providerCallId?: string;
+  /** Our `phone_line prepare` token; absent on an inbound call. */
+  callToken?: string;
+  lineId: string;
+  sessionKey: string;
+  transport: string;
+  direction: "inbound" | "outbound";
+  from?: string;
+  to?: string;
+  startedAt: number;
+  lastTurnAt: number;
+  endedAt?: number;
+  /** How the call ended: `webhook`, `hangup`, `idle`, `stale-at-boot`, ... */
+  outcome?: string;
+};
+
+type CallRow = {
+  id: string;
+  provider_call_id: string | null;
+  call_token: string | null;
+  line_id: string;
+  session_key: string;
+  transport: string;
+  direction: string;
+  from_number: string | null;
+  to_number: string | null;
+  started_at: number;
+  last_turn_at: number;
+  ended_at: number | null;
+  outcome: string | null;
+};
+
+const CALL_COLUMNS = `id, provider_call_id, call_token, line_id, session_key, transport, direction, from_number, to_number,
+  started_at, last_turn_at, ended_at, outcome`;
+
+function rowToCall(row: CallRow): PhoneCallRecord {
+  return {
+    id: row.id,
+    ...(row.provider_call_id ? { providerCallId: row.provider_call_id } : {}),
+    ...(row.call_token ? { callToken: row.call_token } : {}),
+    lineId: row.line_id,
+    sessionKey: row.session_key,
+    transport: row.transport,
+    direction: row.direction === "outbound" ? "outbound" : "inbound",
+    ...(row.from_number ? { from: row.from_number } : {}),
+    ...(row.to_number ? { to: row.to_number } : {}),
+    startedAt: row.started_at,
+    lastTurnAt: row.last_turn_at,
+    ...(row.ended_at === null ? {} : { endedAt: row.ended_at }),
+    ...(row.outcome ? { outcome: row.outcome } : {}),
+  };
+}
+
+/** Record a call the moment it exists: at `prepare` (token only) or at an inbound first turn (provider id). Throws when the store is unavailable. */
+export function insertCall(record: PhoneCallRecord): void {
+  const s = requireStore();
+  stmt(
+    s,
+    `INSERT INTO calls
+       (id, provider_call_id, call_token, line_id, session_key, transport, direction, from_number, to_number,
+        started_at, last_turn_at, ended_at, outcome)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    record.id,
+    record.providerCallId ?? null,
+    record.callToken ?? null,
+    record.lineId,
+    record.sessionKey,
+    record.transport,
+    record.direction,
+    record.from ?? null,
+    record.to ?? null,
+    record.startedAt,
+    record.lastTurnAt,
+    record.endedAt ?? null,
+    record.outcome ?? null,
+  );
+}
+
+/** The open call for a provider call id or a prepare token, whichever the caller knows. Fail-open: undefined. */
+export function findOpenCall(locator: { providerCallId?: string; callToken?: string }): PhoneCallRecord | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  try {
+    if (locator.providerCallId) {
+      const row = stmt(s, `SELECT ${CALL_COLUMNS} FROM calls WHERE provider_call_id = ? AND ended_at IS NULL`).get(
+        locator.providerCallId,
+      ) as CallRow | undefined;
+      if (row) {
+        return rowToCall(row);
+      }
+    }
+    if (locator.callToken) {
+      const row = stmt(s, `SELECT ${CALL_COLUMNS} FROM calls WHERE call_token = ? AND ended_at IS NULL`).get(
+        locator.callToken,
+      ) as CallRow | undefined;
+      return row ? rowToCall(row) : undefined;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Every call not yet ended, oldest first. Boot reads this to rehydrate or close them. Fail-open: empty. */
+export function listOpenCalls(): PhoneCallRecord[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  try {
+    const rows = stmt(
+      s,
+      `SELECT ${CALL_COLUMNS} FROM calls WHERE ended_at IS NULL ORDER BY started_at ASC`,
+    ).all() as CallRow[];
+    return rows.map(rowToCall);
+  } catch {
+    return [];
+  }
+}
+
+/** A prepared outbound call has connected: the provider's id, its numbers and its first turn. */
+export function bindCallProviderId(params: {
+  callToken: string;
+  providerCallId: string;
+  from?: string;
+  to?: string;
+  now?: number;
+}): boolean {
+  const s = requireStore();
+  const now = params.now ?? Date.now();
+  const result = stmt(
+    s,
+    `UPDATE calls SET provider_call_id = ?, from_number = COALESCE(?, from_number), to_number = COALESCE(?, to_number),
+       last_turn_at = ?
+     WHERE call_token = ? AND ended_at IS NULL`,
+  ).run(params.providerCallId, params.from ?? null, params.to ?? null, now, params.callToken);
+  return Number(result.changes) > 0;
+}
+
+/** One small write per turn: when the call last turned. Never throws; a missed stamp costs one lease window at boot. */
+export function stampCallTurn(providerCallId: string, now: number = Date.now()): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  try {
+    const result = stmt(s, `UPDATE calls SET last_turn_at = ? WHERE provider_call_id = ? AND ended_at IS NULL`).run(
+      now,
+      providerCallId,
+    );
+    return Number(result.changes) > 0;
+  } catch (err) {
+    log.warn(`call turn stamp failed: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+/** Close the row. Idempotent: an already-ended call is left as it was. Never throws. */
+export function endCallRecord(
+  locator: { providerCallId?: string; callToken?: string; id?: string },
+  outcome: string,
+  now: number = Date.now(),
+): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  try {
+    const where = locator.id
+      ? { sql: "id = ?", value: locator.id }
+      : locator.providerCallId
+        ? { sql: "provider_call_id = ?", value: locator.providerCallId }
+        : locator.callToken
+          ? { sql: "call_token = ?", value: locator.callToken }
+          : undefined;
+    if (!where) {
+      return false;
+    }
+    const result = stmt(s, `UPDATE calls SET ended_at = ?, outcome = ? WHERE ${where.sql} AND ended_at IS NULL`).run(
+      now,
+      outcome,
+      where.value,
+    );
+    return Number(result.changes) > 0;
+  } catch (err) {
+    log.warn(`call end record failed: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
 }

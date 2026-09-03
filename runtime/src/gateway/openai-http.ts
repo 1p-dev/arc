@@ -25,6 +25,10 @@ import {
 import { GatewayDrainingError, getGatewayDrainCause, isGatewayDraining } from "../process/command-queue.js";
 import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
+import type { InputSystemEntry } from "../sessions/system-entry.js";
+import { getPhoneLineByApiKeyId } from "../voice/telephony/line-store.js";
+import { describeTelephonyRequestForDebug } from "../voice/telephony/request.js";
+import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import { buildAgentMessageFromConversationEntries, type ConversationEntry } from "./agent-prompt.js";
@@ -282,12 +286,15 @@ function buildAgentCommandInput(params: {
   allowCatalogModelOverride?: boolean;
   /** Fired when the caller disconnects before the turn finishes; the runner stops on it. */
   abortSignal: AbortSignal;
+  /** A telephone turn's typed input: the caller's words, never a plain user message. */
+  inputSystemEntry?: InputSystemEntry;
 }) {
   return {
     message: params.prompt.message,
     extraSystemPrompt: params.prompt.extraSystemPrompt,
     images: params.prompt.images,
     abortSignal: params.abortSignal,
+    ...(params.inputSystemEntry ? { inputSystemEntry: params.inputSystemEntry } : {}),
     // Proxy mode forwards client tool definitions; the runner returns them as
     // pendingToolCalls (stopReason "tool_calls") instead of executing them.
     clientTools: params.clientTools && params.clientTools.length > 0 ? params.clientTools : undefined,
@@ -498,6 +505,28 @@ export function resolveOpenAiRequestExecutionContext(params: {
     provider: qualifiedOverride ? qualifiedProvider : undefined,
     modelOverride: qualifiedOverride ? qualifiedModel : undefined,
     allowCatalogModelOverride: qualifiedOverride,
+  };
+}
+
+/**
+ * The execution context of a phone turn. Surface voice (the live-call routes,
+ * the channel-voice force-load), the line's agent, the chat the resolver
+ * chose, and non-owner whatever the caller says: caller ID routes, it does
+ * not authenticate.
+ */
+function telephonyExecutionContext(turn: TelephonyTurn): ReturnType<typeof resolveOpenAiRequestExecutionContext> {
+  return {
+    model: `agent:${turn.agentId}`,
+    proxyMode: false,
+    agentId: turn.agentId,
+    sessionKey: turn.sessionKey,
+    messageChannel: "webchat",
+    routingSurface: "voice",
+    senderIsOwner: false,
+    allowModelOverride: false,
+    provider: undefined,
+    modelOverride: undefined,
+    allowCatalogModelOverride: false,
   };
 }
 
@@ -866,6 +895,10 @@ export async function handleOpenAiHttpRequest(
     rateLimiter: opts.rateLimiter,
     maxBodyBytes: opts.maxBodyBytes ?? limits.maxBodyBytes,
     allowAuthModeNone: false,
+    // A telephony provider presents a line key (api-keys scope `phone-line`).
+    // This is the one route that admits it: the line, not the key, says which
+    // agent answers, and every phone turn runs non-owner.
+    acceptPhoneLineKey: true,
   });
   if (handled === false) {
     return false;
@@ -876,6 +909,36 @@ export async function handleOpenAiHttpRequest(
 
   const payload = coerceRequest(handled.body);
   const stream = Boolean(payload.stream);
+
+  // A phone call. The resolver binds the request to its chat (first turn or
+  // continuation) and hands back the typed input; the rest of this handler
+  // then runs it like any other turn, with the surface and authority below.
+  let telephony: TelephonyTurn | undefined;
+  if (handled.phoneLineKey) {
+    const line = getPhoneLineByApiKeyId(handled.phoneLineKey.id);
+    if (!line) {
+      sendJson(res, 401, {
+        error: {
+          message: "This key is not bound to a phone line; register the line again.",
+          type: "authentication_error",
+          code: "phone_line_missing",
+        },
+      });
+      return true;
+    }
+    if (process.env.EASY_TELEPHONY_DEBUG === "1") {
+      // Capture aid for #523 (top-level keys and candidate paths only, never content).
+      logWarn(`openai-compat: telephony debug line=${line.lineId} ${describeTelephonyRequestForDebug(handled.body)}`);
+    }
+    const plan = await resolveTelephonyTurn({ line, body: handled.body });
+    if (plan.kind === "refused") {
+      sendJson(res, plan.status, {
+        error: { message: plan.message, type: openAiErrorTypeForStatus(plan.status), code: plan.code },
+      });
+      return true;
+    }
+    telephony = plan;
+  }
   // For shared-auth callers, a blank/omitted model means "defer to the runtime"
   // and routes to passthrough, never main. A local runtime capability instead
   // pins non-proxy requests to its issued agent below.
@@ -895,13 +958,15 @@ export async function handleOpenAiHttpRequest(
     provider,
     modelOverride,
     allowCatalogModelOverride,
-  } = resolveOpenAiRequestExecutionContext({
-    req,
-    requestedModel,
-    user,
-    clientTag,
-    localRuntimeCapability: handled.localRuntimeCapability,
-  });
+  } = telephony
+    ? telephonyExecutionContext(telephony)
+    : resolveOpenAiRequestExecutionContext({
+        req,
+        requestedModel,
+        user,
+        clientTag,
+        localRuntimeCapability: handled.localRuntimeCapability,
+      });
 
   // Proxy mode: forward client tools, return raw tool_calls. Route through the
   // passthrough agent so provider/auth resolution is identical to a normal
@@ -915,8 +980,16 @@ export async function handleOpenAiHttpRequest(
     proxyExtraSystemPrompt = choice.extraSystemPrompt;
   }
 
-  const activeTurnContext = resolveActiveTurnContext(payload.messages);
-  const prompt = buildAgentPrompt(payload.messages, activeTurnContext.activeUserMessageIndex);
+  // A phone turn runs only the newest caller utterance (the provider resends
+  // the whole history every turn, and the chat already holds it), so the
+  // history-stuffing prompt builder is bypassed; a turn with no user message
+  // is a greeting turn, not a 400.
+  const activeTurnContext = telephony
+    ? { activeTurnIndex: -1, activeUserMessageIndex: -1, urls: [] }
+    : resolveActiveTurnContext(payload.messages);
+  const prompt = telephony
+    ? { message: telephony.message, extraSystemPrompt: undefined }
+    : buildAgentPrompt(payload.messages, activeTurnContext.activeUserMessageIndex);
   let images: ImageContent[] = [];
   try {
     images = await resolveImagesForRequest(activeTurnContext, limits);
@@ -931,7 +1004,7 @@ export async function handleOpenAiHttpRequest(
     return true;
   }
 
-  if (!prompt.message && images.length === 0) {
+  if (!telephony && !prompt.message && images.length === 0) {
     sendJson(res, 400, {
       error: {
         message: "Missing user message in `messages`.",
@@ -993,6 +1066,7 @@ export async function handleOpenAiHttpRequest(
     model: modelOverride,
     allowCatalogModelOverride,
     abortSignal: runAbort.signal,
+    inputSystemEntry: telephony?.input,
   });
 
   if (!stream) {
@@ -1031,6 +1105,9 @@ export async function handleOpenAiHttpRequest(
 
       const content = agentResponseTextOrEmpty(result);
       const usage = extractAgentUsage(result);
+      if (telephony) {
+        recordTelephonyReply(telephony.sessionKey, content);
+      }
 
       // An abort resolves the run rather than rejecting it, so a turn ended by
       // a stop arrives here looking like a completed one with nothing to say
@@ -1123,7 +1200,8 @@ export async function handleOpenAiHttpRequest(
   // time and gone by the continuation's own end (unless re-armed by a
   // chained load).
   const transportHeader = readWireHeader(wireHeaderReader(req), TRANSPORT_HEADER)?.toLowerCase() ?? "";
-  const spanContinuations = transportHeader === "voice" && !proxyMode;
+  // A phone call is a voice transport too: its provider only hears this stream.
+  const spanContinuations = (transportHeader === "voice" || Boolean(telephony)) && !proxyMode;
   if (spanContinuations) {
     logWarn(`openai-compat: voice stream open for ${sessionKey} (continuation spanning armed)`);
   }
@@ -1311,6 +1389,9 @@ export async function handleOpenAiHttpRequest(
     try {
       const result = await runAgent();
       recordCompletionUsage(clientTag, result);
+      if (telephony) {
+        recordTelephonyReply(telephony.sessionKey, agentResponseTextOrEmpty(result));
+      }
 
       if (closed) {
         return;

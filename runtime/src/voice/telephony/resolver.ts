@@ -1,0 +1,366 @@
+/**
+ * The telephony resolver: one provider request on /v1/chat/completions, one
+ * plan for the turn. It wakes only when the request's key is a line key
+ * (gateway/openai-http.ts), and it decides the chat the way the plan says
+ * (planning/voice/telephony-bridge.md, "Mechanism"):
+ *
+ *   first turn   no voice session for the call id. A prepare token names the
+ *                chat the agent placed the call from; an operator number
+ *                joins the agent's main chat; anyone else gets a per-call
+ *                chat. startVoiceSession with transport telephony, the
+ *                started entry appended, the call recorded.
+ *   every turn   touch the session, stamp the call, re-arm the idle lease,
+ *                run ONLY the newest caller utterance as a typed `caller`
+ *                entry. The provider sends the whole history each time; the
+ *                bridge never re-appends it.
+ *   greeting     no user message is not a 400: the call has just connected
+ *                and the agent speaks first.
+ *   barge-in     the provider's copy of our last reply is shorter than what
+ *                we said: the existing voice interruption entry is written
+ *                before the caller's words.
+ *
+ * Routing identifiers are only the provider's call id and our token, both
+ * resolved through the voice session registry; a session key never enters
+ * provider metadata (operator rule, 2026-09-03).
+ */
+import { randomBytes } from "node:crypto";
+import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { buildAgentMainSessionKey } from "../../routing/session-key.js";
+import type { InputSystemEntry } from "../../sessions/system-entry.js";
+import {
+  armVoiceSessionPreparationLease,
+  buildVoiceCallStartedEntry,
+  buildVoiceSessionKey,
+  getVoiceSession,
+  hasActiveVoiceCall,
+  rebindVoiceSessionCall,
+  startVoiceSession,
+  touchVoiceSession,
+  updateVoiceSessionMetadata,
+  type VoiceSessionRecord,
+} from "../sessions.js";
+import {
+  buildCallerEntry,
+  readTelephonyCallMetadata,
+  TELEPHONY_TRANSPORT,
+  type TelephonyCallDirection,
+  telephonyRemoteParty,
+} from "./entries.js";
+import { bindCallProviderId, insertCall, type PhoneLineRecord, stampCallTurn } from "./line-store.js";
+import { PHONE_CALL_IDLE_LEASE_MS } from "./lines.js";
+import {
+  CALL_ID_PATHS,
+  callerUtteranceIdempotencyKey,
+  detectBargeIn,
+  isOperatorNumber,
+  readTelephonyRequest,
+  type TelephonyRequest,
+} from "./request.js";
+
+const log = createSubsystemLogger("phone-lines");
+
+/** What the agent is told on a greeting turn (the provider asked for the first words). */
+export const TELEPHONY_GREETING_TEXT =
+  "The telephone call has connected and the caller has not spoken yet. Greet the caller briefly and ask how you can help.";
+
+/** Kept on the live session so the next turn can see whether the caller cut this reply short. */
+export const LAST_REPLY_METADATA_KEY = "lastReplyText";
+
+export type TelephonyTurnRefusal = { kind: "refused"; status: number; code: string; message: string };
+
+export type TelephonyTurn = {
+  kind: "turn";
+  line: PhoneLineRecord;
+  session: VoiceSessionRecord;
+  sessionKey: string;
+  agentId: string;
+  callId: string;
+  firstTurn: boolean;
+  greeting: boolean;
+  bargeIn: boolean;
+  /** The typed input of the run: the caller's words, or the greeting instruction. */
+  input: InputSystemEntry;
+  /** The command's message text beside the typed input. */
+  message: string;
+};
+
+export type TelephonyTurnPlan = TelephonyTurnRefusal | TelephonyTurn;
+
+export type TelephonyResolverDeps = {
+  now: () => number;
+  getVoiceSession: typeof getVoiceSession;
+  startVoiceSession: typeof startVoiceSession;
+  touchVoiceSession: typeof touchVoiceSession;
+  rebindVoiceSessionCall: typeof rebindVoiceSessionCall;
+  updateVoiceSessionMetadata: typeof updateVoiceSessionMetadata;
+  hasActiveVoiceCall: typeof hasActiveVoiceCall;
+  armVoiceSessionPreparationLease: typeof armVoiceSessionPreparationLease;
+  appendSystemEntryInSessionLane: typeof appendSystemEntryInSessionLane;
+  insertCall: typeof insertCall;
+  bindCallProviderId: typeof bindCallProviderId;
+  stampCallTurn: typeof stampCallTurn;
+  /** The agent's main chat key segment; the config default when absent. */
+  mainKey?: string;
+};
+
+const DEFAULT_DEPS: TelephonyResolverDeps = {
+  now: () => Date.now(),
+  getVoiceSession,
+  startVoiceSession,
+  touchVoiceSession,
+  rebindVoiceSessionCall,
+  updateVoiceSessionMetadata,
+  hasActiveVoiceCall,
+  armVoiceSessionPreparationLease,
+  appendSystemEntryInSessionLane,
+  insertCall,
+  bindCallProviderId,
+  stampCallTurn,
+};
+
+function refuse(status: number, code: string, message: string): TelephonyTurnRefusal {
+  return { kind: "refused", status, code, message };
+}
+
+/** Which number is whose, from the provider's two fields and the direction. */
+function callNumbers(request: TelephonyRequest, direction: TelephonyCallDirection): { from?: string; to?: string } {
+  // The provider names the far party (customer) and the line (phoneNumber);
+  // "from" and "to" follow the direction.
+  const customer = request.callerNumber;
+  const lineNumber = request.lineNumber;
+  return direction === "inbound"
+    ? { ...(customer ? { from: customer } : {}), ...(lineNumber ? { to: lineNumber } : {}) }
+    : { ...(lineNumber ? { from: lineNumber } : {}), ...(customer ? { to: customer } : {}) };
+}
+
+async function appendStartedEntry(deps: TelephonyResolverDeps, session: VoiceSessionRecord): Promise<void> {
+  const entry = buildVoiceCallStartedEntry(session);
+  try {
+    const result = await deps.appendSystemEntryInSessionLane({ sessionKey: session.sessionKey, ...entry });
+    if (!result.ok) {
+      log.warn(`telephone call ${session.callId}: started entry not written (${result.error ?? "unknown"})`);
+    }
+  } catch (error) {
+    log.warn(
+      `telephone call ${session.callId}: started entry failed (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+}
+
+/**
+ * The same entry the browser path records for an interruption
+ * (`voice.event.record` in gateway/server-methods/voice.ts): type
+ * system-notice, data { source: "voice", event: "interrupted" }. The model
+ * adapter keys its duplicate suppression on exactly that data.
+ */
+async function appendInterruptionEntry(
+  deps: TelephonyResolverDeps,
+  session: VoiceSessionRecord,
+  spoken: string,
+): Promise<void> {
+  const heard = spoken.length > 200 ? `${spoken.slice(0, 200)}…` : spoken;
+  try {
+    await deps.appendSystemEntryInSessionLane({
+      sessionKey: session.sessionKey,
+      type: "system-notice",
+      severity: "info",
+      text: `Caller interrupted the assistant while it was saying: "${heard}"`,
+      rollupKey: "voice:interrupted",
+      data: {
+        source: "voice",
+        event: "interrupted",
+        callId: session.callId,
+        instanceId: session.instanceId,
+        transport: TELEPHONY_TRANSPORT,
+      },
+      idempotencyKey: `voice-interrupt:${session.instanceId}:${deps.now()}`,
+    });
+  } catch (error) {
+    log.warn(
+      `telephone call ${session.callId}: interruption entry failed (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+}
+
+export async function resolveTelephonyTurn(params: {
+  line: PhoneLineRecord;
+  body: unknown;
+  deps?: Partial<TelephonyResolverDeps>;
+}): Promise<TelephonyTurnPlan> {
+  const deps: TelephonyResolverDeps = { ...DEFAULT_DEPS, ...params.deps };
+  const { line } = params;
+  const request = readTelephonyRequest(params.body);
+  const callId = request.callId;
+  if (!callId) {
+    return refuse(
+      400,
+      "telephony_call_id_missing",
+      `The request carries no call id; looked at ${CALL_ID_PATHS.join(", ")}. The bridge needs the provider's stable call id on every turn.`,
+    );
+  }
+
+  let session: VoiceSessionRecord | undefined;
+  let firstTurn = false;
+
+  const existing = deps.getVoiceSession({ callId });
+  if (existing) {
+    const meta = readTelephonyCallMetadata(existing);
+    if (!meta || meta.lineId !== line.lineId) {
+      return refuse(
+        409,
+        "telephony_call_on_other_line",
+        `Call ${callId} is registered on another line or transport; this key cannot continue it.`,
+      );
+    }
+    session = deps.touchVoiceSession(existing.sessionKey) ?? existing;
+    if (request.controlUrl && existing.metadata?.controlUrl !== request.controlUrl) {
+      session = deps.updateVoiceSessionMetadata(session.sessionKey, { controlUrl: request.controlUrl }) ?? session;
+    }
+    deps.stampCallTurn(callId, deps.now());
+  } else {
+    firstTurn = true;
+    const prepared = request.callToken ? deps.getVoiceSession({ callId: request.callToken }) : undefined;
+    if (prepared) {
+      const preparedMeta = readTelephonyCallMetadata(prepared);
+      if (!preparedMeta || preparedMeta.lineId !== line.lineId) {
+        return refuse(
+          409,
+          "telephony_token_on_other_line",
+          "The call token belongs to a call prepared on another line; this key cannot connect it.",
+        );
+      }
+      const numbers = callNumbers(request, "outbound");
+      session = deps.rebindVoiceSessionCall({
+        sessionKey: prepared.sessionKey,
+        callId,
+        metadata: {
+          direction: "outbound",
+          ...numbers,
+          ...(request.controlUrl ? { controlUrl: request.controlUrl } : {}),
+        },
+      });
+      if (!session) {
+        return refuse(
+          409,
+          "telephony_prepared_call_gone",
+          "The prepared call lapsed before the provider connected it.",
+        );
+      }
+      try {
+        deps.bindCallProviderId({ callToken: request.callToken!, providerCallId: callId, ...numbers, now: deps.now() });
+      } catch (error) {
+        log.warn(
+          `telephone call ${callId}: call row not bound (${error instanceof Error ? error.message : String(error)})`,
+        );
+      }
+    } else {
+      const direction: TelephonyCallDirection = request.direction ?? "inbound";
+      const numbers = callNumbers(request, direction);
+      const operator = direction === "inbound" && isOperatorNumber(numbers.from, line.operatorNumbers);
+      const sessionKey = operator
+        ? buildAgentMainSessionKey({ agentId: line.agentId, mainKey: deps.mainKey })
+        : buildVoiceSessionKey(line.agentId, callId);
+      if (deps.hasActiveVoiceCall(sessionKey)) {
+        const live = deps.getVoiceSession({ sessionKey });
+        return refuse(
+          409,
+          "telephony_chat_busy",
+          `A call is already live on this chat (transport ${live?.transport ?? "unknown"}); one call per chat, so this one is refused rather than merged.`,
+        );
+      }
+      session = deps.startVoiceSession({
+        agentId: line.agentId,
+        sessionKey,
+        callId,
+        transport: TELEPHONY_TRANSPORT,
+        metadata: {
+          lineId: line.lineId,
+          direction,
+          ...numbers,
+          provider: line.provider,
+          ...(request.controlUrl ? { controlUrl: request.controlUrl } : {}),
+        },
+      });
+      try {
+        const now = deps.now();
+        deps.insertCall({
+          id: `call_${randomBytes(8).toString("hex")}`,
+          providerCallId: callId,
+          lineId: line.lineId,
+          sessionKey,
+          transport: TELEPHONY_TRANSPORT,
+          direction,
+          ...numbers,
+          startedAt: now,
+          lastTurnAt: now,
+        });
+      } catch (error) {
+        log.warn(
+          `telephone call ${callId}: call row not written (${error instanceof Error ? error.message : String(error)})`,
+        );
+      }
+    }
+    await appendStartedEntry(deps, session);
+  }
+
+  // The idle lease is armed on every turn; the same helper closes the call
+  // when three minutes pass without one (build step 5 wires the exit).
+  deps.armVoiceSessionPreparationLease(session, PHONE_CALL_IDLE_LEASE_MS);
+
+  let bargeIn = false;
+  if (!firstTurn) {
+    const ours = session.metadata?.[LAST_REPLY_METADATA_KEY];
+    if (typeof ours === "string" && detectBargeIn(ours, request.providerLastAssistantText)) {
+      bargeIn = true;
+      await appendInterruptionEntry(deps, session, request.providerLastAssistantText ?? "");
+    }
+  }
+
+  const meta = readTelephonyCallMetadata(session);
+  const utterance = request.utterance;
+  if (utterance) {
+    return {
+      kind: "turn",
+      line,
+      session,
+      sessionKey: session.sessionKey,
+      agentId: session.agentId,
+      callId,
+      firstTurn,
+      greeting: false,
+      bargeIn,
+      input: buildCallerEntry({
+        callId,
+        from: meta ? telephonyRemoteParty(meta) : undefined,
+        text: utterance,
+        idempotencyKey: callerUtteranceIdempotencyKey(callId, request.userMessageCount, utterance),
+      }),
+      message: utterance,
+    };
+  }
+  return {
+    kind: "turn",
+    line,
+    session,
+    sessionKey: session.sessionKey,
+    agentId: session.agentId,
+    callId,
+    firstTurn,
+    greeting: true,
+    bargeIn,
+    input: {
+      type: "system-notice",
+      text: TELEPHONY_GREETING_TEXT,
+      severity: "info",
+      data: { source: "telephony", event: "greeting", callId, instanceId: session.instanceId },
+      idempotencyKey: `telephony-greeting:${session.instanceId}:${request.userMessageCount}`,
+    },
+    message: "[The telephone call has connected; greet the caller.]",
+  };
+}
+
+/** After the run: keep what we said, so the next turn can tell a barge-in from a full hearing. */
+export function recordTelephonyReply(sessionKey: string, text: string): void {
+  updateVoiceSessionMetadata(sessionKey, { [LAST_REPLY_METADATA_KEY]: text });
+}

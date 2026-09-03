@@ -117,7 +117,7 @@ describe("runPhoneLineControl", () => {
     expect(url).toBe(vars.controlUrl);
     expect(init.method).toBe("POST");
     expect(init.headers).toEqual({ "content-type": "application/json", "x-token": "t" });
-    expect(JSON.parse(String(init.body))).toEqual({ type: "say", content: "Hello", endCallAfterSpoken: false });
+    expect(JSON.parse(init.body as string)).toEqual({ type: "say", content: "Hello", endCallAfterSpoken: false });
   });
 
   it("reports a refusal with the status, a transport failure with its message, and a timeout as one", async () => {
