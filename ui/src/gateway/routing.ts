@@ -73,6 +73,23 @@ export type ResolvedRoute = {
    * one. `fallbacks` stays the plain list of keys.
    */
   thinking?: Record<string, string>;
+  /**
+   * Simulation only: the effective thinking level of each chain entry, primary
+   * first, resolved by the same ladder the runner uses with no chat-level
+   * input. A chat's own level would win over every row.
+   */
+  effort?: RouteEffortEntry[];
+};
+
+/** One chain entry's effective thinking level, as the simulator reports it. */
+export type RouteEffortEntry = {
+  model: string;
+  level: string;
+  /** Which tier of the ladder answered: entry, agent-default, model-default, global-default, catalogue. */
+  source: string;
+  ruleId?: string;
+  /** The level the entry asked for, when the model clamped it. */
+  requested?: string;
 };
 
 /** A routing_unavailable flag row: a model the router skips wherever it appears. */
@@ -190,7 +207,8 @@ export function useRoutingApi() {
     async (context: RoutingTestContext): Promise<ResolvedRoute> => {
       const res = await gw.request("routing.test", { context });
       if (!res.ok) throw new Error(errMessage(res.error, "routing.test failed"));
-      return (res.payload as { route: ResolvedRoute }).route;
+      const payload = res.payload as { route: ResolvedRoute; effort?: RouteEffortEntry[] };
+      return { ...payload.route, ...(payload.effort ? { effort: payload.effort } : {}) };
     },
     [gw],
   );

@@ -331,8 +331,16 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             if (context.surface === "voice") {
               context.voiceMode = true;
             }
-            const route = await withLoopbackGateway(async (client) => client.request("routing.test", { context }));
-            return ok({ route });
+            const result = await withLoopbackGateway(async (client) =>
+              client.request<{ route?: unknown; effort?: unknown }>("routing.test", { context }),
+            );
+            return ok({
+              route: result?.route ?? result,
+              // Each entry's effective thinking level, primary first, from the
+              // same ladder every attempt runs with no chat-level input.
+              effort: result?.effort,
+              note: "`effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row.",
+            });
           }
           case "set_default": {
             const models = parseModels(params);

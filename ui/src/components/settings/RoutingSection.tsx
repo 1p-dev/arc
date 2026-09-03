@@ -71,6 +71,15 @@ const SURFACE_OPTIONS = ["ui", "fold", "cli", "voice", "extension", "messaging",
 const TASK_OPTIONS = ["job", "flow", "run"];
 
 /** Human labels for route.dropped reasons (Simulate's "Ignored" row). */
+/** Where a simulated entry's thinking level came from (canon/thinking-precedence.ts, minus the chat-level tiers). */
+const EFFORT_SOURCE_LABELS: Record<string, string> = {
+  entry: "set on the route entry",
+  "agent-default": "the agent's default",
+  "model-default": "the model's default (Effort tab)",
+  "global-default": "the global default (Effort tab)",
+  catalogue: "the catalogue default",
+};
+
 const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   unparseable: "Unparseable ref",
   not_in_catalog: "Not in catalogue",
@@ -623,6 +632,26 @@ function SimulateBox(props: { agents: { id: string }[] }) {
               <span className="text-xs text-muted-foreground w-20 shrink-0">Fallbacks</span>
               <span className="text-sm font-mono text-foreground">
                 {result.fallbacks.join(" → ")}
+              </span>
+            </div>
+          )}
+          {(result.effort?.length ?? 0) > 0 && (
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs text-muted-foreground w-20 shrink-0">Effort</span>
+              <span className="text-sm text-foreground">
+                {(result.effort ?? []).map((entry, i) => (
+                  <span key={entry.model} className="block">
+                    <span className="font-mono">{entry.model.split("/").pop()}</span>
+                    {" · "}
+                    <span className="font-semibold">{entry.level}</span>
+                    {entry.requested ? ` (asked for ${entry.requested})` : ""}
+                    <span className="text-muted-foreground">{` · ${EFFORT_SOURCE_LABELS[entry.source] ?? entry.source}`}</span>
+                    {i === 0 && (result.effort?.length ?? 0) > 1 ? "" : ""}
+                  </span>
+                ))}
+                <span className="block text-xs text-muted-foreground">
+                  A chat that sets its own level wins over these.
+                </span>
               </span>
             </div>
           )}
