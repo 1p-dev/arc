@@ -1005,6 +1005,36 @@ describe("ImapMonitor (idle path — watch cycles, #673)", () => {
     await monitor.stop();
     expect(seen[0]).toEqual({ maxIdleTime: 500, socketTimeout: 1000, disableAutoIdle: true });
   });
+
+  it("says on the diagnostic why a watch close was not a cycle", async () => {
+    // Working out which clause a close failed took a source read and a guess
+    // on 2026-09-03, because the transition line said only that a transport
+    // failure had happened. The reason travels with the diagnostic now, and
+    // onto the log line as cycle=no:<reason>.
+    const clients: FakeImapClient[] = [];
+    const reasons: Array<string | null> = [];
+    const factory: ImapClientFactory = () => {
+      const c = new FakeImapClient();
+      clients.push(c);
+      return c;
+    };
+    const monitor = new ImapMonitor(
+      makeIdleAccount(),
+      async () => {},
+      { onDiagnostic: (diagnostic) => reasons.push(diagnostic.watchCycleReason) },
+      factory,
+      {},
+      null,
+      { retryPolicy: { ...fastRetryPolicy, watchCycleFloorMs: 60_000 } },
+    );
+    await monitor.start();
+    await waitFor(() => clients.length === 1 && clients[0].idleResolver !== null, 1000);
+    clients[0].emit("close");
+
+    await waitFor(() => reasons.length >= 1, 2000);
+    await monitor.stop();
+    expect(reasons[0]).toBe("inside-floor");
+  });
 });
 
 function waitFor(pred: () => boolean | Promise<boolean>, timeoutMs: number): Promise<void> {

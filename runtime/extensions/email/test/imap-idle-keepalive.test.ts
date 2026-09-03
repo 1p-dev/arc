@@ -97,10 +97,35 @@ function makeClock(): Clock {
   };
 }
 
+/**
+ * A hold on the message handler. Dispatching an accepted message is the slow
+ * part of a drain in production -- it runs the pipeline and hands the message
+ * to an agent -- so this is how a test says "a drain is in flight" without
+ * racing anything: the handler simply does not return until it is opened.
+ */
+type Gate = { entered: number; open: () => void; hold: () => Promise<void> };
+
+function makeGate(held: boolean): Gate {
+  let release: () => void = () => {};
+  const opened = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const gate: Gate = {
+    entered: 0,
+    open: () => release(),
+    hold: async () => {
+      gate.entered += 1;
+      if (held) await opened;
+    },
+  };
+  return gate;
+}
+
 type Harness = {
   server: FakeImapServer;
   monitor: ImapMonitor;
   clock: Clock;
+  gate: Gate;
   delivered: number[];
   states: ImapMonitorState[];
 };
@@ -111,6 +136,7 @@ afterEach(async () => {
   const harness = live;
   live = null;
   if (!harness) return;
+  harness.gate.open();
   await harness.monitor.stop();
   await harness.server.close();
 });
@@ -120,6 +146,7 @@ async function startWatching(opts: {
   idleRefreshMs: number;
   socketTimeoutMs?: number;
   watchCycleFloorMs?: number;
+  holdHandler?: boolean;
 }): Promise<Harness> {
   const server = new FakeImapServer({
     user: "u",
@@ -130,9 +157,11 @@ async function startWatching(opts: {
   const delivered: number[] = [];
   const states: ImapMonitorState[] = [];
   const clock = makeClock();
+  const gate = makeGate(opts.holdHandler === true);
   const monitor = new ImapMonitor(
     accountFor(address, { idleRefreshMs: opts.idleRefreshMs }),
     async (msg) => {
+      await gate.hold();
       delivered.push(msg.uid);
     },
     { onState: (state) => states.push({ ...state }) },
@@ -148,7 +177,7 @@ async function startWatching(opts: {
       ...(opts.socketTimeoutMs === undefined ? {} : { socketTimeoutMs: opts.socketTimeoutMs }),
     },
   );
-  const harness: Harness = { server, monitor, clock, delivered, states };
+  const harness: Harness = { server, monitor, clock, gate, delivered, states };
   live = harness;
   await monitor.start();
   await waitFor(() => server.idleCommands >= 1, "the first IDLE");
@@ -261,6 +290,39 @@ describe("ImapMonitor session closes (real imapflow over a socket)", () => {
     expect(server.connectionsAccepted).toBe(4);
     expect(states.map((s) => s.phase)).not.toContain("reconnecting");
     expect(states.map((s) => s.phase)).not.toContain("cooldown");
+  });
+
+  it("cycles a session the server ends while a message is still being dispatched", async () => {
+    // mai, 06:52:24 on 2026-09-03: an 83-minute session was closed by Gmail
+    // and logged as a transport failure with a 5s backoff, while a 60-second
+    // session a minute later cycled correctly. Uptime was not the
+    // discriminator -- a drain happened to be in flight, and "no pending
+    // work" demoted a perfectly ordinary session close to a fault.
+    //
+    // Whether the flag is still set when the close surfaces is a matter of
+    // microtask ordering, which is why it hit one session in fifty. Here the
+    // handler is held open, so the drain is unambiguously in flight.
+    const { server, clock, gate, delivered, states } = await startWatching({
+      idleCloseAfterMs: 0,
+      idleRefreshMs: 5_000,
+      watchCycleFloorMs: 15_000,
+      holdHandler: true,
+    });
+
+    server.append("Subject: mid-dispatch\r\nMessage-ID: <e@example.com>\r\n\r\nhello");
+    await waitFor(() => gate.entered === 1, "the drain to reach the handler");
+
+    clock.advance(83 * 60_000);
+    expect(server.endSelectedSessions()).toBe(1);
+    await waitFor(() => server.connectionsAccepted === 2, "the reconnect");
+
+    expect(states.map((s) => s.phase)).not.toContain("reconnecting");
+    expect(states.map((s) => s.phase)).not.toContain("cooldown");
+
+    // And the message the close interrupted is still delivered, exactly once.
+    gate.open();
+    await waitFor(() => delivered.length >= 1, "the held message");
+    expect(delivered).toEqual([1]);
   });
 
   it("still escalates when the server ends a session inside the floor", async () => {
