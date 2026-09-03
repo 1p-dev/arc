@@ -19,7 +19,11 @@
  * the runtime's routing.set write boundary.
  */
 
+import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
+import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { DEFAULT_PROVIDER } from "../defaults.js";
+import { parseModelRef } from "../model-selection.js";
 import { isSubscriptionServed } from "./model-billing.js";
 
 function ok(data: Record<string, unknown>) {
@@ -137,12 +141,59 @@ function withTableLock<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/**
+ * A chain as the agent wrote it, each entry normalised through the canon
+ * grammar (`provider/model[level]`, canon/chain-entry.ts): `[default]` and
+ * empty brackets drop away and a level's case is canonical, so the stored
+ * table reads the way the editor writes it. An entry whose bracketed token is
+ * not a level is kept as written: the write boundary refuses it with the
+ * vocabulary in the message, which is the answer the agent should see.
+ */
+export function normalizeChainEntries(models: unknown[]): string[] {
+  return models
+    .map((m) => String(m ?? "").trim())
+    .filter(Boolean)
+    .map((raw) => {
+      const entry = splitTrailingThinkingLevel(raw);
+      return entry.invalidThinking === undefined && entry.ref ? formatChainEntry(entry.ref, entry.thinking) : raw;
+    });
+}
+
 function parseModels(params: Record<string, unknown>): string[] | null {
   if (!Array.isArray(params.models)) {
     return null;
   }
-  const models = params.models.map((m) => String(m ?? "").trim()).filter(Boolean);
-  return models;
+  return normalizeChainEntries(params.models);
+}
+
+/**
+ * The entries whose level the model cannot express, and what each will run
+ * at instead. Deterministic and catalogue-local (the curated effort surface),
+ * so it is returned even when the loopback catalogue read below fails.
+ */
+export function chainEffortWarnings(models: string[]): string[] {
+  const warnings: string[] = [];
+  for (const raw of models) {
+    const entry = splitTrailingThinkingLevel(raw);
+    if (!entry.thinking) {
+      continue;
+    }
+    const ref = parseModelRef(entry.ref, DEFAULT_PROVIDER);
+    if (!ref) {
+      continue;
+    }
+    // The same clamp the attempt applies (auto-reply/thinking.ts), so the
+    // warning names exactly what will run.
+    const reconciled = reconcileThinkLevel({ level: entry.thinking, provider: ref.provider, model: ref.model });
+    if (!reconciled.changed) {
+      continue;
+    }
+    warnings.push(
+      `EFFORT WARNING: ${entry.ref} cannot express '${entry.thinking}' (its levels: ${reconciled.allowed.join(", ")}); ` +
+        `it will run at '${reconciled.level}'. Write a level from its list, or omit the brackets for the default.`,
+    );
+  }
+  return warnings;
 }
 
 /**
@@ -158,7 +209,7 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
   if (models.length === 0) {
     return undefined;
   }
-  const warnings: string[] = [];
+  const warnings: string[] = [...chainEffortWarnings(models)];
   if (models.length === 1) {
     warnings.push(
       "FAILOVER WARNING: This route has one model, so it has no automatic model failover. " +
@@ -217,7 +268,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('anthropic/claude-opus-4-8[high]', 'anthropic/claude-sonnet-5[medium]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one.",
     parameters: {
       type: "object",
       properties: {
@@ -239,7 +290,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           type: "array",
           items: { type: "string" },
           description:
-            "set_* only: complete ordered chain, primary first (e.g. ['anthropic/claude-opus-4-8', 'openai/gpt-5.6-terra']). One model means no automatic failover; the default chain is not inherited. Empty list clears the route.",
+            "set_* only: complete ordered chain, primary first (e.g. ['anthropic/claude-opus-4-8[high]', 'openai/gpt-5.6-terra']). An entry may end in its own thinking level in brackets; omit the brackets for the defaults. One model means no automatic failover; the default chain is not inherited. Empty list clears the route.",
         },
         agentId: {
           type: "string",
@@ -315,7 +366,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               providerOrder: table.providerOrder ?? [],
               unavailableModels: unavailable,
               roles,
-              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model). `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. Use the models tool to ignore or unignore one. `roles` is the complete set a rule's `role` may take -- a role names a model CAPABILITY, never a condition value. Saving refuses only errors your write INTRODUCES, so pre-existing errors never block repairing them.",
+              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model). `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. Use the models tool to ignore or unignore one. `roles` is the complete set a rule's `role` may take -- a role names a model CAPABILITY, never a condition value. Saving refuses only errors your write INTRODUCES, so pre-existing errors never block repairing them. Thinking: an entry written as `provider/model[level]` runs at that level when it answers; the chat's own level beats it, it beats the per-agent, per-model and global defaults, and the model clamps last.",
             });
           }
           case "simulate": {

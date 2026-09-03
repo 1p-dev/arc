@@ -27,7 +27,9 @@
  * out of scope here on purpose.
  */
 
+import { listThinkingLevels, resolveThinkingDefaultForModel } from "../../auto-reply/thinking.js";
 import { resolveEasyStateDir as getStateDir } from "../../canon/paths.js";
+import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
@@ -374,13 +376,13 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     name: "models",
     label: "Models (list / switch / routing availability / effort defaults)",
     description:
-      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model and leave explicit manual selection available. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. Use providers_info for account/plan detail and whoami for current identity.",
+      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model and leave explicit manual selection available. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. action=levels answers the thinking levels one or more models accept (`model`, or `models` for several) with each model's catalogue default and the instance's configured default, without listing the catalogue: the read to make before writing a level on a routing chain entry (`provider/model[level]`) or switching a session's level. Precedence of a turn's level: the chat/session's own level, then the level on the routing chain entry that names the model, then the per-agent default, the per-model default, the global default, the catalogue default; the model's own list clamps last. Use providers_info for account/plan detail and whoami for current identity.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "switch", "ignore", "unignore", "effort_defaults", "set_effort_default"],
+          enum: ["list", "switch", "ignore", "unignore", "levels", "effort_defaults", "set_effort_default"],
           description: "What to do. Defaults to 'list'.",
         },
         provider: {
@@ -418,10 +420,15 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
           description:
             "list only: keep only models whose tokenUsage tier is one of these (relative cost WITHIN the provider).",
         },
+        models: {
+          type: "array",
+          items: { type: "string" },
+          description: "levels only: several models at once, as provider/model-id (or unique bare ids). Up to 20.",
+        },
         model: {
           type: "string",
           description:
-            "switch: target model as provider/model-id, a bare model id, or 'default' to clear the session override. ignore/unignore: model to change; a unique bare id works, while a full provider/model reference can also clear a stale unavailable row that has left the catalogue. set_effort_default: omit this for the global default, or pass provider/model-id (a unique bare id also works) for a per-model default.",
+            "levels: one model as provider/model-id (or a unique bare id). switch: target model as provider/model-id, a bare model id, or 'default' to clear the session override. ignore/unignore: model to change; a unique bare id works, while a full provider/model reference can also clear a stale unavailable row that has left the catalogue. set_effort_default: omit this for the global default, or pass provider/model-id (a unique bare id also works) for a per-model default.",
         },
         thinkingLevel: {
           type: "string",
@@ -446,6 +453,9 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
         }
         if (action === "effort_defaults") {
           return await executeEffortDefaults();
+        }
+        if (action === "levels") {
+          return await executeLevels(params);
         }
         if (action === "set_effort_default") {
           return await executeSetEffortDefault(params);
@@ -654,8 +664,77 @@ async function executeEffortDefaults() {
   return ok({
     globalDefault: typeof rawGlobal === "string" && rawGlobal ? rawGlobal : null,
     perModel: readEffortOverrides(snapshot, catalog),
-    precedence:
-      "An explicit chat/session effort override wins, then the per-model default, the global default, an agent-specific default, and finally the catalogue default.",
+    precedence: EFFORT_PRECEDENCE,
+  });
+}
+
+/** The ruled order of a turn's thinking level (canon/thinking-precedence.ts), in the words the agent reads. */
+const EFFORT_PRECEDENCE =
+  "A chat/session's own level wins, then the level on the routing chain entry that names the model (`provider/model[level]`), then the per-agent default, the per-model default, the global default, and finally the catalogue default; the model's own list clamps last.";
+
+/** What one requested model accepts: the catalogue row when it is live, the curated surface otherwise. */
+export function describeModelLevels(catalog: CatalogModel[], requested: string) {
+  const resolved = resolveCatalogModel(catalog, requested);
+  if (!("error" in resolved)) {
+    const { model, ref } = resolved;
+    return {
+      model: ref,
+      name: model.name ?? model.id,
+      levels: model.effort?.levels ?? [],
+      catalogueDefault: model.effort?.default ?? null,
+      native: model.effort?.native ?? null,
+      configuredDefault: model.configuredEffort ?? null,
+      ...(model.effort?.adaptive ? { adaptive: true } : {}),
+      ...(model.effort?.binary ? { binary: true } : {}),
+      ...(model.effort?.note ? { note: model.effort.note } : {}),
+    };
+  }
+  const slash = requested.indexOf("/");
+  if (slash <= 0) {
+    return { model: requested, error: resolved.error.message };
+  }
+  // Not in the live catalogue: answer from the same surface the runtime clamps
+  // with (the curated spec when the catalogue knows the model, the generic
+  // list otherwise), so the levels named here are the levels that will run.
+  const provider = requested.slice(0, slash);
+  const model = requested.slice(slash + 1);
+  const spec = curatedEffortSpec(provider, model);
+  return {
+    model: requested,
+    catalogueStatus: "not_live",
+    levels: spec ? spec.levels : listThinkingLevels(provider, model),
+    catalogueDefault: spec ? spec.default : resolveThinkingDefaultForModel({ provider, model }),
+    native: spec?.native ?? null,
+    configuredDefault: null,
+    ...(spec?.adaptive ? { adaptive: true } : {}),
+    ...(spec?.binary ? { binary: true } : {}),
+    ...(spec?.note ? { note: spec.note } : {}),
+  };
+}
+
+const LEVELS_MAX_MODELS = 20;
+
+async function executeLevels(params: Record<string, unknown>) {
+  const requested = [
+    ...(typeof params.model === "string" ? [params.model] : []),
+    ...(Array.isArray(params.models) ? params.models.map((m) => String(m ?? "")) : []),
+  ]
+    .map((m) => m.trim())
+    .filter(Boolean);
+  if (requested.length === 0) {
+    return err("model_required", "Pass model (one) or models (several) to read the levels they accept.");
+  }
+  if (requested.length > LEVELS_MAX_MODELS) {
+    return err("too_many_models", `Pass at most ${LEVELS_MAX_MODELS} models per call.`);
+  }
+  const catalog = await withLoopbackGateway(async (client) => {
+    const list = await client.request<{ models?: CatalogModel[] }>("models.list", {});
+    return Array.isArray(list?.models) ? list.models : [];
+  });
+  return ok({
+    models: requested.map((ref) => describeModelLevels(catalog, ref)),
+    precedence: EFFORT_PRECEDENCE,
+    note: "`levels` is the complete list a model accepts; a level outside it is clamped to the nearest one. `off` appears only where reasoning can genuinely be switched off.",
   });
 }
 
@@ -893,6 +972,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
           contextPct: usage?.pct ?? null,
           thinkingLevel: resolvedEffort?.thinkingLevel ?? usage?.thinkingLevel ?? null,
           thinkingLevelIsOverride: resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),
+          thinkingLevelSource: resolvedEffort?.source ?? null,
           fastMode: usage?.fastMode ?? null,
           automaticRouting: automaticRoutingStatus(currentRoutingReason),
         }

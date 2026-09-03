@@ -30,11 +30,20 @@ single tool loads in the same turn.
     with `provider` (exact id, e.g. `anthropic`, `openai-codex`, `xai`) and/or
     `search` (substring across provider and model ids/names/taglines, e.g.
     `"opus"`, `"grok"`); any filter searches the full catalogue, including
-    providers without credentials. `current` shows what THIS session is on.
+    providers without credentials. `current` shows what THIS session is on,
+    with its effort level and where that level came from (`thinkingLevelSource`:
+    the session's own choice, the routing chain entry, or a default).
   - `action: "switch", model: "provider/model-id"` (or a bare id from the list,
     or `"default"` to clear the override): switches THIS session — the same
     validated path as the operator's model picker, so disallowed ids are
     refused, the UI updates live, and the change applies from the next run.
+  - `action: "levels", model: "provider/model-id"` (or `models: [...]` for several):
+    the thinking levels those models accept, each one's catalogue default and
+    the instance's configured default, without the catalogue. The read to make
+    before writing a level on a routing chain entry (`provider/model[level]`,
+    the `config-routing` skill) or switching this session's level; a level
+    outside the list is clamped to the nearest one, and `off` is listed only
+    where reasoning can genuinely be switched off.
   - `action: "ignore", model: "provider/model-id"`: makes automatic routing skip that model instance-wide. `action: "unignore"` clears either a manual ignore or an automatic availability quarantine. Both leave the model available for explicit manual selection. Catalogue rows expose this as `route:ignored` / `route:quarantined` in compact format and `automaticRouting` in full format.
 - **`whoami`** — current identity in full: live model + provider, context-window
   fullness, and the signed-in subscription account behind it (email, plan, org).
