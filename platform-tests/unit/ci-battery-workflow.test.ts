@@ -59,7 +59,7 @@ let summariserCache: string | undefined;
 const summariserPath = (): string => {
   if (summariserCache) return summariserCache;
   const script = readFileSync(join(ROOT, "scripts/test-all.sh"), "utf8");
-  const start = script.indexOf('python3 - "$OUT/$name.log" <<\'PY\'');
+  const start = script.indexOf('python3 - "$OUT/$name.log"');
   const end = script.indexOf("\nPY\n", start);
   if (start === -1 || end === -1) {
     throw new Error("test-all.sh's summariser block was not found -- it moved, and this pin must follow it");
@@ -237,6 +237,49 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
       encoding: "utf8",
     }).trim();
     expect(summary).toBe("files 13/0f tests 107/0f");
+  });
+
+  it("refuses to call a lane green when a must-run file SKIPPED", () => {
+    // The exact bytes run 33784096559's runtime-unit lane wrote, colour and
+    // all: three tests proving a credential never reaches a world-readable
+    // /proc/<pid>/cmdline, skipped because nothing had installed the OS helper
+    // (#690). The lane reported `files 1505/1f` and read as an ordinary red;
+    // nothing anywhere said those three had not run.
+    const skipLine =
+      " \u001b[2m\u001b[90m↓\u001b[39m\u001b[22m src/infra/exec-runtime.identity-argv.test.ts" +
+      "\u001b[2m > \u001b[22misolated exec argv (skipped: runtime helper is not installed at" +
+      " /usr/local/bin/runtime-principal)\u001b[2m > \u001b[22mdoes not publish credential values" +
+      " to a running process's world-readable cmdline";
+    const counts = " Test Files  13 passed (13)\n      Tests  107 passed (107)";
+    const list = join(tempTree(), "must-run.txt");
+    writeFileSync(list, "# a comment\n\nruntime/src/infra/exec-runtime.identity-argv.test.ts\n");
+
+    const skipped = join(tempTree(), "skipped-lane.log");
+    writeFileSync(skipped, `${skipLine}\n${counts}\n`);
+    expect(
+      execFileSync("python3", [summariserPath(), skipped, list], { encoding: "utf8" }).trim(),
+    ).toBe("files 13/0f tests 107/0f MUST-RUN-SKIPPED:exec-runtime.identity-argv.test.ts");
+
+    // THE CONTROL, and it is the one that matters: the same lane with the file
+    // RUNNING carries no flag. Without it the check could be matching the file
+    // name alone and would fire for ever.
+    const ran = join(tempTree(), "ran-lane.log");
+    const passLine =
+      " \u001b[32m✓\u001b[39m src/infra/exec-runtime.identity-argv.test.ts\u001b[2m > \u001b[22m" +
+      "isolated exec argv\u001b[2m > \u001b[22mdoes not publish credential values to a running" +
+      " process's world-readable cmdline\u001b[33m 1502\u001b[2mms\u001b[22m\u001b[39m";
+    writeFileSync(ran, `${passLine}\n${counts}\n`);
+    expect(
+      execFileSync("python3", [summariserPath(), ran, list], { encoding: "utf8" }).trim(),
+    ).toBe("files 13/0f tests 107/0f");
+
+    // And a lane that never mentions the file at all is not flagged either:
+    // absence is not a skip.
+    const elsewhere = join(tempTree(), "other-lane.log");
+    writeFileSync(elsewhere, `${counts}\n`);
+    expect(
+      execFileSync("python3", [summariserPath(), elsewhere, list], { encoding: "utf8" }).trim(),
+    ).toBe("files 13/0f tests 107/0f");
   });
 
   it("fails the job on the lane's own classification, not on a rederived verdict", () => {
@@ -419,6 +462,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
       const needs = plan(lane);
       expect(Object.keys(needs).sort(), lane).toEqual([
         "artefacts",
+        "identity",
         "platform_tests",
         "runtime",
         "runtime_build",
@@ -442,6 +486,44 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
   it("builds the two fresh-checkout artefacts for exactly tests-unit and tc-tests", () => {
     const withArtefacts = declaredLanes().filter((lane) => plan(lane).artefacts === "1");
     expect(withArtefacts.sort()).toEqual(["tc-tests", "tests-unit"]);
+  });
+
+  it("installs the OS identity boundary for exactly the lanes that need it", () => {
+    // Two suites call prepareIdentitySeparationForTests and skip themselves
+    // without the boundary: exec-runtime.identity-argv (runtime-unit) and
+    // bash-tools.exec.runtime-env (runtime-agents). A skip reads as green,
+    // which is how #327's argv boundary went unexercised in every battery run.
+    const withIdentity = declaredLanes().filter((lane) => plan(lane).identity === "1");
+    expect(withIdentity.sort()).toEqual(["runtime-agents", "runtime-unit"]);
+  });
+
+  it("gates the identity step on that flag, and the installer proves itself", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toMatch(
+      /if: steps\.plan\.outputs\.identity == '1'\s*\n\s+run: bash scripts\/ci\/install-runtime-principal\.sh/,
+    );
+    // Installing and not checking is the state #690 is about: a green step
+    // above a suite that skipped anyway. The installer must END on the same
+    // probe the test helper uses, and refuse.
+    const installer = readFileSync(join(ROOT, "scripts/ci/install-runtime-principal.sh"), "utf8");
+    expect(installer).toContain('sudo -n "$HELPER_PATH"');
+    expect(installer).toContain("fail ");
+    // ...and it must take the helper from the checkout, never a second copy.
+    expect(installer).toContain("runtime/scripts/runtime-principal.sh");
+  });
+
+  it("the must-run list names files that exist and are test files", () => {
+    // A stale entry can never fire, and an entry that fires for a file no lane
+    // runs is unfalsifiable. This is the cheap half: the paths are real.
+    const entries = readFileSync(join(ROOT, "scripts/ci/must-run-tests.txt"), "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      expect(entry.endsWith(".test.ts"), entry).toBe(true);
+      expect(existsSync(join(ROOT, entry)), entry).toBe(true);
+    }
   });
 
   it("gates the artefact steps on that same flag", () => {
@@ -563,6 +645,24 @@ describe("the summary table cannot report a lane it never heard from", () => {
     const failed = shFails(summary, [dir, matrix("runtime-line", "runtime-unit"), "skipped", "abc1234"]);
     expect(failed.out).toContain("ZERO-COLLECTION");
     expect(failed.out).toContain("MAYBE-TRUNCATED");
+  });
+
+  it("renders a must-run skip as NO RESULT, not as a green lane", () => {
+    // #690: the lane's counts were green and its three identity tests had not
+    // run at all. NO RESULT is the honest rendering -- not a pass, and not a
+    // failing suite either, because nothing failed: nothing ran.
+    const dir = rowsDir({
+      "runtime-unit":
+        "runtime-unit\t1\t=== runtime-unit exit=1 files 1505/0f tests 13807/0f/3s SUB-LANES:15 MUST-RUN-SKIPPED:exec-runtime.identity-argv.test.ts ===\tRESULT: NOT CLEAN\tfail\n",
+    });
+    const failed = shFails(summary, [dir, matrix("runtime-unit"), "skipped", "abc1234"]);
+    expect(failed.status).toBe(1);
+    expect(failed.out).toContain("**NO RESULT**");
+    expect(failed.out).toContain("exec-runtime.identity-argv.test.ts");
+    expect(failed.out).toContain("scripts/ci/must-run-tests.txt");
+    expect(failed.out).toContain("**RESULT: NO RESULT -- runtime-unit.**");
+    // The other honesty flags on the same row survive it.
+    expect(failed.out).toContain("SUB-LANES:15");
   });
 
   it("expects a boot-matrix row only when that job actually ran", () => {

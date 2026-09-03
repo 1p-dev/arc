@@ -54,6 +54,7 @@ echo "|---|---|---|---|---|---|"
 
 failed=0
 harness_faults=""
+must_run_skips=""
 while read -r lane; do
   [ -n "$lane" ] || continue
   row="$ROWS/${lane}.tsv"
@@ -78,12 +79,23 @@ while read -r lane; do
     # ZERO-TEST, SUB-LANES and MAYBE-TRUNCATED are test-all.sh's own honesty
     # flags. A truncated lane measured less than it looks like it measured, so
     # the flag travels into the table rather than being dropped as noise.
-    note="$(printf '%s' "$summary" | grep -oE '(ZERO-TEST:[0-9]+|SUB-LANES:[0-9]+|MAYBE-TRUNCATED|TRUNCATED)' | tr '\n' ' ' || true)"
+    note="$(printf '%s' "$summary" | grep -oE '(ZERO-TEST:[0-9]+|SUB-LANES:[0-9]+|MAYBE-TRUNCATED|TRUNCATED|MUST-RUN-SKIPPED:[^ ]+)' | tr '\n' ' ' || true)"
   else
     note="$summary"
   fi
   case "$lane" in
     tc-*) note="${note} (baseline $(baseline_for "$lane"))" ;;
+  esac
+  # A must-run file that skipped is NO RESULT, never green and never a red
+  # suite: the file did not run. Rendered before the harness case because a
+  # lane can be both, and "we could not read the counts" is the larger fact.
+  case "$note" in
+    *MUST-RUN-SKIPPED:*)
+      skipped_names="$(printf '%s' "$note" | sed -nE 's/.*MUST-RUN-SKIPPED:([^ ]+).*/\1/p')"
+      note="**NO RESULT** -- a must-run test file was SKIPPED (${skipped_names}), so this lane says nothing about it. See scripts/ci/must-run-tests.txt. ${note}"
+      must_run_skips="${must_run_skips:+$must_run_skips }${lane}"
+      failed=1
+      ;;
   esac
   case "${status:-}" in
     harness)
@@ -102,7 +114,16 @@ echo "Counts are \`scripts/test-all.sh\`'s own, in its \`files N/Ff tests N/Ff\`
 echo "\`exit\` is that script's VERDICT for the lane: a \`tc-*\` package that is known-red"
 echo "exits non-zero every run, and only crossing the baseline named beside it is a failure."
 echo
-if [ -n "$harness_faults" ]; then
+if [ -n "$must_run_skips" ]; then
+  echo "**RESULT: NO RESULT -- ${must_run_skips}.** A file on the must-run list"
+  echo "(\`scripts/ci/must-run-tests.txt\`) was SKIPPED, so those lanes are neither green"
+  echo "nor red for it: it never ran. \`scripts/ci/install-runtime-principal.sh\` is what"
+  echo "gives a runner the identity boundary those suites need."
+  if [ -n "$harness_faults" ]; then
+    echo
+    echo "Also a HARNESS FAULT in: ${harness_faults}."
+  fi
+elif [ -n "$harness_faults" ]; then
   echo "**RESULT: HARNESS FAULT -- ${harness_faults}.** Those lanes produced no readable"
   echo "counts, so this battery says nothing about them either way. Read their uploaded"
   echo "logs; the rest of the table stands on its own."
