@@ -1,8 +1,8 @@
 ---
 name: voice-call
-description: "Start outbound voice calls via the Easy voice-call plugin. Activate when the user says: call someone, start a voice call, phone a contact, make a call. (For inbound voice channels use channel-voice.)"
+description: "The bundled voice-call extension: an on-machine telephony plugin (Twilio, Telnyx, Plivo, mock) for an instance the operator runs themselves and can already reach from the internet. Telephone calls on Easy go through `phone-lines`, which is what to load for any request to ring someone or to answer a number. Load this one only to operate or debug the bundled plugin on a self-hosted machine."
 tier: deferred
-tags: [voice, call, phone, telephony, outbound]
+tags: [voice-call, plugin, self-hosted, twilio, telnyx, plivo]
 metadata:
   {
     "openclaw":
@@ -14,34 +14,25 @@ metadata:
   }
 ---
 
-# Voice Call
+# Voice Call plugin
 
-Use the voice-call plugin to start or inspect calls (Twilio, Telnyx, Plivo, or mock).
+**Telephone calls go through `phone-lines`.** Load that skill for anything a person would call a phone call, inbound or outbound: ringing a contact, answering a number, giving an agent a phone line. It works the same on a hosted instance and a self-hosted one, and it needs no port and no tunnel.
 
-## CLI
+This skill covers the bundled `voice-call` extension, which is a different thing: a telephony stack that runs inside the instance and terminates the provider's calls itself.
+
+## Where it works
+
+The extension serves its own inbound HTTP port on the machine running Easy, and the telephony provider has to reach that port directly. That is possible when the operator runs Easy on their own machine and has already made it reachable. On a hosted instance it cannot be made to work, so route the request to `phone-lines` rather than asking anyone to open a port, run a tunnel or point DNS.
+
+Telnyx here places outbound calls. Twilio and Plivo handle both directions. `provider: "mock"` runs the flow with no network, for development.
+
+## Operating it
+
+Config lives under `plugins.entries.voice-call.config`: `provider`, `fromNumber`, and the provider's own credentials (`twilio.accountSid` / `authToken`, `telnyx.apiKey` / `connectionId`, `plivo.authId` / `authToken`).
 
 ```bash
 openclaw voicecall call --to "+15555550123" --message "Hello from Easy"
 openclaw voicecall status --call-id <id>
 ```
 
-## Tool
-
-Use `voice_call` for agent-initiated calls.
-
-Actions:
-
-- `initiate_call` (message, to?, mode?)
-- `continue_call` (callId, message)
-- `speak_to_user` (callId, message)
-- `end_call` (callId)
-- `get_status` (callId)
-
-Notes:
-
-- Requires the voice-call plugin to be enabled.
-- Plugin config lives under `plugins.entries.voice-call.config`.
-- Twilio config: `provider: "twilio"` + `twilio.accountSid/authToken` + `fromNumber`.
-- Telnyx config: `provider: "telnyx"` + `telnyx.apiKey/connectionId` + `fromNumber`.
-- Plivo config: `provider: "plivo"` + `plivo.authId/authToken` + `fromNumber`.
-- Dev fallback: `provider: "mock"` (no network).
+The `voice_call` tool takes `initiate_call` (message, to?, mode?), `continue_call` (callId, message), `speak_to_user` (callId, message), `end_call` (callId) and `get_status` (callId).
